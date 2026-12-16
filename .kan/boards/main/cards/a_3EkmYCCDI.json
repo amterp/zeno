@@ -12,7 +12,7 @@
     },
     {
       "id": "c_3H939zTLg",
-      "body": "2026-12-14: does not reproduce on WebKit 22625: an empty frame gets both of Muster's scripts. No production change; five test rows and observations section 10 hold it, and they fail when the scripts are made main-frame-only.",
+      "body": "2026-12-14: does not reproduce on WebKit 22625: an empty frame gets both of Zeno's scripts. No production change; five test rows and observations section 10 hold it, and they fail when the scripts are made main-frame-only.",
       "author": "Alexander Terp",
       "created_at_millis": 1797243133110
     }

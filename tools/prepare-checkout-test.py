@@ -55,7 +55,7 @@ else:
 
 # One copy for every check: macOS scans a new executable before it first runs it, one at a time.
 # `git` and `cp` run the real ones, once HOLD_<name> names no file that is missing.
-STANDINS = tempfile.TemporaryDirectory(prefix="muster-prepare-standins-")
+STANDINS = tempfile.TemporaryDirectory(prefix="zeno-prepare-standins-")
 HELD = """\
 #!/bin/sh
 hold=$HOLD_{name}
@@ -106,7 +106,7 @@ class Scratch:
     """A repository with this tool in it, a Ghostty for it to fetch, and a build cache."""
 
     def __init__(self, cache=True):
-        self.directory = tempfile.TemporaryDirectory(prefix="muster-prepare-")
+        self.directory = tempfile.TemporaryDirectory(prefix="zeno-prepare-")
         self.root = Path(self.directory.name).resolve()
         self.started = []
 
@@ -141,7 +141,7 @@ class Scratch:
         self.cache = self.root / "cache"
         if cache:
             self.cache.mkdir()
-            git(main, "config", "muster.cache", str(self.cache))
+            git(main, "config", "zeno.cache", str(self.cache))
 
     def __enter__(self):
         return self
@@ -440,9 +440,9 @@ def a_missing_cache_stops_everything():
         scratch.run(new, "build-dirs", expect=1)
         assert not scratch.cache.exists() and not os.path.lexists(new / "target")
         assert str(scratch.cache) in scratch.run(one, "report")
-        git(scratch.main, "config", "muster.cache", "~nobody-by-this-name/cache")
-        assert "muster.cache" in scratch.run(new, "build-dirs", expect=1)
-        git(scratch.main, "config", "muster.cache", str(scratch.cache))
+        git(scratch.main, "config", "zeno.cache", "~nobody-by-this-name/cache")
+        assert "zeno.cache" in scratch.run(new, "build-dirs", expect=1)
+        git(scratch.main, "config", "zeno.cache", str(scratch.cache))
         unmounted.rename(scratch.cache)
         scratch.run(one)
 
@@ -454,7 +454,7 @@ def build_output_goes_to_the_cache():
             for process in [scratch.start(checkout, "build-dirs") for _ in range(4)]:
                 scratch.finish(process)
             (checkout / "target/built").write_text(checkout.name)
-            # Where an executable under .build/ looks for libmuster.
+            # Where an executable under .build/ looks for libzeno.
             deep = (checkout / ".build").resolve() / "triple/debug"
             deep.mkdir(parents=True)
             assert (deep / "../../../target/built").read_text() == checkout.name
@@ -498,7 +498,7 @@ def a_libghostty_already_there_is_left_alone():
         scratch.run(one)
         before = contents(one / "deps")
         scratch.cache.mkdir()
-        git(scratch.main, "config", "muster.cache", str(scratch.cache))
+        git(scratch.main, "config", "zeno.cache", str(scratch.cache))
         assert "tm deps/ghostty deps/.built" in scratch.run(one)
         assert contents(one / "deps") == before and not scratch.builds()
 
@@ -531,7 +531,7 @@ def a_checkout_that_stops_using_the_cache_does_not_write_to_it():
         scratch.run(one)
         [build] = scratch.builds()
         before = contents(build)
-        git(scratch.main, "config", "--unset", "muster.cache")
+        git(scratch.main, "config", "--unset", "zeno.cache")
         scratch.run(one)
         assert len(scratch.zig_runs()) == A_BUILD
         (one / "deps/ghostty.pin").write_text(scratch.release("two"))

@@ -1,7 +1,7 @@
 id = "far-operation-record-read"
 question = "How does api.operation learn what another machine's daemon holds for an operation carried there?"
 tags = ["api", "daemon", "linked", "operations"]
-paths = ["crates/muster-daemon/src/verbs/far.rs", "crates/muster-daemon/src/verbs/mod.rs", "proto/muster_daemon.proto"]
+paths = ["crates/zeno-daemon/src/verbs/far.rs", "crates/zeno-daemon/src/verbs/mod.rs", "proto/zeno_daemon.proto"]
 
 [[revisions]]
 id = "krrkgemu"

@@ -9,14 +9,14 @@
   "comments": [
     {
       "id": "c_2nQvWTZg5",
-      "body": "2026-10-24: fixed on main in 8e7ae0f7, with a test that failed before the fix. A pane verb given a name from before a rename refuses naming the pane's present name, callsign and id. Pane.former_labels, memory only. muster msg is a_2nQcxfhTU.",
+      "body": "2026-10-24: fixed on main in 8e7ae0f7, with a test that failed before the fix. A pane verb given a name from before a rename refuses naming the pane's present name, callsign and id. Pane.former_labels, memory only. zeno msg is a_2nQcxfhTU.",
       "author": "Alexander Terp",
       "created_at_millis": 1792852837773
     }
   ],
   "created_at_millis": 1792197591179,
   "creator": "Alexander Terp",
-  "description": "From tooling feedback, 2026-10-14, 0.16.0 on the laptop. A Claude Code pane born as `kelp` was renamed after its session's title (Muster follows a harness `/rename`), so `$MUSTER_PANE_NAME` still said `kelp`, as docs/cli/limits.md says it will. `muster pane wait --pane kelp` then failed: \"no daemon this window is following holds a pane called kelp ... Either it closed, or the name came from an older window\". Neither was the cause, so an agent that addresses itself from that variable, or gives it to others, is not pointed at the rename. When a name is not found, the daemon could check whether a live pane had that name before and answer with its current name and id, e.g. \"kelp was renamed to \u003cname\u003e (p2...)\". The three refusals are in `crates/muster-seam/src/handler.rs`. A name freed by a rename can be taken by a new pane, and the live holder should win.",
+  "description": "From tooling feedback, 2026-10-14, 0.16.0 on the laptop. A Claude Code pane born as `kelp` was renamed after its session's title (Zeno follows a harness `/rename`), so `$ZENO_PANE_NAME` still said `kelp`, as docs/cli/limits.md says it will. `zeno pane wait --pane kelp` then failed: \"no daemon this window is following holds a pane called kelp ... Either it closed, or the name came from an older window\". Neither was the cause, so an agent that addresses itself from that variable, or gives it to others, is not pointed at the rename. When a name is not found, the daemon could check whether a live pane had that name before and answer with its current name and id, e.g. \"kelp was renamed to \u003cname\u003e (p2...)\". The three refusals are in `crates/zeno-seam/src/handler.rs`. A name freed by a rename can be taken by a new pane, and the live holder should win.",
   "id": "a_2izzZ0Sag",
   "labels": [
     "ai-hi"

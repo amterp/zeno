@@ -1,17 +1,17 @@
 How long Codex 0.163.0 takes to start a turn for a message `codex queue` stored, at an idle
 composer.
 
-Recorded 2026-10-21 on macOS 26.4.1 / arm64, codex-cli 0.163.0 (Homebrew cask), in a Muster pane.
+Recorded 2026-10-21 on macOS 26.4.1 / arm64, codex-cli 0.163.0 (Homebrew cask), in a Zeno pane.
 CODEX_HOME was an empty scratch folder per run, with a config.toml naming a model provider at a
 local stub that answers every request with HTTP 400, so each turn ended at once with
 task_complete and none reached a model. A scratch script waited a random 0-20 s at the idle
 composer, ran `codex queue --thread <session id> --message "queue probe <n> <time>"` from another
-process with no CODEX_ or MUSTER_ variables, and read the session's rollout file for the
+process with no CODEX_ or ZENO_ variables, and read the session's rollout file for the
 task_started that carried that message. The times below are from `codex queue` exiting to that
 task_started.
 
 With `[features] daemon_auto_start = false` in config.toml, so the session runs in its own codex
-process with no shared app-server, which is how every Codex in a Muster pane on this machine runs:
+process with no shared app-server, which is how every Codex in a Zeno pane on this machine runs:
 
     trial  idle before   queue took   turn started after
       1       6.5 s        0.04 s          5.28 s
@@ -40,7 +40,7 @@ Once, in that shared mode, a turn was ended with Esc ("Conversation interrupted"
 was queued 3 s later: it was still in queue_1.sqlite's queued_items, not taken, 60 s after. Not
 repeated, and not tried without the app-server.
 
-In Muster's own run log for 2026-10-18 to 2026-10-22, on this machine, 45 wakes went through
+In Zeno's own run log for 2026-10-18 to 2026-10-22, on this machine, 45 wakes went through
 `codex queue` to idle Codex sessions. 23 sessions went to work within 5 s (0.1-4.4 s, by their
 hooks' reports), and the doorbell typed the other 22 into the pane. The Codex transcripts of
 2026-10-20 to 2026-10-22 show 11 of those wakes arriving twice, each the same way: the typed copy

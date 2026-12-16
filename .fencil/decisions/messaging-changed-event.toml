@@ -1,7 +1,7 @@
 id = "messaging-changed-event"
 question = "How does a daemon tell a window that a messaging Who answer may have changed?"
 tags = ["messaging", "daemon-protocol"]
-paths = ["proto/muster_daemon.proto", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-seam/src/session.rs"]
+paths = ["proto/zeno_daemon.proto", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-seam/src/session.rs"]
 
 [[revisions]]
 id = "4uvrc0pc"

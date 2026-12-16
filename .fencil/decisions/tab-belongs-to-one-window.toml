@@ -1,7 +1,7 @@
 id = "tab-belongs-to-one-window"
 question = "Can two windows share or list the same tab, and what happens to a closed window's tabs?"
 tags = ["architecture", "window", "tab", "holding"]
-paths = ["crates/muster-core/src/composition/holding.rs", "crates/muster-seam/src/holding.rs", "crates/muster-seam/src/session/navigation.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/workspace/state.rs"]
+paths = ["crates/zeno-core/src/composition/holding.rs", "crates/zeno-seam/src/holding.rs", "crates/zeno-seam/src/session/navigation.rs", "crates/zeno-daemon/src/screen.rs", "crates/zeno-daemon/src/workspace/state.rs"]
 
 [[revisions]]
 id = "1nr3f4k9"
@@ -26,5 +26,5 @@ Listing every tab in every window let one window steal a pane's terminal from an
   [[revisions.evidence]]
   by = "other"
   date = 2026-09-24
-  source = "docs/mip/0002-muster-tabs.md"
+  source = "docs/mip/0002-zeno-tabs.md"
   note = "MIP-2 History records adopting single-window tab ownership (kan a_2Mhi0EZlv); durable ownership later moved to the local workstation daemon (local-daemon-workspace-state)."

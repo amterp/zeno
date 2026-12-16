@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790507175123,
   "creator": "Alexander Terp",
-  "description": "muster-bridge tells a refused attach apart by the refusal text starting with \"another bridge\" (crates/muster-bridge/src/daemon.rs). A reason enum on StreamRefused would make that a field rather than a string match, which a reworded message silently breaks.",
+  "description": "zeno-bridge tells a refused attach apart by the refusal text starting with \"another bridge\" (crates/zeno-bridge/src/daemon.rs). A reason enum on StreamRefused would make that a field rather than a string match, which a reworded message silently breaks.",
   "id": "a_2XYi7ZFRH",
   "parent": "a_2XJ1fUIyr",
   "position": "ZM",

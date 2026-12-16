@@ -1,12 +1,12 @@
-Muster: format any screen and terminal state, and read state Muster needs
+Zeno: format any screen and terminal state, and read state Zeno needs
 
-Muster replays a pane's terminal into a fresh one when a surface attaches
+Zeno replays a pane's terminal into a fresh one when a surface attaches
 (docs/mip/0003-own-daemon.md, section 5). The C formatter reaches only the
 active screen and always emits content with the terminal's extras, so it
 cannot reproduce the primary screen while a program holds the alternate
 one, and cannot emit tabstops, the scrolling region or the pen apart from
-content. This adds, in src/terminal/c/muster.zig and its header
-include/ghostty/vt/muster.h, built only on the formatter's public Zig
+content. This adds, in src/terminal/c/zeno.zig and its header
+include/ghostty/vt/zeno.h, built only on the formatter's public Zig
 types:
 
 - ghostty_terminal_format_screen: a ScreenFormatter for the primary or
@@ -17,7 +17,7 @@ types:
   then the active screen's, with the cursor placed for the receiver's
   origin mode and right margin whether or not the modes extra is asked
   for. TerminalFormatter sets cursor_origin and wrap_column only when it
-  emits the modes itself; Muster writes modes on its own, and a pending
+  emits the modes itself; Zeno writes modes on its own, and a pending
   wrap at a blank cell is lost without them.
 
 It also adds terminal state the C API does not reach:
@@ -39,9 +39,9 @@ It also adds terminal state the C API does not reach:
 
 Additive only: a new file and header plus their export lines; no
 existing behavior changed and no formatter code touched, so a re-pin
-rebases the export lines only. Muster carries this for good rather than
-sending it upstream. The Zig tests at the end of src/terminal/c/muster.zig
-cover it: zig build test-lib-vt -Dtest-filter=muster.
+rebases the export lines only. Zeno carries this for good rather than
+sending it upstream. The Zig tests at the end of src/terminal/c/zeno.zig
+cover it: zig build test-lib-vt -Dtest-filter=zeno.
 
 diff --git a/include/ghostty/vt.h b/include/ghostty/vt.h
 index f83662bd..1987af74 100644
@@ -51,28 +51,28 @@ index f83662bd..1987af74 100644
  #include <ghostty/vt/key.h>
  #include <ghostty/vt/kitty_graphics.h>
  #include <ghostty/vt/modes.h>
-+#include <ghostty/vt/muster.h>
++#include <ghostty/vt/zeno.h>
  #include <ghostty/vt/mouse.h>
  #include <ghostty/vt/paste.h>
  #include <ghostty/vt/point.h>
-diff --git a/include/ghostty/vt/muster.h b/include/ghostty/vt/muster.h
+diff --git a/include/ghostty/vt/zeno.h b/include/ghostty/vt/zeno.h
 new file mode 100644
 index 00000000..2bb8a624
 --- /dev/null
-+++ b/include/ghostty/vt/muster.h
++++ b/include/ghostty/vt/zeno.h
 @@ -0,0 +1,171 @@
 +/**
-+ * @file muster.h
++ * @file zeno.h
 + *
-+ * Formatting and terminal state Muster reads through its own patch to
++ * Formatting and terminal state Zeno reads through its own patch to
 + * libghostty: a screen whether or not it is active, the terminal's state
 + * with no content, each screen's cursor style, the mouse tracking mode in
 + * effect, the XTSHIFTESCAPE flag, the terminal half of clear_screen, and
 + * whether a kitty image is still arriving.
 + */
 +
-+#ifndef GHOSTTY_VT_MUSTER_H
-+#define GHOSTTY_VT_MUSTER_H
++#ifndef GHOSTTY_VT_ZENO_H
++#define GHOSTTY_VT_ZENO_H
 +
 +#include <stdbool.h>
 +#include <stddef.h>
@@ -87,21 +87,21 @@ index 00000000..2bb8a624
 +#endif
 +
 +/** Rows for ghostty_terminal_format_screen: history and the active area. */
-+#define GHOSTTY_MUSTER_ROWS_ALL 0
++#define GHOSTTY_ZENO_ROWS_ALL 0
 +/** Rows for ghostty_terminal_format_screen: the active area only. */
-+#define GHOSTTY_MUSTER_ROWS_ACTIVE 1
++#define GHOSTTY_ZENO_ROWS_ACTIVE 1
 +/**
 + * Rows for ghostty_terminal_format_screen: history only, ending at the row
 + * above the active area. Empty when the screen has no history.
 + */
-+#define GHOSTTY_MUSTER_ROWS_HISTORY 2
++#define GHOSTTY_ZENO_ROWS_HISTORY 2
 +
 +/**
 + * Format one screen of the terminal, whether or not it is the active one.
 + * The formatter's own functions reach only the active screen, so this is
 + * how the primary screen is read while a program holds the alternate one.
 + *
-+ * `rows` is one of GHOSTTY_MUSTER_ROWS_*. `extras` may hold only screen
++ * `rows` is one of GHOSTTY_ZENO_ROWS_*. `extras` may hold only screen
 + * extras (GHOSTTY_FORMATTER_EXTRA_CURSOR and above). A screen never
 + * entered formats to nothing. The output is allocated with `allocator`
 + * and freed with ghostty_free; empty output sets `*out_ptr` to NULL.
@@ -231,7 +231,7 @@ index 00000000..2bb8a624
 +}
 +#endif
 +
-+#endif /* GHOSTTY_VT_MUSTER_H */
++#endif /* GHOSTTY_VT_ZENO_H */
 diff --git a/src/lib_vt.zig b/src/lib_vt.zig
 index 1a338e6c..511df4af 100644
 --- a/src/lib_vt.zig
@@ -240,15 +240,15 @@ index 1a338e6c..511df4af 100644
          @export(&c.formatter_format, .{ .name = "ghostty_formatter_format" });
          @export(&c.formatter_format_buf, .{ .name = "ghostty_formatter_format_buf" });
          @export(&c.formatter_format_alloc, .{ .name = "ghostty_formatter_format_alloc" });
-+        @export(&c.muster_format_screen, .{ .name = "ghostty_terminal_format_screen" });
-+        @export(&c.muster_format_state, .{ .name = "ghostty_terminal_format_state" });
-+        @export(&c.muster_screen_cursor_style, .{ .name = "ghostty_terminal_screen_cursor_style" });
-+        @export(&c.muster_mouse_tracking, .{ .name = "ghostty_terminal_mouse_tracking" });
-+        @export(&c.muster_mouse_shift_capture, .{ .name = "ghostty_terminal_mouse_shift_capture" });
-+        @export(&c.muster_clear_screen, .{ .name = "ghostty_terminal_clear_screen" });
-+        @export(&c.muster_kitty_image_loading, .{ .name = "ghostty_terminal_kitty_image_loading" });
-+        @export(&c.muster_kitty_image_loading_bytes, .{ .name = "ghostty_terminal_kitty_image_loading_bytes" });
-+        @export(&c.muster_kitty_image_drop_loading, .{ .name = "ghostty_terminal_kitty_image_drop_loading" });
++        @export(&c.zeno_format_screen, .{ .name = "ghostty_terminal_format_screen" });
++        @export(&c.zeno_format_state, .{ .name = "ghostty_terminal_format_state" });
++        @export(&c.zeno_screen_cursor_style, .{ .name = "ghostty_terminal_screen_cursor_style" });
++        @export(&c.zeno_mouse_tracking, .{ .name = "ghostty_terminal_mouse_tracking" });
++        @export(&c.zeno_mouse_shift_capture, .{ .name = "ghostty_terminal_mouse_shift_capture" });
++        @export(&c.zeno_clear_screen, .{ .name = "ghostty_terminal_clear_screen" });
++        @export(&c.zeno_kitty_image_loading, .{ .name = "ghostty_terminal_kitty_image_loading" });
++        @export(&c.zeno_kitty_image_loading_bytes, .{ .name = "ghostty_terminal_kitty_image_loading_bytes" });
++        @export(&c.zeno_kitty_image_drop_loading, .{ .name = "ghostty_terminal_kitty_image_drop_loading" });
          @export(&c.formatter_free, .{ .name = "ghostty_formatter_free" });
          @export(&c.render_state_new, .{ .name = "ghostty_render_state_new" });
          @export(&c.render_state_update, .{ .name = "ghostty_render_state_update" });
@@ -260,7 +260,7 @@ index 3c32b58b..901d78b2 100644
  pub const color_scheme = @import("color_scheme.zig");
  pub const focus = @import("focus.zig");
  pub const formatter = @import("formatter.zig");
-+pub const muster = @import("muster.zig");
++pub const zeno = @import("zeno.zig");
  pub const grid_ref = @import("grid_ref.zig");
  pub const grid_ref_tracked = @import("grid_ref_tracked.zig");
  pub const io = @import("io.zig");
@@ -268,15 +268,15 @@ index 3c32b58b..901d78b2 100644
  pub const formatter_format_alloc = formatter.format_alloc;
  pub const formatter_free = formatter.free;
  
-+pub const muster_format_screen = muster.format_screen;
-+pub const muster_format_state = muster.format_state;
-+pub const muster_screen_cursor_style = muster.screen_cursor_style;
-+pub const muster_mouse_tracking = muster.mouse_tracking;
-+pub const muster_mouse_shift_capture = muster.mouse_shift_capture;
-+pub const muster_clear_screen = muster.clear_screen;
-+pub const muster_kitty_image_loading = muster.kitty_image_loading;
-+pub const muster_kitty_image_loading_bytes = muster.kitty_image_loading_bytes;
-+pub const muster_kitty_image_drop_loading = muster.kitty_image_drop_loading;
++pub const zeno_format_screen = zeno.format_screen;
++pub const zeno_format_state = zeno.format_state;
++pub const zeno_screen_cursor_style = zeno.screen_cursor_style;
++pub const zeno_mouse_tracking = zeno.mouse_tracking;
++pub const zeno_mouse_shift_capture = zeno.mouse_shift_capture;
++pub const zeno_clear_screen = zeno.clear_screen;
++pub const zeno_kitty_image_loading = zeno.kitty_image_loading;
++pub const zeno_kitty_image_loading_bytes = zeno.kitty_image_loading_bytes;
++pub const zeno_kitty_image_drop_loading = zeno.kitty_image_drop_loading;
 +
  pub const render_state_new = render.new;
  pub const render_state_free = render.free;
@@ -285,17 +285,17 @@ index 3c32b58b..901d78b2 100644
      _ = row;
      _ = focus;
      _ = formatter;
-+    _ = muster;
++    _ = zeno;
      _ = modes;
      _ = osc;
      _ = render;
-diff --git a/src/terminal/c/muster.zig b/src/terminal/c/muster.zig
+diff --git a/src/terminal/c/zeno.zig b/src/terminal/c/zeno.zig
 new file mode 100644
 index 00000000..f9693fb1
 --- /dev/null
-+++ b/src/terminal/c/muster.zig
++++ b/src/terminal/c/zeno.zig
 @@ -0,0 +1,543 @@
-+//! Terminal state and actions Muster needs that the rest of the C API does not reach: formatting
++//! Terminal state and actions Zeno needs that the rest of the C API does not reach: formatting
 +//! a screen that is not the active one, formatting terminal state with no content, each screen's
 +//! cursor style, the mouse tracking mode in effect, the shift-capture flag, the terminal half of
 +//! Ghostty's clear_screen, and the kitty image still arriving. Kept in a file of its own, built
@@ -318,7 +318,7 @@ index 00000000..f9693fb1
 +const TerminalExtra = formatterpkg.TerminalFormatter.Extra;
 +const ScreenExtra = formatterpkg.ScreenFormatter.Extra;
 +
-+/// GHOSTTY_MUSTER_ROWS_*: which rows of a screen ghostty_terminal_format_screen writes.
++/// GHOSTTY_ZENO_ROWS_*: which rows of a screen ghostty_terminal_format_screen writes.
 +pub const Rows = enum(c_int) {
 +    /// History and the active area.
 +    all = 0,

@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-window-watch",
+  "alias": "zeno-window-watch",
   "alias_explicit": false,
   "area": [
     "shell"
@@ -11,7 +11,7 @@
   "description": "--layout is refused with --watch for now (2026-10-03, when --layout landed). Redrawing the diagram per change would make the layout a live view.",
   "id": "a_2bBEfsLGA",
   "position": "Yyt",
-  "title": "muster window --watch --layout redraws on change",
+  "title": "zeno window --watch --layout redraws on change",
   "type": "enhancement",
   "updated_at_millis": 1791096163623,
   "history": [

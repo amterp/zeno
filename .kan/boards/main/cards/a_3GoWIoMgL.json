@@ -12,73 +12,73 @@
     },
     {
       "id": "c_3GqYqKcit",
-      "body": "Also 2026-12-13: Swift MusterMacTests.ContextMenuTests/aTabsMenu() (ContextMenuTests.swift:842) failed once and passed twice alone. And one ./dev --changed run on main failed 96 daemon and seam tests at a load average of 135.9 (several worktrees' gates and two --ssh runs at once); the same tree passed when rerun alone.",
+      "body": "Also 2026-12-13: Swift ZenoMacTests.ContextMenuTests/aTabsMenu() (ContextMenuTests.swift:842) failed once and passed twice alone. And one ./dev --changed run on main failed 96 daemon and seam tests at a load average of 135.9 (several worktrees' gates and two --ssh runs at once); the same tree passed when rerun alone.",
       "author": "Alexander Terp",
       "created_at_millis": 1797199068681
     },
     {
       "id": "c_3GqpZRxM4",
-      "body": "Also 2026-12-13, each failed once under load and passed alone: agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing; waits::a_wait_on_a_process_outlasts_turns_and_prompts; muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries ('first attempt never hit the held lock'); muster-cli waiting_on_agents::pane_wait_follows_a_plain_panes_command_from_shell_integration (15 s timeout).",
+      "body": "Also 2026-12-13, each failed once under load and passed alone: agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing; waits::a_wait_on_a_process_outlasts_turns_and_prompts; zeno-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries ('first attempt never hit the held lock'); zeno-cli waiting_on_agents::pane_wait_follows_a_plain_panes_command_from_shell_integration (15 s timeout).",
       "author": "Alexander Terp",
       "created_at_millis": 1797199711697
     },
     {
       "id": "c_3GslopSv6",
-      "body": "Also 2026-12-13: muster-harness clock::everything_an_advance_leads_to_is_done_when_it_returns failed once under load; on Linux two handoff tests failed on a finishing command and a shell prompt drawn between snapshots, each passing twice alone.",
+      "body": "Also 2026-12-13: zeno-harness clock::everything_an_advance_leads_to_is_done_when_it_returns failed once under load; on Linux two handoff tests failed on a finishing command and a shell prompt drawn between snapshots, each passing twice alone.",
       "author": "Alexander Terp",
       "created_at_millis": 1797204334039
     },
     {
       "id": "c_3GtBTxxtB",
-      "body": "Also 2026-12-13: muster-daemon restart::a_restart_that_could_not_type_its_resume_stops_showing_the_ended_agents_session failed once at load 25 and passed twice alone; the remote lock-retry test and ContextMenuTests/aTabsMenu() each failed once more.",
+      "body": "Also 2026-12-13: zeno-daemon restart::a_restart_that_could_not_type_its_resume_stops_showing_the_ended_agents_session failed once at load 25 and passed twice alone; the remote lock-retry test and ContextMenuTests/aTabsMenu() each failed once more.",
       "author": "Alexander Terp",
       "created_at_millis": 1797205320534
     },
     {
       "id": "c_3Gx18a65Y",
-      "body": "2026-12-13 evening: more tests failed once under load and passed alone: muster-seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing (M1.1's check; that work added a mark_seen seam request, worth one look), muster-harness clock everything_an_advance_leads_to_is_done_when_it_returns, muster-daemon verbs::a_persons_request_is_answered_while_a_journal_is_written (main, telemetry check), and one more in main's M1.1 check (target/gate/failed-tests-5c411df4-*.jsonl).",
+      "body": "2026-12-13 evening: more tests failed once under load and passed alone: zeno-seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing (M1.1's check; that work added a mark_seen seam request, worth one look), zeno-harness clock everything_an_advance_leads_to_is_done_when_it_returns, zeno-daemon verbs::a_persons_request_is_answered_while_a_journal_is_written (main, telemetry check), and one more in main's M1.1 check (target/gate/failed-tests-5c411df4-*.jsonl).",
       "author": "Alexander Terp",
       "created_at_millis": 1797214456002
     },
     {
       "id": "c_3GxpbUh7T",
-      "body": "2026-12-13 night: three more failed once under load and passed alone: muster-daemon program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules, muster-daemon persistence::a_work_log_that_cannot_be_read_is_kept_for_recovery, muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries.",
+      "body": "2026-12-13 night: three more failed once under load and passed alone: zeno-daemon program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules, zeno-daemon persistence::a_work_log_that_cannot_be_read_is_kept_for_recovery, zeno-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries.",
       "author": "Alexander Terp",
       "created_at_millis": 1797216395922
     },
     {
       "id": "c_3H2dwuc9v",
-      "body": "2026-12-14: MusterMacTests.ContextMenuTests/aTabsMenu() (ContextMenuTests.swift:898, the closeTab request at :926) failed once and passed alone in five changed-files runs on main and two worker runs today, always under load.",
+      "body": "2026-12-14: ZenoMacTests.ContextMenuTests/aTabsMenu() (ContextMenuTests.swift:898, the closeTab request at :926) failed once and passed alone in five changed-files runs on main and two worker runs today, always under load.",
       "author": "Alexander Terp",
       "created_at_millis": 1797227864320
     },
     {
       "id": "c_3H3N5a96R",
-      "body": "2026-12-14: two more seen once each in changed-files runs on main and passing alone: muster-daemon daemon::doorbell::a_helper_at_work_outlives_its_parent_until_it_is_idle, and muster-seam seam::agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing (also seen in two worker runs, once at load 47).",
+      "body": "2026-12-14: two more seen once each in changed-files runs on main and passing alone: zeno-daemon daemon::doorbell::a_helper_at_work_outlives_its_parent_until_it_is_idle, and zeno-seam seam::agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing (also seen in two worker runs, once at load 47).",
       "author": "Alexander Terp",
       "created_at_millis": 1797229599504
     },
     {
       "id": "c_3H4jIxkTN",
-      "body": "2026-12-14: five more seen once each under load and passing alone, in worker and main runs: muster-daemon machine_links::login_refusals_reach_the_api_and_wait_for_a_new_configuration (saw Connecting before AuthenticationFailed); muster-daemon verbs::a_persons_request_is_answered_while_a_journal_is_written; muster-daemon pushed_plugins::a_push_stops_the_plugin_at_work_that_it_replaces; muster-seam app_lock::tests::one_claim_per_install_per_home; muster-seam conversation::a_conversation_carries_its_draft_and_pending_post_to_the_other_window (a post left Pending for 60 s).",
+      "body": "2026-12-14: five more seen once each under load and passing alone, in worker and main runs: zeno-daemon machine_links::login_refusals_reach_the_api_and_wait_for_a_new_configuration (saw Connecting before AuthenticationFailed); zeno-daemon verbs::a_persons_request_is_answered_while_a_journal_is_written; zeno-daemon pushed_plugins::a_push_stops_the_plugin_at_work_that_it_replaces; zeno-seam app_lock::tests::one_claim_per_install_per_home; zeno-seam conversation::a_conversation_carries_its_draft_and_pending_post_to_the_other_window (a post left Pending for 60 s).",
       "author": "Alexander Terp",
       "created_at_millis": 1797232836756
     },
     {
       "id": "c_3H5yiFvn2",
-      "body": "2026-12-14: ContextMenuTests/aTabsMenu was a race in the test, fixed on main: it waited for the two tab creation requests and then asserted the close request, which is sent after them. Also seen once each today and passing alone: muster-daemon handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff; muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries. seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing is now at six sightings in one day and is the next to fix.",
+      "body": "2026-12-14: ContextMenuTests/aTabsMenu was a race in the test, fixed on main: it waited for the two tab creation requests and then asserted the close request, which is sent after them. Also seen once each today and passing alone: zeno-daemon handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff; zeno-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries. seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing is now at six sightings in one day and is the next to fix.",
       "author": "Alexander Terp",
       "created_at_millis": 1797235812311
     },
     {
       "id": "c_3H7EQqGUU",
-      "body": "2026-12-14: also seen once and passing alone: muster-daemon canvas::a_post_addressed_to_a_canvas_is_refused.",
+      "body": "2026-12-14: also seen once and passing alone: zeno-daemon canvas::a_post_addressed_to_a_canvas_is_refused.",
       "author": "Alexander Terp",
       "created_at_millis": 1797238799845
     },
     {
       "id": "c_3H8Q6uJ7l",
-      "body": "2026-12-14: more single failures that passed alone, all on main under four workers' load: remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries (muster-daemon-client), api_acting::a_request_whose_connection_ends_before_its_answer_is_unknown_to_the_client, telemetry::a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at, program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules, agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing, and conversation::a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch (suspected: the 1 s quit flush added with M2.2).",
+      "body": "2026-12-14: more single failures that passed alone, all on main under four workers' load: remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries (zeno-daemon-client), api_acting::a_request_whose_connection_ends_before_its_answer_is_unknown_to_the_client, telemetry::a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at, program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules, agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing, and conversation::a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch (suspected: the 1 s quit flush added with M2.2).",
       "author": "Alexander Terp",
       "created_at_millis": 1797241632042
     },
@@ -96,13 +96,13 @@
     },
     {
       "id": "c_3HBnCRBvV",
-      "body": "2026-12-14: one more single failure that passed alone: app_lock::tests::one_claim_per_install_per_home (muster-seam unit tests).",
+      "body": "2026-12-14: one more single failure that passed alone: app_lock::tests::one_claim_per_install_per_home (zeno-seam unit tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797249669437
     },
     {
       "id": "c_3HPQjyu6n",
-      "body": "Fixed on 2026-12-14, the sightings that left a panic: terminal::clear_screen_away, turn::a_pane_with_nothing_trimmed, handoff::every_pane_survives, program_status::a_shells_command_reads and program_status::a_shell_without_integration (the last one a fault in Muster: a command kept its shell's name). a_push_stops_the_plugin_at_work_that_it_replaces was a fault in Muster too, fixed with a_3HMRZyy9Z. The other sightings left no panic and were not looked into.",
+      "body": "Fixed on 2026-12-14, the sightings that left a panic: terminal::clear_screen_away, turn::a_pane_with_nothing_trimmed, handoff::every_pane_survives, program_status::a_shells_command_reads and program_status::a_shell_without_integration (the last one a fault in Zeno: a command kept its shell's name). a_push_stops_the_plugin_at_work_that_it_replaces was a fault in Zeno too, fixed with a_3HMRZyy9Z. The other sightings left no panic and were not looked into.",
       "author": "Alexander Terp",
       "created_at_millis": 1797282172022
     },
@@ -120,25 +120,25 @@
     },
     {
       "id": "c_3I1UeY5HX",
-      "body": "2026-12-15, a new instance on main (8d634049d's parent range, ./dev --changed under five workers' load): program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules timed out after 60 s waiting for the state file to hold program_resume, then passed twice alone. Gate log: /private/tmp/claude-501/s/470679038391/scratchpad/round-1/gate-4b.log; failure record: ~/src/muster-4/target/gate/failed-tests-cd2a544b-1f67-42e4-8916-7c37d367c89f.jsonl.",
+      "body": "2026-12-15, a new instance on main (8d634049d's parent range, ./dev --changed under five workers' load): program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules timed out after 60 s waiting for the state file to hold program_resume, then passed twice alone. Gate log: /private/tmp/claude-501/s/470679038391/scratchpad/round-1/gate-4b.log; failure record: ~/src/zeno-4/target/gate/failed-tests-cd2a544b-1f67-42e4-8916-7c37d367c89f.jsonl.",
       "author": "Alexander Terp",
       "created_at_millis": 1797372887063
     },
     {
       "id": "c_3I1lxiCfC",
-      "body": "2026-12-15, another instance under five workers' load (peak load 61.3): compactions::a_compaction_reported_again_leaves_the_next_one_working timed out at 60 s waiting for p1 to show tick 1, then passed twice alone. Failure record: ~/src/muster-1/target/gate/failed-tests-583dc7e3-febf-43c6-9794-d5975b9cceab.jsonl.",
+      "body": "2026-12-15, another instance under five workers' load (peak load 61.3): compactions::a_compaction_reported_again_leaves_the_next_one_working timed out at 60 s waiting for p1 to show tick 1, then passed twice alone. Failure record: ~/src/zeno-1/target/gate/failed-tests-583dc7e3-febf-43c6-9794-d5975b9cceab.jsonl.",
       "author": "Alexander Terp",
       "created_at_millis": 1797373552428
     },
     {
       "id": "c_3I3K9POes",
-      "body": "2026-12-15: Swift CanvasURLWebKitTests.navigatesInPlace timed out after 15 s waiting for the page at / in a parallel ./dev --changed run (canvas reset work), then passed twice alone. Record: muster-4 target/gate/failed-tests-60cd04b9-*.jsonl.",
+      "body": "2026-12-15: Swift CanvasURLWebKitTests.navigatesInPlace timed out after 15 s waiting for the page at / in a parallel ./dev --changed run (canvas reset work), then passed twice alone. Record: zeno-4 target/gate/failed-tests-60cd04b9-*.jsonl.",
       "author": "Alexander Terp",
       "created_at_millis": 1797377249913
     },
     {
       "id": "c_3I3iElzlB",
-      "body": "2026-12-15: two muster-seam workspace tests failed once under load in a ./dev --changed run (Codex pasted-status work) and passed the gate's isolated rerun: workspace::an_inbound_close_and_raise_wait_for_the_shell_without_an_echo and workspace::a_window_closed_at_the_daemon_while_muster_was_not_running_is_shut_at_launch, both NotThere 'no window is called window-2' at workspace.rs:1174.",
+      "body": "2026-12-15: two zeno-seam workspace tests failed once under load in a ./dev --changed run (Codex pasted-status work) and passed the gate's isolated rerun: workspace::an_inbound_close_and_raise_wait_for_the_shell_without_an_echo and workspace::a_window_closed_at_the_daemon_while_zeno_was_not_running_is_shut_at_launch, both NotThere 'no window is called window-2' at workspace.rs:1174.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378175798
     },

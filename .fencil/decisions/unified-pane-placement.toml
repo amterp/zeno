@@ -1,7 +1,7 @@
 id = "unified-pane-placement"
 question = "How do CLI verbs that create a pane specify where the new pane goes?"
 tags = ["cli", "panes", "canvas", "messaging"]
-paths = ["crates/muster-cli/src/args.rs", "crates/muster-cli/src/messaging.rs", "proto/muster.proto", "crates/muster-seam/src/handler.rs"]
+paths = ["crates/zeno-cli/src/args.rs", "crates/zeno-cli/src/messaging.rs", "proto/zeno.proto", "crates/zeno-seam/src/handler.rs"]
 
 [[revisions]]
 id = "a8lahf79"

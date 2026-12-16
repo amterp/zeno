@@ -1,5 +1,5 @@
 {
-  "muster": {
+  "zeno": {
     "SessionStart": [
       {"type": "command", "command": "python3 ./report.py hook", "timeout": 5}
     ],

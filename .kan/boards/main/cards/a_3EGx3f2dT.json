@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796818674821,
   "creator": "Alexander Terp",
-  "description": "In crates/muster-daemon/src/messages/mod.rs, recovering from a failed handover rebuilds the messaging service from the store, which resets group_defaults. The plugin worker only pushes group_defaults again when their revision changes, so muster.group_defaults{} settings stay lost until a plugin changes them.",
+  "description": "In crates/zeno-daemon/src/messages/mod.rs, recovering from a failed handover rebuilds the messaging service from the store, which resets group_defaults. The plugin worker only pushes group_defaults again when their revision changes, so zeno.group_defaults{} settings stay lost until a plugin changes them.",
   "id": "a_3EGx3f2dT",
   "position": "YmI",
   "provenance": "agent-approved",

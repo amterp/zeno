@@ -5,7 +5,7 @@
   "column": "backlog-lo",
   "created_at_millis": 1790617333102,
   "creator": "Alexander Terp",
-  "description": "The hooks adapter (a Stop hook running muster msg wait as asyncRewake) was measured on macOS with Claude Code 2.1.283, including a 65-minute idle wake. Nothing has measured it on Linux, where amterp's devenv agents run.",
+  "description": "The hooks adapter (a Stop hook running zeno msg wait as asyncRewake) was measured on macOS with Claude Code 2.1.283, including a 65-minute idle wake. Nothing has measured it on Linux, where amterp's devenv agents run.",
   "id": "a_2YIvpji9s",
   "parent": "a_2Y3ODvuwa",
   "position": "b04",

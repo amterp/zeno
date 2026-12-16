@@ -1,7 +1,7 @@
 id = "bundled-static-linux-daemons"
-question = "How are remote muster-daemon binaries and their shell-integration assets packaged and installed onto SSH hosts?"
+question = "How are remote zeno-daemon binaries and their shell-integration assets packaged and installed onto SSH hosts?"
 tags = ["architecture", "daemon", "packaging", "ssh", "licensing"]
-paths = ["crates/muster-daemon/src/main.rs", "crates/muster-daemon/src/data.rs", "crates/muster-daemon-client/src/install.rs", "crates/muster-daemon-client/src/remote.rs", "crates/muster-vt/build.rs", "dev"]
+paths = ["crates/zeno-daemon/src/main.rs", "crates/zeno-daemon/src/data.rs", "crates/zeno-daemon-client/src/install.rs", "crates/zeno-daemon-client/src/remote.rs", "crates/zeno-vt/build.rs", "dev"]
 
 [[revisions]]
 id = "6tgtadie"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The macOS app bundle carries cross-compiled static Linux muster-daemon binaries (x86_64 and aarch64 musl) alongside its macOS daemon. Remote installation copies the matching daemon and its bundled assets from the app over SSH with no network download. The muster-daemon-data directory ships as separate files beside the daemon rather than compiled bytes because Ghostty's bash and zsh integration scripts are GPLv3 while the daemon is Apache-2.0.
+The macOS app bundle carries cross-compiled static Linux zeno-daemon binaries (x86_64 and aarch64 musl) alongside its macOS daemon. Remote installation copies the matching daemon and its bundled assets from the app over SSH with no network download. The zeno-daemon-data directory ships as separate files beside the daemon rather than compiled bytes because Ghostty's bash and zsh integration scripts are GPLv3 while the daemon is Apache-2.0.
 '''
 why = '''
 Bundling the Linux daemons makes the app and whatever it installs one tested unit and works on SSH hosts without internet access. Shipping GPLv3 shell integration scripts as separate aggregated files preserves the daemon's Apache-2.0 license. Rejected: downloading remote daemons at install time fails offline, and embedding the scripts mixes GPLv3 into an Apache-2.0 binary.
@@ -21,4 +21,4 @@ Bundling the Linux daemons makes the app and whatever it installs one tested uni
   by = "other"
   date = 2026-09-27
   source = "docs/mip/0003-own-daemon.md"
-  note = "MIP-3 sections 3 and 12 define bundled static Linux musl daemons, SSH bundle install, and separate GPLv3 muster-daemon-data files."
+  note = "MIP-3 sections 3 and 12 define bundled static Linux musl daemons, SSH bundle install, and separate GPLv3 zeno-daemon-data files."

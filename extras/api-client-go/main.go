@@ -1,8 +1,8 @@
-// Command api-client-go is a client of Muster's daemon API, written against bindings generated
-// from `muster docs api --schema` and nothing else of Muster's. It subscribes to every topic,
+// Command api-client-go is a client of Zeno's daemon API, written against bindings generated
+// from `zeno docs api --schema` and nothing else of Zeno's. It subscribes to every topic,
 // makes a pane, and reads the pane's text, printing what the daemon said at each step.
 //
-// Usage: api-client-go [socket]. Without one it uses $MUSTER_DAEMON_SOCKET, as a pane has.
+// Usage: api-client-go [socket]. Without one it uses $ZENO_DAEMON_SOCKET, as a pane has.
 package main
 
 import (
@@ -17,19 +17,19 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	api "github.com/amterp/muster/extras/api-client-go/musterapi"
+	api "github.com/amterp/zeno/extras/api-client-go/zenoapi"
 )
 
 // The version of the schema this client was generated from, which the daemon judges it by.
 var speaks = &api.Version{Major: 0, Minor: 8}
 
 func main() {
-	socket := os.Getenv("MUSTER_DAEMON_SOCKET")
+	socket := os.Getenv("ZENO_DAEMON_SOCKET")
 	if len(os.Args) > 1 {
 		socket = os.Args[1]
 	}
 	if socket == "" {
-		fail("name a daemon's socket, or run this in a Muster pane")
+		fail("name a daemon's socket, or run this in a Zeno pane")
 	}
 	connection, err := net.Dial("unix", socket)
 	if err != nil {

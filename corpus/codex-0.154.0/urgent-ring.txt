@@ -8,7 +8,7 @@ reasoning effort, -a on-request, in a 100x30 pseudo-terminal driven by scratch s
 At the approval prompt for "echo hi > made.txt" (read-only sandbox), its title "[ . ] Action
 Required", options drawn as "› 1. Yes, proceed (y)", "2. Yes, and don't ask again ... (p)", "3.
 No, and tell Codex what to do differently (esc)", one bracketed paste of a ring's line, no Return:
-    ESC[200~[muster] review: 1 new (#4), 1 urgent, 1 to you, from director. Read it now, before you go on: muster msg read --group reviewESC[201~
+    ESC[200~[zeno] review: 1 new (#4), 1 urgent, 1 to you, from director. Read it now, before you go on: zeno msg read --group reviewESC[201~
     3 s later: the same prompt, "Press enter to confirm or esc to cancel"; made.txt not created
     Esc: "✗ You canceled the request"; the composer below empty - the paste was dropped
 
@@ -22,7 +22,7 @@ At work on "Run the shell command sleep 15, and then say done.", the composer em
     once sleep returned: "› Before you go on, say the word PINEAPPLE." then "• PINEAPPLE"
 
 A ring whose last word holds an `@`, as a wake in a group with the human ends, pasted at work:
-    ESC[200~... Read it now, before you go on: muster msg read --group @human+workerESC[201~
+    ESC[200~... Read it now, before you go on: zeno msg read --group @human+workerESC[201~
     1.5 s later, below the composer: "no matches", "enter insert · esc close · ←/→ switch search
     modes   [All Results]   Filesystem Only    Plugins" - Codex's file search, open on the last
     word, which a Return would answer

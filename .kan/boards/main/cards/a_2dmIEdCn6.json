@@ -15,14 +15,14 @@
     },
     {
       "id": "c_2izzeb94Z",
-      "body": "Third sighting, from tooling feedback, 2026-10-15 (0.16.0, devenv daemon), with a different reason to restart: 12 Claude Code and Codex agents had to pick up a changed `HTTPS_PROXY`, each resuming its conversation. With no verb for it, the agent doing it found each agent's pid by `MUSTER_PANE` in `/proc/\u003cpid\u003e/environ`, read the session id from Claude Code's `~/.claude/sessions/\u003cpid\u003e.json` and the flags from `/proc/\u003cpid\u003e/cmdline`, then for each pane: `--key esc`, wait for idle, `/exit`, poll the pid, and type `cd \u003ccwd\u003e \u0026\u0026 \u003clauncher\u003e --resume \u003cid\u003e`. Codex's main thread id had to be dug out of a sub-agent rollout's `parent_thread_id`. So a restart request would want an optional changed environment (`--env K=V`) as well as the session and flags. `muster window --json` giving the reported session id and launch command would have saved most of the digging: card a_2izzYTOC6.",
+      "body": "Third sighting, from tooling feedback, 2026-10-15 (0.16.0, devenv daemon), with a different reason to restart: 12 Claude Code and Codex agents had to pick up a changed `HTTPS_PROXY`, each resuming its conversation. With no verb for it, the agent doing it found each agent's pid by `ZENO_PANE` in `/proc/\u003cpid\u003e/environ`, read the session id from Claude Code's `~/.claude/sessions/\u003cpid\u003e.json` and the flags from `/proc/\u003cpid\u003e/cmdline`, then for each pane: `--key esc`, wait for idle, `/exit`, poll the pid, and type `cd \u003ccwd\u003e \u0026\u0026 \u003clauncher\u003e --resume \u003cid\u003e`. Codex's main thread id had to be dug out of a sub-agent rollout's `parent_thread_id`. So a restart request would want an optional changed environment (`--env K=V`) as well as the session and flags. `zeno window --json` giving the reported session id and launch command would have saved most of the digging: card a_2izzYTOC6.",
       "author": "Alexander Terp",
       "created_at_millis": 1792197594573
     }
   ],
   "created_at_millis": 1791426126169,
   "creator": "Alexander Terp",
-  "description": "Raised 2026-10-07 with the stuck state (GitHub issue #1 part 2). The notice for a program that stopped reading its input now names the program and offers no Reattach, since reattaching cannot help. The way out is interrupting the program, or ending it and resuming its session - but Muster has no request that restarts an agent in place, and adding one is destructive enough to need its own decision: what it kills, whether it resumes the session with the flags it ran with (the daemon-restart resume path already knows how), and what it asks first.",
+  "description": "Raised 2026-10-07 with the stuck state (GitHub issue #1 part 2). The notice for a program that stopped reading its input now names the program and offers no Reattach, since reattaching cannot help. The way out is interrupting the program, or ending it and resuming its session - but Zeno has no request that restarts an agent in place, and adding one is destructive enough to need its own decision: what it kills, whether it resumes the session with the flags it ran with (the daemon-restart resume path already knows how), and what it asks first.",
   "id": "a_2dmIEdCn6",
   "position": "YwX",
   "title": "🔁 Restart a stuck agent from its notice",

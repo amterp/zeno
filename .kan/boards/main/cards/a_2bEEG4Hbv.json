@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_2zAUAOTY7",
-      "body": "2026-11-13: measured on Codex 0.167.2 (corpus/codex-0.167.2/session-names.txt, session-name-metadata.json, observation section 9). Hooks carry no name and no rename event; the only source that tells an explicit rename from an automatic title is Codex's private state_5.sqlite (threads.name). Needs the owner's decision on whether Muster reads that.",
+      "body": "2026-11-13: measured on Codex 0.167.2 (corpus/codex-0.167.2/session-names.txt, session-name-metadata.json, observation section 9). Hooks carry no name and no rename event; the only source that tells an explicit rename from an automatic title is Codex's private state_5.sqlite (threads.name). Needs the owner's decision on whether Zeno reads that.",
       "author": "Alexander Terp",
       "created_at_millis": 1794586814042
     }

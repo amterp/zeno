@@ -1,0 +1,32 @@
+id = "zeno-own-message-ui"
+question = "Does Zeno let the human read and answer messages through operating-system notification banners, or in Zeno's own UI?"
+tags = ["ui", "banner", "conversation", "notifications", "architecture"]
+paths = ["crates/zeno-core/src/banners.rs", "crates/zeno-seam/src/session/banners.rs", "Sources/ZenoMac/Banners.swift", "Sources/ZenoMac/Conversation.swift", "Sources/ZenoMac/Notifications.swift"]
+
+[[revisions]]
+id = "gm3sfqc0"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+A person reads and answers messages in Zeno's own UI, never through operating-system notification banners.
+'''
+why = '''
+Keeping interactive message UI inside Zeno gives full control over layout, Markdown rendering, and offered-answer buttons that fill a reply before sending. In a hedged follow-up ("Yeah, I think we'd keep the macOS notification as a pointer"), the owner left room for a system notification pointer without ruling on it. Today Zeno posts that system notification when it is not in front or has no window drawing banners, and may show a lone `@zeno` message's text as its preview. Rejected: operating-system notification reply banners cannot prefill a picked answer and tie interaction to OS notification limits.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-24
+  quote = '''
+I don't want macOS banners, like notification banners, to be how we interact with this. I think the more vertically integrated we are, the better an experience we can deliver with Zeno, as we learned when we got rid of Herdr.
+'''
+  note = "Clarifying that message interaction belongs in Zeno's own UI."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 section 5 records Zeno's own interactive message banner and conversation UI."

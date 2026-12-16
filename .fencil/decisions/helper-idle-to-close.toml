@@ -1,7 +1,7 @@
 id = "helper-idle-to-close"
 question = "When does a helper whose maker has closed count as idle, and so close?"
 tags = ["helpers", "daemon"]
-paths = ["crates/muster-daemon/src/messages/parents.rs", "crates/muster-daemon/src/messages/presence.rs"]
+paths = ["crates/zeno-daemon/src/messages/parents.rs", "crates/zeno-daemon/src/messages/presence.rs"]
 
 [[revisions]]
 id = "xcm88vjv"

@@ -10,7 +10,7 @@ and how to record it.
 
 ## 1. An idle compaction runs `PreCompact` with trigger `auto`
 
-Seen 2026-10-24 on Muster 0.18.1-dev: a Claude Code helper, idle since its last turn, printed
+Seen 2026-10-24 on Zeno 0.18.1-dev: a Claude Code helper, idle since its last turn, printed
 `Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in
 settings.json` about an hour later. Its context ring went to 0%, and 58 s later its maker was told
 it had gone idle without posting since it went to work. A second idle helper did the same that day.
@@ -27,20 +27,20 @@ to 100,000 at the least. `"idleCompaction": false` in settings turns it off.
 
 ## 2. Not recorded
 
-- What the screen shows while it compacts, and whether Muster's screen rules read that as
+- What the screen shows while it compacts, and whether Zeno's screen rules read that as
   working before or after the `PreCompact` report lands. The incident shows they read it as
   working.
 - Whether `PostCompact`, `SessionStart` with source `compact`, or `Stop` follow it.
 
 Recording it needs a session over 100,000 tokens, started with
-`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000` and enrolled in the experiment, in a Muster pane with
-`extras/claude-code` installed, left idle about 55 minutes. Muster's run log, and `muster pane read`
+`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000` and enrolled in the experiment, in a Zeno pane with
+`extras/claude-code` installed, left idle about 55 minutes. Zeno's run log, and `zeno pane read`
 taken around the notice, would answer both questions.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 `extras/claude-code` answers `PreCompact` with matcher `auto` by reporting `--compacting`. The
-daemon takes the turn that compaction shows as for a chore, as it takes a compaction Muster typed,
+daemon takes the turn that compaction shows as for a chore, as it takes a compaction Zeno typed,
 whether the report comes before the screen shows the turn begin or after (MIP-7, section 4). A
 compaction in the middle of a turn somebody typed, or of one begun long before, leaves that turn
 as it was.

@@ -1,7 +1,7 @@
 {
   "concept": "banners",
   "source": "authored",
-  "citation": "MIP-9, section 5 (docs/mip/0009-group-conversation.md), and the rules an adversarial review set on kan a_2naAacfIB: the banner holds the message it shows, a reply never reads the group, @muster takes no reply, and a reply that failed keeps its words. Holding a banner while the human writes, and saying what waits behind it, are the implementation's own reading of 'a reply goes to that author whatever arrives since'.",
+  "citation": "MIP-9, section 5 (docs/mip/0009-group-conversation.md), and the rules an adversarial review set on kan a_2naAacfIB: the banner holds the message it shows, a reply never reads the group, @zeno takes no reply, and a reply that failed keeps its words. Holding a banner while the human writes, and saying what waits behind it, are the implementation's own reading of 'a reply goes to that author whatever arrives since'.",
   "why": "The banner is where the human answers agents without leaving their pane. A reply that went to the wrong author, a reply that read somebody else's question away, or a banner that vanished with the human's words in it are each worse than having no banner, and none of them shows up as a crash.",
   "cases": [
     {
@@ -293,44 +293,44 @@
       }
     },
     {
-      "name": "Muster's own message takes no reply",
-      "why": "@muster is never an addressee, so its banner shows what Muster said and offers no reply field, and a reply sent anyway is refused.",
+      "name": "Zeno's own message takes no reply",
+      "why": "@zeno is never an addressee, so its banner shows what Zeno said and offers no reply field, and a reply sent anyway is refused.",
       "given": {
         "steps": [
-          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
-          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter closed with its helpers running" },
+          { "notice": "g", "last": 4, "count": 1, "from": ["@zeno"] },
+          { "fetched": "g", "seq": 4, "author": "@zeno", "body": "otter closed with its helpers running" },
           { "reply": "g", "seq": 4, "body": "ok" }
         ]
       },
       "expect": {
         "fetch": ["g#4"],
-        "said": ["refused: @muster is Muster itself, which nobody can address, so nothing was sent"],
-        "stack": [{ "group": "g", "seq": 4, "author": "Muster", "replyable": false }]
+        "said": ["refused: @zeno is Zeno itself, which nobody can address, so nothing was sent"],
+        "stack": [{ "group": "g", "seq": 4, "author": "Zeno", "replyable": false }]
       }
     },
     {
-      "name": "Muster's question that offers answers takes a reply",
-      "why": "A plugin asks the person through Muster (docs/contracts.md, section 5.9). The banner is the only place the person meets the question, so it has to take an answer there, though its author can be addressed by nobody.",
+      "name": "Zeno's question that offers answers takes a reply",
+      "why": "A plugin asks the person through Zeno (docs/contracts.md, section 5.9). The banner is the only place the person meets the question, so it has to take an answer there, though its author can be addressed by nobody.",
       "given": {
         "steps": [
-          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
-          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"], "recommended": "No" }
+          { "notice": "g", "last": 4, "count": 1, "from": ["@zeno"] },
+          { "fetched": "g", "seq": 4, "author": "@zeno", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"], "recommended": "No" }
         ]
       },
       "expect": {
         "fetch": ["g#4"],
         "stack": [
-          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "recommended": "No", "replyable": true }
+          { "group": "g", "seq": 4, "author": "Zeno", "answers": "Yes / No", "recommended": "No", "replyable": true }
         ]
       }
     },
     {
-      "name": "an answer picked under Muster's question is posted to nobody and answers it",
-      "why": "The reply names the question and the option, which is how the group's home finds the plugin that asked. It is addressed to nobody: Muster cannot be, and no agent in the group is being told anything.",
+      "name": "an answer picked under Zeno's question is posted to nobody and answers it",
+      "why": "The reply names the question and the option, which is how the group's home finds the plugin that asked. It is addressed to nobody: Zeno cannot be, and no agent in the group is being told anything.",
       "given": {
         "steps": [
-          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
-          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "notice": "g", "last": 4, "count": 1, "from": ["@zeno"] },
+          { "fetched": "g", "seq": 4, "author": "@zeno", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
           { "pick": "g", "seq": 4, "answer": 1 },
           { "reply": "g", "seq": 4, "body": "" }
         ]
@@ -341,17 +341,17 @@
           "to nobody, answering #4 with Yes: \"Answer: Yes\""
         ],
         "stack": [
-          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "picked": "Yes", "sent": "pending: ", "replyable": false }
+          { "group": "g", "seq": 4, "author": "Zeno", "answers": "Yes / No", "picked": "Yes", "sent": "pending: ", "replyable": false }
         ]
       }
     },
     {
-      "name": "words typed under Muster's question answer it in words",
+      "name": "words typed under Zeno's question answer it in words",
       "why": "A reply with no option picked can go to nobody but the question, so it answers the question with what was typed, and the plugin reads the words rather than an option.",
       "given": {
         "steps": [
-          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
-          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "notice": "g", "last": 4, "count": 1, "from": ["@zeno"] },
+          { "fetched": "g", "seq": 4, "author": "@zeno", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
           { "reply": "g", "seq": 4, "body": "raise its limit to 5 first" }
         ]
       },
@@ -361,17 +361,17 @@
           "to nobody, answering #4 in words: \"raise its limit to 5 first\""
         ],
         "stack": [
-          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "sent": "pending: raise its limit to 5 first", "replyable": false }
+          { "group": "g", "seq": 4, "author": "Zeno", "answers": "Yes / No", "sent": "pending: raise its limit to 5 first", "replyable": false }
         ]
       }
     },
     {
-      "name": "Muster's question takes no second answer while the first is being sent",
+      "name": "Zeno's question takes no second answer while the first is being sent",
       "why": "The plugin hears each answer the group holds, so a second click while the first is on its way would be a second answer to one question.",
       "given": {
         "steps": [
-          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
-          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "notice": "g", "last": 4, "count": 1, "from": ["@zeno"] },
+          { "fetched": "g", "seq": 4, "author": "@zeno", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
           { "pick": "g", "seq": 4, "answer": 2 },
           { "reply": "g", "seq": 4, "body": "" },
           { "pick": "g", "seq": 4, "answer": 1 },
@@ -386,7 +386,7 @@
           "refused: a reply from this banner is still being sent; it was not sent again"
         ],
         "stack": [
-          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "picked": "No", "sent": "pending: ", "replyable": false }
+          { "group": "g", "seq": 4, "author": "Zeno", "answers": "Yes / No", "picked": "No", "sent": "pending: ", "replyable": false }
         ]
       }
     },
@@ -542,7 +542,7 @@
     },
     {
       "name": "notifications for messages turned off raise no banner and take down the idle ones",
-      "why": "`[notifications] messages = false` and mute take Muster's banner away as they take the operating system's; a banner holding the human's words stays, so nothing they wrote is lost.",
+      "why": "`[notifications] messages = false` and mute take Zeno's banner away as they take the operating system's; a banner holding the human's words stays, so nothing they wrote is lost.",
       "given": {
         "steps": [
           { "notice": "a", "last": 1, "count": 1, "from": ["x"] },
@@ -853,7 +853,7 @@
     },
     {
       "name": "a pair group deleted and made again raises a banner for its first message after a dismissal",
-      "why": "A pair group is named for its two members and its log has the same shape each time it is made, so the new group's first message has the number the old one's had. The old group's notice went with it, and so did what the human dismissed there; held against the new group, its first message would raise nothing while Muster in front keeps the operating system's notification away too.",
+      "why": "A pair group is named for its two members and its log has the same shape each time it is made, so the new group's first message has the number the old one's had. The old group's notice went with it, and so did what the human dismissed there; held against the new group, its first message would raise nothing while Zeno in front keeps the operating system's notification away too.",
       "given": {
         "steps": [
           { "notice": "@human+otter", "last": 4, "count": 1, "from": ["otter"] },

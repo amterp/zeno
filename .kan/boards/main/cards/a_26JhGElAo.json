@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_26LBHPCtO",
-      "body": "The control plane is connection-per-request: herdr answers a request and closes the socket, so every intent Muster dispatches pays a connect() (docs/observations/herdr-0.8.0.md section 6). That belongs in the input-to-glyph budget, and it is a per-intent cost rather than a per-byte one, so it scales with interaction rate rather than output volume.",
+      "body": "The control plane is connection-per-request: herdr answers a request and closes the socket, so every intent Zeno dispatches pays a connect() (docs/observations/herdr-0.8.0.md section 6). That belongs in the input-to-glyph budget, and it is a per-intent cost rather than a per-byte one, so it scales with interaction rate rather than output volume.",
       "author": "Alexander Terp",
       "created_at_millis": 1786485319318
     },

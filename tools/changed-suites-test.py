@@ -43,17 +43,17 @@ def refused(*files):
 
 
 def a_crate_nothing_is_built_from_runs_alone():
-    # muster-adapters has the test that reads every crate's source.
-    expect(["crates/muster-cli/src/dial.rs"], exactly={"muster-cli", "muster-adapters"})
+    # zeno-adapters has the test that reads every crate's source.
+    expect(["crates/zeno-cli/src/dial.rs"], exactly={"zeno-cli", "zeno-adapters"})
 
 
 def a_crates_tests_run_that_crate_alone():
-    expect(["crates/muster-daemon/tests/daemon/doorbell.rs"],
-           exactly={"muster-daemon", "muster-adapters"})
+    expect(["crates/zeno-daemon/tests/daemon/doorbell.rs"],
+           exactly={"zeno-daemon", "zeno-adapters"})
 
 
 def a_test_module_no_other_can_use_runs_alone():
-    tests = "crates/muster-daemon/tests/daemon/"
+    tests = "crates/zeno-daemon/tests/daemon/"
     used, alone, another = (f"{tests}{name}.rs" for name in ("used", "alone", "another"))
     sources = {used: "pub fn pane() {}", alone: "#[test]\nfn it_publishes() {}", another: "",
                f"{tests}main.rs": "mod alone;", f"{tests}support/mod.rs": ""}
@@ -68,62 +68,62 @@ def a_test_module_no_other_can_use_runs_alone():
 
     assert modules(alone) == ["alone", "migration"]
     assert modules(another, alone, "docs/origin.md") == ["alone", "another", "migration"]
-    assert modules(alone, "crates/muster-cli/src/dial.rs") == ["alone", "migration"]
+    assert modules(alone, "crates/zeno-cli/src/dial.rs") == ["alone", "migration"]
     for other in (used, f"{tests}main.rs", f"{tests}deleted.rs", f"{tests}support/mod.rs",
-                  f"{tests}agy-peer.sh", "crates/muster-daemon/src/main.rs", "crates/muster-core/src/lib.rs"):
+                  f"{tests}agy-peer.sh", "crates/zeno-daemon/src/main.rs", "crates/zeno-core/src/lib.rs"):
         assert modules(alone, other) == [], other
-    assert modules(used) == [] and modules("crates/muster-cli/src/dial.rs") == []
+    assert modules(used) == [] and modules("crates/zeno-cli/src/dial.rs") == []
 
 
 def a_crate_runs_what_is_built_from_it():
-    expect(["crates/muster-core/src/lib.rs"], swift=True,
-           rust={"muster-core", "muster-seam", "muster-cli", "muster-daemon", "muster-bridge"})
-    expect(["crates/muster-seam/src/lib.rs"], swift=True,
-           rust={"muster-seam", "muster-cli", "muster-bridge"})
+    expect(["crates/zeno-core/src/lib.rs"], swift=True,
+           rust={"zeno-core", "zeno-seam", "zeno-cli", "zeno-daemon", "zeno-bridge"})
+    expect(["crates/zeno-seam/src/lib.rs"], swift=True,
+           rust={"zeno-seam", "zeno-cli", "zeno-bridge"})
 
 
 def the_daemon_runs_everything_that_starts_one():
-    expect(["crates/muster-daemon/src/main.rs"],
-           rust={"muster-daemon", "muster-seam", "muster-cli", "muster-bridge", "muster-daemon-client"})
+    expect(["crates/zeno-daemon/src/main.rs"],
+           rust={"zeno-daemon", "zeno-seam", "zeno-cli", "zeno-bridge", "zeno-daemon-client"})
 
 
 def a_file_a_crate_names_runs_that_crate():
-    expect(["docs/cli/msg.md"], exactly={"muster-cli"})
-    expect(["docs/configuration.md"], exactly={"muster-cli"})
-    expect(["docs/mip/0004-agent-messaging.md"], exactly={"muster-msg"})
+    expect(["docs/cli/msg.md"], exactly={"zeno-cli"})
+    expect(["docs/configuration.md"], exactly={"zeno-cli"})
+    expect(["docs/mip/0004-agent-messaging.md"], exactly={"zeno-msg"})
     expect(["extras/harnesses/claude/plugin/hooks/hooks.json"], swift=True,
-           rust={"muster-daemon", "muster-cli", "muster-detect", "muster-adapters"})
-    expect(["plugins/compaction/init.lua"], swift=True, rust={"muster-daemon", "muster-lua"})
-    expect(["crates/muster-daemon/tests/fixtures/canvas/pixel.png"], rust={"muster-cli"})
+           rust={"zeno-daemon", "zeno-cli", "zeno-detect", "zeno-adapters"})
+    expect(["plugins/compaction/init.lua"], swift=True, rust={"zeno-daemon", "zeno-lua"})
+    expect(["crates/zeno-daemon/tests/fixtures/canvas/pixel.png"], rust={"zeno-cli"})
 
 
 def what_the_daemon_is_given_runs_everything_that_starts_one():
-    for program in ("ghostty", "muster", "muster-open"):
-        expect([f"packaging/muster-daemon-data/bin/{program}"],
-               rust={"muster-daemon", "muster-daemon-client", "muster-cli", "muster-seam"})
+    for program in ("ghostty", "zeno", "zeno-open"):
+        expect([f"packaging/zeno-daemon-data/bin/{program}"],
+               rust={"zeno-daemon", "zeno-daemon-client", "zeno-cli", "zeno-seam"})
 
 
 def anything_compiled_into_a_crate_runs_the_test_that_reads_them_all():
-    for path in ("crates/muster-lua/src/prelude.lua", "crates/muster-cli/Cargo.toml"):
-        expect([path], rust={"muster-adapters"})
+    for path in ("crates/zeno-lua/src/prelude.lua", "crates/zeno-cli/Cargo.toml"):
+        expect([path], rust={"zeno-adapters"})
 
 
 def the_schemas_run_both_sides_of_them():
-    expect(["proto/muster.proto"], swift=True, rust={"muster-proto", "muster-seam", "muster-cli"})
-    expect(["proto/muster_api.proto"], rust={"muster-api", "muster-daemon", "muster-cli"})
-    expect(["proto/muster_daemon.proto"], swift=True,
-           rust={"muster-daemon-proto", "muster-daemon", "muster-daemon-client"})
+    expect(["proto/zeno.proto"], swift=True, rust={"zeno-proto", "zeno-seam", "zeno-cli"})
+    expect(["proto/zeno_api.proto"], rust={"zeno-api", "zeno-daemon", "zeno-cli"})
+    expect(["proto/zeno_daemon.proto"], swift=True,
+           rust={"zeno-daemon-proto", "zeno-daemon", "zeno-daemon-client"})
 
 
 def the_corpus_runs_every_driver():
     expect(["corpus/conformance/keymap.json"], swift=True,
-           rust={"muster-core", "muster-vt", "muster-msg", "muster-detect", "muster-daemon"})
-    expect(["corpus/snapshots/any.txt"], rust={"muster-core", "muster-vt"})
-    expect(["corpus/snapshots/helper-list-order.txt"], rust={"muster-core", "muster-vt"}, swift=True)
+           rust={"zeno-core", "zeno-vt", "zeno-msg", "zeno-detect", "zeno-daemon"})
+    expect(["corpus/snapshots/any.txt"], rust={"zeno-core", "zeno-vt"})
+    expect(["corpus/snapshots/helper-list-order.txt"], rust={"zeno-core", "zeno-vt"}, swift=True)
 
 
 def the_shell_runs_swift_alone():
-    for path in ("Sources/MusterMac/Any.swift", "Tests/MusterMacTests/Any.swift", "Package.swift"):
+    for path in ("Sources/ZenoMac/Any.swift", "Tests/ZenoMacTests/Any.swift", "Package.swift"):
         expect([path], exactly=set(), swift=True)
 
 
@@ -137,7 +137,7 @@ def the_gate_runs_the_tests_of_what_changed():
     expect(["tools/linux-run/build-tests"], exactly=set(), gate={"test-build-tests.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
-    expect(["tools/install-main"], rust={"muster-cli"}, gate={"install-release-test.py", *READ_EVERY_TOOL})
+    expect(["tools/install-main"], rust={"zeno-cli"}, gate={"install-release-test.py", *READ_EVERY_TOOL})
     expect(["release"], exactly=set(), gate={"release-test.py"})
 
 
@@ -173,7 +173,7 @@ def prose_runs_nothing_and_is_not_refused():
     selection = chosen("docs/origin.md", ".kan/boards/main/cards/x.json", "README.md")
     assert selection.suites() == {} and len(selection.no_suite) == 3, selection.suites()
     # Beside a file some suite reads, it changes nothing.
-    expect(["docs/origin.md", "crates/muster-cli/src/dial.rs"], rust={"muster-cli"})
+    expect(["docs/origin.md", "crates/zeno-cli/src/dial.rs"], rust={"zeno-cli"})
 
 
 def a_file_in_no_table_is_refused():
@@ -183,7 +183,7 @@ def a_file_in_no_table_is_refused():
 
 def choosing_nothing_for_a_real_change_is_refused():
     assert "Nothing has changed" in refused()
-    selection = changed.Selection(WORKSPACE, {"crates/muster-cli/src/dial.rs"})
+    selection = changed.Selection(WORKSPACE, {"crates/zeno-cli/src/dial.rs"})
     selection.rust.clear()
     try:
         selection.check()
@@ -211,7 +211,7 @@ def a_change_to_what_is_skipped_has_it_counted():
     suites = 'SKIPPED_SUITES = [\n    { "suite": "a", "skipped": 1 },\n]\n'
 
     def differs(change, beside={}):
-        with tempfile.TemporaryDirectory(prefix="muster-changed-skips-") as directory:
+        with tempfile.TemporaryDirectory(prefix="zeno-changed-skips-") as directory:
             repo = Path(directory)
             git(repo, "init", "-b", "main")
             for name, source in {"ran.rs": ran, "skipped.rs": skipped, "dev": suites, "notes.md": ran, **beside}.items():
@@ -265,7 +265,7 @@ def a_change_to_what_is_skipped_has_it_counted():
 
 
 def what_changed_is_committed_uncommitted_and_new_files():
-    with tempfile.TemporaryDirectory(prefix="muster-changed-suites-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-changed-suites-") as directory:
         repo = Path(directory)
         git(repo, "init", "-b", "main")
         for name in ("kept", "edited", "moved", "gone"):

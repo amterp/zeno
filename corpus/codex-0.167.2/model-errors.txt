@@ -23,7 +23,7 @@ The natural give-up outcome for connection failure is not reached in this observ
 HTTP controls: independent custom loopback servers return 400 or 503, with both provider retry settings zero.
 The native duration_ms values are 104 ms (400) and 77 ms (503), with no assistant message.
 Neither case fires Stop or Interrupt before the local input check more than 30 seconds later.
-Muster initially retains working/reported, then first samples done/unreported at 10.7 s (400)
+Zeno initially retains working/reported, then first samples done/unreported at 10.7 s (400)
 and 10.4 s (503). No declared wait is present. Both accept the local shell input check.
 These controls establish HTTP-error termination only, not connection-refused termination.
 

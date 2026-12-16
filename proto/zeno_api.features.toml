@@ -1,0 +1,134 @@
+# Each row covers a protobuf field introduced above the oldest API minor served. Put request
+# options in [[options]] and answer and event fields in [[fields]]. Each row has a fully
+# qualified field name, the minor that added it, and the entry in Welcome that covers it.
+# API 0.8 is the current floor.
+
+[[fields]]
+field = "zeno.api.PaneDecoration.color"
+minor = 9
+entry = "pane.decorations.color"
+
+[[fields]]
+field = "zeno.api.Facts.context_window_tokens"
+minor = 9
+entry = "pane.facts.context_window_tokens"
+
+[[fields]]
+field = "zeno.api.PaneWait.deadline_ms"
+minor = 10
+entry = "pane.wait.deadline_ms"
+
+[[fields]]
+field = "zeno.api.Pane.crash"
+minor = 10
+entry = "pane.crash"
+
+[[fields]]
+field = "zeno.api.PluginAction.menus"
+minor = 11
+entry = "plugin.actions.menus"
+
+[[fields]]
+field = "zeno.api.PluginAction.when"
+minor = 11
+entry = "plugin.actions.when"
+
+[[fields]]
+field = "zeno.api.PluginAction.run_on"
+minor = 11
+entry = "plugin.actions.run_on"
+
+[[fields]]
+field = "zeno.api.Post.author_kind"
+minor = 11
+entry = "msg.post.author_kind"
+
+[[fields]]
+field = "zeno.api.Event.pane_forgotten"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "zeno.api.PaneClosed.reopenable"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "zeno.api.Snapshot.reopenable_panes"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "zeno.api.Event.plugin_holdings"
+minor = 11
+entry = "msg.peer_plugin_holdings"
+
+[[fields]]
+field = "zeno.api.Snapshot.plugin_holdings"
+minor = 11
+entry = "msg.peer_plugin_holdings"
+
+[[options]]
+field = "zeno.api.NewPane.env"
+minor = 11
+entry = "pane.new.env"
+
+[[options]]
+field = "zeno.api.NewPane.tab"
+minor = 11
+entry = "pane.new.tab"
+
+[[options]]
+field = "zeno.api.NewPane.window"
+minor = 11
+entry = "pane.new.window"
+
+[[options]]
+field = "zeno.api.NewPane.split"
+minor = 11
+entry = "pane.new.split"
+
+[[options]]
+field = "zeno.api.NewPane.floating"
+minor = 11
+entry = "pane.new.floating"
+
+[[options]]
+field = "zeno.api.NewPane.scope"
+minor = 11
+entry = "pane.new.scope"
+
+[[options]]
+field = "zeno.api.NewPane.rect"
+minor = 11
+entry = "pane.new.rect"
+
+[[options]]
+field = "zeno.api.NewPane.minimized"
+minor = 11
+entry = "pane.new.minimized"
+
+[[fields]]
+field = "zeno.api.Snapshot.workspace"
+minor = 11
+entry = "workspace"
+
+[[fields]]
+field = "zeno.api.Event.workspace_changed"
+minor = 11
+entry = "workspace"
+
+[[fields]]
+field = "zeno.api.Answer.workspace"
+minor = 11
+entry = "workspace"
+
+[[fields]]
+field = "zeno.api.Answer.made_tab"
+minor = 11
+entry = "workspace.verbs"
+
+[[fields]]
+field = "zeno.api.Answer.made_window"
+minor = 11
+entry = "workspace.verbs"

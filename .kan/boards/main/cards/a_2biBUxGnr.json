@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1791120807344,
   "creator": "Alexander Terp",
-  "description": "./dev --claude-code could ask muster pane compact of a session and check it compacted, holding the manifest's compact line to each Claude Code update. Hand verification only so far (docs/observations/claude-code-2.1.289.md).",
+  "description": "./dev --claude-code could ask zeno pane compact of a session and check it compacted, holding the manifest's compact line to each Claude Code update. Hand verification only so far (docs/observations/claude-code-2.1.289.md).",
   "id": "a_2biBUxGnr",
   "position": "Yxk",
   "title": "Live-tier check of compaction",

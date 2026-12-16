@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796544150136,
   "creator": "Alexander Terp",
-  "description": "The Go client in `extras/api-client-go` is generated from `proto/muster_api.proto` and has not been regenerated since the contracts work began. Regenerate it once the schema stops changing for this release, and fix its example to the new names.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
+  "description": "The Go client in `extras/api-client-go` is generated from `proto/zeno_api.proto` and has not been regenerated since the contracts work began. Regenerate it once the schema stops changing for this release, and fix its example to the new names.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlPx7Nz",
   "position": "YpN",
   "provenance": "agent-approved",

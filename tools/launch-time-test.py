@@ -36,7 +36,7 @@ def one_slow_start_is_not_a_slow_machine():
 
 
 def a_copy_of_the_smallest_program_is_run_and_removed():
-    with tempfile.TemporaryDirectory(prefix="muster-launch-time-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-launch-time-") as directory:
         deps = Path(directory)
         said = deps / "said.txt"
         for name, padding in (("small-0a1b", ""), ("large-2c3d", "#" * 4096)):
@@ -53,7 +53,7 @@ def a_copy_of_the_smallest_program_is_run_and_removed():
 
 
 def a_directory_with_no_program_is_not_measured():
-    with tempfile.TemporaryDirectory(prefix="muster-launch-time-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-launch-time-") as directory:
         assert launch.program_ms(Path(directory)) is None
 
 

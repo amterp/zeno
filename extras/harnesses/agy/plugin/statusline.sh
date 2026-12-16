@@ -4,7 +4,7 @@
 input=$(cat; printf x)
 input=${input%x}
 
-if [ -n "$MUSTER_DAEMON" ]; then
+if [ -n "$ZENO_DAEMON" ]; then
     printf '%s' "$input" | python3 "$(dirname "$0")/report.py" status --background >/dev/null 2>&1
 fi
 

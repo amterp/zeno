@@ -103,7 +103,7 @@ import sys
 platform = sys.argv[1]
 binary = sys.argv[2]
 extra = sys.argv[3:]
-built = os.environ["MUSTER_LINUX_ROOT"]
+built = os.environ["ZENO_LINUX_ROOT"]
 actual_root = os.environ["FAKE_ACTUAL_ROOT"]
 assert binary.startswith(built + "/"), f"unexpected binary path: {binary}"
 rel = binary[len(built) + 1:]
@@ -115,7 +115,7 @@ os.execv(real_binary, [real_binary, *extra])
 def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
     checkout = root / "checkout"
     (checkout / "tools" / "linux-run").mkdir(parents=True)
-    for pkg in ("crates/muster-daemon", "crates/muster-detect", "crates/muster-msg"):
+    for pkg in ("crates/zeno-daemon", "crates/zeno-detect", "crates/zeno-msg"):
         (checkout / pkg).mkdir(parents=True)
 
     shutil.copy2(CI_SCRIPT, checkout / "tools" / "linux-run" / "ci")
@@ -130,7 +130,7 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
     stage = root / "stage"
     bin_dir = stage / "target" / target / "debug" / "deps"
     bin_dir.mkdir(parents=True)
-    built_root = "/built/elsewhere/muster"
+    built_root = "/built/elsewhere/zeno"
     # Linked to rather than packed: each run unpacks the tarball, and macOS checks every executable
     # file the first time it runs, which can take seconds.
     standin = root / "test-binary"
@@ -138,9 +138,9 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
     standin.chmod(0o755)
 
     specs = [
-        ("crates/muster-daemon", "daemon", [f"mod_{i}::test_{i}" for i in range(10)], ["slow::ignored_a", "slow::ignored_b"]),
-        ("crates/muster-detect", "detect", ["a::one", "b::two", "c::three"], []),
-        ("crates/muster-msg", "tiny", ["only::one"], ["only::ignored"]),
+        ("crates/zeno-daemon", "daemon", [f"mod_{i}::test_{i}" for i in range(10)], ["slow::ignored_a", "slow::ignored_b"]),
+        ("crates/zeno-detect", "detect", ["a::one", "b::two", "c::three"], []),
+        ("crates/zeno-msg", "tiny", ["only::one"], ["only::ignored"]),
     ]
 
     manifest_lines = [f"root\t{built_root}"]
@@ -207,7 +207,7 @@ def failed_tests_run_again(
         ran, verdicts = run({flaky: ["fail", "pass"]}, *which, "--count-file", str(count_file))
         expect(ran.returncode == 0 and verdicts == {flaky: "flaky"}, ran, verdicts)
         expect(json.loads(count_file.read_text())["passed"] == 14, ran, verdicts)
-        expect("FLAKY: 1 test" in ran.stdout and "muster-daemon:daemon" in ran.stdout, ran, verdicts)
+        expect("FLAKY: 1 test" in ran.stdout and "zeno-daemon:daemon" in ran.stdout, ran, verdicts)
         expect("::warning" not in ran.stdout, ran, verdicts)
     # In CI it is an annotation, the one sign of it on a green run.
     ran, verdicts = run({flaky: ["fail", "pass"]}, *shard, GITHUB_ACTIONS="true")
@@ -218,7 +218,7 @@ def failed_tests_run_again(
     for outcomes in (["fail"], ["fail", "pass", "fail"]):
         ran, verdicts = run({bad: outcomes, flaky: ["fail", "pass"]}, *shard)
         expect(ran.returncode == 1 and verdicts == {bad: "failed", flaky: "flaky"}, ran, verdicts)
-        ended = "error: 1 target failed:\n    `-p muster-detect --test detect`\n"
+        ended = "error: 1 target failed:\n    `-p zeno-detect --test detect`\n"
         expect(ran.stderr.endswith(ended), ran, verdicts)
 
     # So are a crash, a name no test has, and more failures than flaky tests would explain.
@@ -258,7 +258,7 @@ def shards_and_flaky_tests() -> None:
         "tiny:only::one",
     }
 
-    with tempfile.TemporaryDirectory(prefix="muster-linux-ci-shard-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="zeno-linux-ci-shard-") as tmp:
         root = Path(tmp).resolve()
         checkout, tarball, base_env = make_fixture(root, target)
         ci = checkout / "tools" / "linux-run" / "ci"
@@ -381,7 +381,7 @@ def shards_and_flaky_tests() -> None:
 
 def a_binary_that_hangs_is_ended() -> None:
     target = "x86_64-unknown-linux-musl"
-    with tempfile.TemporaryDirectory(prefix="muster-linux-ci-hang-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="zeno-linux-ci-hang-") as tmp:
         root = Path(tmp).resolve()
         checkout, tarball, base_env = make_fixture(root, target)
         ci = checkout / "tools" / "linux-run" / "ci"
@@ -392,7 +392,7 @@ def a_binary_that_hangs_is_ended() -> None:
             ran, verdicts = again(base_env, ci, root, target, tarball, outcomes, *arguments, FAKE_RUN_LOG=str(log))
             said = f"exit {ran.returncode}, {verdicts}\n{ran.stdout}\n--- stderr\n{ran.stderr}"
             # It is red, and goes on to the binaries after it.
-            assert ran.returncode == 1 and "`-p muster-daemon --test daemon`" in ran.stderr, said
+            assert ran.returncode == 1 and "`-p zeno-daemon --test daemon`" in ran.stderr, said
             assert "tiny:only::one" in log.read_text().splitlines(), said
             return ran, verdicts, said
 
@@ -402,8 +402,8 @@ def a_binary_that_hangs_is_ended() -> None:
             # binary is run again to be called flaky.
             ran, verdicts, said = run({early: ["fail", "pass"], stuck: ["hang", "pass"], unnamed: ["silent hang", "pass"]})
             assert verdicts == {early: "failed", stuck: "failed", None: "failed"}, said
-            assert re.search(rf"HUNG    muster-daemon:daemon after [\d.]+s \({stuck}\)\n", ran.stdout), said
-            assert re.search(r"HUNG    muster-detect:detect after [\d.]+s\n", ran.stdout), said
+            assert re.search(rf"HUNG    zeno-daemon:daemon after [\d.]+s \({stuck}\)\n", ran.stdout), said
+            assert re.search(r"HUNG    zeno-detect:detect after [\d.]+s\n", ran.stdout), said
             assert log.read_text().splitlines().count(f"daemon:{early}") == 1, said
 
             # Together these slow tests take longer than one test may, and they hang nothing. What the

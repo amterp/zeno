@@ -1,0 +1,28 @@
+[package]
+name = "zeno-bridge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zeno-bridge"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+zeno-core.workspace = true
+zeno-daemon-client.workspace = true
+zeno-daemon-proto.workspace = true
+zeno-ssh.workspace = true
+
+# The end-to-end input test lives here rather than beside the seam it drives, because
+# cargo only hands `CARGO_BIN_EXE_<name>` to tests in the package that owns the binary -
+# and the whole point of that test is that a real bridge process is in the middle.
+[dev-dependencies]
+zeno-harness.workspace = true
+zeno-seam.workspace = true
+zeno-vt.workspace = true
+prost.workspace = true
+
+[lints]
+workspace = true

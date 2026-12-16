@@ -1,7 +1,7 @@
 id = "shell-core-seam"
 question = "How do the native shell and the Rust core communicate across the in-process FFI boundary, and how is the core library packaged?"
 tags = ["architecture", "seam", "ffi", "protobuf", "cdylib", "libghostty"]
-paths = ["include/muster.h", "proto/muster.proto", "Sources/CMuster/module.modulemap", "crates/muster-seam/src/ffi.rs", "crates/muster-seam/src/lib.rs", "crates/muster-seam/Cargo.toml", "crates/muster-proto/build.rs", "crates/muster-vt/build.rs", "Sources/MusterMac/Dispatcher.swift", "Sources/MusterMac/Core.swift"]
+paths = ["include/zeno.h", "proto/zeno.proto", "Sources/CZeno/module.modulemap", "crates/zeno-seam/src/ffi.rs", "crates/zeno-seam/src/lib.rs", "crates/zeno-seam/Cargo.toml", "crates/zeno-proto/build.rs", "crates/zeno-vt/build.rs", "Sources/ZenoMac/Dispatcher.swift", "Sources/ZenoMac/Core.swift"]
 
 [[revisions]]
 id = "t4s0nwni"
@@ -11,8 +11,8 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The shell and core meet at a hand-written three-function C ABI in `include/muster.h`:
-`muster_dispatch` exchanges protobuf messages, a matching free function releases each response
+The shell and core meet at a hand-written three-function C ABI in `include/zeno.h`:
+`zeno_dispatch` exchanges protobuf messages, a matching free function releases each response
 buffer, and a callback registration lets the core push encoded events to the shell unasked.
 Refusals return as a protobuf failure with prose while a null response signals a core bug or
 caught Rust panic, and protobuf bindings are generated on both sides from one schema and
@@ -28,7 +28,7 @@ Messages crossing this seam carry pane trees, agent states, and keymap resolutio
 scalars, so uncommitted protobuf codegen prevents two-language drift and makes a shell/core
 mismatch unrepresentable in the repository. Because continuous terminal output stays off this
 boundary, event rates remain low enough that protobuf serialization cost does not bind.
-Hand-writing `include/muster.h` keeps the contract readable for another platform's shell without
+Hand-writing `include/zeno.h` keeps the contract readable for another platform's shell without
 running a build. Rejected: a hand-rolled C struct ABI optimizes serialization speed where it does
 not bind while turning every vocabulary change into a crash-prone manual edit in two languages,
 and FlatBuffers or Cap'n Proto buy zero-copy reads that only pay off if the output stream crossed

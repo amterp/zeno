@@ -2,7 +2,7 @@
   "concept": "spanning.merge",
   "source": "authored",
   "numbers": "f32",
-  "citation": "docs/mip/0008-panes-across-machines.md, section 2 (the merge) and section 9 (a tab grouped before spanning trees). No oracle sits above these: what the copies add up to is Muster's own policy, decided in that MIP.",
+  "citation": "docs/mip/0008-panes-across-machines.md, section 2 (the merge) and section 9 (a tab grouped before spanning trees). No oracle sits above these: what the copies add up to is Zeno's own policy, decided in that MIP.",
   "why": "What a tab spanning machines looks like when each machine keeps its own copy of the tab's whole tree. Every daemon holding a part of the tab keeps every pane in it, with the other machines' panes as foreign leaves, and no daemon knows the others exist, so only a window sees every copy. These cases pin the four rules that turn the copies into one tree and say which copies to write back.\n\nA tree is written `columns(a@laptop, x@devenv@0.5)`: each pane with the machine running it, and each split's share after its second child. A copy is written as its daemon's test harness writes one, `[a|~x@devenv 0.50]`, where `~x@devenv` is a pane this machine keeps in place without running. A write reads `devenv 2<-1 <copy>`: the machine, the generation it leaves the tab at, the generation it was worked out from, and the copy it sends. The cases with a change pin what a window writes when somebody rearranges such a tab: the change is worked out on the merged tree and every part that can take it is written one generation above the newest copy, since a part holding foreign leaves refuses a change asked of it alone (MIP-8, section 3). A change is written `ratio <turns> <ratio>`, `resize <pane> <side> [fraction]`, `swap <pane> <with>`, `zoom <pane>` or `even <pane> <scope>`.",
   "cases": [
     {
@@ -609,7 +609,7 @@
     },
     {
       "name": "a pane made on another machine below a pane goes below it, and that machine is written its first copy",
-      "why": "`muster pane new --daemon devenv --down` from a, in a tab only the laptop holds. The devenv has no part of the tab yet, so it has to make one, with the pane where the tree puts it: its write is worked out from nothing, generation 0. The laptop's copy gains the new pane as a foreign leaf at the same generation, so the two copies agree.",
+      "why": "`zeno pane new --daemon devenv --down` from a, in a tab only the laptop holds. The devenv has no part of the tab yet, so it has to make one, with the pane where the tree puts it: its write is worked out from nothing, generation 0. The laptop's copy gains the new pane as a foreign leaf at the same generation, so the two copies agree.",
       "given": {
         "parts": [
           { "daemon": "laptop", "copy": "a", "generation": 0, "holds": ["a"] }

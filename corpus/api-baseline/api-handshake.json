@@ -1,7 +1,7 @@
 {
   "concept": "api-handshake",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, sections 1 and 2; proto/muster_api.proto, its header's Connecting and Versions",
+  "citation": "docs/mip/0010-api-for-other-tools.md, sections 1 and 2; proto/zeno_api.proto, its header's Connecting and Versions",
   "why": "A program's first frame is a Hello naming the API and the version it speaks, and the daemon's first is a Welcome saying what it serves or a refusal saying why not. A client is written against these answers before it is written against anything else, so they are the first a newer daemon must not change. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {

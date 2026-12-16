@@ -1,7 +1,7 @@
 id = "helper-relation-explicit-on-pane"
-question = "How does Muster record that one pane is another pane's helper, and when does a new pane become one?"
+question = "How does Zeno record that one pane is another pane's helper, and when does a new pane become one?"
 tags = ["helpers", "daemon", "panes"]
-paths = ["crates/muster-daemon/src/session/helpers.rs", "crates/muster-cli/src/args.rs", "proto/muster_daemon.proto", "proto/muster_api.proto", "crates/muster-core/src/helpers.rs"]
+paths = ["crates/zeno-daemon/src/session/helpers.rs", "crates/zeno-cli/src/args.rs", "proto/zeno_daemon.proto", "proto/zeno_api.proto", "crates/zeno-core/src/helpers.rs"]
 
 [[revisions]]
 id = "cbin2w3a"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-A helper's daemon stores `parent` (the parent pane's globally unique ID) on the helper's own pane record beside `hidden` and `quiet`, persisted in its state file across restarts and machines. A pane becomes a helper only when creation explicitly names a parent - in the CLI via `--helper` (using `$MUSTER_PANE`, refused outside a pane) or `--helper-of <pane>`, and in the daemon API or Lua via `helper_of` - never implicitly on plain pane creation. Because the relation attaches to the parent's pane rather than its agent process, an agent resumed in the same pane keeps its helpers. An agent started as a peer without naming a parent stays independent and answers to the person.
+A helper's daemon stores `parent` (the parent pane's globally unique ID) on the helper's own pane record beside `hidden` and `quiet`, persisted in its state file across restarts and machines. A pane becomes a helper only when creation explicitly names a parent - in the CLI via `--helper` (using `$ZENO_PANE`, refused outside a pane) or `--helper-of <pane>`, and in the daemon API or Lua via `helper_of` - never implicitly on plain pane creation. Because the relation attaches to the parent's pane rather than its agent process, an agent resumed in the same pane keeps its helpers. An agent started as a peer without naming a parent stays independent and answers to the person.
 '''
 why = '''
 Keeping `parent` on the helper's daemon record ensures every window agrees across restarts and lets a remote helper name a local parent, while explicit opt-in avoids nesting ordinary splits, dev servers, or peer agents under the pane that started them. Rejected: recording the spawning pane on every `pane new` pollutes the agent list with non-helpers, deriving the relation from message groups breaks because groups are peer conversations, and deriving it from the hidden tab breaks when a helper is shown or moved.

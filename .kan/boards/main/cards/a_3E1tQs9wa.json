@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3EC3RhjuY",
-      "body": "Landed on main in 3b51d9ee8 and 209476561. Added process-wide local handoff gate (crates/muster-seam/src/session/reach/local_handoffs.rs) so concurrent devenv installs wait for an in-flight local handoff, acquire a fresh SSH master via machine_links::get if a local handoff ran, and retry at most once if a handoff overlapped an install failure. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (646.0s, green). Owner check: next muster upgrade with devenv attached.",
+      "body": "Landed on main in 3b51d9ee8 and 209476561. Added process-wide local handoff gate (crates/zeno-seam/src/session/reach/local_handoffs.rs) so concurrent devenv installs wait for an in-flight local handoff, acquire a fresh SSH master via machine_links::get if a local handoff ran, and retry at most once if a handoff overlapped an install failure. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (646.0s, green). Owner check: next zeno upgrade with devenv attached.",
       "author": "Alexander Terp",
       "created_at_millis": 1796807003853
     }
   ],
   "created_at_millis": 1796782786256,
   "creator": "Alexander Terp",
-  "description": "On first launch after upgrading Muster with an SSH daemon attached, Muster.app started local's handoff and the remote install concurrently over local's SSH control master. 80 ms later local's handoff closed the SSH master, failing the remote install with `daemon.handover.uninstalled` (`mux_client_request_session: read from master failed: Broken pipe`), leaving the remote daemon on the old version until Muster.app was quit and reopened.\n\nFix: wait for local daemon handoff to finish (or retry remote handover once after `backend.reconnected`) before running remote `installed_there` over the SSH master in `crates/muster-seam/src/session/reach.rs`. From tooling feedback a_3E14hRaSY.",
+  "description": "On first launch after upgrading Zeno with an SSH daemon attached, Zeno.app started local's handoff and the remote install concurrently over local's SSH control master. 80 ms later local's handoff closed the SSH master, failing the remote install with `daemon.handover.uninstalled` (`mux_client_request_session: read from master failed: Broken pipe`), leaving the remote daemon on the old version until Zeno.app was quit and reopened.\n\nFix: wait for local daemon handoff to finish (or retry remote handover once after `backend.reconnected`) before running remote `installed_there` over the SSH master in `crates/zeno-seam/src/session/reach.rs`. From tooling feedback a_3E14hRaSY.",
   "id": "a_3E1tQs9wa",
   "position": "YnC",
   "provenance": "agent-approved",

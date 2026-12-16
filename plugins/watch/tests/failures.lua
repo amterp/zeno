@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function add(owner, argv)
   local ran = t.run_command("watch add " .. argv, { pane = owner })

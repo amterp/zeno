@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the key tables Muster's input path needs, from the pinned ghostty.
+"""Generate the key tables Zeno's input path needs, from the pinned ghostty.
 
 Two tables, and neither can be hand-maintained. `Key` is the physical-key vocabulary
-Muster speaks in its own core, so nothing libghostty-shaped reaches the keymap or the
+Zeno speaks in its own core, so nothing libghostty-shaped reaches the keymap or the
 tests. `Key.ghosttyKey` maps it onto libghostty-vt's enum at the encoder seam. Both are
 derived from ghostty's own source at the pinned commit, so a pin bump that renames or
 renumbers a key fails the drift test instead of producing a keyboard where a few keys
@@ -23,7 +23,7 @@ That name is derived straight from the DOM code rather than read out of ghostty'
 `code_to_key` map in keycodes.zig, because that map is a hand-curated subset: it has no
 entry for `AudioVolumeMute`, `IntlBackslash`, `IntlRo`, `IntlYen`, or `NumpadComma`, all of
 which have real macOS keycodes and real GhosttyKey members. Trusting the map would carry
-that gap into Muster as dead keys. Every derived name is instead validated against the
+that gap into Zeno as dead keys. Every derived name is instead validated against the
 enum parsed from event.h, so a pin bump that breaks the naming rule fails this script
 loudly instead of shipping a keyboard with keys that silently do nothing.
 """
@@ -39,9 +39,9 @@ REPO = Path(__file__).resolve().parents[2]
 KEYCODES_ZIG = REPO / "deps/ghostty/src/input/keycodes.zig"
 EVENT_H = REPO / "deps/ghostty/zig-out/include/ghostty/vt/key/event.h"
 PIN = REPO / "deps/ghostty.pin"
-SHELL_OUT = REPO / "Sources/MusterMac/KeyNames.generated.swift"
-RUST_CORE_OUT = REPO / "crates/muster-core/src/input/key.rs"
-RUST_VT_OUT = REPO / "crates/muster-vt/src/key_mapping.rs"
+SHELL_OUT = REPO / "Sources/ZenoMac/KeyNames.generated.swift"
+RUST_CORE_OUT = REPO / "crates/zeno-core/src/input/key.rs"
+RUST_VT_OUT = REPO / "crates/zeno-vt/src/key_mapping.rs"
 
 # Swift keywords that cannot be bare case names.
 RESERVED = {"return", "default", "in", "for", "switch", "case", "break", "continue"}
@@ -258,7 +258,7 @@ def emit_rust(pin: str, names: list[str], dom_for_c: dict[str, str]) -> str:
 
 
 def emit_rust_mapping(pin: str, names: list[str]) -> str:
-    """Muster's key vocabulary onto libghostty-vt's, for the Rust encoder seam.
+    """Zeno's key vocabulary onto libghostty-vt's, for the Rust encoder seam.
 
     bindgen prefixes a C enum's constants with the enum type name, so the member is
     `GhosttyKey_GHOSTTY_KEY_ARROW_UP`. That spelling is bindgen's rather than ghostty's,
@@ -270,7 +270,7 @@ def emit_rust_mapping(pin: str, names: list[str]) -> str:
         "// One arm per key, which is what a complete mapping looks like.",
         "#![allow(clippy::too_many_lines)]",
         "",
-        "use muster_core::input::Key;",
+        "use zeno_core::input::Key;",
         "",
         "use crate::ffi;",
         "",
@@ -306,7 +306,7 @@ def main() -> int:
         "",
         "/// The W3C name of the key a macOS virtual keycode identifies.",
         "///",
-        "/// The whole of the shell's key vocabulary. Muster's seam carries a key by the name",
+        "/// The whole of the shell's key vocabulary. Zeno's seam carries a key by the name",
         "/// the core and the conformance corpus both speak, so translating into that name is",
         "/// all a shell does with a keystroke's identity - a GTK shell writes its own table",
         "/// producing the same names (docs/testing.md, what stays native).",

@@ -1,7 +1,7 @@
 id = "needs-you-strip-source"
 question = "What decides which agents are in the Needs you strip, and in what order?"
 tags = ["ui", "agent-list", "attention"]
-paths = ["crates/muster-core/src/attention.rs", "Sources/MusterMac/Sidebar.swift"]
+paths = ["crates/zeno-core/src/attention.rs", "Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "ekbxd7ml"

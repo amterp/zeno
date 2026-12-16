@@ -1,5 +1,5 @@
-"""What Codex's install, differs and refresh helpers share: where Codex keeps its copy of Muster's
-plugin, which `muster` marketplace it has registered, and running Codex's commands within a time
+"""What Codex's install, differs and refresh helpers share: where Codex keeps its copy of Zeno's
+plugin, which `zeno` marketplace it has registered, and running Codex's commands within a time
 limit. Written for the Python 3.9 macOS ships."""
 
 import json
@@ -11,11 +11,11 @@ import sys
 import time
 from pathlib import Path
 
-MARKETPLACE = "muster"
-PLUGIN_ID = "muster-codex@muster"
-# The directory as Muster names it, unresolved: Codex records the path it is given, and
-# `~/.muster/extras` outlives the version it points at.
-HERE = Path(os.environ.get("MUSTER_HARNESS_DIR") or Path(__file__).resolve().parent.parent)
+MARKETPLACE = "zeno"
+PLUGIN_ID = "zeno-codex@zeno"
+# The directory as Zeno names it, unresolved: Codex records the path it is given, and
+# `~/.zeno/extras` outlives the version it points at.
+HERE = Path(os.environ.get("ZENO_HARNESS_DIR") or Path(__file__).resolve().parent.parent)
 PLUGIN = HERE / "plugin"
 LISTING = ["codex", "plugin", "marketplace", "list", "--json"]
 PLUGIN_LIST = ["codex", "plugin", "list", "--json"]
@@ -29,15 +29,15 @@ def resolved(path):
 
 
 def stable_dir():
-    """The stable path to this harness directory through Muster's `extras` link when it points
+    """The stable path to this harness directory through Zeno's `extras` link when it points
     here, else `HERE` itself."""
-    muster_home = os.environ.get("MUSTER_HOME")
-    if not muster_home:
+    zeno_home = os.environ.get("ZENO_HOME")
+    if not zeno_home:
         home = os.environ.get("HOME")
         if home:
-            muster_home = str(Path(home) / ".muster")
-    if muster_home:
-        candidate = Path(muster_home) / "extras" / "harnesses" / HERE.name
+            zeno_home = str(Path(home) / ".zeno")
+    if zeno_home:
+        candidate = Path(zeno_home) / "extras" / "harnesses" / HERE.name
         if candidate.exists() and resolved(candidate) == resolved(HERE):
             return candidate
     return HERE
@@ -65,8 +65,8 @@ class StepFailed(Trouble):
 
 class Steps:
     """Codex's commands for one helper run, each stopped after `step_seconds`, and all of them by
-    the time Muster's own limit for the helper is near. A step runs in a process group of its own
-    so that stopping it stops what it started; Muster stopping this helper would not reach that
+    the time Zeno's own limit for the helper is near. A step runs in a process group of its own
+    so that stopping it stops what it started; Zeno stopping this helper would not reach that
     group, so the helper must finish first."""
 
     MARGIN_SECONDS = 5
@@ -110,7 +110,7 @@ class Steps:
 def stop_group(step):
     """Kills `step`'s process group, reaps the step, then kills the group again every 10 ms until
     nothing is left in it, for at most a second: a child mid-fork when the first signal arrived
-    can leave one behind (as Muster's own run_within does)."""
+    can leave one behind (as Zeno's own run_within does)."""
     # macOS answers EPERM rather than ESRCH for a group whose members have all exited but are not
     # yet reaped, which happens once the step's children are left to launchd.
     try:
@@ -142,7 +142,7 @@ def codex_home():
 def copy_now(home):
     """The copy Codex runs: the newest directory under its cache for the plugin, since Codex names
     a local plugin's version itself. None when it has none."""
-    cache = home / "plugins/cache/muster/muster-codex"
+    cache = home / "plugins/cache/zeno/zeno-codex"
     try:
         versions = [entry for entry in cache.iterdir() if entry.is_dir()]
     except OSError:
@@ -167,7 +167,7 @@ def differs(copy):
 
 
 def registered(listing):
-    """The root Codex records for its `muster` marketplace in `listing`, None when it has none.
+    """The root Codex records for its `zeno` marketplace in `listing`, None when it has none.
     Raises StepFailed for a listing this cannot read."""
     try:
         value = json.loads(listing)
@@ -196,8 +196,8 @@ def plugin_commands(replace):
     return commands
 
 
-def muster_marketplace(steps):
-    """The root Codex has registered for its `muster` marketplace, None when it has none. Raises
+def zeno_marketplace(steps):
+    """The root Codex has registered for its `zeno` marketplace, None when it has none. Raises
     StepFailed, with Codex's reason, when Codex cannot list its marketplaces."""
     return registered(steps.require(LISTING))
 
@@ -205,15 +205,15 @@ def muster_marketplace(steps):
 def unlistable(failed):
     """`failed`, a listing Codex could not give, with what the person can do about it."""
     return Trouble(
-        f"{failed}. Codex cannot list its marketplaces, so Muster leaves its registration alone. "
-        "If Codex's reason names the `muster` marketplace, its root no longer holds Muster's "
-        "files, as after updating in place a Muster that registered them: run `muster harness "
+        f"{failed}. Codex cannot list its marketplaces, so Zeno leaves its registration alone. "
+        "If Codex's reason names the `zeno` marketplace, its root no longer holds Zeno's "
+        "files, as after updating in place a Zeno that registered them: run `zeno harness "
         "install codex`, which registers this directory over it."
     )
 
 
 def plugin_enabled(steps):
-    """Whether Codex leaves Muster's plugin on, as its `plugin list` says: True or False, or None
+    """Whether Codex leaves Zeno's plugin on, as its `plugin list` says: True or False, or None
     when Codex cannot say. A plugin Codex does not list as installed is not turned off."""
     status, out, _ = steps.run(PLUGIN_LIST)
     if status != 0:

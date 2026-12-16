@@ -1,7 +1,7 @@
 id = "human-window-send-four-outcomes"
 question = "How does the window keep a human reply tied to its message and handle daemon refusals or unanswered sends?"
 tags = ["conversation", "banner", "messaging", "reliability"]
-paths = ["crates/muster-core/src/banners.rs", "crates/muster-core/src/posting.rs", "crates/muster-seam/src/session/posting.rs", "crates/muster-seam/src/session/conversation.rs", "crates/muster-seam/src/session/banners.rs"]
+paths = ["crates/zeno-core/src/banners.rs", "crates/zeno-core/src/posting.rs", "crates/zeno-seam/src/session/posting.rs", "crates/zeno-seam/src/session/conversation.rs", "crates/zeno-seam/src/session/banners.rs"]
 
 [[revisions]]
 id = "kpvct8fw"

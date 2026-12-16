@@ -1,6 +1,6 @@
-# How Muster installs Antigravity's adapter (`muster harness install agy`), and checks and
-# refreshes the copy Antigravity keeps of it (`muster harness refresh agy`). `{dir}` is this
-# directory, wherever Muster or a person keeps it.
+# How Zeno installs Antigravity's adapter (`zeno harness install agy`), and checks and
+# refreshes the copy Antigravity keeps of it (`zeno harness refresh agy`). `{dir}` is this
+# directory, wherever Zeno or a person keeps it.
 contract = 1
 name = "Antigravity"
 reports = true

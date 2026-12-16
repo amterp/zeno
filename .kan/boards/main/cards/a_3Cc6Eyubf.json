@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796573549924,
   "creator": "Alexander Terp",
-  "description": "Two `core.toggle_sidebar` actions run at the same moment, from the CLI or a program, each on its own thread. Both read the same visibility before either flips it, so the sidebar changes once and both callers are told it was done.\nRead and flip the visibility under one lock.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5. `muster action run` behaves the same.",
+  "description": "Two `core.toggle_sidebar` actions run at the same moment, from the CLI or a program, each on its own thread. Both read the same visibility before either flips it, so the sidebar changes once and both callers are told it was done.\nRead and flip the visibility under one lock.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5. `zeno action run` behaves the same.",
   "id": "a_3Cc6Eyubf",
   "position": "Yps",
   "provenance": "agent-approved",

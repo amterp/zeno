@@ -64,7 +64,7 @@ clear = "/clear"
 # on one ends with that turn, and has no limit (corpus/claude-code-2.1.302/background-shells.txt).
 wakes_when_jobs_end = true
 # What a pane runs after a daemon restart to start its session again, with the arguments Claude
-# Code was running with where {args} is (crates/muster-detect/src/resume.rs). From `claude --help`
+# Code was running with where {args} is (crates/zeno-detect/src/resume.rs). From `claude --help`
 # at 2.1.289: what starts, forks or leaves a session of its own is dropped, and every option
 # that takes a value, `<x>` or `[x]`, is listed so its value is not read as a first prompt.
 resume = ["claude", "{args}", "--resume", "{session}"]

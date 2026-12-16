@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1797365548249,
   "creator": "Alexander Terp",
-  "description": "Saving a new `theme` in `config.toml` changes the titlebar, sidebar and pane headers and the terminal surfaces at visibly different moments, across panes and windows. In `Sources/MusterMac/Core.swift`, `applyTerminalAppearance` calls `ghostty_app_update_config` asynchronously while `window.apply(appearance:)` repaints each window's chrome on the main thread. The change should land in one step.\n\nRaised from tooling feedback a_3HwmJQzbY (2026-12-15).",
+  "description": "Saving a new `theme` in `config.toml` changes the titlebar, sidebar and pane headers and the terminal surfaces at visibly different moments, across panes and windows. In `Sources/ZenoMac/Core.swift`, `applyTerminalAppearance` calls `ghostty_app_update_config` asynchronously while `window.apply(appearance:)` repaints each window's chrome on the main thread. The change should land in one step.\n\nRaised from tooling feedback a_3HwmJQzbY (2026-12-15).",
   "id": "a_3HyPjalMN",
   "position": "b6k",
   "provenance": "agent-approved",

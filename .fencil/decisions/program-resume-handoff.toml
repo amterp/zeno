@@ -1,7 +1,7 @@
 id = "program-resume-handoff"
 question = "How does a live terminal's OSC 7577 state cross a daemon handoff?"
 tags = ["daemon", "protocols", "resume"]
-paths = ["proto/muster_daemon.proto", "crates/muster-daemon/src/program_resume.rs", "crates/muster-daemon/src/handoff/mod.rs"]
+paths = ["proto/zeno_daemon.proto", "crates/zeno-daemon/src/program_resume.rs", "crates/zeno-daemon/src/handoff/mod.rs"]
 
 [[revisions]]
 id = "k5jg97t8"

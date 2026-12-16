@@ -10,14 +10,14 @@
   "comments": [
     {
       "id": "c_3I9rqsWY1",
-      "body": "2026-12-15 re-triage: human-raised exploratory idea kept in ideas; needs an owner design call on whether turn-boundary/checkpoint or diff-visibility primitives belong in Muster's scope.",
+      "body": "2026-12-15 re-triage: human-raised exploratory idea kept in ideas; needs an owner design call on whether turn-boundary/checkpoint or diff-visibility primitives belong in Zeno's scope.",
       "author": "Alexander Terp",
       "created_at_millis": 1797392845062
     }
   ],
   "created_at_millis": 1797392830718,
   "creator": "Alexander Terp",
-  "description": "Comparing Muster against T3 Code raised whether narrow primitives could give clearer visibility into diffs and what agents are doing (such as turn-boundary events, turn checkpoints, or diff views) without abandoning Muster's PTY-first, minimal-primitives philosophy.\n\nAfter digging in, T3 Code's cross-provider mid-thread switching turned out to be a lossy handover into a fresh session using a budgeted transcript prelude (encrypted reasoning blocks, raw tool state, and attachments are dropped), so there is low interest in matching that. What stays potentially interesting is clearer visibility into diffs and agent turn activity, balanced against the risk of wading outside Muster's core competence into a git/diff workbench.\n\nRaised from tooling feedback a_3I3keI7fk (2026-12-15).",
+  "description": "Comparing Zeno against T3 Code raised whether narrow primitives could give clearer visibility into diffs and what agents are doing (such as turn-boundary events, turn checkpoints, or diff views) without abandoning Zeno's PTY-first, minimal-primitives philosophy.\n\nAfter digging in, T3 Code's cross-provider mid-thread switching turned out to be a lossy handover into a fresh session using a budgeted transcript prelude (encrypted reasoning blocks, raw tool state, and attachments are dropped), so there is low interest in matching that. What stays potentially interesting is clearer visibility into diffs and agent turn activity, balanced against the risk of wading outside Zeno's core competence into a git/diff workbench.\n\nRaised from tooling feedback a_3I3keI7fk (2026-12-15).",
   "id": "a_3I9rTYyPi",
   "position": "b16",
   "provenance": "human-raised",

@@ -1,7 +1,7 @@
 id = "group-conversation-defaults"
 question = "Who selects the starting policy of a message group and where is that choice kept?"
 tags = ["messaging", "policy", "plugins", "durability"]
-paths = ["crates/muster-msg/src/policy.rs", "crates/muster-msg/src/service.rs", "crates/muster-msg/src/across.rs", "plugins/conversation"]
+paths = ["crates/zeno-msg/src/policy.rs", "crates/zeno-msg/src/service.rs", "crates/zeno-msg/src/across.rs", "plugins/conversation"]
 
 [[revisions]]
 id = "vo2rr2oz"

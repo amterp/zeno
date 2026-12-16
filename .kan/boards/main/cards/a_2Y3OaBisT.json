@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790580305739,
   "creator": "Alexander Terp",
-  "description": "MIP-4 Delivery stage 2. Presence from detection; pane participants addressed by pane name; the doorbell and its guards; the post answer and its exit code for waking nobody; the docs and the muster skill switched. Proves: the integrator flow in MIP-4 section 14 end to end, a 20 KB brief reaching a freshly started Claude intact, and a blocked pane never rung.",
+  "description": "MIP-4 Delivery stage 2. Presence from detection; pane participants addressed by pane name; the doorbell and its guards; the post answer and its exit code for waking nobody; the docs and the zeno skill switched. Proves: the integrator flow in MIP-4 section 14 end to end, a 20 KB brief reaching a freshly started Claude intact, and a blocked pane never rung.",
   "id": "a_2Y3OaBisT",
   "parent": "a_2Y3ODvuwa",
   "position": "Yzn",

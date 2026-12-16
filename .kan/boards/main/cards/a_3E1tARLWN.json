@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1796782776055,
   "creator": "Alexander Terp",
-  "description": "Opening an HTML canvas (`muster canvas open --right --focus file.html`) containing `\u003ctextarea\u003e` elements does not allow typing into them after clicking in Muster 0.31.0.\n\nFix: ensure keyboard input reaches editable HTML elements (`\u003cinput\u003e`, `\u003ctextarea\u003e`, `contenteditable`) inside HTML canvas panes. From tooling feedback a_3DlVv080v.",
+  "description": "Opening an HTML canvas (`zeno canvas open --right --focus file.html`) containing `\u003ctextarea\u003e` elements does not allow typing into them after clicking in Zeno 0.31.0.\n\nFix: ensure keyboard input reaches editable HTML elements (`\u003cinput\u003e`, `\u003ctextarea\u003e`, `contenteditable`) inside HTML canvas panes. From tooling feedback a_3DlVv080v.",
   "id": "a_3E1tARLWN",
   "position": "Ynn",
   "provenance": "agent-approved",

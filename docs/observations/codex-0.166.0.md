@@ -16,7 +16,7 @@ launcher session ID, so hook identity below comes from JSON input, not that envi
 
 1. Session `01a1ac0d-324f-7d40-bbc4-cdeff0c05d2e` finished a turn and reported its ID.
 2. `/new`, then "Use current Git worktree," opened an empty composer. SessionStart did not run,
-   and Muster still named that previous ID.
+   and Zeno still named that previous ID.
 3. At 14:12:31.086Z the daemon handed message #4's wake to a command. At 14:12:38.451Z the old
    session's UserPromptSubmit hook ran; its messaging hook read #4. The new composer stayed empty.
 4. A typed prompt at 14:12:45.216Z started session `01a1ac0d-d7fa-7212-ab22-261fd6c30236`.
@@ -46,13 +46,13 @@ No typed fallback caused this replay. It demonstrates a possible source of stale
 it does not establish the sequence behind the earlier Opal and Jade reports. The installed
 `codex queue --help` offered no cancellation command.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 The owner chose typed-only Codex wakes on 2026-11-05, reversing the queue route in MIP-5. A typed
 wake reaches the visible composer and creates no stored queue copy. A draft now holds delivery
 until sent or cleared. Urgent posts to a working Codex still join its current turn.
 
-Muster does not remove notifications already stored by an earlier version. A turn they start in
+Zeno does not remove notifications already stored by an earlier version. A turn they start in
 an old conversation can still consume the pane's messages through its hooks, and end a sender's
 wait, without the visible conversation seeing them. Start a fresh Codex process to isolate a
 new assignment. Before a new conversation's first prompt, restarting by the last reported ID
@@ -62,7 +62,7 @@ also resumes the previous conversation.
 
 Codex says a compaction as it finishes, and a clear only at the next prompt.
 
-Recorded 2026-11-06 with `gpt-6.1-terra` at low effort, with no Muster daemon: a script drove Codex
+Recorded 2026-11-06 with `gpt-6.1-terra` at low effort, with no Zeno daemon: a script drove Codex
 in a PTY with project hooks that logged their JSON input. `context-hooks-asked.jsonl` is one session
 by typed commands, and `context-hooks-automatic.jsonl` is one with
 `model_auto_compact_token_limit=3000`, a sub-agent, and a `resume`. `context-hooks-fork.jsonl` is a

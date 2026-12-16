@@ -1,7 +1,7 @@
 id = "plugin-publication-budgets"
-question = "Where does Muster limit the records and events a plugin can publish?"
+question = "Where does Zeno limit the records and events a plugin can publish?"
 tags = ["lua", "plugins", "api"]
-paths = ["crates/muster-lua/src/host.rs", "crates/muster-daemon/src/api/plugins.rs", "docs/lua-plugins.md"]
+paths = ["crates/zeno-lua/src/host.rs", "crates/zeno-daemon/src/api/plugins.rs", "docs/lua-plugins.md"]
 
 [[revisions]]
 id = "mkb99fzg"

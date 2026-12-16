@@ -1,7 +1,7 @@
 id = "public-api-subscription-events-and-budgets"
-question = "How does Muster's public API structure subscriptions, attention state, read side effects, and slow subscribers?"
+question = "How does Zeno's public API structure subscriptions, attention state, read side effects, and slow subscribers?"
 tags = ["api", "subscriptions", "events", "attention", "backpressure"]
-paths = ["crates/muster-daemon/src/api/hub.rs", "crates/muster-daemon/src/api/mod.rs", "crates/muster-daemon/src/api/topics.rs", "crates/muster-daemon/src/api/panes.rs", "crates/muster-daemon/src/api/messages.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+paths = ["crates/zeno-daemon/src/api/hub.rs", "crates/zeno-daemon/src/api/mod.rs", "crates/zeno-daemon/src/api/topics.rs", "crates/zeno-daemon/src/api/panes.rs", "crates/zeno-daemon/src/api/messages.rs", "proto/zeno_api.proto", "docs/cli/api.md"]
 
 [[revisions]]
 id = "1dqidx8i"
@@ -14,7 +14,7 @@ answer = '''
 A client subscribes to named topics and receives a snapshot joined without a gap to a numbered event stream, resubscribing on any gap. Attention is exposed as current state that a restarting client can read rather than as a log of notifications. Reading or subscribing through the API never marks messages read or clears a pane's finished state. A subscriber that falls behind its queue budget is dropped rather than slowing the daemon.
 '''
 why = '''
-Per-subscription numbering prevents topic filters from looking like gaps, snapshots omit message bodies so long histories are paged separately (`msg.history`), and bounding subscriber queues by bytes as well as messages protects the daemon when large message posts burst. Exposing waiting panes, unread human messages, and expiring desk presence as state lets a restarting client see everything still waiting even when Muster's app is closed, while daemon-recorded state timestamps avoid faking elapsed time from client observation. Rejected: stuffing full message bodies into snapshots blows frame limits, and relying on notification events misses anything that arrived while the app or client was down.
+Per-subscription numbering prevents topic filters from looking like gaps, snapshots omit message bodies so long histories are paged separately (`msg.history`), and bounding subscriber queues by bytes as well as messages protects the daemon when large message posts burst. Exposing waiting panes, unread human messages, and expiring desk presence as state lets a restarting client see everything still waiting even when Zeno's app is closed, while daemon-recorded state timestamps avoid faking elapsed time from client observation. Rejected: stuffing full message bodies into snapshots blows frame limits, and relying on notification events misses anything that arrived while the app or client was down.
 '''
 
   [[revisions.evidence]]

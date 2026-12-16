@@ -1,11 +1,11 @@
 local function path_at_add(ctx, path)
   if path == "" or path:find("\0", 1, true) then return nil end
-  local home = muster.machine.home
+  local home = zeno.machine.home
   if path == "~" or path:sub(1, 2) == "~/" then
     path = home .. path:sub(2)
   elseif path:sub(1, 1) ~= "/" then
     local caller = ctx.caller_pane or ctx.pane
-    local pane = caller and muster.pane(caller)
+    local pane = caller and zeno.pane(caller)
     local cwd = ctx.cwd
     if not cwd or cwd == "" then cwd = pane and pane.directory end
     if not cwd or cwd == "" then cwd = home end
@@ -37,7 +37,7 @@ return function(ops)
     local ready, changed = true, false
     for _, file in ipairs(part.details.files) do
       if not file.matched then
-        local stat = muster.fs.stat(file.path)
+        local stat = zeno.fs.stat(file.path)
         if not stat.ok then
           ops.finish(watch, "failed", "failed: could not stat " .. file.path .. " (" .. stat.reason .. ")")
           return
@@ -58,15 +58,15 @@ return function(ops)
 
   local function arm()
     if timer or not next(pending) then return end
-    local interval_ms = math.max(1, muster.config.file_poll_interval_ms)
-    timer = muster.at(ops.after_ms(interval_ms), function()
+    local interval_ms = math.max(1, zeno.config.file_poll_interval_ms)
+    timer = zeno.at(ops.after_ms(interval_ms), function()
       for watch, part in pairs(pending) do check(watch, part) end
       timer = nil
       arm()
     end)
   end
 
-  muster.on("config.changed", function()
+  zeno.on("config.changed", function()
     disarm()
     arm()
   end)
@@ -80,7 +80,7 @@ return function(ops)
         local path = path_at_add(ctx, name)
         if not path then return nil, "--file requires a valid path" end
         if not seen[path] then
-          local stat = muster.fs.stat(path)
+          local stat = zeno.fs.stat(path)
           if not stat.ok then return nil, "could not stat " .. path .. " (" .. stat.reason .. ")" end
           files[#files + 1] = {
             path = path, exists = stat.exists, size_bytes = stat.size_bytes,

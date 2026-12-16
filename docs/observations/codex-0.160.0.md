@@ -1,6 +1,6 @@
 # Codex 0.160.0
 
-What changed since 0.154.0 that Muster acts on: where Codex runs a session's commands and hooks,
+What changed since 0.154.0 that Zeno acts on: where Codex runs a session's commands and hooks,
 what keeps them in the session, the dialogs it shows before a session starts, and what it does with
 a plugin marketplace added through a symlink.
 
@@ -18,7 +18,7 @@ With its defaults, the first `codex` on a machine starts `codex app-server --lis
 process group of its own. Every later `codex` with the same `CODEX_HOME` joins it rather than
 starting one. The app-server runs the commands and hooks of all of them: a `!` command typed into
 the second session and both sessions' hooks were its children, all with the first session's
-`MUSTER_PANE`. When the first session exits, the app-server stays, reparented to launchd, with
+`ZENO_PANE`. When the first session exits, the app-server stays, reparented to launchd, with
 that session's environment still. It ignores SIGTERM; `codex app-server daemon stop` ends it
 (`app-server.txt`).
 
@@ -33,7 +33,7 @@ pane's codex. That is this picture with one session running.
 ## 2. What keeps a session out of it
 
 `[features] daemon_auto_start = false` in `config.toml`: no app-server is started, and each
-session's commands and hooks are children of its own codex with its own `MUSTER_PANE`. It does not
+session's commands and hooks are children of its own codex with its own `ZENO_PANE`. It does not
 reach an app-server already running: a session started after the setting, beside one, still
 joined it. `codex --no-daemon` runs one session "without the shared background server, even if it
 is already running", and a codex started with any flag on its command line also ran without it,
@@ -61,24 +61,24 @@ brought up.
 
 ## 4. A plugin is a copy, recorded by the marketplace's resolved path
 
-`codex plugin marketplace add <dir>` records `<dir>` resolved, so `~/.muster/extras`, a symlink to
+`codex plugin marketplace add <dir>` records `<dir>` resolved, so `~/.zeno/extras`, a symlink to
 a version's adapters, registers as that version's directory. `codex plugin add` copies the plugin
 into `CODEX_HOME/plugins/cache`; a session does not refresh the copy, and running `plugin add`
 again does. Once the symlink points at a newer version, adding it is refused as "already added
-from a different source" until `codex plugin marketplace remove muster`. `codex plugin
+from a different source" until `codex plugin marketplace remove zeno`. `codex plugin
 marketplace list --json` says where each marketplace is registered (`marketplace.txt`).
 
-## What this decides for Muster
+## What this decides for Zeno
 
 - `codex.toml` names the app-server in a `[server]` table, and the daemon refuses every report
   that comes through it, whatever pane it names, saying how to turn it off (section 1). Walking
   past it to the agent above, as for the sandbox helper, would file every session's reports under
   the first session's pane.
-- `muster harness install codex` runs `codex features disable daemon_auto_start`, and prints
+- `zeno harness install codex` runs `codex features disable daemon_auto_start`, and prints
   `codex app-server daemon stop` for the person rather than running it, since it ends every
   session in the app-server (section 2).
 - `codex.toml` reads each startup dialog by the options it offers, as blocked, ahead of the
   composer rule that read its caret as a draft (section 3).
-- `muster harness install codex` removes a `muster` marketplace an earlier Muster install left
+- `zeno harness install codex` removes a `zeno` marketplace an earlier Zeno install left
   before adding this one, and says to run it again after an update, which is what refreshes
   Codex's copy of the plugin (section 4).

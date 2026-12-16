@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-window-waits",
+  "alias": "zeno-window-waits",
   "alias_explicit": false,
   "column": "done",
   "comments": [
@@ -13,11 +13,11 @@
   ],
   "created_at_millis": 1796578136361,
   "creator": "Alexander Terp",
-  "description": "`muster window` asks each daemon whether a plugin has stopped working and gives that check 500 ms, but the limit does not cover the handshake. A daemon that accepts the connection and then says nothing holds `muster window` for the connection's own 5 s.\nBound the whole exchange, handshake included, by the 500 ms.\nRaised on 2026-12-06 by the review of a_3C3Il78D5, which added the check.",
+  "description": "`zeno window` asks each daemon whether a plugin has stopped working and gives that check 500 ms, but the limit does not cover the handshake. A daemon that accepts the connection and then says nothing holds `zeno window` for the connection's own 5 s.\nBound the whole exchange, handshake included, by the 500 ms.\nRaised on 2026-12-06 by the review of a_3C3Il78D5, which added the check.",
   "id": "a_3Ce1YRG7q",
   "position": "Ypu",
   "provenance": "agent-approved",
-  "title": "muster window waits up to 5 s for a daemon that accepts and then stalls",
+  "title": "zeno window waits up to 5 s for a daemon that accepts and then stalls",
   "type": "bug",
   "updated_at_millis": 1797172201185,
   "history": [

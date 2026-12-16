@@ -17,7 +17,7 @@
   ],
   "created_at_millis": 1796784009640,
   "creator": "Alexander Terp",
-  "description": "Owner note (WGA2ttqIj41): when Cmd-clicking a `localhost:\u003cport\u003e` (or `127.0.0.1:\u003cport\u003e`) URL inside a remote SSH pane, Muster should automatically set up a port forward over the existing daemon SSH link (`muster forward`) and open the working local URL in the Mac browser.",
+  "description": "Owner note (WGA2ttqIj41): when Cmd-clicking a `localhost:\u003cport\u003e` (or `127.0.0.1:\u003cport\u003e`) URL inside a remote SSH pane, Zeno should automatically set up a port forward over the existing daemon SSH link (`zeno forward`) and open the working local URL in the Mac browser.",
   "id": "a_3E2PG5GH3",
   "position": "YnB",
   "provenance": "approved",

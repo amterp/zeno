@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797270674900,
   "creator": "Alexander Terp",
-  "description": "The example in docs/cli/plugins.md ignores the outcome of muster.pane.focus. Minor. The test window_floats::scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_close runs the example verbatim.",
+  "description": "The example in docs/cli/plugins.md ignores the outcome of zeno.pane.focus. Minor. The test window_floats::scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_close runs the example verbatim.",
   "id": "a_3HKbe36Tf",
   "position": "YzL",
   "provenance": "agent-approved",

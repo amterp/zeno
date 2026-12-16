@@ -1,7 +1,7 @@
 id = "program-requests-bind-operations"
 question = "How do a program's pane.compact, pane.clear, pane.type_when_ready and msg.wake_again requests relate to operations before api.operation and api.cancel exist?"
 tags = ["api", "daemon"]
-paths = ["crates/muster-daemon/src/api/intents.rs", "proto/muster_api.proto"]
+paths = ["crates/zeno-daemon/src/api/intents.rs", "proto/zeno_api.proto"]
 
 [[revisions]]
 id = "yzs5d3dm"

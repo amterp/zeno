@@ -10,14 +10,14 @@ return function(watches, notify)
     notify(watch, "watch " .. watch.id .. " action " .. why, key .. ":failed")
   end
 
-  muster.on("timer", function(ev)
+  zeno.on("timer", function(ev)
     local id, number = ev.key:match("^(w_%d+):action:(%d+)$")
     local watch = watches[id]
     if not watch or ev.attempt ~= 1 or tonumber(number) <= (recorded_at_load[id] or 0) then return end
     local action = watch.action
-    local admitted = muster.exec(action.argv, {
+    local admitted = zeno.exec(action.argv, {
       cwd = action.cwd,
-      env = { MUSTER_WATCH_ID = id, MUSTER_WATCH_EVENT = ev.data.event },
+      env = { ZENO_WATCH_ID = id, ZENO_WATCH_EVENT = ev.data.event },
       max_output_bytes = 0,
       timeout_ms = EXEC_TIMEOUT_MS,
       on_exit = function(result)
@@ -41,14 +41,14 @@ return function(watches, notify)
     local key = watch.id .. ":action:" .. number
     local previous = action.launched
     action.launched = number
-    local saved = muster.store:set(watch.id, watch)
+    local saved = zeno.store:set(watch.id, watch)
     if not saved then
       action.launched = previous
       failed(watch, key, "could not record its launch")
       return
     end
     -- A durable timer saves the launch record before its next handler can call exec.
-    local scheduled = muster.schedule{ key = key, at_ms = muster.now_ms(), data = { event = event } }
+    local scheduled = zeno.schedule{ key = key, at_ms = zeno.now_ms(), data = { event = event } }
     if not scheduled then failed(watch, key, "could not schedule its launch") end
   end
 end

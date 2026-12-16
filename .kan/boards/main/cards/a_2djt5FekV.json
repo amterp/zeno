@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1791420392804,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-10-07 recording Codex 0.160.0: a Return from `muster pane send` (with the text, or alone a second later) does not submit a command typed into Codex's `!` shell mode, while a raw \\\\r written to the pty does. Not needed by anything yet; it would matter to a director driving Codex's shell mode.",
+  "description": "Seen 2026-10-07 recording Codex 0.160.0: a Return from `zeno pane send` (with the text, or alone a second later) does not submit a command typed into Codex's `!` shell mode, while a raw \\\\r written to the pty does. Not needed by anything yet; it would matter to a director driving Codex's shell mode.",
   "id": "a_2djt5FekV",
   "position": "YtW",
   "title": "A Return sent by pane send into Codex's ! shell mode is not taken",

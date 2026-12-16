@@ -1,7 +1,7 @@
 id = "decoration-colors"
 question = "What colors can a plugin give a pane decoration?"
 tags = ["lua", "plugins", "ui", "theming"]
-paths = ["crates/muster-lua/src/plugin.rs", "Sources/MusterMac/SidebarRow.swift", "proto/muster_api.proto"]
+paths = ["crates/zeno-lua/src/plugin.rs", "Sources/ZenoMac/SidebarRow.swift", "proto/zeno_api.proto"]
 
 [[revisions]]
 id = "67b24xdt"

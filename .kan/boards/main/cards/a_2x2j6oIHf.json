@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_2x2zyJvGs",
-      "body": "2026-11-09, read while planning, not built: nothing pushes a linked pane's close across the link. The waiting pane's daemon learns another machine's pane's state only as a Liveness value in a who-style member answer (crates/muster-msg wire.rs:181, across.rs:1866), pulled when somebody asks. Ending the wait needs a design choice: a new message kind that pushes a pane's close to linked daemons, or the waiting daemon polling remote liveness for each declared --until-message-from sender, at a rate and cost to choose.",
+      "body": "2026-11-09, read while planning, not built: nothing pushes a linked pane's close across the link. The waiting pane's daemon learns another machine's pane's state only as a Liveness value in a who-style member answer (crates/zeno-msg wire.rs:181, across.rs:1866), pulled when somebody asks. Ending the wait needs a design choice: a new message kind that pushes a pane's close to linked daemons, or the waiting daemon polling remote liveness for each declared --until-message-from sender, at a rate and cost to choose.",
       "author": "Alexander Terp",
       "created_at_millis": 1794273443674
     },

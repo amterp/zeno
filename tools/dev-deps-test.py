@@ -15,7 +15,7 @@ def extract_helpers(source: str) -> str:
     end = source.index("// What this repo's own tooling has left running,")
     deps_fns = source[start:end]
     doctor_start = source.index("fn doctor_build_dirs(")
-    doctor_end = source.index("// Every muster-daemon on this machine")
+    doctor_end = source.index("// Every zeno-daemon on this machine")
     doctor_fn = source[doctor_start:doctor_end]
 
     explain_start = source.index("fn explain_red_run(")
@@ -42,7 +42,7 @@ def main() -> None:
     )
     helpers = extract_helpers(source)
 
-    with tempfile.TemporaryDirectory(prefix="muster-dev-deps-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-deps-") as directory:
         root = Path(directory)
         checkout = root / "checkout"
         external_target = root / "external-target"

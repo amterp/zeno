@@ -1,7 +1,7 @@
 id = "agent-list-plugin-status"
 question = "Where does the agent list draw a plugin's status decoration?"
 tags = ["ui", "agent-list", "plugins"]
-paths = ["Sources/MusterMac/SidebarRow.swift"]
+paths = ["Sources/ZenoMac/SidebarRow.swift"]
 
 [[revisions]]
 id = "lzlpwpoy"

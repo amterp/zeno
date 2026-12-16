@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the devenv container: the Linux machine Muster's remote path talks to, and the
+# Drive the devenv container: the Linux machine Zeno's remote path talks to, and the
 # fixture the remote tests run against.
 #
 #   ./devenv/devenv build           build the image, and nothing else
@@ -15,16 +15,16 @@
 # so two worktrees can run the remote tier at once without recreating each other's container.
 #
 # Nothing here installs a daemon. The image ships without one, because that absence is what
-# makes the remote tests test Muster's install path rather than its adopt path.
+# makes the remote tests test Zeno's install path rather than its adopt path.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The same eight hex digits ./dev --contract names its directory with. The port is derived
-# rather than picked by docker so that it survives a recreate, and an ssh config or a Muster
+# rather than picked by docker so that it survives a recreate, and an ssh config or a Zeno
 # host pointed at it stays right.
 CHECKOUT="$(printf %s "$REPO_ROOT" | shasum -a 256 | cut -c1-8)"
-IMAGE="muster-devenv-$CHECKOUT"
-CONTAINER="muster-devenv-$CHECKOUT"
+IMAGE="zeno-devenv-$CHECKOUT"
+CONTAINER="zeno-devenv-$CHECKOUT"
 PORT=$((22000 + 0x$CHECKOUT % 1000))
 KEY="$REPO_ROOT/devenv/.ssh/id_ed25519"
 
@@ -67,7 +67,7 @@ need_docker() {
 ensure_key() {
     [[ -f "$KEY" ]] && return
     mkdir -p "$(dirname "$KEY")"
-    ssh-keygen -t ed25519 -N '' -C muster-devenv -f "$KEY" >/dev/null
+    ssh-keygen -t ed25519 -N '' -C zeno-devenv -f "$KEY" >/dev/null
     echo "generated a devenv keypair at devenv/.ssh/ (gitignored)"
 }
 
@@ -155,7 +155,7 @@ case "${1:-}" in
         # On loopback only: nothing outside this machine has any business with it, and docker
         # publishes on every interface unless told otherwise. The label is what ./dev --doctor
         # reads to say which checkout a container belongs to.
-        docker run -d --name "$CONTAINER" --label "muster.checkout=$REPO_ROOT" \
+        docker run -d --name "$CONTAINER" --label "zeno.checkout=$REPO_ROOT" \
             -p "127.0.0.1:$PORT:22" "$IMAGE" >/dev/null || die \
             "devenv $CONTAINER would not start on port $PORT." \
             "  Impact: the remote path and its tests cannot reach this checkout's container." \
@@ -200,13 +200,13 @@ case "${1:-}" in
             exit 1
         fi
         # What is reported is what is there, rather than what ought to be. An empty
-        # container is the correct state before Muster attaches, so a missing daemon is
+        # container is the correct state before Zeno attaches, so a missing daemon is
         # news rather than a failure.
-        installed="$(ssh "${SSH_OPTS[@]}" dev@localhost 'ls -d ~/.muster/daemon/*/muster-daemon 2>/dev/null' || true)"
+        installed="$(ssh "${SSH_OPTS[@]}" dev@localhost 'ls -d ~/.zeno/daemon/*/zeno-daemon 2>/dev/null' || true)"
         if [[ -n "$installed" ]]; then
-            echo "$installed" | sed 's/^/devenv: installed by muster: /'
+            echo "$installed" | sed 's/^/devenv: installed by zeno: /'
         else
-            echo "devenv: no muster-daemon yet - Muster installs its own under ~/.muster on attach"
+            echo "devenv: no zeno-daemon yet - Zeno installs its own under ~/.zeno on attach"
         fi
         ;;
     rebuild)

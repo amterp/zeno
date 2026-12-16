@@ -1,26 +1,26 @@
 # Canvas panes
 
-A canvas shows one Markdown, HTML, or image document in a Muster pane, or the web page at a URL.
+A canvas shows one Markdown, HTML, or image document in a Zeno pane, or the web page at a URL.
 Open one to show a report, diagram, or preview beside the work that produced it. The pane stays
 open when its opener closes.
 
 Press `cmd+f` in a canvas to search the page's text. Use `cmd+g` or `cmd+shift+g` to
 select the next or previous match. Press Escape to close the Find bar.
 
-Moving a canvas between open Muster windows keeps its live page, including what you typed
+Moving a canvas between open Zeno windows keeps its live page, including what you typed
 into a form and where you are in the page's navigation history.
 
 ```sh
-muster canvas open report.md --title "Test results"
-muster canvas open http://localhost:5173/
-muster canvas write revised.md --title "Test results"
-muster canvas read --pane otter --json
-muster canvas read --pane otter --output report.md
-muster pane close --pane otter
+zeno canvas open report.md --title "Test results"
+zeno canvas open http://localhost:5173/
+zeno canvas write revised.md --title "Test results"
+zeno canvas read --pane otter --json
+zeno canvas read --pane otter --output report.md
+zeno pane close --pane otter
 ```
 
 `open` prints the new pane's callsign. It splits the calling pane in half to the right. With a
-window, a command run outside a Muster pane uses the focused pane. Use `--left`, `--right`, `--up`,
+window, a command run outside a Zeno pane uses the focused pane. Use `--left`, `--right`, `--up`,
 `--down`, `--tab`, `--floating`, or `--hidden` to place it elsewhere. The keyboard stays where it
 was unless you pass `--focus`.
 Use `--pane` to choose a pane to split. With both `--pane` and `--daemon`, the canvas goes beside that pane and runs on the
@@ -37,7 +37,7 @@ Markdown colors fenced code blocks by the language named after the opening fence
 `patch`), `rust`, `swift`, `python`, `js`, `ts`, `go`, `json`, `toml`, `sql`, and `bash` (also
 `sh`, `shell` and `zsh`). In a diff, added lines are green, removed lines red, and `@@` hunk
 headers blue. The colors come from the terminal theme and stay readable on it. A block in any
-other language, or with no language, is drawn as plain text. Highlighting happens when Muster
+other language, or with no language, is drawn as plain text. Highlighting happens when Zeno
 builds the page, so it needs no scripts and no network.
 
 `write` replaces the whole document and prints its new revision. Include `--title` to give the
@@ -52,8 +52,8 @@ print the metadata.
 
 An HTML canvas is an ordinary web page unless `canvas_policy` in `config.toml` says otherwise. It
 runs the scripts in its document and loads scripts, stylesheets, fonts and images from the
-network, a CDN or a server on `localhost` included. Muster blocks none of what a web view offers a
-page, so `fetch`, WebSockets, WebAssembly and WebGL are available. The page is served from `muster-canvas://<pane-id>/`, so it has
+network, a CDN or a server on `localhost` included. Zeno blocks none of what a web view offers a
+page, so `fetch`, WebSockets, WebAssembly and WebGL are available. The page is served from `zeno-canvas://<pane-id>/`, so it has
 `localStorage` for as long as it is shown, and a server sees that origin on its requests and can
 allow it. A frame in the page may load a web page. Right-click opens the web view's own menu, with
 Copy and Inspect Element, and `alert`, `confirm`, `prompt` and file inputs work. Each dialog is a
@@ -70,7 +70,7 @@ Two settings restrict every HTML canvas:
 | `canvas_policy` | Scripts | Network | Also |
 |---|---|---|---|
 | `"unrestricted"` (default) | run | allowed | |
-| `"offline"` | run under WebKit's Lockdown Mode | blocked | no WebAssembly, WebGL or WebRTC; no frames, dialogs, file inputs or form submission; Muster's menu on right-click |
+| `"offline"` | run under WebKit's Lockdown Mode | blocked | no WebAssembly, WebGL or WebRTC; no frames, dialogs, file inputs or form submission; Zeno's menu on right-click |
 | `"no-scripts"` | off | blocked | as `"offline"` |
 
 Under `"offline"` and `"no-scripts"`, put scripts and styles inline in the document and embed
@@ -87,8 +87,8 @@ setting.
 script is broken. After writing one, check with `read --json`:
 
 ```sh
-muster canvas write page.html
-muster canvas read --json
+zeno canvas write page.html
+zeno canvas read --json
 ```
 
 ```json
@@ -120,7 +120,7 @@ after you read it. Each error has:
 - `line` and `column`: where it happened, counted from 1, or 0 when the web view did not say.
 - `source`: empty when `line` is a line of the document as you wrote it, and otherwise the URL
   of the script file, cut to 2048 bytes. If the document is a fragment with no `<html>`, `<head>`
-  or `<body>`, Muster puts a head before it on line 1, so `column` is off on that line only.
+  or `<body>`, Zeno puts a head before it on line 1, so `column` is off on that line only.
 
 The list holds the first 20 different errors. When there were more, `"script_errors_truncated":
 true` is added. Not listed: an error inside a frame, a script file that failed to load, and
@@ -157,14 +157,14 @@ dashboard, a pull request. The document it keeps is the URL, so the page comes b
 restart, and `read` prints the URL.
 
 ```sh
-muster canvas open http://localhost:5173/ --title "Preview"
-muster canvas write https://example.com/docs      # go somewhere else
-muster canvas reload
-muster canvas back --pane otter
-muster canvas forward --pane otter
+zeno canvas open http://localhost:5173/ --title "Preview"
+zeno canvas write https://example.com/docs      # go somewhere else
+zeno canvas reload
+zeno canvas back --pane otter
+zeno canvas forward --pane otter
 ```
 
-The URL is checked as `muster open` checks one: `http` or `https`, at most 8192 bytes, and no
+The URL is checked as `zeno open` checks one: `http` or `https`, at most 8192 bytes, and no
 user name or password in it. `reload`, `back` and `forward` step the one URL canvas the calling
 pane opened, or the one `--pane` names, and are refused for any other pane. All of these need a
 window, since the window holds the settings that decide whether a URL may load.
@@ -198,53 +198,53 @@ window that starts with the site's host, and repeated ones can be stopped as an 
 can, until the page goes to another document.
 
 **What the page gets.** A URL canvas's page is somebody else's site, so it gets none of what
-Muster gives a document an agent wrote: no `window.muster`, no `muster-canvas://` origin, and
-none of Muster's colors or fonts. It cannot post a message or run a plugin's action.
+Zeno gives a document an agent wrote: no `window.zeno`, no `zeno-canvas://` origin, and
+none of Zeno's colors or fonts. It cannot post a message or run a plugin's action.
 
 **Website data.** URL canvases keep cookies, local storage and caches, so a site you signed in
-to stays signed in. Every URL canvas of one Muster install shares one store, and no other canvas
-kind reads it. WebKit keeps the store under `~/Library/WebKit/dev.amterp.muster/WebsiteDataStore/`,
+to stays signed in. Every URL canvas of one Zeno install shares one store, and no other canvas
+kind reads it. WebKit keeps the store under `~/Library/WebKit/dev.amterp.zeno/WebsiteDataStore/`,
 in a directory named by an identifier derived from the install's home, so a second install with
-its own `MUSTER_HOME` has a store of its own. Clear Website Data, in the right-click menu of a
+its own `ZENO_HOME` has a store of its own. Clear Website Data, in the right-click menu of a
 URL canvas's header and of its row in the agent list, removes all of it for every site and
-reloads the open URL canvases. Deleting that directory while Muster is not running does the
+reloads the open URL canvases. Deleting that directory while Zeno is not running does the
 same.
 
 **Settings.** A URL canvas loads only under `canvas_policy = "unrestricted"`. Under `"offline"`
 or `"no-scripts"`, `open` and `write` refuse a URL, and a URL canvas already open shows a page
 saying which setting refused it until the setting changes back. `open_urls = "deny"` refuses a
-URL from `open` and `write`, as it refuses `muster open`. It does not cover a program that makes
-a URL canvas through the daemon's API (`muster docs api`), which never passes through the
+URL from `open` and `write`, as it refuses `zeno open`. It does not cover a program that makes
+a URL canvas through the daemon's API (`zeno docs api`), which never passes through the
 window that holds the setting.
 
 **A page on an SSH machine.** For a URL canvas whose pane is on an SSH machine, `localhost`,
-`127.0.0.1` and `[::1]` mean that machine. Muster forwards the port to the Mac and loads the
+`127.0.0.1` and `[::1]` mean that machine. Zeno forwards the port to the Mac and loads the
 page through the forward, with "Forwarding localhost:5173…" under the strip while it is made.
 The address field keeps showing the address you gave. The forward lasts until the canvas closes,
 shows a page from anywhere else, or is kept from showing URLs by `canvas_policy`. When a forward
 cannot be made, the line under the strip says why and Reload tries again. Only the page's own
 address, and addresses it navigates to, are forwarded: a page that fetches from a second port on
-that machine does not reach it, and `muster forward` is how to forward that port yourself. A form
+that machine does not reach it, and `zeno forward` is how to forward that port yourself. A form
 posted to a loopback address whose forward is not made yet is sent, with its body, once the
 forward is.
 
 A `localhost` link you open in your browser, from a canvas of any kind on an SSH machine, is
-forwarded too (`muster docs ssh`). Its port stays reachable until the canvas closes, whatever the
+forwarded too (`zeno docs ssh`). Its port stays reachable until the canvas closes, whatever the
 canvas shows next.
 
-## `window.muster`: a page that reaches Muster
+## `window.zeno`: a page that reaches Zeno
 
-An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.muster` object, defined
+An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.zeno` object, defined
 before the page's own scripts run. A page uses it to tell the agent that opened it what the person
 did there, or to run a plugin's action. No other canvas has it: not a Markdown, image or URL
 canvas, and not an HTML canvas under `"offline"` or `"no-scripts"`.
 
 ```js
-window.muster.info
+window.zeno.info
 // { pane: "p1w3r07bsd", callsign: "sage", opener: "otter", title: "Review", revision: 3 }
 
-const { group, seq } = await window.muster.post("Approved as written.");
-const { text, json } = await window.muster.action("review.apply", { args: { choice: "ship" } });
+const { group, seq } = await window.zeno.post("Approved as written.");
+const { text, json } = await window.zeno.action("review.apply", { args: { choice: "ship" } });
 ```
 
 `info` says which canvas the page is, and is frozen. `opener` is the callsign of the pane that
@@ -255,7 +255,7 @@ opened the canvas: `null` when no pane did, and that pane's id once it has close
 1 MiB.
 
 - Without `group`, the post is addressed to the pane that opened the canvas, in a group that holds
-  only that pane, which Muster makes when there is none. It wakes that pane's agent at once.
+  only that pane, which Zeno makes when there is none. It wakes that pane's agent at once.
   `delivery: "when_idle"` waits until the agent is idle.
 - With `group`, the post goes to that group unaddressed. The group must be one the opening pane
   is in, kept on the opening pane's machine. It is delivered as the group's policy says, unless
@@ -264,11 +264,11 @@ opened the canvas: `null` when no pane did, and that pane's id once it has close
   post raises a banner, and a reply typed there goes to the group.
 
 The Promise resolves with the group's name and the post's number in it. The post's author is the
-canvas and never `@human`: `muster msg read` shows it as `sage (canvas)`, and `--json` gives the
+canvas and never `@human`: `zeno msg read` shows it as `sage (canvas)`, and `--json` gives the
 post `"author_kind": "canvas"`. A canvas is a member of no group and reads nothing, so an agent
-answers a page by writing the canvas (`muster docs msg`).
+answers a page by writing the canvas (`zeno docs msg`).
 
-`action(id, { pane, args })` runs a plugin's action. It never runs one of Muster's own, so an id
+`action(id, { pane, args })` runs a plugin's action. It never runs one of Zeno's own, so an id
 that starts `core.` is refused.
 
 - `args` is an object holding the action's arguments, of up to 64 KiB as JSON.
@@ -283,18 +283,18 @@ that starts `core.` is refused.
 The Promise resolves with `text`, what the action printed, and `json`, the data its handler
 returned, or `null`.
 
-A call Muster refuses rejects its Promise with an `Error` whose `message` says why:
+A call Zeno refuses rejects its Promise with an `Error` whose `message` says why:
 
 | `message` | When |
 |---|---|
 | `canvas has no opening pane` | no pane opened the canvas, as when `open` ran in a plain terminal |
-| `opening pane <id> is closed` | Muster can no longer find the pane that opened this canvas |
+| `opening pane <id> is closed` | Zeno can no longer find the pane that opened this canvas |
 | `opening pane <name> is a canvas, which reads no messages` | a program opened the canvas for another canvas |
 | `<group> is not a group <opener> is in` | `post` named a group the opening pane is not in, or one that does not exist |
 | `<group> is kept on <machine>, where a canvas cannot post for this opener` | the group is kept away from the opening pane's machine |
 | `<group> delivers its posts once idle, and does not let a canvas deliver one at once; leave delivery out` | `post` asked for `"now"` in a group whose policy makes posts wait |
 | `the message is <n> bytes, over the 1048576 a message may be` | `post` with a longer body |
-| `<id> is one of Muster's own actions, and a canvas runs plugin actions only` | `action` with a `core.` id |
+| `<id> is one of Zeno's own actions, and a canvas runs plugin actions only` | `action` with a `core.` id |
 | `no plugin action called <id> on <machine>` | the daemon running the action has no plugin that registered that id |
 | `the action's arguments are <n> bytes, over the 65536 a canvas may pass` | `action` with larger `args` |
 | `no pane called <name>` | `action` named a pane that is not open |
@@ -303,8 +303,8 @@ A call Muster refuses rejects its Promise with an `Error` whose `message` says w
 
 An action that fails rejects with the action's own error.
 
-Every script the page runs can call `window.muster`, one loaded from another site included, and
-so can a frame at the page's own origin, through `parent.muster`. A frame showing another site
+Every script the page runs can call `window.zeno`, one loaded from another site included, and
+so can a frame at the page's own origin, through `parent.zeno`. A frame showing another site
 cannot. Whoever wrote those scripts can therefore post to the opening pane's agent as the canvas
 and run any plugin's action. Show a document you do not trust under `canvas_policy = "offline"`,
-where the page has no `window.muster`.
+where the page has no `window.zeno`.

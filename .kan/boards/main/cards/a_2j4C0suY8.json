@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1792207602820,
   "creator": "Alexander Terp",
-  "description": "Raised 2026-10-16 with a_2hL5I8kn2. pane send refuses text into an agent prompt that already holds some, and the windowless path is tested end to end against the fake agent. The windowed path shares the words (muster-core pane_text) but has only unit tests, because the seam's send tests use fixtures of their own rather than a fake agent with a readable prompt.",
+  "description": "Raised 2026-10-16 with a_2hL5I8kn2. pane send refuses text into an agent prompt that already holds some, and the windowless path is tested end to end against the fake agent. The windowed path shares the words (zeno-core pane_text) but has only unit tests, because the seam's send tests use fixtures of their own rather than a fake agent with a readable prompt.",
   "id": "a_2j4C0suY8",
   "labels": [
     "ai-hi"

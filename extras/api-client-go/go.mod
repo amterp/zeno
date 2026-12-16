@@ -1,4 +1,4 @@
-module github.com/amterp/muster/extras/api-client-go
+module github.com/amterp/zeno/extras/api-client-go
 
 go 1.26
 

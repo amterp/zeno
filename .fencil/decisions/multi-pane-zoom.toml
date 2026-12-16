@@ -1,7 +1,7 @@
 id = "multi-pane-zoom"
-question = "How does Muster zoom two or more panes together within a tab?"
+question = "How does Zeno zoom two or more panes together within a tab?"
 tags = ["layout", "zoom", "ui", "cli", "spanning"]
-paths = ["crates/muster-core/src/composition/view.rs", "crates/muster-core/src/spanning.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-daemon/src/persist.rs", "Sources/MusterMac/PaneTree.swift"]
+paths = ["crates/zeno-core/src/composition/view.rs", "crates/zeno-core/src/spanning.rs", "crates/zeno-daemon/src/session/layout.rs", "crates/zeno-daemon/src/persist.rs", "Sources/ZenoMac/PaneTree.swift"]
 
 [[revisions]]
 id = "vktghiu7"
@@ -17,7 +17,7 @@ Generalize `tab.zoomed` from a single pane to an ordered, deduplicated set of ti
 - **Zero-latency focused-slot swap (Option C):** Generalize `zoom_filling` so focusing a hidden tiled pane in a zoomed tab immediately substitutes it into the tab's last-focused zoomed slot in the window (defaulting to slot 0) and writes the updated set through to the daemon(s) asynchronously.
 - **Interactive splits join zoom:** When a split (or `CreateCanvas Beside`) targets a zoomed pane and moves keyboard focus to the new pane, the new pane joins the zoom set; unfocused background CLI splits stay behind zoom.
 - **Core-owned multi-selection & safe click targets:** Per-window multi-selection lives in core (`ZoomSelection` seam request + roster highlight, consumed by `Action::Zoom` on `⌘⇧Enter` and cleared by `Esc` in core before reaching the pane). Users select via `⌘`-click / `⇧`-click on sidebar rows and `⌘`-click on pane headers (never inside terminal/canvas bodies, preserving link clicks), with modifier checks running before focus. While zoomed, `⌘`-clicking a sibling in the sidebar toggles it in or out of the zoom set directly.
-- **Wire, persistence, and CLI:** Keep `Tab.zoomed` / `SetTree.zoomed` and `persist.rs` `zoomed` for 1-pane zoom, add `repeated zoomed_panes` (`Since 1.N`, gated by `speaks_since` on spanning tabs) and `persist.rs` v7 `zoomed_panes` for 2+, keep `Holding.zoomed_on` as a pane ID with `zoomed_more` for `stalls`, and expose `muster zoom [REF...] --add | --remove | --off` plus Lua `tab.zoomed` / `muster.tab.zoom`.
+- **Wire, persistence, and CLI:** Keep `Tab.zoomed` / `SetTree.zoomed` and `persist.rs` `zoomed` for 1-pane zoom, add `repeated zoomed_panes` (`Since 1.N`, gated by `speaks_since` on spanning tabs) and `persist.rs` v7 `zoomed_panes` for 2+, keep `Holding.zoomed_on` as a pane ID with `zoomed_more` for `stalls`, and expose `zeno zoom [REF...] --add | --remove | --off` plus Lua `tab.zoomed` / `zeno.tab.zoom`.
 '''
 why = '''
 Generalizing zoom to a set of panes gives users multi-pane fullscreen without adding a fourth tab/group nesting layer, while keeping named focus presets buildable as Lua plugins over the same primitive. Computing the induced tree and multi-selection in core keeps the shell thin, avoids link-click collisions, preserves zero-latency focus swapping over SSH, and prevents generation-bump loops on spanning tabs with older daemons.

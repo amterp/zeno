@@ -25,7 +25,7 @@ the shell's click interception. The shell also cancels navigation and opens allo
 through the system when the person clicks them. The spike used loopback listeners and host-driven
 clicks. It measured neither system DNS traffic nor interactive foreground activation.
 See the [canvas web view decision](../../.fencil/decisions/canvas-web-view.toml) and the
-[macOS browser implementation](../../Sources/MusterMac/WKCanvasBrowser.swift).
+[macOS browser implementation](../../Sources/ZenoMac/WKCanvasBrowser.swift).
 
 ## 2. Rules must be installed before loading
 
@@ -104,7 +104,7 @@ checked in.
 ## 6. Page scripts under Lockdown Mode
 
 Measured on 2026-12-09, on the same macOS 26.4.1 (25E253), first with a scratch probe built by
-Xcode 26.2 and then with `Tests/MusterMacTests/CanvasWebKitTests.swift`, which runs the shipped
+Xcode 26.2 and then with `Tests/ZenoMacTests/CanvasWebKitTests.swift`, which runs the shipped
 `WKCanvasBrowser` with scripts on and repeats the network rows below in the Swift suite.
 
 `WKWebpagePreferences.isLockdownModeEnabled`, available since macOS 13, and

@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790587966485,
   "creator": "Alexander Terp",
-  "description": "extras/claude-code carries the hooks that make agent state exact (state reports, the waiting fact, context and sub-agent facts), but a person has to find and install it. The v2 app's own panes run without it, so no run log holds daemon.agent.turn_ended yet. The app could offer to install it, or muster docs could lead with it.",
+  "description": "extras/claude-code carries the hooks that make agent state exact (state reports, the waiting fact, context and sub-agent facts), but a person has to find and install it. The v2 app's own panes run without it, so no run log holds daemon.agent.turn_ended yet. The app could offer to install it, or zeno docs could lead with it.",
   "id": "a_2Y6bsEGtg",
   "position": "Yxu",
   "title": "The app installs or points at the Claude Code plugin",

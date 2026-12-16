@@ -1,14 +1,14 @@
 {
-  "name": "muster",
-  "description": "Muster's wiring for coding-agent harnesses.",
+  "name": "zeno",
+  "description": "Zeno's wiring for coding-agent harnesses.",
   "owner": {
-    "name": "Muster"
+    "name": "Zeno"
   },
   "plugins": [
     {
-      "name": "muster",
+      "name": "zeno",
       "source": "./plugin",
-      "description": "Reports Claude Code's state and sub-agents to the Muster daemon that owns its pane."
+      "description": "Reports Claude Code's state and sub-agents to the Zeno daemon that owns its pane."
     }
   ]
 }

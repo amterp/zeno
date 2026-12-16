@@ -15,13 +15,13 @@
     },
     {
       "id": "c_2x1YTTUnX",
-      "body": "Another instance from tooling feedback a_2gwhjWx6n, 2026-10-24/25 on the Mac: a background subagent's inline for loop over a command substitution raised Claude Code's approval prompt in the orchestrator pane at 23:41. It sat there until the owner came back at about 09:15, 9.5 hours later, with the screen locked. Muster detected it and told only the two worker panes that had posted to the orchestrator ('spruce ... is at a dialog, waiting for somebody to answer it'); both were finished and idle and could do nothing. Cost: a night's orchestration.",
+      "body": "Another instance from tooling feedback a_2gwhjWx6n, 2026-10-24/25 on the Mac: a background subagent's inline for loop over a command substitution raised Claude Code's approval prompt in the orchestrator pane at 23:41. It sat there until the owner came back at about 09:15, 9.5 hours later, with the screen locked. Zeno detected it and told only the two worker panes that had posted to the orchestrator ('spruce ... is at a dialog, waiting for somebody to answer it'); both were finished and idle and could do nothing. Cost: a night's orchestration.",
       "author": "Alexander Terp",
       "created_at_millis": 1794270003390
     },
     {
       "id": "c_2xlrlbvEa",
-      "body": "2026-11-11: first step on main (45470119, e705febd): when a message has waited 30 minutes on a pane only a person can free (at a dialog, or its prompt covered), @muster tells the person once in their group with that pane. Helpers and messages the person posted are left out. No setting. Follow-ups being built: a helper's dialog its maker left for 30 minutes, and a pane blocked for hours with nothing unread. Not done: a watcher pane named in config, a per-pane runs-unattended opt-in.",
+      "body": "2026-11-11: first step on main (45470119, e705febd): when a message has waited 30 minutes on a pane only a person can free (at a dialog, or its prompt covered), @zeno tells the person once in their group with that pane. Helpers and messages the person posted are left out. No setting. Follow-ups being built: a helper's dialog its maker left for 30 minutes, and a pane blocked for hours with nothing unread. Not done: a watcher pane named in config, a per-pane runs-unattended opt-in.",
       "author": "Alexander Terp",
       "created_at_millis": 1794380375870
     },
@@ -34,7 +34,7 @@
   ],
   "created_at_millis": 1791946592114,
   "creator": "Alexander Terp",
-  "description": "A pane sat blocked at a permission dialog for over six hours overnight, and the only notice went to an agent that could not answer it.\n\n2026-10-12/13, laptop, from tooling feedback (Muster version not stated, 0.15.0 by the notice): an overnight orchestrator (Claude Code, bypass mode) stopped at a background subagent's permission dialog from 23:43 to 06:25, so nothing ran for about 6h40m. The only targeted notice was 0.15.0's `@muster` stall message, sent to the poster of the unread message, itself an idle agent.\n\n`crates/muster-daemon/src/messages/stalls.rs` tells only the poster, once per stall, and only when a message is unread. The `[notifications] blocked` banner fires once and is easy to miss on a machine nobody is watching.\n\nExpected: a pane blocked longer than some threshold escalates once to someone who can answer: `@human`, or a watcher pane named in config. A per-pane opt-in for \"runs unattended\" would keep interactive use quiet. The threshold, the target and the opt-in are design calls for whoever picks this up; record them in the commit or in `docs/configuration.md`.",
+  "description": "A pane sat blocked at a permission dialog for over six hours overnight, and the only notice went to an agent that could not answer it.\n\n2026-10-12/13, laptop, from tooling feedback (Zeno version not stated, 0.15.0 by the notice): an overnight orchestrator (Claude Code, bypass mode) stopped at a background subagent's permission dialog from 23:43 to 06:25, so nothing ran for about 6h40m. The only targeted notice was 0.15.0's `@zeno` stall message, sent to the poster of the unread message, itself an idle agent.\n\n`crates/zeno-daemon/src/messages/stalls.rs` tells only the poster, once per stall, and only when a message is unread. The `[notifications] blocked` banner fires once and is easy to miss on a machine nobody is watching.\n\nExpected: a pane blocked longer than some threshold escalates once to someone who can answer: `@human`, or a watcher pane named in config. A per-pane opt-in for \"runs unattended\" would keep interactive use quiet. The threshold, the target and the opt-in are design calls for whoever picks this up; record them in the commit or in `docs/configuration.md`.",
   "id": "a_2hIfvs1Cc",
   "labels": [
     "ai-lo"

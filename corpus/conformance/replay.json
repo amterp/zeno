@@ -302,7 +302,7 @@
     },
     {
       "name": "a gap after text with a background",
-      "why": "The formatter writes the blank cells before the next text on a row in whatever style the previous text left open, so a background would bleed across the gap - a colored label followed by text further along draws a band that was never there. The screen formatter Muster's patch adds closes the style first (unstyled_blanks).",
+      "why": "The formatter writes the blank cells before the next text on a row in whatever style the previous text left open, so a background would bleed across the gap - a colored label followed by text further along draws a band that was never there. The screen formatter Zeno's patch adds closes the style first (unstyled_blanks).",
       "given": {
         "columns": 20,
         "rows": 3,

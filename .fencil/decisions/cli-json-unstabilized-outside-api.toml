@@ -1,7 +1,7 @@
 id = "cli-json-unstabilized-outside-api"
-question = "Does Muster promise stability for CLI `--json` output, or should external programs use the daemon's public API instead?"
+question = "Does Zeno promise stability for CLI `--json` output, or should external programs use the daemon's public API instead?"
 tags = ["api", "cli", "json", "compatibility"]
-paths = ["docs/cli/api.md", "docs/cli/window.md", "proto/muster_api.proto", "extras/api-client-go/README.md"]
+paths = ["docs/cli/api.md", "docs/cli/window.md", "proto/zeno_api.proto", "extras/api-client-go/README.md"]
 
 [[revisions]]
 id = "ux20j1gi"
@@ -11,10 +11,10 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-External programs use the daemon's public protobuf API rather than parsing CLI `--json` output, and agent-facing CLI `--json` verbs (such as `muster window --json`) carry no stability promise so they stay free to change for agents and scripts. The exception is `muster events --json`, which follows the public API's schema version as a thin NDJSON projection (`events-json-schema-contract`). New CLI verbs that read or act on agents are added to the public API in the same change unless that change explains why not.
+External programs use the daemon's public protobuf API rather than parsing CLI `--json` output, and agent-facing CLI `--json` verbs (such as `zeno window --json`) carry no stability promise so they stay free to change for agents and scripts. The exception is `zeno events --json`, which follows the public API's schema version as a thin NDJSON projection (`events-json-schema-contract`). New CLI verbs that read or act on agents are added to the public API in the same change unless that change explains why not.
 '''
 why = '''
-Keeping agent-facing CLI `--json` unstabilized avoids freezing output tuned for LLM agents while giving long-lived programs typed subscriptions with fresh snapshots on reconnect (and paged message history) on a separate version clock (the owner deferred Question E on 2026-10-28; the public API itself stays `0.x` before Muster 1.0 under `contracts-stay-0x` and shares verbs under `shared-verbs`). Existing tools that shell out to `muster` can migrate on their own schedule. Rejected: promising stability on `muster window --json` leaves polling tools starting a process per request and turns every agent-output change into a compatibility question.
+Keeping agent-facing CLI `--json` unstabilized avoids freezing output tuned for LLM agents while giving long-lived programs typed subscriptions with fresh snapshots on reconnect (and paged message history) on a separate version clock (the owner deferred Question E on 2026-10-28; the public API itself stays `0.x` before Zeno 1.0 under `contracts-stay-0x` and shares verbs under `shared-verbs`). Existing tools that shell out to `zeno` can migrate on their own schedule. Rejected: promising stability on `zeno window --json` leaves polling tools starting a process per request and turns every agent-output change into a compatibility question.
 '''
 
   [[revisions.evidence]]

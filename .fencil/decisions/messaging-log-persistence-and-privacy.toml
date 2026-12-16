@@ -1,7 +1,7 @@
 id = "messaging-log-persistence-and-privacy"
-question = "How does muster-daemon persist group logs and messaging state on disk, and how are message bodies kept out of diagnostic logs?"
+question = "How does zeno-daemon persist group logs and messaging state on disk, and how are message bodies kept out of diagnostic logs?"
 tags = ["messaging", "persistence", "privacy"]
-paths = ["crates/muster-daemon/src/messages/store.rs", "crates/muster-msg/src/store.rs", "crates/muster-msg/src/service.rs", "crates/muster-msg/src/names.rs"]
+paths = ["crates/zeno-daemon/src/messages/store.rs", "crates/zeno-msg/src/store.rs", "crates/zeno-msg/src/service.rs", "crates/zeno-msg/src/names.rs"]
 
 [[revisions]]
 id = "21s2egq1"

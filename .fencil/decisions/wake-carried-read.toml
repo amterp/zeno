@@ -1,7 +1,7 @@
 id = "wake-carried-read"
 question = "What counts as an agent having read a short message carried directly in a wake line?"
 tags = ["messaging", "doorbell", "harnesses"]
-paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/messages/mod.rs"]
+paths = ["crates/zeno-daemon/src/messages/doorbell.rs", "crates/zeno-daemon/src/messages/mod.rs"]
 
 [[revisions]]
 id = "pci62cvd"

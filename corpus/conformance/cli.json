@@ -1,8 +1,8 @@
 {
   "concept": "cli.parse",
   "source": "authored",
-  "citation": "docs/architecture.md, one action path: every surface sends the same Request, so a CLI is a way of spelling one rather than a second set of behaviours. The words a command line uses are Muster's own policy and there is no oracle above them; what each field means is documented on the messages themselves in proto/muster.proto. kan a_26BJb2n6o and a_294MvlG1E.",
-  "why": "What `muster pane new --down --run claude` becomes is the whole contract between an agent and the window it is sitting in, and it is the part that outlives this implementation - a `muster` rewritten in anything else has to turn the same words into the same requests. Three shapes of outcome are pinned: the request a line becomes, the refusal a line earns from us, and the *kind* of complaint clap makes about a line it cannot read. The kind rather than the wording, because the wording is clap's and would change under a version bump, while `an unknown flag is refused rather than swallowed` is the promise. Fields left at their protobuf default are absent here, so a case reads as what somebody actually said: `side` and a rename's `name` are the exceptions, the first because every split has a side and the default is the point, and the second because an empty name is what takes a name away.",
+  "citation": "docs/architecture.md, one action path: every surface sends the same Request, so a CLI is a way of spelling one rather than a second set of behaviours. The words a command line uses are Zeno's own policy and there is no oracle above them; what each field means is documented on the messages themselves in proto/zeno.proto. kan a_26BJb2n6o and a_294MvlG1E.",
+  "why": "What `zeno pane new --down --run claude` becomes is the whole contract between an agent and the window it is sitting in, and it is the part that outlives this implementation - a `zeno` rewritten in anything else has to turn the same words into the same requests. Three shapes of outcome are pinned: the request a line becomes, the refusal a line earns from us, and the *kind* of complaint clap makes about a line it cannot read. The kind rather than the wording, because the wording is clap's and would change under a version bump, while `an unknown flag is refused rather than swallowed` is the promise. Fields left at their protobuf default are absent here, so a case reads as what somebody actually said: `side` and a rename's `name` are the exceptions, the first because every split has a side and the default is the point, and the second because an empty name is what takes a name away.",
   "cases": [
     {
       "name": "canvas read keeps its local output path out of the request",
@@ -30,7 +30,7 @@
         ],
         "cwd": "/project",
         "env": {
-          "MUSTER_PANE": "p1"
+          "ZENO_PANE": "p1"
         }
       },
       "expect": {
@@ -107,7 +107,7 @@
           "image"
         ],
         "env": {
-          "MUSTER_PANE": "p1"
+          "ZENO_PANE": "p1"
         }
       },
       "expect": {
@@ -134,7 +134,7 @@
           "Docs"
         ],
         "env": {
-          "MUSTER_PANE": "p1"
+          "ZENO_PANE": "p1"
         }
       },
       "expect": {
@@ -168,7 +168,7 @@
           "http://localhost:3000/"
         ],
         "env": {
-          "MUSTER_PANE": "p1"
+          "ZENO_PANE": "p1"
         }
       },
       "expect": {
@@ -201,7 +201,7 @@
           "HTTPS://Example.com/"
         ],
         "env": {
-          "MUSTER_PANE": "p1"
+          "ZENO_PANE": "p1"
         }
       },
       "expect": {
@@ -267,7 +267,7 @@
       }
     },
     {
-      "name": "--url refuses what muster open would refuse",
+      "name": "--url refuses what zeno open would refuse",
       "why": "Only http and https load in a canvas, and the refusal comes before anything is asked of the window.",
       "given": {
         "argv": [
@@ -375,7 +375,7 @@
     },
     {
       "name": "asking what daemons are on this machine names no window and no pane",
-      "why": "The one verb here that is about the machine rather than about a window. `muster window` answers what this window is attached to; this answers what is on the machine at all, including the daemons no window is attached to - which are the ones that accumulate.\n\nIt takes nothing, and that is the case. A pane ref would be meaningless and a daemon ref would be asking about the thing being enumerated. A verb that took a filter would be a verb somebody could use to narrow a census down to the row they already expected.",
+      "why": "The one verb here that is about the machine rather than about a window. `zeno window` answers what this window is attached to; this answers what is on the machine at all, including the daemons no window is attached to - which are the ones that accumulate.\n\nIt takes nothing, and that is the case. A pane ref would be meaningless and a daemon ref would be asking about the thing being enumerated. A verb that took a filter would be a verb somebody could use to narrow a census down to the row they already expected.",
       "given": {
         "argv": [
           "daemons"
@@ -420,7 +420,7 @@
     },
     {
       "name": "a pane made from inside a pane splits the one it is running in",
-      "why": "The mechanism the whole scenario rests on: an agent told to split two panes below itself names no pane, and MUSTER_PANE is the only thing that can say which one it is. Muster puts it in the environment of the very request that creates the pane.",
+      "why": "The mechanism the whole scenario rests on: an agent told to split two panes below itself names no pane, and ZENO_PANE is the only thing that can say which one it is. Zeno puts it in the environment of the very request that creates the pane.",
       "given": {
         "argv": [
           "pane",
@@ -428,7 +428,7 @@
           "--down"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -451,7 +451,7 @@
           "p1w3r0ab2n"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -465,7 +465,7 @@
     },
     {
       "name": "an empty pane is refused rather than read as the one this is running in",
-      "why": "An empty value is a shell variable that was never set far more often than anything anybody meant, and the schema reads an empty pane as the one the window's keyboard is on. So `--pane \"$WORKER\"` with WORKER unset typed into whichever pane somebody was looking at and exited 0 (kan a_2hIftnZi2). Refused even with MUSTER_PANE set, because a flag given empty is not a flag left out: only leaving it out means the pane this runs in.",
+      "why": "An empty value is a shell variable that was never set far more often than anything anybody meant, and the schema reads an empty pane as the one the window's keyboard is on. So `--pane \"$WORKER\"` with WORKER unset typed into whichever pane somebody was looking at and exited 0 (kan a_2hIftnZi2). Refused even with ZENO_PANE set, because a flag given empty is not a flag left out: only leaving it out means the pane this runs in.",
       "given": {
         "argv": [
           "pane",
@@ -476,7 +476,7 @@
           "--enter"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -649,7 +649,7 @@
       }
     },
     {
-      "name": "an exported but empty MUSTER_PANE is not an answer",
+      "name": "an exported but empty ZENO_PANE is not an answer",
       "why": "An exported-but-empty variable is a normal state of a shell profile, and of a herdr pane restored after a daemon restart - those get no launch environment at all. Read as a real answer it would send a request naming the pane called `\"\"`, which no window holds, instead of falling through to the pane the keyboard is on.",
       "given": {
         "argv": [
@@ -657,7 +657,7 @@
           "new"
         ],
         "env": {
-          "MUSTER_PANE": ""
+          "ZENO_PANE": ""
         }
       },
       "expect": {
@@ -694,7 +694,7 @@
     },
     {
       "name": "a pane can be asked for on a machine rather than beside a pane",
-      "why": "The only way to reach a machine you have no pane on, which is every devenv on the day it is attached and any machine whose last pane you closed. Every other route to a new pane goes through an existing one - a split inherits its pane's machine, a tab takes the workspace from a pane - so without this a machine that reaches zero panes is one nothing in Muster can put a pane back on. The side still travels, because a machine already showing panes splits the one its region has the keyboard on.",
+      "why": "The only way to reach a machine you have no pane on, which is every devenv on the day it is attached and any machine whose last pane you closed. Every other route to a new pane goes through an existing one - a split inherits its pane's machine, a tab takes the workspace from a pane - so without this a machine that reaches zero panes is one nothing in Zeno can put a pane back on. The side still travels, because a machine already showing panes splits the one its region has the keyboard on.",
       "given": {
         "argv": [
           "pane",
@@ -714,7 +714,7 @@
     },
     {
       "name": "a machine named from inside a pane does not carry that pane",
-      "why": "The case that would silently do the opposite of what was asked. $MUSTER_PANE is sent whenever nobody names a pane, and the window reads a named pane as the whole address - so a `--daemon` that let the environment through would send the request straight back to the machine it was trying to leave, and would look like it worked. A pane typed beside --daemon is a different request, which puts the new pane in that pane's tab; the pane nobody typed is never one.",
+      "why": "The case that would silently do the opposite of what was asked. $ZENO_PANE is sent whenever nobody names a pane, and the window reads a named pane as the whole address - so a `--daemon` that let the environment through would send the request straight back to the machine it was trying to leave, and would look like it worked. A pane typed beside --daemon is a different request, which puts the new pane in that pane's tab; the pane nobody typed is never one.",
       "given": {
         "argv": [
           "pane",
@@ -723,7 +723,7 @@
           "devenv"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -888,7 +888,7 @@
     },
     {
       "name": "a brief can come from a file, resolved against where the command was typed",
-      "why": "Text with quotes in it has to survive every shell between the caller and this command, and a file crosses none of them (kan a_2M9T8iOgk). A relative path means what it means everywhere else, the directory `muster` was run in, and it is resolved here rather than by the read so a case can pin it.",
+      "why": "Text with quotes in it has to survive every shell between the caller and this command, and a file crosses none of them (kan a_2M9T8iOgk). A relative path means what it means everywhere else, the directory `zeno` was run in, and it is resolved here rather than by the read so a case can pin it.",
       "given": {
         "argv": [
           "pane",
@@ -899,7 +899,7 @@
           "../briefs/slot-3.md",
           "--enter"
         ],
-        "cwd": "/work/muster-3",
+        "cwd": "/work/zeno-3",
         "input": "read AGENTS.md, then take slot 3"
       },
       "expect": {
@@ -1070,7 +1070,7 @@
     },
     {
       "name": "text comes before keys wherever the flags are written",
-      "why": "The order of a send is fixed - text, keys, then Return - because nothing on the command line says how flags and words were interleaved. A key written before the text is still pressed after it, which `muster docs agents` says, and a caller who wants a key first sends twice.",
+      "why": "The order of a send is fixed - text, keys, then Return - because nothing on the command line says how flags and words were interleaved. A key written before the text is still pressed after it, which `zeno docs agents` says, and a caller who wants a key first sends twice.",
       "given": {
         "argv": [
           "pane",
@@ -1108,7 +1108,7 @@
         ]
       },
       "expect": {
-        "refused": "nothing was sent: `hyper` is not a key Muster knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12."
+        "refused": "nothing was sent: `hyper` is not a key Zeno knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12."
       }
     },
     {
@@ -1125,7 +1125,7 @@
         "cwd": "/work"
       },
       "expect": {
-        "refused": "`--file ~/brief.md` still has its tilde, so the shell did not expand it - quoting is what usually does that, and muster does not expand one itself. Nothing was sent. Write the path out, or leave it unquoted so the shell expands it first."
+        "refused": "`--file ~/brief.md` still has its tilde, so the shell did not expand it - quoting is what usually does that, and zeno does not expand one itself. Nothing was sent. Write the path out, or leave it unquoted so the shell expands it first."
       }
     },
     {
@@ -1166,7 +1166,7 @@
           "--watch"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -1224,7 +1224,7 @@
     },
     {
       "name": "a wait can end when an agent settles into waiting on its own work",
-      "why": "`waiting` is a word `muster window` prints, for an idle agent that said it ended its turn to wait on work it started. It is not `idle`, which is an agent with nothing left to do, so a caller who wants either names both.",
+      "why": "`waiting` is a word `zeno window` prints, for an idle agent that said it ended its turn to wait on work it started. It is not `idle`, which is an agent with nothing left to do, so a caller who wants either names both.",
       "given": {
         "argv": [
           "pane",
@@ -1251,7 +1251,7 @@
     },
     {
       "name": "a wait does not wait on the pane it is running in",
-      "why": "Every other pane command falls back to $MUSTER_PANE. This one cannot mean it: the pane the command is running in is busy running the command, so a wait on it has no useful answer, and a caller who left `--pane` off meant some other pane.",
+      "why": "Every other pane command falls back to $ZENO_PANE. This one cannot mean it: the pane the command is running in is busy running the command, so a wait on it has no useful answer, and a caller who left `--pane` off meant some other pane.",
       "given": {
         "argv": [
           "pane",
@@ -1260,7 +1260,7 @@
           "idle"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -1269,7 +1269,7 @@
     },
     {
       "name": "a state nobody is ever in is refused by the command line",
-      "why": "A typo in a state would otherwise wait for something that never happens, which from outside is indistinguishable from an agent still working. The six words are the ones `muster window` prints.",
+      "why": "A typo in a state would otherwise wait for something that never happens, which from outside is indistinguishable from an agent still working. The six words are the ones `zeno window` prints.",
       "given": {
         "argv": [
           "pane",
@@ -1670,7 +1670,7 @@
           "compact"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -1771,7 +1771,7 @@
       "why": "As for every pane command, an agent means the pane it is running in.",
       "given": {
         "argv": ["pane", "restart"],
-        "env": { "MUSTER_PANE": "p1w3r07bsd" }
+        "env": { "ZENO_PANE": "p1w3r07bsd" }
       },
       "expect": {
         "request": { "restart_agent": { "pane_id": "p1w3r07bsd" } }
@@ -1879,11 +1879,11 @@
           "p1w3r07bsd"
         ],
         "env": {
-          "MUSTER_PANE": "p2be85exs5"
+          "ZENO_PANE": "p2be85exs5"
         }
       },
       "expect": {
-        "refused": "nothing was renamed: `p1w3r07bsd` is a pane's id, and NAME is only what to call it, so this would have renamed the pane this runs in to `p1w3r07bsd`. To rename p1w3r07bsd: `muster pane rename --pane p1w3r07bsd NAME`"
+        "refused": "nothing was renamed: `p1w3r07bsd` is a pane's id, and NAME is only what to call it, so this would have renamed the pane this runs in to `p1w3r07bsd`. To rename p1w3r07bsd: `zeno pane rename --pane p1w3r07bsd NAME`"
       }
     },
     {
@@ -1935,7 +1935,7 @@
           "close"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -1974,7 +1974,7 @@
           "reattach"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -1993,7 +1993,7 @@
           "focus"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -2006,19 +2006,19 @@
     },
     {
       "name": "focus with nothing to focus is refused rather than sent",
-      "why": "The one command where an empty pane is not an answer: everywhere else the window reads it as `the pane the keyboard is on`, and asking to focus the focused pane is not something to ask for. Refused here rather than at the window, because only out here is it known that the reason is a missing MUSTER_PANE - the window would only be able to say that no pane was named.",
+      "why": "The one command where an empty pane is not an answer: everywhere else the window reads it as `the pane the keyboard is on`, and asking to focus the focused pane is not something to ask for. Refused here rather than at the window, because only out here is it known that the reason is a missing ZENO_PANE - the window would only be able to say that no pane was named.",
       "given": {
         "argv": [
           "focus"
         ]
       },
       "expect": {
-        "refused": "`muster focus` needs a pane, a direction or a place, and $MUSTER_PANE is not set - so this is not running inside a pane Muster made. Name one: `muster focus p1w3r07bsd`, or say `--next`. `muster window` lists them."
+        "refused": "`zeno focus` needs a pane, a direction or a place, and $ZENO_PANE is not set - so this is not running inside a pane Zeno made. Name one: `zeno focus p1w3r07bsd`, or say `--next`. `zeno window` lists them."
       }
     },
     {
       "name": "zoom with nothing named means the pane the keyboard is on",
-      "why": "Run from a terminal outside Muster there is no MUSTER_PANE, and the useful answer is still `the pane somebody is looking at`. The empty pane id is how every request in the schema spells that, so this sends one rather than refusing.",
+      "why": "Run from a terminal outside Zeno there is no ZENO_PANE, and the useful answer is still `the pane somebody is looking at`. The empty pane id is how every request in the schema spells that, so this sends one rather than refusing.",
       "given": {
         "argv": [
           "zoom"
@@ -2048,19 +2048,19 @@
     },
     {
       "name": "a window can be named instead of looked for",
-      "why": "The escape hatch for a caller that is not in a pane and has more than one Muster open, which would otherwise be refused with nothing to do about it.",
+      "why": "The escape hatch for a caller that is not in a pane and has more than one Zeno open, which would otherwise be refused with nothing to do about it.",
       "given": {
         "argv": [
           "window",
           "--socket",
-          "/tmp/muster.sock"
+          "/tmp/zeno.sock"
         ]
       },
       "expect": {
         "request": {
           "read_window": {}
         },
-        "socket": "/tmp/muster.sock"
+        "socket": "/tmp/zeno.sock"
       }
     },
     {
@@ -2143,7 +2143,7 @@
     },
     {
       "name": "a pane name where a window subcommand goes is refused",
-      "why": "`muster window p1w3r07bsd` reads like a request to describe one pane, and there is no such request. Answering the whole window instead would look like it had been narrowed and had not. Refused as an unknown subcommand rather than a stray argument since `window` grew `list` and `new` under it, which is the more useful of the two complaints: it names what may go there.",
+      "why": "`zeno window p1w3r07bsd` reads like a request to describe one pane, and there is no such request. Answering the whole window instead would look like it had been narrowed and had not. Refused as an unknown subcommand rather than a stray argument since `window` grew `list` and `new` under it, which is the more useful of the two complaints: it names what may go there.",
       "given": {
         "argv": [
           "window",
@@ -2156,7 +2156,7 @@
     },
     {
       "name": "nothing at all shows what there is",
-      "why": "A bare `muster` is somebody finding out what this is, so it prints the help rather than complaining about an absence. It still exits non-zero, because nothing was asked and nothing happened.",
+      "why": "A bare `zeno` is somebody finding out what this is, so it prints the help rather than complaining about an absence. It still exits non-zero, because nothing was asked and nothing happened.",
       "given": {
         "argv": []
       },
@@ -2166,7 +2166,7 @@
     },
     {
       "name": "a tab is gone to by name",
-      "why": "The command the whole card exists for. Before it, a script could read a tab out of `muster window` and had no way to act on it - focusing a pane in the tab was the only route, which means knowing a pane in it. No daemon travels: a tab name is unique across every attached machine, so the window finds which one holds it.",
+      "why": "The command the whole card exists for. Before it, a script could read a tab out of `zeno window` and had no way to act on it - focusing a pane in the tab was the only route, which means knowing a pane in it. No daemon travels: a tab name is unique across every attached machine, so the window finds which one holds it.",
       "given": {
         "argv": [
           "tab",
@@ -2184,7 +2184,7 @@
     },
     {
       "name": "going to a tab needs one named",
-      "why": "Where a pane command falls back to $MUSTER_PANE, this refuses. There is no equivalent for a tab - nothing tells a pane which tab holds it - and `the tab the keyboard is in` is not somewhere to ask to go. Refused by clap rather than here, because a missing positional is exactly what clap is for and its message names the argument.",
+      "why": "Where a pane command falls back to $ZENO_PANE, this refuses. There is no equivalent for a tab - nothing tells a pane which tab holds it - and `the tab the keyboard is in` is not somewhere to ask to go. Refused by clap rather than here, because a missing positional is exactly what clap is for and its message names the argument.",
       "given": {
         "argv": [
           "tab",
@@ -2238,7 +2238,7 @@
     },
     {
       "name": "a tab moves to a window named by its pid",
-      "why": "The pid is what `muster window` prints at the head of each window's answer, so a person reads one and types the other. Carried as the words said rather than as a number: a closed window is named, not numbered, and the window decides which it was given.",
+      "why": "The pid is what `zeno window` prints at the head of each window's answer, so a person reads one and types the other. Carried as the words said rather than as a number: a closed window is named, not numbered, and the window decides which it was given.",
       "given": {
         "argv": [
           "tab",
@@ -2282,7 +2282,7 @@
     },
     {
       "name": "renaming with no tab means the tab the keyboard is in",
-      "why": "The empty field, which the schema reads as the tab holding the pane the window's keyboard is on - what the menu item means. Deliberately not the tab this command is running in: nothing in a pane's environment says which tab holds it, and guessing from $MUSTER_PANE would need a second round trip from a parser that is pure by design.",
+      "why": "The empty field, which the schema reads as the tab holding the pane the window's keyboard is on - what the menu item means. Deliberately not the tab this command is running in: nothing in a pane's environment says which tab holds it, and guessing from $ZENO_PANE would need a second round trip from a parser that is pure by design.",
       "given": {
         "argv": [
           "tab",
@@ -2321,7 +2321,7 @@
     },
     {
       "name": "a tab is closed by name",
-      "why": "The verb that was missing: Close Pane existed and emptying a tab one pane at a time was the only route to the same place. A tab name is Muster's own and unique across every machine, so no daemon travels with it.",
+      "why": "The verb that was missing: Close Pane existed and emptying a tab one pane at a time was the only route to the same place. A tab name is Zeno's own and unique across every machine, so no daemon travels with it.",
       "given": {
         "argv": [
           "tab",
@@ -2389,7 +2389,7 @@
     },
     {
       "name": "a tab verb that does not exist is refused",
-      "why": "`muster tab` has fewer verbs than `muster pane`, and the ones it lacks it lacks for a reason: nothing types into a tab, and nothing reads one. Somebody will try anyway, and a refusal that lists what there is beats a request nobody can build.\n\nThis case used to be `tab close`, on the argument that a tab closes when its last pane does. That argument was wrong about what it cost: emptying a tab one pane at a time was the only route to a thing people do, so `tab close` exists now (kan `a_2Ic6mB36E`) and the case moved to a verb that really has no meaning for a tab.",
+      "why": "`zeno tab` has fewer verbs than `zeno pane`, and the ones it lacks it lacks for a reason: nothing types into a tab, and nothing reads one. Somebody will try anyway, and a refusal that lists what there is beats a request nobody can build.\n\nThis case used to be `tab close`, on the argument that a tab closes when its last pane does. That argument was wrong about what it cost: emptying a tab one pane at a time was the only route to a thing people do, so `tab close` exists now (kan `a_2Ic6mB36E`) and the case moved to a verb that really has no meaning for a tab.",
       "given": {
         "argv": [
           "tab",
@@ -2410,7 +2410,7 @@
           "new"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -2482,7 +2482,7 @@
     },
     {
       "name": "a tab is stepped to rather than named",
-      "why": "The other axis to stepping panes: `focus --next` reaches every pane the window is showing, and this reaches the tabs behind them. A script that has read one tab out of `muster window` can walk the rest without reading again.",
+      "why": "The other axis to stepping panes: `focus --next` reaches every pane the window is showing, and this reaches the tabs behind them. A script that has read one tab out of `zeno window` can walk the rest without reading again.",
       "given": {
         "argv": [
           "tab",
@@ -2621,7 +2621,7 @@
           "p1w3r07bsd"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r0ab2n"
+          "ZENO_PANE": "p1w3r0ab2n"
         }
       },
       "expect": {
@@ -2703,7 +2703,7 @@
           "--new-tab"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r0ab2n"
+          "ZENO_PANE": "p1w3r0ab2n"
         }
       },
       "expect": {
@@ -2752,22 +2752,22 @@
     },
     {
       "name": "a relative directory is resolved where the command was run",
-      "why": "The whole of what a caller means by `../muster-1`, and the one thing nothing on the far side can work out. The window is another process in another directory and the daemon is a third, so a relative path that travels as typed is resolved against a directory nobody chose - which is how three panes meant for sibling worktrees all opened in `$HOME` while every command reported success. Resolved here for the same reason an omitted `--pane` is: this is the only process that knows where the caller is standing.",
+      "why": "The whole of what a caller means by `../zeno-1`, and the one thing nothing on the far side can work out. The window is another process in another directory and the daemon is a third, so a relative path that travels as typed is resolved against a directory nobody chose - which is how three panes meant for sibling worktrees all opened in `$HOME` while every command reported success. Resolved here for the same reason an omitted `--pane` is: this is the only process that knows where the caller is standing.",
       "given": {
         "argv": [
           "pane",
           "new",
           "--cwd",
-          "../muster-1"
+          "../zeno-1"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
           "split_pane": {
             "side": "right",
-            "cwd": "/src/muster-1",
-            "relative_cwd": "../muster-1"
+            "cwd": "/src/zeno-1",
+            "relative_cwd": "../zeno-1"
           }
         }
       }
@@ -2782,7 +2782,7 @@
           "--cwd",
           "/opt/work"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
@@ -2795,21 +2795,21 @@
     },
     {
       "name": "the steps in a path are worked out rather than passed on",
-      "why": "`/src/muster/../muster-1` reaches the same directory and is what a person reads in `muster window` afterwards, so the tidying is worth doing. Lexically, without asking the filesystem: this parser is pure, the answer has to be the same on a machine that has never had these directories, and a path bound for another machine cannot be checked here at all. It is also what a shell's own `cd ..` does, so the two agree about what `..` means.",
+      "why": "`/src/zeno/../zeno-1` reaches the same directory and is what a person reads in `zeno window` afterwards, so the tidying is worth doing. Lexically, without asking the filesystem: this parser is pure, the answer has to be the same on a machine that has never had these directories, and a path bound for another machine cannot be checked here at all. It is also what a shell's own `cd ..` does, so the two agree about what `..` means.",
       "given": {
         "argv": [
           "pane",
           "new",
           "--cwd",
-          "/src/muster/../muster-1"
+          "/src/zeno/../zeno-1"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
           "split_pane": {
             "side": "right",
-            "cwd": "/src/muster-1"
+            "cwd": "/src/zeno-1"
           }
         }
       }
@@ -2824,7 +2824,7 @@
           "--cwd",
           ""
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
@@ -2836,7 +2836,7 @@
     },
     {
       "name": "a machine is not somewhere this command can resolve a relative path against",
-      "why": "`--daemon` is the way to say `over there`, and over there is a machine whose filesystem this command cannot see - very often not even the same operating system. Resolving `../muster-1` against the caller's own directory would send a path that machine has never had, and the daemon would fall back to a home directory exactly as it does today. Refused rather than guessed, because a refusal is the one answer that cannot put a pane somewhere nobody asked for.",
+      "why": "`--daemon` is the way to say `over there`, and over there is a machine whose filesystem this command cannot see - very often not even the same operating system. Resolving `../zeno-1` against the caller's own directory would send a path that machine has never had, and the daemon would fall back to a home directory exactly as it does today. Refused rather than guessed, because a refusal is the one answer that cannot put a pane somewhere nobody asked for.",
       "given": {
         "argv": [
           "pane",
@@ -2844,12 +2844,12 @@
           "--daemon",
           "devenv",
           "--cwd",
-          "../muster-1"
+          "../zeno-1"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
-        "refused": "`muster pane new --daemon devenv` puts the pane on another machine, and `--cwd ../muster-1` is relative to this one - so there is nothing here to resolve it against. Say where it should start in that machine's own terms: an absolute path. `muster window` lists the panes devenv already holds, and each one's directory is a place a path can be written from."
+        "refused": "`zeno pane new --daemon devenv` puts the pane on another machine, and `--cwd ../zeno-1` is relative to this one - so there is nothing here to resolve it against. Say where it should start in that machine's own terms: an absolute path. `zeno window` lists the panes devenv already holds, and each one's directory is a place a path can be written from."
       }
     },
     {
@@ -2864,7 +2864,7 @@
           "--cwd",
           "/opt/work"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
@@ -2878,18 +2878,18 @@
     },
     {
       "name": "a tilde the shell did not expand is refused",
-      "why": "Expanding `~` is the shell's job, so one that arrives here arrives because it was quoted - and joining it to the caller's directory produces `/src/muster/~/x`, a path nobody has. Refused rather than sent, because the daemon's answer to a directory it cannot use is the home directory, which is the silent substitution this whole card is about.",
+      "why": "Expanding `~` is the shell's job, so one that arrives here arrives because it was quoted - and joining it to the caller's directory produces `/src/zeno/~/x`, a path nobody has. Refused rather than sent, because the daemon's answer to a directory it cannot use is the home directory, which is the silent substitution this whole card is about.",
       "given": {
         "argv": [
           "pane",
           "new",
           "--cwd",
-          "~/src/muster-1"
+          "~/src/zeno-1"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
-        "refused": "`--cwd ~/src/muster-1` still has its tilde, so the shell did not expand it - quoting is what usually does that. Muster does not expand one either, because `~` is the shell's own spelling of your home directory and a command that guessed at it would be guessing for whoever is on the far side. Write the path out, or leave it unquoted so the shell expands it first."
+        "refused": "`--cwd ~/src/zeno-1` still has its tilde, so the shell did not expand it - quoting is what usually does that. Zeno does not expand one either, because `~` is the shell's own spelling of your home directory and a command that guessed at it would be guessing for whoever is on the far side. Write the path out, or leave it unquoted so the shell expands it first."
       }
     },
     {
@@ -2900,11 +2900,11 @@
           "pane",
           "new",
           "--cwd",
-          "../muster-1"
+          "../zeno-1"
         ]
       },
       "expect": {
-        "refused": "`--cwd ../muster-1` is relative and this command cannot tell what directory it is running in, so there is nothing to resolve it against. The usual cause is a shell whose working directory has been deleted or unmounted underneath it. Give an absolute path, or `cd` somewhere that exists and try again."
+        "refused": "`--cwd ../zeno-1` is relative and this command cannot tell what directory it is running in, so there is nothing to resolve it against. The usual cause is a shell whose working directory has been deleted or unmounted underneath it. Give an absolute path, or `cd` somewhere that exists and try again."
       }
     },
     {
@@ -2915,14 +2915,14 @@
           "tab",
           "new",
           "--cwd",
-          "../muster-1"
+          "../zeno-1"
         ],
-        "cwd": "/src/muster"
+        "cwd": "/src/zeno"
       },
       "expect": {
         "request": {
           "create_tab": {
-            "cwd": "/src/muster-1"
+            "cwd": "/src/zeno-1"
           }
         }
       }
@@ -3114,7 +3114,7 @@
     },
     {
       "name": "a pane is reached by the number drawn beside it",
-      "why": "`muster window` prints a place for every pane and nothing consumed it until now, which left a number a script could read and not act on. This is cmd+3 from a script.",
+      "why": "`zeno window` prints a place for every pane and nothing consumed it until now, which left a number a script could read and not act on. This is cmd+3 from a script.",
       "given": {
         "argv": [
           "focus",
@@ -3132,7 +3132,7 @@
     },
     {
       "name": "the pane that asked is reached without knowing which it is",
-      "why": "The chord that goes to the most urgent pane asking for somebody, from a script. It names no pane because finding one is the point: the window knows which pane has waited longest, and a caller would have to reconstruct that from `muster window` and would get the order wrong.",
+      "why": "The chord that goes to the most urgent pane asking for somebody, from a script. It names no pane because finding one is the point: the window knows which pane has waited longest, and a caller would have to reconstruct that from `zeno window` and would get the order wrong.",
       "given": {
         "argv": [
           "focus",
@@ -3147,7 +3147,7 @@
     },
     {
       "name": "a group's conversation is shown from a script",
-      "why": "MIP-9, section 8: `muster msg open` shows the group's conversation in a window, the request a sidebar row or a banner sends, so an agent can put the human in front of a group. It and `close` are the msg verbs sent to the window rather than the daemon, since only a window shows a conversation. It names no daemon: the one on this machine keeps messages for the human, a group kept elsewhere included under its full name.",
+      "why": "MIP-9, section 8: `zeno msg open` shows the group's conversation in a window, the request a sidebar row or a banner sends, so an agent can put the human in front of a group. It and `close` are the msg verbs sent to the window rather than the daemon, since only a window shows a conversation. It names no daemon: the one on this machine keeps messages for the human, a group kept elsewhere included under its full name.",
       "given": {
         "argv": [
           "msg",
@@ -3181,7 +3181,7 @@
     },
     {
       "name": "a conversation is closed from a script",
-      "why": "Everything a chord does, `muster` does (AGENTS.md, Driving Muster): `muster msg close` closes the focused conversation pane, the request Esc sends.",
+      "why": "Everything a chord does, `zeno` does (AGENTS.md, Driving Zeno): `zeno msg close` closes the focused conversation pane, the request Esc sends.",
       "given": {
         "argv": [
           "msg",
@@ -3350,7 +3350,7 @@
       },
       "expect": {
         "request": {
-          "upgrade_muster": {}
+          "upgrade_zeno": {}
         }
       }
     },
@@ -3414,7 +3414,7 @@
     },
     {
       "name": "a pane is read back",
-      "why": "The half of a pane an agent could not see. `muster window` says what state every agent is in and what it claims to be doing, and neither of those is what the pane printed - so an agent watching another one could tell that it had stopped and not why.",
+      "why": "The half of a pane an agent could not see. `zeno window` says what state every agent is in and what it claims to be doing, and neither of those is what the pane printed - so an agent watching another one could tell that it had stopped and not why.",
       "given": {
         "argv": [
           "pane",
@@ -3440,7 +3440,7 @@
           "read"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -3521,7 +3521,7 @@
           "detect"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -3559,7 +3559,7 @@
     },
     {
       "name": "a saved screen is judged with no window or daemon",
-      "why": "Replaying a folder of saved screens in a script must not need Muster running, nor read whatever pane the script happens to sit in.",
+      "why": "Replaying a folder of saved screens in a script must not need Zeno running, nor read whatever pane the script happens to sit in.",
       "given": {
         "argv": [
           "pane",
@@ -3630,7 +3630,7 @@
           "-"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -3724,7 +3724,7 @@
         ]
       },
       "expect": {
-        "refused": "--window window-2 names the window a command is about, so nothing was done: `muster window list` lists every window."
+        "refused": "--window window-2 names the window a command is about, so nothing was done: `zeno window list` lists every window."
       }
     },
     {
@@ -3742,7 +3742,7 @@
         ]
       },
       "expect": {
-        "refused": "--window window-6 names the window a command is about, so nothing was done: `muster msg` reaches an agent by its pane on every machine, whichever window shows it."
+        "refused": "--window window-6 names the window a command is about, so nothing was done: `zeno msg` reaches an agent by its pane on every machine, whichever window shows it."
       }
     },
     {
@@ -3757,12 +3757,12 @@
         ]
       },
       "expect": {
-        "refused": "--window window-2 names the window a command is about, so nothing was done: `muster window reopen` takes the window as its argument: `muster window reopen window-2`."
+        "refused": "--window window-2 names the window a command is about, so nothing was done: `zeno window reopen` takes the window as its argument: `zeno window reopen window-2`."
       }
     },
     {
       "name": "closed windows are listed on their own",
-      "why": "A window somebody closed stays closed, keeps its tabs, and comes back by name with `muster window reopen NAME` (mip/0006-one-process.md, section 4). This is where the name is found.",
+      "why": "A window somebody closed stays closed, keeps its tabs, and comes back by name with `zeno window reopen NAME` (mip/0006-one-process.md, section 4). This is where the name is found.",
       "given": {
         "argv": [
           "window",
@@ -3836,7 +3836,7 @@
     },
     {
       "name": "closing a window asks the running app to close it",
-      "why": "A window closed only from the GUI could not be closed by an agent or covered by a script. The app closes it as its close button would, so the window keeps its tabs for `muster window reopen`. With no name it is the window this command is about, as for any command.",
+      "why": "A window closed only from the GUI could not be closed by an agent or covered by a script. The app closes it as its close button would, so the window keeps its tabs for `zeno window reopen`. With no name it is the window this command is about, as for any command.",
       "given": {
         "argv": [
           "window",
@@ -3896,12 +3896,12 @@
         ]
       },
       "expect": {
-        "refused": "`muster window close window-2` and --window window-3 name two windows, so nothing was closed. Name one."
+        "refused": "`zeno window close window-2` and --window window-3 name two windows, so nothing was closed. Name one."
       }
     },
     {
       "name": "a bare window read is still a read",
-      "why": "`muster window` kept its meaning when `window` grew subcommands under it. A caller that had this in a script before is asking the same thing after, which is the whole reason the subcommand is optional.",
+      "why": "`zeno window` kept its meaning when `window` grew subcommands under it. A caller that had this in a script before is asking the same thing after, which is the whole reason the subcommand is optional.",
       "given": {
         "argv": [
           "window"
@@ -3928,7 +3928,7 @@
     },
     {
       "name": "a closed window is brought back by name",
-      "why": "A window somebody closed stays closed, and the one closed last is not always the one wanted back: `muster window` lists closed windows under their names, and this takes one of those names (mip/0006-one-process.md, section 4).",
+      "why": "A window somebody closed stays closed, and the one closed last is not always the one wanted back: `zeno window` lists closed windows under their names, and this takes one of those names (mip/0006-one-process.md, section 4).",
       "given": {
         "argv": [
           "window",
@@ -3942,7 +3942,7 @@
     },
     {
       "name": "a harness's adapter is installed on this machine, asking no window",
-      "why": "The adapter is what makes an agent's state exact, and a person had to find it in Muster's source. Installing it is about the harness on this machine, not about a window, so it dials nothing; and it goes through the harness's own plugin command, since a person's harness config may be managed by a tool that rewrites hand edits. The name is kept as typed: which harnesses have an adapter is known only once the harness directories on this machine are read, when the command runs.",
+      "why": "The adapter is what makes an agent's state exact, and a person had to find it in Zeno's source. Installing it is about the harness on this machine, not about a window, so it dials nothing; and it goes through the harness's own plugin command, since a person's harness config may be managed by a tool that rewrites hand edits. The name is kept as typed: which harnesses have an adapter is known only once the harness directories on this machine are read, when the command runs.",
       "given": {
         "argv": [
           "harness",
@@ -3980,7 +3980,7 @@
           "p1w3r0x0ab"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4000,7 +4000,7 @@
           "remove"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4016,7 +4016,7 @@
           "hide"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4029,14 +4029,14 @@
     },
     {
       "name": "showing names a pane and never the one this runs in",
-      "why": "The pane a command runs in is one somebody is looking at, so it is not the hidden one; reading $MUSTER_PANE here would show nothing and say it had.",
+      "why": "The pane a command runs in is one somebody is looking at, so it is not the hidden one; reading $ZENO_PANE here would show nothing and say it had.",
       "given": {
         "argv": [
           "pane",
           "show"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4096,7 +4096,7 @@
           "integrator"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4151,7 +4151,7 @@
           "otter"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4176,7 +4176,7 @@
           "heron"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4190,14 +4190,14 @@
     },
     {
       "name": "adopting names the helper, never the pane this runs in",
-      "why": "$MUSTER_PANE names the new parent here, so it cannot name the helper too; asked for neither a helper nor a parent's helpers, the command has nothing to hand over.",
+      "why": "$ZENO_PANE names the new parent here, so it cannot name the helper too; asked for neither a helper nor a parent's helpers, the command has nothing to hand over.",
       "given": {
         "argv": [
           "pane",
           "adopt"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4217,7 +4217,7 @@
           "p2w3r07bsd"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4313,7 +4313,7 @@
           "claude"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4340,7 +4340,7 @@
           "maple"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4367,7 +4367,7 @@
           "--down"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4392,7 +4392,7 @@
           "--notify"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4432,7 +4432,7 @@
           "--quiet"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4450,7 +4450,7 @@
           "--down"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4497,7 +4497,7 @@
           "maple"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4514,7 +4514,7 @@
           "p1w3r0ab2n"
         ],
         "env": {
-          "MUSTER_PANE": "p1w3r07bsd"
+          "ZENO_PANE": "p1w3r07bsd"
         }
       },
       "expect": {
@@ -4640,7 +4640,7 @@
     },
     {
       "name": "a wait for a stuck pane to read again",
-      "why": "A wait ends refused once its pane is stuck, since nothing it does can free the pane, so seeing one recover meant polling `muster window` (kan a_2dmIFLTi2). `reading` is no state: it is met by any state but stuck.",
+      "why": "A wait ends refused once its pane is stuck, since nothing it does can free the pane, so seeing one recover meant polling `zeno window` (kan a_2dmIFLTi2). `reading` is no state: it is met by any state but stuck.",
       "given": {
         "argv": [
           "pane",
@@ -4669,7 +4669,7 @@
       "why": "Written the way its sibling verbs are, `pane send apple --key down --enter` meant to answer apple's dialog and instead typed `apple` into the sender's own prompt, because one positional was text for the pane the command ran in (kan a_3B5spWEeI). The first positional is now always the pane.",
       "given": {
         "argv": ["pane", "send", "apple", "--key", "down", "--enter"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4687,7 +4687,7 @@
       "why": "One word is the pane, so with no text, file, key or Return there is nothing to type. Refused rather than read as text for the caller's own pane, which is what typed a pane's name into the wrong prompt.",
       "given": {
         "argv": ["pane", "send", "hello world"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": { "usage": "MissingRequiredArgument" }
     },
@@ -4696,7 +4696,7 @@
       "why": "Leaving the pane out used to mean the pane the command runs in. That default is what made a misread command line type into the sender's own prompt, so the caller's pane is now asked for by name, with --self.",
       "given": {
         "argv": ["pane", "send", "--key", "esc"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": { "usage": "MissingRequiredArgument" }
     },
@@ -4705,7 +4705,7 @@
       "why": "Sending to yourself is still wanted, by a script driving its own pane, so it is a flag that says so. Like --pane, it makes every positional the text.",
       "given": {
         "argv": ["pane", "send", "--self", "fox", "hello world"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4729,7 +4729,7 @@
       "why": "Two positionals name the target pane first and the text second.",
       "given": {
         "argv": ["pane", "send", "fox", "hello world"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4762,7 +4762,7 @@
       "why": "One positional argument renames the caller's own pane.",
       "given": {
         "argv": ["pane", "rename", "build watcher"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4778,7 +4778,7 @@
       "why": "Two positionals name the target pane first and its new name second.",
       "given": {
         "argv": ["pane", "rename", "fox", "build watcher"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4794,7 +4794,7 @@
       "why": "One positional argument colors the caller's own pane.",
       "given": {
         "argv": ["pane", "color", "blue"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4810,7 +4810,7 @@
       "why": "Two positionals name the target pane first and the color second.",
       "given": {
         "argv": ["pane", "color", "fox", "blue"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4883,7 +4883,7 @@
       "why": "One positional argument is the focus for the caller's own pane, matching pane send, rename, and color.",
       "given": {
         "argv": ["pane", "compact", "keep the plan", "--then", "carry on"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4900,7 +4900,7 @@
       "why": "Two or more positionals without --pane take REF first and focus words after it.",
       "given": {
         "argv": ["pane", "compact", "fox", "keep", "the", "plan", "--then", "carry on"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -4917,7 +4917,7 @@
       "why": "Compacting another pane with no focus names it with --pane REF.",
       "given": {
         "argv": ["pane", "compact", "--pane", "fox", "--then", "carry on"],
-        "env": { "MUSTER_PANE": "otter" }
+        "env": { "ZENO_PANE": "otter" }
       },
       "expect": {
         "request": {
@@ -5116,7 +5116,7 @@
           "--prompt-file",
           "../briefs/b.md"
         ],
-        "cwd": "/work/muster-3",
+        "cwd": "/work/zeno-3",
         "input": "read AGENTS.md, then take the slot\n"
       },
       "expect": {
@@ -5211,7 +5211,7 @@
     },
     {
       "name": "schedule add needs a time",
-      "why": "A schedule with no time has nothing to wait for, and running the command at once would be `muster schedule run`'s job, so the line is refused before any daemon is asked.",
+      "why": "A schedule with no time has nothing to wait for, and running the command at once would be `zeno schedule run`'s job, so the line is refused before any daemon is asked.",
       "given": {
         "argv": ["schedule", "add", "--", "make", "check"]
       },
@@ -5241,7 +5241,7 @@
     },
     {
       "name": "schedule add refuses a length with no unit",
-      "why": "`--in 20` could mean seconds or minutes. A wrong guess runs a command at the wrong time, so the unit is required, as it is wherever Muster reads a length of time.",
+      "why": "`--in 20` could mean seconds or minutes. A wrong guess runs a command at the wrong time, so the unit is required, as it is wherever Zeno reads a length of time.",
       "given": {
         "argv": ["schedule", "add", "--in", "20", "--", "make", "check"]
       },

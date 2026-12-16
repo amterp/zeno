@@ -1,7 +1,7 @@
 {
   "concept": "api-panes",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, section 4; proto/muster_api.proto, its header's Panes",
+  "citation": "docs/mip/0010-api-for-other-tools.md, section 4; proto/zeno_api.proto, its header's Panes",
   "why": "TOPIC_PANES holds every pane the daemon runs as a whole Pane, in the snapshot and again in an event whenever anything a client reads of it changes, so a client replaces what it holds of a pane with each event's and never merges. A pane changes on its own as its program starts and its agent is detected, so the cases that follow an agent name the changes they pass over rather than counting them. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {
@@ -367,7 +367,7 @@
     },
     {
       "name": "an OSC 7501 error report sets display state and program status without changing detector state",
-      "why": "On a plain pane, an OSC 7501 error reports DISPLAY_STATE_ERROR and a program status with STATE_ERROR, while the detector state reads PANE_STATE_UNKNOWN. The display also identifies the report and its source (0.8; proto/muster_api.proto, Panes).",
+      "why": "On a plain pane, an OSC 7501 error reports DISPLAY_STATE_ERROR and a program status with STATE_ERROR, while the detector state reads PANE_STATE_UNKNOWN. The display also identifies the report and its source (0.8; proto/zeno_api.proto, Panes).",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -494,7 +494,7 @@
               "pane": {
                 "new": {
                   "operation": "op-trusted-osc",
-                  "run": "exec \"$HOME/.muster/bin/claude\""
+                  "run": "exec \"$HOME/.zeno/bin/claude\""
                 }
               }
             },

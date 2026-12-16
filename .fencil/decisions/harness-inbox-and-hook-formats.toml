@@ -1,7 +1,7 @@
 id = "harness-inbox-and-hook-formats"
-question = "Where does Muster translate the formats a harness uses for its inbox and hooks?"
+question = "Where does Zeno translate the formats a harness uses for its inbox and hooks?"
 tags = ["harnesses", "messaging", "hooks"]
-paths = ["crates/muster-adapters/src/**", "crates/muster-cli/src/messaging.rs", "crates/muster-daemon/src/report.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-daemon/src/messages/presence.rs"]
+paths = ["crates/zeno-adapters/src/**", "crates/zeno-cli/src/messaging.rs", "crates/zeno-daemon/src/report.rs", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-daemon/src/messages/presence.rs"]
 
 [[revisions]]
 id = "nyp9kczn"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The muster-adapters crate owns inbox discovery, probing and delivery, along with the hook
+The zeno-adapters crate owns inbox discovery, probing and delivery, along with the hook
 formats used by the existing messaging and report commands. It reads the legacy inbox as a
 Claude Code endpoint. The CLI and daemon pass the same stored path and inode. The adapter
 decodes the existing hook inputs and returns values that the daemon can apply under its
@@ -33,8 +33,8 @@ recorded_by = "other"
 level = "owner-decided"
 proposed_by = "owner"
 reversibility = "two-way"
-answer = "Each harness adapter's own hook scripts translate vendor hook payloads and transcript compaction boundaries into normalized `report` and `muster msg` fields before calling Muster. Inbox discovery and wire encoding are declared as data in `adapter.toml` over a generic bounded Unix inbox transport. Rust keeps address identity, process attribution, liveness, routing, and delivery guarantees with no vendor-specific hook or inbox code."
-why = "Follows directly from removing all specific harness implementations from Rust so third-party harnesses can supply hook translation and detached-session inboxes without editing Muster's crates."
+answer = "Each harness adapter's own hook scripts translate vendor hook payloads and transcript compaction boundaries into normalized `report` and `zeno msg` fields before calling Zeno. Inbox discovery and wire encoding are declared as data in `adapter.toml` over a generic bounded Unix inbox transport. Rust keeps address identity, process attribution, liveness, routing, and delivery guarantees with no vendor-specific hook or inbox code."
+why = "Follows directly from removing all specific harness implementations from Rust so third-party harnesses can supply hook translation and detached-session inboxes without editing Zeno's crates."
 change = "Moved vendor hook translation into each adapter's own hook scripts and inbox discovery/encoding into data in adapter.toml, leaving no vendor format code in Rust crates."
 
   [[revisions.evidence]]

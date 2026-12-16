@@ -1,7 +1,7 @@
 id = "session-transcript-provenance"
-question = "How does Muster tell a client which transcript belongs to a pane's live session?"
+question = "How does Zeno tell a client which transcript belongs to a pane's live session?"
 tags = ["api", "harnesses", "sessions"]
-paths = ["proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-daemon/src/report.rs"]
+paths = ["proto/zeno_api.proto", "proto/zeno_daemon.proto", "crates/zeno-daemon/src/report.rs"]
 
 [[revisions]]
 id = "sx76f72y"
@@ -12,7 +12,7 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 An attributed foreground harness report can attach an absolute transcript path and normalized
-working directory to the session ID it reports. Muster checks the session and directory against
+working directory to the session ID it reports. Zeno checks the session and directory against
 the live pane and exposes the whole value in the public pane record. A compatible live handoff
 carries the observation. A restored session needs a fresh report.'''
 why = '''

@@ -36,7 +36,7 @@ started and unchanged at 8 s (`startup-dialogs.txt`).
 top border of `▔` and an "Esc to cancel" footer. None of the three screens without a footer draws
 a row of `─`; a session draws one as the top of its prompt box (`startup-dialogs.txt`).
 
-## What this decides for Muster
+## What this decides for Zeno
 
 `claude.toml`'s `live_turn_working` reads a spinner line without a timer only when the text
 before the ellipsis is words, as in `· Brewing…`. It had accepted any text there, so a turn that
@@ -51,6 +51,6 @@ startup screens already read blocked by `live_blocked_form`. Those words read bl
 no row of `─` among them, so a session quoting them keeps its state, and `/login` opened from the
 prompt is a menu someone opened, which leaves the state as it was.
 
-So when `muster pane wait --until idle,blocked` answered `idle` at the trust dialog, the rules had
+So when `zeno pane wait --until idle,blocked` answered `idle` at the trust dialog, the rules had
 not misread it. The detector publishes a new agent before its screen counts, three seconds after
 it starts, and had published it `idle`; it now publishes it `unknown` until then.

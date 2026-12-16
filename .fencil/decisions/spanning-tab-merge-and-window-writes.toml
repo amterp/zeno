@@ -1,7 +1,7 @@
 id = "spanning-tab-merge-and-window-writes"
 question = "How does a window reconcile copies of a spanning tab's tree across daemons, and which changes may a daemon make on its own?"
 tags = ["architecture", "spanning-tabs", "daemon", "sync", "protocol"]
-paths = ["crates/muster-core/src/spanning.rs", "crates/muster-seam/src/session/spanning_tabs.rs", "crates/muster-daemon/src/session/layout.rs", "proto/muster_daemon.proto"]
+paths = ["crates/zeno-core/src/spanning.rs", "crates/zeno-seam/src/session/spanning_tabs.rs", "crates/zeno-daemon/src/session/layout.rs", "proto/zeno_daemon.proto"]
 
 [[revisions]]
 id = "oc5u23qw"

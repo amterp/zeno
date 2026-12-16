@@ -1,0 +1,153 @@
+//! The pane filter `zeno.panes`, `zeno.watch_panes` and `zeno.again` share
+//! (`docs/contracts.md`, section 5.3).
+
+use zeno_api::pane::Kind;
+
+use crate::host::{Json, Pane};
+
+const FILTERS: &str = "owned, harness, state, kind, directory, parent and helper";
+
+/// Which panes are meant: every field given must match.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Filter {
+    owned: Option<bool>,
+    harness: Option<String>,
+    state: Option<String>,
+    kind: Option<String>,
+    /// The parent's pane id.
+    parent: Option<String>,
+    /// Whether the pane has a parent.
+    helper: Option<bool>,
+    /// A directory the pane's is, or is under. `~/` stands for the home of the plugin's machine.
+    directory: Option<String>,
+}
+
+impl Filter {
+    /// Reads a filter a plugin wrote. `what` names the call, for the error.
+    pub(crate) fn parse(what: &str, given: &Json) -> Result<Filter, String> {
+        let fields = match given {
+            Json::Null => return Ok(Filter::default()),
+            Json::Object(fields) => fields,
+            _ => return Err(format!("{what}: expected a table of filters")),
+        };
+        let mut filter = Filter::default();
+        for (name, value) in fields {
+            let text = || match value {
+                Json::String(text) => Ok(Some(text.clone())),
+                _ => Err(format!("{what}: the filter `{name}` must be a string, and is {value}")),
+            };
+            let flag = || match value {
+                Json::Bool(flag) => Ok(Some(*flag)),
+                _ => Err(format!(
+                    "{what}: the filter `{name}` must be true or false, and is {value}"
+                )),
+            };
+            match name.as_str() {
+                "owned" => filter.owned = flag()?,
+                "harness" => filter.harness = text()?,
+                "state" => filter.state = text()?,
+                "kind" => filter.kind = text()?,
+                "parent" => filter.parent = text()?,
+                "helper" => filter.helper = flag()?,
+                "directory" => filter.directory = text()?,
+                other => {
+                    return Err(format!(
+                        "{what}: `{other}` is not a filter. The filters are {FILTERS}"
+                    ));
+                }
+            }
+        }
+        Ok(filter)
+    }
+
+    /// Whether `pane` is one of the panes meant. `home` is what `~/` in a directory stands for.
+    pub(crate) fn matches(&self, pane: &Pane, home: &str) -> bool {
+        let is = |wanted: &Option<String>, held: Option<&str>| {
+            wanted.as_deref().is_none_or(|wanted| held == Some(wanted))
+        };
+        let record = &pane.record;
+        let kind = record.kind.as_ref().map(|kind| match kind {
+            Kind::Terminal(_) => "terminal",
+            Kind::Canvas(_) => "canvas",
+            Kind::Conversation(_) => "conversation",
+        });
+        self.owned.is_none_or(|owned| pane.owned == owned)
+            && is(&self.harness, record.harness.as_deref())
+            && self.state.as_deref().is_none_or(|state| pane.state_word() == state)
+            && is(&self.kind, kind)
+            && is(&self.parent, record.parent.as_deref())
+            && self.helper.is_none_or(|helper| record.parent.is_some() == helper)
+            && self.directory.as_deref().is_none_or(|wanted| under(&record.directory, wanted, home))
+    }
+}
+
+fn under(directory: &str, wanted: &str, home: &str) -> bool {
+    let expanded = match wanted.strip_prefix("~/") {
+        Some(below_home) => format!("{home}/{below_home}"),
+        None => wanted.to_string(),
+    };
+    let wanted = expanded.strip_suffix('/').unwrap_or(&expanded);
+    directory == wanted
+        || directory.strip_prefix(wanted).is_some_and(|below| below.starts_with('/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn pane() -> Pane {
+        Pane {
+            record: zeno_api::Pane {
+                pane: "p1".to_string(),
+                directory: "/home/test/src/zeno".to_string(),
+                harness: Some("claude".to_string()),
+                state: zeno_api::PaneState::Idle.into(),
+                parent: Some("p0".to_string()),
+                ..zeno_api::Pane::default()
+            },
+            owned: true,
+            machine: String::new(),
+            floating: None,
+        }
+    }
+
+    fn matches(filter: &Json) -> bool {
+        Filter::parse("zeno.panes", filter).expect("a filter").matches(&pane(), "/home/test")
+    }
+
+    #[test]
+    fn every_field_given_must_match() {
+        assert!(matches(&Json::Null));
+        assert!(matches(&json!({})));
+        assert!(matches(&json!({ "owned": true, "harness": "claude", "state": "idle" })));
+        assert!(!matches(&json!({ "owned": true, "harness": "codex" })));
+        assert!(!matches(&json!({ "owned": false })));
+        assert!(matches(&json!({ "parent": "p0", "helper": true })));
+        assert!(!matches(&json!({ "parent": "p9" })));
+        assert!(!matches(&json!({ "helper": false })));
+        assert!(!matches(&json!({ "kind": "canvas" })));
+    }
+
+    #[test]
+    fn a_directory_matches_itself_and_what_is_under_it() {
+        assert!(matches(&json!({ "directory": "/home/test/src/zeno" })));
+        assert!(matches(&json!({ "directory": "/home/test/src/" })));
+        assert!(matches(&json!({ "directory": "~/src" })));
+        assert!(!matches(&json!({ "directory": "/home/test/src/mus" })));
+        assert!(!matches(&json!({ "directory": "~/other" })));
+    }
+
+    #[test]
+    fn an_unknown_filter_names_the_filters() {
+        let error = Filter::parse("zeno.panes", &json!({ "color": "red" })).unwrap_err();
+        assert_eq!(
+            error,
+            "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, \
+             directory, parent and helper"
+        );
+        assert!(Filter::parse("zeno.panes", &json!({ "owned": "yes" })).is_err());
+        assert!(Filter::parse("zeno.panes", &json!([1])).is_err());
+    }
+}

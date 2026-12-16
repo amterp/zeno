@@ -1,7 +1,7 @@
 id = "message-delivery-unset-group"
 question = "How is a post delivered in a group whose policy sets no delivery, unaddressed posts included?"
 tags = ["messaging", "policy"]
-paths = ["crates/muster-msg/src/policy.rs", "crates/muster-msg/src/service.rs"]
+paths = ["crates/zeno-msg/src/policy.rs", "crates/zeno-msg/src/service.rs"]
 
 [[revisions]]
 id = "qzm4diql"

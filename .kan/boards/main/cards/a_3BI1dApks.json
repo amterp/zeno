@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796377943758,
   "creator": "Alexander Terp",
-  "description": "`doorbell::a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake` (crates/muster-daemon/tests/daemon) timed out after 20s waiting for the carried message to be read in a full `./dev` run at load 42 on 2026-12-04. Alone it passes in about 16.5s, three runs of three, so the budget leaves almost no margin. Find what takes 16s (a fixed wait it could replace with an event?) rather than raising the timeout.\n\nAgent-approved: fixes a defect (the owner treats flakes as bugs), overturns no decision, adds no interface, and changes nothing outside the repo.",
+  "description": "`doorbell::a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake` (crates/zeno-daemon/tests/daemon) timed out after 20s waiting for the carried message to be read in a full `./dev` run at load 42 on 2026-12-04. Alone it passes in about 16.5s, three runs of three, so the budget leaves almost no margin. Find what takes 16s (a fixed wait it could replace with an event?) rather than raising the timeout.\n\nAgent-approved: fixes a defect (the owner treats flakes as bugs), overturns no decision, adds no interface, and changes nothing outside the repo.",
   "id": "a_3BI1dApks",
   "position": "YsG",
   "provenance": "agent-approved",

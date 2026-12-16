@@ -1,7 +1,7 @@
 id = "public-api-own-schema-and-version"
-question = "Does Muster's public daemon API have its own protobuf schema and version, or expose a subset of the daemon's internal protocol?"
+question = "Does Zeno's public daemon API have its own protobuf schema and version, or expose a subset of the daemon's internal protocol?"
 tags = ["api", "protobuf", "schema", "versioning", "architecture"]
-paths = ["proto/muster_api.proto", "crates/muster-daemon/src/server.rs", "crates/muster-daemon/src/api/mod.rs", "docs/cli/api.md"]
+paths = ["proto/zeno_api.proto", "crates/zeno-daemon/src/server.rs", "crates/zeno-daemon/src/api/mod.rs", "docs/cli/api.md"]
 
 [[revisions]]
 id = "xml1za3o"
@@ -11,10 +11,10 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Muster's public daemon API for other tools has its own schema and version, separate from the daemon's internal protocol.
+Zeno's public daemon API for other tools has its own schema and version, separate from the daemon's internal protocol.
 '''
 why = '''
-Separating the public schema (`proto/muster_api.proto`) lets external tools generate bindings from one standalone file (`muster docs api --schema`, guarded by a baseline schema test and `corpus/api-baseline`) while the internal daemon protocol changes on its own clock for the app, bridges, and CLI (`protobuf-schema-split`; the API stays `0.x` before Muster 1.0 under `contracts-stay-0x`, and `server.rs` reads the connection kind before internal version checks). Rejected: exposing a marked subset of the internal protocol under the internal version couples outside tools to internal protocol churn and bridge controls.
+Separating the public schema (`proto/zeno_api.proto`) lets external tools generate bindings from one standalone file (`zeno docs api --schema`, guarded by a baseline schema test and `corpus/api-baseline`) while the internal daemon protocol changes on its own clock for the app, bridges, and CLI (`protobuf-schema-split`; the API stays `0.x` before Zeno 1.0 under `contracts-stay-0x`, and `server.rs` reads the connection kind before internal version checks). Rejected: exposing a marked subset of the internal protocol under the internal version couples outside tools to internal protocol churn and bridge controls.
 '''
 
   [[revisions.evidence]]

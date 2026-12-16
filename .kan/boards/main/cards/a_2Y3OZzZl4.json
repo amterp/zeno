@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790580305622,
   "creator": "Alexander Terp",
-  "description": "MIP-4 Delivery stage 1. `muster-msg` with the default policy; the `msg.*` requests; participants, groups, the log and its persistence, the cursor and the unread guard; `join`, `leave`, `who`, `post`, `read`, `log`, `wait`; the inbox-socket adapter; the Linux build of `muster-cli`. Opens with the Claude observation (MIP-4, \"What is not yet verified\"), since it decides whether a bypass session needs `crossSessionInbound` or the hooks adapter. Proves: two Claude sessions in plain terminals, on the Mac and on the devenv, exchange messages with nothing polling; the guard refuses a post on unread; a log survives a daemon restart.",
+  "description": "MIP-4 Delivery stage 1. `zeno-msg` with the default policy; the `msg.*` requests; participants, groups, the log and its persistence, the cursor and the unread guard; `join`, `leave`, `who`, `post`, `read`, `log`, `wait`; the inbox-socket adapter; the Linux build of `zeno-cli`. Opens with the Claude observation (MIP-4, \"What is not yet verified\"), since it decides whether a bypass session needs `crossSessionInbound` or the hooks adapter. Proves: two Claude sessions in plain terminals, on the Mac and on the devenv, exchange messages with nothing polling; the guard refuses a post on unread; a log survives a daemon restart.",
   "id": "a_2Y3OZzZl4",
   "parent": "a_2Y3ODvuwa",
   "position": "Yzo",

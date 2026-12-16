@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796691826983,
   "creator": "Alexander Terp",
-  "description": "Same work as the doorbell card, for `crates/muster-seam/tests`, `crates/muster-cli/tests`, `crates/muster-ssh/tests`, the other crates' tests and `Tests/` (Swift). Includes a_3DGuUngNL (the adapter guide's CLI test) and the pattern from `windows.rs` where a test read the first state it saw.",
+  "description": "Same work as the doorbell card, for `crates/zeno-seam/tests`, `crates/zeno-cli/tests`, `crates/zeno-ssh/tests`, the other crates' tests and `Tests/` (Swift). Includes a_3DGuUngNL (the adapter guide's CLI test) and the pattern from `windows.rs` where a test read the first state it saw.",
   "id": "a_3DPjAH7r8",
   "position": "YoO",
   "provenance": "agent-approved",

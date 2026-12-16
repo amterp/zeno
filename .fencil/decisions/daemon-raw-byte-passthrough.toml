@@ -1,7 +1,7 @@
 id = "daemon-raw-byte-passthrough"
-question = "Does muster-daemon re-render terminal grids to clients, or pass raw PTY bytes through beside a headless terminal?"
+question = "Does zeno-daemon re-render terminal grids to clients, or pass raw PTY bytes through beside a headless terminal?"
 tags = ["architecture", "daemon", "data-plane", "libghostty"]
-paths = ["crates/muster-daemon/src/pane.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/stream.rs", "crates/muster-daemon-client/src/stream.rs", "crates/muster-bridge/src/daemon.rs", "Sources/MusterRenderer/Renderer.swift"]
+paths = ["crates/zeno-daemon/src/pane.rs", "crates/zeno-daemon/src/screen.rs", "crates/zeno-daemon/src/stream.rs", "crates/zeno-daemon-client/src/stream.rs", "crates/zeno-bridge/src/daemon.rs", "Sources/ZenoRenderer/Renderer.swift"]
 
 [[revisions]]
 id = "ds9a9613"

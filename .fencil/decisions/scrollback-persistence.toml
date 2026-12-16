@@ -1,7 +1,7 @@
 id = "scrollback-persistence"
 question = "Does a pane's scrollback survive a daemon restart, and how is it kept?"
 tags = ["daemon", "scrollback", "durability", "config"]
-paths = ["crates/muster-daemon/src/scrollback.rs", "crates/muster-daemon/src/scrollback_save.rs", "crates/muster-daemon/src/screen.rs"]
+paths = ["crates/zeno-daemon/src/scrollback.rs", "crates/zeno-daemon/src/scrollback_save.rs", "crates/zeno-daemon/src/screen.rs"]
 
 [[revisions]]
 id = "dmy1vhqk"

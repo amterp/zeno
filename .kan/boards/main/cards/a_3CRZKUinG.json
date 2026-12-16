@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796548452025,
   "creator": "Alexander Terp",
-  "description": "A plugin listening with `muster.on(\"msg.read\", { scope = \"all\" }, fn)` on one daemon never hears a member read a group that is kept on a linked machine and has no replica here. The far daemon publishes cursor moves on the `Places` topic, which a peer daemon's connection may not subscribe to (`PEER_TOPICS`: \"never what the human is doing or saying here\").\nFixing it means carrying members' reading places across the link: which members, and whether the person's own place is among them, is a privacy choice.\nRaised on 2026-12-06 by the review of the Lua events card (a_3C3IiwLvF), which documents the limit.",
+  "description": "A plugin listening with `zeno.on(\"msg.read\", { scope = \"all\" }, fn)` on one daemon never hears a member read a group that is kept on a linked machine and has no replica here. The far daemon publishes cursor moves on the `Places` topic, which a peer daemon's connection may not subscribe to (`PEER_TOPICS`: \"never what the human is doing or saying here\").\nFixing it means carrying members' reading places across the link: which members, and whether the person's own place is among them, is a privacy choice.\nRaised on 2026-12-06 by the review of the Lua events card (a_3C3IiwLvF), which documents the limit.",
   "id": "a_3CRZKUinG",
   "labels": [
     "blocked"

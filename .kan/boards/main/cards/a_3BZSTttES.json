@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1796419491657,
   "creator": "Alexander Terp",
-  "description": "Step 4 of docs/lua-plugins.md section 20.1 landed with plugin settings and the app's init.lua push. Left: the [lua] table; `muster plugin set` and a pane's own settings; `require` of a file beside init.lua; the pusher shown in `muster plugin status`; `muster reload` and `muster window` saying a daemon is too old for plugins. (Package plugins in the push are a_3BYuw3A30.)\n\nagent-approved: finishes something the owner asked for (the v1 Lua runtime).",
+  "description": "Step 4 of docs/lua-plugins.md section 20.1 landed with plugin settings and the app's init.lua push. Left: the [lua] table; `zeno plugin set` and a pane's own settings; `require` of a file beside init.lua; the pusher shown in `zeno plugin status`; `zeno reload` and `zeno window` saying a daemon is too old for plugins. (Package plugins in the push are a_3BYuw3A30.)\n\nagent-approved: finishes something the owner asked for (the v1 Lua runtime).",
   "id": "a_3BZSTttES",
   "position": "Ys0",
   "provenance": "agent-approved",

@@ -84,7 +84,7 @@ def read_manifest(manifest_path: Path) -> tuple[str, list[tuple[str, str, str]]]
 
 def container_env(built: str) -> dict[str, str]:
     env = dict(os.environ)
-    env["MUSTER_LINUX_ROOT"] = built
+    env["ZENO_LINUX_ROOT"] = built
     return env
 
 

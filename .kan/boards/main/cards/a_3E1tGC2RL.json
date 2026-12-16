@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1796782779625,
   "creator": "Alexander Terp",
-  "description": "Pressing `Cmd + Numpad+` does nothing in Muster 0.31.0; only main-row `Cmd+=` / `Cmd++` triggers `core.increase_font_size`.\n\nFix: bind or alias `Cmd + Numpad+` (and `Cmd + Numpad-` / `Cmd + Numpad0` if also missing) to `increase_font_size` / `decrease_font_size` / `reset_font_size`. From tooling feedback a_3DmNsz8YG.",
+  "description": "Pressing `Cmd + Numpad+` does nothing in Zeno 0.31.0; only main-row `Cmd+=` / `Cmd++` triggers `core.increase_font_size`.\n\nFix: bind or alias `Cmd + Numpad+` (and `Cmd + Numpad-` / `Cmd + Numpad0` if also missing) to `increase_font_size` / `decrease_font_size` / `reset_font_size`. From tooling feedback a_3DmNsz8YG.",
   "id": "a_3E1tGC2RL",
   "position": "Yn9",
   "provenance": "agent-approved",

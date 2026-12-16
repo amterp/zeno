@@ -1,7 +1,7 @@
 id = "plugin-pattern-matching"
 question = "How are a plugin's string pattern functions kept inside its budget?"
 tags = ["plugins", "lua", "budgets", "security"]
-paths = ["crates/muster-lua/src/pattern.rs", "crates/muster-lua/src/plugin.rs"]
+paths = ["crates/zeno-lua/src/pattern.rs", "crates/zeno-lua/src/plugin.rs"]
 
 [[revisions]]
 id = "szw60z04"

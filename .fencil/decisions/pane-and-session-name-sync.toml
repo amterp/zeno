@@ -1,7 +1,7 @@
 id = "pane-and-session-name-sync"
 question = "Does syncing a pane's name with its agent's harness session name run one way or both ways?"
 tags = ["harnesses", "panes", "naming"]
-paths = ["crates/muster-daemon/src/session_name.rs", "crates/muster-daemon/src/messages/renames.rs", "crates/muster-daemon/src/session/reports.rs"]
+paths = ["crates/zeno-daemon/src/session_name.rs", "crates/zeno-daemon/src/messages/renames.rs", "crates/zeno-daemon/src/session/reports.rs"]
 
 [[revisions]]
 id = "lv5hksr1"
@@ -14,7 +14,7 @@ answer = '''
 Pane names and harness session names stay in sync in both directions. Renaming a pane updates the running agent's session name, and a harness renaming its own session updates the pane's name.
 '''
 why = '''
-Two-way syncing keeps pane labels and harness session lists aligned whether the user renames from Muster or inside the agent. Rejected: one-way syncing leaves pane labels stale when a session is renamed inside the harness.
+Two-way syncing keeps pane labels and harness session lists aligned whether the user renames from Zeno or inside the agent. Rejected: one-way syncing leaves pane labels stale when a session is renamed inside the harness.
 '''
 
   [[revisions.evidence]]

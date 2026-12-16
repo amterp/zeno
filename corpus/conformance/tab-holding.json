@@ -1,7 +1,7 @@
 {
   "concept": "tab.holding",
   "source": "authored",
-  "citation": "kan a_2Mhi0EZlv, including Alex's answers of 2026-09-24; docs/mip/0002-muster-tabs.md, a Muster window",
+  "citation": "kan a_2Mhi0EZlv, including Alex's answers of 2026-09-24; docs/mip/0002-zeno-tabs.md, a Zeno window",
   "why": "Every tab belongs to exactly one window, and this record is the only place that is written down: a daemon does not know which windows exist, and every window is a process of its own. What the cases pin is the record's own rules - one holder per tab, a closed window keeping its tabs, and which window takes a tab nobody holds - because every window acts on what it reads here, and two windows reading one record differently is two windows showing one tab.",
   "cases": [
     {
@@ -130,7 +130,7 @@
     },
     {
       "name": "a closed window keeps its tabs",
-      "why": "Its agents are still running on their daemons, and `muster window reopen` is supposed to bring the window back onto them. Letting go on close would hand them to whichever window is open, which is two windows' tabs in one list after a quit - the reopen failure measured on 0.7.0.",
+      "why": "Its agents are still running on their daemons, and `zeno window reopen` is supposed to bring the window back onto them. Letting go on close would hand them to whichever window is open, which is two windows' tabs in one list after a quit - the reopen failure measured on 0.7.0.",
       "given": {
         "steps": [
           {
@@ -213,7 +213,7 @@
     },
     {
       "name": "a tab moved to a window that is not open waits for it",
-      "why": "`muster tab move --window window-3` names a closed window, and the tab goes there: it leaves this window now and is back when that one reopens. The record learns of the window from the move itself.",
+      "why": "`zeno tab move --window window-3` names a closed window, and the tab goes there: it leaves this window now and is back when that one reopens. The record learns of the window from the move itself.",
       "given": {
         "steps": [
           {
@@ -251,7 +251,7 @@
     },
     {
       "name": "a tab nobody holds joins the window that was most recently in front",
-      "why": "A tab made outside Muster - in herdr's own TUI, say - carries nothing that says where it belongs, and the window somebody was last looking at is where they will look for it.",
+      "why": "A tab made outside Zeno - in herdr's own TUI, say - carries nothing that says where it belongs, and the window somebody was last looking at is where they will look for it.",
       "given": {
         "steps": [
           {
@@ -694,7 +694,7 @@
       }
     },
     {
-      "name": "a launch reopens the windows open when Muster ended, and not one somebody closed",
+      "name": "a launch reopens the windows open when Zeno ended, and not one somebody closed",
       "why": "Quitting is not closing (mip/0006-one-process.md, section 4). A quit and a crash both leave a window's row with its pid, because nothing closed it; closing a window clears the pid, and a window somebody closed stays closed until somebody asks for it.",
       "given": {
         "steps": [
@@ -810,7 +810,7 @@
     },
     {
       "name": "the window focused last is reopened last, so it ends up in front",
-      "why": "Each window a launch opens comes to the front as it opens, so the order they open in decides which one somebody is looking at afterwards - and that should be the one they were looking at when Muster ended.",
+      "why": "Each window a launch opens comes to the front as it opens, so the order they open in decides which one somebody is looking at afterwards - and that should be the one they were looking at when Zeno ended.",
       "given": {
         "steps": [
           {

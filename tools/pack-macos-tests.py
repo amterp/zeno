@@ -6,8 +6,8 @@
 The archive holds, under this checkout's relative paths:
 - every compiled workspace test executable (`cargo test --workspace --no-run`),
 - every workspace binary executable in `target/debug/` (daemon, bridge, CLI,
-  harness owner, perf, latency) plus `target/debug/libmuster.dylib` when built,
-- `deps/muster-daemon-data` (terminfo, shell integration,
+  harness owner, perf, latency) plus `target/debug/libzeno.dylib` when built,
+- `deps/zeno-daemon-data` (terminfo, shell integration,
   helper wrappers, and built-in Lua plugins),
 - `target/gate/test-times.json` when present (preserving scheduling and hang
   deadlines),
@@ -34,7 +34,7 @@ from pathlib import Path
 from test_environment import test_environment
 
 REPO = Path(__file__).resolve().parent.parent
-DATA = Path("deps/muster-daemon-data")
+DATA = Path("deps/zeno-daemon-data")
 MANIFEST_REL = Path("target/gate/macos-test-manifest.json")
 TIMES_REL = Path("target/gate/test-times.json")
 DEFAULT_EXPECTED_REL = Path("target/gate/expected-macos.json")
@@ -96,9 +96,9 @@ def discover_workspace_bins(repo: Path) -> list[Path]:
                     )
                 bins.append(rel)
 
-    libmuster = Path("target/debug/libmuster.dylib")
-    if (repo / libmuster).is_file():
-        bins.append(libmuster)
+    libzeno = Path("target/debug/libzeno.dylib")
+    if (repo / libzeno).is_file():
+        bins.append(libzeno)
 
     return sorted(set(bins))
 

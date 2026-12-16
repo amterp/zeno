@@ -1,7 +1,7 @@
 Which of a PostToolUse hook's two ways of speaking reaches the model: JSON additionalContext on stdout (by-json-hook), or stderr with exit 2 (by-stderr-hook). Both did.
 
 Recorded 2026-09-28 on macOS 26.4.1 / arm64, Claude Code 2.1.283 running Haiku 4.5 in
-bypassPermissions mode, by crates/muster-daemon/tests/daemon/claude_code_hooks.rs. Times are UTC.
+bypassPermissions mode, by crates/zeno-daemon/tests/daemon/claude_code_hooks.rs. Times are UTC.
 
 The session's transcript, condensed from its Claude Code log:
     2026-09-28 12:06:16  the session is given:

@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parent.parent
 # git runs hooks from the top of the worktree being committed in, and worktrees share one hook.
 HOOK = """\
 #!/bin/sh
-# Installed by Muster's ./dev, which replaces it.
+# Installed by Zeno's ./dev, which replaces it.
 [ -f tools/pre-commit ] || exit 0
 if ! command -v python3 >/dev/null 2>&1; then
     echo "pre-commit: no python3 on the PATH, so formatting was not checked" >&2

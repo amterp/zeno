@@ -1,16 +1,16 @@
 import Foundation
 
-// Muster's process arrangement in miniature, so macOS can be asked who it holds responsible
+// Zeno's process arrangement in miniature, so macOS can be asked who it holds responsible
 // for a pane's program - and, since the two are different questions, whether that pane's own
 // protected request then succeeds.
 //
 // One binary playing every part, because the shape is what is being measured and not any of
-// Muster's code: an app started by Launch Services, a daemon it spawns that outlives it, and a
-// pane's program under the daemon. Nothing here talks to Muster, herdr or libghostty - a probe
+// Zeno's code: an app started by Launch Services, a daemon it spawns that outlives it, and a
+// pane's program under the daemon. Nothing here talks to Zeno, herdr or libghostty - a probe
 // that did would be measuring three dependencies rather than the operating system.
 //
 // Four arrangements of the same shape, differing only in what the daemon is and who starts it.
-// `child` is what Muster does today. The other three are the candidates on kan a_29i4bxafd:
+// `child` is what Zeno does today. The other three are the candidates on kan a_29i4bxafd:
 //
 //   child        a bare binary, spawned by the app                     (today)
 //   bundled      an app bundle's executable, spawned by the app        (posix_spawn, new path)
@@ -165,7 +165,7 @@ case "daemon":
   spawn(bare, "pane-early", arrangement)
   Thread.sleep(forTimeInterval: 12)
   report("daemon, app gone")
-  // A pane made by a later Muster is still made by this daemon, so this is that case.
+  // A pane made by a later Zeno is still made by this daemon, so this is that case.
   spawn(bare, "pane-late", arrangement)
   Thread.sleep(forTimeInterval: 12)
 case "pane-early":

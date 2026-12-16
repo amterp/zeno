@@ -1,7 +1,7 @@
 id = "one-to-one-on-agent-row"
 question = "Where does a conversation between the person and one agent with a pane appear?"
 tags = ["ui", "agent-list", "messages"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "y4ewbnp2"

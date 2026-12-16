@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which arrow encoding does a pager actually obey?
 
-Muster encodes for a terminal in its power-on state, so arrows go out as CSI A/B even
+Zeno encodes for a terminal in its power-on state, so arrows go out as CSI A/B even
 after a program has turned application cursor mode on and started expecting SS3. Whether
 that costs anything is a question about real programs, so this asks them - in a local
 pty, with no daemon in the way.
@@ -18,7 +18,7 @@ PROGRAMS = [
     ("less", ["less", "/etc/services"]),
     ("vim", ["vim", "-u", "NONE", "/etc/services"]),
 ]
-ARROWS = [("CSI B  (what Muster sends)", b"\x1b[B"), ("SS3 B  (what terminfo says)", b"\x1bOB")]
+ARROWS = [("CSI B  (what Zeno sends)", b"\x1b[B"), ("SS3 B  (what terminfo says)", b"\x1bOB")]
 
 
 def drain(fd: int, seconds: float = 0.6) -> bytes:
@@ -41,7 +41,7 @@ def run(name: str, argv: list[str], payload: bytes) -> str:
         os.execvp(argv[0], argv)
     try:
         startup = drain(fd, 1.5)
-        # Did the program ask for application cursor keys? This is the mode Muster cannot
+        # Did the program ask for application cursor keys? This is the mode Zeno cannot
         # see, because it is consumed by the daemon's terminal before any frame reaches us.
         appmode = b"\x1b[?1h" in startup
         os.write(fd, payload)

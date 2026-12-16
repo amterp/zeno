@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797276578708,
   "creator": "Alexander Terp",
-  "description": "Found by reading `cannot_replace` in `crates/muster-daemon/src/session/handoff.rs`, not reproduced: it does not look for a restart in progress. A newer daemon taking over while an agent is being ended for a restart leaves that pane at a shell, with no resume typed. A restart now takes up to 22 s rather than 12, which widens the moment.\n\nWaiting for the restart, up to its own limit, is better than refusing the handoff: an upgrade that fails because one agent was restarting would look random.",
+  "description": "Found by reading `cannot_replace` in `crates/zeno-daemon/src/session/handoff.rs`, not reproduced: it does not look for a restart in progress. A newer daemon taking over while an agent is being ended for a restart leaves that pane at a shell, with no resume typed. A restart now takes up to 22 s rather than 12, which widens the moment.\n\nWaiting for the restart, up to its own limit, is better than refusing the handoff: an upgrade that fails because one agent was restarting would look random.",
   "id": "a_3HN5EIh0u",
   "position": "YzB",
   "provenance": "agent-approved",

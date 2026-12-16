@@ -21,7 +21,7 @@
     },
     {
       "id": "c_3E9oOGVhA",
-      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). Added context_window_tokens across daemon (1.21, tags 28/12), API (0.9, feature pane.facts.context_window_tokens), seam, Lua (0.3), and all four adapters; added compact_at_tokens and nudge_at_tokens in [plugins.compaction] and --compact-at-tokens/--nudge-at-tokens in muster pane compaction. Owner check: run muster harness refresh claude/codex/agy/opencode and verify agy facts report context_tokens + context_window_tokens.",
+      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). Added context_window_tokens across daemon (1.21, tags 28/12), API (0.9, feature pane.facts.context_window_tokens), seam, Lua (0.3), and all four adapters; added compact_at_tokens and nudge_at_tokens in [plugins.compaction] and --compact-at-tokens/--nudge-at-tokens in zeno pane compaction. Owner check: run zeno harness refresh claude/codex/agy/opencode and verify agy facts report context_tokens + context_window_tokens.",
       "author": "Alexander Terp",
       "created_at_millis": 1796801658562
     }

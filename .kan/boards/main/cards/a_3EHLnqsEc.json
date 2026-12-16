@@ -8,7 +8,7 @@
   "column": "review",
   "created_at_millis": 1796819626027,
   "creator": "Alexander Terp",
-  "description": "Failed under load 22.6 on 2026-12-09 at crates/muster-daemon/tests/daemon/api_panes.rs:394 (left: Some(1796819217095), right: Some(1796819217094)), then passed alone in 6.98s. Root cause: callers set state_since_ms via clock::now_ms() before self.emit(), and Session::sync_emitted_episodes (events.rs:401) calls clock::now_ms() a second time to date rest.since_ms, so a 1ms boundary crossing makes rest.since_ms = state_since_ms + 1.",
+  "description": "Failed under load 22.6 on 2026-12-09 at crates/zeno-daemon/tests/daemon/api_panes.rs:394 (left: Some(1796819217095), right: Some(1796819217094)), then passed alone in 6.98s. Root cause: callers set state_since_ms via clock::now_ms() before self.emit(), and Session::sync_emitted_episodes (events.rs:401) calls clock::now_ms() a second time to date rest.since_ms, so a 1ms boundary crossing makes rest.since_ms = state_since_ms + 1.",
   "id": "a_3EHLnqsEc",
   "position": "Yz0",
   "provenance": "agent-approved",

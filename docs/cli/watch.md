@@ -1,18 +1,18 @@
 # Condition watches
 
-`muster watch` waits for conditions on panes, processes, files, or commands. When they match, it
+`zeno watch` waits for conditions on panes, processes, files, or commands. When they match, it
 can wake a pane, show a banner, or run a command. The daemon that runs the calling pane owns the
 watch. Processes, files, and commands are local to that daemon. It can watch panes on any linked
 machine.
 
 ```sh
-muster watch add --pane otter --pane heron@devenv --until idle,blocked
-muster watch add --pid 48120 --file ./dist/build.done
-muster watch add --pane otter --until done --notify
-muster watch add --file ./dist/build.done --detached --forever -- make report
-muster watch add --every 30s --cmd 'make check-ready' --timeout 10m
-muster watch add --cmd 'tail -f build.log' --match 'PASS|FAIL' --once
-muster watch add --cmd 'tail -f build.log' --on-line --throttle 10s
+zeno watch add --pane otter --pane heron@devenv --until idle,blocked
+zeno watch add --pid 48120 --file ./dist/build.done
+zeno watch add --pane otter --until done --notify
+zeno watch add --file ./dist/build.done --detached --forever -- make report
+zeno watch add --every 30s --cmd 'make check-ready' --timeout 10m
+zeno watch add --cmd 'tail -f build.log' --match 'PASS|FAIL' --once
+zeno watch add --cmd 'tail -f build.log' --on-line --throttle 10s
 ```
 
 ## Conditions
@@ -30,7 +30,7 @@ muster watch add --cmd 'tail -f build.log' --on-line --throttle 10s
   size changes. Repeat `--file` to require a match for each path. Relative paths resolve against
   the directory where you ran `add`, with the pane's current directory and the daemon's home as
   fallbacks. The plugin normalizes and saves each absolute path. For a symlink at that path,
-  `muster.fs.stat` reports the link's own size and modification time. All file watches on one
+  `zeno.fs.stat` reports the link's own size and modification time. All file watches on one
   daemon share a poll timer. A path the daemon can no longer stat fails the watch.
 - `--every DURATION --cmd COMMAND` runs the first check before `add` answers and waits the interval
   after each check ends. The checks never overlap. An exit status of zero completes the
@@ -62,10 +62,10 @@ no default timeout.
 Choose one or more explicit delivery options to replace the implicit wake.
 
 - `--wake REF` sends a message to the named pane.
-- `--notify` raises a banner in Muster.
+- `--notify` raises a banner in Zeno.
 - `-- PROGRAM [ARG ...]` runs the program with the given arguments in the directory where you
-  ran `add`, with the daemon's login-shell environment. The program receives `MUSTER_WATCH_ID`
-  and `MUSTER_WATCH_EVENT`. The event is `matched` for a one-shot match or `output` for a
+  ran `add`, with the daemon's login-shell environment. The program receives `ZENO_WATCH_ID`
+  and `ZENO_WATCH_EVENT`. The event is `matched` for a one-shot match or `output` for a
   delivered stream batch. If the program fails, the banner gives the watch ID and the exit
   status or failure. Actions use the plugin's exec slots and can run for up to five minutes.
   A full set of exec slots raises a launch failure. `list` and `show` say whether an action
@@ -78,7 +78,7 @@ run on matches and delivered stream batches.
 
 Pane, PID, file and polling conditions survive daemon replacement, along with the configured
 delivery options. A stream with an open pipe ends at replacement and sends a notice through
-its configured wake or banner. Muster records each trigger action before launching it, so a
+its configured wake or banner. Zeno records each trigger action before launching it, so a
 replacement daemon treats an action that might have started as complete. Finished, timed-out
 and failed watches stay listed for one hour after they queue their final notice. A stream awaiting
 a read keeps its place until it can queue that notice.
@@ -86,18 +86,18 @@ a read keeps its place until it can queue that notice.
 ## Managing watches
 
 ```sh
-muster watch list
-muster watch list --pane otter --json
-muster watch show w_1 --json
-muster watch cancel w_1
-muster watch cancel --pane otter
-muster watch cancel --all
+zeno watch list
+zeno watch list --pane otter --json
+zeno watch show w_1 --json
+zeno watch cancel w_1
+zeno watch cancel --pane otter
+zeno watch cancel --all
 ```
 
 These commands ask the daemon that owns the calling pane, or the local daemon outside a pane.
 `--pane` on `list` and `cancel` selects watches owned by that pane. `--all` cancels all active
 watches on the daemon, including detached watches.
 
-Use `muster pane wait` when the command should block until a pane matches. Use
-`muster watch add --pane` when the command should return and a later message should wake a pane.
+Use `zeno pane wait` when the command should block until a pane matches. Use
+`zeno watch add --pane` when the command should return and a later message should wake a pane.
 See `[plugins.watch]` in [configuration](../configuration.md) for watch limits and defaults.

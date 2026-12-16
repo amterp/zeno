@@ -27,7 +27,7 @@
     },
     {
       "id": "c_2zrxLkpMT",
-      "body": "2026-11-14: failed again in a full `./dev` gate at load 17.6 with 18% of memory free: the fastest of five starts took 66 ms against the 25 ms budget (all: 96, 137, 166, 66, 181 ms). Alone it passed 3 of 3, and the whole muster-daemon test binary then passed 645 of 645. The tree held the test leak fix (a_2jV1pAiFU), which makes dropped test daemons stop gracefully, so more daemons are alive at once during the suite; whether that raises this test's failure rate was not measured. Added by another project's orchestrator (an agent).",
+      "body": "2026-11-14: failed again in a full `./dev` gate at load 17.6 with 18% of memory free: the fastest of five starts took 66 ms against the 25 ms budget (all: 96, 137, 166, 66, 181 ms). Alone it passed 3 of 3, and the whole zeno-daemon test binary then passed 645 of 645. The tree held the test leak fix (a_2jV1pAiFU), which makes dropped test daemons stop gracefully, so more daemons are alive at once during the suite; whether that raises this test's failure rate was not measured. Added by another project's orchestrator (an agent).",
       "author": "Alexander Terp",
       "created_at_millis": 1794690416888
     }

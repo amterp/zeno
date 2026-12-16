@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1793589608811,
   "creator": "Alexander Terp",
-  "description": "amterp, at triage on 2026-11-01: pressing Return should confirm the Delete Group question.\n\nRight-clicking a group under the tabs and choosing Delete Group asks first (`confirmDelete` in `Sources/MusterMac/MusterWindow.swift`), and today only a click on the Delete Group button confirms, because `ConfirmSheet` never binds Return to a confirming button. The ⌘W card needs the same change to `ConfirmSheet`, and one per-call choice serves both. Escape keeps cancelling.",
+  "description": "amterp, at triage on 2026-11-01: pressing Return should confirm the Delete Group question.\n\nRight-clicking a group under the tabs and choosing Delete Group asks first (`confirmDelete` in `Sources/ZenoMac/ZenoWindow.swift`), and today only a click on the Delete Group button confirms, because `ConfirmSheet` never binds Return to a confirming button. The ⌘W card needs the same change to `ConfirmSheet`, and one per-call choice serves both. Escape keeps cancelling.",
   "id": "a_2sQ4IleSV",
   "position": "YuR",
   "title": "Return confirms Delete Group",

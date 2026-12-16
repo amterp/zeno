@@ -6,7 +6,7 @@
   "cases": [
     {
       "name": "a pane that appears announces its state",
-      "why": "The case that was missing, and the bug it hid. A pane already working when Muster attaches never transitions, so a shell told only about transitions renders a busy agent as `unknown` grey until that agent happens to move again. Bootstrap reports it as `paneAdded` and nothing else - so if this is not an announcement, a freshly opened window is wrong about every agent already running in it, which is the state the product exists to show.",
+      "why": "The case that was missing, and the bug it hid. A pane already working when Zeno attaches never transitions, so a shell told only about transitions renders a busy agent as `unknown` grey until that agent happens to move again. Bootstrap reports it as `paneAdded` and nothing else - so if this is not an announcement, a freshly opened window is wrong about every agent already running in it, which is the state the product exists to show.",
       "given": {
         "change": "paneAdded",
         "pane": "w1:p1"

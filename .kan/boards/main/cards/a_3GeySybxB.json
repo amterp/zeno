@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797171454409,
   "creator": "Alexander Terp",
-  "description": "After a long-running (\u003e5s) command in a plain shell pane exits 0, the pane keeps showing Done in both the sidebar and pane header (`display_state: \"done\"`, `display_state_source: \"osc133\"`, `display_program_status_id: \"@command\"`) even while focused. In `crates/muster-daemon/src/command_status.rs`, `Phase::Finished` only clears in `Command::typed` (`input_ms \u003e record.since_ms`) or when the next command starts; `session/reports.rs::seen` only clears `pane.record.finished_unseen`, leaving `@command` untouched.\n\nFix: clear a finished `@command` record when the window reports the pane seen on focus, matching how agent `finished_unseen` clears on focus. From tooling feedback a_3FYnl5pVu.",
+  "description": "After a long-running (\u003e5s) command in a plain shell pane exits 0, the pane keeps showing Done in both the sidebar and pane header (`display_state: \"done\"`, `display_state_source: \"osc133\"`, `display_program_status_id: \"@command\"`) even while focused. In `crates/zeno-daemon/src/command_status.rs`, `Phase::Finished` only clears in `Command::typed` (`input_ms \u003e record.since_ms`) or when the next command starts; `session/reports.rs::seen` only clears `pane.record.finished_unseen`, leaving `@command` untouched.\n\nFix: clear a finished `@command` record when the window reports the pane seen on focus, matching how agent `finished_unseen` clears on focus. From tooling feedback a_3FYnl5pVu.",
   "id": "a_3GeySybxB",
   "position": "Zi",
   "provenance": "agent-approved",

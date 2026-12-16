@@ -15,13 +15,13 @@
     },
     {
       "id": "c_32zTKAlIP",
-      "body": "Factory run muster-1119-iris: handed to a Codex helper (gpt-6.2-sol, xhigh).",
+      "body": "Factory run zeno-1119-iris: handed to a Codex helper (gpt-6.2-sol, xhigh).",
       "author": "Alexander Terp",
       "created_at_millis": 1795151619024
     },
     {
       "id": "c_32zTWyw5K",
-      "body": "Factory run muster-1119-iris: not handed out after all. in-progress is at its limit of 6 with this run's six cards waiting for owner sign-off, so the card was withdrawn from the helper within a minute and stays in backlog-hi, unbuilt.",
+      "body": "Factory run zeno-1119-iris: not handed out after all. in-progress is at its limit of 6 with this run's six cards waiting for owner sign-off, so the card was withdrawn from the helper within a minute and stays in backlog-hi, unbuilt.",
       "author": "Alexander Terp",
       "created_at_millis": 1795151626965
     },
@@ -46,7 +46,7 @@
   ],
   "created_at_millis": 1795147690854,
   "creator": "Alexander Terp",
-  "description": "`muster upgrade` from 0.25.0 to 0.26.0 in a window holding local panes and panes on a linked Linux devenv: after the relaunch and the devenv daemon's handoff, every local pane was in tab 1 and each devenv pane alone in its own tab (\"Tab 3\" ... \"Tab 7\"), with one `[[region]]` per devenv pane in `window-\u003cn\u003e.toml`. That matches 0.26.0's \"a removed or unreachable pane comes back in a tab of its own\" path, so the devenv probably read as unreachable during the handoff.\n\nA daemon handoff during an upgrade should not count as a machine leaving, and a pane that comes back should return to its saved place. From tooling feedback a_2xx6GmX3f.",
+  "description": "`zeno upgrade` from 0.25.0 to 0.26.0 in a window holding local panes and panes on a linked Linux devenv: after the relaunch and the devenv daemon's handoff, every local pane was in tab 1 and each devenv pane alone in its own tab (\"Tab 3\" ... \"Tab 7\"), with one `[[region]]` per devenv pane in `window-\u003cn\u003e.toml`. That matches 0.26.0's \"a removed or unreachable pane comes back in a tab of its own\" path, so the devenv probably read as unreachable during the handoff.\n\nA daemon handoff during an upgrade should not count as a machine leaving, and a pane that comes back should return to its saved place. From tooling feedback a_2xx6GmX3f.",
   "id": "a_32xp8JJJS",
   "position": "YzW",
   "provenance": "agent-approved",

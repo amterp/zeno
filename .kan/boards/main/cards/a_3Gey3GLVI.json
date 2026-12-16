@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797171438460,
   "creator": "Alexander Terp",
-  "description": "An agent asked for approval via `muster msg post --to @human` and declared `$MUSTER_DAEMON report --waiting \"...\" --until-message-from @human`. The user answered directly in the terminal pane instead of in the Muster chat group. Even after the agent ran several turns and went idle, the declared wait never cleared (still shown in the sidebar) and 120 minutes later Muster posted a stale wait reminder.\n\nFix: clear an `--until-message-from @human` wait when direct user input starts a new turn in that pane (a non-Muster-wake prompt submission or turn completion after direct user input). From tooling feedback a_3F8SvUs4K.",
+  "description": "An agent asked for approval via `zeno msg post --to @human` and declared `$ZENO_DAEMON report --waiting \"...\" --until-message-from @human`. The user answered directly in the terminal pane instead of in the Zeno chat group. Even after the agent ran several turns and went idle, the declared wait never cleared (still shown in the sidebar) and 120 minutes later Zeno posted a stale wait reminder.\n\nFix: clear an `--until-message-from @human` wait when direct user input starts a new turn in that pane (a non-Zeno-wake prompt submission or turn completion after direct user input). From tooling feedback a_3F8SvUs4K.",
   "id": "a_3Gey3GLVI",
   "position": "Zs",
   "provenance": "agent-approved",

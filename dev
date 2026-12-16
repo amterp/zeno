@@ -1,6 +1,6 @@
 #!/usr/bin/env rad
 ---
-Muster's one door: build, test, and lint.
+Zeno's one door: build, test, and lint.
 
 Run with no flags to take the full gate. CI runs the same checks across parallel jobs using the
 same functions here, so the command a contributor types and what gates a merge cannot drift apart.
@@ -17,9 +17,9 @@ args:
     format f bool  # Rewrite sources into canonical style.
     clean c bool   # Delete build artifacts.
     proto bool     # Regenerate the seam's Swift types, whether or not the schema changed.
-    bundle bool    # Assemble muster.app around the built binary. Not in the gate.
+    bundle bool    # Assemble zeno.app around the built binary. Not in the gate.
     notarize bool  # Sign for release, send it to Apple, and staple. Needs credentials; not in the gate.
-    contract bool  # Run the app against a real muster-daemon. Needs a GUI session; not in the gate.
+    contract bool  # Run the app against a real zeno-daemon. Needs a GUI session; not in the gate.
     ssh bool       # Run the remote tier against the devenv container. Needs docker; not in the gate.
     claude_code bool  # Drive the installed Claude Code for one turn through its hooks and its screen. Reaches the network; not in the gate.
     codex bool     # Drive the installed Codex through its hooks, its screen and the doorbell. Reaches the network; not in the gate.
@@ -29,7 +29,7 @@ args:
     perf bool      # Check daemon startup and the per-unit budgets in perf/baseline.json. Not in the gate.
     record bool    # With --perf, record this run as the new baseline instead of judging it.
     anyway bool    # With --perf, measure on a busy machine anyway rather than refusing.
-    latency bool   # Time input-to-glyph through muster-daemon. Not in the gate.
+    latency bool   # Time input-to-glyph through zeno-daemon. Not in the gate.
     stress bool    # Run the Rust suite on a starved machine and list the tests that failed. Not in the gate.
     doctor bool    # Say what this repo's own tooling has left running on this machine.
     host_only bool        # Skip Linux musl cross-builds and Linux clippy (CI runs them in --linux-check).
@@ -43,17 +43,17 @@ GHOSTTY_DIR = "deps/ghostty"
 LINUX_DAEMONS = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
 // What the daemon gives the shells it starts, from the same pin: Ghostty's terminfo and its
 // shell integration. A directory beside the daemon rather than bytes inside it, because the
-// bash and zsh scripts are GPLv3 and the daemon is not (packaging/muster-daemon-data/README.md).
-DAEMON_DATA = "deps/muster-daemon-data"
+// bash and zsh scripts are GPLv3 and the daemon is not (packaging/zeno-daemon-data/README.md).
+DAEMON_DATA = "deps/zeno-daemon-data"
 // Short and outside the toolchain's output directories, because it is the one artifact a
 // person types the path of - and `swift package clean` still takes it with the rest.
-BUNDLE = ".build/muster.app"
+BUNDLE = ".build/zeno.app"
 // The app's identity to the OS, and what a notification permission grant will attach to.
-BUNDLE_ID = "dev.amterp.muster"
-// What the bundle is called once it leaves this machine. `.build/muster.app` is lowercase
+BUNDLE_ID = "dev.amterp.zeno"
+// What the bundle is called once it leaves this machine. `.build/zeno.app` is lowercase
 // because it is a path somebody types; nobody types the path of an app they downloaded, and
 // what a person sees in /Applications should be the name the app calls itself.
-RELEASE_APP = "Muster.app"
+RELEASE_APP = "Zeno.app"
 // The daemon's own bundle, nested in the app's Contents/Library the way a helper application
 // is. It exists so the daemon can be started through Launch Services rather than spawned, and
 // that is not packaging pedantry: macOS charges a pane's protected request to the responsible
@@ -62,32 +62,32 @@ RELEASE_APP = "Muster.app"
 // relaunch instead of lapsing when the app quits (docs/observations/macos-26.4.1.md).
 //
 // A name of its own rather than the app's, because both appear in System Settings under
-// Privacy and two rows reading "Muster" are two rows nobody can tell apart when they want to
+// Privacy and two rows reading "Zeno" are two rows nobody can tell apart when they want to
 // revoke one.
-DAEMON_BUNDLE = "MusterDaemon.app"
-DAEMON_BUNDLE_ID = "dev.amterp.muster.daemon"
-DAEMON_BUNDLE_NAME = "Muster Daemon"
+DAEMON_BUNDLE = "ZenoDaemon.app"
+DAEMON_BUNDLE_ID = "dev.amterp.zeno.daemon"
+DAEMON_BUNDLE_NAME = "Zeno Daemon"
 // What that application was called before 0.32.0, and now a link to it. Until a daemon that took
 // over served as its own application, every later pane stayed charged to this name, and macOS
 // refuses such a pane external drives and protected folders, without asking, while nothing is here
 // (docs/observations/macos-27.2.1.md). Remove the link, and what checks for it, once no pane
-// started by Muster 0.33.0 or older can still be running.
-FORMER_DAEMON_BUNDLE = "MusterSessions.app"
-ICNS = "packaging/Muster.icns"
-ENTITLEMENTS = "packaging/muster-release.entitlements"
+// started by Zeno 0.33.0 or older can still be running.
+FORMER_DAEMON_BUNDLE = "ZenoSessions.app"
+ICNS = "packaging/Zeno.icns"
+ENTITLEMENTS = "packaging/zeno-release.entitlements"
 THIRD_PARTY = "licenses/THIRD-PARTY.md"
 GHOSTTY_LICENSES = "licenses/GHOSTTY-EMBEDDED.md"
-PROTO = "proto/muster.proto"
-PROTO_OUT = "Sources/MusterMac/Generated"
+PROTO = "proto/zeno.proto"
+PROTO_OUT = "Sources/ZenoMac/Generated"
 // Gitignored, beside the code it describes: the hash of the schema that produced it. The
 // Rust side needs no equivalent - cargo tracks the same file itself.
-PROTO_STAMP = "Sources/MusterMac/Generated/.proto.sha256"
+PROTO_STAMP = "Sources/ZenoMac/Generated/.proto.sha256"
 // What the gate's Rust suite printed and the load while it ran, for explaining a red run. Under
 // target/, so each checkout has its own and nothing commits them.
 GATE_RUST_LOG = "target/gate/rust-tests.log"
 GATE_LOAD = "target/gate/load.txt"
 // The test binaries whose tests each run in a process of their own.
-SPLIT = ["--split", "muster-seam:seam", "--split", "muster-daemon:daemon"]
+SPLIT = ["--split", "zeno-seam:seam", "--split", "zeno-daemon:daemon"]
 // How many files target/debug/deps may hold before a run clears the debug profile. A fresh checkout holds
 // about 1,000 once it is built and linted. Each 1,000 more add 6 ms to the first start of a program there.
 DEBUG_DEPS_MAX_FILES = 10000
@@ -351,7 +351,7 @@ fn prune_debug_deps():
 // this one exists to be run at the moment somebody is already suspicious.
 fn run_doctor():
     doctor_processes()
-    doctor_muster_daemons()
+    doctor_zeno_daemons()
     doctor_orphaned_panes()
     doctor_herdr()
     doctor_devenv()
@@ -388,14 +388,14 @@ fn doctor_build_dirs():
     if can_clear_here:
         print(dim("  After builds finish, clear this checkout's incremental cache with tm target/debug/incremental."))
 
-// Every muster-daemon on this machine, whoever started it, with the socket it serves.
+// Every zeno-daemon on this machine, whoever started it, with the socket it serves.
 //
-// What each one holds is `muster daemons`' to say, from inside a window: it dials each socket
+// What each one holds is `zeno daemons`' to say, from inside a window: it dials each socket
 // with the daemon's own protocol, which a build script cannot speak. This half is the one the
 // daemons' records cannot give - the ones nothing wrote down, a test's included.
-fn doctor_muster_daemons():
-    print(bold("\nmuster daemons"))
-    stdout, stderr, code = quiet $`pgrep -a -x muster-daemon` catch:
+fn doctor_zeno_daemons():
+    print(bold("\nzeno daemons"))
+    stdout, stderr, code = quiet $`pgrep -a -x zeno-daemon` catch:
         stdout = ""
     pids = stdout.trim().split_lines().filter(fn(pid) pid.trim() != "")
     if len(pids) == 0:
@@ -403,10 +403,10 @@ fn doctor_muster_daemons():
         return
     print(dim("  pid    age          socket"))
     for pid in pids:
-        print("  {doctor_muster_daemon(pid.trim())}")
-    print(dim("  What each holds: muster daemons, from a pane. End one with: kill $(lsof -t <socket>.lock)"))
+        print("  {doctor_zeno_daemon(pid.trim())}")
+    print(dim("  What each holds: zeno daemons, from a pane. End one with: kill $(lsof -t <socket>.lock)"))
 
-fn doctor_muster_daemon(pid):
+fn doctor_zeno_daemon(pid):
     stdout, stderr, code = quiet $`ps -o etime= -p {pid}` catch:
         stdout = ""
     age = stdout.trim()
@@ -429,9 +429,9 @@ fn doctor_muster_daemon(pid):
     return "{pid:<7}{age:<13}{socket}  {where}"
 
 // Test panes' programs still running after their daemon has gone, which neither the list above
-// nor `muster daemons` can show, since nothing serves them.
+// nor `zeno daemons` can show, since nothing serves them.
 //
-// A pane started to run a command is a shell whose arguments hold `$MUSTER_PANE_COMMAND`. An
+// A pane started to run a command is a shell whose arguments hold `$ZENO_PANE_COMMAND`. An
 // ordinary pane shell exits when its terminal hangs up; one running a command that ignores the
 // hang-up does not. Its parent being launchd says nothing on its own, since every pane a handoff
 // adopted has launchd for a parent too, and neither does its terminal, which ps names the same
@@ -444,11 +444,11 @@ fn doctor_orphaned_panes():
         print(dim("  ps would not answer, so nothing here says what is running"))
         return
     words = [line.split(" ").filter(fn(field) field != "") for line in stdout.split_lines()]
-    commands = words.filter(fn(fields) len(fields) >= 4 and fields[1] == "1" and "$MUSTER_PANE_COMMAND" in join(fields[3:], " "))
+    commands = words.filter(fn(fields) len(fields) >= 4 and fields[1] == "1" and "$ZENO_PANE_COMMAND" in join(fields[3:], " "))
     rows = [[fields[0], fields[2], doctor_cwd(fields[0])] for fields in commands]
-    rows = rows.filter(fn(row) row[2].starts_with("/tmp/muster-test/") or row[2].starts_with("/private/tmp/muster-test/"))
+    rows = rows.filter(fn(row) row[2].starts_with("/tmp/zeno-test/") or row[2].starts_with("/private/tmp/zeno-test/"))
     // A pane of a daemon still serving its scratch root is that daemon's, adopted in a handoff.
-    daemons = stdout.split_lines().filter(fn(line) "muster-daemon" in line)
+    daemons = stdout.split_lines().filter(fn(line) "zeno-daemon" in line)
     rows = rows.filter(fn(row) not doctor_served(row[2], daemons))
     if len(rows) == 0:
         print(dim("  none running"))
@@ -458,12 +458,12 @@ fn doctor_orphaned_panes():
         print("  {row[0]:<7}{row[1]:<13}{row[2]}")
     print(dim("  Each ignores its hang-up, so it needs: kill -9 <pid>"))
 
-// Whether a muster-daemon is running on the scratch root a test pane's directory is in: the
-// harness gives each daemon a root, `/tmp/muster-test/<root>/`, holding its socket and the home
+// Whether a zeno-daemon is running on the scratch root a test pane's directory is in: the
+// harness gives each daemon a root, `/tmp/zeno-test/<root>/`, holding its socket and the home
 // its panes start in.
 fn doctor_served(cwd, daemons):
-    root = cwd.split("muster-test/")[1].split("/")[0]
-    return len(daemons.filter(fn(line) "muster-test/{root}/" in line)) > 0
+    root = cwd.split("zeno-test/")[1].split("/")[0]
+    return len(daemons.filter(fn(line) "zeno-test/{root}/" in line)) > 0
 
 fn doctor_cwd(pid):
     stdout, stderr, code = quiet $`lsof -a -p {pid} -d cwd -Fn` catch:
@@ -494,7 +494,7 @@ fn doctor_processes():
             command = join(fields[2:], " ")
             print("  {fields[0]:<7}{fields[1]:<13}{command.truncate(76)}")
 
-// The herdr daemons a Muster from before muster-daemon left on this machine.
+// The herdr daemons a Zeno from before zeno-daemon left on this machine.
 //
 // Built out of the OS rather than out of herdr's API, because the API cannot answer it. You can
 // ask a socket what it holds and you can ask the OS which sockets a process has open, and there
@@ -506,7 +506,7 @@ fn doctor_processes():
 // daemons on this machine one held somebody's working agent, and it was neither the oldest nor
 // the youngest. Sorting by age picks the wrong process.
 // `pgrep -a`, and the flag is the whole of a_2I8fSrotB. Without it pgrep leaves out its own
-// ancestors, and this command is run from a Muster pane - whose ancestry is launchd, the app's
+// ancestors, and this command is run from a Zeno pane - whose ancestry is launchd, the app's
 // daemon, the pane's shell, rad, pgrep. So the one daemon holding live agents was the one
 // process the census structurally could not report, every time somebody ran it where it is
 // useful. Measured 2026-09-03: 8 pids without the flag, 9 with, and the extra one held every
@@ -530,7 +530,7 @@ fn doctor_herdr():
     print(dim("  pid    age          socket"))
     for row in rows:
         print("  {row[0]}")
-    print(dim("  A Muster from before its own daemon started these, and no window of this one shows"))
+    print(dim("  A Zeno from before its own daemon started these, and no window of this one shows"))
     print(dim("  their panes. End a daemon, and every pane it holds, with: kill $(lsof -t <socket>)"))
 
 // One daemon: how old, which socket, and what is in its panes.
@@ -554,7 +554,7 @@ fn doctor_daemon(pid):
     argv = len(fields) > 1 ? join(fields[1:], " ") : ""
 
     // Named for what it is rather than for what it lacks. Most herdr processes on a machine
-    // running Muster are these - one per open pane - and each used to draw a row saying "no API
+    // running Zeno are these - one per open pane - and each used to draw a row saying "no API
     // socket, a client rather than a daemon", which is true and leaves the reader to work out
     // that it is a pane's connection and not a stray. Which pane, because that is what makes it
     // safe to leave alone.
@@ -601,13 +601,13 @@ fn doctor_bridged_pane(argv):
 
 // The containers the remote tier leaves up, named here because nothing else names them.
 //
-// Every checkout's rather than only this one's, the way every muster-daemon is listed: the
+// Every checkout's rather than only this one's, the way every zeno-daemon is listed: the
 // question is what is costing this machine, and a worktree that has since been deleted leaves
 // its container running with nothing left to stop it from. The prefix also catches the one
 // container every checkout shared before each got its own, which carries no checkout label.
 fn doctor_devenv():
     print(bold("\ndevenv containers"))
-    stdout, stderr, code = quiet $`docker ps --filter 'name=^muster-devenv' --format '\{\{.Names\}\}\t\{\{.Ports\}\}\t\{\{.Label "muster.checkout"\}\}'` catch:
+    stdout, stderr, code = quiet $`docker ps --filter 'name=^zeno-devenv' --format '\{\{.Names\}\}\t\{\{.Ports\}\}\t\{\{.Label "zeno.checkout"\}\}'` catch:
         print(dim("  docker is not answering, so nothing this repo starts in it is up"))
         return
     // Not trimmed as a whole: the shared container's row ends in the tab before its empty
@@ -674,43 +674,43 @@ TOOL_CALL_TEST = "harness_hooks::a_tool_calls_report_and_read_within_budget"
 // from a count of `#[ignore]` in the tree, and the runner answered with one more than that.
 // A ```ignore example is skipped too, and no grep of the source would have said so.
 SKIPPED_SUITES = [
-    { "language": "Rust", "suite": "muster-ssh's devenv tests", "skipped": 9,
+    { "language": "Rust", "suite": "zeno-ssh's devenv tests", "skipped": 9,
       "note": "need the devenv container; ./dev --ssh runs them" },
-    { "language": "Rust", "suite": "muster-daemon-client's devenv test", "skipped": 1,
+    { "language": "Rust", "suite": "zeno-daemon-client's devenv test", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "muster-daemon's ssh, sudo, forwarding and Lua devenv tests", "skipped": 4,
+    { "language": "Rust", "suite": "zeno-daemon's ssh, sudo, forwarding and Lua devenv tests", "skipped": 4,
       "note": "need the devenv container; ./dev --ssh runs them" },
-    { "language": "Rust", "suite": "muster-seam's remote handover", "skipped": 1,
+    { "language": "Rust", "suite": "zeno-seam's remote handover", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "muster-seam's devenv window tests",
+    { "language": "Rust", "suite": "zeno-seam's devenv window tests",
       "skipped": 8, "note": "need the devenv container; ./dev --ssh runs them" },
-    { "language": "Rust", "suite": "muster-seam's laptop and devenv agents sharing a group",
+    { "language": "Rust", "suite": "zeno-seam's laptop and devenv agents sharing a group",
       "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "muster-seam's laptop program driving a devenv pane through the API",
+    { "language": "Rust", "suite": "zeno-seam's laptop program driving a devenv pane through the API",
       "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "muster-seam's spanning tabs and remote canvas posts",
+    { "language": "Rust", "suite": "zeno-seam's spanning tabs and remote canvas posts",
       "skipped": 3, "note": "need the devenv container; ./dev --ssh runs them" },
-    { "language": "Rust", "suite": "muster-seam's carried verbs on a devenv pane",
+    { "language": "Rust", "suite": "zeno-seam's carried verbs on a devenv pane",
       "skipped": 6, "note": "need the devenv container; ./dev --ssh runs them" },
-    { "language": "Rust", "suite": "muster-seam's Lua canvas toggle",
+    { "language": "Rust", "suite": "zeno-seam's Lua canvas toggle",
       "skipped": 1, "note": "measures wall-clock latency; run a_lua_action_measures_a_local_canvas_toggle with --ignored --nocapture" },
     { "language": "Rust", "suite": "fresh_session's doc example", "skipped": 1,
       "note": "an illustration in a doc comment rather than a test, so nothing runs it" },
-    { "language": "Rust", "suite": "muster-daemon's resume through a wrapper", "skipped": 1,
-      "note": "macOS hides a system binary's environment, so MUSTER_RESUME cannot be read off the fake agent; ./dev --linux and CI's linux job run it" },
-    { "language": "Rust", "suite": "muster-daemon's echo latency", "skipped": 1,
-      "note": "a measurement, not a property; cargo test --release -p muster-daemon --test daemon -- flood::echo_latency --ignored --nocapture prints it" },
-    { "language": "Rust", "suite": "muster-daemon's first answer", "skipped": 1,
+    { "language": "Rust", "suite": "zeno-daemon's resume through a wrapper", "skipped": 1,
+      "note": "macOS hides a system binary's environment, so ZENO_RESUME cannot be read off the fake agent; ./dev --linux and CI's linux job run it" },
+    { "language": "Rust", "suite": "zeno-daemon's echo latency", "skipped": 1,
+      "note": "a measurement, not a property; cargo test --release -p zeno-daemon --test daemon -- flood::echo_latency --ignored --nocapture prints it" },
+    { "language": "Rust", "suite": "zeno-daemon's first answer", "skipped": 1,
       "note": "needs a quiet machine; ./dev --perf runs it" },
-    { "language": "Rust", "suite": "muster-daemon's tool-call hook cost", "skipped": 1,
+    { "language": "Rust", "suite": "zeno-daemon's tool-call hook cost", "skipped": 1,
       "note": "needs a quiet machine; ./dev --perf runs it" },
-    { "language": "Rust", "suite": "muster-daemon's live Claude Code checks", "skipped": 16,
+    { "language": "Rust", "suite": "zeno-daemon's live Claude Code checks", "skipped": 16,
       "note": "reach the network and spend model turns; ./dev --claude-code runs them" },
-    { "language": "Rust", "suite": "muster-daemon's live Codex checks", "skipped": 9,
+    { "language": "Rust", "suite": "zeno-daemon's live Codex checks", "skipped": 9,
       "note": "reach the network and spend model turns; ./dev --codex runs them" },
-    { "language": "Rust", "suite": "muster-daemon's live OpenCode checks", "skipped": 3,
+    { "language": "Rust", "suite": "zeno-daemon's live OpenCode checks", "skipped": 3,
       "note": "reach the network on a free model; ./dev --opencode runs them" },
-    { "language": "Rust", "suite": "muster-contract's launch checks", "skipped": 21,
+    { "language": "Rust", "suite": "zeno-contract's launch checks", "skipped": 21,
       "note": "need a logged-in session; ./dev --contract runs them" },
     { "language": "Swift", "suite": "SurfaceGUITests", "skipped": 35,
       "note": "need a logged-in session; ./dev --contract runs them" },
@@ -865,7 +865,7 @@ fn count_skipped_rust():
 
 // The Rust tests, or the ones that `narrowed`, arguments for tools/run-tests.py, leaves.
 fn run_rust_tests(narrowed):
-    // Every daemon-backed test runs the muster-daemon the build above made, which the harness
+    // Every daemon-backed test runs the zeno-daemon the build above made, which the harness
     // finds beside the test binaries: the daemon under test is always this commit's.
     //
     // The binaries run side by side rather than one after another as `cargo test` runs them,
@@ -925,7 +925,7 @@ fn run_swift_suite():
     // hand the gate tee's success and a red suite would pass. The output is printed either way
     // and the tests themselves take under a second; what is silent is the test-target build,
     // which `swift test list` above already spends without printing.
-    stdout, stderr, code = $`MUSTER_SLOW_WAITS={GATE_SLOW_WAITS} python3 tools/run-swift-tests.py --failed-tests {GATE_FAILED_TESTS}` catch:
+    stdout, stderr, code = $`ZENO_SLOW_WAITS={GATE_SLOW_WAITS} python3 tools/run-swift-tests.py --failed-tests {GATE_FAILED_TESTS}` catch:
         print(stdout)
         print_err(stderr.trim())
         return failed + ["the Swift suite"]
@@ -992,23 +992,23 @@ fn run_ssh_tier():
     // interpolated value as one shell word, so a variable holding the whole prefix arrives as
     // a command name nothing can run.
     //
-    // muster-contract is left out because its ignored tests are the contract tier's: they
+    // zeno-contract is left out because its ignored tests are the contract tier's: they
     // launch the app, and need a GUI session rather than a container.
-    stdout = $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude muster-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
+    stdout = $`ZENO_DEVENV_HOST=dev@localhost ZENO_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude zeno-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
     names = stdout.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:
         print_err(red("The remote tier discovered no tests."))
         print_err("An empty tier passes, so this is a failure rather than a green run.")
-        print_err("Check that the #[ignore] tests in crates/muster-ssh/tests/ssh/,")
-        print_err("crates/muster-daemon-client/tests/daemon_client/devenv.rs and")
-        print_err("crates/muster-daemon/tests/daemon/devenv_terminfo.rs still exist.")
+        print_err("Check that the #[ignore] tests in crates/zeno-ssh/tests/ssh/,")
+        print_err("crates/zeno-daemon-client/tests/daemon_client/devenv.rs and")
+        print_err("crates/zeno-daemon/tests/daemon/devenv_terminfo.rs still exist.")
         exit(1)
     print(dim("{len(names)} remote test(s) discovered"))
 
     // --no-fail-fast, because cargo otherwise stops at the first test binary with a failure, and
     // the seam's remote tests come after the daemon's: one failure there hid every one of them
     // from this tier from 2026-10-28, when MACOS_ONLY_IGNORED landed, until it was skipped.
-    $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude muster-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
+    $`ZENO_DEVENV_HOST=dev@localhost ZENO_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude zeno-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
 
     // Said here because this is where it matters and nothing else says it. The container is
     // left up deliberately - a devenv is a thing you keep - but it goes on costing the machine
@@ -1036,12 +1036,12 @@ fn run_linux_tier(on):
         print_err("Start Docker Desktop (open -a Docker), then run ./dev --linux again.")
         exit(1)
     native = stdout.trim() == "x86_64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl"
-    listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --target {native} -- --list`
+    listed = $`cargo test -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --target {native} -- --list`
     names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:
-        fail_empty_suite("Linux ({native})", "Check that crates/muster-daemon/tests/ and crates/muster-detect/tests/ still exist.")
+        fail_empty_suite("Linux ({native})", "Check that crates/zeno-daemon/tests/ and crates/zeno-detect/tests/ still exist.")
     print(dim("{len(names)} test(s) on {native}"))
-    $`cargo test -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --target {native} --no-fail-fast`
+    $`cargo test -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --target {native} --no-fail-fast`
     for other in LINUX_DAEMONS.filter(fn(target) target != native):
         print(dim("\nNot run on {other}, which docker here would emulate. CI runs it on every push,"))
         print(dim("and ./dev --linux --on <ssh host> runs it on a machine that has that processor."))
@@ -1056,25 +1056,25 @@ fn run_linux_tier(on):
 // build that produced no daemon would produce an app that opens an empty window.
 fn stage_helpers(profile, include_linux):
     swift_bin = $`swift build -c {profile} --show-bin-path`.stdout.trim()
-    stage(target = "target/{profile}/muster-bridge", into = "{swift_bin}/muster-bridge")
+    stage(target = "target/{profile}/zeno-bridge", into = "{swift_bin}/zeno-bridge")
     // The CLI, staged under a different name than cargo built it under: the app's own executable
-    // is already `muster`, and the two would collide in one directory. The app puts a link called
-    // `muster` in ~/.muster/bin pointing here, which is what a pane finds on its PATH.
-    stage(target = "target/{profile}/muster", into = "{swift_bin}/muster-cli")
+    // is already `zeno`, and the two would collide in one directory. The app puts a link called
+    // `zeno` in ~/.zeno/bin pointing here, which is what a pane finds on its PATH.
+    stage(target = "target/{profile}/zeno", into = "{swift_bin}/zeno-cli")
     // The daemon, and the data it hands every shell, where the app looks for them: beside the
     // bridge, as they sit in a bundle.
-    stage(target = "target/{profile}/muster-daemon", into = "{swift_bin}/muster-daemon")
-    $`rsync -a --delete {DAEMON_DATA}/ {swift_bin}/muster-daemon-data/`
+    stage(target = "target/{profile}/zeno-daemon", into = "{swift_bin}/zeno-daemon")
+    $`rsync -a --delete {DAEMON_DATA}/ {swift_bin}/zeno-daemon-data/`
     // The daemons a remote install sends (MIP-3, section 12), laid out as DaemonLocation.swift
-    // and muster-daemon-client's `install` expect them: one directory per Linux build.
+    // and zeno-daemon-client's `install` expect them: one directory per Linux build.
     if include_linux:
         for target in LINUX_DAEMONS:
             carried = "{swift_bin}/daemons/{carried_name(target)}"
             $`mkdir -p {carried}`
-            stage(target = "target/{target}/{profile}/muster-daemon", into = "{carried}/muster-daemon")
-            stage(target = "target/{target}/{profile}/muster", into = "{carried}/muster")
-    // Each harness's adapter, where the CLI looks beside itself (`muster harness install`) and
-    // where a remote install takes them from: the same place relative to `muster-cli` as in a
+            stage(target = "target/{target}/{profile}/zeno-daemon", into = "{carried}/zeno-daemon")
+            stage(target = "target/{target}/{profile}/zeno", into = "{carried}/zeno")
+    // Each harness's adapter, where the CLI looks beside itself (`zeno harness install`) and
+    // where a remote install takes them from: the same place relative to `zeno-cli` as in a
     // bundle's Resources.
     $`rsync -a --delete extras/ {swift_bin}/extras/`
 
@@ -1114,20 +1114,20 @@ fn build_bundle():
 
     // Helpers in MacOS/ rather than Resources/, because PaneCommand.bridge resolves them
     // beside the running executable and one rule has to cover the dev build and the bundle.
-    $`cp {swift_bin}/muster {contents}/MacOS/muster`
-    $`cp {swift_bin}/muster-bridge {contents}/MacOS/muster-bridge`
-    $`cp {swift_bin}/muster-cli {contents}/MacOS/muster-cli`
-    $`cp target/release/libmuster.dylib {contents}/Frameworks/libmuster.dylib`
+    $`cp {swift_bin}/zeno {contents}/MacOS/zeno`
+    $`cp {swift_bin}/zeno-bridge {contents}/MacOS/zeno-bridge`
+    $`cp {swift_bin}/zeno-cli {contents}/MacOS/zeno-cli`
+    $`cp target/release/libzeno.dylib {contents}/Frameworks/libzeno.dylib`
     // Resources rather than Library, because a Linux ELF is not code to codesign: it is sealed
     // as a resource like the icon, and is only ever run on another machine.
     $`rsync -a --copy-links {swift_bin}/daemons/ {contents}/Resources/daemons/`
-    // Each harness's adapter, which `muster harness install` hands the harness by this path, so
+    // Each harness's adapter, which `zeno harness install` hands the harness by this path, so
     // it is the installed app's own and survives an update in place.
     $`rsync -a extras/ {contents}/Resources/extras/`
-    if get_env("MUSTER_INSTALL") == "release":
+    if get_env("ZENO_INSTALL") == "release":
         $`cp tools/install-release tools/install-main {contents}/Resources/`
 
-    // muster-daemon's agent detection is a port of herdr's, and Apache-2.0 asks that its terms
+    // zeno-daemon's agent detection is a port of herdr's, and Apache-2.0 asks that its terms
     // travel with the binary. The copy is checked in rather than downloaded so that assembling
     // a bundle stays offline and so the text cannot silently stop matching what ships.
     $`cp licenses/herdr/LICENSE {contents}/Resources/LICENSE-herdr.txt`
@@ -1141,19 +1141,19 @@ fn build_bundle():
 
     // Rendered from packaging/icon.svg and committed, so a bundle needs no image toolchain.
     // tools/make-icns.sh is what regenerates it.
-    $`cp {ICNS} {contents}/Resources/Muster.icns`
+    $`cp {ICNS} {contents}/Resources/Zeno.icns`
 
     write_info_plist(contents)
     write_daemon_bundle(contents, swift_bin)
 
-    // The app is the one binary here that loads a dylib of ours, libmuster: libghostty-vt is
+    // The app is the one binary here that loads a dylib of ours, libzeno: libghostty-vt is
     // linked statically into everything that uses it. Its compiled-in rpaths are relative to
     // target/release (Package.swift), which does not exist inside a bundle, so it learns where
-    // the bundle keeps libmuster instead, and is re-signed afterwards: editing a Mach-O
+    // the bundle keeps libzeno instead, and is re-signed afterwards: editing a Mach-O
     // invalidates its signature, and macOS refuses to launch the result.
-    daemon = "{contents}/Library/{DAEMON_BUNDLE}/Contents/MacOS/muster-daemon"
-    drop_checkout_rpaths("{contents}/MacOS/muster")
-    $`install_name_tool -add_rpath @executable_path/../Frameworks {contents}/MacOS/muster`
+    daemon = "{contents}/Library/{DAEMON_BUNDLE}/Contents/MacOS/zeno-daemon"
+    drop_checkout_rpaths("{contents}/MacOS/zeno")
+    $`install_name_tool -add_rpath @executable_path/../Frameworks {contents}/MacOS/zeno`
 
     // Before signing, which touches most of the same paths and would otherwise report a missing
     // daemon as a codesign error naming a file - true, and several steps away from what to do
@@ -1166,19 +1166,19 @@ fn build_bundle():
     // shows that only as panes that never render. It links nothing of this checkout's, so
     // this is the bundle's own daemon starting, even on the machine that built it.
     said = quiet $`{daemon} --version`.stdout.trim() catch:
-        print_err(red("The bundled muster-daemon does not start."))
+        print_err(red("The bundled zeno-daemon does not start."))
         print_err("Impact: every pane in this bundle's window stays blank.")
         print_err("Check: run {daemon} --version and read what dyld says it could not load;")
         print_err("a dylib it was linked against that the bundle does not carry is the usual cause.")
         exit(1)
     print("assembled {BUNDLE} ({said}) - open it, or drag it to the Dock")
-    // The install names the daemon's socket, and a bundle put in place of an installed Muster of
+    // The install names the daemon's socket, and a bundle put in place of an installed Zeno of
     // another install starts an empty daemon beside the one holding its agents. Said here because
     // this is the last moment anyone is looking. Unset is the checkout's own install, as
-    // crates/muster-daemon-proto/build.rs decides.
-    if get_env("MUSTER_INSTALL") == "":
+    // crates/zeno-daemon-proto/build.rs decides.
+    if get_env("ZENO_INSTALL") == "":
         print(dim("Built for this checkout's own install, so it runs a daemon of its own beside any"))
-        print(dim("installed Muster's. To replace the installed Muster, use tools/install-main."))
+        print(dim("installed Zeno's. To replace the installed Zeno, use tools/install-main."))
 
 // Deletes the rpaths that point into this checkout, so a bundled binary loads only what the
 // bundle carries. Left in, the binary would load from target/ on the machine that built it, and
@@ -1207,26 +1207,26 @@ fn drop_checkout_rpaths(binary):
 // catches the daemon's absence today as a side effect of signing that exact path; this says the
 // requirement outright, so a signing change cannot take the guard with it.
 fn check_bundle_is_whole(contents):
-    daemon = "{contents}/Library/{DAEMON_BUNDLE}/Contents/MacOS/muster-daemon"
+    daemon = "{contents}/Library/{DAEMON_BUNDLE}/Contents/MacOS/zeno-daemon"
     required = [
         // The app, the CLI a pane finds on its PATH, and the bridge every pane's frames arrive
         // through. PaneCommand.bridge resolves the last two beside the running executable.
-        "{contents}/MacOS/muster",
-        "{contents}/MacOS/muster-bridge",
-        "{contents}/MacOS/muster-cli",
+        "{contents}/MacOS/zeno",
+        "{contents}/MacOS/zeno-bridge",
+        "{contents}/MacOS/zeno-cli",
         // The daemon and what it gives every shell, where DaemonLocation.swift looks for them.
         // A bundle without the daemon opens a window in which no pane renders.
         daemon,
-        "{contents}/Library/{DAEMON_BUNDLE}/Contents/Resources/muster-daemon-data/README.md",
+        "{contents}/Library/{DAEMON_BUNDLE}/Contents/Resources/zeno-daemon-data/README.md",
         // What a remote install sends a Linux machine. Without them a devenv with no daemon
         // on it shows no panes, and says the app carries none.
-        "{contents}/Resources/daemons/linux-x86_64/muster-daemon",
-        "{contents}/Resources/daemons/linux-aarch64/muster-daemon",
+        "{contents}/Resources/daemons/linux-x86_64/zeno-daemon",
+        "{contents}/Resources/daemons/linux-aarch64/zeno-daemon",
         // And the CLI the same install puts on that machine, without which an agent there has
-        // no `muster msg` to message anyone with.
-        "{contents}/Resources/daemons/linux-x86_64/muster",
-        "{contents}/Resources/daemons/linux-aarch64/muster",
-        "{contents}/Frameworks/libmuster.dylib",
+        // no `zeno msg` to message anyone with.
+        "{contents}/Resources/daemons/linux-x86_64/zeno",
+        "{contents}/Resources/daemons/linux-aarch64/zeno",
+        "{contents}/Frameworks/libzeno.dylib",
         "{contents}/Info.plist",
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Info.plist",
     ]
@@ -1239,8 +1239,8 @@ fn check_bundle_is_whole(contents):
         print_err("running from before the daemon's application was renamed.")
         print_err("Usual cause: write_daemon_bundle stopped making the link.")
         exit(1)
-    cli = "{contents}/MacOS/muster-cli"
-    if get_env("MUSTER_INSTALL") == "release":
+    cli = "{contents}/MacOS/zeno-cli"
+    if get_env("ZENO_INSTALL") == "release":
         for installer in ["install-release", "install-main"]:
             path = "{contents}/Resources/{installer}"
             if not quiet $`test -x {path}`.ok:
@@ -1259,11 +1259,11 @@ fn check_bundle_is_whole(contents):
         print_err(red("The assembled bundle is missing {len(missing)} file(s) it needs to run."))
         for path in missing:
             print_err("  {path}")
-        print_err("Impact: a launched Muster fails at whatever needs the missing file, and a")
+        print_err("Impact: a launched Zeno fails at whatever needs the missing file, and a")
         print_err("missing daemon in particular opens a window where every pane renders nothing")
-        print_err("and says only that muster-daemon could not be started.")
+        print_err("and says only that zeno-daemon could not be started.")
         print_err("Usual cause: a step in build_bundle stopped copying something, or a path in")
-        print_err("it moved without the rule in Sources/MusterMac that resolves it moving too.")
+        print_err("it moved without the rule in Sources/ZenoMac that resolves it moving too.")
         exit(1)
     if get_path(cli).exists:
         for harness in shipped:
@@ -1274,7 +1274,7 @@ fn check_bundle_is_whole(contents):
                 print_err(red("The assembled bundle ships a harness directory its daemon would not load."))
                 print_err("  {directory}")
                 print_err(stderr.trim())
-                print_err("Impact: the app's daemon does not detect {harness}, and `muster harness")
+                print_err("Impact: the app's daemon does not detect {harness}, and `zeno harness")
                 print_err("install {harness}` has nothing to install.")
                 print_err("Usual cause: a file the directory's adapter.toml names is missing from")
                 print_err("extras/harnesses/{harness}, or the manifest no longer parses.")
@@ -1282,11 +1282,11 @@ fn check_bundle_is_whole(contents):
 
 // The daemon, as a bundle Launch Services can start.
 //
-// muster-daemon is a plain command-line binary and this makes an application out of it, which
+// zeno-daemon is a plain command-line binary and this makes an application out of it, which
 // sounds like a costume and is the whole mechanism. macOS decides who to charge a pane's
 // protected request to when that pane is spawned: a spawned child inherits its spawner's
 // answer, and only a process Launch Services started is its own. Spawned, the daemon is charged
-// to Muster until Muster exits and then to nothing that can be named; opened, it is charged to
+// to Zeno until Zeno exits and then to nothing that can be named; opened, it is charged to
 // this bundle for as long as it lives, and every pane it ever makes with it.
 //
 // Kept stable across upgrades so the grants people give it stay attached to what they are
@@ -1313,8 +1313,8 @@ fn write_daemon_bundle(contents, swift_bin):
     $`mkdir -p {bundle}/Contents/MacOS {bundle}/Contents/Resources`
     // Relative, so it holds wherever the app is moved to.
     $`ln -s {DAEMON_BUNDLE} {contents}/Library/{FORMER_DAEMON_BUNDLE}`
-    $`cp {swift_bin}/muster-daemon {bundle}/Contents/MacOS/muster-daemon`
-    $`rsync -a {DAEMON_DATA}/ {bundle}/Contents/Resources/muster-daemon-data/`
+    $`cp {swift_bin}/zeno-daemon {bundle}/Contents/MacOS/zeno-daemon`
+    $`rsync -a {DAEMON_DATA}/ {bundle}/Contents/Resources/zeno-daemon-data/`
     version = workspace_version()
     plist = """
     <?xml version="1.0" encoding="UTF-8"?>
@@ -1323,7 +1323,7 @@ fn write_daemon_bundle(contents, swift_bin):
     <dict>
       <key>CFBundleName</key><string>{DAEMON_BUNDLE_NAME}</string>
       <key>CFBundleDisplayName</key><string>{DAEMON_BUNDLE_NAME}</string>
-      <key>CFBundleExecutable</key><string>muster-daemon</string>
+      <key>CFBundleExecutable</key><string>zeno-daemon</string>
       <key>CFBundleIdentifier</key><string>{DAEMON_BUNDLE_ID}</string>
       <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
       <key>CFBundlePackageType</key><string>APPL</string>
@@ -1340,7 +1340,7 @@ fn write_daemon_bundle(contents, swift_bin):
     """
     write_file("{bundle}/Contents/Info.plist", plist)
 
-// What Launch Services reads before anything of Muster's runs.
+// What Launch Services reads before anything of Zeno's runs.
 //
 // The identifier is the app's identity to the OS, so it is what a notification permission
 // grant attaches to (a_28Q5b3oPA). Changing it later means every user re-grants.
@@ -1355,10 +1355,10 @@ fn write_info_plist(contents):
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0">
     <dict>
-      <key>CFBundleName</key><string>Muster</string>
-      <key>CFBundleDisplayName</key><string>Muster</string>
-      <key>CFBundleExecutable</key><string>muster</string>
-      <key>CFBundleIconFile</key><string>Muster</string>
+      <key>CFBundleName</key><string>Zeno</string>
+      <key>CFBundleDisplayName</key><string>Zeno</string>
+      <key>CFBundleExecutable</key><string>zeno</string>
+      <key>CFBundleIconFile</key><string>Zeno</string>
       <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
       <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
       <key>CFBundlePackageType</key><string>APPL</string>
@@ -1377,20 +1377,20 @@ fn write_info_plist(contents):
 // Why macOS is asking, in the one place a person ever sees it.
 //
 // macOS charges a protected request to the responsible process. For anything inside a pane
-// that is Muster Daemon, the helper app running the daemon, in a bundle, and Muster itself
+// that is Zeno Daemon, the helper app running the daemon, in a bundle, and Zeno itself
 // for a daemon a SwiftPM build spawns - measured, and the whole table is in
 // docs/observations/macos-26.4.1.md. So the prompt names one of the two while the request
 // came from an agent, and the only place that can be explained is here. Left unset, the prompt says nothing at all about why, and a prompt
 // somebody cannot judge is a prompt they refuse.
 //
-// One voice for all of them, and it names the pane rather than the app: Muster is what macOS
+// One voice for all of them, and it names the pane rather than the app: Zeno is what macOS
 // charges but never what is asking, and a prompt reading as though the terminal itself wanted
 // your Contacts is worse than a blank one.
 //
 // The list is long because a missing string is not a worse prompt - it is a kill. macOS
 // terminates a process that requests a protected service when the responsible app declares
 // none, so without the AppleEvents line an agent that runs `osascript` dies rather than asking.
-// Muster runs whatever agents somebody already runs and cannot know which of these they reach
+// Zeno runs whatever agents somebody already runs and cannot know which of these they reach
 // for, which is the same reason Ghostty carries the same set.
 fn usage_descriptions():
     asks = {
@@ -1420,7 +1420,7 @@ fn usage_descriptions():
     }
     // Two spaces, because the block this lands in is dedented by the four in front of its
     // closing quotes and every sibling key sits at two.
-    lines = ["  <key>{key}</key><string>A program running in a Muster pane wants to {what}</string>" for key, what in asks]
+    lines = ["  <key>{key}</key><string>A program running in a Zeno pane wants to {what}</string>" for key, what in asks]
     return join(lines, "\n")
 
 // One version, read from where the workspace already declares it.
@@ -1438,7 +1438,7 @@ fn workspace_version():
 
 // Inner code first, and with whose name on it depending on where this build is going.
 //
-// MUSTER_SIGN_IDENTITY unset is the local build and the default, and it is unchanged: ad-hoc,
+// ZENO_SIGN_IDENTITY unset is the local build and the default, and it is unchanged: ad-hoc,
 // which is not a security measure - it asserts nothing about who built this. It is what macOS
 // requires before it will run a Mach-O at all, and everything here has just been edited or
 // copied out from under its old signature.
@@ -1452,7 +1452,7 @@ fn workspace_version():
 // The override is an environment variable rather than a flag: a signing identity is a value
 // and every flag here is a bool, and the run says which it used.
 fn sign_bundle(swift_bin, contents):
-    identity = get_env("MUSTER_SIGN_IDENTITY")
+    identity = get_env("ZENO_SIGN_IDENTITY")
     if identity == "":
         sign_ad_hoc(swift_bin)
         return
@@ -1462,9 +1462,9 @@ fn sign_bundle(swift_bin, contents):
     // executable lacks the hardened runtime - and --timestamp because a signature without one
     // stops verifying the day the certificate expires rather than outliving it.
     inner = [
-        "{contents}/Frameworks/libmuster.dylib",
-        "{contents}/MacOS/muster-bridge",
-        "{contents}/MacOS/muster-cli",
+        "{contents}/Frameworks/libzeno.dylib",
+        "{contents}/MacOS/zeno-bridge",
+        "{contents}/MacOS/zeno-cli",
     ]
     for path in inner:
         $`codesign -f -s {identity} --options runtime --timestamp {path}`
@@ -1475,9 +1475,9 @@ fn sign_bundle(swift_bin, contents):
     //
     // The same entitlements as the app, and for the reason the file itself gives: a pane that
     // runs `osascript` needs the responsible process to hold the Apple events entitlement, and
-    // in a bundle the responsible process is this daemon rather than Muster.
+    // in a bundle the responsible process is this daemon rather than Zeno.
     daemon = "{contents}/Library/{DAEMON_BUNDLE}"
-    $`codesign -f -s {identity} --options runtime --timestamp {daemon}/Contents/MacOS/muster-daemon`
+    $`codesign -f -s {identity} --options runtime --timestamp {daemon}/Contents/MacOS/zeno-daemon`
     $`codesign -f -s {identity} --options runtime --timestamp --entitlements {ENTITLEMENTS} {daemon}`
 
     $`codesign -f -s {identity} --options runtime --timestamp --entitlements {ENTITLEMENTS} {BUNDLE}`
@@ -1488,20 +1488,20 @@ fn sign_bundle(swift_bin, contents):
 
 fn sign_ad_hoc(swift_bin):
     contents = "{BUNDLE}/Contents"
-    $`codesign -f -s - {contents}/Frameworks/libmuster.dylib`
-    $`codesign -f -s - {contents}/MacOS/muster-bridge`
-    $`codesign -f -s - {contents}/MacOS/muster-cli`
+    $`codesign -f -s - {contents}/Frameworks/libzeno.dylib`
+    $`codesign -f -s - {contents}/MacOS/zeno-bridge`
+    $`codesign -f -s - {contents}/MacOS/zeno-cli`
     // Inside out, for the reason the release path gives: a signature covers everything beneath
     // it, so the daemon's bundle has to be settled before the app's is taken.
     daemon = "{contents}/Library/{DAEMON_BUNDLE}"
-    $`codesign -f -s - {daemon}/Contents/MacOS/muster-daemon`
+    $`codesign -f -s - {daemon}/Contents/MacOS/zeno-daemon`
     $`codesign -f -s - {daemon}`
 
     // The entitlement SwiftPM signs a debug build with: it is what lets a debugger attach,
     // and re-signing without it would make the bundle the one build nobody can debug. It is
     // also why the release path above cannot simply reuse this one - get-task-allow and the
     // hardened runtime are the two halves of a contradiction, and notarization refuses it.
-    entitlements = "{swift_bin}/muster-entitlement.plist"
+    entitlements = "{swift_bin}/zeno-entitlement.plist"
     if get_path(entitlements).exists:
         $`codesign -f -s - --entitlements {entitlements} {BUNDLE}`
     else:
@@ -1532,7 +1532,7 @@ fn notarize_bundle():
     version = workspace_version()
     staging = ".build/release"
     app = "{staging}/{RELEASE_APP}"
-    archive = ".build/Muster-{version}-arm64.zip"
+    archive = ".build/Zeno-{version}-arm64.zip"
     transport = "{staging}/notarize.zip"
 
     $`rm -rf {staging} {archive} && mkdir -p {staging}`
@@ -1603,15 +1603,15 @@ fn judge_notarization(stdout, profile, key, key_id, issuer):
         exit(1)
 
 // Asked of the bundle before Apple is, because every one of these comes back as a rejection
-// twenty minutes later otherwise. get-task-allow is the sharp one: it means MUSTER_SIGN_IDENTITY
+// twenty minutes later otherwise. get-task-allow is the sharp one: it means ZENO_SIGN_IDENTITY
 // was unset and this is the local ad-hoc bundle, which looks identical from the outside.
 fn check_release_signature():
     entitlements = $`codesign -d --entitlements - --xml {BUNDLE} 2>/dev/null`.stdout
     if entitlements.count("get-task-allow") > 0:
         print_err(red("This bundle carries get-task-allow, so it was signed for debugging."))
         print_err("Impact: notarization refuses it, and it would take twenty minutes to say so.")
-        print_err("Set MUSTER_SIGN_IDENTITY to a Developer ID and assemble it again:")
-        print_err("  MUSTER_SIGN_IDENTITY=\"Developer ID Application: ...\" ./dev --bundle --notarize")
+        print_err("Set ZENO_SIGN_IDENTITY to a Developer ID and assemble it again:")
+        print_err("  ZENO_SIGN_IDENTITY=\"Developer ID Application: ...\" ./dev --bundle --notarize")
         exit(1)
 
     signature = $`codesign -dvvv {BUNDLE} 2>&1`.stdout
@@ -1621,7 +1621,7 @@ fn check_release_signature():
         if signature.count(needle) == 0:
             print_err(red("The bundle's signature is missing: {needle}"))
             print_err("Impact: Apple rejects it, so nothing ships. sign_bundle in this script is")
-            print_err("what applies all three - check that MUSTER_SIGN_IDENTITY named a Developer")
+            print_err("what applies all three - check that ZENO_SIGN_IDENTITY named a Developer")
             print_err("ID Application identity rather than an Apple Development one.")
             exit(1)
 
@@ -1636,15 +1636,15 @@ fn check_release_signature():
 // Returns the profile name and three empty strings, or an empty profile and the three parts
 // of a key.
 fn notary_credentials():
-    key = get_env("MUSTER_NOTARY_KEY")
+    key = get_env("ZENO_NOTARY_KEY")
     if key != "":
-        key_id = require_env("MUSTER_NOTARY_KEY_ID", "the App Store Connect key's ID")
-        issuer = require_env("MUSTER_NOTARY_ISSUER", "your App Store Connect issuer UUID")
+        key_id = require_env("ZENO_NOTARY_KEY_ID", "the App Store Connect key's ID")
+        issuer = require_env("ZENO_NOTARY_ISSUER", "your App Store Connect issuer UUID")
         return ["", key, key_id, issuer]
 
-    profile = get_env("MUSTER_NOTARY_PROFILE")
+    profile = get_env("ZENO_NOTARY_PROFILE")
     if profile == "":
-        profile = "muster-notary"
+        profile = "zeno-notary"
 
     // Asked before the build is zipped, so a missing credential costs a second rather than
     // the minutes it takes to get here. Captured rather than announced: it answers with the
@@ -1655,7 +1655,7 @@ fn notary_credentials():
         print_err("refuse it on every machine but this one. Store an App Store Connect API key")
         print_err("once with:")
         print_err("  xcrun notarytool store-credentials {profile} --key <p8> --key-id <id> --issuer <uuid>")
-        print_err("Or name a profile you already have: MUSTER_NOTARY_PROFILE=<name>")
+        print_err("Or name a profile you already have: ZENO_NOTARY_PROFILE=<name>")
         exit(1)
     return [profile, "", "", ""]
 
@@ -1709,15 +1709,15 @@ fn read_pin():
 // The three files tools/gen-keycodes writes, each of which records the pin it was
 // generated from in its first two lines.
 KEYCODE_TABLES = [
-    "crates/muster-core/src/input/key.rs",
-    "crates/muster-vt/src/key_mapping.rs",
-    "Sources/MusterMac/KeyNames.generated.swift",
+    "crates/zeno-core/src/input/key.rs",
+    "crates/zeno-vt/src/key_mapping.rs",
+    "Sources/ZenoMac/KeyNames.generated.swift",
 ]
 
 // A bumped pin with stale keycode tables compiles and tests green, which is why this is a
 // check rather than something a reviewer would notice.
 //
-// Renamed keys already fail: muster-vt bindgens the C enum fresh every build, so a member
+// Renamed keys already fail: zeno-vt bindgens the C enum fresh every build, so a member
 // that moved takes the build with it. What gets through is an ADDED key - a new macOS
 // keycode or DOM code that simply has no row here - and a key that does nothing is the
 // hardest kind to notice, because nobody presses every key.
@@ -1806,16 +1806,16 @@ fn assemble_daemon_data():
         quiet $`mkdir -p {staged}/terminfo/{dir}`
         quiet $`cp {compiled}/67/ghostty {staged}/terminfo/{dir}/ghostty`
     quiet $`cp {compiled}/ghostty.terminfo {staged}/terminfo/ghostty.terminfo`
-    // Muster's own, beside Ghostty's files rather than in them (the README says which is which).
+    // Zeno's own, beside Ghostty's files rather than in them (the README says which is which).
     quiet $`mkdir -p {staged}/bin`
-    quiet $`cp packaging/muster-daemon-data/bin/ghostty packaging/muster-daemon-data/bin/muster packaging/muster-daemon-data/bin/muster-open {staged}/bin/`
-    quiet $`chmod 755 {staged}/bin/ghostty {staged}/bin/muster {staged}/bin/muster-open`
+    quiet $`cp packaging/zeno-daemon-data/bin/ghostty packaging/zeno-daemon-data/bin/zeno packaging/zeno-daemon-data/bin/zeno-open {staged}/bin/`
+    quiet $`chmod 755 {staged}/bin/ghostty {staged}/bin/zeno {staged}/bin/zeno-open`
     quiet $`mkdir -p {staged}/shell-integration/fish`
     quiet $`cp -R {integration}/bash {integration}/zsh {staged}/shell-integration/`
     quiet $`cp -R {integration}/fish/vendor_conf.d {staged}/shell-integration/fish/`
     quiet $`cp {GHOSTTY_DIR}/LICENSE {staged}/LICENSE-ghostty`
     quiet $`cp licenses/GPL-3.0.txt {staged}/GPL-3.0.txt`
-    quiet $`cp packaging/muster-daemon-data/README.md {staged}/README.md`
+    quiet $`cp packaging/zeno-daemon-data/README.md {staged}/README.md`
     // The built-in Lua plugins, which travel with the daemon wherever its data goes.
     quiet $`cp -R plugins {staged}/plugins`
     // mktemp makes the directory 0700, and the daemon's panes read it as whoever they run as. And a
@@ -1853,26 +1853,26 @@ fn assemble_daemon_data():
 // the same install places beside it, which is how an agent there messages another (MIP-4, section 13).
 fn build_linux_daemons():
     for target in LINUX_DAEMONS:
-        $`cargo build -p muster-daemon -p muster-cli --target {target}`
+        $`cargo build -p zeno-daemon -p zeno-cli --target {target}`
 
 // The Linux halves of the daemon, detection, messaging and CLI are code a Mac never compiles
 // otherwise. One target is enough: the two differ only in libc's per-architecture constants.
 //
 // `chosen` is what --changed chose, or null for all of it.
 fn lint_linux(chosen):
-    if chosen == null or any_of(["muster-daemon", "muster-detect", "muster-msg", "muster-ssh"], chosen.rust):
-        $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
+    if chosen == null or any_of(["zeno-daemon", "zeno-detect", "zeno-msg", "zeno-ssh"], chosen.rust):
+        $`cargo clippy -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
     // The CLI's own code only: its tests drive a window, whose seam is macOS's. With it the
     // daemon start it links, whose Linux half no Mac build compiles either.
-    if chosen == null or any_of(["muster-cli", "muster-daemon-launch"], chosen.rust):
-        $`cargo clippy -p muster-cli -p muster-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
+    if chosen == null or any_of(["zeno-cli", "zeno-daemon-launch"], chosen.rust):
+        $`cargo clippy -p zeno-cli -p zeno-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
 
 // The contract tier is opt-in and never part of the gate: it launches the real app, which
 // needs a logged-in GUI session, and the default suite must stay offline and deterministic
 // (docs/testing.md). Asking for it alone should not also take the whole gate.
 //
 // It takes a bundle as well as a build, because one of its checks launches the app as it
-// ships rather than as SwiftPM leaves it. Those are different layouts - muster-daemon moves
+// ships rather than as SwiftPM leaves it. Those are different layouts - zeno-daemon moves
 // into a helper bundle - and the difference cost a release (kan a_2Hnh3g0Y5). Skipping the
 // check when no bundle happened to be lying about is how a check quietly stops running.
 if contract:
@@ -1967,7 +1967,7 @@ if not (deps or build or test or lint or format or clean or proto or bundle or n
 // The suite takes a build, and that is a correctness rule rather than a convenience. The seam's
 // Swift types are generated during `build` and committed nowhere, so a suite that skipped it
 // compiled the shell against whatever was generated last - green while the schema said
-// something else, which is exactly the disagreement `proto/muster.proto` being the one source
+// something else, which is exactly the disagreement `proto/zeno.proto` being the one source
 // is meant to make impossible. A fresh checkout at least fails loudly; a checkout with a stale
 // generated file passes.
 if test:
@@ -2066,11 +2066,11 @@ if bundle:
     // debug build of all three layers - a first bundle's default that nobody chose - so the
     // app people ran was the one binary nothing had measured: the perf and latency tiers
     // build release. libghostty is ReleaseFast either way (tools/prepare-checkout.py).
-    $`cargo build --release -p muster-seam -p muster-bridge -p muster-cli -p muster-daemon`
+    $`cargo build --release -p zeno-seam -p zeno-bridge -p zeno-cli -p zeno-daemon`
     // Stripped, since the app carries both to machines that will only ever run them: 5.0 MB
     // and 6.0 MB rather than several times that with the release profile's debug info.
     for target in LINUX_DAEMONS:
-        $`CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p muster-daemon -p muster-cli --target {target}`
+        $`CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p zeno-daemon -p zeno-cli --target {target}`
     $`swift build -c release`
     stage_helpers("release", true)
     build_bundle()
@@ -2106,7 +2106,7 @@ if test:
 if contract:
     announce("contract")
     // The only checks that run the app itself. Everything else stops short of the shell or
-    // of a window; these launch the real binary against a real muster-daemon and read the
+    // of a window; these launch the real binary against a real zeno-daemon and read the
     // run log to see what actually connected. The gate compiles them and skips them, so this
     // asks for its ignored tests, one at a time: each times a launch, and ten launching at
     // once would time the machine instead. The paths are handed over rather than worked out
@@ -2117,9 +2117,9 @@ if contract:
     // other's homes, and the same one on every run here, so a run finds the daemons an
     // interrupted one left and ends them. Short, for the socket paths the app binds under it.
     checkout = $`printf %s {root} | shasum -a 256`.stdout[:8]
-    scratch = "/tmp/muster-contract-{checkout}"
+    scratch = "/tmp/zeno-contract-{checkout}"
     print("Each check's home and run log: {scratch}/<check>/")
-    $`MUSTER_CONTRACT_ROOT={scratch} MUSTER_CONTRACT_APP={swift_bin}/muster MUSTER_CONTRACT_BUNDLE={root}/{BUNDLE}/Contents/MacOS/muster python3 tools/test_environment.py cargo test -p muster-contract --test launch -- --ignored --test-threads=1` catch:
+    $`ZENO_CONTRACT_ROOT={scratch} ZENO_CONTRACT_APP={swift_bin}/zeno ZENO_CONTRACT_BUNDLE={root}/{BUNDLE}/Contents/MacOS/zeno python3 tools/test_environment.py cargo test -p zeno-contract --test launch -- --ignored --test-threads=1` catch:
         print_err(red("The app did not launch cleanly against a real daemon."))
         print_err("Each check's run log is under {scratch}/<check>/run.jsonl.")
         exit(1)
@@ -2128,16 +2128,16 @@ if contract:
     // view and so wants the same logged-in session the launch above does. They are ordinary
     // tests otherwise, and they skip themselves without this variable rather than failing -
     // the default gate lists them as skipped, which is how a reader knows they exist.
-    $`MUSTER_GUI_TESTS=1 python3 tools/test_environment.py swift test --filter SurfaceGUITests`
+    $`ZENO_GUI_TESTS=1 python3 tools/test_environment.py swift test --filter SurfaceGUITests`
 
 if ssh:
     announce("ssh")
     run_ssh_tier()
 
-// The live tests' agents and the tests themselves run `muster`, which building the daemon's tests
+// The live tests' agents and the tests themselves run `zeno`, which building the daemon's tests
 // does not build: without this they fail in a fresh worktree, and drive an old CLI in any other.
 if claude_code or codex or opencode:
-    $`cargo build -p muster-daemon -p muster-cli`
+    $`cargo build -p zeno-daemon -p zeno-cli`
 
 if claude_code:
     announce("claude-code")
@@ -2147,21 +2147,21 @@ if claude_code:
     // this variable the test fails, saying which is missing, without claude or a login or
     // ANTHROPIC_API_KEY; without it the test skips itself, so the remote tier's run of every
     // ignored test leaves it alone.
-    $`MUSTER_CLAUDE_CODE_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- claude_code_live claude_code_wake_socket claude_code_doorbell claude_code_hooks claude_code_council --ignored --nocapture`
+    $`ZENO_CLAUDE_CODE_TESTS=1 python3 tools/test_environment.py cargo test -p zeno-daemon --test daemon -- claude_code_live claude_code_wake_socket claude_code_doorbell claude_code_hooks claude_code_council --ignored --nocapture`
 
 if codex:
     announce("codex")
     // The same for the Codex installed here, which reaches OpenAI: its hooks, its screen rules,
     // and the doorbell ringing it. It fails saying which is missing without codex or a login or
     // OPENAI_API_KEY, and trusts its scratch folders for the run only, leaving ~/.codex as it was.
-    $`MUSTER_CODEX_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- codex_live --ignored --nocapture`
+    $`ZENO_CODEX_TESTS=1 python3 tools/test_environment.py cargo test -p zeno-daemon --test daemon -- codex_live --ignored --nocapture`
 
 if opencode:
     announce("opencode")
     // The same for OpenCode, on a free model with no credential reachable: its plugin, its screen
     // rules, and the doorbell ringing it. Its free models refuse anything before 1.18, so it fails
-    // saying so on an older one; MUSTER_OPENCODE_BINARY names a newer one than the PATH holds.
-    $`MUSTER_OPENCODE_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- opencode_live --ignored --nocapture`
+    // saying so on an older one; ZENO_OPENCODE_BINARY names a newer one than the PATH holds.
+    $`ZENO_OPENCODE_TESTS=1 python3 tools/test_environment.py cargo test -p zeno-daemon --test daemon -- opencode_live --ignored --nocapture`
 
 // The remote tier needs docker anyway, and a remote pane is a Linux daemon's pane.
 if linux or ssh:
@@ -2192,18 +2192,18 @@ if perf:
     // Release, always. A debug build runs several times slower than what ships, so a budget
     // measured there describes a binary nobody uses - and it would report headroom the
     // shipped binary does not have.
-    $`cargo build --release --bin muster-perf`
+    $`cargo build --release --bin zeno-perf`
     startup_status = 0
     tool_call_status = 0
     if not record:
         // Keep the per-unit measurements available when startup exceeds its budget.
-        startup, stderr, startup_status = $`python3 tools/test_environment.py cargo test --release -p muster-daemon --test daemon -- {DAEMON_STARTUP_TEST} --ignored --exact --nocapture` catch:
+        startup, stderr, startup_status = $`python3 tools/test_environment.py cargo test --release -p zeno-daemon --test daemon -- {DAEMON_STARTUP_TEST} --ignored --exact --nocapture` catch:
             print_err(stderr.trim())
         print(startup.trim())
         if startup_status == 0 and not matches(startup, "test result: ok. 1 passed;", partial=true):
             fail_empty_suite("daemon startup", "Check DAEMON_STARTUP_TEST and its #[ignore] in lifecycle.rs.")
         // What every session in a pane pays at every tool call: the hook's report and its read.
-        tool_call, stderr, tool_call_status = $`python3 tools/test_environment.py cargo test --release -p muster-daemon --test daemon -- {TOOL_CALL_TEST} --ignored --exact --nocapture` catch:
+        tool_call, stderr, tool_call_status = $`python3 tools/test_environment.py cargo test --release -p zeno-daemon --test daemon -- {TOOL_CALL_TEST} --ignored --exact --nocapture` catch:
             print_err(stderr.trim())
         print(tool_call.trim())
         if tool_call_status == 0 and not matches(tool_call, "test result: ok. 1 passed;", partial=true):
@@ -2216,10 +2216,10 @@ if perf:
     load = "{load1:.2},{load5:.2},{load15:.2}"
     counts = "{cores},{fast_cores}"
     if record:
-        stdout, stderr, code = $`target/release/muster-perf --record --load {load} --cores {counts}` catch:
+        stdout, stderr, code = $`target/release/zeno-perf --record --load {load} --cores {counts}` catch:
             fail_perf(stdout, stderr, code)
     else:
-        stdout, stderr, code = $`target/release/muster-perf --load {load} --cores {counts}` catch:
+        stdout, stderr, code = $`target/release/zeno-perf --load {load} --cores {counts}` catch:
             fail_perf(stdout, stderr, code)
     print(stdout.trim())
     if startup_status != 0:
@@ -2233,12 +2233,12 @@ if latency:
     // threshold here would fail builds over the load rather than the code. ./dev --perf gates
     // what is ours.
     //
-    // A keystroke through muster-daemon, with the bare PTY measured in the same run so the
+    // A keystroke through zeno-daemon, with the bare PTY measured in the same run so the
     // verdicts compare like with like (MIP-3 section 13). Release builds, because the bridge's
     // hop is one of the things measured and a debug build would overstate it.
-    $`cargo build --release --bin muster-bridge --bin muster-daemon --bin muster-latency`
-    stdout, stderr, code = $`target/release/muster-latency --daemon target/release/muster-daemon --bridge target/release/muster-bridge` catch:
-        print_err(red("Input-to-glyph could not be measured through muster-daemon, so nothing was learned."))
+    $`cargo build --release --bin zeno-bridge --bin zeno-daemon --bin zeno-latency`
+    stdout, stderr, code = $`target/release/zeno-latency --daemon target/release/zeno-daemon --bridge target/release/zeno-bridge` catch:
+        print_err(red("Input-to-glyph could not be measured through zeno-daemon, so nothing was learned."))
         print_err(stdout.trim())
         print_err(stderr.trim())
         exit(1)

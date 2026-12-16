@@ -1,0 +1,528 @@
+-- The part of the plugin API that is easier to say in Lua: the shape of the tables a plugin
+-- sees. Everything that decides or checks anything is `raw`, which is Rust and which no
+-- plugin can reach: it is this chunk's argument, and the chunk's locals are closed over.
+local raw = ...
+local readonly_source = raw.readonly_source
+
+local pcall_, xpcall_, error_, type_ = pcall, xpcall, error, type
+local setmetatable_, next_, ipairs_, pairs_ = setmetatable, next, ipairs, pairs
+local pack, unpack = table.pack, table.unpack
+local resume_, yield_ = coroutine.resume, coroutine.yield
+
+-- A handler past its budget is interrupted by an error, and `pcall` would catch it. So every
+-- way of catching an error raises it again once the budget is spent, and a handler cannot keep
+-- running by wrapping its loop.
+local function passed(ok, problem, ...)
+  if not ok then
+    -- An error raised by Rust arrives as a userdata. A handler that catches one gets its text.
+    problem = raw.message(problem)
+    if problem == "not enough memory" then raw.out_of_memory() end
+  end
+  local spent = raw.spent()
+  if spent then error_(spent, 0) end
+  return ok, problem, ...
+end
+
+pcall = function(f, ...) return passed(pcall_(f, ...)) end
+xpcall = function(f, handler, ...) return passed(xpcall_(f, handler, ...)) end
+
+-- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.
+-- `raw.thread` makes it with the instruction hook installed.
+coroutine.create = function(f)
+  if type_(f) ~= "function" then
+    error_("bad argument #1 to 'create' (function expected)", 2)
+  end
+  return raw.thread(f)
+end
+coroutine.resume = function(co, ...) return passed(resume_(co, ...)) end
+coroutine.wrap = function(f)
+  local co = coroutine.create(f)
+  return function(...)
+    local results = pack(passed(resume_(co, ...)))
+    if not results[1] then error_(results[2], 0) end
+    return unpack(results, 2, results.n)
+  end
+end
+
+dofile, loadfile, load, collectgarbage, warn = nil, nil, nil, nil, nil
+string.dump = nil
+print = raw.print
+require = raw.require
+
+local function readonly(value, what)
+  if type_(value) ~= "table" then return value end
+  return setmetatable_({}, {
+    [readonly_source] = value,
+    __index = function(_, key) return readonly(value[key], what) end,
+    __newindex = function() error_(what .. " is read-only", 2) end,
+    __len = function() return #value end,
+    __pairs = function()
+      return function(_, key)
+        local following, held = next_(value, key)
+        return following, readonly(held, what)
+      end
+    end,
+    __metatable = false,
+  })
+end
+
+-- Copy read-only views into guard options so Rust can read their fields directly.
+local function plain(value)
+  if type_(value) ~= "table" then return value end
+  local copy = {}
+  for key, held in pairs_(value) do copy[key] = plain(held) end
+  return copy
+end
+
+local function copied(opts, what)
+  if opts == nil then return {} end
+  if type_(opts) ~= "table" then error_(what .. ": expected a table of options", 3) end
+  local copy = {}
+  for key, value in pairs_(opts) do copy[key] = value end
+  copy.expect = plain(copy.expect)
+  return copy
+end
+
+-- A pane where an id is wanted: the pane a read returned, or its id or callsign.
+local function id_of(pane)
+  if type_(pane) == "table" then return pane.pane end
+  return pane
+end
+
+-- A post to one recipient can guard that member's pane.
+local function post_subject(to)
+  if type_(to) == "table" and #to == 1 then to = id_of(to[1]) end
+  if type_(to) ~= "string" then return nil end
+  local named = raw.pane(to)
+  return named and named.pane
+end
+
+local function store_for(pane)
+  local store = {}
+  function store:get(key) return raw.store_get(pane, key) end
+  function store:set(key, value) return raw.store_set(pane, key, value) end
+  function store:delete(key) return raw.store_delete(pane, key) end
+  function store:keys() return raw.store_keys(pane) end
+  return store
+end
+
+local pane_methods = {}
+
+local function pane_from(data)
+  if data == nil then return nil end
+  return setmetatable_({}, {
+    [readonly_source] = data,
+    __index = function(_, key)
+      local method = pane_methods[key]
+      if method ~= nil then return method end
+      return readonly(data[key], "a pane")
+    end,
+    __newindex = function() error_("a pane is read-only", 2) end,
+    __pairs = function()
+      return function(_, key)
+        local following, held = next_(data, key)
+        return following, readonly(held, "a pane")
+      end
+    end,
+    __tostring = function() return "pane " .. data.pane end,
+    __metatable = false,
+  })
+end
+
+-- Calls a verb. One called with `await` in flight suspends the handler here, and the runtime
+-- resumes it with the intent as it ended.
+local function call(name, pane, opts)
+  local intent, waits = raw.call(name, pane, opts)
+  if waits then return yield_() end
+  return intent
+end
+
+function pane_methods:compact(opts) return call("compact", self.pane, copied(opts, "pane:compact")) end
+function pane_methods:clear(opts) return call("clear", self.pane, copied(opts, "pane:clear")) end
+function pane_methods:type(text, opts)
+  opts = copied(opts, "pane:type")
+  opts.text = text
+  return call("type", self.pane, opts)
+end
+-- An operation's name is the plugin's and not the pane's, so this is `zeno.cancel` said where
+-- the pane is at hand.
+function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", operation) end
+function pane_methods:forget(operation) raw.forget_operation("pane:forget", operation) end
+function pane_methods:intent(operation) return raw.intent("pane:intent", operation) end
+function pane_methods:close(opts) return call("close", self.pane, copied(opts, "pane:close")) end
+function pane_methods:expect(...) return raw.expect(self.pane, ...) end
+function pane_methods:store() return store_for(self.pane) end
+function pane_methods:config() return readonly(raw.config(self.pane), "a plugin's settings") end
+function pane_methods:decorate(key, spec) return raw.decorate(self.pane, key, spec, false) end
+function pane_methods:undecorate(key) return raw.decorate(self.pane, key, nil, true) end
+function pane_methods:set_record(namespace, key, value, opts)
+  return raw.record(namespace, key, self.pane, value, opts, false)
+end
+function pane_methods:delete_record(namespace, key)
+  return raw.record(namespace, key, self.pane, nil, nil, true)
+end
+function pane_methods:emit(namespace, name, value)
+  return raw.emit(namespace, name, self.pane, value)
+end
+
+-- A filter may name a parent by the pane a read returned. Rust is given its id.
+local function filter_arg(filter)
+  if type_(filter) ~= "table" then return filter end
+  local copy = {}
+  for key, value in pairs_(filter) do copy[key] = value end
+  copy.parent = id_of(copy.parent)
+  return copy
+end
+
+local function panes(filter)
+  local found = {}
+  for _, data in ipairs_(raw.panes(filter_arg(filter))) do found[#found + 1] = pane_from(data) end
+  return found
+end
+
+-- Turns the panes a post names into their ids, and returns the pane it is about: `about`, or
+-- else its one recipient's.
+local function posted_about(opts)
+  if type_(opts.to) == "table" and id_of(opts.to) ~= nil then opts.to = id_of(opts.to) end
+  if type_(opts.between) == "table" then
+    local between = {}
+    for index, each in ipairs_(opts.between) do between[index] = id_of(each) end
+    opts.between = between
+  end
+  local about = id_of(opts.about)
+  opts.about = nil
+  if about ~= nil then return about end
+  return post_subject(opts.to)
+end
+
+local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
+
+-- A verb on a pane given as a record, an id or a callsign. `set` puts the verb's own arguments
+-- among its options.
+local function on_pane(name, reference, opts, set)
+  local what = "zeno." .. (name:find(".", 1, true) and name or "pane." .. name)
+  opts = copied(opts, what)
+  if set then set(opts) end
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return call(name, named and named.pane or id, opts)
+end
+
+local pane_verbs = setmetatable_({
+  lifecycle = raw.pane_lifecycle,
+  focused = function() return pane_from(raw.focused_pane()) end,
+  focus = function(reference, opts) return on_pane("pane.focus", reference, opts) end,
+  move = function(reference, opts) return on_pane("pane.move", reference, opts) end,
+  set_rect = function(reference, rect, opts)
+    return on_pane("pane.set_rect", reference, opts, function(given) given.rect = rect end)
+  end,
+  rename = function(reference, name, opts)
+    return on_pane("rename", reference, opts, function(given) given.name = name end)
+  end,
+  color = function(reference, color, opts)
+    return on_pane("color", reference, opts, function(given) given.color = color end)
+  end,
+  quiet = function(reference, quiet, opts)
+    return on_pane("quiet", reference, opts, function(given) given.quiet = quiet end)
+  end,
+  mark_unread = function(reference, opts) return on_pane("mark_unread", reference, opts) end,
+  mark_seen = function(reference, opts) return on_pane("mark_seen", reference, opts) end,
+  hide = function(reference, opts) return on_pane("hide", reference, opts) end,
+  show = function(reference, opts) return on_pane("show", reference, opts) end,
+  restart = function(reference, opts) return on_pane("restart", reference, opts) end,
+  new = function(opts)
+    opts = copied(opts, "zeno.pane.new")
+    local parent = id_of(opts.helper_of)
+    if type_(parent) == "string" then
+      local named = raw.pane(parent)
+      parent = named and named.pane or parent
+    end
+    opts.helper_of = parent
+    return call("new", nil, opts)
+  end,
+}, {
+  __call = function(_, reference) return pane(reference) end,
+  __newindex = function() error_("zeno.pane is read-only", 2) end,
+  __metatable = false,
+})
+
+-- The id of a pane given as a record, an id or a callsign.
+local function pane_id(reference, what)
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return named and named.pane or id
+end
+
+local canvas = setmetatable_({
+  open = function(opts)
+    opts = copied(opts, "zeno.canvas.open")
+    if opts.beside ~= nil then opts.beside = pane_id(opts.beside, "zeno.canvas.open") end
+    return call("canvas_open", nil, opts)
+  end,
+  write = function(reference, opts)
+    opts = copied(opts, "zeno.canvas.write")
+    return call("canvas_write", pane_id(reference, "zeno.canvas.write"), opts)
+  end,
+  read = function(reference)
+    local document, reason = raw.read_canvas(pane_id(reference, "zeno.canvas.read"))
+    if document == nil then return nil, reason end
+    return readonly(document, "a canvas document")
+  end,
+}, {
+  __newindex = function() error_("zeno.canvas is read-only", 2) end,
+  __metatable = false,
+})
+
+-- An action's and a command's handler is given the pane it runs for, not that pane's id.
+local function with_pane(handler, what)
+  if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
+  return function(ctx)
+    if ctx.pane ~= nil then
+      local named = ctx.pane
+      ctx.pane = pane(named)
+      if ctx.pane == nil and ctx.caller == "link" then
+        ctx.pane = pane_from({pane = named})
+      end
+      if ctx.pane == nil then error_("there is no pane `" .. named .. "`", 0) end
+    end
+    -- The caller's pane may be gone, or on a machine this one does not see: then it has none.
+    if ctx.caller_pane ~= nil then ctx.caller_pane = pane(ctx.caller_pane) end
+    return handler(ctx)
+  end
+end
+
+-- A command's spec holds its handlers, and Rust wants the two apart: the spec as plain data,
+-- and each `run` under the words that reach it.
+local function runs_of(spec, path, runs)
+  if type_(spec) ~= "table" then error_("zeno.command: expected a table for the spec", 0) end
+  local data = {}
+  for key, value in pairs_(spec) do
+    if key == "run" then
+      runs[path] = with_pane(value, "zeno.command: `run`")
+    elseif key == "subcommands" then
+      if type_(value) ~= "table" then
+        error_("zeno.command: `subcommands` must be a table", 0)
+      end
+      data.subcommands = {}
+      for name, sub in pairs_(value) do
+        local below = path == "" and name or (path .. " " .. name)
+        data.subcommands[name] = runs_of(sub, below, runs)
+      end
+    else
+      data[key] = value
+    end
+  end
+  return data
+end
+
+-- A timer as a plugin holds it. `timer:cancel()` and `timer.cancel()` both work.
+local function timer(id)
+  return { cancel = function() raw.cancel(id) end }
+end
+
+local function watch(index)
+  return { run = function(_, about) return raw.watch_run(index, id_of(about)) end }
+end
+
+local live = {
+  person = function() return readonly(raw.person(), "zeno.person") end,
+  machine = function() return readonly(raw.machine(), "zeno.machine") end,
+  config = function() return readonly(raw.config(nil), "a plugin's settings") end,
+}
+
+zeno = setmetatable_({
+  api_version = raw.api_version,
+  plugin = readonly(raw.plugin, "zeno.plugin"),
+
+  on = raw.on,
+  every = function(duration, handler) return timer(raw.every(duration, handler)) end,
+  after = function(duration, handler) return timer(raw.after(duration, handler)) end,
+  at = function(at_ms, handler) return timer(raw.at(at_ms, handler)) end,
+  watch_panes = function(kinds, filter, handler)
+    if type_(handler) ~= "function" then
+      error_("zeno.watch_panes: expected kinds, a filter and a function", 2)
+    end
+    -- A pane that closed between the change and the run has nothing to judge.
+    return watch(raw.watch(kinds, true, filter_arg(filter), function(id)
+      local about = pane_from(raw.pane(id))
+      if about ~= nil then return handler(about) end
+    end))
+  end,
+  watch = function(kinds, handler) return watch(raw.watch(kinds, false, nil, handler)) end,
+  again = function(opts)
+    opts = copied(opts, "zeno.again")
+    opts.pane = id_of(opts.pane)
+    opts.panes = filter_arg(opts.panes)
+    return raw.again(opts)
+  end,
+  action = function(name, spec, handler)
+    return raw.action(name, spec, with_pane(handler, "zeno.action"))
+  end,
+  link_rule = raw.link_rule,
+  command = function(name, spec)
+    local runs = {}
+    local ok, data = pcall_(runs_of, spec, "", runs)
+    if not ok then error_(data, 2) end
+    return raw.command(name, data, runs)
+  end,
+
+  group_defaults = raw.group_defaults,
+  panes = panes,
+  pane = pane_verbs,
+  windows = function() return readonly(raw.windows(), "workspace windows") end,
+  window = {
+    focused = function() return readonly(raw.focused_window(), "a window") end,
+    new = function(opts) return call("window.new", nil, copied(opts, "zeno.window.new")) end,
+    close = function(window, opts)
+      return call("window.close", window, copied(opts, "zeno.window.close"))
+    end,
+    focus = function(window, opts)
+      return call("window.focus", window, copied(opts, "zeno.window.focus"))
+    end,
+    set_frame = function(window, frame, opts)
+      opts = copied(opts, "zeno.window.set_frame")
+      opts.frame = plain(frame)
+      return call("window.set_frame", window, opts)
+    end,
+  },
+  tabs = function(window) return readonly(raw.tabs(window), "workspace tabs") end,
+  tab = {
+    active = function(window) return readonly(raw.active_tab(window), "a tab") end,
+    new = function(opts) return call("tab.new", nil, copied(opts, "zeno.tab.new")) end,
+    focus = function(tab, opts) return call("tab.focus", tab, copied(opts, "zeno.tab.focus")) end,
+    reorder = function(tab, placement, opts)
+      opts = copied(opts, "zeno.tab.reorder")
+      opts.placement = plain(placement)
+      return call("tab.reorder", tab, opts)
+    end,
+    rename = function(tab, name, opts)
+      opts = copied(opts, "zeno.tab.rename")
+      opts.name = name
+      return call("tab.rename", tab, opts)
+    end,
+    color = function(tab, color, opts)
+      opts = copied(opts, "zeno.tab.color")
+      opts.color = color
+      return call("tab.color", tab, opts)
+    end,
+    close = function(tab, opts) return call("tab.close", tab, copied(opts, "zeno.tab.close")) end,
+    zoom = function(tab, panes, opts)
+      opts = copied(opts, "zeno.tab.zoom")
+      opts.panes = plain(panes)
+      return call("tab.zoom", tab, opts)
+    end,
+    unzoom = function(tab, opts) return call("tab.unzoom", tab, copied(opts, "zeno.tab.unzoom")) end,
+  },
+  displays = function() return readonly(raw.displays(), "workspace displays") end,
+  canvas = canvas,
+  groups = function() return readonly(raw.groups(), "a group") end,
+  group = function(name)
+    for _, group in ipairs_(raw.groups()) do
+      if group.group == name then return readonly(group, "a group") end
+    end
+    return nil
+  end,
+  holding = function(filter)
+    if filter ~= nil and type_(filter) ~= "table" then
+      error_("zeno.holding: expected a table of filters", 2)
+    end
+    filter = filter or {}
+    for key in pairs_(filter) do
+      if key ~= "group" and key ~= "member" and key ~= "pane" and key ~= "own" then
+        error_("zeno.holding: the filters are group, member, pane and own", 2)
+      end
+    end
+    if filter.own ~= nil and type_(filter.own) ~= "boolean" then
+      error_("zeno.holding: own must be a boolean", 2)
+    end
+    local pane = id_of(filter.pane)
+    local held = {}
+    for _, each in ipairs_(raw.holding(filter.own == true)) do
+      if (filter.group == nil or each.group == filter.group)
+          and (filter.member == nil or each.member == filter.member)
+          and (pane == nil or each.pane == pane) then
+        held[#held + 1] = each
+      end
+    end
+    return readonly(held, "a holding")
+  end,
+  machines = function() return readonly(raw.machines(), "a machine") end,
+  now_ms = raw.now_ms,
+  duration_ms = raw.duration_ms,
+  fs = readonly(raw.fs, "zeno.fs"),
+  exec = function(argv, opts)
+    local result, waits = raw.exec(argv, opts)
+    if waits then return yield_() end
+    return result
+  end,
+  spawn = function(argv, opts)
+    local handle, err, waits = raw.spawn(argv, opts)
+    if waits then return yield_() end
+    return handle, err
+  end,
+  proc = readonly(raw.proc, "zeno.proc"),
+
+  post = function(opts)
+    opts = copied(opts, "zeno.post")
+    return call("post", posted_about(opts), opts)
+  end,
+  ring = function(opts) return call("ring", nil, copied(opts, "zeno.ring")) end,
+  cancel = function(operation) raw.cancel_operation("zeno.cancel", operation) end,
+  forget = function(operation) raw.forget_operation("zeno.forget", operation) end,
+  intent = function(operation) return raw.intent("zeno.intent", operation) end,
+
+  store = store_for(nil),
+  schedule = function(opts)
+    opts = copied(opts, "zeno.schedule")
+    opts.pane = id_of(opts.pane)
+    return raw.schedule(opts)
+  end,
+  unschedule = raw.unschedule,
+  scheduled = raw.scheduled,
+
+  set_record = function(namespace, key, value, opts)
+    return raw.record(namespace, key, nil, value, opts, false)
+  end,
+  delete_record = function(namespace, key) return raw.record(namespace, key, nil, nil, nil, true) end,
+  emit = function(namespace, name, value) return raw.emit(namespace, name, nil, value) end,
+  null = raw.null,
+  array = raw.array,
+
+  log = {
+    debug = function(event, fields) return raw.log("debug", event, fields) end,
+    info = function(event, fields) return raw.log("info", event, fields) end,
+    warn = function(event, fields) return raw.log("warn", event, fields) end,
+    error = function(event, fields) return raw.log("error", event, fields) end,
+  },
+}, {
+  __index = function(_, key)
+    local read = live[key]
+    if read then return read() end
+    return nil
+  end,
+})
+
+-- What a plugin asks of the person (`docs/contracts.md`, section 5.9).
+ui = {
+  -- The post verb addressed to the person. `banner.answered` tells how they answered.
+  banner = function(opts)
+    opts = copied(opts, "ui.banner")
+    if opts.to ~= nil then error_("ui.banner: a banner is for the person and takes no `to`", 2) end
+    opts.to = raw.person_name
+    return call("banner", posted_about(opts), opts)
+  end,
+  -- Each suspends the handler until the person answers, and returns nil when they dismissed
+  -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.
+  pick = function(opts)
+    raw.prompt(true, copied(opts, "ui.pick"))
+    return yield_()
+  end,
+  input = function(opts)
+    raw.prompt(false, copied(opts, "ui.input"))
+    return yield_()
+  end,
+}
+
+return pane_methods, live

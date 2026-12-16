@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1795283540750,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-11-21 in a full ./dev run on main at a86a5892, with load at 38 against 6 performance cores. muster-cli's waiting_on_agents::a_covering_notice_is_named_in_window_and_wait_until_it_clears panicked at crates/muster-cli/tests/cli/waiting_on_agents.rs:409: its pane send of \"menu\" was refused with 'the prompt in pane ... already holds \"idle\"'. The test reports the agent idle just before, and the fake agent's echo of that word was still on the prompt row when the send looked. It passed alone in 6 s straight after; the other 138 cli tests passed in the same run. The test should wait for the prompt to be empty before sending, not rely on the echo having cleared.",
+  "description": "Seen 2026-11-21 in a full ./dev run on main at a86a5892, with load at 38 against 6 performance cores. zeno-cli's waiting_on_agents::a_covering_notice_is_named_in_window_and_wait_until_it_clears panicked at crates/zeno-cli/tests/cli/waiting_on_agents.rs:409: its pane send of \"menu\" was refused with 'the prompt in pane ... already holds \"idle\"'. The test reports the agent idle just before, and the fake agent's echo of that word was still on the prompt row when the send looked. It passed alone in 6 s straight after; the other 138 cli tests passed in the same run. The test should wait for the prompt to be empty before sending, not rely on the echo having cleared.",
   "id": "a_33spD07zQ",
   "position": "Ymj",
   "provenance": "agent-approved",

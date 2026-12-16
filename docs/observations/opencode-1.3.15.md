@@ -27,7 +27,7 @@ Neither `-m opencode/minimax-m2.5-free` nor `model` in a scratch `opencode.json`
 model the TUI drew and used: with the machine's own data it was the stored OpenAI login, and with
 scratch data a Google model with no key. So no turn of a model that answers was recorded.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 Nothing is built on 1.3.15. Its free models refuse it, so its working screens cannot be recorded
 without a paid login; OpenCode's prompt reader and recordings are of 1.18.34

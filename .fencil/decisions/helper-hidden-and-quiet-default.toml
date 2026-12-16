@@ -1,7 +1,7 @@
 id = "helper-hidden-and-quiet-default"
 question = "Is a pane created with `--helper` hidden and quiet by default, or hidden only?"
 tags = ["helpers", "hidden", "quiet", "defaults"]
-paths = ["crates/muster-cli/src/args.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-core/src/helpers.rs"]
+paths = ["crates/zeno-cli/src/args.rs", "crates/zeno-daemon/src/session/layout.rs", "crates/zeno-core/src/helpers.rs"]
 
 [[revisions]]
 id = "e2clhrt6"

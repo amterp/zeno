@@ -15,20 +15,20 @@
     },
     {
       "id": "c_35Xo5tuwz",
-      "body": "Built as c510f822. The stuck label names the agent the pane's detection found, by the pid detection recorded, when the group that stopped reading is that agent's; otherwise the group leader as before. Reviewed by a Codex reviewer; its P2s were fixed. Gate: ./dev green at a31f3e16 on factory/muster-1124-lemon.",
+      "body": "Built as c510f822. The stuck label names the agent the pane's detection found, by the pid detection recorded, when the group that stopped reading is that agent's; otherwise the group leader as before. Reviewed by a Codex reviewer; its P2s were fixed. Gate: ./dev green at a31f3e16 on factory/zeno-1124-lemon.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528975659
     },
     {
       "id": "c_35Xo63DMB",
-      "body": "Built in factory run muster-1124-lemon. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1124-lemon. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528975753
     }
   ],
   "created_at_millis": 1795147693182,
   "creator": "Alexander Terp",
-  "description": "A Codex pane started through a Rad wrapper read `(rad has not read 1831 bytes of input)`: `said_unread` in crates/muster-daemon/src/pane.rs names the foreground group's leader, which is the wrapper. Name the agent detection already knows, or the group's process holding the terminal that is not just waiting on a child, before falling back to the leader. From tooling feedback a_32F2hP8xT.",
+  "description": "A Codex pane started through a Rad wrapper read `(rad has not read 1831 bytes of input)`: `said_unread` in crates/zeno-daemon/src/pane.rs names the foreground group's leader, which is the wrapper. Name the agent detection already knows, or the group's process holding the terminal that is not just waiting on a child, before falling back to the leader. From tooling feedback a_32F2hP8xT.",
   "id": "a_32xpC43j3",
   "position": "Yra",
   "provenance": "agent-approved",

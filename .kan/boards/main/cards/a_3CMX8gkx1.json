@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796536451435,
   "creator": "Alexander Terp",
-  "description": "Codex's hook pipes the output of `muster-daemon report --read-messages` through `jq` after the report has acked the read. A `jq` failure there still loses the messages that the hook read now protects up to its print (1fa84682b, a_3C3InJ1X5).\nHave the report print the hook's JSON itself, so nothing stands between the print and the harness, and drop the `jq` step from `extras/harnesses/codex`. Check the other harnesses' hooks for the same pipe.\nFound while building a_3C3InJ1X5 on 2026-12-05.",
+  "description": "Codex's hook pipes the output of `zeno-daemon report --read-messages` through `jq` after the report has acked the read. A `jq` failure there still loses the messages that the hook read now protects up to its print (1fa84682b, a_3C3InJ1X5).\nHave the report print the hook's JSON itself, so nothing stands between the print and the harness, and drop the `jq` step from `extras/harnesses/codex`. Check the other harnesses' hooks for the same pipe.\nFound while building a_3C3InJ1X5 on 2026-12-05.",
   "id": "a_3CMX8gkx1",
   "position": "Yqm",
   "provenance": "agent-approved",

@@ -3,9 +3,9 @@
 Every hook in a turn carries the `prompt_id` of the prompt that started it, and a prompt that a
 `UserPromptSubmit` hook blocks fires no hook after `UserPromptSubmit`. So a hook later in the turn
 reporting the same id says the prompt was accepted, which the prompt hook alone cannot say: Claude
-Code runs every `UserPromptSubmit` hook at once, so Muster's sees a prompt before another blocks it.
+Code runs every `UserPromptSubmit` hook at once, so Zeno's sees a prompt before another blocks it.
 
-Recorded 2026-12-04 on macOS 26.4.1 / arm64, using Haiku 5.5, with no Muster daemon: a script drove
+Recorded 2026-12-04 on macOS 26.4.1 / arm64, using Haiku 5.5, with no Zeno daemon: a script drove
 an interactive Claude Code in a PTY with settings holding only two kinds of hook, one logging each
 event's JSON input and a second `UserPromptSubmit` hook that exits 2 for any prompt holding
 `BLOCKME`. `corpus/claude-code-2.1.336/prompt-hooks.jsonl` is that session: one blocked prompt,

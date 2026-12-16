@@ -1,0 +1,30 @@
+id = "zeno-msg-cli-namespace"
+question = "Under what CLI namespace do agent messaging commands live on macOS and Linux?"
+tags = ["messaging", "cli", "ssh"]
+paths = ["crates/zeno-cli/src/messaging.rs", "crates/zeno-daemon-proto/src/messaging.rs", "crates/zeno-daemon-client/src/install.rs", "crates/zeno-daemon-client/src/remote.rs", "dev"]
+
+[[revisions]]
+id = "h5amt6ui"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Zeno's messaging commands live under zeno msg <verb> on both macOS and Linux rather than top-level verbs, zeno-daemon subcommands, or a separate binary. Remote agents on Linux SSH hosts use the same zeno msg command spelling as local agents.
+'''
+why = '''
+Agents learn one command spelling across local and remote machines, and the msg namespace keeps msg read from colliding with pane read. Shipping a pure-client Linux zeno binary avoids separate tooling on SSH hosts. Rejected: top-level verbs collide with pane verbs, zeno-daemon msg splits the user-facing CLI, and a separate binary adds another tool to learn.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-28
+  quote = "1 command names are fine"
+  note = "Answering standalone numbered question 1 ('Council's command names (decision 3). I built zeno msg <verb>, with the CLI installed on Linux devenvs, as the MIP recommended.')."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-28
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 Decision 3 and section 13 record choosing zeno msg <verb> on both platforms."

@@ -8,11 +8,11 @@
   "column": "ideas",
   "created_at_millis": 1796381648853,
   "creator": "Alexander Terp",
-  "description": "`extends` refuses a manifest naming its own id. Allowing it would let a person change one rule of Muster's Claude Code manifest in ~/.muster/agent-detection/ without copying the whole file, but it needs an exception to the owner's rule that identity is never inherited (a_3B65I9c46). Raised by the worker that built extends. ai-proposed: overturns part of an owner decision, so it is his.",
+  "description": "`extends` refuses a manifest naming its own id. Allowing it would let a person change one rule of Zeno's Claude Code manifest in ~/.zeno/agent-detection/ without copying the whole file, but it needs an exception to the owner's rule that identity is never inherited (a_3B65I9c46). Raised by the worker that built extends. ai-proposed: overturns part of an owner decision, so it is his.",
   "id": "a_3BJa162TT",
   "position": "b04",
   "provenance": "ai-proposed",
-  "title": "A manifest override that extends its own id, to tweak Muster's own manifest without copying it",
+  "title": "A manifest override that extends its own id, to tweak Zeno's own manifest without copying it",
   "type": "feature",
   "updated_at_millis": 1796381648853,
   "history": [

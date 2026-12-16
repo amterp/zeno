@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function show()
   return t.run_command("watch show w_1 --json").json

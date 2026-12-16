@@ -9,13 +9,13 @@
   "comments": [
     {
       "id": "c_2vu7JTZKV",
-      "body": "2026-11-07 instance (Mac Mini): a worker pane read reviewer message #11 in its group with `muster msg read` about ten minutes before it ended its turn; a wake then arrived saying \"1 new (#11), 1 to you\", and `muster msg read` printed \"nothing unread\". Cost one turn.",
+      "body": "2026-11-07 instance (Mac Mini): a worker pane read reviewer message #11 in its group with `zeno msg read` about ten minutes before it ended its turn; a wake then arrived saying \"1 new (#11), 1 to you\", and `zeno msg read` printed \"nothing unread\". Cost one turn.",
       "author": "Alexander Terp",
       "created_at_millis": 1794104512990
     },
     {
       "id": "c_2wDMgh3Zu",
-      "body": "Filed by another project's orchestrator. Another instance, 2026-11-08 09:03-09:10, Mac Mini, integrator pane linen (Claude Code): a reviewer's report (#5 in linen+moss) was held because Claude Code's Heads up notice covered linen's prompt (Muster told the reviewer so). linen read the report with 'muster msg log' and then a 'muster msg read' that consumed it. After the notice cleared, the held wake was typed in anyway: 'linen+moss: 1 new (#5) ... Read: muster msg read --group linen+moss', and the read said 'nothing unread'. So a wake held behind a notice is also not re-checked against the read state when it is released.",
+      "body": "Filed by another project's orchestrator. Another instance, 2026-11-08 09:03-09:10, Mac Mini, integrator pane linen (Claude Code): a reviewer's report (#5 in linen+moss) was held because Claude Code's Heads up notice covered linen's prompt (Zeno told the reviewer so). linen read the report with 'zeno msg log' and then a 'zeno msg read' that consumed it. After the notice cleared, the held wake was typed in anyway: 'linen+moss: 1 new (#5) ... Read: zeno msg read --group linen+moss', and the read said 'nothing unread'. So a wake held behind a notice is also not re-checked against the read state when it is released.",
       "author": "Alexander Terp",
       "created_at_millis": 1794150386312
     },
@@ -27,25 +27,25 @@
     },
     {
       "id": "c_2zrWanLpU",
-      "body": "2026-11-14, another instance (filed by an agent from the job scheduler's parallel-work round): slot 1 worker berry read hazel's #15 together with another group's message via `muster msg read --group berry+hazel`; a wake for berry+hazel #15 arrived on a later turn, and the read said \"nothing unread\". The worker had ended its turn with `report --waiting` (no --until-message-from) after reading.",
+      "body": "2026-11-14, another instance (filed by an agent from the job scheduler's parallel-work round): slot 1 worker berry read hazel's #15 together with another group's message via `zeno msg read --group berry+hazel`; a wake for berry+hazel #15 arrived on a later turn, and the read said \"nothing unread\". The worker had ended its turn with `report --waiting` (no --until-message-from) after reading.",
       "author": "Alexander Terp",
       "created_at_millis": 1794689388333
     },
     {
       "id": "c_3B5tadC1j",
-      "body": "Another instance, 2026-11-21, Muster 0.27.0, laptop: an integrator in a Claude Code pane read every group in one command, and @muster notices it had already read then arrived as separate wakes over the next minutes ('[muster] \u003cgroup\u003e: 1 new (#5), 1 to you, from @muster'). For at least one, `muster msg read --group \u003cgroup\u003e` answered 'nothing unread' because the message had been read minutes earlier, and each such wake cost a turn. The same report's other half, wakes about helper panes the integrator had already closed, is filed as notices-that-a. From tooling feedback a_33skprKXj.",
+      "body": "Another instance, 2026-11-21, Zeno 0.27.0, laptop: an integrator in a Claude Code pane read every group in one command, and @zeno notices it had already read then arrived as separate wakes over the next minutes ('[zeno] \u003cgroup\u003e: 1 new (#5), 1 to you, from @zeno'). For at least one, `zeno msg read --group \u003cgroup\u003e` answered 'nothing unread' because the message had been read minutes earlier, and each such wake cost a turn. The same report's other half, wakes about helper panes the integrator had already closed, is filed as notices-that-a. From tooling feedback a_33skprKXj.",
       "author": "Alexander Terp",
       "created_at_millis": 1796349035232
     },
     {
       "id": "c_3E1sFyBNs",
-      "body": "2026-12-08 re-triage (from tooling feedback a_3CnHTAiVM): Antigravity pane received wake for #5, ran `muster msg read` (returned #5), posted #6 (--no-reply), ended turn; 14s later Muster sent a second wake saying '#5 ... still unread', and `muster msg read` printed 'nothing unread'.",
+      "body": "2026-12-08 re-triage (from tooling feedback a_3CnHTAiVM): Antigravity pane received wake for #5, ran `zeno msg read` (returned #5), posted #6 (--no-reply), ended turn; 14s later Zeno sent a second wake saying '#5 ... still unread', and `zeno msg read` printed 'nothing unread'.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782740948
     },
     {
       "id": "c_3E1sGC2mh",
-      "body": "2026-12-08 re-triage (from tooling feedback a_3DoUKaopF): Antigravity lead pane coordinating 3 Codex helpers on Muster 0.31.0 ran `muster msg read` (printed message, exited 0) and ended its turn; seconds later Muster sent a duplicate 'still unread' wake. Happened twice in one session (once for @muster #5 on two groups, once for helper #7 even after replying #8).",
+      "body": "2026-12-08 re-triage (from tooling feedback a_3DoUKaopF): Antigravity lead pane coordinating 3 Codex helpers on Zeno 0.31.0 ran `zeno msg read` (printed message, exited 0) and ended its turn; seconds later Zeno sent a duplicate 'still unread' wake. Happened twice in one session (once for @zeno #5 on two groups, once for helper #7 even after replying #8).",
       "author": "Alexander Terp",
       "created_at_millis": 1796782741088
     },

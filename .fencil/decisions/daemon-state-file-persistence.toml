@@ -1,7 +1,7 @@
 id = "daemon-state-file-persistence"
-question = "What does muster-daemon persist in its state file across restarts, and how does that file evolve safely across daemon versions?"
+question = "What does zeno-daemon persist in its state file across restarts, and how does that file evolve safely across daemon versions?"
 tags = ["architecture", "daemon", "persistence", "durability"]
-paths = ["crates/muster-daemon/src/persist.rs", "crates/muster-daemon/src/session/restore.rs", "crates/muster-daemon/src/main.rs"]
+paths = ["crates/zeno-daemon/src/persist.rs", "crates/zeno-daemon/src/session/restore.rs", "crates/zeno-daemon/src/main.rs"]
 
 [[revisions]]
 id = "2k1tuz9h"

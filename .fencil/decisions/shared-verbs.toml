@@ -1,7 +1,7 @@
 id = "shared-verbs"
 question = "Do a plugin, a program and a person at the CLI act on panes and conversations through one set of verbs, or does each interface have its own?"
 tags = ["api", "lua", "plugins", "cli", "daemon"]
-paths = ["docs/contracts.md", "proto/muster_api.proto", "crates/muster-lua/src/host.rs"]
+paths = ["docs/contracts.md", "proto/zeno_api.proto", "crates/zeno-lua/src/host.rs"]
 
 [[revisions]]
 id = "z90hvzok"
@@ -13,7 +13,7 @@ reversibility = "two-way"
 answer = '''
 One set: compact, clear, type, close, post and ring, plus cancel. Each has the same fields, the
 same guards (`expect`, `unless`), the same `operation` and the same words for how it ended in Lua,
-in `proto/muster_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready`
+in `proto/zeno_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready`
 becomes type, `close_orphan` becomes close with a guard, `tell_maker` becomes a post to the maker,
 `tell_person` becomes `ui.banner`, which is a post to the person, and `wake_again` becomes ring.
 Every verb is carried to the machine that runs its pane. What one daemon sends another to do that
@@ -38,7 +38,7 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "One set: compact, clear, type, close, post and ring, plus cancel. Each has the same fields, the same guards (`expect`, `unless`), the same `operation` and the same words for how it ended in Lua, in `proto/muster_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready` becomes type, `close_orphan` becomes close with `with_maker` and a guard, `tell_maker` becomes a post to the maker in the conversation `between` names, `tell_person` becomes `ui.banner`, which is a post to the person, and `wake_again` becomes ring. Every verb is carried to the machine that runs its pane, or refused `peer_too_old` when that daemon is too old to check it. What one daemon sends another is the same request in an envelope defined in the daemon protocol, and the public schema holds none of it. A program learns how a queued verb ended from an `IntentEnded` event on the panes topic, or by asking `api.operation`."
+answer = "One set: compact, clear, type, close, post and ring, plus cancel. Each has the same fields, the same guards (`expect`, `unless`), the same `operation` and the same words for how it ended in Lua, in `proto/zeno_api.proto` and at the CLI (docs/contracts.md, section 4). `type_when_ready` becomes type, `close_orphan` becomes close with `with_maker` and a guard, `tell_maker` becomes a post to the maker in the conversation `between` names, `tell_person` becomes `ui.banner`, which is a post to the person, and `wake_again` becomes ring. Every verb is carried to the machine that runs its pane, or refused `peer_too_old` when that daemon is too old to check it. What one daemon sends another is the same request in an envelope defined in the daemon protocol, and the public schema holds none of it. A program learns how a queued verb ended from an `IntentEnded` event on the panes topic, or by asking `api.operation`."
 why = "The nine intents were shaped by the three Rust features they were ported from. They carried four different idempotency keys and a guard set of their own each, some were refused across machines where others were carried, and their daemon-to-daemon forms (`Submission`, `TellPerson.HoldingGuard`) sat in the schema programs generate clients from. `lua-agent-plugins` says plugins use user-facing primitives, so the verbs a plugin has should be the ones a person and a program have. Rejected: keeping the Lua intents and only renaming their fields, which leaves two vocabularies to keep in step by hand."
 change = "After the design review: close keeps the mark that a helper closed with its maker (`with_maker`), a post names its conversation with `between`, a verb for an older daemon is refused instead of sent without its guards, and a program can read an operation's standing without a subscription."
 review = "Reduces nine Lua intents to six verbs shared with the API and the CLI, makes pane.type, msg.ring, api.cancel and api.operation public requests, and moves daemon-to-daemon messages out of the public schema."
@@ -52,7 +52,7 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-One shared verb vocabulary spans Lua, `proto/muster_api.proto`, and the CLI (`docs/contracts.md`, section 4): the original orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`, plus `cancel`) extended with daemon-owned pane and canvas verbs (`pane.new`, `pane.rename`, `pane.color`, `pane.quiet`, `pane.mark_unread`, `pane.mark_seen`, `pane.hide`, `pane.show`, `pane.restart`, `canvas.open`, `canvas.write`) and workstation workspace verbs (`pane.focus`, `pane.move`, `pane.set_rect`, `window.new`, `window.close`, `window.focus`, `window.set_frame`, `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`). Every verb uses the same fields, `operation` idempotency keys, optional `expect`/`unless` guards, and outcome words. In Lua listeners and timers, calls remain non-blocking and complete via `intent.ended`; in yieldable contexts (actions, CLI commands, one-shot `muster lua`), calls may yield the coroutine and return the ended intent directly. Every verb targeting a pane on another machine carries to its owning daemon or refuses `peer_too_old`.
+One shared verb vocabulary spans Lua, `proto/zeno_api.proto`, and the CLI (`docs/contracts.md`, section 4): the original orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`, plus `cancel`) extended with daemon-owned pane and canvas verbs (`pane.new`, `pane.rename`, `pane.color`, `pane.quiet`, `pane.mark_unread`, `pane.mark_seen`, `pane.hide`, `pane.show`, `pane.restart`, `canvas.open`, `canvas.write`) and workstation workspace verbs (`pane.focus`, `pane.move`, `pane.set_rect`, `window.new`, `window.close`, `window.focus`, `window.set_frame`, `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`). Every verb uses the same fields, `operation` idempotency keys, optional `expect`/`unless` guards, and outcome words. In Lua listeners and timers, calls remain non-blocking and complete via `intent.ended`; in yieldable contexts (actions, CLI commands, one-shot `zeno lua`), calls may yield the coroutine and return the ended intent directly. Every verb targeting a pane on another machine carries to its owning daemon or refuses `peer_too_old`.
 '''
 why = '''
 Using one idempotent verb model across orchestration and workspace mutations prevents duplicate pane creation on reload/handoff, keeps the single daemon plugin thread non-blocking across SSH links, and preserves parity across Lua, API, and CLI.

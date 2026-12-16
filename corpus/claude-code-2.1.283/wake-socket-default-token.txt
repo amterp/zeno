@@ -2,8 +2,8 @@
 # process that is not its child: default mode, auth line with the session's token
 #
 # recorded 2026-09-28T07:49:11Z on macOS 26.4.1 arm64
-# by crates/muster-daemon/tests/daemon/claude_code_wake_socket.rs
-# (MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code);
+# by crates/zeno-daemon/tests/daemon/claude_code_wake_socket.rs
+# (ZENO_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code);
 # read in docs/observations/claude-code-2.1.283.md
 #
 # The sender is the test process; Claude Code runs in a pane of a daemon the test
@@ -14,7 +14,7 @@ outcome: delivered
 screen three seconds after a connection that sent nothing:
      ▐▛███▛█   Claude Code v2.1.283
     ▝▜██████▀  Haiku 4.5 · Claude Max
-     ▝▝   ▝▝   /private/tmp/muster-test/d32466-0/default-token
+     ▝▝   ▝▝   /private/tmp/zeno-test/d32466-0/default-token
     
     
     ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ received back before the connection closed or three seconds passed: ""
 screen once the outcome showed:
      ▐▛███▛█   Claude Code v2.1.283
     ▝▜██████▀  Haiku 4.5 · Claude Max
-     ▝▝   ▝▝   /private/tmp/muster-test/d32466-0/default-token
+     ▝▝   ▝▝   /private/tmp/zeno-test/d32466-0/default-token
     
     
     ❯ Another Claude session sent a message:

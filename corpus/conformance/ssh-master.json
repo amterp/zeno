@@ -1,8 +1,8 @@
 {
   "concept": "ssh-master",
   "source": "authored",
-  "citation": "ssh_config(5) for what each option does; docs/architecture.md, backend adapters (control-plane transports: local socket for local daemons, SSH for remote ones) and degradation for what the connection has to admit when it breaks. The choice of options is Muster's own policy and has no oracle above it.",
-  "why": "One command line stands between a devenv's panes and a window that renders nothing, and every option on it is there to turn a specific silent failure into a loud one. That reasoning has nowhere else to live: an argument vector is the least self-explanatory artifact in the project, and the day somebody trims it for looking noisy is the day a dropped VPN starts reading as a healthy connection. So the cases here are one per option, and the `why` is the point of the file rather than decoration around it. What is being fixed is the whole vector, in order - ssh takes the first value it is given for any setting, so order is not cosmetic, and Muster's own options come first precisely so a config file cannot switch them off.",
+  "citation": "ssh_config(5) for what each option does; docs/architecture.md, backend adapters (control-plane transports: local socket for local daemons, SSH for remote ones) and degradation for what the connection has to admit when it breaks. The choice of options is Zeno's own policy and has no oracle above it.",
+  "why": "One command line stands between a devenv's panes and a window that renders nothing, and every option on it is there to turn a specific silent failure into a loud one. That reasoning has nowhere else to live: an argument vector is the least self-explanatory artifact in the project, and the day somebody trims it for looking noisy is the day a dropped VPN starts reading as a healthy connection. So the cases here are one per option, and the `why` is the point of the file rather than decoration around it. What is being fixed is the whole vector, in order - ssh takes the first value it is given for any setting, so order is not cosmetic, and Zeno's own options come first precisely so a config file cannot switch them off.",
   "cases": [
     {
       "name": "a master forwards a socket and runs no command",
@@ -10,8 +10,8 @@
       "given": {
         "host": "devenv",
         "options": [],
-        "controlPath": "/tmp/muster-1-devenv.ctl",
-        "localSocket": "/tmp/muster-1-devenv.sock",
+        "controlPath": "/tmp/zeno-1-devenv.ctl",
+        "localSocket": "/tmp/zeno-1-devenv.sock",
         "remoteSocket": "/home/dev/.config/herdr/herdr.sock"
       },
       "expect": {
@@ -19,9 +19,9 @@
           "-N",
           "-M",
           "-S",
-          "/tmp/muster-1-devenv.ctl",
+          "/tmp/zeno-1-devenv.ctl",
           "-L",
-          "/tmp/muster-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
+          "/tmp/zeno-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
           "-o",
           "BatchMode=yes",
           "-o",
@@ -42,8 +42,8 @@
       "given": {
         "host": "devenv",
         "options": [],
-        "controlPath": "/tmp/muster-1-devenv.ctl",
-        "localSocket": "/tmp/muster-1-devenv.sock",
+        "controlPath": "/tmp/zeno-1-devenv.ctl",
+        "localSocket": "/tmp/zeno-1-devenv.sock",
         "remoteSocket": "/run/herdr.sock"
       },
       "expect": {
@@ -51,9 +51,9 @@
           "-N",
           "-M",
           "-S",
-          "/tmp/muster-1-devenv.ctl",
+          "/tmp/zeno-1-devenv.ctl",
           "-L",
-          "/tmp/muster-1-devenv.sock:/run/herdr.sock",
+          "/tmp/zeno-1-devenv.sock:/run/herdr.sock",
           "-o",
           "BatchMode=yes",
           "-o",
@@ -69,13 +69,13 @@
       }
     },
     {
-      "name": "the user's own options come after Muster's, and so cannot switch them off",
-      "why": "ssh uses the first value it is given for any setting, so this order decides who wins. Muster's five are what make a broken tunnel fail loudly rather than hang a window, and they are not a preference; the escape hatch exists for connection details - a port, a key, a jump host - which is what this case passes. Anything a host alias can express belongs in the user's own ssh config instead, where every other tool already looks.",
+      "name": "the user's own options come after Zeno's, and so cannot switch them off",
+      "why": "ssh uses the first value it is given for any setting, so this order decides who wins. Zeno's five are what make a broken tunnel fail loudly rather than hang a window, and they are not a preference; the escape hatch exists for connection details - a port, a key, a jump host - which is what this case passes. Anything a host alias can express belongs in the user's own ssh config instead, where every other tool already looks.",
       "given": {
         "host": "dev@localhost",
         "options": ["-p", "2222", "-i", "devenv/.ssh/id_ed25519"],
-        "controlPath": "/tmp/muster-1-devenv.ctl",
-        "localSocket": "/tmp/muster-1-devenv.sock",
+        "controlPath": "/tmp/zeno-1-devenv.ctl",
+        "localSocket": "/tmp/zeno-1-devenv.sock",
         "remoteSocket": "/home/dev/.config/herdr/herdr.sock"
       },
       "expect": {
@@ -83,9 +83,9 @@
           "-N",
           "-M",
           "-S",
-          "/tmp/muster-1-devenv.ctl",
+          "/tmp/zeno-1-devenv.ctl",
           "-L",
-          "/tmp/muster-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
+          "/tmp/zeno-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
           "-o",
           "BatchMode=yes",
           "-o",
@@ -139,12 +139,12 @@
     },
     {
       "name": "a config that backgrounds the master cannot reach this command line",
-      "why": "The one option here that is not about how the connection behaves but about whether Muster is holding it. `ControlPersist` makes `ssh -N -M` fork into the background once it has authenticated, so the process Muster spawned exits and a different one carries the forward - and every pane died for thirteen minutes because a supervisor believed the handle it had (kan a_2J1KZ9FbM). It is a common thing to have in a personal ssh config, and it also arrives through `ssh_options`, which is what this case passes: Muster's `no` comes first and ssh takes the first value, so neither route can switch it off. Pinning it keeps one master per daemon rather than a spawned process and a backgrounded one; the code no longer asks a pid whether a master is alive, so this is a cost and a clarity choice rather than the correctness fix it started as.",
+      "why": "The one option here that is not about how the connection behaves but about whether Zeno is holding it. `ControlPersist` makes `ssh -N -M` fork into the background once it has authenticated, so the process Zeno spawned exits and a different one carries the forward - and every pane died for thirteen minutes because a supervisor believed the handle it had (kan a_2J1KZ9FbM). It is a common thing to have in a personal ssh config, and it also arrives through `ssh_options`, which is what this case passes: Zeno's `no` comes first and ssh takes the first value, so neither route can switch it off. Pinning it keeps one master per daemon rather than a spawned process and a backgrounded one; the code no longer asks a pid whether a master is alive, so this is a cost and a clarity choice rather than the correctness fix it started as.",
       "given": {
         "host": "devenv",
         "options": ["-o", "ControlPersist=10m"],
-        "controlPath": "/tmp/muster-1-devenv.ctl",
-        "localSocket": "/tmp/muster-1-devenv.sock",
+        "controlPath": "/tmp/zeno-1-devenv.ctl",
+        "localSocket": "/tmp/zeno-1-devenv.sock",
         "remoteSocket": "/home/dev/.config/herdr/herdr.sock"
       },
       "expect": {
@@ -152,9 +152,9 @@
           "-N",
           "-M",
           "-S",
-          "/tmp/muster-1-devenv.ctl",
+          "/tmp/zeno-1-devenv.ctl",
           "-L",
-          "/tmp/muster-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
+          "/tmp/zeno-1-devenv.sock:/home/dev/.config/herdr/herdr.sock",
           "-o",
           "BatchMode=yes",
           "-o",

@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local fallback = {
   ring = { ["*"] = { "*", "@human" } },

@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796536452054,
   "creator": "Alexander Terp",
-  "description": "`pushed_plugins::a_panes_own_setting_the_replacing_plugin_does_not_declare_leaves_it_running` failed once in a parallel run with \"no plugin called `compaction` runs on this daemon ... Running: none yet\" and passed 3 of 3 alone. It sets a pane's plugin setting right after the daemon starts, before the plugins have loaded.\nEither the test waits for the plugins' first load, or the daemon accepts a setting for a built-in plugin before its worker has loaded it. Decide by what a person running `muster pane` right after a daemon start should see.\nSeen on 2026-12-05 in a worktree beside four other builds.",
+  "description": "`pushed_plugins::a_panes_own_setting_the_replacing_plugin_does_not_declare_leaves_it_running` failed once in a parallel run with \"no plugin called `compaction` runs on this daemon ... Running: none yet\" and passed 3 of 3 alone. It sets a pane's plugin setting right after the daemon starts, before the plugins have loaded.\nEither the test waits for the plugins' first load, or the daemon accepts a setting for a built-in plugin before its worker has loaded it. Decide by what a person running `zeno pane` right after a daemon start should see.\nSeen on 2026-12-05 in a worktree beside four other builds.",
   "id": "a_3CMX9gv4Y",
   "position": "Yqk",
   "provenance": "agent-approved",

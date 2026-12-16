@@ -1,6 +1,6 @@
 ---
 mip: 9
-title: A group's conversation and a banner, drawn by Muster for the human
+title: A group's conversation and a banner, drawn by Zeno for the human
 status: Implemented
 kind: Product
 created: 2026-10-24
@@ -10,17 +10,17 @@ superseded-by:
 related: 1, 2, 4, 6
 ---
 
-# MIP-9: A group's conversation and a banner, drawn by Muster for the human
+# MIP-9: A group's conversation and a banner, drawn by Zeno for the human
 
 ## Summary
 
-The human reads and answers a group's messages in two views Muster draws itself. The
+The human reads and answers a group's messages in two views Zeno draws itself. The
 **conversation** shows one group's messages in place of the window's panes, laid out so the
 messages meant for the human stand out, with a message box that posts as `@human`. The **banner**
 shows a message that needs the human while they work in the window, and takes a short reply
 without leaving the pane. Neither is a terminal, and neither is the operating system's
-notification. They replace the transcript pane, a tab running `muster msg log --follow`, which
-goes; `muster msg log` stays as a command for agents, scripts and terminals.
+notification. They replace the transcript pane, a tab running `zeno msg log --follow`, which
+goes; `zeno msg log` stays as a command for agents, scripts and terminals.
 
 Both views are models the core builds and the shell draws, as the agent list is. The core decides
 what a conversation holds: which messages fold away, where the unread ones begin, whom a reply
@@ -41,18 +41,18 @@ rounds and an adversarial review of them). These were settled then, and are reco
 MIP stands on its own:
 
 - **Shown in place of the panes**, not over them in a drawer and not in a pane of its own.
-- **Muster draws its own banner.** Nothing is answered through the operating system's
+- **Zeno draws its own banner.** Nothing is answered through the operating system's
   notification: "the more vertically integrated we are, the better an experience we can deliver
-  with Muster, as we learned when we got rid of herdr." While Muster is not in front, the
-  notification stays, as a pointer back to Muster only.
+  with Zeno, as we learned when we got rid of herdr." While Zeno is not in front, the
+  notification stays, as a pointer back to Zeno only.
 - **Each window's message box is its own.** Typing in one window never appears in another, and a
   post shows in every window showing the group.
 - **A message that starts with @ and a member's name addresses that member.** An @ later in a
   message only completes the name.
 - **Picking an offered answer fills the reply rather than sending it**, so a note can go with it.
 - **Drafts are kept**, so leaving a conversation loses nothing.
-- **The conversation replaces the transcript pane, which goes.** `muster msg open` shows the
-  conversation and answers with the window, with nothing kept for the old answer. amterp: Muster
+- **The conversation replaces the transcript pane, which goes.** `zeno msg open` shows the
+  conversation and answers with the window, with nothing kept for the old answer. amterp: Zeno
   "is not a big project and it's also not version one, so we 100% do not need to carry technical
   debts or avoid breaking changes."
 - **The words**: group, conversation, message box, banner, and "Needs you" for the queue, which
@@ -62,7 +62,7 @@ MIP stands on its own:
 amterp asked the author to settle what did not need him. One of those choices is hard to undo, so
 it is flagged here for a veto rather than asked:
 
-**A. `--option` spells an offered answer** (section 6): `muster msg post --to @human --option
+**A. `--option` spells an offered answer** (section 6): `zeno msg post --to @human --option
 "Run it now" --option "Skip it"`. Once skills and agents' habits spell it, renaming it breaks
 them. `--answer` reads as the agent answering, and `--choice` says the same as `--option` in more
 letters.
@@ -70,13 +70,13 @@ letters.
 ## Context / Motivation
 
 MIP-4 built messaging between agents and gave the human the plainest view of it (its first
-decision for amterp, options (a) and (b)): a tab running `muster msg log --group G --follow`,
-which choosing the group's notification or its sidebar row opens, and `muster msg post` from some
+decision for amterp, options (a) and (b)): a tab running `zeno msg log --group G --follow`,
+which choosing the group's notification or its sidebar row opens, and `zeno msg post` from some
 shell to answer. It was recommended as a first step, to be used for a round before deciding more.
 
 The round has been used. amterp, on 2026-10-07: following a group is "a very plain text file.
 It's really hard to parse ... There's no way for me to kind of like talk in the group and have
-that be broadcast through muster." And on 2026-10-14: "It opens up like a new pane and there's
+that be broadcast through zeno." And on 2026-10-14: "It opens up like a new pane and there's
 just plain text, it's hard to parse."
 
 What a terminal makes of a group's log:
@@ -103,7 +103,7 @@ already in.
 
 A group's conversation is shown in place of the window's panes. Choosing the group's row in the
 sidebar, its banner or its notification from the operating system shows it, and so do ⌘⇧A, the
-chord to whatever asks for the human most, when that is the group, and `muster msg open --group
+chord to whatever asks for the human most, when that is the group, and `zeno msg open --group
 G`. The tab the window was showing stays as it was underneath. Esc, choosing a tab or a pane, a
 numbered chord, or a member's Go to pane returns to the panes, with the keyboard back where it
 was or on whatever was chosen.
@@ -114,7 +114,7 @@ The conversation has four parts:
   to pause or resume it.
 - **The thread**, oldest at the top, opened scrolled to the first message the human has not read.
 - **A members column**: each member with its agent state, what it is doing, whether messages wait
-  on it unread and why (the reason `muster msg who` already gives, such as "it is at a dialog,
+  on it unread and why (the reason `zeno msg who` already gives, such as "it is at a dialog,
   waiting for somebody to answer it"), and Go to pane.
 - **The message box**, at the foot of the thread (section 3).
 
@@ -131,7 +131,7 @@ The thread is built so the human finds what was for them without reading the res
   group), and stays until the conversation closes.
 - **Joins, leaves, pauses and policy changes are one-line rows**, consecutive ones merged: "otter
   made the group; heron, lynx and you joined".
-- **Messages from `@muster` are rows of their own**, with no Reply, since `@muster` is never
+- **Messages from `@zeno` are rows of their own**, with no Reply, since `@zeno` is never
   addressed.
 - **Markdown is drawn**: paragraphs, lists, emphasis, inline code, code blocks and links. A body
   over 40 lines shows its first 40 and "Show all", since a body runs to 1 MiB (`LARGEST_BODY`).
@@ -141,7 +141,7 @@ The thread is built so the human finds what was for them without reading the res
   for an author in a pane.
 
 A group kept on another machine says so in the header. While that machine cannot be reached, the
-conversation says the group may be missing what was posted there since, as `muster msg log` does,
+conversation says the group may be missing what was posted there since, as `zeno msg log` does,
 and a post is refused at once, naming the machine (MIP-4, section 11). A paused group says it is
 paused, and that a post there wakes nobody until it resumes.
 
@@ -163,10 +163,10 @@ one included, and each shows every message as it lands.
 
 ### 3. The message box
 
-The message box posts as `@human`, with the request `muster msg post` sends from a shell.
+The message box posts as `@human`, with the request `zeno msg post` sends from a shell.
 
 **Recipients.** It opens addressed to whoever last wrote to the human in that group, when that
-author can be addressed: not `@muster`, and still a member. Otherwise it opens addressed to
+author can be addressed: not `@zeno`, and still a member. Otherwise it opens addressed to
 nobody, and says that the group's policy decides whom the post wakes. A box nobody has written in
 is opened afresh each time the conversation is shown, so it follows whoever wrote last. Reply on a message changes
 the recipients to its author. A message that starts with @ and a member's name addresses that
@@ -207,7 +207,7 @@ A post has four outcomes, and the message box shows each:
 
 ### 5. The banner
 
-While Muster is in front, a message that wakes the human raises a banner Muster draws at the top
+While Zeno is in front, a message that wakes the human raises a banner Zeno draws at the top
 right of the window's pane area, unless that group's conversation is already on screen in that
 window. The banner shows the group, the author, the message's first lines with
 their Markdown drawn, a reply field addressed to the author, and Open conversation. Offered
@@ -224,17 +224,17 @@ answers appear as buttons (section 6).
   to its end (`MsgRequest.Read` takes only the group), so reading on a reply to otter's banner
   would also read heron's earlier question, which the human never saw. Dismissing does not read
   either. Only the conversation reads.
-- **A message from `@muster` takes no reply.** Its banner shows what Muster said and Open
+- **A message from `@zeno` takes no reply.** Its banner shows what Zeno said and Open
   conversation.
 - **A send from a banner has the four outcomes of section 4.** Refused or unknown, the banner
   stays with the reply in it and says what happened.
 
-While Muster is not in front, a message that wakes the human raises the operating system's
-notification, as now: who wrote and how many wait, and choosing it brings Muster forward to the
+While Zeno is not in front, a message that wakes the human raises the operating system's
+notification, as now: who wrote and how many wait, and choosing it brings Zeno forward to the
 conversation. It takes no reply.
 
 The banner's text needs no change to the daemon. The notice a window is sent carries a message's
-own words only for a lone message from `@muster` (`Notice.said`), but it always carries the
+own words only for a lone message from `@zeno` (`Notice.said`), but it always carries the
 number of the newest waiting message (`Notice.last`), so the core asks the group's log for that
 entry, as the human, and builds the banner from it.
 
@@ -242,10 +242,10 @@ entry, as the human, and builds the banner from it.
 
 A post may carry answers for the human to pick from, which makes it a question:
 
-    muster msg post --to @human --option "Run it now" --option "Skip it this round" \
+    zeno msg post --to @human --option "Run it now" --option "Skip it this round" \
       "Can you run ./dev --contract on 9b2f3d1? It needs a GUI session."
 
-A post carries at most six, each at most 120 bytes. `muster msg read` and `log` print them after
+A post carries at most six, each at most 120 bytes. `zeno msg read` and `log` print them after
 the body as a numbered list, so an agent or a person in a terminal sees them too. The
 conversation and the banner draw them as buttons under the message.
 
@@ -279,10 +279,10 @@ screen that `View::showing` holds, which `Attention::seen` consults, is empty fo
 Covered panes then count as not seen with no new rule: an agent that finishes under a
 conversation is announced and keeps its `done`. Had the shell hidden the panes on its own, the
 core would still count them seen, and the finish would go unannounced. Reading follows section
-2's condition, in place of `looking_at_transcript` in `crates/muster-seam/src/session.rs`.
+2's condition, in place of `looking_at_transcript` in `crates/zeno-seam/src/session.rs`.
 
 **The core keeps one copy of each open group's log**, shared by every window showing it. It
-fetches the log once with `Log`, as the human, and follows it from its last entry as `muster msg
+fetches the log once with `Log`, as the human, and follows it from its last entry as `zeno msg
 log --follow` does, so two windows on one group cost one fetch and one follow. A long group's
 history is fetched newest first, a page at a time as the thread scrolls up, which needs `Log` to
 take a count of newest entries and a number to fetch below, in protocol 1.8.
@@ -301,7 +301,7 @@ reach every one of them (section 8).
 **The macOS shell's part** is SwiftUI views hosted in the AppKit window, as the find bar already
 is; capturing the keys the core's keymap binds, such as send and leave; leaving an input method's
 composition alone, so Esc while composing ends the composition and not the conversation; and the
-operating system's notification while Muster is not in front.
+operating system's notification while Zeno is not in front.
 
 **Cost.** Messages arrive at the speed people and agents write, so the budget is per message, not
 per byte: a body is parsed once when it arrives, and a window with no conversation open and no
@@ -314,16 +314,16 @@ once per quarter second, and typing in the message box sends no thread at all.
 
 Parity follows from the seam:
 
-- `muster msg open --group G` shows the conversation in a window and answers with the window,
-  and `muster msg close` returns that window to its panes.
-- `muster msg post --option` offers an answer, and `--answer Q:N [note]` answers question `Q` with
-  its `N`th answer as the message box does; `muster msg log --last N` and `--before N` page a
+- `zeno msg open --group G` shows the conversation in a window and answers with the window,
+  and `zeno msg close` returns that window to its panes.
+- `zeno msg post --option` offers an answer, and `--answer Q:N [note]` answers question `Q` with
+  its `N`th answer as the message box does; `zeno msg log --last N` and `--before N` page a
   group's log as the thread does.
-- `muster window --json` says which group's conversation each window shows, so an agent can see
+- `zeno window --json` says which group's conversation each window shows, so an agent can see
   that the human is reading.
-- `muster msg post` from a shell is still how the human posts outside a window, and its request is
+- `zeno msg post` from a shell is still how the human posts outside a window, and its request is
   the one the message box sends.
-- `muster msg log` stays, for an agent checking whether its post landed and for a script or
+- `zeno msg log` stays, for an agent checking whether its post landed and for a script or
   terminal following a group. A pane running it is an ordinary pane, and reads nothing for the
   human.
 
@@ -336,17 +336,17 @@ Parity follows from the seam:
    newest entries. The transcript pane is removed in this stage.
 3. **Offered answers**: the answers field on a message, `--option`, and both views drawing them.
 
-Each stage is tested as the rest of Muster is (`docs/testing.md`). The thread's rules are
+Each stage is tested as the rest of Zeno is (`docs/testing.md`). The thread's rules are
 conformance cases in the core, with no daemon: folds, the unread line, the recipients a reply
 opens with, @ completion and Markdown blocks. The seam's behavior runs headless against a real
-muster-daemon: a pane finishing under a conversation is announced, a banner reply leaves the
+zeno-daemon: a pane finishing under a conversation is announced, a banner reply leaves the
 human's place where it was, two windows keep two drafts, and
 each send outcome. The drawn views are checked in the contract tier, which has a GUI session, and
 so is Esc during an input method's composition.
 
 ## Rationale
 
-**Built in the core, so another platform's shell only draws.** Muster's core is portable by
+**Built in the core, so another platform's shell only draws.** Zeno's core is portable by
 construction (MIP-1): the rules live in Rust, and the shell is thin and per platform. A
 conversation whose folding, unread line, recipients and Markdown lived in Swift would be the first
 feature whose behavior a Linux shell had to write again, and the first whose rules the core's
@@ -358,7 +358,7 @@ names a macOS type: Markdown crosses the seam as a neutral tree, not as an `NSAt
 first shape, and because it gives the view a clear meaning in the core. A drawer over part of the
 panes left open which covered panes counted as seen. A view that replaces the panes answers it.
 
-**Muster's own banner**, because amterp wants Muster vertically integrated, and because the
+**Zeno's own banner**, because amterp wants Zeno vertically integrated, and because the
 operating system's banner limits the design: macOS's text reply (`UNTextInputNotificationAction`)
 takes a placeholder but no prefilled text, so an offered answer could not fill it.
 
@@ -367,7 +367,7 @@ pane restores its draft. The app keeps the draft beside its tab-holding record.
 
 **The transcript pane goes**, because the conversation does everything it did for the human.
 Keeping it would keep a second way of reading a group in the window, with its own rule for when a
-pane counts as reading, for nobody who needs it: `muster msg log` serves terminals and scripts.
+pane counts as reading, for nobody who needs it: `zeno msg log` serves terminals and scripts.
 
 **Four send outcomes**, because each simpler scheme loses something: counting every failure as
 unsent sends a reply twice, and counting every finished request as delivered hides a reply the
@@ -386,12 +386,12 @@ panes in sight and does not reflow them. amterp chose the conversation in place 
 simpler, and the drawer left seen-ness unclear for the panes it half covered.
 
 **Answering through the operating system's notification.** The cheapest to build, and it works
-while Muster is in the background. Rejected by amterp for vertical integration, and macOS's text
+while Zeno is in the background. Rejected by amterp for vertical integration, and macOS's text
 reply cannot hold a picked answer.
 
 **A web view in the window.** One UI stack for every platform. Rejected because it brings a second
 UI stack into a native shell, and a page inside an app does not feel like the app, which is the
-native feel Muster exists for.
+native feel Zeno exists for.
 
 **Markdown parsed in Swift.** Less code on macOS, since SwiftUI draws `AttributedString(markdown:)`
 directly. Rejected for putting rules the core's suite cannot test into one platform's shell, where
@@ -401,7 +401,7 @@ the next platform's shell would write them again.
 in the app. Rejected because every window would share them, which amterp does not want.
 
 **Keeping the transcript pane** beside the conversation, opened from its header or by a flag on
-`muster msg open`. Rejected by amterp: nobody needs it once the conversation exists, and Muster
+`zeno msg open`. Rejected by amterp: nobody needs it once the conversation exists, and Zeno
 keeps no compatibility before version one.
 
 **The conversation as a pane in a tab's tree**, beside terminal panes and arranged with them. Not
@@ -411,16 +411,16 @@ terminals behind them today.
 ## Consequences & Trade-offs
 
 - **The transcript pane is removed**: the `OpenTranscript` request,
-  `crates/muster-core/src/transcript.rs`, and the rule that a pane following a group's log reads
+  `crates/zeno-core/src/transcript.rs`, and the rule that a pane following a group's log reads
   it for the human. MIP-4's section 10 changes with it. MIP-4 is a Draft, so it is corrected when
   stage 2 lands, along with `docs/architecture.md`'s attention routing and `docs/cli/msg.md`.
-- **`muster msg open` answers with a window, not a pane**, and no flag keeps the old answer.
+- **`zeno msg open` answers with a window, not a pane**, and no flag keeps the old answer.
 - **The shell gains more SwiftUI.** It hosts SwiftUI in AppKit in one place today; the banner and
   the conversation make that the shell's usual way of drawing anything that is not a terminal.
 - **The core gains a Markdown parser**, a dependency the gate's license check then covers.
 - **One daemon protocol minor, 1.8**, for paged `Log` and answers both. A window that meets an older
   daemon loads a group's whole log at once and draws no answers.
-- **Muster draws over its panes.** The banner sits at the top right of the pane area and covers
+- **Zeno draws over its panes.** The banner sits at the top right of the pane area and covers
   what is under it while it stands.
 
 ## Future Directions
@@ -433,8 +433,8 @@ terminals behind them today.
   conversation's model names its group and nothing about where it is drawn, so the shell's side
   is small; the daemon's tree would have to hold a pane with no terminal behind it, a protocol
   change.
-- **Muster's banner for panes**: drawing the blocked and finished banners in the window too,
-  while Muster is in front.
+- **Zeno's banner for panes**: drawing the blocked and finished banners in the window too,
+  while Zeno is in front.
 
 ## Open Questions
 
@@ -461,7 +461,7 @@ terminals behind them today.
   Urgent mark and toggle follow the group: a message is marked only when delivered against its
   group's current delivery, the toggle asks for the other way, and the banner carries no mark,
   since a message for the human notifies at once either way (sections 1, 3 and 5).
-- 2026-12-14 Recorded MIP-9's remaining durable decisions in Fencil: `muster-own-message-ui`,
+- 2026-12-14 Recorded MIP-9's remaining durable decisions in Fencil: `zeno-own-message-ui`,
   `conversation-replaces-transcript-pane`, `question-offered-answers-and-fill-reply`,
   `core-builds-conversation-models-and-markdown`, `conversation-reading-and-composer-addressing`,
   and `human-window-send-four-outcomes`.

@@ -112,9 +112,9 @@
     },
     {
       "agent_status": "unknown",
-      "cwd": "/Users/amterp/src/muster/tools/herdr-probe",
+      "cwd": "/Users/amterp/src/zeno/tools/herdr-probe",
       "focused": false,
-      "foreground_cwd": "/Users/amterp/src/muster/tools/herdr-probe",
+      "foreground_cwd": "/Users/amterp/src/zeno/tools/herdr-probe",
       "pane_id": "w1:p3",
       "revision": 0,
       "scroll": {

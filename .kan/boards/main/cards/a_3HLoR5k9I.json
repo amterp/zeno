@@ -5,7 +5,7 @@
   "column": "ideas",
   "created_at_millis": 1797273549877,
   "creator": "Alexander Terp",
-  "description": "An HTML canvas collects `parse`, `exception` and `rejection` errors, and `docs/cli/canvas.md` says it leaves out a `\u003cscript src\u003e` that fails to load (a 404, a network error, or one blocked under `offline`). An agent whose page loads a library that never arrives sees no error, only a page that does nothing.\n\nProposal: add a `load` kind beside the three, in `muster canvas read --json`, the banner and the API, collected from `error` events on script elements.\n\nSplit from a_3H7EQQvm6.",
+  "description": "An HTML canvas collects `parse`, `exception` and `rejection` errors, and `docs/cli/canvas.md` says it leaves out a `\u003cscript src\u003e` that fails to load (a 404, a network error, or one blocked under `offline`). An agent whose page loads a library that never arrives sees no error, only a page that does nothing.\n\nProposal: add a `load` kind beside the three, in `zeno canvas read --json`, the banner and the API, collected from `error` events on script elements.\n\nSplit from a_3H7EQQvm6.",
   "id": "a_3HLoR5k9I",
   "position": "b0t",
   "provenance": "ai-proposed",

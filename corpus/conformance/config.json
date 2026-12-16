@@ -1,7 +1,7 @@
 {
   "concept": "config",
   "source": "authored",
-  "citation": "README.md desiderata (AI-native surface: configuration is files) and docs/architecture.md, the shape (config lives in the core). The format and every refusal here are Muster's own policy; there is no oracle above them.",
+  "citation": "README.md desiderata (AI-native surface: configuration is files) and docs/architecture.md, the shape (config lives in the core). The format and every refusal here are Zeno's own policy; there is no oracle above them.",
   "why": "This is the file a person types, and almost everything that can go wrong in it goes wrong silently. A daemon that never appears looks exactly like a daemon that is down, and a misspelled key looks exactly like a key that did nothing - so half of these cases are about what a refusal says rather than about what parses. The refusals are expected in full, not as codes, because the sentence is the deliverable: a taxonomy of error kinds would let the wording rot while every case still passed. Two policies are pinned here and are worth stating outright. A file is applied whole or not at all, because keeping the daemons that parsed would make a window's contents depend on which line had the typo - except `[keymap]` and `[text]`, each refused alone with the rest of the file applied, because those are what an upgrade renames out from under a file and falling back costs a chord where refusing the file cost every `[[daemon]]` in it. And an unknown key is refused rather than ignored, which is the opposite of what herdr's own socket API does - ignoring unknown params is why a `pane_id` misspelled for `target_pane_id` silently splits the wrong pane (docs/observations/herdr-0.8.0.md section 6).",
   "cases": [
     {
@@ -75,7 +75,7 @@
     },
     {
       "name": "a socket path names one daemon out of several on a machine",
-      "why": "Two herdr daemons on one machine differ only by socket path, so this is the only way to say which. It is also the escape hatch for a daemon started with HERDR_SOCKET_PATH, which Muster's own discovery would otherwise have to be running under to find.",
+      "why": "Two herdr daemons on one machine differ only by socket path, so this is the only way to say which. It is also the escape hatch for a daemon started with HERDR_SOCKET_PATH, which Zeno's own discovery would otherwise have to be running under to find.",
       "given": {
         "file": [
           "[[daemon]]",
@@ -94,7 +94,7 @@
     },
     {
       "name": "a host makes a daemon remote",
-      "why": "Presence of `host` is the whole of local-versus-remote, and it is a destination ssh accepts rather than a hostname Muster parses. Everything about how to reach that destination - port, user, key, ProxyJump - belongs in the user's own ~/.ssh/config, where it already is for every other tool.",
+      "why": "Presence of `host` is the whole of local-versus-remote, and it is a destination ssh accepts rather than a hostname Zeno parses. Everything about how to reach that destination - port, user, key, ProxyJump - belongs in the user's own ~/.ssh/config, where it already is for every other tool.",
       "given": {
         "file": [
           "[[daemon]]",
@@ -113,7 +113,7 @@
     },
     {
       "name": "ssh options are carried verbatim, for what a host alias cannot cover",
-      "why": "The escape hatch, and the reason the test fixture works: the devenv container's key lives in the repo rather than in anybody's ssh config. Passed through untouched because the moment Muster starts interpreting these it owns a worse copy of ssh's own option parsing.",
+      "why": "The escape hatch, and the reason the test fixture works: the devenv container's key lives in the repo rather than in anybody's ssh config. Passed through untouched because the moment Zeno starts interpreting these it owns a worse copy of ssh's own option parsing.",
       "given": {
         "file": [
           "[[daemon]]",
@@ -134,7 +134,7 @@
     },
     {
       "name": "the order daemons are listed in is kept",
-      "why": "Regions are laid out in the order composition holds them and Muster owns no tree over them, so the file's order is the window's order left to right. A map keyed by name would lose it, and there would be nothing else to recover it from.",
+      "why": "Regions are laid out in the order composition holds them and Zeno owns no tree over them, so the file's order is the window's order left to right. A map keyed by name would lose it, and there would be nothing else to recover it from.",
       "given": {
         "file": [
           "[[daemon]]",
@@ -166,7 +166,7 @@
         ]
       },
       "expect": {
-        "refused": "the first `[[daemon]]` block has a key called \"hosts\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
+        "refused": "the first `[[daemon]]` block has a key called \"hosts\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
       }
     },
     {
@@ -189,7 +189,7 @@
     },
     {
       "name": "a keymap that names nothing leaves everything where it was",
-      "why": "Partial by design: a file that had to restate all fifteen bindings to change one is a file nobody edits twice, and it would silently drop an action the day Muster grows a sixteenth.",
+      "why": "Partial by design: a file that had to restate all fifteen bindings to change one is a file nobody edits twice, and it would silently drop an action the day Zeno grows a sixteenth.",
       "given": {
         "file": [
           "[keymap]",
@@ -242,7 +242,7 @@
       }
     },
     {
-      "name": "an action Muster does not have",
+      "name": "an action Zeno does not have",
       "why": "Almost always a misspelling of one it does, so the refusal lists them. Refusing the whole file rather than that line, on the same terms as every other unknown key here: a config half-applied is a config nobody can reason about.",
       "given": {
         "file": [
@@ -258,13 +258,13 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`splitt_right` in the config file's [keymap] is not something Muster does, so none of [keymap] was applied. What it does: core.new_window, core.reopen_window, core.close_window, core.new_tab, core.next_tab, core.previous_tab, core.rename_tab, core.close_tab, core.hide_tab, core.split_right, core.split_down, core.split_left, core.split_up, core.new_floating_pane, core.toggle_floating_pane, core.float_pane, core.float_pane_in_window, core.tile_pane, core.minimize_floating_pane, core.restore_floating_pane, core.raise_floating_pane, core.lower_floating_pane, core.rename_pane, core.compact_pane, core.clear_pane, core.restart_agent, core.mark_unread, core.move_pane_to_new_tab, core.hide_pane, core.quiet_pane, core.close_pane, core.reopen_pane, core.next_pane, core.previous_pane, core.next_in_roster, core.previous_in_roster, core.focus_left, core.focus_right, core.focus_up, core.focus_down, core.numbered_chord_1, core.numbered_chord_2, core.numbered_chord_3, core.numbered_chord_4, core.numbered_chord_5, core.numbered_chord_6, core.numbered_chord_7, core.numbered_chord_8, core.numbered_chord_9, core.focus_asking, core.focus_back, core.focus_forward, core.omni_bar, core.omni_bar_actions, core.resize_left, core.resize_right, core.resize_up, core.resize_down, core.find, core.find_next, core.find_previous, core.copy_mode, core.send_message, core.close_conversation, core.zoom, core.add_pane_to_zoom, core.remove_pane_from_zoom, core.unzoom_tab, core.equalize_panes, core.scroll_to_top, core.scroll_to_bottom, core.scroll_page_up, core.scroll_page_down, core.jump_to_previous_prompt, core.jump_to_next_prompt, core.select_all, core.clear_screen, core.reset_terminal, core.increase_font_size, core.decrease_font_size, core.reset_font_size, core.canvas_focus_url, core.canvas_reload, core.canvas_back, core.canvas_forward, core.toggle_sidebar, core.toggle_quick_terminal, core.reload_config, core.reconnect_ssh, core.show_shortcuts, core.quit_and_close_sessions, core.upgrade_muster. Ghostty's binding actions outside that list are not offered: they are about Ghostty's own windows, tabs and clipboard."
+            "detail": "`splitt_right` in the config file's [keymap] is not something Zeno does, so none of [keymap] was applied. What it does: core.new_window, core.reopen_window, core.close_window, core.new_tab, core.next_tab, core.previous_tab, core.rename_tab, core.close_tab, core.hide_tab, core.split_right, core.split_down, core.split_left, core.split_up, core.new_floating_pane, core.toggle_floating_pane, core.float_pane, core.float_pane_in_window, core.tile_pane, core.minimize_floating_pane, core.restore_floating_pane, core.raise_floating_pane, core.lower_floating_pane, core.rename_pane, core.compact_pane, core.clear_pane, core.restart_agent, core.mark_unread, core.move_pane_to_new_tab, core.hide_pane, core.quiet_pane, core.close_pane, core.reopen_pane, core.next_pane, core.previous_pane, core.next_in_roster, core.previous_in_roster, core.focus_left, core.focus_right, core.focus_up, core.focus_down, core.numbered_chord_1, core.numbered_chord_2, core.numbered_chord_3, core.numbered_chord_4, core.numbered_chord_5, core.numbered_chord_6, core.numbered_chord_7, core.numbered_chord_8, core.numbered_chord_9, core.focus_asking, core.focus_back, core.focus_forward, core.omni_bar, core.omni_bar_actions, core.resize_left, core.resize_right, core.resize_up, core.resize_down, core.find, core.find_next, core.find_previous, core.copy_mode, core.send_message, core.close_conversation, core.zoom, core.add_pane_to_zoom, core.remove_pane_from_zoom, core.unzoom_tab, core.equalize_panes, core.scroll_to_top, core.scroll_to_bottom, core.scroll_page_up, core.scroll_page_down, core.jump_to_previous_prompt, core.jump_to_next_prompt, core.select_all, core.clear_screen, core.reset_terminal, core.increase_font_size, core.decrease_font_size, core.reset_font_size, core.canvas_focus_url, core.canvas_reload, core.canvas_back, core.canvas_forward, core.toggle_sidebar, core.toggle_quick_terminal, core.reload_config, core.reconnect_ssh, core.show_shortcuts, core.quit_and_close_sessions, core.upgrade_zeno. Ghostty's binding actions outside that list are not offered: they are about Ghostty's own windows, tabs and clipboard."
           }
         ]
       }
     },
     {
-      "name": "an action Muster renamed is refused with its new name",
+      "name": "an action Zeno renamed is refused with its new name",
       "why": "focus_pane_1 to focus_pane_9 were named when cmd+3 meant the third pane down the window. Since cmd+3 names the third tab, and the press after it a pane inside that tab, they are numbered_chord_1 to numbered_chord_9. A file still using the old name was written when the chord meant something else, so it is refused rather than quietly applied, and the refusal names the new one so fixing it is one edit.",
       "given": {
         "file": [
@@ -308,8 +308,8 @@
       }
     },
     {
-      "name": "a Ghostty action name in [keymap] is told Muster's name for it",
-      "why": "A config carried over from Ghostty names Ghostty's actions, and most of them have an answer here under another name. Refusing with only a list of Muster's actions leaves the reader to guess which one it was; naming it is the difference between a fix and a search.",
+      "name": "a Ghostty action name in [keymap] is told Zeno's name for it",
+      "why": "A config carried over from Ghostty names Ghostty's actions, and most of them have an answer here under another name. Refusing with only a list of Zeno's actions leaves the reader to guess which one it was; naming it is the difference between a fix and a search.",
       "given": {
         "file": [
           "[keymap]",
@@ -324,13 +324,13 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`goto_split` in the config file's [keymap] is Ghostty's name, and Muster's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of [keymap] was applied."
+            "detail": "`goto_split` in the config file's [keymap] is Ghostty's name, and Zeno's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of [keymap] was applied."
           }
         ]
       }
     },
     {
-      "name": "a Ghostty action name with its argument is still told Muster's name",
+      "name": "a Ghostty action name with its argument is still told Zeno's name",
       "why": "Ghostty spells several of its actions with an argument - goto_split:left, jump_to_prompt:-1, goto_tab:3 - and a config carried over from Ghostty is written that way. Matching only the bare name told these they were about Ghostty's own windows and clipboard, which is false and names nothing to use instead.",
       "given": {
         "file": [
@@ -346,13 +346,13 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`goto_split:left` in the config file's [keymap] is Ghostty's name, and Muster's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of [keymap] was applied."
+            "detail": "`goto_split:left` in the config file's [keymap] is Ghostty's name, and Zeno's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of [keymap] was applied."
           }
         ]
       }
     },
     {
-      "name": "Ghostty's rename prompt is told Muster's rename",
+      "name": "Ghostty's rename prompt is told Zeno's rename",
       "why": "prompt_surface_title is how Ghostty asks for a new title for the surface, which is renaming the pane here.",
       "given": {
         "file": [
@@ -368,14 +368,14 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`prompt_surface_title` in the config file's [keymap] is Ghostty's name, and Muster's is `core.rename_pane`. None of [keymap] was applied."
+            "detail": "`prompt_surface_title` in the config file's [keymap] is Ghostty's name, and Zeno's is `core.rename_pane`. None of [keymap] was applied."
           }
         ]
       }
     },
     {
-      "name": "one of Muster's own actions given an argument says it takes none",
-      "why": "Ghostty's increase_font_size takes a number of points and Muster's steps by its own amount, so a line carried over names an action Muster has in a form it does not read. Saying the action is not something Muster does would send the reader looking for a name that is already right.",
+      "name": "one of Zeno's own actions given an argument says it takes none",
+      "why": "Ghostty's increase_font_size takes a number of points and Zeno's steps by its own amount, so a line carried over names an action Zeno has in a form it does not read. Saying the action is not something Zeno does would send the reader looking for a name that is already right.",
       "given": {
         "file": [
           "[keymap]",
@@ -390,13 +390,13 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`increase_font_size:1` in the config file's [keymap] gives `core.increase_font_size` an argument, and Muster's actions take none. None of [keymap] was applied. Write it as `core.increase_font_size`."
+            "detail": "`increase_font_size:1` in the config file's [keymap] gives `core.increase_font_size` an argument, and Zeno's actions take none. None of [keymap] was applied. Write it as `core.increase_font_size`."
           }
         ]
       }
     },
     {
-      "name": "a chord Muster cannot read",
+      "name": "a chord Zeno cannot read",
       "why": "The other half of the same failure, and the one where naming the piece matters most - the refusal has to say which chord and what was wrong with it, or the answer is re-reading the whole file.",
       "given": {
         "file": [
@@ -412,7 +412,7 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "the config file binds `core.zoom` to `cmd+wat`, which Muster cannot read: `wat` is not a key Muster knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12. None of [keymap] was applied."
+            "detail": "the config file binds `core.zoom` to `cmd+wat`, which Zeno cannot read: `wat` is not a key Zeno knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12. None of [keymap] was applied."
           }
         ]
       }
@@ -440,7 +440,7 @@
         ]
       },
       "expect": {
-        "refused": "the first `[[daemon]]` block has no `id`, so there is no name to refer to it by and none of the file was applied. An id is Muster's own name for a daemon rather than anything the daemon knows about itself - `local` and `devenv` read well in a log line, which is where they are met."
+        "refused": "the first `[[daemon]]` block has no `id`, so there is no name to refer to it by and none of the file was applied. An id is Zeno's own name for a daemon rather than anything the daemon knows about itself - `local` and `devenv` read well in a log line, which is where they are met."
       }
     },
     {
@@ -506,12 +506,12 @@
         ]
       },
       "expect": {
-        "refused": "the third `[[daemon]]` block has a key called \"sock\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
+        "refused": "the third `[[daemon]]` block has a key called \"sock\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
       }
     },
     {
       "name": "option composes characters unless the file says otherwise",
-      "why": "macOS's own behavior is the default, because it is what somebody typing accented text expects and Muster has no way to know which kind of typist it has. Stated as a case rather than assumed, since the cost of the default is that every alt chord an agent binds is dead until this key is set.",
+      "why": "macOS's own behavior is the default, because it is what somebody typing accented text expects and Zeno has no way to know which kind of typist it has. Stated as a case rather than assumed, since the cost of the default is that every alt chord an agent binds is dead until this key is set.",
       "given": {
         "file": []
       },
@@ -553,7 +553,7 @@
       }
     },
     {
-      "name": "an option_as_alt Muster does not know says what it takes",
+      "name": "an option_as_alt Zeno does not know says what it takes",
       "why": "Silently defaulting to `never` here would produce exactly the symptom this key exists to fix, with a file on disk that looks like it fixed it. The refusal quotes the four names rather than saying `invalid value`, because the mistake is nearly always a near-miss.",
       "given": {
         "file": [
@@ -561,7 +561,7 @@
         ]
       },
       "expect": {
-        "refused": "`option_as_alt` in the config file is \"leftonly\", which Muster does not know, so none of the file was applied. It is one of `never`, `always`, `left`, `right`: `never` leaves option composing characters the way macOS does, and the others make that side of the keyboard send alt instead."
+        "refused": "`option_as_alt` in the config file is \"leftonly\", which Zeno does not know, so none of the file was applied. It is one of `never`, `always`, `left`, `right`: `never` leaves option composing characters the way macOS does, and the others make that side of the keyboard send alt instead."
       }
     },
     {
@@ -603,7 +603,7 @@
       }
     },
     {
-      "name": "a text chord Muster cannot read is named rather than skipped",
+      "name": "a text chord Zeno cannot read is named rather than skipped",
       "why": "The same policy the keymap already follows. A chord that silently did nothing is indistinguishable from a chord that is bound correctly and whose bytes went nowhere, and only one of those is the user's mistake to fix.",
       "given": {
         "file": [
@@ -619,7 +619,7 @@
         "refused_sections": [
           {
             "section": "text",
-            "detail": "the config file's [text] has a chord `shift+enterr` which Muster cannot read: `enterr` is not a key Muster knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12. None of [text] was applied."
+            "detail": "the config file's [text] has a chord `shift+enterr` which Zeno cannot read: `enterr` is not a key Zeno knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12. None of [text] was applied."
           }
         ]
       }
@@ -687,7 +687,7 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "the config file's [keymap] binds both `core.find` and `core.zoom` to `cmd+f`, and only one menu item can hold a shortcut - which of them the key reaches is not something Muster decides. None of [keymap] was applied. Give one of them a different chord."
+            "detail": "the config file's [keymap] binds both `core.find` and `core.zoom` to `cmd+f`, and only one menu item can hold a shortcut - which of them the key reaches is not something Zeno decides. None of [keymap] was applied. Give one of them a different chord."
           }
         ]
       }
@@ -710,7 +710,7 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "the config file's [keymap] binds both `core.find` and `core.zoom` to `cmd+f`, and only one menu item can hold a shortcut - which of them the key reaches is not something Muster decides. None of [keymap] was applied. Give one of them a different chord. (`f+cmd` and `cmd+f` are the same chord.)"
+            "detail": "the config file's [keymap] binds both `core.find` and `core.zoom` to `cmd+f`, and only one menu item can hold a shortcut - which of them the key reaches is not something Zeno decides. None of [keymap] was applied. Give one of them a different chord. (`f+cmd` and `cmd+f` are the same chord.)"
           }
         ]
       }
@@ -789,7 +789,7 @@
     },
     {
       "name": "an action cannot take a chord every pane uses for editing",
-      "why": "The one collision Muster owns both sides of. opt+left is word-left in every pane and `focus_left` is a reasonable thing to want there, since the default is cmd+opt+left. Take it and word motion stops working in every shell in the window, with nothing on screen connecting the two - and unlike the other two collisions there is no second line in the file to compare against, so the refusal has to say what the chord already does. The five are Ghostty's own natural-text-editing set, so this is a closed list rather than a general reservation.",
+      "why": "The one collision Zeno owns both sides of. opt+left is word-left in every pane and `focus_left` is a reasonable thing to want there, since the default is cmd+opt+left. Take it and word motion stops working in every shell in the window, with nothing on screen connecting the two - and unlike the other two collisions there is no second line in the file to compare against, so the refusal has to say what the chord already does. The five are Ghostty's own natural-text-editing set, so this is a closed list rather than a general reservation.",
       "given": {
         "file": [
           "[keymap]",
@@ -831,7 +831,7 @@
     },
     {
       "name": "a file from the trial of tab_then_pane still loads",
-      "why": "`numbered_chords` chose between two schemes for ⌘1 to ⌘9 while both were being tried, and `tab_then_pane` won. A file that still names it is asking for exactly what Muster does, so refusing it would throw away somebody's whole config for agreeing with the default. It lands where a file that never mentioned the key lands.",
+      "why": "`numbered_chords` chose between two schemes for ⌘1 to ⌘9 while both were being tried, and `tab_then_pane` won. A file that still names it is asking for exactly what Zeno does, so refusing it would throw away somebody's whole config for agreeing with the default. It lands where a file that never mentioned the key lands.",
       "given": {
         "file": [
           "numbered_chords = \"tab_then_pane\""
@@ -853,7 +853,7 @@
         ]
       },
       "expect": {
-        "refused": "`numbered_chords` in the config file is \"panes\", a scheme Muster no longer has, so none of the file was applied. ⌘1 to ⌘9 now name a tab and the press after one names a pane inside it, which is what `tab_then_pane` did. Delete the line; nothing replaces it."
+        "refused": "`numbered_chords` in the config file is \"panes\", a scheme Zeno no longer has, so none of the file was applied. ⌘1 to ⌘9 now name a tab and the press after one names a pane inside it, which is what `tab_then_pane` did. Delete the line; nothing replaces it."
       }
     },
     {
@@ -870,7 +870,7 @@
     },
     {
       "name": "a step in points, which is the other unit and the other arithmetic",
-      "why": "A cell is about 8 by 17 points, so `\"2c\"` moves a divider twice as far up and down as it does side to side, and four symmetric chords that travel visibly different distances is not what a hand expects. Points are what a nudge is felt in. Both units are read back out spelled the way they were written, which is what pins that Muster kept the distinction rather than converting one into the other at parse time - it cannot, because the size of a cell is not known here.",
+      "why": "A cell is about 8 by 17 points, so `\"2c\"` moves a divider twice as far up and down as it does side to side, and four symmetric chords that travel visibly different distances is not what a hand expects. Points are what a nudge is felt in. Both units are read back out spelled the way they were written, which is what pins that Zeno kept the distinction rather than converting one into the other at parse time - it cannot, because the size of a cell is not known here.",
       "given": {
         "file": [
           "resize_step = \"150px\""
@@ -906,7 +906,7 @@
     },
     {
       "name": "a file that names none of them leaves every default alone",
-      "why": "The overwhelmingly common case, and the reason these are absent from every other case in this file. The defaults are chosen so that a file naming nothing behaves exactly as Muster did before the keys existed: the daemon's own resize step, the device's own scroll delta, and - for every appearance value - whatever the renderer would have painted anyway. Muster names no appearance default of its own, so this case is also what pins that.",
+      "why": "The overwhelmingly common case, and the reason these are absent from every other case in this file. The defaults are chosen so that a file naming nothing behaves exactly as Zeno did before the keys existed: the daemon's own resize step, the device's own scroll delta, and - for every appearance value - whatever the renderer would have painted anyway. Zeno names no appearance default of its own, so this case is also what pins that.",
       "given": {
         "file": [
           "[[daemon]]",
@@ -963,7 +963,7 @@
     },
     {
       "name": "a resize step of zero is refused, because a resize has to move",
-      "why": "Zero is what proto3 uses for a field nobody set, so a zero reaching the seam would silently mean 'the daemon's own step' - the file would say one thing and the window would do another. Refusing here means the only way to get the daemon's step is to not name one, which is one answer rather than two spellings of it. The refusal quotes the value rather than its type: `is a number, and it has to be a whole number` reads like a bug in Muster.",
+      "why": "Zero is what proto3 uses for a field nobody set, so a zero reaching the seam would silently mean 'the daemon's own step' - the file would say one thing and the window would do another. Refusing here means the only way to get the daemon's step is to not name one, which is one answer rather than two spellings of it. The refusal quotes the value rather than its type: `is a number, and it has to be a whole number` reads like a bug in Zeno.",
       "given": {
         "file": [
           "resize_step = \"0c\""
@@ -975,7 +975,7 @@
     },
     {
       "name": "a resize step with no unit is refused, and told what to write instead",
-      "why": "`resize_step = 2` is the form that shipped, so this refusal is the one an existing config file meets, and the only one where Muster knows the number the person already chose. Handing it back in both spellings makes the fix a copy rather than a decision. A bare number is refused rather than read as cells because that is the whole of what makes two units safe: a bare `20` beside a suffixed `\"150px\"` is a form you have to know rather than read.",
+      "why": "`resize_step = 2` is the form that shipped, so this refusal is the one an existing config file meets, and the only one where Zeno knows the number the person already chose. Handing it back in both spellings makes the fix a copy rather than a decision. A bare number is refused rather than read as cells because that is the whole of what makes two units safe: a bare `20` beside a suffixed `\"150px\"` is a form you have to know rather than read.",
       "given": {
         "file": [
           "resize_step = 2"
@@ -987,7 +987,7 @@
     },
     {
       "name": "a scroll multiplier of zero is refused, because the wheel would do nothing",
-      "why": "A wheel that scrolls nowhere is indistinguishable from a broken wheel, and somebody who set this to zero would go looking for the bug in Muster rather than in their file. Negatives are refused with it: inverted scrolling is a real preference, but it belongs to the direction rather than to the magnitude, and smuggling it into a multiplier would make `-1` mean something no other key in this file means.",
+      "why": "A wheel that scrolls nowhere is indistinguishable from a broken wheel, and somebody who set this to zero would go looking for the bug in Zeno rather than in their file. Negatives are refused with it: inverted scrolling is a real preference, but it belongs to the direction rather than to the magnitude, and smuggling it into a multiplier would make `-1` mean something no other key in this file means.",
       "given": {
         "file": [
           "scroll_multiplier = 0"
@@ -999,7 +999,7 @@
     },
     {
       "name": "hiding the pointer while typing is asked for in one line",
-      "why": "Ghostty's `mouse-hide-while-typing`, under Muster's word for the mouse's arrow: `[cursor]` already means the text cursor. Off unless named, as it is in Ghostty, because whether a pointer vanishing under somebody's hand is a relief or a surprise is theirs to say.",
+      "why": "Ghostty's `mouse-hide-while-typing`, under Zeno's word for the mouse's arrow: `[cursor]` already means the text cursor. Off unless named, as it is in Ghostty, because whether a pointer vanishing under somebody's hand is a relief or a surprise is theirs to say.",
       "given": {
         "file": [
           "hide_pointer_while_typing = true"
@@ -1037,7 +1037,7 @@
         ]
       },
       "expect": {
-        "refused": "`background` in the config file's [colors]: `#gg0000` is not a colour Muster can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "`background` in the config file's [colors]: `#gg0000` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {
@@ -1049,11 +1049,11 @@
         ]
       },
       "expect": {
-        "refused": "`resize_step` in the config file is `2`, which is not a distance Muster can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
+        "refused": "`resize_step` in the config file is `2`, which is not a distance Zeno can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
       }
     },
     {
-      "name": "a unit Muster does not have is refused rather than guessed at",
+      "name": "a unit Zeno does not have is refused rather than guessed at",
       "why": "There are two units and no third one to fall back on, so a unit nobody reads has to be a refusal - defaulting `em` to cells would move a divider a distance the file never named. Two is also why the refusal can afford to list them both.",
       "given": {
         "file": [
@@ -1061,7 +1061,7 @@
         ]
       },
       "expect": {
-        "refused": "`resize_step` in the config file is `20em`, which is not a distance Muster can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
+        "refused": "`resize_step` in the config file is `20em`, which is not a distance Zeno can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
       }
     },
     {
@@ -1073,7 +1073,7 @@
         ]
       },
       "expect": {
-        "refused": "`resize_step` in the config file is `-3c`, which is not a distance Muster can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
+        "refused": "`resize_step` in the config file is `-3c`, which is not a distance Zeno can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points. None of the file was applied."
       }
     },
     {
@@ -1090,7 +1090,7 @@
     },
     {
       "name": "every appearance key, each read as itself",
-      "why": "The whole vocabulary in one file, which is what somebody who has decided to make Muster look like their terminal actually writes. One case rather than fifteen because the assertion is identical for each and the interesting question is whether they coexist: three blocks and a root key, parsed together, none of them clobbering another. `hollow` surviving as `hollow` is the part worth watching - it is Muster's word for the shape, and a renderer that calls it something else translates in the shell.",
+      "why": "The whole vocabulary in one file, which is what somebody who has decided to make Zeno look like their terminal actually writes. One case rather than fifteen because the assertion is identical for each and the interesting question is whether they coexist: three blocks and a root key, parsed together, none of them clobbering another. `hollow` surviving as `hollow` is the part worth watching - it is Zeno's word for the shape, and a renderer that calls it something else translates in the shell.",
       "given": {
         "file": [
           "pane_padding = 4",
@@ -1136,7 +1136,7 @@
     },
     {
       "name": "the sixteen ANSI colours are a set, and read as one",
-      "why": "The palette is the primitive a theme is made of, and Muster has no theme format of its own - naming one would mean adopting a file format belonging to whichever renderer is behind the seam. Sixteen rather than 256 because sixteen is what people write by hand and the rest are generated.",
+      "why": "The palette is the primitive a theme is made of, and Zeno has no theme format of its own - naming one would mean adopting a file format belonging to whichever renderer is behind the seam. Sixteen rather than 256 because sixteen is what people write by hand and the rest are generated.",
       "given": {
         "file": [
           "[colors]",
@@ -1198,14 +1198,14 @@
     },
     {
       "name": "the colour that moved is refused by name at the root",
-      "why": "`divider_color` was a root key until the colours got a block of their own, so a file written against an older Muster names it there. The unknown-key refusal already covers this, and this case pins that it does: the sentence names the key somebody has to move and lists where the keys now live. Without it the symptom is a window with no daemons and no explanation.",
+      "why": "`divider_color` was a root key until the colours got a block of their own, so a file written against an older Zeno names it there. The unknown-key refusal already covers this, and this case pins that it does: the sentence names the key somebody has to move and lists where the keys now live. Without it the symptom is a window with no daemons and no explanation.",
       "given": {
         "file": [
           "divider_color = \"#4a4a4a\""
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, telemetry, packages."
+        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, telemetry, packages."
       }
     },
     {
@@ -1218,7 +1218,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [colors] has a key called \"backgrnd\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: background, foreground, cursor, cursor_text, selection_background, selection_foreground, bold, divider, focus_ring, agent_working, agent_blocked, agent_stuck, agent_waiting, agent_done, agent_idle, agent_unknown, context_empty, context_full, palette."
+        "refused": "the config file's [colors] has a key called \"backgrnd\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: background, foreground, cursor, cursor_text, selection_background, selection_foreground, bold, divider, focus_ring, agent_working, agent_blocked, agent_stuck, agent_waiting, agent_done, agent_idle, agent_unknown, context_empty, context_full, palette."
       }
     },
     {
@@ -1236,7 +1236,7 @@
     },
     {
       "name": "a font size written as a string is refused as a number would be",
-      "why": "TOML has numbers and this is one, so quoting it is Muster being asked for a second spelling the format already has. Worth its own case because the sentence has to name the block: `size` is a key two blocks could plausibly have, and the file being refused whole means the reader has only this sentence to go on.",
+      "why": "TOML has numbers and this is one, so quoting it is Zeno being asked for a second spelling the format already has. Worth its own case because the sentence has to name the block: `size` is a key two blocks could plausibly have, and the file being refused whole means the reader has only this sentence to go on.",
       "given": {
         "file": [
           "[font]",
@@ -1248,7 +1248,7 @@
       }
     },
     {
-      "name": "a cursor shape Muster does not know is refused with the list",
+      "name": "a cursor shape Zeno does not know is refused with the list",
       "why": "The four shapes are a closed set and the names are not guessable - `hollow` rather than `block_hollow`, and no `beam` even though half the terminals in the world call it that. So the refusal carries the whole list rather than saying the value was wrong.",
       "given": {
         "file": [
@@ -1257,7 +1257,7 @@
         ]
       },
       "expect": {
-        "refused": "`style` in the config file's [cursor] is \"beam\", which is not a shape Muster knows, so none of the file was applied. It is one of `block`, `bar`, `underline`, `hollow`."
+        "refused": "`style` in the config file's [cursor] is \"beam\", which is not a shape Zeno knows, so none of the file was applied. It is one of `block`, `bar`, `underline`, `hollow`."
       }
     },
     {
@@ -1301,12 +1301,12 @@
         ]
       },
       "expect": {
-        "refused": "the third entry of `palette` in the config file's [colors]: `nope` is not a colour Muster can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "the third entry of `palette` in the config file's [colors]: `nope` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {
       "name": "an appearance block written as a value is refused with its keys",
-      "why": "`colors = \"dark\"` is what somebody expecting a theme name writes, and it is a reasonable thing to expect - most terminals have one. Muster does not, so the refusal has to do two jobs: say this is a block, and list what goes in it, because the answer to \"then how do I set a theme\" is the palette and the six colours.",
+      "why": "`colors = \"dark\"` is what somebody expecting a theme name writes, and it is a reasonable thing to expect - most terminals have one. Zeno does not, so the refusal has to do two jobs: say this is a block, and list what goes in it, because the answer to \"then how do I set a theme\" is the palette and the six colours.",
       "given": {
         "file": [
           "colors = \"dark\""
@@ -1330,7 +1330,7 @@
     },
     {
       "name": "what a pane runs and how much it remembers, read as themselves",
-      "why": "The two settings a person previously had to leave Muster to change: scrollback lived in herdr's config file, and what a pane ran was decided by whatever `default_shell` somebody had set for their own terminal. Muster acts on neither and translates both onward, which is the same arrangement `[font]` and `[colors]` already have with the renderer - so this case pins that the file is understood here, and the daemon-config corpus pins what the daemon is then told.",
+      "why": "The two settings a person previously had to leave Zeno to change: scrollback lived in herdr's config file, and what a pane ran was decided by whatever `default_shell` somebody had set for their own terminal. Zeno acts on neither and translates both onward, which is the same arrangement `[font]` and `[colors]` already have with the renderer - so this case pins that the file is understood here, and the daemon-config corpus pins what the daemon is then told.",
       "given": {
         "file": [
           "scrollback_bytes = 50000000",
@@ -1478,7 +1478,7 @@
     },
     {
       "name": "a pane that remembers nothing is a real answer",
-      "why": "Zero is defined rather than degenerate - herdr keeps only what is on screen, and has a test of its own saying so. Somebody who does not want an agent's output sitting in a buffer has to be able to say that, and refusing it would be Muster inventing a floor nobody asked for. Same reasoning as `pane_padding = 0`.",
+      "why": "Zero is defined rather than degenerate - herdr keeps only what is on screen, and has a test of its own saying so. Somebody who does not want an agent's output sitting in a buffer has to be able to say that, and refusing it would be Zeno inventing a floor nobody asked for. Same reasoning as `pane_padding = 0`.",
       "given": {
         "file": [
           "scrollback_bytes = 0"
@@ -1514,8 +1514,8 @@
       }
     },
     {
-      "name": "a shell that skips the login files says so in Muster's words",
-      "why": "`non_login` rather than herdr's spelling by coincidence and Muster's by decision - the vocabulary is Muster's, and a replacement daemon translates it. The same point `hollow` makes for the cursor.",
+      "name": "a shell that skips the login files says so in Zeno's words",
+      "why": "`non_login` rather than herdr's spelling by coincidence and Zeno's by decision - the vocabulary is Zeno's, and a replacement daemon translates it. The same point `hollow` makes for the cursor.",
       "given": {
         "file": [
           "[shell]",
@@ -1542,7 +1542,7 @@
         ]
       },
       "expect": {
-        "refused": "`mode` in the config file's [shell] is \"interactive\", which is not a way of starting a shell that Muster knows, so none of the file was applied. It is one of `auto`, `login`, `non_login`."
+        "refused": "`mode` in the config file's [shell] is \"interactive\", which is not a way of starting a shell that Zeno knows, so none of the file was applied. It is one of `auto`, `login`, `non_login`."
       }
     },
     {
@@ -1560,7 +1560,7 @@
     },
     {
       "name": "a misspelled shell key is refused against the block it was written in",
-      "why": "`shell_mode` is what somebody writes who read herdr's own config file, where the key is spelled that way and sits at the top of `[terminal]`. Naming the block and listing its keys is the whole fix, and it is the one case where the person is likely to have been reading the daemon's documentation rather than Muster's.",
+      "why": "`shell_mode` is what somebody writes who read herdr's own config file, where the key is spelled that way and sits at the top of `[terminal]`. Naming the block and listing its keys is the whole fix, and it is the one case where the person is likely to have been reading the daemon's documentation rather than Zeno's.",
       "given": {
         "file": [
           "[shell]",
@@ -1568,7 +1568,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [shell] has a key called \"shell_mode\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds, ignore_commands."
+        "refused": "the config file's [shell] has a key called \"shell_mode\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds, ignore_commands."
       }
     },
     {
@@ -1622,7 +1622,7 @@
     },
     {
       "name": "a program can be kept off the clipboard",
-      "why": "A program that writes the clipboard (OSC 52) is usually doing what somebody asked, which is why Ghostty allows it by default and so does Muster - but it is also a program writing to somewhere outside its pane without asking, and somebody who runs agents they do not fully trust has to be able to say no. `deny` rather than `false` because they are Ghostty's words for the same setting.",
+      "why": "A program that writes the clipboard (OSC 52) is usually doing what somebody asked, which is why Ghostty allows it by default and so does Zeno - but it is also a program writing to somewhere outside its pane without asking, and somebody who runs agents they do not fully trust has to be able to say no. `deny` rather than `false` because they are Ghostty's words for the same setting.",
       "given": {
         "file": [
           "clipboard_write = \"deny\""
@@ -1654,8 +1654,8 @@
       }
     },
     {
-      "name": "a clipboard answer Muster does not have is refused with the two that exist",
-      "why": "`true` and `false` are the likely mistakes, and Ghostty's third answer, `ask`, is one Muster does not offer: a file that silently fell back to allowing would leave somebody who wrote `ask` or `false` believing programs could not reach their clipboard.",
+      "name": "a clipboard answer Zeno does not have is refused with the two that exist",
+      "why": "`true` and `false` are the likely mistakes, and Ghostty's third answer, `ask`, is one Zeno does not offer: a file that silently fell back to allowing would leave somebody who wrote `ask` or `false` believing programs could not reach their clipboard.",
       "given": {
         "file": [
           "clipboard_write = \"ask\""
@@ -1667,7 +1667,7 @@
     },
     {
       "name": "a pane's name can be kept out of its agent's session",
-      "why": "Naming a pane types the harness's rename at its agent's prompt, which is Muster typing into somebody's agent unasked; `false` keeps the pane's name in Muster. A root key, since the subject has one answer.",
+      "why": "Naming a pane types the harness's rename at its agent's prompt, which is Zeno typing into somebody's agent unasked; `false` keeps the pane's name in Zeno. A root key, since the subject has one answer.",
       "given": {
         "file": [
           "name_sessions = false"
@@ -1790,8 +1790,8 @@
       }
     },
     {
-      "name": "an agent can be told to compact itself before Muster does it",
-      "why": "Agents forget to compact themselves even when their own instructions say to, so Muster can tell them at one percent and compact them itself at a higher one.",
+      "name": "an agent can be told to compact itself before Zeno does it",
+      "why": "Agents forget to compact themselves even when their own instructions say to, so Zeno can tell them at one percent and compact them itself at a higher one.",
       "given": {
         "file": [
           "[plugins.compaction]",
@@ -1852,12 +1852,12 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [lua] has a key called \"memory\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: memory_mib, handler_instructions."
+        "refused": "the config file's [lua] has a key called \"memory\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: memory_mib, handler_instructions."
       }
     },
     {
       "name": "the old compaction keys say where they moved",
-      "why": "`compact_at` and `compact_nudge_at` were root keys before compaction became a plugin. Muster keeps no alias before 1.0, so a file that still has them is refused, saying exactly what to write instead.",
+      "why": "`compact_at` and `compact_nudge_at` were root keys before compaction became a plugin. Zeno keeps no alias before 1.0, so a file that still has them is refused, saying exactly what to write instead.",
       "given": {
         "file": [
           "compact_nudge_at = 60"
@@ -1912,7 +1912,7 @@
       "given": {
         "file": [
           "[[directory]]",
-          "path = \"~/src/muster/\"",
+          "path = \"~/src/zeno/\"",
           "plugins.compaction.nudge_at = 50",
           "",
           "[[directory]]",
@@ -1926,7 +1926,7 @@
         "option_as_alt": "never",
         "text": [],
         "panes": [
-          "plugin_settings={\"directory\":[{\"path\":\"~/src/muster\",\"plugins\":{\"compaction\":{\"nudge_at\":50}}},{\"path\":\"/srv/work\",\"plugins\":{\"compaction\":{\"compact_at\":\"none\"}}}]}"
+          "plugin_settings={\"directory\":[{\"path\":\"~/src/zeno\",\"plugins\":{\"compaction\":{\"nudge_at\":50}}},{\"path\":\"/srv/work\",\"plugins\":{\"compaction\":{\"compact_at\":\"none\"}}}]}"
         ]
       }
     },
@@ -1940,7 +1940,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [harness.claude] has a key called \"nudge_at\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: plugins."
+        "refused": "the config file's [harness.claude] has a key called \"nudge_at\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: plugins."
       }
     },
     {
@@ -1966,7 +1966,7 @@
         ]
       },
       "expect": {
-        "refused": "the first `[[directory]]` block has no `path`, so there is no directory for its settings to apply in and none of the file was applied. Write the directory, such as `path = \"~/src/muster\"`."
+        "refused": "the first `[[directory]]` block has no `path`, so there is no directory for its settings to apply in and none of the file was applied. Write the directory, such as `path = \"~/src/zeno\"`."
       }
     },
     {
@@ -1975,12 +1975,12 @@
       "given": {
         "file": [
           "[[directory]]",
-          "path = \"src/muster\"",
+          "path = \"src/zeno\"",
           "plugins.compaction.compact_at = 80"
         ]
       },
       "expect": {
-        "refused": "the first `[[directory]]` block has the `path` \"src/muster\", and it has to start at `/` or at `~`, since a pane's directory is compared with it whole. None of the file was applied."
+        "refused": "the first `[[directory]]` block has the `path` \"src/zeno\", and it has to start at `/` or at `~`, since a pane's directory is compared with it whole. None of the file was applied."
       }
     },
     {
@@ -1989,16 +1989,16 @@
       "given": {
         "file": [
           "[[directory]]",
-          "path = \"~/src/muster\"",
+          "path = \"~/src/zeno\"",
           "plugins.compaction.compact_at = 80",
           "",
           "[[directory]]",
-          "path = \"~/src/muster/\"",
+          "path = \"~/src/zeno/\"",
           "plugins.compaction.nudge_at = 50"
         ]
       },
       "expect": {
-        "refused": "two `[[directory]]` blocks have the `path` \"~/src/muster\", so which one's settings apply there would depend on their order. None of the file was applied. Put that directory's settings in one block."
+        "refused": "two `[[directory]]` blocks have the `path` \"~/src/zeno\", so which one's settings apply there would depend on their order. None of the file was applied. Put that directory's settings in one block."
       }
     },
     {
@@ -2007,7 +2007,7 @@
       "given": {
         "file": [
           "[directory]",
-          "path = \"~/src/muster\""
+          "path = \"~/src/zeno\""
         ]
       },
       "expect": {
@@ -2032,7 +2032,7 @@
     },
     {
       "name": "harness directories go to SSH machines only when asked",
-      "why": "`sync_harnesses` copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs, which sends a person's files to another machine, so it is off unless the file says `true`. A root key, since the subject has one answer.",
+      "why": "`sync_harnesses` copies ~/.zeno/harnesses/ to each SSH machine whose daemon Zeno installs, which sends a person's files to another machine, so it is off unless the file says `true`. A root key, since the subject has one answer.",
       "given": {
         "file": [
           "sync_harnesses = true"
@@ -2055,12 +2055,12 @@
         ]
       },
       "expect": {
-        "refused": "`sync_harnesses` in the config file is a string, and it has to be true or false. None of the file was applied. `true` copies ~/.muster/harnesses/ to each SSH machine whose daemon Muster installs."
+        "refused": "`sync_harnesses` in the config file is a string, and it has to be true or false. None of the file was applied. `true` copies ~/.zeno/harnesses/ to each SSH machine whose daemon Zeno installs."
       }
     },
     {
       "name": "adapters are refreshed at launch only when asked",
-      "why": "A refresh runs programs a harness directory ships and changes the copy a harness keeps of its adapter, so Muster does it unasked only on a machine whose config says so. A root key: the answer is about the machine, not a harness.",
+      "why": "A refresh runs programs a harness directory ships and changes the copy a harness keeps of its adapter, so Zeno does it unasked only on a machine whose config says so. A root key: the answer is about the machine, not a harness.",
       "given": {
         "file": [
           "refresh_adapters_at_launch = true"
@@ -2083,7 +2083,7 @@
         ]
       },
       "expect": {
-        "refused": "`refresh_adapters_at_launch` in the config file is a string, and it has to be true or false. None of the file was applied. `true` refreshes, when Muster launches, each harness's copy of its adapter that differs."
+        "refused": "`refresh_adapters_at_launch` in the config file is a string, and it has to be true or false. None of the file was applied. `true` refreshes, when Zeno launches, each harness's copy of its adapter that differs."
       }
     },
     {
@@ -2202,12 +2202,12 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [notifications] has a key called \"mute\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: blocked, stuck, programs, messages, done, muted."
+        "refused": "the config file's [notifications] has a key called \"mute\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: blocked, stuck, programs, messages, done, muted."
       }
     },
     {
       "name": "the limits on a slow SSH connection are read in the units their names carry",
-      "why": "Muster warns once an SSH machine's daemon keeps taking longer than `warn_above_ms` to answer, and stops once it answers within `clear_below_ms`. A connection across an ocean is slower than the defaults allow for all day, and its owner has to be able to say what slow means.",
+      "why": "Zeno warns once an SSH machine's daemon keeps taking longer than `warn_above_ms` to answer, and stops once it answers within `clear_below_ms`. A connection across an ocean is slower than the defaults allow for all day, and its owner has to be able to say what slow means.",
       "given": {
         "file": [
           "[ssh_latency]",
@@ -2298,7 +2298,7 @@
       }
     },
     {
-      "name": "recording how Muster is used can be turned off",
+      "name": "recording how Zeno is used can be turned off",
       "why": "Usage is recorded unless the file says otherwise, so saying otherwise has to be one line. The limits keep their defaults, because they still decide when what was already recorded is deleted.",
       "given": {
         "file": [
@@ -2350,7 +2350,7 @@
         ]
       },
       "expect": {
-        "refused": "`retain_days` in the config file's [telemetry] is 0, and it has to be a whole number of days, one or more. None of the file was applied. `enabled = false` is what stops Muster recording."
+        "refused": "`retain_days` in the config file's [telemetry] is 0, and it has to be a whole number of days, one or more. None of the file was applied. `enabled = false` is what stops Zeno recording."
       }
     },
     {
@@ -2363,7 +2363,7 @@
         ]
       },
       "expect": {
-        "refused": "`max_disk_mb` in the config file's [telemetry] is a string, and it has to be a whole number of megabytes, one or more. None of the file was applied. `enabled = false` is what stops Muster recording."
+        "refused": "`max_disk_mb` in the config file's [telemetry] is a string, and it has to be a whole number of megabytes, one or more. None of the file was applied. `enabled = false` is what stops Zeno recording."
       }
     },
     {
@@ -2376,7 +2376,7 @@
         ]
       },
       "expect": {
-        "refused": "`enabled` in the config file's [telemetry] is a string, and it has to be true or false. None of the file was applied. `enabled = false` is what stops Muster recording."
+        "refused": "`enabled` in the config file's [telemetry] is a string, and it has to be true or false. None of the file was applied. `enabled = false` is what stops Zeno recording."
       }
     },
     {
@@ -2389,12 +2389,12 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [telemetry] has a key called \"retain_weeks\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: enabled, retain_days, max_disk_mb."
+        "refused": "the config file's [telemetry] has a key called \"retain_weeks\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: enabled, retain_days, max_disk_mb."
       }
     },
     {
-      "name": "the colours Muster invented can be repainted, and only in the window",
-      "why": "The agent-state colours and the focus ring are the two things `[colors]` did not carry, and they are the ones this product is built around. What crosses the seam is a value somebody wrote, never a legend: the core parses these and hands them on, and holds no table saying which state means what. `muster window` honours none of them and keeps the terminal's fixed sixteen, so nothing here has to be mapped onto the nearest slot - which is a judgement that would have been wrong for somebody.",
+      "name": "the colours Zeno invented can be repainted, and only in the window",
+      "why": "The agent-state colours and the focus ring are the two things `[colors]` did not carry, and they are the ones this product is built around. What crosses the seam is a value somebody wrote, never a legend: the core parses these and hands them on, and holds no table saying which state means what. `zeno window` honours none of them and keeps the terminal's fixed sixteen, so nothing here has to be mapped onto the nearest slot - which is a judgement that would have been wrong for somebody.",
       "given": {
         "file": [
           "[colors]",
@@ -2442,7 +2442,7 @@
     },
     {
       "name": "the context ring's two ends can be repainted, each on its own",
-      "why": "The ring beside an agent's row moves from one colour to the other as its context fills, and both ends are colours Muster chose, so they are yours on the same terms as the agent states. Partial for the same reason too: somebody whose theme makes the red hard to see is fixing that end, not choosing a ramp.",
+      "why": "The ring beside an agent's row moves from one colour to the other as its context fills, and both ends are colours Zeno chose, so they are yours on the same terms as the agent states. Partial for the same reason too: somebody whose theme makes the red hard to see is fixing that end, not choosing a ramp.",
       "given": {
         "file": [
           "[colors]",
@@ -2469,12 +2469,12 @@
         ]
       },
       "expect": {
-        "refused": "`agent_working` in the config file's [colors]: `cyan` is not a colour Muster can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "`agent_working` in the config file's [colors]: `cyan` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {
       "name": "bold text can be given a colour of its own",
-      "why": "Muster is a terminal for reading agent output, agent output is full of `**bold**`, and nothing else distinguishes it - so a Claude pane reads flat here where the same session in another terminal does not. It sits with the other pane colours because it is one: the renderer paints it, and Muster only hands it on.",
+      "why": "Zeno is a terminal for reading agent output, agent output is full of `**bold**`, and nothing else distinguishes it - so a Claude pane reads flat here where the same session in another terminal does not. It sits with the other pane colours because it is one: the renderer paints it, and Zeno only hands it on.",
       "given": {
         "file": [
           "[colors]",
@@ -2571,7 +2571,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [packages.alice] holds a table called \"widgets\". A package whose name has a namespace is one block with its name in quotes: [packages.\"alice/widgets\"]. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster pkg add` writes one."
+        "refused": "the config file's [packages.alice] holds a table called \"widgets\". A package whose name has a namespace is one block with its name in quotes: [packages.\"alice/widgets\"]. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `zeno pkg add` writes one."
       }
     },
     {
@@ -2585,7 +2585,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster pkg add` writes one."
+        "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `zeno pkg add` writes one."
       }
     },
     {
@@ -2600,7 +2600,7 @@
           "plugins.compaction.enabled = false",
           "",
           "[[directory]]",
-          "path = \"~/src/muster/\"",
+          "path = \"~/src/zeno/\"",
           "plugins.user.greeting = \"hi\""
         ]
       },
@@ -2610,7 +2610,7 @@
         "option_as_alt": "never",
         "text": [],
         "panes": [
-          "plugin_settings={\"directory\":[{\"path\":\"~/src/muster\",\"plugins\":{\"user\":{\"greeting\":\"hi\"}}}],\"harness\":{\"codex\":{\"compaction\":{\"enabled\":false}}},\"plugins\":{\"compaction\":{\"enabled\":true}}}"
+          "plugin_settings={\"directory\":[{\"path\":\"~/src/zeno\",\"plugins\":{\"user\":{\"greeting\":\"hi\"}}}],\"harness\":{\"codex\":{\"compaction\":{\"enabled\":false}}},\"plugins\":{\"compaction\":{\"enabled\":true}}}"
         ]
       }
     },

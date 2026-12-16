@@ -9,13 +9,13 @@
   "comments": [
     {
       "id": "c_2vvCB9K3i",
-      "body": "Another instance, 2026-11-07 21:00 CST, Muster 0.23.0, Mac: a Claude Code worker (opus medium, pane taffy) had declared report --waiting on two reviewer helpers and ended its turn. A wake for its Codex reviewer's message was typed into its prompt ('[muster] squid+taffy: 1 new (#5) ...') but never submitted; the pane sat idle with that draft for minutes until the integrator pressed Return with pane send --enter.",
+      "body": "Another instance, 2026-11-07 21:00 CST, Zeno 0.23.0, Mac: a Claude Code worker (opus medium, pane taffy) had declared report --waiting on two reviewer helpers and ended its turn. A wake for its Codex reviewer's message was typed into its prompt ('[zeno] squid+taffy: 1 new (#5) ...') but never submitted; the pane sat idle with that draft for minutes until the integrator pressed Return with pane send --enter.",
       "author": "Alexander Terp",
       "created_at_millis": 1794107083318
     },
     {
       "id": "c_2vvFITsFt",
-      "body": "2026-11-07 instance (Mac Mini): a parallel-work worker pane, busy mid-turn, was reported to its helper as having 'something typed and not sent' in its prompt (presumably Muster's own wake line), so the helper's report was held until the worker's next post was refused for unread messages.",
+      "body": "2026-11-07 instance (Mac Mini): a parallel-work worker pane, busy mid-turn, was reported to its helper as having 'something typed and not sent' in its prompt (presumably Zeno's own wake line), so the helper's report was held until the worker's next post was refused for unread messages.",
       "author": "Alexander Terp",
       "created_at_millis": 1794107203177
     },
@@ -27,14 +27,14 @@
     },
     {
       "id": "c_2wRXwf1w6",
-      "body": "Instance 2026-11-08 18:19-18:29, Mac, Claude Code 2.1.319: worker plum declared a wait for its Codex reviewer (elder) and ended its turn; a Heads up notice covered its prompt. elder posted its review at about 18:19, then cleared plum's notice itself with `pane send --key 0` and one `--key ctrl+c`. Muster then typed the held wake into plum's prompt but did not submit it, so plum sat 'waiting' for 10 minutes with '[muster] elder+plum: 1 new (#5) ...' unsent in its prompt; `msg who` said 'a wake for it is held because its prompt holds something typed and not sent', which was Muster's own wake. One Return from the integrator submitted it. The ring delivered right after a notice is cleared seems to be the one that is left unsent (see also a_2wLq4e7rc).",
+      "body": "Instance 2026-11-08 18:19-18:29, Mac, Claude Code 2.1.319: worker plum declared a wait for its Codex reviewer (elder) and ended its turn; a Heads up notice covered its prompt. elder posted its review at about 18:19, then cleared plum's notice itself with `pane send --key 0` and one `--key ctrl+c`. Zeno then typed the held wake into plum's prompt but did not submit it, so plum sat 'waiting' for 10 minutes with '[zeno] elder+plum: 1 new (#5) ...' unsent in its prompt; `msg who` said 'a wake for it is held because its prompt holds something typed and not sent', which was Zeno's own wake. One Return from the integrator submitted it. The ring delivered right after a notice is cleared seems to be the one that is left unsent (see also a_2wLq4e7rc).",
       "author": "Alexander Terp",
       "created_at_millis": 1794184184979
     }
   ],
   "created_at_millis": 1794072279667,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-11-05, Claude Code, Muster 0.21-era daemon. A receiver that had used `report --waiting ... --until-exits` ended its turn at 23:55:58. A post from 23:46 and an urgent one from 23:53 stayed unread: at 00:01 the composer held two concatenated wake notices with no dialog visible, and `msg who` said the request \"was rung, and has neither read it nor gone to work\". One manual Return started the turn.\n\nNot a_2hL5I8kn2, which was a busy pane. Here the pane had finished its turn. After typing a notice and Return, check that the receiver starts a turn; if only the unsent notice remains once the harness settles, retry Return without typing the notice again.",
+  "description": "Seen 2026-11-05, Claude Code, Zeno 0.21-era daemon. A receiver that had used `report --waiting ... --until-exits` ended its turn at 23:55:58. A post from 23:46 and an urgent one from 23:53 stayed unread: at 00:01 the composer held two concatenated wake notices with no dialog visible, and `msg who` said the request \"was rung, and has neither read it nor gone to work\". One manual Return started the turn.\n\nNot a_2hL5I8kn2, which was a busy pane. Here the pane had finished its turn. After typing a notice and Return, check that the receiver starts a turn; if only the unsent notice remains once the harness settles, retry Return without typing the notice again.",
   "id": "a_2vgam6tPd",
   "position": "Yuj",
   "related": [

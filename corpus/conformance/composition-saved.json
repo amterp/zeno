@@ -1,5 +1,5 @@
 {
-  "concept": "muster.composition.restorable",
+  "concept": "zeno.composition.restorable",
   "source": "authored",
   "citation": "docs/architecture.md, durability: what can be written down is written down, and a live process cannot be. The rule that a saved region is a wish checked against the daemon follows from the same section - a daemon restart returns the pane tree and each pane's directory but not the processes, so a tab named here may or may not still exist.",
   "why": "Reopening is where a saved arrangement meets a session that moved on while the app was closed. Everything in it is intent - the tabs somebody had, which was on screen, how wide each machine's half of one was - and none of it is a claim that any of it still exists. So the decision worth pinning is which of it survives the check and which tab the window opens onto, because both failure modes are silent: a tab kept for a session nobody holds renders a caption that goes nowhere, and a window that opens showing nothing ignores the keyboard without saying why.",

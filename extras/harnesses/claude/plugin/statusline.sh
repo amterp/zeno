@@ -1,5 +1,5 @@
 #!/bin/sh
-# A Claude Code statusline command that tells Muster how full this session's context is,
+# A Claude Code statusline command that tells Zeno how full this session's context is,
 # which model it is running and at what effort, what it has cost and what the session is called,
 # then draws your statusline.
 #
@@ -12,7 +12,7 @@
 # A command after it gets Claude Code's JSON on stdin, as it would have, and draws the line.
 # With none, this draws the model and how full the context is.
 #
-# Outside a Muster pane it only draws: $MUSTER_DAEMON is how a pane reaches the daemon that owns
+# Outside a Zeno pane it only draws: $ZENO_DAEMON is how a pane reaches the daemon that owns
 # it. The report reads Claude Code's JSON itself, so it needs nothing installed; drawing the line
 # with no command after this one needs jq. The report runs in the background, so a slow daemon
 # never holds the line up.
@@ -22,7 +22,7 @@
 input=$(cat; printf x)
 input=${input%x}
 
-if [ -n "$MUSTER_DAEMON" ]; then
+if [ -n "$ZENO_DAEMON" ]; then
     # Claude Code reads the line until every writer has closed it, so the background job's own
     # output goes nowhere. Redirecting only the call inside it would leave the job holding the
     # line open until the report finished. An empty --session-name first says the session has
@@ -31,7 +31,7 @@ if [ -n "$MUSTER_DAEMON" ]; then
     # context, and the pane forgets the last session's. It sends token counts and no percent:
     # Claude Code's used_percentage is of the smaller window it compacts at, and the report
     # works out the percent of the whole window from the counts.
-    { printf '%s' "$input" | "$MUSTER_DAEMON" report --agent claude --session-name '' --effort '' \
+    { printf '%s' "$input" | "$ZENO_DAEMON" report --agent claude --session-name '' --effort '' \
         --context-tokens '' \
         --from context-window-tokens=/context_window/context_window_size \
         --from-sum context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens \

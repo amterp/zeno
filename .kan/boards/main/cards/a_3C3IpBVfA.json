@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796490618857,
   "creator": "Alexander Terp",
-  "description": "When the recipient's harness hooks read messages at tool calls, `muster msg post` answers `woke`, for up to 5 minutes after the last hook read, though the message reaches the agent only at its next tool call. An agent sitting at a permission dialog makes no tool call, so the sender is told it woke an agent that cannot see the message (`crates/muster-msg/src/service.rs:3737-3743`; `docs/cli/msg.md:382`).\n\nRead by a reviewer.\n\n**Fix**\n\nReport a distinct reach for this case, such as \"at its next tool call\", and treat a blocked agent as not hooked, so it is rung in its pane.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "When the recipient's harness hooks read messages at tool calls, `zeno msg post` answers `woke`, for up to 5 minutes after the last hook read, though the message reaches the agent only at its next tool call. An agent sitting at a permission dialog makes no tool call, so the sender is told it woke an agent that cannot see the message (`crates/zeno-msg/src/service.rs:3737-3743`; `docs/cli/msg.md:382`).\n\nRead by a reviewer.\n\n**Fix**\n\nReport a distinct reach for this case, such as \"at its next tool call\", and treat a blocked agent as not hooked, so it is rung in its pane.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IpBVfA",
   "position": "YrG",
   "provenance": "approved",

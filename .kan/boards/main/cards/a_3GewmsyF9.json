@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797171389857,
   "creator": "Alexander Terp",
-  "description": "On a Linux devenv with Codex 0.175.0, Codex aborted a turn with 'This content can't be shown / We take extra care with some cybersecurity requests' and returned to an empty idle prompt ('Ask Codex to do anything'). Because no Stop/turn-end hook fired, `muster window` kept reporting the helper as `working` for 12+ hours, so Muster never fired the idle-without-reporting notice and the waiting parent stayed stranded.\n\nFix: detect when Codex aborts a turn on a content-filter refusal and returns to an empty idle prompt (via an additional hook/event or idle-prompt screen detection reconciling a stale working hook report). From tooling feedback a_3Eu55DMCX.",
+  "description": "On a Linux devenv with Codex 0.175.0, Codex aborted a turn with 'This content can't be shown / We take extra care with some cybersecurity requests' and returned to an empty idle prompt ('Ask Codex to do anything'). Because no Stop/turn-end hook fired, `zeno window` kept reporting the helper as `working` for 12+ hours, so Zeno never fired the idle-without-reporting notice and the waiting parent stayed stranded.\n\nFix: detect when Codex aborts a turn on a content-filter refusal and returns to an empty idle prompt (via an additional hook/event or idle-prompt screen detection reconciling a stale working hook report). From tooling feedback a_3Eu55DMCX.",
   "id": "a_3GewmsyF9",
   "position": "Zx",
   "provenance": "agent-approved",

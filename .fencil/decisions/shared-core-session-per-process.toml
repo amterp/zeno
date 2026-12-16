@@ -1,7 +1,7 @@
 id = "shared-core-session-per-process"
-question = "Inside Muster's single app process, does the core keep one shared session across all windows or one core session per window?"
+question = "Inside Zeno's single app process, does the core keep one shared session across all windows or one core session per window?"
 tags = ["architecture", "core", "session", "window", "process"]
-paths = ["crates/muster-seam/src/session/mod.rs", "crates/muster-seam/src/session/window.rs", "crates/muster-seam/src/session/attention.rs", "crates/muster-seam/src/session/publish.rs"]
+paths = ["crates/zeno-seam/src/session/mod.rs", "crates/zeno-seam/src/session/window.rs", "crates/zeno-seam/src/session/attention.rs", "crates/zeno-seam/src/session/publish.rs"]
 
 [[revisions]]
 id = "qi94phff"

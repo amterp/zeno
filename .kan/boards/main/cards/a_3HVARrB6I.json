@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3HXIiGI6F",
-      "body": "Landed as 9ae72ffb0: the director ends each request with 'Reply to me with muster msg post'. Live, Claude Code 2.1.347 with Haiku: baseline 2/3 (one stranded after #8, as carded), new wording 3/3 (49, 47, 47 messages). Reviewed by Claude Opus, no findings.",
+      "body": "Landed as 9ae72ffb0: the director ends each request with 'Reply to me with zeno msg post'. Live, Claude Code 2.1.347 with Haiku: baseline 2/3 (one stranded after #8, as carded), new wording 3/3 (49, 47, 47 messages). Reviewed by Claude Opus, no findings.",
       "author": "Alexander Terp",
       "created_at_millis": 1797300929680
     }
   ],
   "created_at_millis": 1797295845540,
   "creator": "Alexander Terp",
-  "description": "**Seen:** `./dev --claude-code`, `claude_code_council::a_directed_council_of_three_sessions_runs_past_forty_messages_with_nobody_leaving`, failed twice on 2026-12-14 (at 2e8874d91 and 1a3899a49) and passed once that day at 15:17. Both failures stop at the same place: the director addresses critic with #8, the wake rings (\"woke: pepper (critic, idle)\"), the critic runs `muster msg read`, then writes its review as plain text in its pane and ends its turn. Nobody is addressed, all three sit idle, and the test calls the council stranded after 180 s.\n**Not Muster:** the wake, the hook and the read all worked. The council skill already says in bold that the council hears only what you post. The sessions run Claude Code 2.1.347 on Haiku 5.5.\n**Options:** (a) run the council test's sessions on a stronger model than Haiku, at more cost per run; (b) have the test nudge a member that ends its turn without posting, which weakens what the test proves; (c) find wording in the council skill that Haiku follows, and measure it over several runs. Recommend (c) first, then (a) if it does not hold, since a person's Haiku helpers in a council would hit the same thing.",
+  "description": "**Seen:** `./dev --claude-code`, `claude_code_council::a_directed_council_of_three_sessions_runs_past_forty_messages_with_nobody_leaving`, failed twice on 2026-12-14 (at 2e8874d91 and 1a3899a49) and passed once that day at 15:17. Both failures stop at the same place: the director addresses critic with #8, the wake rings (\"woke: pepper (critic, idle)\"), the critic runs `zeno msg read`, then writes its review as plain text in its pane and ends its turn. Nobody is addressed, all three sit idle, and the test calls the council stranded after 180 s.\n**Not Zeno:** the wake, the hook and the read all worked. The council skill already says in bold that the council hears only what you post. The sessions run Claude Code 2.1.347 on Haiku 5.5.\n**Options:** (a) run the council test's sessions on a stronger model than Haiku, at more cost per run; (b) have the test nudge a member that ends its turn without posting, which weakens what the test proves; (c) find wording in the council skill that Haiku follows, and measure it over several runs. Recommend (c) first, then (a) if it does not hold, since a person's Haiku helpers in a council would hit the same thing.",
   "id": "a_3HVARrB6I",
   "position": "YyG",
   "provenance": "agent-approved",

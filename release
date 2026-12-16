@@ -1,6 +1,6 @@
 #!/usr/bin/env rad
 ---
-Cut a Muster release, from the version bump to the verified private GitHub release.
+Cut a Zeno release, from the version bump to the verified private GitHub release.
 
 Write packaging/release-notes/<version>.md first: it is the one part a script cannot do,
 and this refuses to start without it. Then './release minor' bumps the version, takes the
@@ -18,29 +18,29 @@ args:
 
     bump enum ["major", "minor", "patch"]
 
-REPO = "amterp/muster"
-CASK = "packaging/homebrew/muster.rb"
-SIGNING_REQUIREMENT = 'anchor apple generic and identifier "dev.amterp.muster" and certificate leaf[subject.OU] = "CV4835A2BN"'
+REPO = "amterp/zeno"
+CASK = "packaging/homebrew/zeno.rb"
+SIGNING_REQUIREMENT = 'anchor apple generic and identifier "dev.amterp.zeno" and certificate leaf[subject.OU] = "CV4835A2BN"'
 // Each schema whose compatible test holds it to a baseline: the daemon's own protocol, and the
 // API for other programs (MIP-10). `version` is the Rust file declaring the schema's version as
 // `constant`. `corpus` is the conversations recorded against it, and `shipped` where a release
 // keeps them as it shipped them, with the schema they were recorded against, which the corpus is
 // held to while the daemon still serves that version (docs/testing.md); the daemon's protocol
-// has none, since nothing outside Muster speaks it.
+// has none, since nothing outside Zeno speaks it.
 SCHEMAS = [
-    {"name": "daemon protocol", "schema": "proto/muster_daemon.proto",
-     "baseline": "proto/muster_daemon.v1.baseline.proto",
-     "version": "crates/muster-daemon-proto/src/version.rs", "constant": "PROTOCOL",
+    {"name": "daemon protocol", "schema": "proto/zeno_daemon.proto",
+     "baseline": "proto/zeno_daemon.v1.baseline.proto",
+     "version": "crates/zeno-daemon-proto/src/version.rs", "constant": "PROTOCOL",
      "corpus": "", "shipped": ""},
-    {"name": "API", "schema": "proto/muster_api.proto",
-     "baseline": "proto/muster_api.v0.baseline.proto",
-     "version": "crates/muster-api/src/version.rs", "constant": "API",
+    {"name": "API", "schema": "proto/zeno_api.proto",
+     "baseline": "proto/zeno_api.v0.baseline.proto",
+     "version": "crates/zeno-api/src/version.rs", "constant": "API",
      "corpus": "corpus/conformance/api-*.json", "shipped": "corpus/api-baseline"},
 ]
 SHIPPED = SCHEMAS.filter(fn(schema) schema["shipped"] != "")
 LUA_REFERENCE = "corpus/lua-baseline/reference.md"
 API_BASELINE_FILES = [
-    {"current": "proto/muster_api.features.toml", "shipped": "proto/muster_api.v0.baseline.features.toml"},
+    {"current": "proto/zeno_api.features.toml", "shipped": "proto/zeno_api.v0.baseline.features.toml"},
     {"current": "corpus/conformance/api-events.jsonl", "shipped": "corpus/api-baseline/api-events.jsonl"},
 ]
 
@@ -212,7 +212,7 @@ fn require_private_repo():
               "Check repository visibility before running a release."])
 
 fn verify_artifact(target, dir):
-    zip = "Muster-{target}-arm64.zip"
+    zip = "Zeno-{target}-arm64.zip"
     $`gh release download v{target} -R {REPO} --pattern {zip} --dir {dir} --clobber`
     sha = quiet $`shasum -a 256 {dir}/{zip}`.stdout.split(" ")[0]
     body = quiet $`gh release view v{target} -R {REPO} --json body -q .body`.stdout
@@ -221,10 +221,10 @@ fn verify_artifact(target, dir):
               "Impact: the local cask would pin a checksum that does not match what the release says.",
               "Look at https://github.com/{REPO}/releases/tag/v{target} before going further."])
     quiet $`ditto -x -k {dir}/{zip} {dir}`
-    app = "{dir}/Muster.app"
+    app = "{dir}/Zeno.app"
     requirement = "-R={SIGNING_REQUIREMENT}"
     $`codesign --verify --deep --strict {requirement} {app}` catch:
-        fail(["The downloaded app does not carry Muster's expected Developer ID signature.",
+        fail(["The downloaded app does not carry Zeno's expected Developer ID signature.",
               "Impact: refusing to execute or record an app that fails signature verification.",
               "The release stays published; do not update the local cask."])
     $`xcrun stapler validate {app}` catch:
@@ -242,8 +242,8 @@ fn verify_artifact(target, dir):
         lines += ["The release stays published; do not update the local cask."]
         fail(lines)
     plist = quiet $`/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' {app}/Contents/Info.plist`.stdout.trim()
-    cli = quiet $`{app}/Contents/MacOS/muster-cli --version`.stdout.trim()
-    if plist != target or cli != "muster {target}":
+    cli = quiet $`{app}/Contents/MacOS/zeno-cli --version`.stdout.trim()
+    if plist != target or cli != "zeno {target}":
         fail(["The published app says it is {plist}, and its CLI '{cli}', not {target}.",
               "Impact: Launch Services and the release metadata would disagree about which version is installed.",
               "The tag and Cargo.toml must have disagreed; release.yml checks this, so look at its run."])
@@ -399,7 +399,7 @@ if not committed:
         $`cp {file["current"]} {file["shipped"]}`
 
     // Keep the reference only after the gate has compared it with the last release.
-    lua_docs = $`target/debug/muster docs plugins`.stdout
+    lua_docs = $`target/debug/zeno docs plugins`.stdout
     lua_heading = "## Lua API reference\n"
     lua_start = lua_docs.index_of(lua_heading)
     if lua_start == null:
@@ -448,4 +448,4 @@ artifact_sha = verify_artifact(target, dir)
 if cask_marker_line() != "":
     point_cask_at(target, artifact_sha)
 
-print(green("\nMuster {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))
+print(green("\nZeno {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))

@@ -15,20 +15,20 @@
     },
     {
       "id": "c_3EGUPmFQ5",
-      "body": "New sighting 2026-12-09 ~05:58 on Mac (release Muster 0.31.0 daemon): castle+harbor #5 appeared twice as identical incoming messages during a Codex tool call in pane harbor (p2t9k0tja6, gpt-6.2-sol high). muster msg log showed exactly one post for #5 and muster msg read found nothing unread (indicating duplicate delivery of #5, likely at-work hook + doorbell or duplicate hook fire).",
+      "body": "New sighting 2026-12-09 ~05:58 on Mac (release Zeno 0.31.0 daemon): castle+harbor #5 appeared twice as identical incoming messages during a Codex tool call in pane harbor (p2t9k0tja6, gpt-6.2-sol high). zeno msg log showed exactly one post for #5 and zeno msg read found nothing unread (indicating duplicate delivery of #5, likely at-work hook + doorbell or duplicate hook fire).",
       "author": "Alexander Terp",
       "created_at_millis": 1796817573668
     },
     {
       "id": "c_3I4IeWS0L",
-      "body": "2026-12-15, installed 0.33.1-dev daemon (started 2026-12-13, before this round's doorbell changes): a Codex worker (lizard, gpt-6.2-sol) saw the same barley+lizard message #5 twice in its context, same sender and id; muster msg log held one, and the next muster msg read found nothing unread. Not on main, so this says nothing yet about the landed fix; check again once the installed Muster is updated. Related: a_3HLg08drW.",
+      "body": "2026-12-15, installed 0.33.1-dev daemon (started 2026-12-13, before this round's doorbell changes): a Codex worker (lizard, gpt-6.2-sol) saw the same barley+lizard message #5 twice in its context, same sender and id; zeno msg log held one, and the next zeno msg read found nothing unread. Not on main, so this says nothing yet about the landed fix; check again once the installed Zeno is updated. Related: a_3HLg08drW.",
       "author": "Alexander Terp",
       "created_at_millis": 1797379575601
     }
   ],
   "created_at_millis": 1796349005394,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-11-21 on a laptop, in an orchestrator running in a Codex pane mid-turn; the Muster version was not recorded (0.27.0 or 0.29.x). Codex received two identical urgent wake prompts for the same group and message number. The first `muster msg read` printed exactly one message. It happened shortly before a planned replacement of the running Muster, while the connected daemon still answered reads.\n\nExpected: one wake per urgent message. Cause unknown. The reporter's guess is that the same urgent message can be typed into a running Codex turn a second time before its unread cursor advances. Not verified whether the coming replacement played a part. a-codex-agent-got-a (done) saw a second wake for an already-read message on 0.13.0, and a-queued-wake-is covers a wake delivered after its message was read.\n\nFrom tooling feedback a_341RucWto.",
+  "description": "Seen 2026-11-21 on a laptop, in an orchestrator running in a Codex pane mid-turn; the Zeno version was not recorded (0.27.0 or 0.29.x). Codex received two identical urgent wake prompts for the same group and message number. The first `zeno msg read` printed exactly one message. It happened shortly before a planned replacement of the running Zeno, while the connected daemon still answered reads.\n\nExpected: one wake per urgent message. Cause unknown. The reporter's guess is that the same urgent message can be typed into a running Codex turn a second time before its unread cursor advances. Not verified whether the coming replacement played a part. a-codex-agent-got-a (done) saw a second wake for an already-read message on 0.13.0, and a-queued-wake-is covers a wake delivered after its message was read.\n\nFrom tooling feedback a_341RucWto.",
   "id": "a_3B5soO3xa",
   "position": "YzC",
   "provenance": "agent-approved",

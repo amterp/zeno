@@ -1,7 +1,7 @@
 id = "pane-link-forwarding"
 question = "What does cmd-clicking a link to a loopback port in a pane on an SSH machine open?"
 tags = ["ssh", "forward", "open-url", "panes"]
-paths = ["crates/muster-core/src/open_url.rs", "crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session/pane_io.rs", "Sources/MusterMac/MusterWindow.swift", "docs/cli/ssh.md"]
+paths = ["crates/zeno-core/src/open_url.rs", "crates/zeno-seam/src/handler.rs", "crates/zeno-seam/src/session/pane_io.rs", "Sources/ZenoMac/ZenoWindow.swift", "docs/cli/ssh.md"]
 
 [[revisions]]
 id = "fb20qtpe"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-An http(s) link to localhost, 127.0.0.1 or [::1] (explicit port, or the scheme's default) in a pane on an SSH machine is forwarded to the Mac before it opens: the window makes or reuses the forward `muster forward open` makes for that pane (ForwardSpec.opened_for_pane, same lifetime as pane-port-forward-lifetime), and opens the link with path, query and fragment kept. The local port is the link's own port when nothing answers on either loopback here, checked by connecting rather than binding, and a system-picked port otherwise. `localhost` stays `localhost` in the rewritten link; 127.0.0.1 and [::1] become 127.0.0.1. The remote target is IPv6 for [::1], and for localhost only when the clicked pane listens on that port over IPv6 alone. The forward runs off the main thread and a failure shows a sheet. Clicks are not gated by `open_urls`. Links in local panes and other links open as before.
+An http(s) link to localhost, 127.0.0.1 or [::1] (explicit port, or the scheme's default) in a pane on an SSH machine is forwarded to the Mac before it opens: the window makes or reuses the forward `zeno forward open` makes for that pane (ForwardSpec.opened_for_pane, same lifetime as pane-port-forward-lifetime), and opens the link with path, query and fragment kept. The local port is the link's own port when nothing answers on either loopback here, checked by connecting rather than binding, and a system-picked port otherwise. `localhost` stays `localhost` in the rewritten link; 127.0.0.1 and [::1] become 127.0.0.1. The remote target is IPv6 for [::1], and for localhost only when the clicked pane listens on that port over IPv6 alone. The forward runs off the main thread and a failure shows a sheet. Clicks are not gated by `open_urls`. Links in local panes and other links open as before.
 '''
 why = '''
 A localhost link printed on a devenv names the devenv's port, so opening it on the Mac reached the wrong server or none. Reusing the pane-owned forward gives it an owner and keeps repeated clicks from piling up forwards. Keeping the port and the `localhost` host preserves the origin a dev server, CORS rule, cookie or OAuth redirect was configured with; macOS browsers fall back from ::1 to 127.0.0.1 for localhost, and the forward listens on IPv4 (ssh-forward-listeners), which is also why [::1] is rewritten. A bind probe cannot detect a local wildcard listener on macOS, where SO_REUSEADDR lets a 127.0.0.1 bind succeed and shadow it, so the probe connects. `open_urls` covers programs asking to open URLs; a click is the person, as a local cmd-click already is.
@@ -26,7 +26,7 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "An http(s) link to localhost, 127.0.0.1 or [::1] (explicit port, or the scheme's default) in a pane on an SSH machine is forwarded to the Mac before it opens: the window makes or reuses the forward `muster forward open` makes for that pane (ForwardSpec.opened_for_pane, same lifetime as pane-port-forward-lifetime), and opens the link with path, query and fragment kept. The local port is the link's own port when nothing answers on either loopback here, checked by connecting rather than binding, and a system-picked port otherwise. `localhost` stays `localhost` in the rewritten link; 127.0.0.1 and [::1] become 127.0.0.1. The remote target is IPv6 for [::1], and for localhost only when the clicked pane listens on that port over IPv6 alone. The forward runs off the main thread and a failure shows a sheet. Clicks are not gated by `open_urls`, and come only from the window itself: the command socket, which programs in SSH panes reach, refuses one. A forward made while its pane closed is released and the click fails. Links in local panes and other links open as before."
+answer = "An http(s) link to localhost, 127.0.0.1 or [::1] (explicit port, or the scheme's default) in a pane on an SSH machine is forwarded to the Mac before it opens: the window makes or reuses the forward `zeno forward open` makes for that pane (ForwardSpec.opened_for_pane, same lifetime as pane-port-forward-lifetime), and opens the link with path, query and fragment kept. The local port is the link's own port when nothing answers on either loopback here, checked by connecting rather than binding, and a system-picked port otherwise. `localhost` stays `localhost` in the rewritten link; 127.0.0.1 and [::1] become 127.0.0.1. The remote target is IPv6 for [::1], and for localhost only when the clicked pane listens on that port over IPv6 alone. The forward runs off the main thread and a failure shows a sheet. Clicks are not gated by `open_urls`, and come only from the window itself: the command socket, which programs in SSH panes reach, refuses one. A forward made while its pane closed is released and the click fails. Links in local panes and other links open as before."
 why = '''
 A localhost link printed on a devenv names the devenv's port, so opening it on the Mac reached the wrong server or none. Reusing the pane-owned forward gives it an owner and keeps repeated clicks from piling up forwards. Keeping the port and the `localhost` host preserves the origin a dev server, CORS rule, cookie or OAuth redirect was configured with; macOS browsers fall back from ::1 to 127.0.0.1 for localhost, and the forward listens on IPv4 (ssh-forward-listeners), which is also why [::1] is rewritten. A bind probe cannot detect a local wildcard listener on macOS, where SO_REUSEADDR lets a 127.0.0.1 bind succeed and shadow it, so the probe connects. `open_urls` covers programs asking to open URLs; a click is the person, as a local cmd-click already is.
 '''
@@ -42,8 +42,8 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 An HTTP(S) link to localhost, 127.0.0.1, or [::1] in an SSH pane uses a pane-owned forward when
-opened by cmd-click or by muster open from that pane. It uses the link's port or the scheme's
-default. The window makes or reuses the same kind of forward as muster forward open, with the
+opened by cmd-click or by zeno open from that pane. It uses the link's port or the scheme's
+default. The window makes or reuses the same kind of forward as zeno forward open, with the
 lifetime in pane-port-forward-lifetime. It uses the link's port on the Mac when nothing answers
 there on either loopback, checked by connecting, and a system-picked port otherwise. The browser
 keeps the path, query, and fragment. The URL retains localhost and uses 127.0.0.1 for IP literals.
@@ -57,7 +57,7 @@ closed is released. Other links and opens without a recognized SSH pane need no 
 why = '''
 A localhost link printed on a devenv names the devenv's port, so opening it on the Mac reached the wrong server or none. Reusing the pane-owned forward gives it an owner and keeps repeated clicks from piling up forwards. Keeping the port and the `localhost` host preserves the origin a dev server, CORS rule, cookie or OAuth redirect was configured with; macOS browsers fall back from ::1 to 127.0.0.1 for localhost, and the forward listens on IPv4 (ssh-forward-listeners), which is also why [::1] is rewritten. A bind probe cannot detect a local wildcard listener on macOS, where SO_REUSEADDR lets a 127.0.0.1 bind succeed and shadow it, so the probe connects. `open_urls` covers programs asking to open URLs; a click is the person, as a local cmd-click already is.
 '''
-change = "Use the pane-owned forward when an SSH pane opens a loopback link through muster open."
+change = "Use the pane-owned forward when an SSH pane opens a loopback link through zeno open."
 
 [[revisions]]
 id = "iucgfhmr"
@@ -69,9 +69,9 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 An HTTP(S) link to localhost, 127.0.0.1, or [::1] in an SSH pane uses a pane-owned forward when
-opened by cmd-click, by muster open from that pane, or from a canvas on an SSH machine: a Markdown
+opened by cmd-click, by zeno open from that pane, or from a canvas on an SSH machine: a Markdown
 or HTML canvas's link, a URL canvas's Cmd-clicked link, and its Open in Browser. It uses the link's
-port or the scheme's default. The window makes or reuses the same kind of forward as muster forward
+port or the scheme's default. The window makes or reuses the same kind of forward as zeno forward
 open, with the lifetime in pane-port-forward-lifetime. It uses the link's port on the Mac when
 nothing answers there on either loopback, checked by connecting, and a system-picked port otherwise.
 The browser keeps the path, query, and fragment. The URL retains localhost and uses 127.0.0.1 for IP

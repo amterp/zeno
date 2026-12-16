@@ -8,10 +8,10 @@
   "column": "backlog-lo",
   "created_at_millis": 1796885635236,
   "creator": "Alexander Terp",
-  "description": "muster_core::duration::parse currently refuses '1d' (e.g. --catch-up 1d) while accepting '24h'. Consider adding 'd' unit cleanly.",
+  "description": "zeno_core::duration::parse currently refuses '1d' (e.g. --catch-up 1d) while accepting '24h'. Consider adding 'd' unit cleanly.",
   "id": "a_3Ej30IMfb",
   "position": "b5m",
-  "title": "Support d (days) unit in Muster duration parser",
+  "title": "Support d (days) unit in Zeno duration parser",
   "type": "enhancement",
   "updated_at_millis": 1796885635236,
   "history": [

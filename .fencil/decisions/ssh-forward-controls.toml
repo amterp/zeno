@@ -1,7 +1,7 @@
 id = "ssh-forward-controls"
 question = "How do users add, inspect and remove daemon-owned SSH forwards?"
 tags = ["ssh", "cli", "forward"]
-paths = ["crates/muster-cli/src/forward.rs", "docs/cli/ssh.md"]
+paths = ["crates/zeno-cli/src/forward.rs", "docs/cli/ssh.md"]
 
 [[revisions]]
 id = "ssuhhzy1"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The coordinator accepts muster forward add MACHINE with one of --local and --remote to name
+The coordinator accepts zeno forward add MACHINE with one of --local and --remote to name
 the listener and --to to name its target. Port 0 assigns a port. Add prints the bound endpoint
 and an ID. Forward list and forward remove manage the same table without a window. A window
 read displays forwards for the SSH machines it shows. The windowless read displays forwards

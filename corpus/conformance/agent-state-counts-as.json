@@ -1,7 +1,7 @@
 {
   "concept": "agentState.countsAs",
   "source": "authored",
-  "citation": "proto/muster.proto, WatchPanes.until; kan a_2M9T8O6dL",
+  "citation": "proto/zeno.proto, WatchPanes.until; kan a_2M9T8O6dL",
   "why": "A caller waiting on an agent names the state it is waiting for, and the window answers when a watched pane is in it. The question this pins is what 'in it' means, because the window paints five words and two of them describe one agent: `done` is `idle` on a pane nobody has looked at. A wait that took the words literally would depend on where somebody's cursor was.",
   "cases": [
     {
@@ -48,7 +48,7 @@
     },
     {
       "name": "an agent waiting on its own work has not finished",
-      "why": "A caller waiting for `idle` wants the agent done with its work, and `muster pane wait --until idle` is how an orchestrator waits for one. An agent that ended its turn to wait on its own gate would otherwise answer that wait while the gate still runs.",
+      "why": "A caller waiting for `idle` wants the agent done with its work, and `zeno pane wait --until idle` is how an orchestrator waits for one. An agent that ended its turn to wait on its own gate would otherwise answer that wait while the gate still runs.",
       "given": { "state": "waiting", "wanted": "idle" },
       "expect": { "counts": false }
     },

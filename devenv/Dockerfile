@@ -1,11 +1,11 @@
-# The remote half of Muster's workflow, and the fixture the remote path is tested
+# The remote half of Zeno's workflow, and the fixture the remote path is tested
 # against. One artifact serves both, so the environment developed against and the one
 # the tests assert on cannot drift.
 #
 # Build context is the repo root, for the entrypoint.
 #
-# **No daemon is installed here, and that absence is the fixture.** Muster puts its own
-# muster-daemon on a machine it attaches to, so a devenv that arrived with one would test
+# **No daemon is installed here, and that absence is the fixture.** Zeno puts its own
+# zeno-daemon on a machine it attaches to, so a devenv that arrived with one would test
 # the adopt path and never the install path - and a person setting up a real devenv installs
 # nothing either. `./dev --ssh` runs the remote tests against exactly what is built here.
 
@@ -33,7 +33,7 @@ RUN printf '%s\n' \
         'PermitRootLogin no' \
         'AllowUsers dev' \
         'GatewayPorts yes' \
-        'AcceptEnv MUSTER_*' \
+        'AcceptEnv ZENO_*' \
         'AcceptEnv COLORTERM TERM_PROGRAM TERM_PROGRAM_VERSION' \
     > /etc/ssh/sshd_config.d/devenv.conf
 
@@ -43,7 +43,7 @@ RUN test -n "${DEV_PUBKEY}" \
     && chown dev:dev /home/dev/.ssh/authorized_keys
 
 # Root for exactly one thing: infocmp as root keeping the caller's TERMINFO, which is what
-# Ghostty's sudo wrapper asks for. crates/muster-daemon/tests/daemon/devenv_terminfo.rs runs it
+# Ghostty's sudo wrapper asks for. crates/zeno-daemon/tests/daemon/devenv_terminfo.rs runs it
 # through the wrapper. Scoped to the one command rather than NOPASSWD: ALL, for the same reason
 # sshd refuses passwords above. sshd's second AcceptEnv line is for the names Ghostty's ssh
 # wrapper forwards.

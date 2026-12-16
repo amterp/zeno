@@ -1,7 +1,7 @@
 id = "window-json-tab-layout-drops-regions"
-question = "How does `muster window --json` represent a tab's layout once panes from multiple machines can interleave in one split tree?"
+question = "How does `zeno window --json` represent a tab's layout once panes from multiple machines can interleave in one split tree?"
 tags = ["cli", "json", "spanning-tabs", "layout"]
-paths = ["crates/muster-cli/src/render.rs", "docs/cli/window.md", "docs/mip/0008-panes-across-machines.md"]
+paths = ["crates/zeno-cli/src/render.rs", "docs/cli/window.md", "docs/mip/0008-panes-across-machines.md"]
 
 [[revisions]]
 id = "kgymbghh"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-`muster window --json` dropped `regions[]` and `tabs[].regions` rather than keeping them beside the tree. Each tab carries a single `layout` tree whose leaves name `pane` and `daemon` (marking an unreachable placeholder leaf `"unreachable": true`), published for the on-screen tab and for every tab when `--layout` is given.
+`zeno window --json` dropped `regions[]` and `tabs[].regions` rather than keeping them beside the tree. Each tab carries a single `layout` tree whose leaves name `pane` and `daemon` (marking an unreachable placeholder leaf `"unreachable": true`), published for the on-screen tab and for every tab when `--layout` is given.
 '''
 why = '''
 A list of per-machine regions cannot describe a tab whose machines interleave, so keeping `regions[]` for a transition release (the rejected alternative) would publish wrong data for the very tabs MIP-8 enables.

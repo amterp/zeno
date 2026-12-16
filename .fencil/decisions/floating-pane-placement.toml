@@ -1,7 +1,7 @@
 id = "floating-pane-placement"
 question = "How does a daemon store tiled, floating and hidden pane placement?"
 tags = ["daemon", "panes", "layout"]
-paths = ["crates/muster-daemon/src/tab_layout.rs", "crates/muster-daemon/src/persist.rs", "proto/muster_daemon.proto"]
+paths = ["crates/zeno-daemon/src/tab_layout.rs", "crates/zeno-daemon/src/persist.rs", "proto/zeno_daemon.proto"]
 
 [[revisions]]
 id = "zah6dmhj"

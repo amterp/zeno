@@ -6,7 +6,7 @@ has to tell apart, writing everything it printed to <out>/raw, and the byte offs
 was reached at to <out>/marks.json, with the harness's id and version.
 
     python3 tools/detection-capture.py [--harness claude] [--size 100x30] [--only a,b] <out>
-    cargo run -q -p muster-detect --example render_capture -- <out>
+    cargo run -q -p zeno-detect --example render_capture -- <out>
 
 The second renders each marked moment through the terminal the daemon runs and prints the corpus
 cases, named "<harness> <version>: <state>". Read them before committing: a screen can carry a
@@ -50,7 +50,7 @@ and `image`. The commands phase needs a conversation from an earlier phase. Chec
 running Gemini 3.8 Flash (Low). `--only draft,image` takes no model turns. With `--conversation
 ID`, the recipe opens that agy conversation and stops at the composer unless phases are named.
 
-`image`, for both, pastes image paths quoted as Muster quotes them for Ctrl+V, and sends nothing.
+`image`, for both, pastes image paths quoted as Zeno quotes them for Ctrl+V, and sends nothing.
 
 It spends a few short requests against whatever account the harness is logged in to, and runs it
 in <out>, which it trusts when asked. Nothing is sent to the network by this script itself.
@@ -173,7 +173,7 @@ def paste_images(capture: Capture) -> None:
         path = capture.out / file
         if exists:
             path.write_bytes(png)
-        # As quoted_image_path in crates/muster-core/src/input/image.rs.
+        # As quoted_image_path in crates/zeno-core/src/input/image.rs.
         quoted = re.sub(r'([\\"$`])', r"\\\1", str(path))
         capture.send(f'\x1b[200~"{quoted}"\x1b[201~')
         capture.pump(3)
@@ -374,7 +374,7 @@ def claude_bash(capture: Capture) -> None:
 
 CLAUDE = Harness(
     argv=lambda out: ["claude", "--permission-mode", "default"],
-    strip=("CLAUDE", "MUSTER_"),
+    strip=("CLAUDE", "ZENO_"),
     start=claude_start,
     phases={
         "menus": claude_menus,
@@ -456,7 +456,7 @@ def claude_signin(capture: Capture) -> None:
 
 CLAUDE_STARTUP = Harness(
     argv=lambda out: ["claude", "--dangerously-skip-permissions"],
-    strip=("CLAUDE", "MUSTER_"),
+    strip=("CLAUDE", "ZENO_"),
     start=claude_startup,
     phases={},
     environment=lambda out: claude_fresh(out, api_key=True),
@@ -466,7 +466,7 @@ CLAUDE_STARTUP = Harness(
 
 CLAUDE_SIGNIN = Harness(
     argv=lambda out: ["claude"],
-    strip=("CLAUDE", "MUSTER_"),
+    strip=("CLAUDE", "ZENO_"),
     start=claude_signin,
     phases={},
     environment=lambda out: claude_fresh(out, api_key=False),
@@ -566,7 +566,7 @@ CODEX = Harness(
         "-a", "on-request",
         "-s", "read-only",
     ],
-    strip=("CODEX_", "MUSTER_"),
+    strip=("CODEX_", "ZENO_"),
     start=codex_start,
     phases={"draft": codex_draft, "approval": codex_approval, "turn": codex_turn, "steer": codex_steer},
 )
@@ -664,7 +664,7 @@ def codex_pickers(capture: Capture) -> None:
 
 CODEX_PICKERS = Harness(
     argv=lambda out: ["codex", "--no-daemon"],
-    strip=("CODEX_", "MUSTER_"),
+    strip=("CODEX_", "ZENO_"),
     start=codex_pickers,
     phases={},
     environment=codex_pickers_environment,
@@ -674,7 +674,7 @@ CODEX_PICKERS = Harness(
 
 CODEX_STARTUP = Harness(
     argv=lambda out: ["codex", "--no-daemon"],
-    strip=("CODEX_", "MUSTER_"),
+    strip=("CODEX_", "ZENO_"),
     start=codex_startup,
     phases={},
     environment=codex_startup_environment,
@@ -684,7 +684,7 @@ CODEX_STARTUP = Harness(
 
 CODEX_UPDATE = Harness(
     argv=lambda out: ["codex", "--no-daemon"],
-    strip=("CODEX_", "MUSTER_"),
+    strip=("CODEX_", "ZENO_"),
     start=codex_update,
     phases={},
     environment=codex_update_environment,
@@ -694,7 +694,7 @@ CODEX_UPDATE = Harness(
 
 CODEX_SIGNIN = Harness(
     argv=lambda out: ["codex", "--no-daemon"],
-    strip=("CODEX_", "MUSTER_"),
+    strip=("CODEX_", "ZENO_"),
     start=codex_signin,
     phases={},
     environment=lambda out: codex_home(out, ""),
@@ -837,7 +837,7 @@ def opencode_start_of_turn(capture: Capture) -> None:
 
 OPENCODE = Harness(
     argv=lambda out: ["opencode", "-m", OPENCODE_MODEL],
-    strip=("OPENCODE", "MUSTER_"),
+    strip=("OPENCODE", "ZENO_"),
     start=opencode_start,
     phases={
         "draft": opencode_draft,
@@ -902,7 +902,7 @@ def agy_draft(capture: Capture) -> None:
 
 
 def agy_turn(capture: Capture) -> None:
-    agy_submit(capture, "Reply with exactly MUSTER-AGY-OK.")
+    agy_submit(capture, "Reply with exactly ZENO-AGY-OK.")
     agy_expect(capture, "esc to cancel")
     capture.mark("working", "working", "A new turn draws a spinner above the composer.")
     agy_expect(capture, "? for shortcuts", 45)
@@ -910,7 +910,7 @@ def agy_turn(capture: Capture) -> None:
 
 
 def agy_approval(capture: Capture) -> None:
-    agy_submit(capture, "Use your shell tool to run exactly: printf muster-approval")
+    agy_submit(capture, "Use your shell tool to run exactly: printf zeno-approval")
     agy_expect(capture, "No, cancel", 45)
     capture.mark("command approval", "blocked", "Return approves a command while this dialog is open.")
     capture.send("\x1b")
@@ -932,7 +932,7 @@ def agy_interrupt(capture: Capture) -> None:
 
 
 def agy_commands(capture: Capture) -> None:
-    agy_submit(capture, "/rename Muster Capture")
+    agy_submit(capture, "/rename Zeno Capture")
     capture.pump(1)
     capture.mark("one Return on /rename", "idle", "One Return submits the whole rename command.")
     for suffix in ("", " keep the animal names"):
@@ -953,7 +953,7 @@ def agy_commands(capture: Capture) -> None:
 
 AGY = Harness(
     argv=agy_argv,
-    strip=("AGY_", "ANTIGRAVITY_", "CLAUDE_", "CODEX_", "MUSTER_"),
+    strip=("AGY_", "ANTIGRAVITY_", "CLAUDE_", "CODEX_", "ZENO_"),
     start=agy_start,
     phases={"turn": agy_turn, "approval": agy_approval, "commands": agy_commands,
             "interrupt": agy_interrupt, "draft": agy_draft, "image": paste_images},

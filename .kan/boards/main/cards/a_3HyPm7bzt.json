@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-plugin-stop",
+  "alias": "zeno-plugin-stop",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -16,11 +16,11 @@
   ],
   "created_at_millis": 1797365549817,
   "creator": "Alexander Terp",
-  "description": "`muster lua --watch --daemon local --name theme_switcher` printed \"Stop it with muster plugin stop theme_switcher\". From an SSH pane, `muster plugin stop theme_switcher --daemon local` failed with \"unexpected argument '--daemon' found\". Without the flag, the stop asked the remote daemon first, which answered \"this daemon has no plugin theme_switcher\" and then printed the local daemon's whole plugin list, though the local daemon had stopped it.\n\nAccept `--daemon` as `muster lua` and `muster action run` do, and print nothing from a daemon that did not hold the plugin when another one stopped it.\n\nStays ai-proposed: the flag adds to the CLI.\n\nRaised from tooling feedback a_3Hx41gsIb (2026-12-15).",
+  "description": "`zeno lua --watch --daemon local --name theme_switcher` printed \"Stop it with zeno plugin stop theme_switcher\". From an SSH pane, `zeno plugin stop theme_switcher --daemon local` failed with \"unexpected argument '--daemon' found\". Without the flag, the stop asked the remote daemon first, which answered \"this daemon has no plugin theme_switcher\" and then printed the local daemon's whole plugin list, though the local daemon had stopped it.\n\nAccept `--daemon` as `zeno lua` and `zeno action run` do, and print nothing from a daemon that did not hold the plugin when another one stopped it.\n\nStays ai-proposed: the flag adds to the CLI.\n\nRaised from tooling feedback a_3Hx41gsIb (2026-12-15).",
   "id": "a_3HyPm7bzt",
   "position": "Zzzx",
   "provenance": "approved",
-  "title": "muster plugin stop takes no --daemon, and prints another daemon's plugin list",
+  "title": "zeno plugin stop takes no --daemon, and prints another daemon's plugin list",
   "type": "bug",
   "updated_at_millis": 1797395083316,
   "history": [

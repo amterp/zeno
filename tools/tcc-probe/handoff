@@ -39,7 +39,7 @@ PLIST
 
 arms="kept opened moved moved-own deleted deleted-own updated updated-del linked-del"
 for arm in $arms; do
-  id="dev.muster.tccprobe.$arm"
+  id="dev.zeno.tccprobe.$arm"
   outer="$root/$arm/Outer.app"
   helper "$outer" "$id"
   helper "$outer/Contents/Library/Old.app" "$id.old"
@@ -69,7 +69,7 @@ for arm in $arms; do touch "$root/$arm.before"; done
 sleep 4
 for arm in $arms; do
   library="$root/$arm/Outer.app/Contents/Library"
-  id="dev.muster.tccprobe.$arm"
+  id="dev.zeno.tccprobe.$arm"
   old="$library/Old.app" aside="$root/$arm/aside.app"
   case "$arm" in kept | opened) ;; *) mv "$old" "$aside" ;; esac
   # Only the executable: it is the file macOS holds on to, and nothing else has to go.

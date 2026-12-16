@@ -115,5 +115,5 @@ A repeat of an unanswered use can recover a late result without a second line. A
 itself reported interruption needs a new use to deliver, even if that might type twice. Keeping the prompt in the scheduled row lets the successor deliver it without
 publishing the text to subscribers or the sidebar.
 '''
-change = "Superseded: the wake plugin and `muster wake` are removed, and `muster schedule` runs a command at a set time instead."
-superseded_by = ["muster-schedule"]
+change = "Superseded: the wake plugin and `zeno wake` are removed, and `zeno schedule` runs a command at a set time instead."
+superseded_by = ["zeno-schedule"]

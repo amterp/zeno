@@ -1,7 +1,7 @@
 id = "split-onto-machine-menu"
 question = "What does a pane's right-click menu offer for splitting onto another machine?"
 tags = ["ui", "menus", "spanning-tabs", "remote"]
-paths = ["docs/mip/0008-panes-across-machines.md", "crates/muster-seam/src/handler.rs"]
+paths = ["docs/mip/0008-panes-across-machines.md", "crates/zeno-seam/src/handler.rs"]
 
 [[revisions]]
 id = "b2kqj5v2"

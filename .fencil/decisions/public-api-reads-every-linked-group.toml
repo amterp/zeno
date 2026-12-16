@@ -1,7 +1,7 @@
 id = "public-api-reads-every-linked-group"
 question = "Can a public API client read every message group on the daemon and its linked machines, or only groups the human belongs to?"
 tags = ["api", "messaging", "linked", "visibility"]
-paths = ["crates/muster-daemon/src/api/followed.rs", "crates/muster-daemon/src/api/messages.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+paths = ["crates/zeno-daemon/src/api/followed.rs", "crates/zeno-daemon/src/api/messages.rs", "proto/zeno_api.proto", "docs/cli/api.md"]
 
 [[revisions]]
 id = "meleao4i"

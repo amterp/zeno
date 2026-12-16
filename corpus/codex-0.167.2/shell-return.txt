@@ -1,13 +1,13 @@
 Codex 0.167.2, macOS arm64, 2026-11-13. This checkout's daemon and CLI, 80x24 pane.
 Fresh isolated project and home. Provider at 127.0.0.1:9; no model is contacted.
 After startup dialogs are accepted:
-  muster pane send --pane $PANE --key shift+1 --no-window
-  muster pane send --pane $PANE "printf shell-ok > $PROBE_ROOT/shell-marker" --enter --no-window
+  zeno pane send --pane $PANE --key shift+1 --no-window
+  zeno pane send --pane $PANE "printf shell-ok > $PROBE_ROOT/shell-marker" --enter --no-window
   shell-marker appears and contains shell-ok.
-  muster pane send --pane $PANE --key shift+1 --no-window
-  muster pane send --pane $PANE "printf named-ok > $PROBE_ROOT/named-marker" --no-window
+  zeno pane send --pane $PANE --key shift+1 --no-window
+  zeno pane send --pane $PANE "printf named-ok > $PROBE_ROOT/named-marker" --no-window
   named-marker does not exist yet.
-  muster pane send --pane $PANE --key enter --no-window
+  zeno pane send --pane $PANE --key enter --no-window
   named-marker appears and contains named-ok.
 Every command exits 0. Shell mode is entered by an actual exclamation key, not a paste.
 
@@ -44,7 +44,7 @@ Every command exits 0. Shell mode is entered by an actual exclamation key, not a
      $PROBE_ROOT/project
 
 • You ran printf shell-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/
-  │ muster-slot4c-keys-oi8he32i/shell-marker
+  │ zeno-slot4c-keys-oi8he32i/shell-marker
   └ (no output)
 
   Worked for <1s • 09:13
@@ -71,7 +71,7 @@ Every command exits 0. Shell mode is entered by an actual exclamation key, not a
      $PROBE_ROOT/project
 
 • You ran printf shell-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/
-  │ muster-slot4c-keys-oi8he32i/shell-marker
+  │ zeno-slot4c-keys-oi8he32i/shell-marker
   └ (no output)
 
   Worked for <1s • 09:13
@@ -85,7 +85,7 @@ Every command exits 0. Shell mode is entered by an actual exclamation key, not a
 
 
 
-! printf named-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/muster-
+! printf named-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/zeno-
   slot4c-keys-oi8he32i/named-marker
 
   dummy default · $PROBE_ROOT/project
@@ -98,13 +98,13 @@ Every command exits 0. Shell mode is entered by an actual exclamation key, not a
      $PROBE_ROOT/project
 
 • You ran printf shell-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/
-  │ muster-slot4c-keys-oi8he32i/shell-marker
+  │ zeno-slot4c-keys-oi8he32i/shell-marker
   └ (no output)
 
   Worked for <1s • 09:13
 
 • You ran printf named-ok > /var/folders/5p/tw1cmgbs6xnd5wl087xjm9sc0000gn/T/
-  │ muster-slot4c-keys-oi8he32i/named-marker
+  │ zeno-slot4c-keys-oi8he32i/named-marker
   └ (no output)
 
   Worked for <1s • 09:13

@@ -1,0 +1,56 @@
+#!/bin/sh
+ctl= near= far= operation= master=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -S) ctl="$2"; shift 2 ;;
+        -L|-R) near="${2%%:*}"; far="${2#*:}"; shift 2 ;;
+        -O) operation="$2"; shift 2 ;;
+        -M) master=yes; shift ;;
+        -N) shift ;;
+        -o|-F) shift 2 ;;
+        *) break ;;
+    esac
+done
+
+case "$operation" in
+    check) test -f "$ctl" && kill -0 "$(cat "$ctl")" 2>/dev/null; exit ;;
+    exit)
+        if test -f "$ctl"; then
+            kill -KILL "$(cat "$ctl")" 2>/dev/null
+            rm -f "$ctl"
+        fi
+        exit 0 ;;
+    forward) test -f "$ctl" && ln -s "$far" "$near"; exit ;;
+    cancel) test -h "$near" && test "$(readlink "$near")" = "$far" && rm -f "$near"; exit ;;
+esac
+
+# A command over the master runs here, in the far machine's home, when a test names one; the
+# far machine is this one. The first environment query of a test that makes a `hold` file under
+# ZENO_TEST_HELD_QUERY waits until that file is gone, then answers with a home of its own.
+if [ "$master" != yes ]; then
+    held="$ZENO_TEST_HELD_QUERY"
+    if [ "$2" = env ] && [ -n "$held" ] && [ -e "$held/hold" ] && mkdir "$held/waiting" 2>/dev/null
+    then
+        while [ -e "$held/hold" ]; do sleep 0.02; done
+        : > "$held/answered"
+        HOME="$held/home" exec env
+    fi
+    if [ -n "$ZENO_TEST_FAR_HOME" ] && [ "$#" -gt 1 ]; then
+        shift
+        HOME="$ZENO_TEST_FAR_HOME" exec /bin/sh -c "$*"
+    fi
+    exit 0
+fi
+printf '%s\n' "$1" >> "$ZENO_TEST_SSH_LOG"
+case "$1" in
+    auth) printf 'Trying key\nauth: Permission denied (publickey).\n' >&2; exit 255 ;;
+    changed-key) printf 'Host key verification failed.\n' >&2; exit 255 ;;
+    offline) printf 'ssh: connect to host offline: Network is unreachable\n' >&2; exit 255 ;;
+esac
+# In real ssh's order: the forwarded socket, then the control file, whole. OpenSSH 10.2 makes the
+# control file 0.3 to 1.6 ms after the socket; ZENO_TEST_SSH_CONTROL_LATE widens the gap, in
+# seconds.
+ln -s "$far" "$near" || exit 255
+if [ -n "$ZENO_TEST_SSH_CONTROL_LATE" ]; then sleep "$ZENO_TEST_SSH_CONTROL_LATE"; fi
+echo "$$" > "$ctl.new" && mv "$ctl.new" "$ctl" || exit 255
+exec sleep 600

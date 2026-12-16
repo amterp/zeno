@@ -1,8 +1,8 @@
 {
-  "concept": "muster.bindings.default",
+  "concept": "zeno.bindings.default",
   "source": "authored",
-  "citation": "Ghostty's own defaults, which Muster matches wherever Ghostty has an answer: cmd+d and cmd+shift+d for splits, cmd+w to close, cmd+[ and cmd+] to step, cmd+opt+arrow to select a neighbour, cmd+t for a tab. The two Ghostty has no answer for are ours: resize on cmd+ctrl+shift+arrow, and zoom on cmd+shift+return.",
-  "why": "Somebody arriving from the terminal Muster embeds should not have to learn a second set of chords for the same actions, and a default that quietly drifts from Ghostty's is worse than one that never matched - it works everywhere except the one place muscle memory sends it. The two Muster invents follow the pattern rather than filling gaps at random: resize is focus with one more finger, so moving to a pane and growing it are the same hand position and a mistyped focus cannot resize. This is the policy half of Stage 3; what a shell does with these is its own, and turning a chord into a menu item is pinned in the shell's tests.",
+  "citation": "Ghostty's own defaults, which Zeno matches wherever Ghostty has an answer: cmd+d and cmd+shift+d for splits, cmd+w to close, cmd+[ and cmd+] to step, cmd+opt+arrow to select a neighbour, cmd+t for a tab. The two Ghostty has no answer for are ours: resize on cmd+ctrl+shift+arrow, and zoom on cmd+shift+return.",
+  "why": "Somebody arriving from the terminal Zeno embeds should not have to learn a second set of chords for the same actions, and a default that quietly drifts from Ghostty's is worse than one that never matched - it works everywhere except the one place muscle memory sends it. The two Zeno invents follow the pattern rather than filling gaps at random: resize is focus with one more finger, so moving to a pane and growing it are the same hand position and a mistyped focus cannot resize. This is the policy half of Stage 3; what a shell does with these is its own, and turning a chord into a menu item is pinned in the shell's tests.",
   "cases": [
     {
       "name": "the splits, on Ghostty's own chords",
@@ -154,7 +154,7 @@
     },
     {
       "name": "Ghostty's own binding actions ship on Ghostty's macOS chords",
-      "why": "Somebody arriving from Ghostty already has these in their hands: the four scrolls on cmd with home, end and the page keys, the prompt jumps on cmd+shift and the arrows, and select all on cmd+a. A different chord for the same act in the terminal Muster embeds would be a second thing to learn for nothing. Clear screen is on cmd+k, as in Ghostty and every macOS terminal (Fencil `clear-screen-chord`). `reset_terminal` ships on none, as in Ghostty, and the whole-table case names it.",
+      "why": "Somebody arriving from Ghostty already has these in their hands: the four scrolls on cmd with home, end and the page keys, the prompt jumps on cmd+shift and the arrows, and select all on cmd+a. A different chord for the same act in the terminal Zeno embeds would be a second thing to learn for nothing. Clear screen is on cmd+k, as in Ghostty and every macOS terminal (Fencil `clear-screen-chord`). `reset_terminal` ships on none, as in Ghostty, and the whole-table case names it.",
       "given": {
         "actions": [
           "scroll_to_top",
@@ -182,7 +182,7 @@
     },
     {
       "name": "stepping through tabs, one finger up from stepping through panes",
-      "why": "Ghostty's own chords, and the shape says what they do: stepping panes is ⌘[ and ⌘], so stepping tabs is the same gesture with shift. Somebody arriving from the terminal Muster embeds already has this in their hands, and the two pairs being one modifier apart is what makes the pair of them memorable rather than two arbitrary chords.",
+      "why": "Ghostty's own chords, and the shape says what they do: stepping panes is ⌘[ and ⌘], so stepping tabs is the same gesture with shift. Somebody arriving from the terminal Zeno embeds already has this in their hands, and the two pairs being one modifier apart is what makes the pair of them memorable rather than two arbitrary chords.",
       "given": {
         "actions": [
           "next_tab",
@@ -198,7 +198,7 @@
     },
     {
       "name": "the numbered chords, where every tabbed application on this platform puts them",
-      "why": "⌘1 to ⌘9 is not a Ghostty convention so much as a platform one - browsers, editors and terminals all have it - so a chord Muster invented instead would be the one thing in the window somebody had to look up. As there, ⌘N names the Nth tab. Where Muster goes further is the press after it: with the modifier still held, a second digit names that pane inside the tab, because the unit of this product is an agent and an agent is a pane. The actions are called numbered_chord_N rather than after a tab or a pane, since which one a press names depends on the press before it.",
+      "why": "⌘1 to ⌘9 is not a Ghostty convention so much as a platform one - browsers, editors and terminals all have it - so a chord Zeno invented instead would be the one thing in the window somebody had to look up. As there, ⌘N names the Nth tab. Where Zeno goes further is the press after it: with the modifier still held, a second digit names that pane inside the tab, because the unit of this product is an agent and an agent is a pane. The actions are called numbered_chord_N rather than after a tab or a pane, since which one a press names depends on the press before it.",
       "given": {
         "actions": [
           "numbered_chord_1",
@@ -216,7 +216,7 @@
     },
     {
       "name": "going to the pane that asked is one chord, on a key free in both keymaps",
-      "why": "The attention desideratum: when an agent needs you, one keystroke lands you on the pane that asked. Ghostty has no equivalent, since it has no idea of an agent waiting, so the chord is Muster's own. Cmd+Shift+A is free in Muster's defaults and in Ghostty's on macOS, reads as asking, and is where Slack puts the same jump, All Unreads.",
+      "why": "The attention desideratum: when an agent needs you, one keystroke lands you on the pane that asked. Ghostty has no equivalent, since it has no idea of an agent waiting, so the chord is Zeno's own. Cmd+Shift+A is free in Zeno's defaults and in Ghostty's on macOS, reads as asking, and is where Slack puts the same jump, All Unreads.",
       "given": {
         "actions": [
           "focus_asking"
@@ -260,7 +260,7 @@
     },
     {
       "name": "default chords are unique and thirty actions ship without a chord",
-      "why": "Two actions on the same chord is one of them silently never firing - which on macOS shows up as a menu item that looks bound and does nothing. So distinct chords has to equal bound actions exactly.\n\nThirty actions ship without a chord. The quick terminal has an opt-in global hotkey. Mark as Unread is available in menus and the omni bar, and anyone who wants a chord can choose one in `[keymap]`. Add to Zoom, Remove from Zoom, and Unzoom Tab can be bound separately. Seven are floating pane commands offered in menus and scripts. Muster's chords are Ghostty's, and Ghostty has `new_split:left` and `new_split:up` as actions and ships neither on one - so shipping a chord for them would be Muster inventing a shortcut the terminal it embeds chose not to. `move_pane_to_new_tab` is the third and is Muster's own call: it is the newest action here, and a chord invented for one nobody has asked to reach by keyboard is a chord taken from whatever wants it later. `close_tab` is the fourth and is unbound for what it does rather than for who asked: it ends every pane in the tab, and a chord that destroys several panes is one somebody reaches by accident - so cmd+w stays on `close_pane`, where the damage is one pane. `reopen_window` is the fifth: ⌘⇧T is what a browser puts on reopening what ⌘W closed, which in Muster is a pane, so the chord is `reopen_pane`'s - binding it to a window as well would make one keystroke mean two things. `quit_and_close_sessions` is the sixth and is the only one unbound for safety rather than for parity: every other action here is undone by doing it again, and that one ends processes holding somebody's work. `reset_terminal` is the seventh, as it is in Ghostty: it throws away the pane's screen and modes, and a chord for that is one somebody finds by losing their screen. `compact_pane` is the eighth and Muster's own call, as `move_pane_to_new_tab` is: Ghostty has nothing like it, and compacting an agent is something somebody reaches for from a menu or a script far more than from the keys. `hide_pane` and `quiet_pane` are the ninth and tenth, for the same reason: each is about one pane somebody picks out, from its right-click menu or in the script that made it, far more than from the keys. `upgrade_muster` is the eleventh: it is reached for once a release, and a chord for it would be one taken from something used every day. `restart_agent` is the twelfth: it ends an agent, and asks first, so a chord would only open a question somebody reaches for from the agent's right-click menu or its stuck notice. `clear_pane` is the thirteenth: it throws an agent's context away, and a chord for that is one somebody finds by losing a conversation. `hide_tab` is the fourteenth, for the reason `hide_pane` is: it is about one tab somebody picks out, from its right-click menu or a script. `reconnect_ssh` is the fifteenth, for the reason `upgrade_muster` is: it is reached for when a connection has gone bad, from its warning or the omni bar. `canvas_reload`, `canvas_back` and `canvas_forward` are the last three: a browser's chords for back and forward are ⌘[ and ⌘], which here move between panes, and each of the three has a button in the strip above the page. `canvas_focus_url` is the one of the four that ships bound, on ⌘L, and only a URL canvas with the keyboard answers it. They are all still published, because a shell builds its menu from this list and on macOS an action with no menu item is one nothing can reach: what they ship without is the shortcut, not the action. Anything else falling off the bound count is a chord lost by accident.",
+      "why": "Two actions on the same chord is one of them silently never firing - which on macOS shows up as a menu item that looks bound and does nothing. So distinct chords has to equal bound actions exactly.\n\nThirty actions ship without a chord. The quick terminal has an opt-in global hotkey. Mark as Unread is available in menus and the omni bar, and anyone who wants a chord can choose one in `[keymap]`. Add to Zoom, Remove from Zoom, and Unzoom Tab can be bound separately. Seven are floating pane commands offered in menus and scripts. Zeno's chords are Ghostty's, and Ghostty has `new_split:left` and `new_split:up` as actions and ships neither on one - so shipping a chord for them would be Zeno inventing a shortcut the terminal it embeds chose not to. `move_pane_to_new_tab` is the third and is Zeno's own call: it is the newest action here, and a chord invented for one nobody has asked to reach by keyboard is a chord taken from whatever wants it later. `close_tab` is the fourth and is unbound for what it does rather than for who asked: it ends every pane in the tab, and a chord that destroys several panes is one somebody reaches by accident - so cmd+w stays on `close_pane`, where the damage is one pane. `reopen_window` is the fifth: ⌘⇧T is what a browser puts on reopening what ⌘W closed, which in Zeno is a pane, so the chord is `reopen_pane`'s - binding it to a window as well would make one keystroke mean two things. `quit_and_close_sessions` is the sixth and is the only one unbound for safety rather than for parity: every other action here is undone by doing it again, and that one ends processes holding somebody's work. `reset_terminal` is the seventh, as it is in Ghostty: it throws away the pane's screen and modes, and a chord for that is one somebody finds by losing their screen. `compact_pane` is the eighth and Zeno's own call, as `move_pane_to_new_tab` is: Ghostty has nothing like it, and compacting an agent is something somebody reaches for from a menu or a script far more than from the keys. `hide_pane` and `quiet_pane` are the ninth and tenth, for the same reason: each is about one pane somebody picks out, from its right-click menu or in the script that made it, far more than from the keys. `upgrade_zeno` is the eleventh: it is reached for once a release, and a chord for it would be one taken from something used every day. `restart_agent` is the twelfth: it ends an agent, and asks first, so a chord would only open a question somebody reaches for from the agent's right-click menu or its stuck notice. `clear_pane` is the thirteenth: it throws an agent's context away, and a chord for that is one somebody finds by losing a conversation. `hide_tab` is the fourteenth, for the reason `hide_pane` is: it is about one tab somebody picks out, from its right-click menu or a script. `reconnect_ssh` is the fifteenth, for the reason `upgrade_zeno` is: it is reached for when a connection has gone bad, from its warning or the omni bar. `canvas_reload`, `canvas_back` and `canvas_forward` are the last three: a browser's chords for back and forward are ⌘[ and ⌘], which here move between panes, and each of the three has a button in the strip above the page. `canvas_focus_url` is the one of the four that ships bound, on ⌘L, and only a URL canvas with the keyboard answers it. They are all still published, because a shell builds its menu from this list and on macOS an action with no menu item is one nothing can reach: what they ship without is the shortcut, not the action. Anything else falling off the bound count is a chord lost by accident.",
       "given": {
         "actions": [
           "*"
@@ -290,7 +290,7 @@
     },
     {
       "name": "finding is the platform's chords, and walking matches is a chord of its own",
-      "why": "⌘F opens a find and ⌘G walks it in every Mac application that has one, and Ghostty is no exception - it spells the walk `navigate_search:next` and `navigate_search:previous` on exactly these. Walking is two actions rather than keys the find bar swallows, so that they are rebindable and reachable from the menu like everything else Muster does, and so that they work with the keyboard back in the pane, which is where somebody reading matches keeps it.",
+      "why": "⌘F opens a find and ⌘G walks it in every Mac application that has one, and Ghostty is no exception - it spells the walk `navigate_search:next` and `navigate_search:previous` on exactly these. Walking is two actions rather than keys the find bar swallows, so that they are rebindable and reachable from the menu like everything else Zeno does, and so that they work with the keyboard back in the pane, which is where somebody reading matches keeps it.",
       "given": {
         "actions": [
           "find",
@@ -308,7 +308,7 @@
     },
     {
       "name": "sending a message is the chord Mail and Messages send with",
-      "why": "⌘↩ sends in every Mac application that sends anything, and nothing else of Muster's is on it. It belongs to the text field holding the keyboard rather than to the window, so the shell makes it no menu key equivalent and the chord still reaches a pane whenever no such field is there (mip/0009-group-conversation.md, section 3).",
+      "why": "⌘↩ sends in every Mac application that sends anything, and nothing else of Zeno's is on it. It belongs to the text field holding the keyboard rather than to the window, so the shell makes it no menu key equivalent and the chord still reaches a pane whenever no such field is there (mip/0009-group-conversation.md, section 3).",
       "given": {
         "actions": [
           "send_message"
@@ -336,7 +336,7 @@
     },
     {
       "name": "sizing the text is on the keys every application puts it on",
-      "why": "These three are not Ghostty's, which is the exception worth pinning. Ghostty lets one action carry several chords and binds both `cmd+plus` and `cmd+equal` to growing the text; Muster gives each action one, so it has to choose, and the one to give is the key a hand actually presses - `=` unshifted rather than the `+` printed above it. `cmd+0` for reset is the same convention every browser and editor uses, and none of the three can reach a pane anyway, because a command chord never does.",
+      "why": "These three are not Ghostty's, which is the exception worth pinning. Ghostty lets one action carry several chords and binds both `cmd+plus` and `cmd+equal` to growing the text; Zeno gives each action one, so it has to choose, and the one to give is the key a hand actually presses - `=` unshifted rather than the `+` printed above it. `cmd+0` for reset is the same convention every browser and editor uses, and none of the three can reach a pane anyway, because a command chord never does.",
       "given": {
         "actions": [
           "increase_font_size",
@@ -353,8 +353,8 @@
       }
     },
     {
-      "name": "naming a pane is on a chord of Musters own",
-      "why": "The one action here that has no Ghostty equivalent to copy, so the chord is a choice rather than parity. A command chord never reaches a pane, so nothing in a terminal wanted it, and naming panes is what somebody does in a window of fifteen agents.\n\nRenaming is also the first thing in Muster that asks a person for text before it can do anything, so what the action means is \"ask me\" rather than \"name it this\" - a CLI naming a pane outright sends the rename request and never this. Its sibling rename_tab is on cmd+shift+r, pinned below.",
+      "name": "naming a pane is on a chord of Zenos own",
+      "why": "The one action here that has no Ghostty equivalent to copy, so the chord is a choice rather than parity. A command chord never reaches a pane, so nothing in a terminal wanted it, and naming panes is what somebody does in a window of fifteen agents.\n\nRenaming is also the first thing in Zeno that asks a person for text before it can do anything, so what the action means is \"ask me\" rather than \"name it this\" - a CLI naming a pane outright sends the rename request and never this. Its sibling rename_tab is on cmd+shift+r, pinned below.",
       "given": {
         "actions": [
           "rename_pane"
@@ -368,7 +368,7 @@
     },
     {
       "name": "renaming a tab is on the key beside naming a pane",
-      "why": "It shipped unbound, on the theory that a tab is named once where a pane is named several times an hour, and the person naming the tabs asked for a chord. R for rename, as N is for name: cmd+shift+r is free in Muster's defaults, in Ghostty's on macOS, and in macOS itself, and a command chord never reaches a pane.",
+      "why": "It shipped unbound, on the theory that a tab is named once where a pane is named several times an hour, and the person naming the tabs asked for a chord. R for rename, as N is for name: cmd+shift+r is free in Zeno's defaults, in Ghostty's on macOS, and in macOS itself, and a command chord never reaches a pane.",
       "given": {
         "actions": [
           "rename_tab"
@@ -382,7 +382,7 @@
     },
     {
       "name": "evening out a tab is on Ghostty's chord",
-      "why": "Ghostty binds equalize_splits to cmd+ctrl+=, beside its resize chords, so somebody arriving from it already has the chord. No other divider move has a chord, since moving one divider is the drag; evening five panes is a dozen drags, and the request it sends is the one muster pane resize --equalize sends.",
+      "why": "Ghostty binds equalize_splits to cmd+ctrl+=, beside its resize chords, so somebody arriving from it already has the chord. No other divider move has a chord, since moving one divider is the drag; evening five panes is a dozen drags, and the request it sends is the one zeno pane resize --equalize sends.",
       "given": {
         "actions": [
           "equalize_panes"
@@ -412,7 +412,7 @@
     },
     {
       "name": "copy mode sits one finger from Copy on cmd+shift+c",
-      "why": "Free in Ghostty's macOS defaults and Muster's, matches iTerm2, and sits beside cmd+c.",
+      "why": "Free in Ghostty's macOS defaults and Zeno's, matches iTerm2, and sits beside cmd+c.",
       "given": {
         "actions": [
           "copy_mode"

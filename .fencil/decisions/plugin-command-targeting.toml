@@ -1,7 +1,7 @@
 id = "plugin-command-targeting"
 question = "How does a top-level plugin command select the daemon that runs it?"
 tags = ["lua", "plugins", "cli", "ssh"]
-paths = ["crates/muster-lua/src/command.rs", "crates/muster-daemon/src/plugins/commands.rs", "docs/lua-plugins.md"]
+paths = ["crates/zeno-lua/src/command.rs", "crates/zeno-daemon/src/plugins/commands.rs", "docs/lua-plugins.md"]
 
 [[revisions]]
 id = "sn1eblbt"
@@ -40,7 +40,7 @@ A plugin command declaring a single non-repeatable `--pane` with type `pane` tar
 A plugin command declaring `target = "caller"` - or declaring `--pane` with `repeat = true` - runs on the caller pane's daemon (or the receiving daemon when called outside a pane) instead of forwarding to a single watched pane's daemon, and observes panes on other machines through `scope = "all"`. A command with no target runs on the receiving daemon. Core CLI names are reserved, and the later plugin layer wins when two plugins use the same remaining name.
 '''
 why = '''
-Commands such as `muster watch add --pane otter --pane heron --cmd ...` can observe multiple panes across machines while running local `--cmd`, `--file`, or `--pid` conditions and binding lifecycle to the caller's pane. Routing those commands to a watched pane's daemon would execute them on the wrong machine or fail when multiple machines are named.
+Commands such as `zeno watch add --pane otter --pane heron --cmd ...` can observe multiple panes across machines while running local `--cmd`, `--file`, or `--pid` conditions and binding lifecycle to the caller's pane. Routing those commands to a watched pane's daemon would execute them on the wrong machine or fail when multiple machines are named.
 '''
 change = "Allow plugin commands to declare `target = \"caller\"` (and automatically target the caller's daemon whenever `--pane` is repeatable) so commands that observe multiple or remote panes still run locally."
 
@@ -48,4 +48,4 @@ change = "Allow plugin commands to declare `target = \"caller\"` (and automatica
   by = "owner"
   date = 2026-12-13
   quote = "Yep, this sounds good. Proceed."
-  note = "Owner approved the reviewed Track 2 spec including caller-daemon targeting for repeatable --pane / muster watch."
+  note = "Owner approved the reviewed Track 2 spec including caller-daemon targeting for repeatable --pane / zeno watch."

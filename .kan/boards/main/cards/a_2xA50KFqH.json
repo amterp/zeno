@@ -15,7 +15,7 @@
     },
     {
       "id": "c_32kI9WBnH",
-      "body": "2026-11-19: the leak was already fixed in a784efef. Landed a deadline on every test wait for a hook (until_exit in muster-harness, killing the hook's whole process group on timeout): 6b6f2551, 1481a257, 8d1318ce.",
+      "body": "2026-11-19: the leak was already fixed in a784efef. Landed a deadline on every test wait for a hook (until_exit in zeno-harness, killing the hook's whole process group on timeout): 6b6f2551, 1481a257, 8d1318ce.",
       "author": "Alexander Terp",
       "created_at_millis": 1795115440385
     }

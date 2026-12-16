@@ -1,7 +1,7 @@
 id = "contract-naming-rules"
 question = "What rules name a fact where Lua, the API, the daemon protocol and the CLI's JSON all carry it?"
 tags = ["api", "lua", "cli", "naming"]
-paths = ["docs/contracts.md", "proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-cli/src/render.rs"]
+paths = ["docs/contracts.md", "proto/zeno_api.proto", "proto/zeno_daemon.proto", "crates/zeno-cli/src/render.rs"]
 
 [[revisions]]
 id = "kn0xj6rh"

@@ -49,7 +49,7 @@ Return while it worked, then Esc:
     PreToolUse        Bash "sleep 30 && date"
 
 The doorbell's line written at an empty composer, one bracketed paste and a Return in one write,
-"[muster] review: 1 new (#4), 1 to you, from @human. Read: muster msg read --group review":
+"[zeno] review: 1 new (#4), 1 to you, from @human. Read: zeno msg read --group review":
     UserPromptSubmit  the line, sent as a prompt; "@human" opened nothing
 
 The same line and Return in one write, at an empty composer, timed from the first frame that

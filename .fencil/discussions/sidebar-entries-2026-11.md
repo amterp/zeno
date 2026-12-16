@@ -10,7 +10,7 @@ On 2026-11-09, a day after direction A's two-line rows landed (`ui-redesign-2026
 asked for two changes to the agent list: entries taller, so the list could be narrower than its
 280 pt default, and a pane's helpers as compact vertical pills under it, like a companion app, in
 one flat list that includes helpers of helpers. He asked for mock-ups on a mock-up page,
-`muster-sidebar-entries` (version 8 holds every board), and answered its questions in the page's
+`zeno-sidebar-entries` (version 8 holds every board), and answered its questions in the page's
 threads.
 
 Measured at 200 pt, direction A's row left its first line 64 pt for the callsign and name, because

@@ -1,7 +1,7 @@
 id = "row-whole-chord"
 question = "Does a pane's row draw its whole chord, or only the pane's digit?"
 tags = ["ui", "agent-list", "keyboard"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "ynxx6km6"

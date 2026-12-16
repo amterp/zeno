@@ -1,5 +1,5 @@
 #!/bin/sh
-# Claude Code's PostCompact hook: tells the Muster daemon that owns this pane that the session's
+# Claude Code's PostCompact hook: tells the Zeno daemon that owns this pane that the session's
 # context was compacted, naming the compaction by its boundary record's id.
 #
 # A sub-agent's compaction fires PostCompact with its parent's session id and transcript path,
@@ -14,7 +14,7 @@
 # string fields of one whole object, so a field of the same name inside a tool's result, or a
 # record still being written, is not taken for the record's own.
 
-[ -n "$MUSTER_DAEMON" ] || exit 0
+[ -n "$ZENO_DAEMON" ] || exit 0
 
 # object(text, member) checks for one whole JSON object and leaves its top-level keys in key
 # and escaped string values in field. If member names a top-level object, its JSON goes in
@@ -147,7 +147,7 @@ while [ "$tries" -gt 0 ]; do
         case "$record" in
             "manual "*) set -- --fact compacting=false ;;
         esac
-        exec "$MUSTER_DAEMON" report --agent claude --context-compacted \
+        exec "$ZENO_DAEMON" report --agent claude --context-compacted \
             --context-change-id "${record#* }" "$@"
     fi
     tries=$((tries - 1))

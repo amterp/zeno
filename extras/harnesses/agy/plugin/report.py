@@ -49,16 +49,16 @@ def bounded_system_message(text):
             if group not in earliest or seq < earliest[group]:
                 earliest[group] = seq
     generic_footer = (
-        "\n\n[muster] truncated to fit Antigravity's hook limit; "
-        "read the full messages with `muster msg log --group <group>`"
+        "\n\n[zeno] truncated to fit Antigravity's hook limit; "
+        "read the full messages with `zeno msg log --group <group>`"
     )
     if earliest:
         commands = ", ".join(
-            f"`muster msg log --group {shlex.quote(group)} --since {max(0, seq - 1)}`"
+            f"`zeno msg log --group {shlex.quote(group)} --since {max(0, seq - 1)}`"
             for group, seq in earliest.items()
         )
         footer = (
-            f"\n\n[muster] truncated to fit Antigravity's hook limit; "
+            f"\n\n[zeno] truncated to fit Antigravity's hook limit; "
             f"read the full messages with {commands}"
         )
     else:
@@ -326,7 +326,7 @@ def report(mode, daemon, socket, pane, payload, sampled_at):
     if group is None:
         return ""
 
-    directory = Path(tempfile.gettempdir()) / f"muster-agy-{os.getuid()}"
+    directory = Path(tempfile.gettempdir()) / f"zeno-agy-{os.getuid()}"
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -371,9 +371,9 @@ def report(mode, daemon, socket, pane, payload, sampled_at):
 def main():
     sampled_at = time.monotonic_ns()
     mode = sys.argv[1]
-    daemon = os.environ.get("MUSTER_DAEMON")
-    socket = os.environ.get("MUSTER_DAEMON_SOCKET")
-    pane = os.environ.get("MUSTER_PANE")
+    daemon = os.environ.get("ZENO_DAEMON")
+    socket = os.environ.get("ZENO_DAEMON_SOCKET")
+    pane = os.environ.get("ZENO_PANE")
     messages = ""
     try:
         if daemon and socket and pane:

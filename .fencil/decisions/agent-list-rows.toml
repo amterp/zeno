@@ -1,7 +1,7 @@
 id = "agent-list-rows"
 question = "How does a pane's row in the agent list show its state, its chord and its directory?"
 tags = ["ui", "agent-list"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "plzbyvbn"
@@ -12,7 +12,7 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Direction A from the mock-up page muster-ui-redesign. Rows keep today's order and two lines.
+Direction A from the mock-up page zeno-ui-redesign. Rows keep today's order and two lines.
 Each state has an icon with a shape of its own, filled for blocked, stuck and done and outlined
 for working, waiting and idle. Blocked and stuck rows are tinted, with a colored bar on the left
 edge. Line two shows the directory's last part, with the full path on hover, after the state word
@@ -41,7 +41,7 @@ level = "shown"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Direction A from the mock-up page muster-ui-redesign. Rows keep today's order and two lines.
+Direction A from the mock-up page zeno-ui-redesign. Rows keep today's order and two lines.
 Each state has an icon with a shape of its own, filled for blocked, stuck and done and outlined
 for working, waiting and idle. Blocked and stuck rows are tinted, with a colored bar on the left
 edge. Line two shows the directory's last part, with the full path on hover, after the state word
@@ -73,7 +73,7 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Direction Edge from the mock-up page muster-sidebar-entries. A pane's entry is up to four lines
+Direction Edge from the mock-up page zeno-sidebar-entries. A pane's entry is up to four lines
 and is drawn to read at 200 pt. Only the state icon sits left of the text. Line one is the icon,
 the callsign and the machine's tag, with the chord's keycaps at its right end. The task line is the
 name somebody gave the pane, or else its harness's title, with the marks and the context bar at its
@@ -96,7 +96,7 @@ change = "Edge replaces direction A's two-line row: taller entries with the chor
   by = "owner"
   date = 2026-11-09
   quote = "I agree with Edge. Let's try that. However, I just want to do one final mock, which is a bit more complete ..."
-  note = "Asked on the mock-up page muster-sidebar-entries: which direction for a pane's entry, Stack, Hang or Edge, with Edge recommended. The final mock he asked for was drawn, and his later answers below were given on it."
+  note = "Asked on the mock-up page zeno-sidebar-entries: which direction for a pane's entry, Stack, Hang or Edge, with Edge recommended. The final mock he asked for was drawn, and his later answers below were given on it."
 
   [[revisions.evidence]]
   by = "owner"

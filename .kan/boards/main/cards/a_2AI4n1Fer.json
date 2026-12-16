@@ -11,7 +11,7 @@
   "comments": [
     {
       "id": "c_2HTvlWO4g",
-      "body": "Done in 4db9390. Second process per window, as the code already assumed.\n\nThe part worth recording is what the spike found. Two Musters on one daemon work with no core change - but they disagreed about pane names: measured, they agreed about exactly one pane, the one that existed before the second window opened, and the window that saved last took the other's bindings with it. Naming now happens while holding panes.toml under a lock, so the second window to meet a pane finds it already named. Regression tests in crates/muster-seam/src/shared_names.rs.\n\nStill open: a second window is not reopened after a quit, and a name somebody types reaches the other window only when it next asks the daemon (upstream, a_297GbD1zi). Both are in the README and muster docs limits.",
+      "body": "Done in 4db9390. Second process per window, as the code already assumed.\n\nThe part worth recording is what the spike found. Two Zenos on one daemon work with no core change - but they disagreed about pane names: measured, they agreed about exactly one pane, the one that existed before the second window opened, and the window that saved last took the other's bindings with it. Naming now happens while holding panes.toml under a lock, so the second window to meet a pane finds it already named. Regression tests in crates/zeno-seam/src/shared_names.rs.\n\nStill open: a second window is not reopened after a quit, and a name somebody types reaches the other window only when it next asks the daemon (upstream, a_297GbD1zi). Both are in the README and zeno docs limits.",
       "author": "Alexander Terp",
       "created_at_millis": 1788131569420
     }

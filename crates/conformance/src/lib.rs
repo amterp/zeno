@@ -360,7 +360,7 @@ pub fn strings(value: &Value, key: &str) -> Vec<String> {
 /// Compares two documents the way the Swift driver does.
 ///
 /// serde_json holds `3` and `3.0` as different values; Swift's `JSONValue` does not. That
-/// difference belongs to the two JSON libraries rather than to Muster, and letting it
+/// difference belongs to the two JSON libraries rather than to Zeno, and letting it
 /// through would fail half the corpus on number shape rather than on behavior - which
 /// reads as a port that broke something when nothing broke.
 fn equivalent(left: &Value, right: &Value, numbers: Numbers) -> bool {
@@ -433,7 +433,7 @@ fn corpus_dir() -> PathBuf {
 ///
 /// Found by walking up from the crate rather than from the working directory, which cargo
 /// sets per-crate. Public because some drivers need the rest of the corpus: the cases that
-/// pin what Muster sends a daemon are only worth as much as the recorded schema they are
+/// pin what Zeno sends a daemon are only worth as much as the recorded schema they are
 /// checked against, and that lives beside `conformance/` rather than in it.
 pub fn repo_root() -> PathBuf {
     let mut directory: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -584,7 +584,7 @@ mod tests {
     #[test]
     fn a_number_written_two_ways_is_one_number() {
         // serde_json holds 3 and 3.0 apart and Swift's JSONValue does not. That difference
-        // belongs to two JSON libraries rather than to Muster, and letting it through
+        // belongs to two JSON libraries rather than to Zeno, and letting it through
         // would fail cases on number shape rather than on behavior.
         let mut document = good();
         document["cases"][0]["expect"] = json!({ "out": 3 });

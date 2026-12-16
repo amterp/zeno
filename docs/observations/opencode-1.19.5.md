@@ -1,12 +1,12 @@
 # OpenCode 1.19.5
 
-What OpenCode 1.19.5 does when Muster would compact it or resume it: what `/compact` needs typed
+What OpenCode 1.19.5 does when Zeno would compact it or resume it: what `/compact` needs typed
 at its prompt box, and what `opencode --session` runs with.
 
 Measured 2026-11-11 on macOS 26.4.1 / arm64, with opencode 1.19.5 installed by npm into a scratch
 folder, running `opencode/big-pickle` with no credential in the environment and its data, config,
 state and cache folders in scratch, in a 100x30 pseudo-terminal driven by scripts built on
-`tools/detection-capture.py`. Each line was written as Muster types one, a bracketed paste and its
+`tools/detection-capture.py`. Each line was written as Zeno types one, a bracketed paste and its
 Return in one write, and what OpenCode took was read from its own database as well as its screen.
 The transcript is `corpus/opencode-1.19.5/compact-and-resume.txt`.
 
@@ -28,9 +28,9 @@ OpenCode's `/compact` takes nothing to keep.
 summary, and the box's foot named the `Plan` agent where the first run's had named `Build`. The
 session runs with what the resume is given, so a resume has to pass the options again.
 
-## What this decides for Muster
+## What this decides for Zeno
 
-Muster types a compaction as one line with one Return, so OpenCode's manifest names no `compact`:
+Zeno types a compaction as one line with one Return, so OpenCode's manifest names no `compact`:
 typed that way it would sit in the box, and with a focus it would be sent to the model. Its
 `resume` is `opencode {args} --session {session}`, which carries the flags the agent was started
 with, its model and agent among them.

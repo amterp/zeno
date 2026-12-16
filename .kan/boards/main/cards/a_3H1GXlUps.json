@@ -5,7 +5,7 @@
   "column": "backlog-hi",
   "created_at_millis": 1797224581452,
   "creator": "Alexander Terp",
-  "description": "window.muster.post and window.muster.action (C1, a_3GonKH4fD) have size caps and no rate limit, so a page in a loop can flood its opener with wakes or run a plugin action continuously. Plugins have rate limits for the same calls. Decide the limit and what a page is told when it is hit. Adds behavior a page author sees, so the owner decides; recommendation: reuse the per-plugin post and action limits, per canvas.",
+  "description": "window.zeno.post and window.zeno.action (C1, a_3GonKH4fD) have size caps and no rate limit, so a page in a loop can flood its opener with wakes or run a plugin action continuously. Plugins have rate limits for the same calls. Decide the limit and what a page is told when it is hit. Adds behavior a page author sees, so the owner decides; recommendation: reuse the per-plugin post and action limits, per canvas.",
   "id": "a_3H1GXlUps",
   "position": "b4D",
   "provenance": "ai-proposed",

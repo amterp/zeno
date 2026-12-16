@@ -43,7 +43,7 @@ else:
 """
 
 # One file for every check: macOS scans a new executable before it first runs it, one at a time.
-STANDINS = tempfile.TemporaryDirectory(prefix="muster-jobserver-standin-")
+STANDINS = tempfile.TemporaryDirectory(prefix="zeno-jobserver-standin-")
 SHARED_STANDIN = Path(STANDINS.name, "standin")
 SHARED_STANDIN.write_text(STANDIN)
 SHARED_STANDIN.chmod(0o755)
@@ -88,7 +88,7 @@ STARTS_CARGO = {
 
 
 def passes_it_on(tool):
-    with tempfile.TemporaryDirectory(prefix="muster-jobserver-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-jobserver-") as directory:
         root = Path(directory).resolve()
         (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
         for name in ("cargo", "ssh", "a-test"):

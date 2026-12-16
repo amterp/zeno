@@ -1,5 +1,5 @@
 id = "card-build-approval"
-question = "Who decides that a Muster card may be built without asking the owner?"
+question = "Who decides that a Zeno card may be built without asking the owner?"
 tags = ["board", "factory"]
 paths = ["AGENTS.md", ".kan/boards/main/config.toml"]
 
@@ -18,13 +18,13 @@ owner-level decision; it adds no public interface, persisted format or dependenc
 and changes nothing outside the repo. A card with no value counts as ai-proposed.
 '''
 why = '''
-Muster's board had no field saying which cards an agent may build, so the phone client's factory, which
+Zeno's board had no field saying which cards an agent may build, so the phone client's factory, which
 builds only cards a declared field marks buildable, found nothing to work on here. The four tests
-let agents clear routine work while anything that changes what Muster is still reaches the owner.
+let agents clear routine work while anything that changes what Zeno is still reaches the owner.
 '''
 
   [[revisions.evidence]]
   by = "owner"
   date = 2026-11-14
-  quote = "Add the provenance field to Muster's board, and let agents approve cards there under the same four tests as the phone client"
-  note = "Asked how a Muster card should become buildable by the factory, he picked this, the recommended one of three offered answers. The others were to treat the labels ai-hi and ai-lo as buildable, and to leave Muster out of the factory for now."
+  quote = "Add the provenance field to Zeno's board, and let agents approve cards there under the same four tests as the phone client"
+  note = "Asked how a Zeno card should become buildable by the factory, he picked this, the recommended one of three offered answers. The others were to treat the labels ai-hi and ai-lo as buildable, and to leave Zeno out of the factory for now."

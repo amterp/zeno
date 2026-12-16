@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796490620994,
   "creator": "Alexander Terp",
-  "description": "The `[inbox]` contract in `adapter.toml` was shaped by its one user, Claude Code: one transport, write-only, one placeholder (`crates/muster-adapters` `inbox.rs:20-24`). The second harness to use it will want the sender, the message id or the session id in its wake line, and an author will assume a written line was received.\n\nRead by a reviewer.\n\nReserve placeholder names for the sender, the message id and the session id now, so a later contract version adds them without clashing with text an adapter already uses. State in the Fencil decision `adapter-inbox` and in `docs/cli/adapters.md` that there is no acknowledgment: Muster counts a wake as delivered once it is written.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "The `[inbox]` contract in `adapter.toml` was shaped by its one user, Claude Code: one transport, write-only, one placeholder (`crates/zeno-adapters` `inbox.rs:20-24`). The second harness to use it will want the sender, the message id or the session id in its wake line, and an author will assume a written line was received.\n\nRead by a reviewer.\n\nReserve placeholder names for the sender, the message id and the session id now, so a later contract version adds them without clashing with text an adapter already uses. State in the Fencil decision `adapter-inbox` and in `docs/cli/adapters.md` that there is no acknowledgment: Zeno counts a wake as delivered once it is written.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Iseh1E",
   "labels": [
     "ai-lo"

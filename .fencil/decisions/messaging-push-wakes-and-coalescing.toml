@@ -1,7 +1,7 @@
 id = "messaging-push-wakes-and-coalescing"
 question = "How do agents learn about new messages without polling, and how are repeated wakes bounded?"
 tags = ["messaging", "delivery", "wakes"]
-paths = ["crates/muster-msg/src/service.rs", "crates/muster-core/src/posting.rs", "crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-cli/src/messaging.rs"]
+paths = ["crates/zeno-msg/src/service.rs", "crates/zeno-core/src/posting.rs", "crates/zeno-daemon/src/messages/doorbell.rs", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-cli/src/messaging.rs"]
 
 [[revisions]]
 id = "ftj3kcxg"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Messaging uses push wakes instead of blocking poll loops or designated turn order. A post that nobody live heard (where deferred, already-woken, paused, and remote-unreachable recipients still count as heard) appends and exits 6. Wakes coalesce to one per batch per group until read, with one re-wake on the next idle transition; only the first immediate post after a deferred-only batch wakes an already-woken agent again (message-hook-delivery-design). A post to an idle or waiting pane that was already woken starts a new batch so cleared or restarted sessions are not stranded. Wakes carry a notice naming muster msg read rather than the message body by default (apart from wake-carries-message and wake-carried-read).
+Messaging uses push wakes instead of blocking poll loops or designated turn order. A post that nobody live heard (where deferred, already-woken, paused, and remote-unreachable recipients still count as heard) appends and exits 6. Wakes coalesce to one per batch per group until read, with one re-wake on the next idle transition; only the first immediate post after a deferred-only batch wakes an already-woken agent again (message-hook-delivery-design). A post to an idle or waiting pane that was already woken starts a new batch so cleared or restarted sessions are not stranded. Wakes carry a notice naming zeno msg read rather than the message body by default (apart from wake-carries-message and wake-carried-read).
 '''
 why = '''
 Push wakes remove the blocking loops and turn-order designations that stranded agents in council v1. Coalescing per group bounds turn cost during bursts, while idle re-waking and idle re-batching recover missed wakes without firing timers into active turns. Rejected: polling loops strand agents on timeouts, and unconditional inline bodies advance cursors on unverified text.

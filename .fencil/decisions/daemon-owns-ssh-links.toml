@@ -1,7 +1,7 @@
 id = "daemon-owns-ssh-links"
 question = "Who owns SSH links when an app is open, and when does a config edit take effect?"
 tags = ["ssh", "daemon", "remote", "api"]
-paths = ["crates/muster-daemon/src/machine_links.rs", "crates/muster-seam/src/session/machine_links.rs"]
+paths = ["crates/zeno-daemon/src/machine_links.rs", "crates/zeno-seam/src/session/machine_links.rs"]
 
 [[revisions]]
 id = "aejkjgwf"
@@ -16,7 +16,7 @@ removes the machine or the daemon stops. Windows use the same local forward. Eac
 its own reverse forward for its command socket and removes only that reverse forward on quit.
 
 The first local daemon in the app configuration owns the links. With no local daemon in the file,
-Muster uses its default local daemon. The last complete SSH configuration accepted there persists
+Zeno uses its default local daemon. The last complete SSH configuration accepted there persists
 across daemon restarts and handoffs. An SSH edit applies on config reload, including removal.
 '''
 why = '''
@@ -40,7 +40,7 @@ removes the machine or the daemon stops. Windows use the same local forward. Eac
 its own reverse forward for its command socket and removes only that reverse forward on quit.
 
 The app first chooses the first local daemon in the configuration. With no local daemon in the
-file, Muster uses its default local daemon. The app remembers the chosen socket across relaunches,
+file, Zeno uses its default local daemon. The app remembers the chosen socket across relaunches,
 until the daemon accepts an empty SSH list. The last complete SSH configuration accepted there
 persists across daemon restarts and handoffs. An SSH edit applies on config reload, including
 removal.

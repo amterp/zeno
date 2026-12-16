@@ -1,7 +1,7 @@
 id = "parent-and-helper-terms"
-question = "What does Muster call a pane an agent starts for its own work and the pane it belongs to?"
+question = "What does Zeno call a pane an agent starts for its own work and the pane it belongs to?"
 tags = ["helpers", "vocabulary", "cli", "api"]
-paths = ["crates/muster-cli/src/args.rs", "proto/muster_daemon.proto", "plugins/helpers/init.lua", "docs/cli/agents.md"]
+paths = ["crates/zeno-cli/src/args.rs", "proto/zeno_daemon.proto", "plugins/helpers/init.lua", "docs/cli/agents.md"]
 
 [[revisions]]
 id = "0qohncox"
@@ -11,10 +11,10 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Muster calls a pane an agent spawns for its own work a `helper` and the pane it belongs to its `parent`. Those two terms apply across the CLI, daemon API, Lua API, schema, and docs.
+Zeno calls a pane an agent spawns for its own work a `helper` and the pane it belongs to its `parent`. Those two terms apply across the CLI, daemon API, Lua API, schema, and docs.
 '''
 why = '''
-MIP-7 chose `helper` over `sub-agent` (already used on the same rows for a harness's own Task agents) and `worker` (tied to one workflow), and `parent` replaced `maker` on 2026-12-08 so adopting a helper reads naturally and pairs with `orphan`. Rejected: `owner` collides with daemon-owned panes (`owned = true` in Lua), and `maker` becomes inaccurate once `muster pane adopt` changes a helper's parent.
+MIP-7 chose `helper` over `sub-agent` (already used on the same rows for a harness's own Task agents) and `worker` (tied to one workflow), and `parent` replaced `maker` on 2026-12-08 so adopting a helper reads naturally and pairs with `orphan`. Rejected: `owner` collides with daemon-owned panes (`owned = true` in Lua), and `maker` becomes inaccurate once `zeno pane adopt` changes a helper's parent.
 '''
 
   [[revisions.evidence]]

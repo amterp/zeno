@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3E1sHzDdj",
-      "body": "2026-12-08 re-triage (from tooling feedback a_3DoSz81fx): writing a custom Lua compaction plugin on Muster 0.31.0 needed both a harness list (array) and per-model threshold rules (tables / array-of-tables); without them the plugin had to encode comma-separated and pipe-delimited strings in config.toml.",
+      "body": "2026-12-08 re-triage (from tooling feedback a_3DoSz81fx): writing a custom Lua compaction plugin on Zeno 0.31.0 needed both a harness list (array) and per-model threshold rules (tables / array-of-tables); without them the plugin had to encode comma-separated and pipe-delimited strings in config.toml.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782742195
     }

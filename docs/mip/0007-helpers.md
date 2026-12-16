@@ -14,7 +14,7 @@ related: 3, 4
 
 ## Summary
 
-An agent that starts other agents to do its work can say so: `muster pane new --helper` makes a
+An agent that starts other agents to do its work can say so: `zeno pane new --helper` makes a
 pane that belongs to the pane that ran it. The helper's daemon writes the relation on the pane's
 record, beside `quiet` and `hidden`, so it survives a restart and every window agrees about it.
 
@@ -23,11 +23,11 @@ What the relation changes:
 - **Made hidden and quiet by default** (question B). The person talks to the agent that made the
   helpers, and the helpers are that agent's business. This is the parallel-work round amterp
   described: the person talks to the integrator, and the workers stay out of sight.
-- **Listed under the pane that made them**, in the agent list and in `muster window`, collapsed
+- **Listed under the pane that made them**, in the agent list and in `zeno window`, collapsed
   into one line until somebody opens it.
 - **Brought forward together**, into one tab, and put away together.
 - **A helper that blocks, gets stuck, or goes idle without reporting tells the agent that made
-  it**, through `muster msg`. Today a quiet pane in that state tells nobody.
+  it**, through `zeno msg`. Today a quiet pane in that state tells nobody.
 - **A helper whose maker closes stops being quiet**, and the person hears once that it is still
   running.
 
@@ -39,15 +39,15 @@ close.
 
 **Question A. The word.**
 
-- (a) "sub-agent", amterp's word. `muster window` and the agent list already print `2 sub-agents`
+- (a) "sub-agent", amterp's word. `zeno window` and the agent list already print `2 sub-agents`
   for what `AgentFacts.subagents` counts: the agents a harness runs inside its own session, such as
   Claude Code's Task agents. That count would need renaming, to "tasks" or similar, or one row
   could say `2 sub-agents` while listing three panes as its sub-agents.
-- (b) "helper": `--helper`, "Show Helpers", `3 helpers`. `muster docs agents` already calls these
-  panes helpers ("An agent that runs helpers it talks to over `muster msg`"). The word is taken
+- (b) "helper": `--helper`, "Show Helpers", `3 helpers`. `zeno docs agents` already calls these
+  panes helpers ("An agent that runs helpers it talks to over `zeno msg`"). The word is taken
   twice elsewhere, in places the window never shows: a harness manifest's `helpers` key, for a
   harness's own helper processes, and "the helper app the daemon runs as".
-- (c) "worker", the parallel-work skill's word. It names one workflow's role, and Muster imposes
+- (c) "worker", the parallel-work skill's word. It names one workflow's role, and Zeno imposes
   no workflow.
 
 Recommendation: (b). Its other uses are a manifest key and a packaging term that no row or flag
@@ -56,7 +56,7 @@ draft says "helper", and "maker" for the pane that made one. Hard to reverse: th
 items and the skill's wording all carry the word.
 
 **Decided 2026-10-17: (b), "helper".** amterp's account of what the word covers: a helper is an
-agent that another agent starts for its own work and stays coupled to, and Muster sets up the
+agent that another agent starts for its own work and stays coupled to, and Zeno sets up the
 coupling for it - the maker hears when the helper needs it, and a group for the two exists without
 anybody making one - with flags to opt out. An agent started as a peer is not a helper (section
 1).
@@ -78,23 +78,23 @@ reverse: a default changes in one place.
 ### What was asked for
 
 amterp, 2026-10-07 (kan `a_2die894mw`): "you could kind of imagine ... in the parallel work skill
-example, like the main integrator agent maybe like has some way to express with muster that these
+example, like the main integrator agent maybe like has some way to express with zeno that these
 agents are sub agents or they belong to my group, and so therefore it has like the option to spawn
 them hidden, and there's some easy connected way to kind of see and like bring them forward,
 unhide them and see them." And: "This might take some design thought."
 
 ### What exists, and what is missing
 
-Hiding and quiet landed the same day (kan `a_2die7jO4X`, `a_2die7W9ru`; `muster docs agents`,
+Hiding and quiet landed the same day (kan `a_2die7jO4X`, `a_2die7W9ru`; `zeno docs agents`,
 "Out of sight"):
 
-- `muster pane new --hidden --quiet` makes a pane in a tab of its own that no window shows, on
+- `zeno pane new --hidden --quiet` makes a pane in a tab of its own that no window shows, on
   the machine of the pane it was split from. Nothing about the pane notifies the person.
 - A pane made with `pane new` beside a hidden one goes into that hidden tab, so a hidden agent's
   own helpers are hidden with it.
 - `pane hide`, `pane show` and `pane quiet` change a pane later. Both facts are the daemon's, on
   the pane's record, so every window agrees and they outlive a restart.
-- The agent list shows hidden panes under a Hidden caption, and `muster window` under `hidden`.
+- The agent list shows hidden panes under a Hidden caption, and `zeno window` under `hidden`.
 
 What none of it records is which pane made which. A parallel-work round of four workers today is
 four rows under Hidden, beside anything else anybody hid, with nothing saying they are the
@@ -111,14 +111,14 @@ are built.
 
 ### 1. What records the relation
 
-A helper's pane record carries `maker`: the id of the pane that made it. `muster pane new
---helper` sets it to the pane the command runs in, its `$MUSTER_PANE`, which every request already
+A helper's pane record carries `maker`: the id of the pane that made it. `zeno pane new
+--helper` sets it to the pane the command runs in, its `$ZENO_PANE`, which every request already
 carries as `from_pane`. `--helper-of <pane>` names another, by id or by name. Outside every pane
 `--helper` is refused, since there is no pane to belong to.
 
 The maker is a pane, and messages meant for it go to whichever agent is running in it. The record
 is the helper's, kept by the helper's daemon beside `quiet` and `hidden` and written to its state
-file. A pane id is unique across every machine (`muster-core/src/names.rs`), so a helper on a
+file. A pane id is unique across every machine (`zeno-core/src/names.rs`), so a helper on a
 devenv can name a maker on the laptop.
 
 The relation is not implicit on every `pane new` run from a pane. A person splitting their own
@@ -153,10 +153,10 @@ line: `3 helpers · 1 blocked`, with the most urgent state among them shown as t
 Opening it shows each helper's row. Helpers leave the Hidden caption, which keeps the panes
 somebody hid by hand.
 
-**`muster window`** prints each helper indented under its maker, by its short name where its id
+**`zeno window`** prints each helper indented under its maker, by its short name where its id
 would be, and its label after as today:
 
-    tab 1  t1w3r07bsd  ~/src/muster  on screen
+    tab 1  t1w3r07bsd  ~/src/zeno  on screen
       ▸ 1  p1w3r07bsd  working   4m  🤖 integrator  3 helpers
              otter     working  12m  🤖 1 · building the gate  (hidden, quiet)
              maple     blocked   2m  🤖 2  (hidden, quiet)
@@ -164,7 +164,7 @@ would be, and its label after as today:
 
 **`--json`** gives every pane a `maker`, null for a pane nobody made, in `panes[]` and in
 `hidden[]` alike. A maker's helpers are then
-`[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE)`.
+`[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.ZENO_PANE)`.
 
 A maker on a machine the window cannot reach reads `unreachable` on its own row (kan
 `a_2cJ6cgiLw`), and its helpers stay listed under it, each reading what its own daemon says.
@@ -172,21 +172,21 @@ A maker on a machine the window cannot reach reads `unreachable` on its own row 
 ### 4. A quiet helper that needs somebody tells its maker
 
 When a helper becomes `blocked` or `stuck`, or goes idle without having posted to its maker since
-it last went to work, its daemon tells the maker, once each time, in a message from `@muster` in
+it last went to work, its daemon tells the maker, once each time, in a message from `@zeno` in
 the group the two share, made for the purpose if they have none: `maple is blocked at a dialog`,
 `maple has stopped reading its input`, or `maple went idle without posting to you`. The idle case
 is a helper whose turn ended on an API error, or one that gave up without saying so; on
 2026-10-13 one sat idle for 35 minutes before its maker noticed. A helper whose declared wait
 ran out with nothing ending it is idle for a known reason, and the notice says that instead,
 naming the wait (added 2026-10-24). A helper that posts its report
-and then goes idle is not reported, and a compaction or a rename Muster typed at it is not going
+and then goes idle is not reported, and a compaction or a rename Zeno typed at it is not going
 to work: on 2026-10-17 helpers compacted at their maker's request went idle afterwards and their
 maker was told, six times in one evening. Nor is a compaction its harness starts by itself while
 idle: on 2026-10-24 two idle helpers' Claude Code compacted about an hour after their last turn,
 and each maker was told (added 2026-10-25). MIP-4 section 16 already
 has a daemon tell a group once, and say why, when the group is held up on a member; this does the
 same for a helper and sends it to the maker, the agent that can act on it. The maker can answer
-the dialog with `muster pane send --key`, or bring the helper forward and ask the person.
+the dialog with `zeno pane send --key`, or bring the helper forward and ask the person.
 
 A maker at work is told once it can hear it, and only if the need still holds. A post to it would
 wait for its turn to end anyway, and on 2026-10-21 every plan dialog its maker answered within
@@ -208,8 +208,8 @@ window attached to both.
 The maker's row gets **Show Helpers** and **Hide Helpers** in its right-click menu, and the CLI
 gets:
 
-    muster pane show --helpers-of integrator
-    muster pane hide --helpers-of integrator
+    zeno pane show --helpers-of integrator
+    zeno pane hide --helpers-of integrator
 
 Show brings the maker's helper tab into the asking window, after its other tabs, with the helpers
 arranged as they were. Hide sends that tab back. A helper brought forward on its own, with
@@ -223,7 +223,7 @@ window's other tabs otherwise.
 ### 6. When the maker goes away
 
 The relation is to the maker's pane, not to its agent. An agent that exits and is resumed in the
-same pane keeps its helpers: kan `a_2ditnGlQz` settled that what persists is the pane, and Muster
+same pane keeps its helpers: kan `a_2ditnGlQz` settled that what persists is the pane, and Zeno
 resumes an agent into the same pane.
 
 When the maker's pane closes:
@@ -248,11 +248,11 @@ and tells the helper's daemon; with no window open, it is told when one next ope
 --quiet`:
 
 > **Make the agents you run for your own work with `--helper`.** They are hidden and quiet: the
-> person does not see or hear from them, and you are told, in a message from `@muster`, when one
+> person does not see or hear from them, and you are told, in a message from `@zeno`, when one
 > is blocked or stuck. Name each one. When the person wants to watch them, say
-> `muster pane show --helpers-of $MUSTER_PANE`, or Show Helpers on your row. Close them when
+> `zeno pane show --helpers-of $ZENO_PANE`, or Show Helpers on your row. Close them when
 > their work is done. An agent the person asks you to start as a peer, to take part of the work
-> at its own level, is not a helper: make it with plain `muster pane new`.
+> at its own level, is not a helper: make it with plain `zeno pane new`.
 
 ## Rationale
 
@@ -298,9 +298,9 @@ are held (section 2).
 
 Each stage leaves helpers in a state somebody can use.
 
-1. **The record and the CLI.** `maker` on the pane record and in `muster window --json`,
+1. **The record and the CLI.** `maker` on the pane record and in `zeno window --json`,
    `pane new --helper` and `--helper-of`, hidden by default with one hidden tab per maker, and
-   `muster window` indenting helpers under their maker. Not yet quiet by default: until stage 3,
+   `zeno window` indenting helpers under their maker. Not yet quiet by default: until stage 3,
    nothing would tell anybody that a quiet helper is blocked.
 2. **The agent list.** Helpers under their maker, collapsed, with Show Helpers and Hide Helpers,
    and `pane show` / `pane hide --helpers-of`.
@@ -322,10 +322,10 @@ Each stage leaves helpers in a state somebody can use.
 ## References
 
 - kan `a_2die894mw` (this), `a_2die7jO4X` (hiding), `a_2die7W9ru` (quiet), `a_2ditnGlQz` (short pane
-  names), `a_2cJ6cgiLw` (a pane on a machine Muster cannot reach).
+  names), `a_2cJ6cgiLw` (a pane on a machine Zeno cannot reach).
 - MIP-3: the daemon's pane record and its state file.
 - MIP-4, sections 11 and 16: messaging across machines, and a group held up on a member.
-- `muster docs agents`, "Out of sight": hidden and quiet as built.
+- `zeno docs agents`, "Out of sight": hidden and quiet as built.
 
 ---
 
@@ -335,7 +335,7 @@ Each stage leaves helpers in a state somebody can use.
   rather than moving the helper into a tab of its own, and a helpers' tab comes in after its
   maker's tab rather than at the end. Clicking a helper's row had moved panes and tabs nobody
   asked to move.
-- 2026-10-21 Section 4 amended: a compaction or a rename Muster typed at a helper is not the
+- 2026-10-21 Section 4 amended: a compaction or a rename Zeno typed at a helper is not the
   helper going to work, and a maker at work is told of a need once it can hear it, if the need
   still holds. Makers were told a helper went idle unreported after its compaction, and told of
   plan dialogs they had answered two minutes before.

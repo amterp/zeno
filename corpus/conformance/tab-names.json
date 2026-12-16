@@ -1,8 +1,8 @@
 {
   "concept": "names.tab",
   "source": "authored",
-  "citation": "docs/architecture.md, ownership of truth: Muster names its own tabs. docs/cli/overview.md, tab names. kan a_29e9boMfk.",
-  "why": "Muster names its own tabs, and the daemon knows each tab by that name: it goes into the request that makes the tab. A tab is named so that a script, a CLI or an agent can address it, and a tab spanning two machines is one name held on both daemons. These cases pin the spelling a mint produces at an instant and a seed, since a name is a contract with whatever has read one. The properties no single spelling can state - that a drawn name is never handed out twice, and that later names sort after earlier ones - are asserted natively in the driver.",
+  "citation": "docs/architecture.md, ownership of truth: Zeno names its own tabs. docs/cli/overview.md, tab names. kan a_29e9boMfk.",
+  "why": "Zeno names its own tabs, and the daemon knows each tab by that name: it goes into the request that makes the tab. A tab is named so that a script, a CLI or an agent can address it, and a tab spanning two machines is one name held on both daemons. These cases pin the spelling a mint produces at an instant and a seed, since a name is a contract with whatever has read one. The properties no single spelling can state - that a drawn name is never handed out twice, and that later names sort after earlier ones - are asserted natively in the driver.",
   "cases": [
     {
       "name": "a name says when its tab was made",

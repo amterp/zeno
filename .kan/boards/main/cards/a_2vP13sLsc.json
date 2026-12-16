@@ -8,7 +8,7 @@
   "column": "backlog-lo",
   "created_at_millis": 1794030391058,
   "creator": "Alexander Terp",
-  "description": "**Wanted:** `Pane.name_from_session` stays false for a name a person chose. Today a person's `/rename` in Claude Code is marked as taken from the session, so a client that hides those names, as the phone client does, hides the person's. A rename in Muster is not affected.\n\nClaude Code's transcript tells the two apart: `custom-title` for a person's rename and `ai-title` for its own. Nothing reads them yet.",
+  "description": "**Wanted:** `Pane.name_from_session` stays false for a name a person chose. Today a person's `/rename` in Claude Code is marked as taken from the session, so a client that hides those names, as the phone client does, hides the person's. A rename in Zeno is not affected.\n\nClaude Code's transcript tells the two apart: `custom-title` for a person's rename and `ai-title` for its own. Nothing reads them yet.",
   "id": "a_2vP13sLsc",
   "position": "b2O",
   "title": "Tell a person's /rename from Claude Code's own title",

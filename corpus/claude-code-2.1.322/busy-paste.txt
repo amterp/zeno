@@ -2,11 +2,11 @@ What Claude Code does with text pasted into its prompt while it works, then a sp
 
 Recorded 2026-11-10 on macOS 26.4.1 / arm64, Claude Code 2.1.322 running Haiku 4.5 with
 `--dangerously-skip-permissions`, in a 100x30 pseudo-terminal driven by a scratch script built on
-tools/detection-capture.py's Capture, with no Muster in between, in a scratch folder written
+tools/detection-capture.py's Capture, with no Zeno in between, in a scratch folder written
 <folder>. The text was 470 characters opening with a marker, ZEBRA1794375309, and then "please
 also note this follow-up:" and a pangram ten times. It was written as one bracketed paste, as
-Muster's writer types text for a program in bracketed paste mode, and then " \r" as one write, as
-`muster pane send " " --enter` does.
+Zeno's writer types text for a program in bracketed paste mode, and then " \r" as one write, as
+`zeno pane send " " --enter` does.
 
 Seconds since the script began typing the request, by its clock; the session log's own times
 (UTC) beside the events it recorded.

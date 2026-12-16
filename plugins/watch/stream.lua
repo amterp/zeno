@@ -41,7 +41,7 @@ local function append(stream, batch)
     stream.lines[stream.last] = line
     stream.bytes = stream.bytes + #line + 1
   end
-  trim(stream, muster.config)
+  trim(stream, zeno.config)
 end
 
 local function drain(stream)
@@ -63,7 +63,7 @@ local function output_waiting(stream)
 end
 
 local function held_unread(wake, sent)
-  for _, held in ipairs(muster.holding{ pane = wake, own = true }) do
+  for _, held in ipairs(zeno.holding{ pane = wake, own = true }) do
     if not sent.group or (held.group == sent.group and held.first <= sent.entry) then return true end
   end
   return false
@@ -87,7 +87,7 @@ end
 
 return function(ops)
   local running = {}
-  local daemon = muster.machine.daemon
+  local daemon = zeno.machine.daemon
 
   local function new_stream(watch, part)
     local stream = {
@@ -111,18 +111,18 @@ return function(ops)
       stream.sent = nil
     end
     if stream.last_wake_at_ms then
-      local interval_ms = stream.details.throttle_ms or muster.config.stream_min_interval_ms
+      local interval_ms = stream.details.throttle_ms or zeno.config.stream_min_interval_ms
       local due_ms = stream.last_wake_at_ms + math.min(interval_ms, math.maxinteger - stream.last_wake_at_ms)
-      if muster.now_ms() < due_ms then
-        stream.timer = muster.at(due_ms, function() flush(stream) end)
+      if zeno.now_ms() < due_ms then
+        stream.timer = zeno.at(due_ms, function() flush(stream) end)
         return
       end
     end
 
-    trim(stream, muster.config)
+    trim(stream, zeno.config)
     local body = ops.readable_output(drain(stream))
     if body ~= "" then body = "\n" .. body end
-    stream.last_wake_at_ms = muster.now_ms()
+    stream.last_wake_at_ms = zeno.now_ms()
     if stream.ended then
       running[watch.id] = nil
       ops.terminal_post(watch, "watch " .. watch.id .. " " .. watch.reason .. body)
@@ -161,9 +161,9 @@ return function(ops)
     end
   end
 
-  muster.on({ "msg.holding", "msg.read", "resync", "config.changed", "machine.changed" }, { scope = "all" }, refresh)
+  zeno.on({ "msg.holding", "msg.read", "resync", "config.changed", "machine.changed" }, { scope = "all" }, refresh)
 
-  muster.on("msg.posted", { scope = "all" }, function(ev)
+  zeno.on("msg.posted", { scope = "all" }, function(ev)
     local entry = ev.entry
     if not entry or not entry.post or entry.post.via_plugin ~= "watch" then return end
     local heading = entry.post.body:match("^[^\n]+")
@@ -178,7 +178,7 @@ return function(ops)
     flush(stream)
   end)
 
-  muster.on("intent.ended", function(ev)
+  zeno.on("intent.ended", function(ev)
     local id, sequence = ev.operation:match("^(w_%d+):wake:(%d+)$")
     local stream = running[id]
     if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
@@ -220,7 +220,7 @@ return function(ops)
           ops.finish(watch, "done", exit_reason(result))
         end
       end
-      local handle, err = muster.spawn(ops.command_argv(details), opts)
+      local handle, err = zeno.spawn(ops.command_argv(details), opts)
       if not handle then return "could not start " .. details.cmd .. " (" .. (err.error or err.reason) .. ")" end
       if running[watch.id] ~= stream then handle:stop() return end
       stream.handle = handle
@@ -228,7 +228,7 @@ return function(ops)
     recover = function(watch, part)
       local stream = new_stream(watch, part)
       if watch.wake and stream.sequence > 0 then
-        local last = muster.intent(watch.id .. ":wake:" .. stream.sequence)
+        local last = zeno.intent(watch.id .. ":wake:" .. stream.sequence)
         stream.sent = {
           outcome = last and last.outcome or (not last and "done"),
           group = watch.stream_group,

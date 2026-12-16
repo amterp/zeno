@@ -1,7 +1,7 @@
 {
   "concept": "markdown.parse",
   "source": "authored",
-  "citation": "MIP-9, section 7 (docs/mip/0009-group-conversation.md): Markdown is parsed in the core into paragraphs, lists, code blocks and runs that are emphasized, strong, code or links. CommonMark itself is pulldown-cmark's; the cases pin what Muster folds it into.",
+  "citation": "MIP-9, section 7 (docs/mip/0009-group-conversation.md): Markdown is parsed in the core into paragraphs, lists, code blocks and runs that are emphasized, strong, code or links. CommonMark itself is pulldown-cmark's; the cases pin what Zeno folds it into.",
   "why": "Agents write Markdown and the human reads it in the banner and the conversation, which every platform's shell draws from these blocks. What a message looks like is therefore decided here once, and a change to it shows up as a failing case rather than as a message that quietly reads differently on one platform.",
   "cases": [
     {

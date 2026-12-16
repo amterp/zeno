@@ -1,16 +1,16 @@
-# How Muster installs OpenCode's adapter (`muster harness install opencode`). `{dir}` is this
-# directory, wherever Muster or a person keeps it.
+# How Zeno installs OpenCode's adapter (`zeno harness install opencode`). `{dir}` is this
+# directory, wherever Zeno or a person keeps it.
 contract = 1
 name = "OpenCode"
 reports = true
 
 [install]
-# OpenCode's own `plugin` command installs npm modules, not a file, and Muster does not write into
+# OpenCode's own `plugin` command installs npm modules, not a file, and Zeno does not write into
 # a harness's config folder, so nothing runs.
 run = []
 then = [
-  "OpenCode installs plugins from npm, not from a file, and Muster does not write into its config folder, so this runs nothing. Link the plugin yourself:",
+  "OpenCode installs plugins from npm, not from a file, and Zeno does not write into its config folder, so this runs nothing. Link the plugin yourself:",
   "  mkdir -p ~/.config/opencode/plugin",
-  "  ln -sf {dir}/plugin/muster.js ~/.config/opencode/plugin/muster.js",
+  "  ln -sf {dir}/plugin/zeno.js ~/.config/opencode/plugin/zeno.js",
   "{dir}/README.md has what it reports.",
 ]

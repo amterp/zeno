@@ -8,7 +8,7 @@ end
 
 local function name(id, short)
   if not id then return "" end
-  local pane = muster.pane(id)
+  local pane = zeno.pane(id)
   if not pane then return id end
   return (not short and pane.name) or pane.callsign or id
 end
@@ -40,13 +40,13 @@ end
 local dialog = "it is at a dialog, waiting for somebody to answer it"
 
 local function unsent(pane)
-  return "Muster's notice of the post is typed into its prompt but has not been sent: "
-    .. "the Returns pressed for it were not taken. `muster pane send --pane "
+  return "Zeno's notice of the post is typed into its prompt but has not been sent: "
+    .. "the Returns pressed for it were not taken. `zeno pane send --pane "
     .. pane .. " --key Enter --confirm` sends it"
 end
 
 function notice.member_state(held)
-  local pane = held.pane and muster.pane(held.pane)
+  local pane = held.pane and zeno.pane(held.pane)
   if not pane or not pane.harness or pane.state == "unknown" then return nil, pane end
   return pane.state == "done" and "idle" or pane.state, pane
 end
@@ -65,7 +65,7 @@ local function why(held, work_ms, short)
     local program = short and "its program" or ("its program, " .. unread.program .. ",")
     return string.format(
       "%s has stopped reading its input and left %d bytes unread, so "
-        .. "nothing reaches it until somebody interrupts it; `muster pane restart --pane %s` "
+        .. "nothing reaches it until somebody interrupts it; `zeno pane restart --pane %s` "
         .. "ends it and resumes its session", program, unread.bytes, at)
   end
   if not state then return "no agent is in its pane any more" end
@@ -90,10 +90,10 @@ end
 
 local function subject(held, short)
   local member = held.member
-  local pane = held.pane and muster.pane(held.pane)
+  local pane = held.pane and zeno.pane(held.pane)
   local callsign = pane and pane.callsign
   if callsign and not pane.owned and pane.source then
-    for _, machine in ipairs(muster.machines()) do
+    for _, machine in ipairs(zeno.machines()) do
       if machine.daemon == pane.source.daemon then
         callsign = callsign .. "@" .. machine.name
         break
@@ -121,8 +121,8 @@ end
 
 local function poster(short, held, now_ms, work_ms)
   return string.format(
-    "%s has not read #%d, from %s, %s after it was posted: %s. Muster says this once; "
-      .. "`muster window` shows its pane.",
+    "%s has not read #%d, from %s, %s after it was posted: %s. Zeno says this once; "
+      .. "`zeno window` shows its pane.",
     subject(held, short), held.first, authors(held, short),
     notice.span(now_ms - held.first_at_ms), why(held, work_ms, short))
 end
@@ -134,7 +134,7 @@ end
 local function person(short, held, now_ms)
   return string.format(
     "%s has had #%d, from %s, waiting unread for %s: %s. Only somebody at its pane "
-      .. "can free it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
+      .. "can free it, so Zeno tells you, once; `zeno pane show --pane %s` brings it forward.",
     subject(held, short), held.first, authors(held, short), notice.span(now_ms - held.first_at_ms),
     why(held, nil, short), address(held.pane))
 end
@@ -146,7 +146,7 @@ end
 local function long_block(short, pane, now_ms)
   return string.format(
     "%s has been at a dialog for %s, %s, and nothing is waiting on it. Only somebody at its pane "
-      .. "can answer it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
+      .. "can answer it, so Zeno tells you, once; `zeno pane show --pane %s` brings it forward.",
     shown(pane.pane, nil, short), notice.span(now_ms - pane.block.since_ms), dialog, address(pane.pane))
 end
 
@@ -158,7 +158,7 @@ local function long_wait(short, pane, now_ms)
   local wait = pane.wait
   local deadline = "It gave the wait no deadline, so nothing ends it but its own next turn."
   if wait.deadline_ms and wait.deadline_ms > now_ms then
-    deadline = "Muster ends the wait and wakes it in " .. notice.span(wait.deadline_ms - now_ms)
+    deadline = "Zeno ends the wait and wakes it in " .. notice.span(wait.deadline_ms - now_ms)
       .. ", at the deadline it gave."
   elseif wait.ends_on == "message" then
     deadline = "The wait ends when the message it waits for arrives, and it gave no deadline."
@@ -167,7 +167,7 @@ local function long_wait(short, pane, now_ms)
   end
   return string.format(
     "%s has been waiting on %s for %s. Nobody made its pane, so only you are told. %s "
-      .. "`muster pane read --pane %s --turn` shows its last turn. Muster tells you once for "
+      .. "`zeno pane read --pane %s --turn` shows its last turn. Zeno tells you once for "
       .. "each wait.",
     shown(pane.pane, nil, short), wait.reason, notice.span(now_ms - wait.since_ms), deadline,
     address(pane.pane))
@@ -190,12 +190,12 @@ local function crashed(short, pane, now_ms)
   end
   local next = crash.resumes
     and string.format(
-      "Restart Agent in the pane's menu, or `muster pane restart --pane %s`, resumes its session; "
+      "Restart Agent in the pane's menu, or `zeno pane restart --pane %s`, resumes its session; "
         .. "nothing restarts it unasked.", address(pane.pane))
     or "It had reported no session, so nothing can resume it."
   return string.format(
     "%s crashed %s ago: its agent (%s) is gone, and %s.%s Nobody made its pane, so only you are "
-      .. "told. %s Muster tells you once for each crash.",
+      .. "told. %s Zeno tells you once for each crash.",
     shown(pane.pane, nil, short), notice.span(now_ms - crash.since_ms), crash.harness, how, report,
     next)
 end
@@ -210,11 +210,11 @@ function notice.stalled(group, held, held_ms, unlock)
   local diagnosis = held.prompt_diagnosis or {}
   local members = {}
   for _, member in ipairs(group.members) do
-    local pane = muster.pane(member)
+    local pane = zeno.pane(member)
     members[#members + 1] = member .. ": " .. (pane and pane.state or "not in a pane here")
   end
   local size = held.grid and (held.grid.cols .. "x" .. held.grid.rows) or ""
-  muster.log.warn("stalled", {
+  zeno.log.warn("stalled", {
     group = held.group, member = held.member, pane = held.pane, first = held.first, held_ms = held_ms,
     activity = state or "no agent", authors = table.concat(held.authors, ","),
     woken = held.woken, waking = held.wake ~= "none",

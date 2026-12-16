@@ -1,7 +1,7 @@
 id = "message-delivery-marks"
 question = "Now that most posts are delivered at once, what marks a message's delivery in wakes, reads, the conversation, banners and the API?"
 tags = ["messaging", "conversation", "api"]
-paths = ["crates/muster-daemon-proto/src/messaging.rs", "crates/muster-daemon-proto/src/reading.rs", "crates/muster-core/src/conversation", "crates/muster-daemon/src/api/messages.rs", "Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Banners.swift"]
+paths = ["crates/zeno-daemon-proto/src/messaging.rs", "crates/zeno-daemon-proto/src/reading.rs", "crates/zeno-core/src/conversation", "crates/zeno-daemon/src/api/messages.rs", "Sources/ZenoMac/Conversation.swift", "Sources/ZenoMac/Banners.swift"]
 
 [[revisions]]
 id = "gxtgwvj7"

@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_2m2XE59JP",
-      "body": "2026-10-22 00:30: back. A full ./dev on main (ad9138ae, load about 2) crashed the Swift test process with the same uncaught 'already on an AppKit thread' from ViewBridge's NSRemoteView. Likely cause: the find bar's new tests (1d25a6a4, Tests/MusterMacTests/FindTests.swift) make the bar's NSTextField first responder in an offscreen window, seven times - the case 7e00653f removed from the select-all test, since it starts InputMethodKit. Sent back to be asked without the input method, as 7e00653f did.",
+      "body": "2026-10-22 00:30: back. A full ./dev on main (ad9138ae, load about 2) crashed the Swift test process with the same uncaught 'already on an AppKit thread' from ViewBridge's NSRemoteView. Likely cause: the find bar's new tests (1d25a6a4, Tests/ZenoMacTests/FindTests.swift) make the bar's NSTextField first responder in an offscreen window, seven times - the case 7e00653f removed from the select-all test, since it starts InputMethodKit. Sent back to be asked without the input method, as 7e00653f did.",
       "author": "Alexander Terp",
       "created_at_millis": 1792646941737
     },

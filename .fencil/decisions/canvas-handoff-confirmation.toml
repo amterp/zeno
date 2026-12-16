@@ -1,7 +1,7 @@
 id = "canvas-handoff-confirmation"
 question = "When does a replacement daemon start accepting connections?"
 tags = ["daemon", "handoff", "canvas"]
-paths = ["crates/muster-daemon/src/handoff/mod.rs"]
+paths = ["crates/zeno-daemon/src/handoff/mod.rs"]
 
 [[revisions]]
 id = "dwtxphdg"

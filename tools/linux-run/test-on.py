@@ -171,7 +171,7 @@ for binary in binaries:
     (repo / binary).parent.mkdir(parents=True, exist_ok=True)
     (repo / binary).write_text((repo / "test-binary").read_text())
     (repo / binary).chmod(0o755)
-    lines.append(f"test\\tcrates/muster-daemon\\t{binary}\\t-p muster-daemon --test {binary.name[:-2]}")
+    lines.append(f"test\\tcrates/zeno-daemon\\t{binary}\\t-p zeno-daemon --test {binary.name[:-2]}")
 (repo / manifest).write_text("\\n".join(lines))
 with tarfile.open(tarball, "w:gz") as tar:
     for path in (*binaries, manifest):
@@ -181,7 +181,7 @@ with tarfile.open(tarball, "w:gz") as tar:
 
 # One copy of the stand-ins for every check: macOS scans a new executable before it first runs it, one at
 # a time.
-COMMANDS = tempfile.TemporaryDirectory(prefix="muster-on-commands-")
+COMMANDS = tempfile.TemporaryDirectory(prefix="zeno-on-commands-")
 for name, text in {**STANDINS, "build-tests": BUILD_TESTS}.items():
     Path(COMMANDS.name, name).write_text(text)
     Path(COMMANDS.name, name).chmod(0o755)
@@ -207,13 +207,13 @@ class Machines:
     """A checkout here, and the same machine again as the host it runs tests on."""
 
     def __init__(self, docker_up=True):
-        self.directory = tempfile.TemporaryDirectory(prefix="muster-on-")
+        self.directory = tempfile.TemporaryDirectory(prefix="zeno-on-")
         self.root = Path(self.directory.name).resolve()
         self.fake = self.root / "fake"
         self.there = self.root / "there"
         checkout = self.checkout = self.root / "checkout"
         tools = checkout / "tools/linux-run"
-        for made in (self.fake, self.there, tools, checkout / "crates/muster-daemon"):
+        for made in (self.fake, self.there, tools, checkout / "crates/zeno-daemon"):
             made.mkdir(parents=True)
         for name in ("on", "host.py", "ci", "run", "Dockerfile"):
             shutil.copy2(HERE / name, tools / name)
@@ -221,7 +221,7 @@ class Machines:
             shutil.copy2(HERE.parent / name, tools.parent / name)
         (tools / "build-tests").symlink_to(Path(COMMANDS.name, "build-tests"))
         (checkout / "test-binary").write_text(TEST_BINARY)
-        (checkout / "crates/muster-daemon/file").write_text("committed")
+        (checkout / "crates/zeno-daemon/file").write_text("committed")
         (checkout / ".gitignore").write_text("target\n")
         # Past what a pipe and this test's slow ssh will hold, so that a copy can be caught half done.
         (checkout / "large").write_bytes(os.urandom(2_000_000))
@@ -303,7 +303,7 @@ class Machines:
 
 def a_green_run():
     with Machines() as machines:
-        (machines.checkout / "crates/muster-daemon/file").write_text("changed since")
+        (machines.checkout / "crates/zeno-daemon/file").write_text("changed since")
         code, said = machines.run(RUST_LOG="debug")
         assert code == 0, said
         assert "checkout says changed since" in said, said
@@ -319,7 +319,7 @@ def a_failing_test_ends_as_cargo_ends():
         code, said = machines.run()
         assert code == 1, said
         assert "test one ... FAILED" in said
-        assert said.rstrip().endswith("error: 1 target failed:\n    `-p muster-daemon --test daemon`"), said
+        assert said.rstrip().endswith("error: 1 target failed:\n    `-p zeno-daemon --test daemon`"), said
         machines.nothing_is_left(docker_was_up=True)
 
 

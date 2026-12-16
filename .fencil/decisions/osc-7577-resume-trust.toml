@@ -1,7 +1,7 @@
 id = "osc-7577-resume-trust"
 question = "Which trust rules authorize an OSC 7577 resume?"
 tags = ["protocols", "resume", "configuration", "security"]
-paths = ["crates/muster-core/src/config/resume.rs", "crates/muster-daemon/src/program_resume.rs", "docs/configuration.md"]
+paths = ["crates/zeno-core/src/config/resume.rs", "crates/zeno-daemon/src/program_resume.rs", "docs/configuration.md"]
 
 [[revisions]]
 id = "jpq1y8xa"

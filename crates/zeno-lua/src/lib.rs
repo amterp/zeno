@@ -1,0 +1,51 @@
+//! The Lua plugin runtime (`docs/lua-plugins.md`).
+
+pub mod breaker;
+pub mod check;
+pub mod command;
+mod convert;
+mod diagnostics;
+pub mod duration;
+mod exec_check;
+mod filter;
+mod group_defaults;
+pub mod host;
+mod host_io;
+pub mod identity;
+mod link_rule;
+pub mod loader;
+pub mod operations;
+pub mod pane_events;
+mod pattern;
+mod plugin;
+mod plugin_io;
+mod plugin_process;
+pub mod prompt;
+mod records;
+pub mod reference;
+pub mod runtime;
+mod sandbox;
+pub mod spawn_output;
+pub mod store;
+pub mod testing;
+mod watch;
+pub mod workspace;
+
+pub use plugin::{Captured, Interrupts, Limits, Logged};
+pub use runtime::Runtime;
+
+pub use zeno_core::plugin_manifest::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
+
+/// The version of the Lua this crate was built with, as the interpreter itself reports it.
+pub fn lua_version() -> String {
+    let lua = mlua::Lua::new();
+    lua.globals().get::<String>("_VERSION").unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_interpreter_is_lua_5_4() {
+        assert_eq!(super::lua_version(), "Lua 5.4");
+    }
+}

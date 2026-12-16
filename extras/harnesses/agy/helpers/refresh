@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Installs this directory's plugin again over the copy Antigravity keeps, keeping whether the
-person had it enabled. Muster runs this only once `differs` says the copy differs, and checks it
+person had it enabled. Zeno runs this only once `differs` says the copy differs, and checks it
 afterwards (Fencil harness-adapter-helpers)."""
 
 import json
 import sys
 
-# A cache written beside this file would change the directory Muster fingerprints.
+# A cache written beside this file would change the directory Zeno fingerprints.
 sys.dont_write_bytecode = True
 
 import time
@@ -14,7 +14,7 @@ import time
 import antigravity_copy
 from antigravity_copy import NAME, PLUGIN, Trouble, differs, fail, installed, plugins_root, run
 
-# Its steps end before the minute Muster gives a refresh helper.
+# Its steps end before the minute Zeno gives a refresh helper.
 antigravity_copy.deadline = time.monotonic() + 58
 
 
@@ -39,12 +39,12 @@ try:
     run(["agy", "plugin", "install", str(PLUGIN)])
     after = installed(root)
     if after is None:
-        raise Trouble("Antigravity reported success but its Muster plugin is missing")
+        raise Trouble("Antigravity reported success but its Zeno plugin is missing")
     if after[1] != before[1]:
         raise Trouble("Antigravity's plugin enabled state changed during refresh.")
     if differs(after[0]):
         raise Trouble(
-            "Antigravity reported success but its plugin copy still differs from this Muster."
+            "Antigravity reported success but its plugin copy still differs from this Zeno."
         )
     print(f"Antigravity plugin refreshed. Restart Antigravity to load it.{disabled_note(after[1])}")
 except (OSError, Trouble) as trouble:

@@ -1,21 +1,21 @@
 #!/bin/bash
-# Generates this client's bindings from `muster docs api --schema`, starts a muster-daemon of this
+# Generates this client's bindings from `zeno docs api --schema`, starts a zeno-daemon of this
 # checkout's build on a socket of its own, runs the client against it and stops the daemon.
 # Needs Go, protoc and protoc-gen-go, and the network once, for Go to fetch its protobuf module.
-# Build first with `./dev -b`, or `cargo build -p muster-cli -p muster-daemon`.
+# Build first with `./dev -b`, or `cargo build -p zeno-cli -p zeno-daemon`.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-muster="${MUSTER_BINARY:-$repo/target/debug/muster}"
-daemon="${MUSTER_DAEMON_BINARY:-$repo/target/debug/muster-daemon}"
-data="${MUSTER_DAEMON_DATA:-$repo/deps/muster-daemon-data}"
-module="github.com/amterp/muster/extras/api-client-go"
+zeno="${ZENO_BINARY:-$repo/target/debug/zeno}"
+daemon="${ZENO_DAEMON_BINARY:-$repo/target/debug/zeno-daemon}"
+data="${ZENO_DAEMON_DATA:-$repo/deps/zeno-daemon-data}"
+module="github.com/amterp/zeno/extras/api-client-go"
 
 cd "$here"
-"$muster" docs api --schema > muster_api.proto
-mkdir -p musterapi
-protoc --go_out=. --go_opt=module="$module" --go_opt=Mmuster_api.proto="$module/musterapi" muster_api.proto
+"$zeno" docs api --schema > zeno_api.proto
+mkdir -p zenoapi
+protoc --go_out=. --go_opt=module="$module" --go_opt=Mzeno_api.proto="$module/zenoapi" zeno_api.proto
 go mod tidy
 go build -o api-client-go .
 

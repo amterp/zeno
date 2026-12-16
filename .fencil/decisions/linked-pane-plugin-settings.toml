@@ -1,7 +1,7 @@
 id = "linked-pane-plugin-settings"
 question = "Which settings apply when a plugin observes a linked pane?"
 tags = ["lua", "plugins", "settings", "linked-daemons"]
-paths = ["docs/contracts.md", "docs/lua-plugins.md", "crates/muster-daemon/src/plugins/settings.rs", "crates/muster-lua/src/runtime.rs"]
+paths = ["docs/contracts.md", "docs/lua-plugins.md", "crates/zeno-daemon/src/plugins/settings.rs", "crates/zeno-lua/src/runtime.rs"]
 
 [[revisions]]
 id = "fouuzzpy"

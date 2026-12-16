@@ -1,12 +1,12 @@
 {
   "concept": "api-reading",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, section 4; proto/muster_api.proto, its header's Reading a pane",
-  "why": "`api.read_pane` answers one page of a pane's text, the pages `muster pane read` reads, with row numbers that say where the next page starts. A client pages through a pane by those numbers alone, so they are pinned here with the text. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
+  "citation": "docs/mip/0010-api-for-other-tools.md, section 4; proto/zeno_api.proto, its header's Reading a pane",
+  "why": "`api.read_pane` answers one page of a pane's text, the pages `zeno pane read` reads, with row numbers that say where the next page starts. A client pages through a pane by those numbers alone, so they are pinned here with the text. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {
       "name": "pages of a pane's rows say where they start, how many they hold and where the pane ends",
-      "why": "A page's `firstRow` and `rows` say where the next page starts, and `endRow` is the row after the last the pane holds, blank rows of its screen included (the header, Reading a pane). The newest rows end at the last row with text in it. With no rows asked for, the read is the page `muster pane read` gives on its own: here, everything from row 0.",
+      "why": "A page's `firstRow` and `rows` say where the next page starts, and `endRow` is the row after the last the pane holds, blank rows of its screen included (the header, Reading a pane). The newest rows end at the last row with text in it. With no rows asked for, the read is the page `zeno pane read` gives on its own: here, everything from row 0.",
       "given": {
         "daemon": {}
       },

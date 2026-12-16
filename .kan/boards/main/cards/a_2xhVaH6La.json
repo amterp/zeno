@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_2zxbGPNMq",
-      "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Muster interface, persisted format or dependency, and changes nothing outside the repo.",
+      "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Zeno interface, persisted format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1794703867573
     }

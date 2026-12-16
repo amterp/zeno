@@ -10,12 +10,12 @@ subscribed: OUTCOME_DONE, epoch 5656180931919889700, current to 0
 pane.new: OUTCOME_DONE, pane p2spb0n4r9 (paddle), through 1
 api.read_pane: OUTCOME_DONE, rows 1 from row 0:
   "hello from a pane made in Go"
-  event 2: *musterapi.Event_GroupMade, caused by request 5
-  event 3: *musterapi.Event_Logged, caused by request 5
-  event 4: *musterapi.Event_Logged, caused by request 5
-  event 5: *musterapi.Event_Logged, caused by request 5
-  event 6: *musterapi.Event_Logged, caused by request 5
-  event 7: *musterapi.Event_Unread, caused by request 5
-  event 8: *musterapi.Event_Places, caused by request 5
+  event 2: *zenoapi.Event_GroupMade, caused by request 5
+  event 3: *zenoapi.Event_Logged, caused by request 5
+  event 4: *zenoapi.Event_Logged, caused by request 5
+  event 5: *zenoapi.Event_Logged, caused by request 5
+  event 6: *zenoapi.Event_Logged, caused by request 5
+  event 7: *zenoapi.Event_Unread, caused by request 5
+  event 8: *zenoapi.Event_Places, caused by request 5
 msg.post: OUTCOME_DONE, #4 in @human+paddle
   p2spb0n4r9: POST_DISPOSITION_DEFERRED (waiting for an agent to start)

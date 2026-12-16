@@ -1,7 +1,7 @@
 id = "package-manifest-schema"
-question = "What does a package's muster-package.toml hold?"
+question = "What does a package's zeno-package.toml hold?"
 tags = ["packages"]
-paths = ["crates/muster-cli/src/package/store.rs", "docs/cli/packages.md"]
+paths = ["crates/zeno-cli/src/package/store.rs", "docs/cli/packages.md"]
 
 [[revisions]]
 id = "1eg2y5xj"
@@ -10,8 +10,8 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `muster package list` shows. Unknown keys are refused. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster package add` names the package after the manifest's `name` unless `--name` gives another."
-why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `zeno package list` shows. Unknown keys are refused. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `zeno package add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Zeno or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
 review = "Overnight design decision for morning review"
 
 [[revisions]]
@@ -22,9 +22,9 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `muster pkg list` shows. Unknown keys are refused. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster pkg add` names the package after the manifest's `name` unless `--name` gives another."
-why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
-change = "The package manager's command is now `muster pkg`; `muster package` is gone, with no alias. Rename only."
+answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `zeno pkg list` shows. Unknown keys are refused. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `zeno pkg add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Zeno or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+change = "The package manager's command is now `zeno pkg`; `zeno package` is gone, with no alias. Rename only."
 
 [[revisions]]
 id = "aing7k2t"
@@ -34,8 +34,8 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `muster pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster pkg add` names the package after the manifest's `name` unless `--name` gives another."
-why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `zeno pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `zeno pkg add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Zeno or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
 change = "A package can be a directory of its repository (`package-subdirectories`)."
 
 [[revisions]]
@@ -46,6 +46,6 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "`name` (required, matching the package-name pattern, which allows an author's namespace: `alice/widgets`), and optionally `summary` and `version`, both text that `muster pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster pkg add` names the package after the manifest's `name` unless `--name` gives another."
-why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+answer = "`name` (required, matching the package-name pattern, which allows an author's namespace: `alice/widgets`), and optionally `summary` and `version`, both text that `zeno pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `zeno pkg add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Zeno or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
 change = "A package name may carry its author's namespace (`package-namespaces`)."

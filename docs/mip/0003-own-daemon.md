@@ -1,6 +1,6 @@
 ---
 mip: 3
-title: A daemon of Muster's own, and herdr removed
+title: A daemon of Zeno's own, and herdr removed
 status: Draft
 kind: Architecture
 created: 2026-09-26
@@ -10,12 +10,12 @@ superseded-by:
 related: 1, 2
 ---
 
-# MIP-3: A daemon of Muster's own, and herdr removed
+# MIP-3: A daemon of Zeno's own, and herdr removed
 
 ## Summary
 
-Muster replaces herdr with a daemon built from this repository, `muster-daemon`, and removes
-herdr entirely in one cut. The daemon provides what Muster's desiderata need and nothing else:
+Zeno replaces herdr with a daemon built from this repository, `zeno-daemon`, and removes
+herdr entirely in one cut. The daemon provides what Zeno's desiderata need and nothing else:
 panes whose processes outlive the app, the shape of every tab, agent state for every pane, and a
 byte stream per pane. It runs on macOS and Linux. Windows is not a target.
 
@@ -32,19 +32,19 @@ Five decisions carry the rest:
   program's terminal queries.
 - **Agent detection is a port of herdr's detection**, with herdr's detection manifests carried as
   data under Apache-2.0.
-- **The protocol is Muster's**: protobuf over a Unix socket, persistent connections, a sequence
-  number on every event, and Muster's names for tabs and panes on the wire.
+- **The protocol is Zeno's**: protobuf over a Unix socket, persistent connections, a sequence
+  number on every event, and Zeno's names for tabs and panes on the wire.
 - **The daemon is the process a message service will later live in**: agents in different panes,
   on different machines, passing messages to each other (kan `a_2Rtd0Ed0l`). None of the message
   service is built here. The crate layout and the protocol leave room for it.
 
-herdr is about 126k lines of production Rust, and roughly 80% of it serves things Muster does not
-use. A daemon covering what Muster does use is estimated at 9-13k lines. Typing, output and search
+herdr is about 126k lines of production Rust, and roughly 80% of it serves things Zeno does not
+use. A daemon covering what Zeno does use is estimated at 9-13k lines. Typing, output and search
 must feel the same as in plain Ghostty.
 
 ## Context / Motivation
 
-### What herdr gives Muster
+### What herdr gives Zeno
 
 herdr owns every pane's PTY in a daemon that outlives the app. It restores the tab tree and each
 pane's directory after a daemon restart. It detects agent state by reading each pane's screen,
@@ -68,7 +68,7 @@ card cited beside it:
   p95 of 22.6 ms. herdr renders at most once per 16 ms across every client, so a keystroke that
   lands just after a render waits for the next one (`a_27GiE7gJJ`).
 - **The surface never sees the program's terminal modes.** The re-rendered stream carries no mode
-  changes, so Muster encodes keys blind against a guessed profile, sends arrows and paste through a
+  changes, so Zeno encodes keys blind against a guessed profile, sends arrows and paste through a
   second API that encodes them properly, and sends no mouse buttons at all (`a_27CTRluw7`,
   `a_27CTgqqdv`).
 - **The surface holds no scrollback.** Find reaches 1000 rows through herdr's API, and nothing
@@ -84,9 +84,9 @@ card cited beside it:
 Eighteen of the twenty-nine cards in the board's `uncommitted` column are herdr findings or asks
 of herdr's maintainers.
 
-### What Muster does to make herdr safe to build on
+### What Zeno does to make herdr safe to build on
 
-Muster carries code whose only job is to cope with herdr's behavior:
+Zeno carries code whose only job is to cope with herdr's behavior:
 
 - it rebuilds each tab's pane tree from the flat rectangles herdr publishes;
 - it holds one subscription per pane, because no session-wide event carries agent state;
@@ -111,7 +111,7 @@ The new daemon makes each of these unnecessary; section 14 lists what is deleted
 Stated by amterp when this was scoped, 2026-09-26:
 
 - macOS and Linux. No Windows support.
-- Only what Muster needs to meet its vision, not parity with herdr.
+- Only what Zeno needs to meet its vision, not parity with herdr.
 - No technical debt carried across: decide each part from the ground up.
 - Responsiveness and feel equivalent to native Ghostty, including search and the other things a
   Ghostty user is used to.
@@ -119,21 +119,21 @@ Stated by amterp when this was scoped, 2026-09-26:
 
 ## Decision
 
-### 1. One `muster-daemon` per machine, per install
+### 1. One `zeno-daemon` per machine, per install
 
-`muster-daemon` is a Rust binary built from this workspace. One runs per machine per user for each
+`zeno-daemon` is a Rust binary built from this workspace. One runs per machine per user for each
 install, on a socket named for that install, so a development build never adopts the release
-daemon and tests never adopt either. The socket is `~/.muster/daemon/<install>.sock`, and the install
-name is fixed when the protocol crate is built: `MUSTER_INSTALL` for a build that ships (a release
+daemon and tests never adopt either. The socket is `~/.zeno/daemon/<install>.sock`, and the install
+name is fixed when the protocol crate is built: `ZENO_INSTALL` for a build that ships (a release
 sets `release`), otherwise `dev-` and a hash of the checkout's path, so two working trees never share
 a daemon. Tests pass a socket of their own. A lock file beside the socket makes the first daemon to
 start the only one; a second exits and its starter dials the first.
 
-On the Mac it is the executable inside `MusterSessions.app`, started through Launch Services
+On the Mac it is the executable inside `ZenoSessions.app`, started through Launch Services
 exactly as herdr is today and for the same reason: the process that owns the PTYs must be its own
 responsible process, so macOS charges every pane's permission prompts to one named bundle that
 outlives the app (`docs/observations/macos-26.4.1.md` section 8). The bundle id stays
-`dev.amterp.muster.sessions`, so users keep the permissions they have granted. The daemon opts out
+`dev.amterp.zeno.sessions`, so users keep the permissions they have granted. The daemon opts out
 of App Nap and timer coalescing, and runs its per-pane threads at user-interactive QoS.
 
 On a remote machine the app installs and starts it over ssh, in a session of its own (`setsid`),
@@ -142,16 +142,16 @@ it.
 
 **Its log is its own, and a run's log follows it.** A daemon outlives the run that started it, so
 it never writes into a run's log: that file would stop describing it when the run ended, and grow
-or dangle after. It ignores `MUSTER_LOG_FILE`, which it would otherwise inherit from whichever run
-started it. It writes a file of its own beside its socket, `~/.muster/daemon/<install>.log`, and
+or dangle after. It ignores `ZENO_LOG_FILE`, which it would otherwise inherit from whichever run
+started it. It writes a file of its own beside its socket, `~/.zeno/daemon/<install>.log`, and
 rotates it to `<install>.log.1` when the active file would exceed 64 MiB. The two files use about
 128 MiB at most. Rotation renames the active file, and readers open it by name when they need it.
-`MUSTER_LOG=0` turns logging off and `MUSTER_LOG_LEVEL` sets its level, as for every Muster process.
+`ZENO_LOG=0` turns logging off and `ZENO_LOG_LEVEL` sets its level, as for every Zeno process.
 The daemon also keeps its last thousand records, numbered from 1 for each run. A control connection
 that sends `FollowLog` gets them, then every record after, as `LogLine` messages. That is how each run's
 single timeline gets the daemon's side, for a daemon on a devenv as much as one on this machine,
 over the connection the app already holds. What a person typed is never in it: the daemon logs no
-input's content, and does not read `MUSTER_LOG_INPUT`.
+input's content, and does not read `ZENO_LOG_INPUT`.
 
 Merging the file into a run's log was the alternative. It fails twice: an app that crashes never
 merges, and a devenv daemon's file would need a second ssh channel to fetch. A stream alone fails
@@ -159,7 +159,7 @@ the other way, recording nothing while no app is attached, which is when a daemo
 are hardest to explain afterwards. So the file is the record, and the stream carries it into the
 timeline.
 
-The app's part, at cut-over: start the daemon without `MUSTER_LOG_FILE`. On each connection,
+The app's part, at cut-over: start the daemon without `ZENO_LOG_FILE`. On each connection,
 follow the log: from nothing on a daemon run it has not seen (a new `instance`), and after the
 last number it holds on a reconnect to the same one. Append each line to the run's log, adding the
 daemon's configured name. For a daemon on another machine, stamp each record's `mono_ns` with its
@@ -169,22 +169,22 @@ already left the daemon's memory; those are only in the daemon's file.
 
 ### 2. What the daemon holds
 
-**Muster's units, by Muster's names.** A daemon holds tabs and panes. There is no equivalent of
-herdr's workspace. A tab is known by its Muster tab name (`t1w3r07bsd`) and a pane by its Muster
-pane name (`p1w3r07bsd`), both minted by Muster and passed in the request that creates them. The
-name registry (`crates/muster-core/src/names.rs`) keeps minting names and loses its binding to
+**Zeno's units, by Zeno's names.** A daemon holds tabs and panes. There is no equivalent of
+herdr's workspace. A tab is known by its Zeno tab name (`t1w3r07bsd`) and a pane by its Zeno
+pane name (`p1w3r07bsd`), both minted by Zeno and passed in the request that creates them. The
+name registry (`crates/zeno-core/src/names.rs`) keeps minting names and loses its binding to
 backend ids, because there are none.
 
 A tab holds a pane tree over this machine's panes: each split has an axis and a ratio, each leaf is
 a pane, and the tab records which pane is zoomed. The daemon sends the tree as a tree.
 
 **A tab grouped across two machines is recorded on both daemons by membership only.** Each
-daemon's part of the tab carries the Muster tab name it belongs to, so two daemons that each hold
-a part of `t1w3r07bsd` are two regions of one tab and no file of Muster's has to record the
+daemon's part of the tab carries the Zeno tab name it belongs to, so two daemons that each hold
+a part of `t1w3r07bsd` are two regions of one tab and no file of Zeno's has to record the
 grouping. This closes the weaker durability tier MIP-2 accepted, where a grouped tab lived only in
-`~/.muster/state/names.toml`. Region order and weights stay in the window's arrangement, where
-`docs/architecture.md` already puts them ("The arrangement over regions is Muster's, and only
-Muster's"). The tab's label is stored on every part with a generation counter; the core adopts the
+`~/.zeno/state/names.toml`. Region order and weights stay in the window's arrangement, where
+`docs/architecture.md` already puts them ("The arrangement over regions is Zeno's, and only
+Zeno's"). The tab's label is stored on every part with a generation counter; the core adopts the
 highest and rewrites a lagging part when its daemon reconnects. When a grouped tab is closed while
 one machine is unreachable, that machine's part returns as a tab of its own when it reconnects,
 because its processes are still running.
@@ -198,8 +198,8 @@ sub-agents it has running, its model, what its session has cost, and up to sixte
 values, and the daemon keeps them on the pane's record and publishes each change like any other.
 They are the agent's own words, bounded and never read off its screen: a statusline is whatever
 its user configured, so reading one would be guessing. A harness reports from inside the pane with
-`"$MUSTER_DAEMON" report`, which reaches the daemon that owns the pane with no window involved,
-on a machine where the daemon is the only piece of Muster installed. The daemon counts sub-agents
+`"$ZENO_DAEMON" report`, which reaches the daemon that owns the pane with no window involved,
+on a machine where the daemon is the only piece of Zeno installed. The daemon counts sub-agents
 from their starts and stops, since that is what a harness's hooks see, and forgets the facts when
 detection sees the pane's agent change or leave. `extras/claude-code/` wires Claude Code to it.
 
@@ -218,7 +218,7 @@ harness reported its session, and whose manifest says how to resume one, is rest
 session with the arguments it ran with (`resume_agents`), which is the agent asked for rather than
 a fresh one.
 
-The file is JSON beside the socket, `~/.muster/daemon/<install>.state.json`, so a person can read
+The file is JSON beside the socket, `~/.zeno/daemon/<install>.state.json`, so a person can read
 it, although the protocol's enums are numbers in it: a number survives the protocol renaming a
 value, where the name would not. A split's axis is a word, and is never renamed. The settings in it are the protocol's own `Settings` message, so a setting added
 to the protocol is kept across a restart without anyone remembering to. The format outlives the
@@ -256,8 +256,8 @@ daemon's log names it; if the copy fails, the daemon saves nothing that run rath
 only record, and `restored` says so. It says so too if restoring fails partway, which is a bug,
 so that `restored` always arrives. A restored pane
 has the environment the daemon gives every pane (section 3) and not what its create asked for:
-that is chiefly `MUSTER_SOCKET`, which names a window's socket and so a window a restart may well
-have outlived. `muster` run in a restored pane therefore reaches no window until the app hands
+that is chiefly `ZENO_SOCKET`, which names a window's socket and so a window a restart may well
+have outlived. `zeno` run in a restored pane therefore reaches no window until the app hands
 panes a way to find it again, which `docs/cli/limits.md` says at the cut-over.
 
 ### 3. Starting a pane
@@ -270,11 +270,11 @@ The daemon starts the user's shell as an interactive login shell. A pane given a
 through that shell and then replaces it with an interactive shell (`$SHELL -l -i -c '<command>;
 exec $SHELL -l -i'`), so the command starts immediately with no typed input for a program to
 discard, and the pane drops to a shell when the command exits. The command reaches that shell in
-`MUSTER_PANE_COMMAND` and runs through `eval`, so a command with an open quote or a trailing backslash
+`ZENO_PANE_COMMAND` and runs through `eval`, so a command with an open quote or a trailing backslash
 fails as a shell error and still leaves the `exec` to run. In a POSIX shell that is `command eval`:
 `eval` is a special builtin there, and dash - `/bin/sh` on Debian and Ubuntu - abandons the rest of
 the script after a syntax error inside one. zsh and fish keep a plain `eval`, since they read
-`command eval` as a program called `eval`. This removes the prompt polling Muster does today.
+`command eval` as a program called `eval`. This removes the prompt polling Zeno does today.
 
 A pane's environment is the daemon's own (launchd's minimal environment on the Mac, which the login
 shell builds on), less any `GHOSTTY_*` and `VTE_VERSION` it inherited from the terminal it was started
@@ -288,20 +288,20 @@ in, plus:
   pane's `~/.terminfo`, which the daemon gives the entry where it has none, and which Ghostty's
   wrapper carries through sudo's reset environment, so `sudo vim` finds the terminal. With
   `TERMINFO` unset, ncurses reads `~/.terminfo` before `TERMINFO_DIRS`, so an entry there wins
-  over the daemon's: on a devenv, the one an `ssh-terminfo` install from an older Muster or
+  over the daemon's: on a devenv, the one an `ssh-terminfo` install from an older Zeno or
   Ghostty left. The entry changes rarely, and Ghostty users see the same. With `sudo` off, sudo
   drops `TERMINFO_DIRS`, so a root program finds `xterm-ghostty` only where the system database
   or root's own `~/.terminfo` has it; macOS's has not, as in Ghostty with the feature off;
 - `COLORTERM=truecolor`;
 - `TERM_PROGRAM=ghostty`, because a pane is a Ghostty terminal and programs key features on the
-  name; Muster's identity is already in `MUSTER_PANE` and `MUSTER_SOCKET`. `TERM_PROGRAM_VERSION`
+  name; Zeno's identity is already in `ZENO_PANE` and `ZENO_SOCKET`. `TERM_PROGRAM_VERSION`
   is the pinned Ghostty's declared version and commit (`1.3.2-dev+9f9b8d1d`): Ghostty's own build
   gives one commit different versions depending on the branch it was built from, and those two
   parts are what stay true;
-- `MUSTER_PANE` and `MUSTER_SOCKET`;
-- `MUSTER_DAEMON` and `MUSTER_DAEMON_SOCKET`, the daemon's own executable and its socket, which
+- `ZENO_PANE` and `ZENO_SOCKET`;
+- `ZENO_DAEMON` and `ZENO_DAEMON_SOCKET`, the daemon's own executable and its socket, which
   is how a program in the pane reaches the daemon that owns it (section 2, an agent's own facts).
-  The executable is named through a link beside the socket, `<socket stem>.muster-daemon`, which
+  The executable is named through a link beside the socket, `<socket stem>.zeno-daemon`, which
   each daemon points at itself as it starts to serve, a daemon taking over by handoff included
   (section 10): a pane outlives the daemon that started it, and the directory an older daemon ran
   from can go once none runs from it. Where the link cannot be made, a pane is told the
@@ -313,15 +313,15 @@ in, plus:
   `ssh` wrapper installs the entry on the host it reaches and forwards the terminal's name; and
   `sudo`, off, which makes `TERMINFO` survive sudo but needs a sudoers rule allowing SETENV. That wrapper runs
   `$GHOSTTY_BIN_DIR/ghostty +ssh`, and a pane has no Ghostty, so `GHOSTTY_BIN_DIR` names a
-  directory of the daemon's data holding Muster's own `ghostty`, which handles `+ssh` with
-  `muster-daemon ssh`, a port of Ghostty's: install the entry in the host's `~/.terminfo` over a
+  directory of the daemon's data holding Zeno's own `ghostty`, which handles `+ssh` with
+  `zeno-daemon ssh`, a port of Ghostty's: install the entry in the host's `~/.terminfo` over a
   connection of its own unless the host is remembered as having it, then connect as
   xterm-ghostty, or as xterm-256color where the install failed. An ssh that opens no terminal
   on a host (`-N`, `-f`, `-W`, `-O`, `-G`, `-V`, `-Q`, `-s`) runs as given. `path`, which would put that
   directory on the `PATH`, is off, since it holds no Ghostty. Its `cursor` feature, which sets a bar at
   every prompt, follows the app's `[cursor]`: blinking or steady as `blink` says while no style
   is named, as Ghostty decides from `cursor-style-blink`, and off when a style is named, because
-  Muster turns the integration on without being asked and a named shape is what the person
+  Zeno turns the integration on without being asked and a named shape is what the person
   asked for. A daemon no app has sent a cursor to uses Ghostty's default, a blinking bar, unless
   a previous run's is saved (section 2), which it uses from the start. A command pane's own shell
   runs the command
@@ -329,7 +329,7 @@ in, plus:
   integrations each undo their injection as they load, so the first shell would use it up.
 
 None of the requested environment overrides these. The terminfo entry and the integration scripts
-are the daemon's data directory, `muster-daemon-data`, found beside the executable or where
+are the daemon's data directory, `zeno-daemon-data`, found beside the executable or where
 `--data` says; a daemon without a complete one refuses to start. It is a directory rather than bytes
 compiled in because Ghostty's bash and zsh scripts are GPLv3, derived from kitty's, and the daemon is
 Apache-2.0: shipped as separate files, as Ghostty ships them, they are aggregated with it rather
@@ -396,7 +396,7 @@ The cost is that a far bridge holds its program to about one window per round tr
 chooses its window when it attaches**. The default is 256 KiB, which suits a bridge on the
 daemon's machine; the daemon keeps a request between 64 KiB and 4 MiB, since every byte of a
 window can be queued for the bridge at once. A bridge whose daemon is reached over ssh asks for
-2 MiB, the window ssh's own channels use, so Muster's flow control is not the tighter of the two.
+2 MiB, the window ssh's own channels use, so Zeno's flow control is not the tighter of the two.
 Measured on 2026-09-27 through an ssh-forwarded socket to a container whose outgoing traffic
 `netem` delayed, flooding ten million lines (79 MB) into a surface that read as fast as it came,
 with a second pane's echo timed through its bridge meanwhile:
@@ -433,7 +433,7 @@ batches, and one that is behind is sent nothing more to finish its last batch wi
 every byte would leave its pane blank for good. So a bridge credits in batches of at most half its
 window, and one that does is never wedged; one batching more can be left behind for good, holding
 less than a batch it will never complete. Bytes that scrolled off while a bridge was behind are in
-the daemon, where `muster pane read` reaches them, and not in the surface's scrollback. The wait
+the daemon, where `zeno pane read` reaches them, and not in the surface's scrollback. The wait
 ends as soon as anything about the bridge changes - credit, a detach, a takeover, the pane closing
 - and a pane with no bridge never waits.
 
@@ -452,7 +452,7 @@ size when its bridge detaches.
 
 **Hidden panes stay attached.** A hidden pane costs the daemon a socket write per chunk and its
 surface a parse, the same as a background tab in Ghostty. The bridge's parking logic
-(`crates/muster-bridge/src/attachment.rs`) goes.
+(`crates/zeno-bridge/src/attachment.rs`) goes.
 
 **Streams ride the daemon's socket.** A bridge connects to the daemon's socket, locally or through
 the forwarded ssh socket, and asks for a pane's stream. A remote pane no longer costs an ssh exec,
@@ -463,7 +463,7 @@ process stays.
 **The surface is not a byte-exact copy of the headless terminal.** A resize reaches the surface
 before the daemon, so output in flight is laid out at different sizes in each. Native Ghostty has
 the same race with one copy; here the copies can differ until the next replay, which rewrites the
-surface from the daemon's copy. The daemon's copy is what agent detection and `muster pane read`
+surface from the daemon's copy. The daemon's copy is what agent detection and `zeno pane read`
 see. The surface's copy is what Ghostty's search and selection see. `scrollback_bytes` sizes both.
 
 **Kitty graphics pass through and are not replayed.** The daemon stores images so a program that
@@ -491,7 +491,7 @@ either.
 ### 5. Attaching: the replay
 
 When a bridge attaches, the daemon has to bring a fresh surface to the pane's current state before
-live bytes follow. It does this with a replay: a VT stream Muster composes from the headless
+live bytes follow. It does this with a replay: a VT stream Zeno composes from the headless
 terminal, using libghostty-vt's formatter for each part. The formatter's single all-in-one output
 is not usable as a replay. A probe against the pinned library (2026-09-26) found that it emits
 modes before content, so content replays in insert mode or with wrapping off; that its tabstop
@@ -534,7 +534,7 @@ The replay is, in order:
 
 The primary screen while the alternate is active, and state without content, need two
 formatters the pinned C API does not expose, although the Zig formatter has both
-(`formatter.zig:301-304` asks for them). Muster carries them as a patch on the pin,
+(`formatter.zig:301-304` asks for them). Zeno carries them as a patch on the pin,
 `deps/ghostty-patches/0001`, for good and not for upstream: it only adds C API and changes
 nothing that exists, and stays small so that a re-pin rebases it. It also carries three formatter
 options, each off by default and turned on only by the screen formatter. The formatter writes the
@@ -605,7 +605,7 @@ input precedence). An event the keymap does not bind goes two places:
   one writer to the PTY.
 
 The surface's generated configuration sets `keybind = clear`, so no Ghostty binding fires beneath
-Muster's keymap. Muster's keymap offers Ghostty's binding actions in three groups: actions local to
+Zeno's keymap. Zeno's keymap offers Ghostty's binding actions in three groups: actions local to
 the surface (scrolling, `jump_to_prompt`, `select_all`, search), actions the daemon performs
 because they write to the program or change the pane's state (`clear_screen`; `reset`, which
 resets the headless terminal and the surface and tells the program nothing; `text:`, `csi:`,
@@ -632,13 +632,13 @@ otherwise shift belongs to the surface's selection, as under Ghostty's default
 app can leave those clicks to the program rather than select with them; the replay states it too.
 The app's own `never` and `always` settings are not passed to the daemon.
 
-**Each pane has one writer thread and one queue**, carrying keystrokes, pastes, `muster pane send`
+**Each pane has one writer thread and one queue**, carrying keystrokes, pastes, `zeno pane send`
 text and query answers in order. The encoder reads a copy of the pane's input modes that the
 reader updates after each chunk, so encoding never waits on a parse or a replay. When the queue is
 full, query answers are dropped rather than blocking the reader, which is what prevents the
 deadlock where a program floods output containing queries while not reading its input.
 
-**`muster pane send` uses this same path**, so text an agent sends and text a person types are
+**`zeno pane send` uses this same path**, so text an agent sends and text a person types are
 encoded by the same code against the same modes. The text goes as a paste, fenced when the program
 asked for bracketed paste and never held, since a program or agent is speaking rather than a
 clipboard; Return, when asked, follows as the key. Written raw, a multi-line send into a program
@@ -671,7 +671,7 @@ writes block.
 position, XTVERSION, window and cell size in cells and pixels, kitty keyboard, XTGETTCAP, and the
 palette queries OSC 4, 10, 11 and 12. It answers whether or not a window is open, so an agent
 started while the app is closed sees the same terminal as one started in a window. Palette answers
-come from the appearance Muster already derives for libghostty: the core sends the daemon its
+come from the appearance Zeno already derives for libghostty: the core sends the daemon its
 palette at connect and again when the appearance changes, and the daemon then tells programs that
 asked for color-scheme updates (mode 2031). Pixel sizes come from the bridge with each resize.
 Before any app has connected, after a reboot, the daemon answers with the palette and cell size it
@@ -680,11 +680,11 @@ persisted.
 **Effects are the daemon's and arrive as events**: title, directory (OSC 7), bell, desktop
 notifications (OSC 9 and 777), progress (OSC 9;4), and clipboard writes (OSC 52). Attention routing
 already consumes daemon events, and now receives these whether or not the pane is on screen: a
-notification asks for somebody in the program's words, unless the pane runs an agent Muster
+notification asks for somebody in the program's words, unless the pane runs an agent Zeno
 recognizes, whose state already asks at the moments it notifies; a bell marks the pane, and
 progress is shown with its agent (`architecture.md`, attention routing). The shell ignores the surface's own effect
 callbacks, and refuses its clipboard reads. A clipboard write
-is applied according to a Muster setting whose default matches Ghostty's `clipboard-write`
+is applied according to a Zeno setting whose default matches Ghostty's `clipboard-write`
 default, allow. libghostty-vt has no clipboard-read effect, so a program asking to read the
 clipboard gets no answer.
 
@@ -703,8 +703,8 @@ catalog are not ported. Nor are the two agents herdr knew only through its plugi
 **Which agent.** The daemon reads the pane's foreground process group (`proc_pidinfo` and
 `KERN_PROCARGS2` on macOS, `/proc` on Linux), prefers the group leader, and unwraps interpreters:
 for `node`, `bun`, `python` and shells it walks argv to the script. The executable names an agent
-answers to are part of its manifest, so in Muster's port the list of agents is data, where in
-herdr it is a compiled enum. A `MUSTER_AGENT` variable in the process's environment overrides the
+answers to are part of its manifest, so in Zeno's port the list of agents is data, where in
+herdr it is a compiled enum. A `ZENO_AGENT` variable in the process's environment overrides the
 match.
 
 **What state.** Each agent's manifest is a list of TOML rules, each with a target state, a
@@ -714,7 +714,7 @@ progress. The highest-priority matching rule wins; a known agent with no matchin
 unknown process is unknown. The daemon reports four states, working, blocked, idle and unknown.
 
 **Done is the daemon's fact.** Done is idle plus unseen, and only the daemon can know it for
-every window at once, or for no window at all: a pane whose agent finished while no Muster was
+every window at once, or for no window at all: a pane whose agent finished while no Zeno was
 open used to come back idle. So a pane's record carries `finished_unseen`, set when its agent
 stops working or waiting on you, by going idle or by ending, and cleared when the agent works or
 waits on you again, or when a window with the keyboard shows the pane and says so with
@@ -727,11 +727,11 @@ fact arrives sends `Seen` at once, and draws the pane as seen meanwhile.
 started, a gate or a build in the background, reads idle, and has not finished. Only the agent
 knows the difference: a background task still running looks the same whether it is being waited on
 or was left behind. So before it ends such a turn the agent reports what it is waiting on,
-`"$MUSTER_DAEMON" report --waiting "the full gate"`, and the pane's facts carry it. While they do,
+`"$ZENO_DAEMON" report --waiting "the full gate"`, and the pane's facts carry it. While they do,
 `finished_unseen` is not set, and declaring it clears one already set. It lasts until a later
 turn of the agent's ends without the agent saying it again, or until a person prompts it. When
 the finished work wakes the agent, that turn's end clears the wait, unless the agent declares it
-again because something is still running. The turn that declared it keeps it. A turn Muster
+again because something is still running. The turn that declared it keeps it. A turn Zeno
 typed, a wake for a message or a compaction, is neither the work waking the agent nor a person
 moving it on, so the wait outlasts it, and so does one a wake handed to Codex by `codex queue`
 starts, with nothing typed: on 2026-10-17 a helper rung for its maker's message a
@@ -742,24 +742,24 @@ Which turn end counts depends on who reports the agent's turns. An agent that re
 state ends its own turns: the plugin's `Stop` hook reports idle, and that report settles the wait.
 A working report is no turn: a background sub-agent's tool call can report working after the
 agent's turn has ended, and so ends no wait. The plugin's `UserPromptSubmit` hook reports the
-prompt with an empty wait, which clears it, unless Muster gave the prompt (above) or the wait is
+prompt with an empty wait, which clears it, unless Zeno gave the prompt (above) or the wait is
 on a process. For an agent with no hooks, detection's reading of a
 turn's end (working or waiting on you, then idle) settles the wait instead. A pane whose
 declaration this daemon did not see, handed over or restored, keeps its wait through one more turn
 end, so the wait lasts a turn too long rather than too short. A handoff carries whether the wait
-was carried through a turn Muster started, and who typed the turn under way, so a carried wait
+was carried through a turn Zeno started, and who typed the turn under way, so a carried wait
 stays limited in the newer daemon and a chore's turn is still not the agent's own work.
 
 One wait can still outlive its work: a wait on something that never wakes the agent, a CI run
 elsewhere. Where nothing is known to end it, it lasts 10 minutes at most, the screen's own limit
 on a wait it shows, and the pane then reads idle with its turn finished: a wait from a harness
 whose manifest does not say its own finished jobs wake it (`[session] wakes_when_jobs_end`, which
-only Claude Code's says), and one carried through a turn Muster started, since the work may have
+only Claude Code's says), and one carried through a turn Zeno started, since the work may have
 woken the agent inside that turn. A Claude Code wait the agent declared stands until a turn ends
 without it, and the pane is not called done meanwhile. Since
 2026-10-21 a wait on a process the agent started can say so, `report --waiting "<what>"
 --until-exits <pid>`, and the daemon ends it when the process exits and tells the agent in a
-message from `@muster`, which wakes it: Codex has nothing that starts a turn when its job ends,
+message from `@zeno`, which wakes it: Codex has nothing that starts a turn when its job ends,
 and its agents sat waiting for 40 and 75 minutes after theirs had. The daemon
 logs `daemon.agent.turn_ended` at debug with whether the agent had declared a wait, so how often
 agents do can be counted from the run log, and `daemon.report.waiting_cleared` with what cleared
@@ -776,7 +776,7 @@ manifests were written against.
 **The agent's own word.** A harness update that rewords its screen breaks the rules for it, and
 Claude Code's manifest already carries a spinner rule patched for one release. So a harness with a
 documented integration point reports its own state, and that wins: Claude Code's hooks run
-`"$MUSTER_DAEMON" report --agent claude --state working|blocked|idle` (`extras/claude-code/`),
+`"$ZENO_DAEMON" report --agent claude --state working|blocked|idle` (`extras/claude-code/`),
 through the same `Report` request that carries an agent's facts. The report reaches the pane's
 reader, which gives it to detection at once, and it counts until one of these:
 - a newer report replaces it;
@@ -838,13 +838,13 @@ and take over the moment the report stops counting. herdr arbitrated hooks too; 
 arbitration was recorded here beyond its API, and this is written from scratch.
 
 **A report is refused from another agent's process, and taken whenever that cannot be told.**
-Any process with the pane's `$MUSTER_PANE` in its environment can report for that pane. A
+Any process with the pane's `$ZENO_PANE` in its environment can report for that pane. A
 `claude -p` that the agent's Bash tool starts inherits it, and runs any plugin installed at user
 level, so its `Stop` would report the pane idle while the outer agent is mid-turn, and its
 `SessionStart` would clear the outer agent's facts. A tmux server started in one pane passes it to
 every session it later runs. So the daemon reads the sender's pid off the connection
 (`LOCAL_PEERPID`, `SO_PEERCRED`) and walks up from it, past the hook's shell, to the nearest process
-detection would call an agent (`crates/muster-daemon/src/attribution.rs`). It refuses the whole
+detection would call an agent (`crates/zeno-daemon/src/attribution.rs`). It refuses the whole
 report - state, facts, names - when that process runs outside the process group the pane's own
 agent was found in, and logs it once per process.
 
@@ -857,7 +857,7 @@ read a process or finds no agent - a report backgrounded until its hook exited h
 above it - a pane with no agent identified, and a nested agent that stays in the outer agent's
 group. The walk stops at the daemon and anything above it, which is in no pane. It reads one
 process a step, about a tenth of a millisecond per report in all, before the session's lock is
-taken. Starting the nested agent with `MUSTER_DAEMON` unset still keeps its hooks quiet, for a
+taken. Starting the nested agent with `ZENO_DAEMON` unset still keeps its hooks quiet, for a
 harness whose shell tool does not leave its group.
 
 **Drift is shown, not guessed.** The rules also say when they have stopped reading an agent: for a
@@ -885,7 +885,7 @@ SIGWINCH is still read again.
 
 **Manifests travel with the app.** The daemon has built-in manifests, and the app sends its own at
 connect, versioned by engine version, so a detection fix reaches a daemon the app adopted without
-restarting it. A person's overrides in `~/.muster/agent-detection/` win over both, and are read
+restarting it. A person's overrides in `~/.zeno/agent-detection/` win over both, and are read
 again whenever the app sends manifests. Only the panes whose agent's manifest in use changed start
 their detection over, as herdr resets only the agents its catalog updated: starting every pane
 over would publish each working agent idle through its grace, then working again, on every app
@@ -896,7 +896,7 @@ pane whose agent went with its manifest reads as no agent rather than keeping it
 ### 9. The protocol
 
 **Protobuf, length-prefixed, over a Unix socket.** The schema lives in `proto/` beside
-`muster.proto`, built by the same generator. Pane bytes travel as `bytes` fields with no base64.
+`zeno.proto`, built by the same generator. Pane bytes travel as `bytes` fields with no base64.
 
 **Three kinds of connection to one socket.** Each begins with a handshake naming the protocol
 version each side speaks.
@@ -928,8 +928,8 @@ answer never nears the largest message a client accepts, and the answer says how
 libghostty does not say how many it has trimmed); set the palette, the shell and the
 scrollback depth; send manifests; report what a pane's agent says about itself; follow the
 daemon's log (section 1); stop. There is no focus request: daemon focus existed for herdr's
-own clients, and Muster never routes by it. Configuration arrives over the protocol, so no daemon
-reads a Muster config file and `~/.muster/state/herdr.toml` has no successor. Requests are
+own clients, and Zeno never routes by it. Configuration arrives over the protocol, so no daemon
+reads a Zeno config file and `~/.zeno/state/herdr.toml` has no successor. Requests are
 namespaced by service (`pane.*`, `tab.*`, `session.*`), so a later message service takes a namespace
 of its own.
 
@@ -938,7 +938,7 @@ supports, so an app upgrade does not restart any agent. The version is a major a
 talks only to a daemon of its own major, and the daemon refuses the handshake otherwise; the minor
 grows with any change to the schema, so a client can tell whether an adopted daemon knows a request
 before sending it. A daemon handed a request it does not know answers refused, never misreads it.
-Within a major, a field keeps its number and type: `proto/muster_daemon.v<major>.baseline.proto` is the
+Within a major, a field keeps its number and type: `proto/zeno_daemon.v<major>.baseline.proto` is the
 schema as the last minor was published, recording which version that was, and a test fails when the
 schema no longer reads it or the two versions disagree. The baseline moves forward with every minor
 that ships, because it protects only what it holds: a field added in one minor and deleted without
@@ -956,7 +956,7 @@ running daemon started from, and its data directory, by default whatever the new
 itself. It is answered DONE once the new daemon serves the socket, just before the old one exits,
 or REFUSED with the reason, and then the old daemon goes on exactly as it was. It is refused while
 the daemon is stopping, while it is still restoring its saved tabs (it holds less than it will), and
-while another handoff is under way. `muster-daemon replace` asks for it by hand; the app asks when it
+while another handoff is under way. `zeno-daemon replace` asks for it by hand; the app asks when it
 finds an older daemon running.
 
 **When the app asks.** Once, when it adopts a daemon at the socket its own install uses - never one
@@ -986,7 +986,7 @@ time, is said differently, since then nothing is known about its panes.
 there, with its stderr on the old daemon's. And macOS checks a binary the first time it runs, which
 took up to 12.6 s for a fresh copy on a busy machine: inside the exchange that would outlast a
 step's ten seconds and fail it late, where here it is only waited for. The minute is the one the app
-gives a daemon it launches itself (`muster_daemon_proto::launch::LAUNCH_PATIENCE`), because the first
+gives a daemon it launches itself (`zeno_daemon_proto::launch::LAUNCH_PATIENCE`), because the first
 start of a new daemon after an update is one or the other, and 44 s was measured for it. Nothing is refused while
 it waits: panes are made, resized, renamed and closed, and hooks report, as at any other time. The
 checks above are made again when it answers, and the daemon is marked as being replaced only then;
@@ -998,7 +998,7 @@ stopping.
 
 **The exchange.** The old daemon starts the new one in a session of its own, with one end of a socket
 pair as descriptor 3 (`--handoff 3`), and they speak `Handoff` frames over it, never over the
-daemon's socket. Those messages are in `muster_daemon.proto`, so the baseline's compatibility check
+daemon's socket. Those messages are in `zeno_daemon.proto`, so the baseline's compatibility check
 covers them, and any daemon of a protocol major hands to any other of the same major. A frame that
 brings descriptors follows a single byte that carries them as `SCM_RIGHTS`. In order:
 
@@ -1072,40 +1072,40 @@ agent stays working rather than being recognized anew and shown idle through the
 
 **Permission prompts (TCC) are charged as before.** The new daemon is the old one's child rather
 than a process Launch Services started. Even so, after a handoff tccd charges a request from a pane
-that lived through it, or from one the new daemon made, to `dev.amterp.muster.sessions`, the
+that lived through it, or from one the new daemon made, to `dev.amterp.zeno.sessions`, the
 identity it charged before. Measured in `docs/observations/macos-26.4.1.md`, section 9. What is
 not measured is a grant being honored afterwards, which needs a person to give one.
 
 ### 11. Crates
 
-- `muster-daemon`: the binary. Session model, PTYs, streams, persistence, handoff, the socket
+- `zeno-daemon`: the binary. Session model, PTYs, streams, persistence, handoff, the socket
   server.
-- `muster-daemon-proto`: the generated protocol types, shared by the daemon and its clients.
-- `muster-daemon-client`: the client side, used by the seam and the bridge. It replaces
-  `muster-herdr`.
-- `muster-detect`: agent detection as a pure library. Screen text, title and process facts in, a
+- `zeno-daemon-proto`: the generated protocol types, shared by the daemon and its clients.
+- `zeno-daemon-client`: the client side, used by the seam and the bridge. It replaces
+  `zeno-herdr`.
+- `zeno-detect`: agent detection as a pure library. Screen text, title and process facts in, a
   state out. No PTY, no socket.
-- `muster-vt`: gains `Send` for its terminal, the formatter (VT and plain text), mode and kitty
+- `zeno-vt`: gains `Send` for its terminal, the formatter (VT and plain text), mode and kitty
   keyboard reads, scrollback limits, the write-back callback for query answers, the effect
   callbacks, the encoders configured from a terminal, a plain-text screen read that does not
   cost three FFI calls per cell, and the replay. The daemon links libghostty-vt statically, by
-  building with `MUSTER_VT_LINK=static`, so a daemon copied to a remote machine is one file.
-  The app's side links the dylib the bundle ships, so libmuster and the bridge share one copy.
-  A static copy would not collide with GhosttyKit there either: libmuster is a cdylib that
-  exports only `include/muster.h` (MIP-1), and the duplicate-symbol failure in
+  building with `ZENO_VT_LINK=static`, so a daemon copied to a remote machine is one file.
+  The app's side links the dylib the bundle ships, so libzeno and the bridge share one copy.
+  A static copy would not collide with GhosttyKit there either: libzeno is a cdylib that
+  exports only `include/zeno.h` (MIP-1), and the duplicate-symbol failure in
   `docs/observations/libghostty-9f9b8d1d.md` section 8 needs both archives linked into one
   image.
 
-**The backend seam survives, with one implementation.** `muster-core` keeps its backend-neutral
+**The backend seam survives, with one implementation.** `zeno-core` keeps its backend-neutral
 traits (`BackendChannel`, `PaneChannel` and the event vocabulary), reshaped to the new protocol's
-events, and `muster-daemon-client` implements them. The core depends on none of the daemon crates,
+events, and `zeno-daemon-client` implements them. The core depends on none of the daemon crates,
 and its own tests run without a daemon, as they do today. A message service would be one more
-crate, depending on nothing about panes, hosted by `muster-daemon` and never depended on by
-`muster-core`.
+crate, depending on nothing about panes, hosted by `zeno-daemon` and never depended on by
+`zeno-core`.
 
 ### 12. Distribution
 
-**The app carries every daemon it can install.** `./dev` cross-compiles `muster-daemon` for
+**The app carries every daemon it can install.** `./dev` cross-compiles `zeno-daemon` for
 `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` with the Zig toolchain the build
 already requires, linking libghostty-vt statically and using mimalloc rather than musl's allocator.
 rust-lld links each against the musl rustup ships with the target and zig compiles mimalloc, so no
@@ -1113,7 +1113,7 @@ Linux toolchain is involved. Stripped, a release build is 2.8 MB for x86_64 and 
 about 1.1 MB each compressed; the data directory both share is 120 KB. The bundle carries both
 under `Contents/Resources`, outside anything `codesign` treats as code, with the data directory
 beside them. A remote install copies the matching binary and the data directory from the bundle to
-`~/.muster/daemon/<version>/` on the far machine and starts it. A remote Mac gets the app's own arm64 daemon. Nothing is downloaded, so
+`~/.zeno/daemon/<version>/` on the far machine and starts it. A remote Mac gets the app's own arm64 daemon. Nothing is downloaded, so
 there is no pin and no checksum file, and a remote machine with no internet access can still be
 installed to.
 
@@ -1122,14 +1122,14 @@ installed to.
 **Tests run the real daemon, built from the same commit.** `docs/testing.md`'s rule, "Do not fake
 the backend. Run a real one.", holds unchanged, and gets cheaper: no download, no pin, and no drift
 check against a recorded daemon (the schema check that remains is between versions, section 9).
-`crates/muster-harness` is the neutral harness that spawns `muster-daemon` under a scratch
+`crates/zeno-harness` is the neutral harness that spawns `zeno-daemon` under a scratch
 directory, handed the binary's path by the caller - within the daemon's own package that is
-`CARGO_BIN_EXE_muster-daemon`, which cargo builds before the tests run. `until` and the
+`CARGO_BIN_EXE_zeno-daemon`, which cargo builds before the tests run. `until` and the
 answer-withholding relay moved there from `herdr-harness`. A spawned daemon must answer its first
 request within 25 ms, as herdr does today; any slower, and daemon-backed tests would be too slow to
 stay in the default gate. The first build answers in about 4 ms.
 
-**Oracles stay external.** Recording Muster's own daemon and judging the client against the
+**Oracles stay external.** Recording Zeno's own daemon and judging the client against the
 recording would be an oracle the code rewrites for itself. What stays external:
 
 - terminal grids from libghostty-vt, the engine both the daemon and the surface run;
@@ -1137,10 +1137,10 @@ recording would be an oracle the code rewrites for itself. What stays external:
 - real agents' screens, recorded as detection fixtures from each harness at a named version;
 - herdr's own detection tests, ported with the detection code;
 - `corpus/herdr-0.8.0`, frozen as the migration reference. The probe's scenarios run against the
-  new daemon for every behavior Muster keeps, and every difference is recorded in the corpus with
+  new daemon for every behavior Zeno keeps, and every difference is recorded in the corpus with
   its reason, never removed by editing the recording to match.
 
-**The replay has its own oracle**, `crates/muster-vt/tests/vt/replay.rs` over
+**The replay has its own oracle**, `crates/zeno-vt/tests/vt/replay.rs` over
 `corpus/conformance/replay.json`. Feed a case's bytes to terminal A, replay A into terminal B,
 and compare everything either can be asked - every row with its styles, links, protection and
 wraps, the cursor, every mode, the colors - then feed both the same bytes and compare again. The
@@ -1151,20 +1151,20 @@ kitty keyboard flags on both screens. The gaps section 5 lists are cases too, ea
 exact difference.
 
 **The headless terminal is fuzzed** with recorded pane output. It parses every pane's untrusted
-output in one process, so a crash in it ends every agent on the machine. `muster-vt`'s
+output in one process, so a crash in it ends every agent on the machine. `zeno-vt`'s
 `tests/vt/fuzz.rs` mutates herdr's recorded frames and every string the replay and catch-up cases
 feed, splices in the sequences where a parser keeps state across bytes or allocates on the
 sender's say-so, and feeds the result in random chunks between the resizes, replays, catch-ups,
 clears and formats the daemon interleaves with output. It passes when nothing crashes. It runs in
-the gate on stable Rust with a fixed seed, 15,000 cases in about 3 s; `MUSTER_FUZZ_SEED` and
-`MUSTER_FUZZ_ITERATIONS` run others. Each case has a seed of its own, from the run's seed and its
+the gate on stable Rust with a fixed seed, 15,000 cases in about 3 s; `ZENO_FUZZ_SEED` and
+`ZENO_FUZZ_ITERATIONS` run others. Each case has a seed of its own, from the run's seed and its
 number, which decides its mutations and how it is run, so a case is its input and its seed alone.
 One that crashes is written to `target/fuzz-crash.bin` with its seed in `target/fuzz-crash.seed`,
 and the two placed in `corpus/fuzz/` under one name run first from then on, as they crashed. cargo-fuzz was not used because it needs
 nightly, and `rust-toolchain.toml` pins stable.
 
 libghostty-vt is built ReleaseFast, not ReleaseSafe. ReleaseSafe keeps Zig's safety checks, so a
-bug the parser reaches aborts the daemon instead of running on past it, and muster-perf measured
+bug the parser reaches aborts the daemon instead of running on past it, and zeno-perf measured
 what that costs, best of two runs each:
 
 | cost | ReleaseFast | ReleaseSafe |
@@ -1195,11 +1195,11 @@ herdr's. The targets, at one pane and at fifteen:
 
 The tier also gains a flood case: a pane running `cat` on a large file, attached to a bridge that
 reads slowly. The gate holds the structure beneath these numbers without timing anything
-(`crates/muster-daemon/tests/daemon/flood.rs`): a pane behind its flood is told once and sent nothing
+(`crates/zeno-daemon/tests/daemon/flood.rs`): a pane behind its flood is told once and sent nothing
 more, and another pane's echo still comes back through a writer, reader and stream of its own. An
 ignored test there prints the echo's latency, alone and beside the flood.
 
-`crates/muster-latency` measures these rows in `./dev --latency`. At the vertical slice, on an
+`crates/zeno-latency` measures these rows in `./dev --latency`. At the vertical slice, on an
 Apple silicon laptop at a load average of 9, the real bridge's echo was 0.08 ms over the bare PTY
 at the median and 0.16 ms at p95, with no second mode; 0.15 ms at p95 in a window of fifteen with
 the hidden panes attached, and 0.24 ms detached; one byte on the surface per echoed byte, and seven
@@ -1214,11 +1214,11 @@ the daemon started under `taskpolicy -c utility` missed all three: 51 ms, 345 ms
 idle. The tier spawns its daemon, so it measures the daemon's share; the 13 s was mostly the app,
 which macOS had napped, and the app now opts out of App Nap (`docs/architecture.md`).
 
-### 14. What Muster deletes
+### 14. What Zeno deletes
 
-- `crates/muster-herdr`, `deps/herdr.pin`, `tools/herdr-probe` once the migration diff is done,
+- `crates/zeno-herdr`, `deps/herdr.pin`, `tools/herdr-probe` once the migration diff is done,
   and every herdr step in `./dev` and CI. herdr's license and its NOTICE lines stay:
-  `muster-detect` is an Apache-2.0 port of herdr's detection, and the license goes with the
+  `zeno-detect` is an Apache-2.0 port of herdr's detection, and the license goes with the
   port. (This line first said they went too, which the port rules out.)
 - In the core: the blind mode profile (`input/mode_profile.rs`), arrows and paste routed through a
   second API, the server-encoded input queue, the name registry's backend binding, rect-to-tree
@@ -1234,11 +1234,11 @@ which macOS had napped, and the app now opts out of App Nap (`docs/architecture.
 
 ### 15. Doctrine that changes
 
-- AGENTS.md's non-goal "Not a multiplexer or session daemon - herdr is." becomes: Muster runs a
-  session daemon of its own, which exists only to serve Muster and has no user interface of its
+- AGENTS.md's non-goal "Not a multiplexer or session daemon - herdr is." becomes: Zeno runs a
+  session daemon of its own, which exists only to serve Zeno and has no user interface of its
   own. It is still not a terminal emulator; libghostty is.
-- "Swappable organs" keeps libghostty behind its seams. The daemon is Muster's, so its protocol is
-  part of Muster's contract rather than an adapter over somebody else's.
+- "Swappable organs" keeps libghostty behind its seams. The daemon is Zeno's, so its protocol is
+  part of Zeno's contract rather than an adapter over somebody else's.
 - "Green suite" reads "a real daemon built from the same commit" where it reads "a real,
   version-pinned herdr".
 - "One action path" says that find in a window is a view action, performed by Ghostty's search in
@@ -1248,15 +1248,15 @@ which macOS had napped, and the app now opts out of App Nap (`docs/architecture.
   wheel is no longer always an intent), the renderer seam, degradation, durability, and the
   diagnostic log, whose daemon writes a file of its own that each run follows (section 1).
 - `docs/glossary.md`: adapter, backend, daemon, devenv container, frame, pane channel, tab.
-- `docs/cli/limits.md`: a pane the daemon restored has `$MUSTER_PANE` but no `$MUSTER_SOCKET`
+- `docs/cli/limits.md`: a pane the daemon restored has `$ZENO_PANE` but no `$ZENO_SOCKET`
   (section 2), where today herdr's restored pane has neither.
 
 ### Delivery
 
 No release runs both backends, and nothing in the tree switches between them.
 
-1. **Foundations.** All new code, with herdr untouched: `muster-vt`'s additions and the replay
-   spike, `muster-detect`, the protocol, the daemon, and the Linux cross-build. The daemon is tested
+1. **Foundations.** All new code, with herdr untouched: `zeno-vt`'s additions and the replay
+   spike, `zeno-detect`, the protocol, the daemon, and the Linux cross-build. The daemon is tested
    on its own. The stage ends with a throwaway vertical slice, not merged into the app's code
    path: one pane in a real surface on the new daemon, with daemon-side input, attach and detach,
    measured in the latency tier. It tests the replay in a real surface, input side effects and
@@ -1264,7 +1264,7 @@ No release runs both backends, and nothing in the tree switches between them.
 2. **Cut-over.** One integration moves the seam, the bridge, the core's mirror and input path, and
    the shell onto the daemon, swaps the test harness, and deletes herdr in the same change.
 3. **Distribution, handoff and doctrine.** The helper app, bundled Linux daemons and remote install,
-   `muster daemons` and `./dev --doctor`, handoff, and the documents above.
+   `zeno daemons` and `./dev --doctor`, handoff, and the documents above.
 
 Main is not released between the start of stage 2 and the end of stage 3. A fix needed in that
 window branches from the last release tag.
@@ -1274,9 +1274,9 @@ window branches from the last release tag.
 **The costs are structural, not bugs.** Re-rendering is why typing waits, why modes are invisible,
 why the surface has no scrollback and why frames have a size cap. Upstream fixes can shave each
 symptom, but herdr re-renders because its own TUI needs a composed screen, and herdr has no reason
-to change that for Muster.
+to change that for Zeno.
 
-**What Muster needs is small, and Muster already built much of it.** Estimated against herdr's
+**What Zeno needs is small, and Zeno already built much of it.** Estimated against herdr's
 source at v0.8.0, a daemon that does sections 1 to 9 is about 9-13k lines of production Rust,
 7-10% of herdr's. Much of the hard part is already in this repo: libghostty-vt's bindings, its key
 encoder, the ssh transport, remote install, and the helper app. The detection rules are reusable
@@ -1285,23 +1285,23 @@ as data.
 **Passthrough is the only design that makes a pane feel like Ghostty.** Ghostty's search,
 scrollback, selection and mouse handling all read the surface's own terminal state. Any design
 where the surface does not parse the program's bytes has to rebuild those features on the other
-side of a socket, one at a time, and each rebuilt one is a place Muster feels different.
+side of a socket, one at a time, and each rebuilt one is a place Zeno feels different.
 
 **One writer gives one owner for everything that talks back to the program.** With passthrough the
 surface and the daemon both parse every query a program sends. If both answer, a program gets two
 answers; if they take turns, a query in flight when a surface detaches gets none. Making the daemon
 the only writer removes the race by construction. It also keeps key encoding out of the shell, the
-one layer the suite cannot reach, and makes `muster pane send` and typing one path. Feeding the
+one layer the suite cannot reach, and makes `zeno pane send` and typing one path. Feeding the
 surface the same events keeps every side effect Ghostty attaches to typing and scrolling, without
 giving it a second route to the program.
 
-**Muster's names on the wire remove a race.** A pane's environment must carry its name when the
+**Zeno's names on the wire remove a race.** A pane's environment must carry its name when the
 process starts, and herdr's id arrived only in its answer, after the process had started. A daemon
 that takes the name in the creating request needs no translation, and the registry's backend
 binding goes.
 
 **Bundling the Linux daemons makes an app and the daemon it installs one tested unit.** The argument
-against bundling (`crates/muster-herdr/src/remote.rs`, module header) was about 72 MB of app: four
+against bundling (`crates/zeno-herdr/src/remote.rs`, module header) was about 72 MB of app: four
 18 MB herdr assets, most of them for machines nobody attaches to. Two static Linux builds of a much
 smaller daemon cost less; the cross-build in stage 1 measures how much. Bundling also removes the
 download and the pin. A pin would be circular for a daemon built from this repo: its checksums do
@@ -1313,10 +1313,10 @@ other daemon fix does, and with handoff that restart costs nothing.
 
 ## Alternatives Considered
 
-**Fork herdr and carry Muster's patches.** Recorded as an open option in `a_26BJbJeZL`. It keeps
+**Fork herdr and carry Zeno's patches.** Recorded as an open option in `a_26BJbJeZL`. It keeps
 herdr's detection and restore for free. Rejected because every cost above comes from herdr's
 architecture rather than from missing flags, so a fork keeps the re-render, the one render thread
-and the CLI-only stream, and Muster would maintain 126k lines to use about a fifth of them.
+and the CLI-only stream, and Zeno would maintain 126k lines to use about a fifth of them.
 
 **Keep herdr and push the asks upstream.** The original plan (`docs/origin.md`, "The decision"). The
 asks are recorded and several are small. Rejected for the same reason: the largest costs come from
@@ -1324,7 +1324,7 @@ re-rendering, which herdr's own TUI needs.
 
 **Own daemon, server-rendered frames like herdr's.** Keeps bandwidth bounded under output floods and
 lets a client watch at a different size. Rejected because the surface would still hold no
-scrollback, so search, scrolling and selection would stay rebuilt features, and Muster would write a
+scrollback, so search, scrolling and selection would stay rebuilt features, and Zeno would write a
 renderer and diff encoder that passthrough gets from libghostty. Passthrough recovers the flood case
 with credit and a screen-only catch-up.
 
@@ -1348,10 +1348,10 @@ been measured, and macOS permission (TCC) attribution across it is exactly the k
 `docs/observations/macos-26.4.1.md` says to measure first.
 
 **JSON lines, as herdr speaks.** Easier to read in a socket dump. Rejected because pane bytes would
-need base64, the types would be written by hand on both sides, and Muster already generates
+need base64, the types would be written by hand on both sides, and Zeno already generates
 protobuf in both languages. The run log is where a person reads the traffic.
 
-**Detection written from scratch.** Simpler rules for the few harnesses Muster's users run. Rejected
+**Detection written from scratch.** Simpler rules for the few harnesses Zeno's users run. Rejected
 because the rules are the part that changes weekly: herdr's changelog has about sixty detection
 fixes. A manifest only means what the code evaluating it makes it mean, so with herdr's evaluator
 and state machine reproduced, herdr's manifest fixes arrive as data, for every harness at once,
@@ -1368,21 +1368,21 @@ the reasons under Rationale.
 **Store a grouped tab's region order and weights on every daemon.** Would let a tab reassemble its
 arrangement from daemons alone. Rejected because two stores of one arrangement need a conflict rule,
 a divider drag while one machine is unreachable would write only one of them, and the window already
-owns the arrangement. Membership is the one fact that must survive without Muster's files.
+owns the arrangement. Membership is the one fact that must survive without Zeno's files.
 
 ## Consequences & Trade-offs
 
-**The herdr TUI fallback is gone.** `docs/origin.md` counted on it: a rough Muster never blocked a
+**The herdr TUI fallback is gone.** `docs/origin.md` counted on it: a rough Zeno never blocked a
 workday, because herdr's own client worked against the same daemons. Nothing replaces it in the
 first version. Under passthrough a terminal client for one pane is little more than the bridge run
-in a terminal; Future Directions lists it as `muster pane attach`.
+in a terminal; Future Directions lists it as `zeno pane attach`.
 
-**Muster owns keeping agents detected.** herdr's manifest fixes remain available as data while the
-ported code stays compatible. A harness herdr does not cover is Muster's to add.
+**Zeno owns keeping agents detected.** herdr's manifest fixes remain available as data while the
+ported code stays compatible. A harness herdr does not cover is Zeno's to add.
 
 **Upgrading to the first release with the daemon leaves herdr daemons running.** Their agents keep
 working and are reachable with herdr's own client, and the new app does not show them. The release
-notes say so and say how to stop them. `muster daemons` and `./dev --doctor` recognize them for that
+notes say so and say how to stop them. `zeno daemons` and `./dev --doctor` recognize them for that
 release.
 
 **The build gains two Linux targets.** `rust-toolchain.toml` adds two musl targets, libghostty-vt is
@@ -1403,7 +1403,7 @@ first.
 - **A message service in the same daemon** (`a_2Rtd0Ed0l`): participants, messages, and groups whose
   policy is data. With this daemon, presence is agent state, delivering a message to a pane is pane
   input, and the transport is the forwarded socket already open to every machine.
-- **`muster pane attach`** in any terminal, which restores the fallback `docs/origin.md` relied on.
+- **`zeno pane attach`** in any terminal, which restores the fallback `docs/origin.md` relied on.
 - **Scrollback that survives a daemon restart**, using libghostty-vt's snapshot format once it is
   stable.
 - **Watching a pane from two windows**, which passthrough makes possible once a pane can have one
@@ -1425,7 +1425,7 @@ first.
 ## References
 
 - `docs/origin.md`, "The decision": the three exits, of which this is the second.
-- MIP-1, the portable core. MIP-2, Muster's own units.
+- MIP-1, the portable core. MIP-2, Zeno's own units.
 - `docs/observations/herdr-0.8.0.md`, `docs/observations/libghostty-9f9b8d1d.md`,
   `docs/observations/macos-26.4.1.md`.
 - kan `a_2Rtd0Ed0l` (messaging, and first raised this question), `a_26BJbJeZL` (the herdr team, and
@@ -1440,9 +1440,9 @@ first.
 ---
 
 ## History
-- 2026-09-26 Draft, from four research passes over Muster, herdr v0.8.0 and the pinned libghostty,
+- 2026-09-26 Draft, from four research passes over Zeno, herdr v0.8.0 and the pinned libghostty,
   a prose review, and a design review that probed the pinned formatter.
-- 2026-09-26 The replay spike: the route to the primary screen is a patch Muster carries on the
+- 2026-09-26 The replay spike: the route to the primary screen is a patch Zeno carries on the
   pin, the replay's order and gaps are as section 5 states, the attach target is set, and
   history is not capped.
 - 2026-09-26 Streams, input and replies built: credit counts output only, the catch-up and its

@@ -1,8 +1,8 @@
 Where Claude Code 2.1.346 draws a horizontal rule that a mod adds to its status line, and where it
 draws a rule typed into a draft.
 
-Captured 2026-12-14 on macOS from Claude Code 2.1.346 in 103-column Muster panes, on Haiku 5.5 at low
-effort, by `muster pane capture`, which saves the screen a pane holds and not the bytes Claude Code
+Captured 2026-12-14 on macOS from Claude Code 2.1.346 in 103-column Zeno panes, on Haiku 5.5 at low
+effort, by `zeno pane capture`, which saves the screen a pane holds and not the bytes Claude Code
 wrote. The sessions were named `probe` and had two background shells, `sleep 3001` and `sleep 3002`.
 A mod of the capturing person's (a plugin whose `ui.render` hook wraps `StatusLine`) lists the
 running shells above their own status line, with a divider of `─` under the list. Claude Code draws

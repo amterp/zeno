@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797270674496,
   "creator": "Alexander Terp",
-  "description": "crates/muster-seam/tests/seam/unreachable.rs:43 and agent_states.rs kill a daemon whose saved panes they rely on, as the test fixed for a_3HD7GCt9u did. Neither has been seen to fail.",
+  "description": "crates/zeno-seam/tests/seam/unreachable.rs:43 and agent_states.rs kill a daemon whose saved panes they rely on, as the test fixed for a_3HD7GCt9u did. Neither has been seen to fail.",
   "id": "a_3HKbdO1V9",
   "position": "YzM",
   "provenance": "agent-approved",

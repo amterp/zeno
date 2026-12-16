@@ -2,7 +2,7 @@
 
 The screen recordings at 100×30 and 60×26 are replayed in
 `corpus/conformance/agent-detection-agy.json`. The recorded hook and status inputs in
-`corpus/agy-1.5.14/reports.jsonl` run through the adapter in a scratch Muster daemon.
+`corpus/agy-1.5.14/reports.jsonl` run through the adapter in a scratch Zeno daemon.
 
 ## Composer and dialogs
 
@@ -21,14 +21,14 @@ A tracked background `sleep` remained in the footer as `1 task(s) · /tasks` aft
 `Stop` sent `fullyIdle: false` and `continuationActive: false`, while the status line sent
 `agent_state: "idle"` and `task_count: 1`. The composer was empty and usable above a separate
 task panel. When the job ended, agy started another invocation without input and reported its
-completion. Muster reads the composer as idle and reports an inferred wait on the background
+completion. Zeno reads the composer as idle and reports an inferred wait on the background
 tasks while that footer is visible.
 [Antigravity task manager](https://antigravity.google/docs/subagents?tab=cli) ·
 [Antigravity schedules](https://antigravity.google/docs/commands/schedule/)
 
 ## Session commands and reports
 
-Pasting `/rename Muster Capture` and pressing Return once renames the session. The status line
+Pasting `/rename Zeno Capture` and pressing Return once renames the session. The status line
 subsequently supplies `conversation_title` with the current conversation ID. One Return on
 `/compact` starts compaction, with or without a focus message. Esc cancels an active compaction
 and restores its composer. `/clear` redraws an empty
@@ -44,10 +44,10 @@ directory containing its configuration. `PreInvocation` supplies the conversatio
 new turn and a resumed conversation. `Stop` reports idle only when `fullyIdle` is true and
 `continuationActive` is false. Compaction and deliberate hook termination can both produce
 `TERMINAL_CUSTOM_HOOK`. `lastUserInput` names the requested `/compact`. The Stop payload cannot
-establish that the command completed. Muster reports a clear when a new `SessionStart` replaces
+establish that the command completed. Zeno reports a clear when a new `SessionStart` replaces
 a known conversation in the same foreground launch.
 
-Muster takes the absolute transcript path from the hook's `transcriptPath` and binds it to that
+Zeno takes the absolute transcript path from the hook's `transcriptPath` and binds it to that
 report's conversation and directory. The status line's `transcript_path` on 1.5.14 points into
 the desktop app's directory.
 
@@ -64,7 +64,7 @@ and text from installed hooks. Review and redact those values before adding a fi
 
 ```sh
 python3 tools/detection-capture.py --harness agy --size 100x30 <scratch>
-cargo run -q -p muster-detect --example render_capture -- <scratch>
+cargo run -q -p zeno-detect --example render_capture -- <scratch>
 ```
 
 To capture resume without sending a prompt, add `--conversation <id>` and reuse the scratch

@@ -1,7 +1,7 @@
 id = "messaging-across-machines"
 question = "How do messaging groups span local and SSH-attached daemons, and what happens when a machine link drops?"
 tags = ["messaging", "ssh", "distributed"]
-paths = ["crates/muster-msg/src/across.rs", "crates/muster-daemon/src/messages/peer.rs", "crates/muster-daemon/src/messages/carry.rs", "crates/muster-daemon/src/machine_links.rs"]
+paths = ["crates/zeno-msg/src/across.rs", "crates/zeno-daemon/src/messages/peer.rs", "crates/zeno-daemon/src/messages/carry.rs", "crates/zeno-daemon/src/machine_links.rs"]
 
 [[revisions]]
 id = "02odp0t2"

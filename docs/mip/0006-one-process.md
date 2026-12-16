@@ -1,6 +1,6 @@
 ---
 mip: 6
-title: Every window is a window of one Muster process
+title: Every window is a window of one Zeno process
 status: Draft
 kind: Architecture
 created: 2026-10-03
@@ -10,11 +10,11 @@ superseded-by:
 related: 1, 2, 3
 ---
 
-# MIP-6: Every window is a window of one Muster process
+# MIP-6: Every window is a window of one Zeno process
 
 ## Summary
 
-Muster becomes one app process with many windows, which is how a Mac app is expected to
+Zeno becomes one app process with many windows, which is how a Mac app is expected to
 behave: one Dock icon, ⌘Q quits the app, and the Window menu lists every window. Today each
 window is its own process (e1a0accb). Five pieces of machinery exist only so that separate
 processes can agree: the holders record kept under a file lock, requests carried from one
@@ -28,7 +28,7 @@ The decisions, each argued below:
   its own state beside them: which tabs it holds, which is on screen, its regions, its chrome.
 - **The C interface between shell and core stays as it is, and the window travels in the
   protobuf.** A request can name its window, and an event names the window it is for.
-- **One command socket per process.** `$MUSTER_SOCKET` keeps its name and now names the app. A
+- **One command socket per process.** `$ZENO_SOCKET` keeps its name and now names the app. A
   request finds its window from what it names, or from the pane it came from.
 - **Quitting is not closing.** After a quit, a crash or an upgrade, relaunch reopens every window
   that was open, holding the tabs it held and showing the one it showed. Only a window somebody
@@ -44,7 +44,7 @@ several windows while the shell still opens one per process.
 
 ### What was asked for
 
-amterp, 2026-10-03 (kan `a_2b6rC0K3Q`): "I think we wanna make all Windows part of one muster
+amterp, 2026-10-03 (kan `a_2b6rC0K3Q`): "I think we wanna make all Windows part of one zeno
 process". This reverses a design that was deliberate. e1a0accb made a window a process so that
 "quitting one leaves the others working", and every cross-window mechanism since then was built
 on that.
@@ -56,12 +56,12 @@ upgrade` quit both. The relaunch brought back one, because a bare launch takes t
 written arrangement nobody has claimed, and that is all it does. Nine panes were running the
 whole time, seven of them agents, on a daemon no window was showing.
 
-The second window was harder still to find. It had been started with `--home ~/.muster-local`,
+The second window was harder still to find. It had been started with `--home ~/.zeno-local`,
 a workaround for kan `a_2IZ5TL6DQ`, so its arrangement sat under a `state/windows/` that a launch
 from the Dock never reads. Getting it back took reading `StateLocation.swift` and a dead
 process's launch log, then running
 
-    open -n /Applications/Muster.app --args --home ~/.muster-local
+    open -n /Applications/Zeno.app --args --home ~/.zeno-local
 
 Nothing was lost: the daemon held every pane and the arrangement file was intact. What was lost
 was knowing that the window existed.
@@ -73,7 +73,7 @@ Questions).
 The rest of the cost is the Mac conventions a process per window breaks:
 
 - There is a Dock icon per window, and ⌘-tab lists each window as an app.
-- ⌘Q quits one window, and there is no way to quit Muster.
+- ⌘Q quits one window, and there is no way to quit Zeno.
 - The Window menu cannot list the other windows, because they belong to other processes.
 - Closing a window quits its process (`applicationShouldTerminateAfterLastWindowClosed`), so
   closing and quitting are the same act. That is why nothing can tell a window somebody closed
@@ -87,31 +87,31 @@ masters to the devenv.
 
 Everything one window needs to know about another crosses a process boundary:
 
-- **Which window holds a tab** is the holders record, `~/.muster/state/holding/tabs.toml`, read,
-  changed and written inside an `flock` (`crates/muster-seam/src/shared_file.rs`). Each window
+- **Which window holds a tab** is the holders record, `~/.zeno/state/holding/tabs.toml`, read,
+  changed and written inside an `flock` (`crates/zeno-seam/src/shared_file.rs`). Each window
   watches the record's directory to hear that another one moved a tab.
 - **A request about another window's tab** is wrapped in a `Carried` and sent over that window's
-  socket (`crates/muster-seam/src/forward.rs`). Whether a window is open is asked by dialing its
+  socket (`crates/zeno-seam/src/forward.rs`). Whether a window is open is asked by dialing its
   socket.
 - **Going to another window's pane** means handing activation to its process by pid
   (`RaiseWindow`).
 - **A new window** is a new process: ⌘N runs `NSWorkspace.openApplication` with
-  `createsNewApplicationInstance`, and `muster window new` runs `open -n` and polls until a socket
-  it has not seen before answers (`crates/muster-cli/src/opening.rs`).
+  `createsNewApplicationInstance`, and `zeno window new` runs `open -n` and polls until a socket
+  it has not seen before answers (`crates/zeno-cli/src/opening.rs`).
 - **Arrangements are claimed** with a `.held` file carrying a pid, so two launches cannot take
   one, and a launch clears claims whose pid has died or been reused
-  (`Sources/MusterMac/StateLocation.swift`).
+  (`Sources/ZenoMac/StateLocation.swift`).
 
 None of this is wrong, and the suite covers it. But each piece exists only because the windows
 are in different processes. Each piece's tests also have to fake the other window, because the
 core keeps its session in process globals and a test process can therefore hold only one
-(`crates/muster-seam/tests/seam/holding.rs`, `carrying.rs`).
+(`crates/zeno-seam/tests/seam/holding.rs`, `carrying.rs`).
 
 ### The names record is already gone
 
 The card that prompted this names another mechanism: a shared record of pane names, kept under a
 file lock so two processes agree what a pane is called. That went with MIP-3. Pane and tab names
-are now minted unique across machines (`crates/muster-core/src/names.rs`) and the daemon keeps
+are now minted unique across machines (`crates/zeno-core/src/names.rs`) and the daemon keeps
 them, so no window has to agree with another about a name. The holders record is the only file
 the windows still share under a lock.
 
@@ -148,7 +148,7 @@ with the number of windows is a small fixed cost per window: one arrangement wri
 new view and roster compared with the last ones sent.
 
 **Attention and pane focus stay app-wide, and the front window feeds them.** "Seen" means a pane
-is on screen in the front window while Muster is focused. A program that asked to hear focus
+is on screen in the front window while Zeno is focused. A program that asked to hear focus
 changes has focus when its pane has the keyboard in the front window. If every window fed them,
 whichever window published last would win, so on each publish they get only the front window's
 panes on screen and the pane with its keyboard. The check that reports a pane whose bridge never
@@ -157,12 +157,12 @@ every window's panes on screen.
 
 ### 2. The window travels in the protobuf
 
-`include/muster.h` stays three functions and a callback. Three fields join `proto/muster.proto`,
+`include/zeno.h` stays three functions and a callback. Three fields join `proto/zeno.proto`,
 each outside its message's oneof so an older CLI or core skips them:
 
 - `Request.window`: the window a request is for, by its name (`window-2`). Empty for a request
   that is about no window, or that leaves the choice to the core.
-- `Request.from_pane`: the pane a CLI command is running in, from `$MUSTER_PANE`.
+- `Request.from_pane`: the pane a CLI command is running in, from `$ZENO_PANE`.
 - `Event.window`: the window an event is for. Empty for an event about the whole app:
   appearance, bindings, configuration problems, agent state, attention.
 
@@ -185,17 +185,17 @@ window in the same session. `Startup` keeps opening the first.
 ### 3. One command socket per process
 
 The process listens on one socket, `state/command-<pid>.sock` as today, and every window is
-reached through it. `$MUSTER_SOCKET` keeps its name and its place in every pane's environment,
-and names the app. `--socket` now means which Muster rather than which window, which matters for
+reached through it. `$ZENO_SOCKET` keeps its name and its place in every pane's environment,
+and names the app. `--socket` now means which Zeno rather than which window, which matters for
 a second home or a development build beside the release.
 
 A command in a pane is about that pane's window by rule 3, and a command outside every pane is
-about the front window. `muster window` outside every pane lists every window, each with its
+about the front window. `zeno window` outside every pane lists every window, each with its
 tabs under it, as it does today with several processes listening.
 
-A pane made before this change holds the socket of a process that has gone. `muster` already
+A pane made before this change holds the socket of a process that has gone. `zeno` already
 falls back to sockets in the same directory sharing its name up to the pid
-(`crates/muster-cli/src/dial.rs`, `siblings`), and that reaches the new app.
+(`crates/zeno-cli/src/dial.rs`, `siblings`), and that reaches the new app.
 
 On a devenv, a pane is told `window-<install>-<name>.sock`, a reverse forward that the app's ssh
 master to that devenv carries back. The name is minted once per process today, so it becomes one
@@ -206,7 +206,7 @@ per app per devenv with no change.
 With one process, ⌘Q ends every window at once. That costs no agent, because the daemon owns
 the PTYs, but it costs the windows unless relaunch brings each of them back. So:
 
-- **Relaunch reopens every window that was open when Muster quit**, each holding the tabs it
+- **Relaunch reopens every window that was open when Zeno quit**, each holding the tabs it
   held and showing the one it showed.
 - **A window somebody closed stays closed**: the red button, or a new Close Window menu item
   on ⌘⇧W, Ghostty's chord for it. It keeps its tabs and its agents keep running, as a
@@ -222,7 +222,7 @@ a window closed; only closing it does. A launch then opens every window whose ro
 crash and `kill -9` need nothing extra, because nothing had marked those windows closed.
 
 Concretely, a row a quit or a crash leaves keeps its pid, and the socket it names no longer
-answers: that is "open when Muster last ended". A launch asks the core for those windows before
+answers: that is "open when Zeno last ended". A launch asks the core for those windows before
 `Startup` (`ReadReopening`), because the answer decides what `Startup` is told: the first becomes
 the first window and the rest open beside it, focused longest ago first, so the window in front
 at the end is in front again. Each row records the install that wrote it, so a development build
@@ -231,22 +231,22 @@ windows. Quit and Close Sessions is the one quit that closes every window, becau
 with it.
 
 **A closed window is reachable by name.** The Window menu gains a Reopen submenu listing each
-closed window by name, with its tabs. `muster window list --closed` lists them, and `muster
-window reopen NAME` brings one back. A bare `muster window reopen` keeps today's meaning, the
+closed window by name, with its tabs. `zeno window list --closed` lists them, and `zeno
+window reopen NAME` brings one back. A bare `zeno window reopen` keeps today's meaning, the
 most recently closed. Both ask the running app (`AskForWindow`), which opens the window
 itself, and start the app only when none of this install answers.
 
 ### 5. One process per install per home
 
-An install is one copy of Muster, and each runs its own daemon at
-`~/.muster/daemon/<install>.sock`: a development build and the release are two installs. They
-share `~/.muster/state` unless `MUSTER_HOME` says otherwise. So the unit that gets one process is
+An install is one copy of Zeno, and each runs its own daemon at
+`~/.zeno/daemon/<install>.sock`: a development build and the release are two installs. They
+share `~/.zeno/state` unless `ZENO_HOME` says otherwise. So the unit that gets one process is
 the install within a home, not the home alone.
 
 The process holds `state/app-<install>.lock` for as long as it runs, and writes its socket's path
 into it. A second launch of the same install and home finds the lock held, sends what it was
 launched to do (a fresh window, a named one, a tab to show, or any window) to the running app as an
-`AskForWindow`, and exits. `open -n` and a `muster window new` from before this change both end as
+`AskForWindow`, and exits. `open -n` and a `zeno window new` from before this change both end as
 a new window of the running app. A Dock click with the app running never starts a process; the
 app answers it by bringing a window forward, or opening one if none is open.
 
@@ -280,7 +280,7 @@ process boundary:
 - The `flock` around the holders record. One process writes it, so it becomes a plain file kept
   for the next launch.
 - `.held` claims. The app lock replaces them.
-- Launching a process from `muster window new` and `reopen`. Both become requests to the running
+- Launching a process from `zeno window new` and `reopen`. Both become requests to the running
   app, which launch it first only when nothing is listening.
 
 The CLI keeps asking several sockets when it finds several, since two installs can listen in one
@@ -322,7 +322,7 @@ costs the code". Each window still follows every daemon on its own, still holds 
 master, and still needs the holders record and carrying to agree with the others, only now
 through memory instead of a file and a socket.
 
-**One socket per window, in one process.** Keeps `$MUSTER_SOCKET` meaning one window and leaves
+**One socket per window, in one process.** Keeps `$ZENO_SOCKET` meaning one window and leaves
 the CLI as it is. Rejected for the reason under Rationale: a tab that moved leaves its panes
 holding the wrong window's socket, so carrying stays.
 
@@ -333,8 +333,8 @@ list: still a Dock icon per window, still no way to quit the app, still every me
 launching N processes at startup is exactly what one process removes.
 
 **AppKit's window restoration** (`NSWindowRestoration`). The platform's own way to reopen windows
-on relaunch. Rejected because what a Muster window is lives in the core, not in AppKit: its
-composition, which `muster window` reads and the CLI drives. Restoration would be a second record
+on relaunch. Rejected because what a Zeno window is lives in the core, not in AppKit: its
+composition, which `zeno window` reads and the CLI drives. Restoration would be a second record
 of which windows exist, kept by the shell where no test reaches it. It also does not run after ⌘Q
 while the system setting "Close windows when quitting an application" is on, so it would answer
 a crash and not a quit.
@@ -371,15 +371,15 @@ record.
 
 **Compatibility.**
 
-- `$MUSTER_SOCKET` and `--socket` keep their names, and name the app rather than one window.
+- `$ZENO_SOCKET` and `--socket` keep their names, and name the app rather than one window.
 - A CLI from before this change sends no `window` or `from_pane`. Its requests resolve to the
   front window, except one naming a tab or pane, which still reaches the window holding it.
 - A pane holding a dead socket from before reaches the new app through the existing sibling
   fallback.
-- `muster window list` prints a row per window, headed by its name where it printed a socket, and
+- `zeno window list` prints a row per window, headed by its name where it printed a socket, and
   gains `--closed`. Under `--json` each row gains `window` and `open`.
-- `muster window --json` keeps `other_windows[]`. Its `pid` becomes the same for every open
-  window. So `muster tab move --window` takes a window's name rather than a pid; a pid is still
+- `zeno window --json` keeps `other_windows[]`. Its `pid` becomes the same for every open
+  window. So `zeno tab move --window` takes a window's name rather than a pid; a pid is still
   accepted and means the front window of that process.
 
 ## How it lands
@@ -404,7 +404,7 @@ Each stage leaves `main` working.
      routed by `Event.window`, and requests naming the window they come from. The menu bar is aimed
      at whichever window is in front, through one forwarding target. Close Window apart from quit,
      with the last window's close a quit. Relaunch reopens every window open at a quit or a crash.
-     ⌘N, Reopen Closed Window, going to a closed window's tab, and `muster window new` /
+     ⌘N, Reopen Closed Window, going to a closed window's tab, and `zeno window new` /
      `reopen [NAME]` all open windows in the running app. SIGTERM quits as ⌘Q does, which is what
      lets a launch check quit and relaunch the app. Relaunch moved into this half, from the second
      as first planned: once ⌘N stays in one process, ⌘Q ends both windows, and stopping before
@@ -420,7 +420,7 @@ Each stage leaves `main` working.
      the old `state/windows/` and `state/holding/`; a development build starts with its own empty
      directory. A pre-change process's windows are opened here explicitly once it has quit,
      because a process from before 3a marked its windows closed on the way out.
-4. **Removals, and the rest of the CLI and docs.** Section 7, the Reopen submenu, `muster window
+4. **Removals, and the rest of the CLI and docs.** Section 7, the Reopen submenu, `zeno window
    list --closed`, and the docs: README "More than one window", `docs/cli/window.md`,
    `docs/cli/overview.md` "Which window", architecture.md "One action path" and "Durability".
    Built 2026-10-03, with the global `--window` from Open Questions. The holders record keeps its
@@ -430,14 +430,14 @@ Each stage leaves `main` working.
 
 - **Is the two-home workaround still needed?** It came from `a_2IZ5TL6DQ` and `a_2I6h18OU6`,
   which 0.6.0's tab model fixed. If nothing needs it, the second-home case in `a_2KAFWbZBa` stops
-  arising. If something does, a second home is a second Muster process under this MIP, and
-  `muster window list` should at least say that other homes exist. Check before stage 3.
+  arising. If something does, a second home is a second Zeno process under this MIP, and
+  `zeno window list` should at least say that other homes exist. Check before stage 3.
 - **Does the CLI need a flag naming a window?** Settled in stage 4: yes. Rules 1 and 3 cover a
   command that names a tab or pane and a command run in a pane. What was left is a command outside
-  every pane that names nothing, such as `muster pane new` from a plain terminal, which goes to the
-  front window - and after `muster window new` from a terminal, macOS does not always bring the new
+  every pane that names nothing, such as `zeno pane new` from a plain terminal, which goes to the
+  front window - and after `zeno window new` from a terminal, macOS does not always bring the new
   window forward, so the next command reached the old one. A global `--window` sets
-  `Request.window`. The collision with `muster tab move --window` is settled by meaning: the window
+  `Request.window`. The collision with `zeno tab move --window` is settled by meaning: the window
   a move is about is where the tab goes, so for `tab move` the flag fills the destination, which is
   the request it always sent.
 - **Where do windows open on relaunch when the display they shared is gone?** Each window's frame
@@ -458,8 +458,8 @@ Each stage leaves `main` working.
 ## History
 - 2026-10-03 Draft. Stages 1, 2 and 3a built the same day.
 - 2026-10-03 Stages 3b and 4 built. The open question on a `--window` flag settled.
-- 2026-10-04 `muster window close`, through the close button's own path, refusing the last window.
-  `muster window new --daemon` and `--tab`.
+- 2026-10-04 `zeno window close`, through the close button's own path, refusing the last window.
+  `zeno window new --daemon` and `--tab`.
 - 2026-12-14 Decisions migrated to Fencil: `one-process-for-all-windows`,
   `shared-core-session-per-process`, `window-routing-in-protobuf-and-one-socket`, and
   `quitting-is-not-closing`.

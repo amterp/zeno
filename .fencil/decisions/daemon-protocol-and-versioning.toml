@@ -1,7 +1,7 @@
 id = "daemon-protocol-and-versioning"
-question = "How does muster-daemon structure connections, order events, and keep app and daemon versions compatible on its Unix socket?"
+question = "How does zeno-daemon structure connections, order events, and keep app and daemon versions compatible on its Unix socket?"
 tags = ["architecture", "daemon", "protocol", "protobuf", "versioning"]
-paths = ["proto/muster_daemon.proto", "proto/muster_daemon.v1.baseline.proto", "crates/muster-daemon-proto/src/install.rs", "crates/muster-daemon-proto/src/version.rs", "crates/muster-daemon-proto/src/connection.rs", "crates/muster-daemon-proto/tests/compatible.rs", "crates/muster-daemon/src/server.rs", "crates/muster-daemon/src/control.rs", "crates/muster-daemon-client/src/follow.rs"]
+paths = ["proto/zeno_daemon.proto", "proto/zeno_daemon.v1.baseline.proto", "crates/zeno-daemon-proto/src/install.rs", "crates/zeno-daemon-proto/src/version.rs", "crates/zeno-daemon-proto/src/connection.rs", "crates/zeno-daemon-proto/tests/compatible.rs", "crates/zeno-daemon/src/server.rs", "crates/zeno-daemon/src/control.rs", "crates/zeno-daemon-client/src/follow.rs"]
 
 [[revisions]]
 id = "bu6rypxj"

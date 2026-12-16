@@ -1,5 +1,5 @@
 {
-  "concept": "muster.omni_bar.rank",
+  "concept": "zeno.omni_bar.rank",
   "source": "authored",
   "citation": "The owner's ruling of 2026-12-03 (Fencil `omni-bar-actions`): the omni bar finds panes and runs actions, panes rank first, a callsign match always ranks above every other match, and a leading `>` shows actions only. The card's note of 2026-11-10 lists what a pane is found by: callsign, name, agent, directory and what it is doing.",
   "why": "Which row is first decides where Return goes, so the order is the behavior. Pinned as data so a shell, or a later plugin list, reads the same ranking.",
@@ -101,14 +101,14 @@
     },
     {
       "name": "every word typed has to match somewhere",
-      "why": "Two words narrow the list rather than widening it: `claude muster` is the Claude pane in the muster directory, not every Claude pane and every muster pane.",
+      "why": "Two words narrow the list rather than widening it: `claude zeno` is the Claude pane in the zeno directory, not every Claude pane and every zeno pane.",
       "given": {
-        "query": "claude muster",
+        "query": "claude zeno",
         "panes": [
           {
             "callsign": "otter",
             "agent": "claude",
-            "directory": "/src/muster"
+            "directory": "/src/zeno"
           },
           {
             "callsign": "ivory",
@@ -118,7 +118,7 @@
           {
             "callsign": "leopard",
             "agent": "codex",
-            "directory": "/src/muster"
+            "directory": "/src/zeno"
           }
         ],
         "actions": []
@@ -160,7 +160,7 @@
         "panes": [
           {
             "callsign": "otter",
-            "directory": "/Users/me/src/muster"
+            "directory": "/Users/me/src/zeno"
           },
           {
             "callsign": "ivory",

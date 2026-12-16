@@ -2,30 +2,30 @@
 resolver = "3"
 members = [
     "crates/conformance",
-    "crates/muster-adapters",
-    "crates/muster-bridge",
-    "crates/muster-cli",
-    "crates/muster-api",
-    "crates/muster-baseline",
-    "crates/muster-contract",
-    "crates/muster-core",
-    "crates/muster-daemon",
-    "crates/muster-daemon-client",
-    "crates/muster-daemon-launch",
-    "crates/muster-daemon-proto",
-    "crates/muster-descriptors",
-    "crates/muster-detect",
-    "crates/muster-frame",
-    "crates/muster-harness",
-    "crates/muster-latency",
-    "crates/muster-lua",
-    "crates/muster-msg",
-    "crates/muster-perf",
-    "crates/muster-proto",
-    "crates/muster-seam",
-    "crates/muster-ssh",
-    "crates/muster-verbs",
-    "crates/muster-vt",
+    "crates/zeno-adapters",
+    "crates/zeno-bridge",
+    "crates/zeno-cli",
+    "crates/zeno-api",
+    "crates/zeno-baseline",
+    "crates/zeno-contract",
+    "crates/zeno-core",
+    "crates/zeno-daemon",
+    "crates/zeno-daemon-client",
+    "crates/zeno-daemon-launch",
+    "crates/zeno-daemon-proto",
+    "crates/zeno-descriptors",
+    "crates/zeno-detect",
+    "crates/zeno-frame",
+    "crates/zeno-harness",
+    "crates/zeno-latency",
+    "crates/zeno-lua",
+    "crates/zeno-msg",
+    "crates/zeno-perf",
+    "crates/zeno-proto",
+    "crates/zeno-seam",
+    "crates/zeno-ssh",
+    "crates/zeno-verbs",
+    "crates/zeno-vt",
 ]
 
 [workspace.package]
@@ -36,27 +36,27 @@ publish = false
 
 [workspace.dependencies]
 conformance = { path = "crates/conformance" }
-muster-adapters = { path = "crates/muster-adapters" }
-muster-api = { path = "crates/muster-api" }
-muster-baseline = { path = "crates/muster-baseline" }
+zeno-adapters = { path = "crates/zeno-adapters" }
+zeno-api = { path = "crates/zeno-api" }
+zeno-baseline = { path = "crates/zeno-baseline" }
 flexid = "0.1"
 libc = "0.2"
-muster-cli = { path = "crates/muster-cli" }
-muster-core = { path = "crates/muster-core" }
-muster-daemon-client = { path = "crates/muster-daemon-client" }
-muster-daemon-launch = { path = "crates/muster-daemon-launch" }
-muster-daemon-proto = { path = "crates/muster-daemon-proto" }
-muster-descriptors = { path = "crates/muster-descriptors" }
-muster-detect = { path = "crates/muster-detect" }
-muster-frame = { path = "crates/muster-frame" }
-muster-harness = { path = "crates/muster-harness" }
-muster-lua = { path = "crates/muster-lua" }
-muster-msg = { path = "crates/muster-msg" }
-muster-proto = { path = "crates/muster-proto" }
-muster-seam = { path = "crates/muster-seam" }
-muster-ssh = { path = "crates/muster-ssh" }
-muster-verbs = { path = "crates/muster-verbs" }
-muster-vt = { path = "crates/muster-vt" }
+zeno-cli = { path = "crates/zeno-cli" }
+zeno-core = { path = "crates/zeno-core" }
+zeno-daemon-client = { path = "crates/zeno-daemon-client" }
+zeno-daemon-launch = { path = "crates/zeno-daemon-launch" }
+zeno-daemon-proto = { path = "crates/zeno-daemon-proto" }
+zeno-descriptors = { path = "crates/zeno-descriptors" }
+zeno-detect = { path = "crates/zeno-detect" }
+zeno-frame = { path = "crates/zeno-frame" }
+zeno-harness = { path = "crates/zeno-harness" }
+zeno-lua = { path = "crates/zeno-lua" }
+zeno-msg = { path = "crates/zeno-msg" }
+zeno-proto = { path = "crates/zeno-proto" }
+zeno-seam = { path = "crates/zeno-seam" }
+zeno-ssh = { path = "crates/zeno-ssh" }
+zeno-verbs = { path = "crates/zeno-verbs" }
+zeno-vt = { path = "crates/zeno-vt" }
 # A pane's saved scrollback is compressed on disk, a megabyte at a time. Pure Rust with no
 # dependencies of its own, so the Linux daemons need no C library for it, and without the frame
 # format, which would add a hashing crate for a checksum the file's own length check stands in for.
@@ -68,7 +68,7 @@ mimalloc = "0.1"
 # thread and runs it on another.
 mlua = { version = "0.12", features = ["lua54", "vendored", "send"] }
 prost = "0.14"
-# Schema-driven projection of the daemon API's messages (`muster events --json` and the API corpus).
+# Schema-driven projection of the daemon API's messages (`zeno events --json` and the API corpus).
 prost-reflect = { version = "0.16", default-features = false }
 # Messages are Markdown, and the core parses them so that what a message looks like is decided
 # where the suite can see it rather than in each platform's shell (MIP-9, section 7). Without
@@ -90,10 +90,10 @@ sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 # Configuration is files, and a file people hand-edit needs comments - which is the whole
 # argument against reusing serde_json for it. Every refusal is worded by us rather than by
-# the parser. `display` is here for the one thing Muster writes rather than reads: the window
+# the parser. `display` is here for the one thing Zeno writes rather than reads: the window
 # arrangement it saves, in the same format as the file beside it.
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }
-# `muster pkg` edits `[packages]` in a person's config.toml, keeping their comments and
+# `zeno pkg` edits `[packages]` in a person's config.toml, keeping their comments and
 # order: the toml crate above reads a file and writes one of its own, and loses both.
 toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 
@@ -136,11 +136,11 @@ must_use_candidate = "allow"
 #
 # On macOS they stay in the object files, so rustc's default is to keep a crate's object files: up
 # to 256 of them, under new names each time it compiles the crate, with the old ones never deleted.
-# A checkout gained 8,600 files each time muster-core changed, and the more files a directory holds,
+# A checkout gained 8,600 files each time zeno-core changed, and the more files a directory holds,
 # the longer macOS takes to start a new program in it: with 250,000 there, finding the tests took
 # 157 s rather than 40. So rustc keeps none. A backtrace still has the file and line of code in our
 # library crates, whose .rlibs hold a copy, but only the function's name for code in a test or a
-# program, which all of muster-daemon is. A failed assertion says where it is either way.
+# program, which all of zeno-daemon is. A failed assertion says where it is either way.
 #
 # CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked keeps them for one run, after compiling everything again.
 [profile.dev]

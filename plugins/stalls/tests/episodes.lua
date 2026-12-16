@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function setup(options)
   options = options or {}
@@ -344,7 +344,7 @@ end)
 
 t.case("the parent and the member are not told about their own stall", function()
   local pane, group = setup()
-  t.post{ group = group.group, author = "@muster", via_plugin = "stalls", to = { "otter" } }
+  t.post{ group = group.group, author = "@zeno", via_plugin = "stalls", to = { "otter" } }
   held(pane, group, { authors = { "director", "otter" } }, {
     activity = "blocked", parents = { "director" },
   })
@@ -367,7 +367,7 @@ t.case("a stopped program in a pane whose name has spaces is restarted by its ca
   held(pane, group, nil, { activity = "stuck", unread_input = { program = "codex", bytes = 2817 } })
   t.advance("2s")
   local said = poster(group)
-  assert(said.body:find("muster pane restart --pane otter`", 1, true), said.body)
+  assert(said.body:find("zeno pane restart --pane otter`", 1, true), said.body)
 end)
 
 t.case("a notice left in the prompt of a pane whose name has spaces is sent by its callsign", function()
@@ -376,7 +376,7 @@ t.case("a notice left in the prompt of a pane whose name has spaces is sent by i
   held(pane, group, { wake = "unsent" }, { activity = "working" })
   t.advance("8s")
   local said = poster(group)
-  assert(said.body:find("muster pane send --pane otter --key Enter", 1, true), said.body)
+  assert(said.body:find("zeno pane send --pane otter --key Enter", 1, true), said.body)
 end)
 
 t.case("the notice explains a covered prompt and the zoom hiding it", function()

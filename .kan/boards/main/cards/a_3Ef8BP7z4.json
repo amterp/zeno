@@ -8,11 +8,11 @@
   "column": "done",
   "created_at_millis": 1796876301220,
   "creator": "Alexander Terp",
-  "description": "Add mutually exclusive --prompt \u003cTEXT\u003e and --prompt-file \u003cPATH\u003e flags to `muster pane new` (requiring --run). `pane new` still returns the new pane's callsign immediately; the daemon holds the prompt text (read from --prompt-file at invocation time so remote --daemon targets receive it without copying the file) and delivers it verbatim via bracketed paste + Return once the launched harness reaches idle with an empty prompt. Works across all harnesses (Claude, Codex, agy, OpenCode) while keeping the session live and interactive. If a startup dialog blocks the pane, delivery waits until the dialog is cleared; if no agent becomes ready within a timeout or the pane closes, the pending prompt is dropped with a log/notice.",
+  "description": "Add mutually exclusive --prompt \u003cTEXT\u003e and --prompt-file \u003cPATH\u003e flags to `zeno pane new` (requiring --run). `pane new` still returns the new pane's callsign immediately; the daemon holds the prompt text (read from --prompt-file at invocation time so remote --daemon targets receive it without copying the file) and delivers it verbatim via bracketed paste + Return once the launched harness reaches idle with an empty prompt. Works across all harnesses (Claude, Codex, agy, OpenCode) while keeping the session live and interactive. If a startup dialog blocks the pane, delivery waits until the dialog is cleared; if no agent becomes ready within a timeout or the pane closes, the pending prompt is dropped with a log/notice.",
   "id": "a_3Ef8BP7z4",
   "position": "YmL",
   "provenance": "approved",
-  "title": "Add --prompt and --prompt-file to muster pane new for readiness-gated initial agent prompts",
+  "title": "Add --prompt and --prompt-file to zeno pane new for readiness-gated initial agent prompts",
   "type": "feature",
   "updated_at_millis": 1797172289852,
   "history": [

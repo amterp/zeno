@@ -1,4 +1,4 @@
-# Muster's gate, on every branch push (except board-only `.kan/**` pushes) and pull request.
+# Zeno's gate, on every branch push (except board-only `.kan/**` pushes) and pull request.
 #
 # Locally a contributor runs `./dev` with no flags. CI splits that same gate across
 # parallel jobs using the same `./dev` functions and test runners. Branch pushes whose
@@ -137,7 +137,7 @@ jobs:
 
       # Keyed on the resolved dependencies alone. The seam's Swift types are generated into
       # a gitignored directory that is deliberately not cached, so they are rebuilt from
-      # proto/muster.proto every run; what this cache is really carrying is the protoc that
+      # proto/zeno.proto every run; what this cache is really carrying is the protoc that
       # swift-protobuf vendors, which is a 30-second build of its own.
       - name: Cache the SwiftPM build
         uses: actions/cache@v4
@@ -286,9 +286,9 @@ jobs:
             --manifest target/gate/macos-test-manifest.json \
             --shard "${{ matrix.shard }}/4" \
             --jobs 6 \
-            --split muster-seam:seam \
-            --split muster-daemon:daemon \
-            --split muster-cli:cli \
+            --split zeno-seam:seam \
+            --split zeno-daemon:daemon \
+            --split zeno-cli:cli \
             --failed-tests "$failed_log" \
             --slow-waits "$slow_log"
           rc=$?

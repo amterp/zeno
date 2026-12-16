@@ -15,7 +15,7 @@
     },
     {
       "id": "c_3E2vR1Ecg",
-      "body": "Owner approved 2026-12-08 (slam-dunk triage): support dragging a pane header across Muster windows.",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): support dragging a pane header across Zeno windows.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785246397
     },
@@ -28,7 +28,7 @@
   ],
   "created_at_millis": 1796782835987,
   "creator": "Alexander Terp",
-  "description": "Dragging a pane by its header onto another pane's edge works within a window, but not across two Muster windows.\n\nProposal: allow dragging a pane header from one window and dropping it onto any edge of a pane in another window to move and split it there. From tooling feedback a_3BXEKTOXQ.",
+  "description": "Dragging a pane by its header onto another pane's edge works within a window, but not across two Zeno windows.\n\nProposal: allow dragging a pane header from one window and dropping it onto any edge of a pane in another window to move and split it there. From tooling feedback a_3BXEKTOXQ.",
   "id": "a_3E1uj7pon",
   "position": "YnJ",
   "provenance": "approved",

@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function helper(busy, remote)
   local parent = t.pane{
@@ -305,7 +305,7 @@ t.case("the person's notice gives the callsign of a helper whose name has spaces
   t.advance("30m")
   local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
   assert(asked.body:find("Fix the login page (" .. pane.id .. ")", 1, true), asked.body)
-  assert(asked.body:find("muster pane show --pane maple`", 1, true), asked.body)
+  assert(asked.body:find("zeno pane show --pane maple`", 1, true), asked.body)
 end)
 
 t.case("the person hears neither an answered dialog nor a stuck helper", function()
@@ -561,7 +561,7 @@ t.case("a helper waiting with a future deadline names that deadline to its paren
   })
   t.advance("10m")
   local asked = t.expect_intent{ intent = "post", pane = pane }
-  assert(asked.body:find("Muster ends the wait and wakes it in 170 minutes, at the deadline it gave.",
+  assert(asked.body:find("Zeno ends the wait and wakes it in 170 minutes, at the deadline it gave.",
     1, true), asked.body)
   t.finish(asked, "done")
 end)

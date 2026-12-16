@@ -1,7 +1,7 @@
 id = "person-request-journal-sync"
 question = "Is a person's compaction or clear on the disk before the session lock is let go?"
 tags = ["daemon", "verbs", "durability"]
-paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-daemon/src/verbs/store.rs"]
+paths = ["crates/zeno-daemon/src/verbs/mod.rs", "crates/zeno-daemon/src/verbs/store.rs"]
 
 [[revisions]]
 id = "51iik82t"

@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796490623558,
   "creator": "Alexander Terp",
-  "description": "`muster pane wait` watches a pane's state. Its watch path, `crates/muster-seam/src/watch.rs`, has no check of what kind of pane it was given, where the terminal verbs refuse a canvas or a conversation (`crates/muster-daemon/src/session.rs:7565-7569`). A canvas has no agent state to change, so the wait would hang until its timeout or for good.\n\nNot confirmed: read, not run. Run `muster pane wait --pane \u003ca canvas\u003e --until idle` first. If it hangs, refuse the pane with the message the terminal verbs give.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "`zeno pane wait` watches a pane's state. Its watch path, `crates/zeno-seam/src/watch.rs`, has no check of what kind of pane it was given, where the terminal verbs refuse a canvas or a conversation (`crates/zeno-daemon/src/session.rs:7565-7569`). A canvas has no agent state to change, so the wait would hang until its timeout or for good.\n\nNot confirmed: read, not run. Run `zeno pane wait --pane \u003ca canvas\u003e --until idle` first. If it hangs, refuse the pane with the message the terminal verbs give.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Iwm0F4",
   "position": "Yr3",
   "provenance": "approved",

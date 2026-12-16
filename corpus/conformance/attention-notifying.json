@@ -1,8 +1,8 @@
 {
   "concept": "attention.notifying",
   "source": "authored",
-  "citation": "README.md desiderata (attention routing: when an agent needs you, the notification says why) and docs/architecture.md, attention routing - the core owns the unread set and the shell only delivers. The rules here are Muster's own policy; there is no oracle above them.",
-  "why": "Glanceable states are the floor rather than the ceiling. A border says an agent needs you only to somebody looking at it, and the pane most likely to be waiting is the one no region is showing - so something has to interrupt, and what it chooses to interrupt for is the whole difference between a feature people keep and one they turn off. Everything notifying is the same as nothing notifying.\n\nSeparate from attention.json, which is seen-ness. That decides what a pane *is*, and is not a person's to configure; this decides what Muster does about it, and is. Keeping them in one file would make every seen-ness case state an assertion about banners it was never written to make, and would let a preference about interruptions quietly change the state vocabulary the whole product is built on - a muted window still paints `done` and still lists it.\n\nThe expectations are a sequence rather than a final state, because a notification is an event. What has to be right is which moments produce one, and a final state cannot tell being interrupted once from being interrupted three times on the way there. `asking` beside it is every pane still asking for somebody, in the order going to the pane that asked walks them. It is not the banners left standing: a state switched off, or a pane already asking when the window met it, asks with no banner, and the banners are the `notified` sequence.\n\nWithdrawal is here for the same reason raising is. A banner for an agent that has moved on, been looked at, or closed lands a person on a pane that does not want them - which is the exact failure the notification exists to prevent, arriving one step later.",
+  "citation": "README.md desiderata (attention routing: when an agent needs you, the notification says why) and docs/architecture.md, attention routing - the core owns the unread set and the shell only delivers. The rules here are Zeno's own policy; there is no oracle above them.",
+  "why": "Glanceable states are the floor rather than the ceiling. A border says an agent needs you only to somebody looking at it, and the pane most likely to be waiting is the one no region is showing - so something has to interrupt, and what it chooses to interrupt for is the whole difference between a feature people keep and one they turn off. Everything notifying is the same as nothing notifying.\n\nSeparate from attention.json, which is seen-ness. That decides what a pane *is*, and is not a person's to configure; this decides what Zeno does about it, and is. Keeping them in one file would make every seen-ness case state an assertion about banners it was never written to make, and would let a preference about interruptions quietly change the state vocabulary the whole product is built on - a muted window still paints `done` and still lists it.\n\nThe expectations are a sequence rather than a final state, because a notification is an event. What has to be right is which moments produce one, and a final state cannot tell being interrupted once from being interrupted three times on the way there. `asking` beside it is every pane still asking for somebody, in the order going to the pane that asked walks them. It is not the banners left standing: a state switched off, or a pane already asking when the window met it, asks with no banner, and the banners are the `notified` sequence.\n\nWithdrawal is here for the same reason raising is. A banner for an agent that has moved on, been looked at, or closed lands a person on a pane that does not want them - which is the exact failure the notification exists to prevent, arriving one step later.",
   "cases": [
     {
       "name": "a dialog blocked again after a key it ignored asks again without a second banner",
@@ -101,7 +101,7 @@
     },
     {
       "name": "an agent that finishes unseen asks, on the same moment `done` is decided",
-      "why": "Muster's `done` already means nobody saw it finish, so the state and the notification are asking the same question - which is why the rule is the same rule rather than a second one beside it. A `done` that is decided and never announced is attention routing stopping one step short.",
+      "why": "Zeno's `done` already means nobody saw it finish, so the state and the notification are asking the same question - which is why the rule is the same rule rather than a second one beside it. A `done` that is decided and never announced is attention routing stopping one step short.",
       "given": {
         "focused": true,
         "visible": [
@@ -174,7 +174,7 @@
     },
     {
       "name": "a finish that stands through a compaction asks once",
-      "why": "The daemon keeps an unseen finish while Muster compacts the agent's context, since a compaction is not new work. The request stays up through it rather than being taken back and raised again, which would interrupt somebody twice for one finish.",
+      "why": "The daemon keeps an unseen finish while Zeno compacts the agent's context, since a compaction is not new work. The request stays up through it rather than being taken back and raised again, which would interrupt somebody twice for one finish.",
       "given": {
         "focused": true,
         "visible": [
@@ -366,7 +366,7 @@
     },
     {
       "name": "the same answer twice interrupts somebody once",
-      "why": "A daemon re-reporting a state is not an agent asking again. Muster subscribes per pane and reconnects, so a repeated `blocked` is an ordinary thing to see, and a banner per repeat is how a person learns to dismiss them without reading.",
+      "why": "A daemon re-reporting a state is not an agent asking again. Zeno subscribes per pane and reconnects, so a repeated `blocked` is an ordinary thing to see, and a banner per repeat is how a person learns to dismiss them without reading.",
       "given": {
         "focused": true,
         "visible": [
@@ -491,7 +491,7 @@
     },
     {
       "name": "a state switched off still decides what a pane is",
-      "why": "The reason the unread set and the seen set are two sets. Muting a state is a preference about interruptions, and a preference about interruptions must not quietly change the state vocabulary this product is built on - the pane is still `done`, its border still says so, and `muster window` still prints it.",
+      "why": "The reason the unread set and the seen set are two sets. Muting a state is a preference about interruptions, and a preference about interruptions must not quietly change the state vocabulary this product is built on - the pane is still `done`, its border still says so, and `zeno window` still prints it.",
       "given": {
         "focused": true,
         "visible": [
@@ -709,7 +709,7 @@
     },
     {
       "name": "a pane blocked before the window arrived asks without a banner",
-      "why": "Quitting Muster leaves the agents working, and some of them block before it comes back. The window meets them already blocked and announces nothing, since it saw no change happen, but they are asking all the same: the sidebar shows them blocked, and going to the pane that asked has to reach them.",
+      "why": "Quitting Zeno leaves the agents working, and some of them block before it comes back. The window meets them already blocked and announces nothing, since it saw no change happen, but they are asking all the same: the sidebar shows them blocked, and going to the pane that asked has to reach them.",
       "given": {
         "focused": true,
         "visible": [
@@ -1055,7 +1055,7 @@
     },
     {
       "name": "an agent's own notification after its finish asks nothing more",
-      "why": "Claude Code writes a notification of its own (OSC 777, because every pane says it is Ghostty) once it has sat idle for a minute. For an agent that finished unseen that is the same finish `done` already asked about, so a banner for it is the same news twice, with a second sound. Agents notify at the moments their state already routes, so a pane whose agent Muster recognizes leaves asking to the state.",
+      "why": "Claude Code writes a notification of its own (OSC 777, because every pane says it is Ghostty) once it has sat idle for a minute. For an agent that finished unseen that is the same finish `done` already asked about, so a banner for it is the same news twice, with a second sound. Agents notify at the moments their state already routes, so a pane whose agent Zeno recognizes leaves asking to the state.",
       "given": {
         "focused": true,
         "visible": [
@@ -1124,7 +1124,7 @@
     },
     {
       "name": "an agent's permission notification leaves asking to blocked, whichever arrives first",
-      "why": "Claude Code notifies on every permission prompt, and the prompt reaches Muster twice: as those bytes, and as `blocked` once the daemon has read the screen or the agent's hook. Whichever arrives first, somebody should hear one banner, and `blocked` is the one that goes when the prompt is answered.",
+      "why": "Claude Code notifies on every permission prompt, and the prompt reaches Zeno twice: as those bytes, and as `blocked` once the daemon has read the screen or the agent's hook. Whichever arrives first, somebody should hear one banner, and `blocked` is the one that goes when the prompt is answered.",
       "given": {
         "focused": true,
         "visible": [

@@ -1,7 +1,7 @@
 id = "daemon-takes-its-own-app"
 question = "Which app does macOS charge a daemon to when it takes over another's panes?"
 tags = ["daemon", "macos", "permissions"]
-paths = ["crates/muster-daemon/src/own_app.rs", "crates/muster-daemon-launch/src/responsibility.rs", "crates/muster-seam/src/session/reach/app_gone.rs"]
+paths = ["crates/zeno-daemon/src/own_app.rs", "crates/zeno-daemon-launch/src/responsibility.rs", "crates/zeno-seam/src/session/reach/app_gone.rs"]
 
 [[revisions]]
 id = "kb5omf34"

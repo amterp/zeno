@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "a-muster-lua-watcher",
+  "alias": "a-zeno-lua-watcher",
   "alias_explicit": false,
   "column": "ideas",
   "created_at_millis": 1797222101634,
@@ -9,7 +9,7 @@
   "id": "a_3H0E20v6Y",
   "position": "b0h",
   "provenance": "ai-proposed",
-  "title": "A muster lua watcher rerun under one --name meets its last run's named operations",
+  "title": "A zeno lua watcher rerun under one --name meets its last run's named operations",
   "type": "enhancement",
   "updated_at_millis": 1797222101634,
   "history": [

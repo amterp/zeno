@@ -15,7 +15,7 @@
     },
     {
       "id": "c_3I3qFKdeU",
-      "body": "2026-12-15: landed 4629b4f49 (regression) and 532d59831 (fix). During a failed handoff the old daemon restores ordinary service, defers a stop and further handoffs while the refusal is pending, and flushes the refusal before honoring the stop. 40 handoff tests green on macOS and arm64 Linux. To check: an upgrade whose successor fails while Muster is being quit reports why the handoff failed.",
+      "body": "2026-12-15: landed 4629b4f49 (regression) and 532d59831 (fix). During a failed handoff the old daemon restores ordinary service, defers a stop and further handoffs while the refusal is pending, and flushes the refusal before honoring the stop. 40 handoff tests green on macOS and arm64 Linux. To check: an upgrade whose successor fails while Zeno is being quit reports why the handoff failed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378483664
     },
@@ -34,7 +34,7 @@
   ],
   "created_at_millis": 1797376353486,
   "creator": "Alexander Terp",
-  "description": "handoff::a_stop_signal_during_a_handoff_that_fails_stops_the_daemon_after_it failed once in an 8-thread Linux arm64 run under --cpus 4 (2026-12-15): at crates/muster-daemon/tests/daemon/handoff.rs:934 it expected Refused and got Unspecified, 'the daemon hung up without answering'. It passed two exact reruns in about 1 s each.\n\nLikely order: in handoff/mod.rs, resume_after_failure can send Stop::Asked before the control handler has written the refusal back, while control.rs sends a successful handoff's stop only after flushing its outbox. The failing run confirms the lost reply but did not capture the order of shutdown and the write. Blocks raising the Linux shards to 8 threads (a_3DnKTFPT9).",
+  "description": "handoff::a_stop_signal_during_a_handoff_that_fails_stops_the_daemon_after_it failed once in an 8-thread Linux arm64 run under --cpus 4 (2026-12-15): at crates/zeno-daemon/tests/daemon/handoff.rs:934 it expected Refused and got Unspecified, 'the daemon hung up without answering'. It passed two exact reruns in about 1 s each.\n\nLikely order: in handoff/mod.rs, resume_after_failure can send Stop::Asked before the control handler has written the refusal back, while control.rs sends a successful handoff's stop only after flushing its outbox. The failing run confirms the lost reply but did not capture the order of shutdown and the write. Blocks raising the Linux shards to 8 threads (a_3DnKTFPT9).",
   "id": "a_3I2wpN80q",
   "position": "Yxz",
   "provenance": "agent-approved",

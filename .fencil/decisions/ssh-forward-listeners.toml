@@ -1,7 +1,7 @@
 id = "ssh-forward-listeners"
 question = "Which addresses can a user forward listen on, and who owns the listener?"
 tags = ["ssh", "security", "forward"]
-paths = ["crates/muster-daemon/src/forwards/relay.rs", "crates/muster-ssh/src/tunnel.rs"]
+paths = ["crates/zeno-daemon/src/forwards/relay.rs", "crates/zeno-ssh/src/tunnel.rs"]
 
 [[revisions]]
 id = "40bbcspt"
@@ -13,7 +13,7 @@ reversibility = "two-way"
 answer = '''
 TCP binds and connects through IPv4 loopback. A Unix listener is created by the daemon
 in a directory accessible only to its owner. The daemon refuses an occupied path.
-Muster relays either listener through a private Unix socket carried by the existing SSH
+Zeno relays either listener through a private Unix socket carried by the existing SSH
 master. A reverse listener on the linked daemon lasts as long as its control connection.
 '''
 why = '''
@@ -35,7 +35,7 @@ answer = '''
 TCP binds and connects through IPv4 loopback. A Unix listener is created by the daemon in
 an owner-only directory without an extended ACL on macOS. It accepts connections from
 the daemon's own user and refuses an occupied path. SSH targets that OpenSSH would
-reinterpret are refused. Muster relays either listener through a private Unix socket
+reinterpret are refused. Zeno relays either listener through a private Unix socket
 carried by the existing SSH master. A reverse listener on the linked daemon lasts
 as long as its control connection.
 '''
@@ -62,7 +62,7 @@ TCP listeners and targets supplied as port numbers use IPv4 loopback. Forward op
 loopback when it discovers an IPv6 listener with no IPv4 match on that port. A Unix listener
 is created by the daemon in an owner-only directory without an extended ACL on macOS. It
 accepts connections from the daemon's own user and refuses an occupied path. SSH targets that
-OpenSSH would reinterpret are refused. Muster relays either listener through a private Unix
+OpenSSH would reinterpret are refused. Zeno relays either listener through a private Unix
 socket carried by the existing SSH master. A reverse listener on the linked daemon lasts as
 long as its control connection.'''
 why = '''

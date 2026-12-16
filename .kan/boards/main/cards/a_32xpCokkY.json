@@ -15,19 +15,19 @@
     },
     {
       "id": "c_32yC8c6Ky",
-      "body": "Factory run muster-1119-iris: handed to a Codex helper (gpt-6.2-sol, high), branch factory/muster-1119-iris-2.",
+      "body": "Factory run zeno-1119-iris: handed to a Codex helper (gpt-6.2-sol, high), branch factory/zeno-1119-iris-2.",
       "author": "Alexander Terp",
       "created_at_millis": 1795148575106
     },
     {
       "id": "c_32yyCXDyL",
-      "body": "Built on factory/muster-1119-iris (cf693e62, 15eb5ffd, 0e7546b2). The main session's Stop hook reports the session id with its idle report; a regression test misses SessionStart, lands Stop, and reopens resumed. The startup report's stderr and exit status now reach Claude Code's debug log (claude --debug). Reviewed by Claude Opus; its finding (an exit 1 would draw a hook error in every session while the daemon is unreachable) is fixed by exiting 0 (0e7546b2). Gate green. ./dev --claude-code was not run.",
+      "body": "Built on factory/zeno-1119-iris (cf693e62, 15eb5ffd, 0e7546b2). The main session's Stop hook reports the session id with its idle report; a regression test misses SessionStart, lands Stop, and reopens resumed. The startup report's stderr and exit status now reach Claude Code's debug log (claude --debug). Reviewed by Claude Opus; its finding (an exit 1 would draw a hook error in every session while the daemon is unreachable) is fixed by exiting 0 (0e7546b2). Gate green. ./dev --claude-code was not run.",
       "author": "Alexander Terp",
       "created_at_millis": 1795150422658
     },
     {
       "id": "c_32yyCp7MW",
-      "body": "Built in factory run muster-1119-iris. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1119-iris. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795150422835
     }

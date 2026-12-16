@@ -78,7 +78,7 @@ end = { row = "gap", if_missing = "bottom" }
 
 # Codex 0.160.0 runs every session's commands and hooks in one app-server, `codex app-server
 # --listen unix:// --managed-daemon`, which the first session starts and later ones join, so they
-# all carry the first session's environment, `MUSTER_PANE` included. Nothing below it can say which
+# all carry the first session's environment, `ZENO_PANE` included. Nothing below it can say which
 # pane it is from (docs/observations/codex-0.160.0.md, section 1).
 [server]
 subcommand = "app-server"

@@ -15,13 +15,13 @@
     },
     {
       "id": "c_28MwY6Ftw",
-      "body": "Measured before the sidebar was built (observations/herdr-0.8.0.md section 11). Sixteen watchers cost one thread and ~48 KB per pane, idle at zero CPU - so this drops from something to press for to something to mention. Muster ships the sidebar without it.",
+      "body": "Measured before the sidebar was built (observations/herdr-0.8.0.md section 11). Sixteen watchers cost one thread and ~48 KB per pane, idle at zero CPU - so this drops from something to press for to something to mention. Zeno ships the sidebar without it.",
       "author": "Alexander Terp",
       "created_at_millis": 1786785046349
     },
     {
       "id": "c_2Y3KwpbKi",
-      "body": "Moot: herdr left Muster with the MIP-3 cut-over; muster-daemon replaces it. Closed without action.",
+      "body": "Moot: herdr left Zeno with the MIP-3 cut-over; zeno-daemon replaces it. Closed without action.",
       "author": "Alexander Terp",
       "created_at_millis": 1790580165998
     }

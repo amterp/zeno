@@ -10,7 +10,7 @@
   "comments": [
     {
       "id": "c_3Geyixe0j",
-      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (adds new UI/CLI diagnostic surface and recycle action). Recommendation: prioritize the automatic route-change reopen in a_2qVkK9qfJ first, then add a lightweight `muster daemons` / UI latency + recycle control.",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (adds new UI/CLI diagnostic surface and recycle action). Recommendation: prioritize the automatic route-change reopen in a_2qVkK9qfJ first, then add a lightweight `zeno daemons` / UI latency + recycle control.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171464199
     },
@@ -22,14 +22,14 @@
     },
     {
       "id": "c_3GtBT08vk",
-      "body": "Landed on main (seven commits, feat(ssh): Time a tunnel's round trip ... fix(ssh): Correct when a slow machine is warned about and reconnected). muster daemons lists each SSH machine with its interface and round trip and has 'reconnect \u003cmachine\u003e'; a warning in the agent list when a machine stays slow, with Reconnect SSH unless the daemon is the slow part; reconnect_ssh in the omni bar and Window menu; [ssh_latency] in config.toml. NOT checked over a real SSH connection or on screen, and the review-fix commit is unreviewed. To check: set [ssh_latency] warn_above_ms = 0, clear_below_ms = 0, measure_every_seconds = 1 with an SSH machine attached; the warning appears within about ten seconds; press Reconnect SSH and watch the panes come back with one ssh master.",
+      "body": "Landed on main (seven commits, feat(ssh): Time a tunnel's round trip ... fix(ssh): Correct when a slow machine is warned about and reconnected). zeno daemons lists each SSH machine with its interface and round trip and has 'reconnect \u003cmachine\u003e'; a warning in the agent list when a machine stays slow, with Reconnect SSH unless the daemon is the slow part; reconnect_ssh in the omni bar and Window menu; [ssh_latency] in config.toml. NOT checked over a real SSH connection or on screen, and the review-fix commit is unreviewed. To check: set [ssh_latency] warn_above_ms = 0, clear_below_ms = 0, measure_every_seconds = 1 with an SSH machine attached; the warning appears within about ten seconds; press Reconnect SSH and watch the panes come back with one ssh master.",
       "author": "Alexander Terp",
       "created_at_millis": 1797205319946
     }
   ],
   "created_at_millis": 1797171463990,
   "creator": "Alexander Terp",
-  "description": "When remote panes become laggy on macOS (e.g. an SSH ControlMaster stuck on congested Wi-Fi after docking onto Ethernet on Muster 0.33.0), Muster gives no visible signal or built-in diagnostic showing whether delay is on the remote host, remote daemon, or local SSH tunnel. Diagnosing currently requires `lsof`, `route`, `airportd` logs, and manually running `ssh -S \u003cctl\u003e -O exit`.\n\nSurface remote tunnel health (active egress interface vs current OS route, tunnel RTT/latency spikes, remote daemon latency vs transport latency) and provide a diagnostic view/CLI command plus a one-click tunnel recycle action. From tooling feedback a_3Ff7bFrKJ.",
+  "description": "When remote panes become laggy on macOS (e.g. an SSH ControlMaster stuck on congested Wi-Fi after docking onto Ethernet on Zeno 0.33.0), Zeno gives no visible signal or built-in diagnostic showing whether delay is on the remote host, remote daemon, or local SSH tunnel. Diagnosing currently requires `lsof`, `route`, `airportd` logs, and manually running `ssh -S \u003cctl\u003e -O exit`.\n\nSurface remote tunnel health (active egress interface vs current OS route, tunnel RTT/latency spikes, remote daemon latency vs transport latency) and provide a diagnostic view/CLI command plus a one-click tunnel recycle action. From tooling feedback a_3Ff7bFrKJ.",
   "id": "a_3GeyiRAKM",
   "position": "ZY",
   "provenance": "approved",

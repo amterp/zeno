@@ -1,0 +1,34 @@
+id = "zeno-bridge-rust-process"
+question = "What language is zeno-bridge written in, and why is it a separate executable?"
+tags = ["architecture", "bridge", "data-plane", "rust", "libghostty"]
+paths = ["crates/zeno-bridge/src/main.rs", "crates/zeno-bridge/src/daemon.rs", "crates/zeno-bridge/src/link.rs", "crates/zeno-bridge/Cargo.toml", "Sources/ZenoMac/PaneSurfaces.swift", "Sources/ZenoMac/PaneCommand.swift", "Sources/ZenoRenderer/Renderer.swift"]
+
+[[revisions]]
+id = "l16z0anq"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each hosted terminal surface runs a standalone Rust `zeno-bridge` process that stays alive
+while its pane is parked across tab switches. It is a separate executable because libghostty
+gives a surface no API to push terminal bytes directly, so the surface must spawn a command whose
+stdout feeds its PTY. Each bridge reads the daemon's framed pane stream, writes raw terminal
+output to stdout (output only, with input on a separate daemon connection), and reports attach,
+output progress, and why it is exiting back to the window over a local socket.'''
+why = '''
+MIP-1 originally moved the bridge from Swift to Rust because herdr frame decoding belonged in the
+core and a separate process ran Rust in production with no FFI risk. After MIP-3 replaced herdr
+and removed herdr-specific frame decoding, staying in Rust lets the bridge share the daemon
+protocol, client, and bridge-link code directly with no FFI or Swift runtime overhead. Keeping
+each pane's bridge alive while parked avoids paying session-setup cost on tab switches, and
+keeping output in the bridge keeps pane byte streams off the shell/core seam. Rejected: keeping
+the bridge in Swift duplicates daemon wire-protocol logic in a second language or adds an FFI
+boundary to a small helper binary.'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-08-13
+  source = "docs/mip/0001-portable-core.md"
+  note = "MIP-1 answered its bridge open question in Rust's favor; MIP-3 later removed herdr-specific frame decoding and made the bridge daemon-only. No verbatim owner quote exists in the MIP, its card, or its commits."

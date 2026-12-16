@@ -1,5 +1,5 @@
 id = "agy-context-change-evidence"
-question = "When does Muster report that Antigravity cleared or compacted its context?"
+question = "When does Zeno report that Antigravity cleared or compacted its context?"
 tags = ["agy", "harnesses", "hooks"]
 paths = ["extras/harnesses/agy/plugin/report.py", "docs/cli/harnesses.md"]
 
@@ -39,4 +39,4 @@ Antigravity can show the previous conversation ID on its status line until the n
 when the hook supplies the new ID. A Stop after /compact gives the same reason as a hook
 ending the turn, so it cannot say that a compaction completed. The transcript's CHECKPOINT
 record can, and it covers automatic compactions, which no hook announces.'''
-change = "Antigravity 1.5.27 records each completed compaction in its transcript before Stop runs, which r1 did not know of. Without a report, Muster compacted agents twice."
+change = "Antigravity 1.5.27 records each completed compaction in its transcript before Stop runs, which r1 did not know of. Without a report, Zeno compacted agents twice."

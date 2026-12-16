@@ -28,7 +28,7 @@
   ],
   "created_at_millis": 1796782840243,
   "creator": "Alexander Terp",
-  "description": "`maker` feels less intuitive than `parent`, especially alongside Muster's existing `orphan` terminology. Evaluate renaming `helper`/`maker` to `child`/`parent` across CLI flags, JSON/API fields, Lua plugin APIs, and docs, with `child` carrying the current `helper` lifecycle semantics. From tooling feedback a_3DmUqlCHa.",
+  "description": "`maker` feels less intuitive than `parent`, especially alongside Zeno's existing `orphan` terminology. Evaluate renaming `helper`/`maker` to `child`/`parent` across CLI flags, JSON/API fields, Lua plugin APIs, and docs, with `child` carrying the current `helper` lifecycle semantics. From tooling feedback a_3DmUqlCHa.",
   "id": "a_3E1upy94F",
   "position": "Yn1",
   "provenance": "approved",

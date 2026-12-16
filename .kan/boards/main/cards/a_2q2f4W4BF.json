@@ -27,14 +27,14 @@
     },
     {
       "id": "c_2qAiBCHML",
-      "body": "2026-10-29: stages 1 and 2 landed on main (a8397fb5..a67eb289), which is what the phone client's roadmap step 1 waits on. API 0.2: the api connection, subscriptions with epochs and per-source state, topics panes/machines/messages/attention, msg.history, api.read_pane; five answer outcomes with refusal codes, operation ids (pane.new, msg.post), pane.send/close/compact/restart, msg.post and msg.ack as the human with 'via \u003cclient\u003e'; the API corpus in corpus/conformance/api-*.json, muster docs api (--schema), extras/api-client-go. Settled open questions: operation ids kept 24 h (panes' store capped at 4096, refusing UNAVAILABLE; posts' ids in their log entries, uncapped); presence reports every 15 s lasting 45 s. Reviewed per assignment (Codex + Claude) and as a whole range (Codex + Claude, findings fixed; one deferred as a_2q9vTXJH7). Next: stage 3 (a_2q47TGEHt, a_2q47TbbXx) and the stage 4 spike (a_2q475xGWz).",
+      "body": "2026-10-29: stages 1 and 2 landed on main (a8397fb5..a67eb289), which is what the phone client's roadmap step 1 waits on. API 0.2: the api connection, subscriptions with epochs and per-source state, topics panes/machines/messages/attention, msg.history, api.read_pane; five answer outcomes with refusal codes, operation ids (pane.new, msg.post), pane.send/close/compact/restart, msg.post and msg.ack as the human with 'via \u003cclient\u003e'; the API corpus in corpus/conformance/api-*.json, zeno docs api (--schema), extras/api-client-go. Settled open questions: operation ids kept 24 h (panes' store capped at 4096, refusing UNAVAILABLE; posts' ids in their log entries, uncapped); presence reports every 15 s lasting 45 s. Reviewed per assignment (Codex + Claude) and as a whole range (Codex + Claude, findings fixed; one deferred as a_2q9vTXJH7). Next: stage 3 (a_2q47TGEHt, a_2q47TbbXx) and the stage 4 spike (a_2q475xGWz).",
       "author": "Alexander Terp",
       "created_at_millis": 1793257482462
     }
   ],
   "created_at_millis": 1793238296817,
   "creator": "Alexander Terp",
-  "description": "Draft written 2026-10-28 from a phone-client design session: docs/mip/0010-api-for-other-tools.md. amterp asked for a formal Muster API that the daemons provide, so other tools can subscribe to every pane's state and every message, send messages, and have the daemon route them, with linked daemons answering as one cluster. A phone app is the first new consumer; the job scheduler, a dictation tool and a review tool drive Muster through the CLI's --json today. The MIP ends with five questions for amterp (A-E). A cross-model review is under way.",
+  "description": "Draft written 2026-10-28 from a phone-client design session: docs/mip/0010-api-for-other-tools.md. amterp asked for a formal Zeno API that the daemons provide, so other tools can subscribe to every pane's state and every message, send messages, and have the daemon route them, with linked daemons answering as one cluster. A phone app is the first new consumer; the job scheduler, a dictation tool and a review tool drive Zeno through the CLI's --json today. The MIP ends with five questions for amterp (A-E). A cross-model review is under way.",
   "id": "a_2q2f4W4BF",
   "position": "Zy",
   "title": "MIP-10: an API for other tools, served by the daemon",

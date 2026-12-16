@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_32xprh2tC",
-      "body": "2026-11-19 re-triage: ai-proposed, fails the third test (a new CLI option). Question for the owner: should Muster offer close-after-turn? Recommendation: yes, as `pane close --after-turn`, held by the daemon.",
+      "body": "2026-11-19 re-triage: ai-proposed, fails the third test (a new CLI option). Question for the owner: should Zeno offer close-after-turn? Recommendation: yes, as `pane close --after-turn`, held by the daemon.",
       "author": "Alexander Terp",
       "created_at_millis": 1795147718932
     }

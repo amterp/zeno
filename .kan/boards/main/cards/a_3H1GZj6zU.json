@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797224582677,
   "creator": "Alexander Terp",
-  "description": "Three small defects found while building C1 (a_3GonKH4fD): (1) muster msg post --to name@machine for a canvas on another machine is refused as no such participant, not as a canvas, because the other machine's AddressedCanvas refusal is dropped; (2) a canvas's participant shows in muster msg who; (3) older than this work: the between request takes a participant's name or a pane's id and not a callsign, so a callsign there makes a participant of that name with no pane behind it.",
+  "description": "Three small defects found while building C1 (a_3GonKH4fD): (1) zeno msg post --to name@machine for a canvas on another machine is refused as no such participant, not as a canvas, because the other machine's AddressedCanvas refusal is dropped; (2) a canvas's participant shows in zeno msg who; (3) older than this work: the between request takes a participant's name or a pane's id and not a callsign, so a callsign there makes a participant of that name with no pane behind it.",
   "id": "a_3H1GZj6zU",
   "position": "Yzr",
   "provenance": "agent-approved",

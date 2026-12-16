@@ -1,35 +1,35 @@
-# Configuring Muster
+# Configuring Zeno
 
-Everything Muster owns lives in `~/.muster`, and `MUSTER_HOME` moves the lot. Your optional
-`~/.muster/config.toml` holds the settings. `[[daemon]]` blocks name the machines a window attaches to, `[keymap]`
-rebinds any of Muster's own actions, `[font]`, `[colors]` and `[cursor]` decide what the
+Everything Zeno owns lives in `~/.zeno`, and `ZENO_HOME` moves the lot. Your optional
+`~/.zeno/config.toml` holds the settings. `[[daemon]]` blocks name the machines a window attaches to, `[keymap]`
+rebinds any of Zeno's own actions, `[font]`, `[colors]` and `[cursor]` decide what the
 window looks like, `[notifications]` decides which agents interrupt you, and the rest decides
 what a keystroke becomes on its way to a pane.
 
-One directory rather than a file in each of the XDG trees, because Muster's surface is meant
+One directory rather than a file in each of the XDG trees, because Zeno's surface is meant
 to be discovered rather than taught - an agent that can list one directory needs no
 documentation to find the whole of it. `XDG_CONFIG_HOME` and its family move nothing of
-Muster's.
+Zeno's.
 
-The run log is the one exception: it goes to `~/Library/Logs/muster/`, where macOS keeps app
-logs, until `MUSTER_HOME` is set, which moves it to `logs/` in that home with everything else.
+The run log is the one exception: it goes to `~/Library/Logs/zeno/`, where macOS keeps app
+logs, until `ZENO_HOME` is set, which moves it to `logs/` in that home with everything else.
 
 **You can split `config.toml` across files.** Put `include` above the first table header. This
 example starts with shared dotfiles, then reads machine-local settings and snippets if they exist.
 
 ```toml
-include = ["~/dotfiles/muster.toml", "?local.toml", "?conf.d/*.toml"]
+include = ["~/dotfiles/zeno.toml", "?local.toml", "?conf.d/*.toml"]
 
 [font]
 size = 15
 ```
 
 Relative paths start beside the file that lists them. `~/` starts at the home directory of the
-person running Muster. A `*` matches within one path component, and Muster reads the matches
+person running Zeno. A `*` matches within one path component, and Zeno reads the matches
 in lexicographic order. To match names beginning with a dot, start the pattern component with
 a dot. A leading `?` skips an absent file or a glob with no matches. An
 unreadable or invalid file still causes a refusal. Includes can nest eight levels deep and read
-up to 64 included files. Muster refuses cycles and shows the chain of paths.
+up to 64 included files. Zeno refuses cycles and shows the chain of paths.
 
 Later includes override earlier ones, and the file that lists them overrides all of them. In the
 example, `size = 15` wins even if another file sets it. Tables merge by key, so a shared font
@@ -38,14 +38,14 @@ with the same `id` replaces the whole earlier block in place. A `[[directory]]` 
 when its `path` matches after trimming trailing slashes. `init.lua` and the local `plugins/`
 directory still live beside the main file.
 
-Package commands find pins in included files too. `muster pkg update` can move a pin in the
+Package commands find pins in included files too. `zeno pkg update` can move a pin in the
 main file when that file supplies the whole effective package declaration. Bulk updates skip
 other included declarations. To remove a package, remove its declaration from each include
-that names it. `muster pkg add` puts new declarations in the main file.
+that names it. `zeno pkg add` puts new declarations in the main file.
 
 Saving an included file or creating a previously missing optional file triggers a reload.
-If any file is invalid or the merged settings conflict, Muster keeps the last valid config
-and reports where to fix the error. `muster config check` checks the same files.
+If any file is invalid or the merged settings conflict, Zeno keeps the last valid config
+and reports where to fix the error. `zeno config check` checks the same files.
 
 ```toml
 option_as_alt = "left"         # never (the default) | always | left | right
@@ -54,21 +54,21 @@ resize_step = "20c"            # per resize chord: cells (c) or points (px). Omi
 scroll_multiplier = 1.5        # scales what the trackpad or wheel reported
 hide_pointer_while_typing = true  # until the mouse moves; off by default, as in Ghostty
 clipboard_write = "deny"       # allow (the default) | deny: may a program set the clipboard
-open_urls = "deny"             # allow (the default) | deny: may muster open launch URLs
+open_urls = "deny"             # allow (the default) | deny: may zeno open launch URLs
 canvas_policy = "offline"      # unrestricted (the default) | offline | no-scripts: an HTML canvas
 name_sessions = false          # the default true: naming a pane names its agent's session
 resume_agents = false          # the default true: a restart brings an agent back in its session
 reopen_closed_minutes = 10     # the default 60: how long a closed pane can be reopened; 0 for never
 persist_scrollback = false     # the default true: a pane's scrollback is saved to disk for a restart
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
-sync_harnesses = true          # copy ~/.muster/harnesses/ to each SSH machine; off by default
+sync_harnesses = true          # copy ~/.zeno/harnesses/ to each SSH machine; off by default
 refresh_adapters_at_launch = true  # refresh harnesses' copies of adapters at launch; off by default
 pane_padding = 2               # points between a pane's text and its edges; 0 fits the most rows
 scrollback_bytes = 20000000    # history a pane keeps; omit for 50 MB, Ghostty's own default
 theme = "tokyo-night"          # a shipped theme, a theme name from disk, or a TOML file path
 
 [[daemon]]
-id = "devenv"                  # Muster's name for the machine, in the agent list and the logs
+id = "devenv"                  # Zeno's name for the machine, in the agent list and the logs
 host = "devenv"                # an ssh destination; omit for a daemon on this machine
 color = "#4a90d9"              # its swatch in the agent list; omit for one drawn from its id
 
@@ -105,7 +105,7 @@ bold = "#e5c07b"              # bold text; omit and it keeps whatever colour it 
 divider = "#4a4a4a"            # the line between two regions; omit for the platform's
 focus_ring = "#bb9af7"         # which pane has the keyboard; omit to follow the macOS accent
 agent_working = "#7aa2f7"      # the seven agent states, on a pane's header and its row's icon
-agent_blocked = "#ff9e64"      # each optional on its own; omit for the one Muster ships
+agent_blocked = "#ff9e64"      # each optional on its own; omit for the one Zeno ships
 agent_stuck = "#ff79c6"        # its program has stopped reading its input
 agent_waiting = "#7c7fd8"      # idle, and waiting on work it started itself
 agent_done = "#9ece6a"
@@ -128,7 +128,7 @@ blink = true                   # omit to let the program in the pane decide
 blocked = true                 # an agent waiting on you
 stuck = true                   # an agent whose program has stopped reading its input
 programs = true                # a program in a pane asking to notify you (OSC 9, OSC 777)
-messages = true                # a message for you from an agent (`muster docs msg`)
+messages = true                # a message for you from an agent (`zeno docs msg`)
 done = true                    # an agent that finished while nobody was looking
 muted = false                  # silences all five, without forgetting which you wanted
 
@@ -137,7 +137,7 @@ warn_above_ms = 500            # three answers in a row slower than this raise t
 clear_below_ms = 300           # two in a row within this clear it
 measure_every_seconds = 15     # 0 times nothing and warns of nothing
 
-[telemetry]                    # a record of how Muster is used, kept on your machines
+[telemetry]                    # a record of how Zeno is used, kept on your machines
 enabled = true                 # false records nothing from then on
 retain_days = 365              # older records are deleted, a month at a time
 max_disk_mb = 256              # and the oldest first once a directory holds more than this
@@ -157,7 +157,7 @@ direction, `numbered_chord_1` to
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
 `canvas_reload`, `canvas_back`, `canvas_forward`, `toggle_sidebar`,
-`reload_config`, `reconnect_ssh`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
+`reload_config`, `reconnect_ssh`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_zeno`. On macOS these become menu items, which is where the
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again. A chord with `cmd` or `ctrl` works from the numeric keypad as
 well, on the keypad key that types the main-row key's character; the keypad's `+` stands for
@@ -169,7 +169,7 @@ names one both ways has its `[keymap]` refused, since only one of the two could 
 
 Bind a Lua plugin action by its qualified ID in `[keymap]`, for example
 `wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
-explicitly, use `muster action run wake.snooze minutes=20`.
+explicitly, use `zeno action run wake.snooze minutes=20`.
 
 **Ghostty's own binding actions are here, on Ghostty's macOS chords.** Scrolling to the top
 or bottom (`cmd+home`, `cmd+end`) and by a page (`cmd+pageup`, `cmd+pagedown`), jumping to the
@@ -179,10 +179,10 @@ its history. `clear_screen` (`cmd+k`) and `reset_terminal` (unbound, as in Ghost
 out by the pane's daemon, which holds its terminal: clear_screen drops the history and has a
 shell at its prompt draw it again, and on the alternate screen it does what Ghostty does - hands
 the key to the program. `equalize_panes` (`cmd+ctrl+=`) is Ghostty's `equalize_splits`: every pane
-in the tab comes out the same size, which is what `muster pane resize --equalize` does. Ghostty's
+in the tab comes out the same size, which is what `zeno pane resize --equalize` does. Ghostty's
 `text:`, `csi:` and `esc:` are `[text]` here. The rest of
 Ghostty's actions are about its own windows, tabs and clipboard, and are not offered; a
-`[keymap]` line naming one is refused, and names Muster's equivalent where there is one.
+`[keymap]` line naming one is refused, and names Zeno's equivalent where there is one.
 
 **`omni_bar` is `cmd+p`, and `omni_bar_actions` is `cmd+shift+p`.** The omni bar opens over the
 window and searches every pane in every window, hidden ones included, by callsign, name, agent,
@@ -201,7 +201,7 @@ selected pane and runs on the machine you chose.
 times an hour; tabs turned out to be renamed often enough to want one.
 
 Ghostty has `split_left` and `split_up` as actions and
-binds neither, so Muster does the same rather than inventing a shortcut for them - they are in
+binds neither, so Zeno does the same rather than inventing a shortcut for them - they are in
 the menu, one click away and one `[keymap]` line from a chord.
 
 `new_floating_pane` (`cmd+opt+return`) opens a shell over the current tab. `toggle_floating_pane`
@@ -211,7 +211,7 @@ and omni bar offer `float_pane`, `float_pane_in_window`, `tile_pane`, `minimize_
 `[keymap]`. `float_pane_in_window` floats the pane over its window, where it stays on screen
 through a tab switch, and the other five act on such a pane as they do on a tab's float.
 
-`move_pane_to_new_tab` is the third, and that one is Muster's own call rather than Ghostty's: it
+`move_pane_to_new_tab` is the third, and that one is Zeno's own call rather than Ghostty's: it
 is the newest of them, and a chord invented for an action nobody has asked to reach by keyboard is a
 chord taken away from whatever wants it later. It takes the pane the keyboard is on out of its
 split and gives it a tab of its own, in one request - the CLI's `pane move --new-tab` is the
@@ -223,45 +223,45 @@ is one somebody reaches by accident. `cmd+w` stays on `close_pane`, where the da
 pane and the muscle memory is everybody's. Closing a pane that runs an agent asks first, however
 it is closed from the window - the chord, the menu item, or Close Pane in a right-click menu on a
 pane, a tab or an agent row - and Return confirms; a plain shell closes at once. Close Tab asks
-the same way when any pane in the tab runs an agent. `muster pane close` and `muster tab close`
+the same way when any pane in the tab runs an agent. `zeno pane close` and `zeno tab close`
 never ask.
 
 `reopen_window` is the fifth. `cmd+shift+t` is what a browser puts on reopening what `cmd+w`
-closed, which in Muster is a pane, so the chord is `reopen_pane`'s: it brings back the pane closed
+closed, which in Zeno is a pane, so the chord is `reopen_pane`'s: it brings back the pane closed
 most recently, while its daemon remembers it (`reopen_closed_minutes`, below). Binding it to a
 window as well would make one keystroke mean two things. The menu carries `reopen_window`, and
-`muster window reopen` is the same act from a script.
+`zeno window reopen` is the same act from a script.
 
 `quit_and_close_sessions` is the sixth, and it is the only one unbound for safety rather
-than for parity. Quitting Muster leaves every session running - that is the whole promise, and `cmd+q`
+than for parity. Quitting Zeno leaves every session running - that is the whole promise, and `cmd+q`
 does it - and this is the other answer, for when you are finished for the day and want the
 agents to stop too. It asks first, naming every machine and the directories its panes are in,
-because it is the one thing in Muster that ends somebody's work. Bind it if you want to, and
+because it is the one thing in Zeno that ends somebody's work. Bind it if you want to, and
 know that everything else here is undone by doing it again and this is not.
 
 `reset_terminal` is the seventh, as it is in Ghostty: it throws away the pane's screen and modes,
 and a chord for that is one somebody finds by losing their screen.
 
-`compact_pane` is the eighth, and Muster's own: Ghostty has nothing like it. It compacts the
+`compact_pane` is the eighth, and Zeno's own: Ghostty has nothing like it. It compacts the
 context of the agent in the pane the keyboard is on, at its next idle, empty prompt, and its menu
 item, Compact Agent, is greyed out while that pane runs no agent its daemon can compact. It
-keeps nothing in particular; `muster pane compact` is the way to say what to keep. `clear_pane`
+keeps nothing in particular; `zeno pane compact` is the way to say what to keep. `clear_pane`
 goes with it: Clear Context empties that agent's context instead, greyed out the same way, and a
-chord for it would be one somebody finds by losing a conversation (`muster pane clear`).
+chord for it would be one somebody finds by losing a conversation (`zeno pane clear`).
 
-`hide_pane` and `quiet_pane` are the ninth and tenth, Muster's own for the same reason. Hide Pane
+`hide_pane` and `quiet_pane` are the ninth and tenth, Zeno's own for the same reason. Hide Pane
 takes the pane the keyboard is on out of the window into the Hidden list, its agent still running.
 Quiet Pane stops that pane raising anything for you, and is checked in the menu while it is quiet
-(`muster docs agents`, "Out of sight").
+(`zeno docs agents`, "Out of sight").
 
-`upgrade_muster` is the eleventh: it is reached for once a release, and a chord for it would be
-taken from something used every day. Upgrade muster in the app menu and `muster upgrade` are the
-same act (`muster docs overview`, "Upgrading").
+`upgrade_zeno` is the eleventh: it is reached for once a release, and a chord for it would be
+taken from something used every day. Upgrade zeno in the app menu and `zeno upgrade` are the
+same act (`zeno docs overview`, "Upgrading").
 
 `restart_agent` is the twelfth. It ends the agent in the pane the keyboard is on and resumes its
 session, asking first unless the agent is idle with nothing unread, so a chord would mostly open a
 question; its menu item, Restart Agent…, is
-greyed out while that pane's agent has no session Muster can resume (`muster docs agents`,
+greyed out while that pane's agent has no session Zeno can resume (`zeno docs agents`,
 "Restarting an agent").
 
 `core.mark_unread` marks the focused pane's idle agent unread. Mark as Unread ships without a
@@ -274,7 +274,7 @@ back whole.
 **The mouse's back and forward buttons go back to the pane you were on, and forward again.**
 Every pane the keyboard lands on is recorded, however it got there, so a step back can change
 tabs or machines, and a pane that has closed is stepped over. The buttons work wherever the
-pointer is in the window, and they go to Muster even over a program that uses the mouse.
+pointer is in the window, and they go to Zeno even over a program that uses the mouse.
 `focus_back` and `focus_forward` are the same walk on `cmd+opt+[` and `cmd+opt+]`, beside
 `cmd+[` for panes and `cmd+shift+[` for tabs.
 
@@ -346,13 +346,13 @@ and helpers shown as pills, and land on each helper an entry lists under it. Lan
 what clicking it does: a minimized floating pane is restored, and a helper's hidden tab comes back.
 
 The nine actions are `numbered_chord_1` to `numbered_chord_9` in `[keymap]`, and Tab or Pane 1
-to 9 in the Tab menu. `muster focus --place 3` is not one of them:
-it goes to the pane `muster window` prints at place 3, counted down the whole window, because a
+to 9 in the Tab menu. `zeno focus --place 3` is not one of them:
+it goes to the pane `zeno window` prints at place 3, counted down the whole window, because a
 script reading that number has to be able to hand it back.
 
 **`numbered_chords` is gone.** It chose between this and an older scheme, where `cmd+3` was the
 third pane down the whole agent list. A file still saying `numbered_chords = "tab_then_pane"`
-loads, because that is what Muster now does, and the line can be deleted. One saying `"panes"`
+loads, because that is what Zeno now does, and the line can be deleted. One saying `"panes"`
 is refused, and the whole file with it: silently turning `cmd+3` from the third pane into the
 third tab is the one outcome worse than the refusal. The actions' older names, `focus_pane_1` to
 `focus_pane_9` and before them `focus_tab_1` to `focus_tab_9`, are refused too, and the refusal
@@ -382,7 +382,7 @@ the reply written in a banner for a message, or what is written in a conversatio
 banner's field or one of its answers, or a conversation, matches the chord itself while it holds the
 keyboard, so it is not a menu key equivalent. While a conversation is shown, `cmd+return` sends its message box
 wherever the keyboard is, an answer's button or nowhere in particular included; with neither, it
-reaches the pane like any chord Muster leaves alone. Return in either writes a new line.
+reaches the pane like any chord Zeno leaves alone. Return in either writes a new line.
 
 **`close_conversation` is `escape`, and belongs to the conversation the same way.** It returns a
 window showing a group's conversation to its panes, with the keyboard where it was. The
@@ -399,7 +399,7 @@ alternate screen - is searched as that one screen, and its history is searchable
 the program gives the terminal back.
 
 **`copy_mode` moves a cursor through a pane's screen and scrollback and copies text without the
-mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `muster action run
+mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `zeno action run
 core.copy_mode`) enters or leaves copy mode on the focused terminal pane, whether local, SSH,
 floating, on the alternate screen, or running a program that captures the mouse. Inside copy
 mode, `hjkl` and the arrow keys move a cell at a time, `w`/`b`/`e` move by word, `0`/`^`/`$`
@@ -470,16 +470,16 @@ and lynx", and Show draws them again. A banner you are writing a reply in is nev
 
 You can drop a pane on another pane's edge, a pane row, or a tab caption across machines. The
 dragged pane keeps running on its own machine and moves within the layout. You can also drop a
-pane on an edge in another Muster window. Dropping on itself, outside any window, on a divider, or
+pane on an edge in another Zeno window. Dropping on itself, outside any window, on a divider, or
 on empty space does nothing, and `Escape` cancels.
 
 An exchange rather than an insertion, because an arrangement has no "between": two panes side
 by side can trade places, and there is no other reading of dragging one onto the other. Nothing
 is stored to make this work - the daemon rearranges its own tree and the list is a view of it,
-so the order survives quitting Muster the way the panes themselves do.
+so the order survives quitting Zeno the way the panes themselves do.
 
 The two lines age differently, and that is the point of having both. A name is written down by
-the daemon, so it survives quitting Muster and survives the daemon restarting; a title belongs
+the daemon, so it survives quitting Zeno and survives the daemon restarting; a title belongs
 to the program, so a restart loses it until the agent sets one again. Naming something never
 costs you the second line. Naming it nothing - an empty field - gives you the directory back.
 
@@ -506,24 +506,24 @@ is what fits the most rows into a window of fifteen agents. `clipboard_write` de
 a program may set your clipboard, which is how `tmux`, `vim` and an agent over ssh copy (OSC
 52); `deny` drops those writes. Reading the clipboard is never offered to a program, since
 that would hand any process in a pane whatever you copied last. `open_urls` decides whether
-`muster open` (including from an attached SSH machine) may open `http://` or `https://` URLs in
+`zeno open` (including from an attached SSH machine) may open `http://` or `https://` URLs in
 your browser; it defaults to `"allow"`, and `"deny"` refuses those requests, along with a URL
-given to `muster canvas open` or `write`. A cmd-click on a custom URL rule also obeys
+given to `zeno canvas open` or `write`. A cmd-click on a custom URL rule also obeys
 `open_urls` because the rule builds its destination from a template. Clicking a URL printed in
 the terminal opens the address you clicked regardless of this setting. `canvas_policy`
 decides what an HTML canvas may do. `"unrestricted"`, the default, runs the document's scripts and
 lets the page use the network like a page in a browser. `"offline"` runs its scripts under WebKit's
 Lockdown Mode and blocks every load from the network. `"no-scripts"` blocks the network and the
 scripts too. Saving a change reloads the HTML canvases already open. Markdown and image canvases
-never run scripts and never load from the network, whatever the setting (`muster docs canvas`).
+never run scripts and never load from the network, whatever the setting (`zeno docs canvas`).
 A URL canvas, which shows a web page, loads only under `"unrestricted"`; under the other two it
 shows a page saying so.
 `canvas_policy` replaced `canvas_scripts`, and a file that still has `canvas_scripts` is refused:
 write `"no-scripts"` where it said `false`, and `"offline"` to keep what `true` did. While the
-file Muster launched with is refused, for this or any other reason, an HTML canvas gets
+file Zeno launched with is refused, for this or any other reason, an HTML canvas gets
 `"no-scripts"`: nobody can say what a file that did not read asked for.
 `hide_pointer_while_typing` hides the pointer as soon as you type into a pane and shows it again
-when the mouse moves. It is Ghostty's `mouse-hide-while-typing` under Muster's word for the
+when the mouse moves. It is Ghostty's `mouse-hide-while-typing` under Zeno's word for the
 mouse's arrow, since `[cursor]` is the text cursor, and it is off unless you turn it on, as it
 is in Ghostty.
 
@@ -538,7 +538,7 @@ is a form you have to know rather than read. `c` rather than `cells` follows kit
 spells this same ambiguity that way.
 
 Two consequences worth stating rather than leaving you to find. The bare `resize_step = 2`
-that Muster used to take no longer parses, and the refusal hands you back both spellings of
+that Zeno used to take no longer parses, and the refusal hands you back both spellings of
 the number you already chose. And Ghostty's `cmd+shift+h=resize_split:left,150` becomes
 `resize_step` here rather than a chord that carries its own argument, because on macOS an
 action is a menu item and a menu item has one key equivalent - so a chord cannot hold a value.
@@ -546,10 +546,10 @@ Ghostty's `150` is pixels; write `"150px"` for the same distance, and `"150c"` w
 hundred and fifty *cells*.
 
 **A distance is exact against one divider and short against a nested one.** What the daemon
-moves is a divider's share of what it divides, so Muster turns your distance into a share of
+moves is a divider's share of what it divides, so Zeno turns your distance into a share of
 the region the chord happened in - exact when that region holds one divider on the axis you
 are resizing along, and less than you asked for when the divider you are moving splits only
-part of it. The alternative is Muster keeping its own copy of the pane tree to work out which
+part of it. The alternative is Zeno keeping its own copy of the pane tree to work out which
 divider a direction refers to, which is a large thing to carry for a number that is already
 close, so this is a known limit rather than an oversight.
 
@@ -560,7 +560,7 @@ padding measured in cells.
 `[font]`, `[colors]`, `[cursor]`, and `[chrome]` are optional. A terminal color you omit uses
 the selected theme's value, then the renderer's default. Set all 16 ANSI colors when you set
 `palette`. `divider`, `focus_ring`, the `agent_*` and the two `context_*`
-sit with the pane colours even though Muster rather than the renderer paints them, because you
+sit with the pane colours even though Zeno rather than the renderer paints them, because you
 pick colours all at once and which piece of code holds the brush is not something you should
 have to know.
 
@@ -568,7 +568,7 @@ have to know.
 
 `[[links]]` matches terminal text with an Oniguruma regular expression and builds a URL from
 the match. Hold Command over a match to see the preview at the bottom left of the pane.
-Cmd-click to open its URL. Muster applies its hyperlink policy and forwards SSH loopback
+Cmd-click to open its URL. Zeno applies its hyperlink policy and forwards SSH loopback
 addresses through the clicked pane. Under `open_urls = "deny"`, the window explains why the
 URL could not open.
 
@@ -586,41 +586,41 @@ port is allowed, and userinfo is refused.
 
 `${1:raw}` inserts a capture into the URL path as written. Use it for nested paths with literal
 slashes. A raw capture must be UTF-8 and cannot contain dot segments, encoded separators,
-escaped percent signs, or characters that end the path. A preview is plain text. Muster strips
+escaped percent signs, or characters that end the path. A preview is plain text. Zeno strips
 control and invisible formatting characters from it and truncates long previews. Omit
 `preview` to see the expanded URL.
 
 If a match exceeds the expansion limit or a raw capture would leave the URL path, cmd-click
-has no effect. Muster cannot build a destination it can safely open.
+has no effect. Zeno cannot build a destination it can safely open.
 
 An OSC 8 hyperlink wins first, then `[[links]]` rules in file order, then workstation plugin
 rules, then the built-in URL matcher. An included `[[links]]` list is replaced as a whole by a
-later one. Muster accepts up to 64 custom rules across both sources and up to 4,096 bytes per
+later one. Zeno accepts up to 64 custom rules across both sources and up to 4,096 bytes per
 pattern. It bounds templates and expansion at 8,192 bytes. A refused edit leaves the last
 accepted rules active and tells you which declaration needs fixing.
 
-Workstation plugins declare rules with `muster.link_rule`. One list applies to local and SSH
+Workstation plugins declare rules with `zeno.link_rule`. One list applies to local and SSH
 panes. See [Terminal link rules in the Lua contract](contracts.md#516-terminal-link-rules).
 
 ### Themes
 
-Set `theme = "tokyo-night"` at the top level of `config.toml`. Muster ships
+Set `theme = "tokyo-night"` at the top level of `config.toml`. Zeno ships
 `onedark-pro`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, `catppuccin-latte`, and
-`muster-legacy`. With no `theme`, you get `onedark-pro`. `muster-legacy` is the look Muster had
+`zeno-legacy`. With no `theme`, you get `onedark-pro`. `zeno-legacy` is the look Zeno had
 before it: the renderer's default colors, beside an agent list in the platform's. It will be removed.
 
-A name looks in `~/.muster/themes/<name>.toml`, then in each installed package's
+A name looks in `~/.zeno/themes/<name>.toml`, then in each installed package's
 `themes/<name>.toml`, then among the built-in themes, so a package's theme replaces a built-in one
 of the same name and yours replaces both. If two installed packages supply the same name and you
-have none by it, choose the file explicitly. `muster theme list` names every theme, where the one
+have none by it, choose the file explicitly. `zeno theme list` names every theme, where the one
 in use comes from, and what it replaces. A path can be absolute, start with `~/`, or be relative
 to the config file that sets `theme`. For example, `theme = "./themes/my-theme.toml"` looks in
 `themes/` beside that file. Saving the selected theme triggers a reload. If a new config or
-theme is invalid, Muster keeps the previous settings.
+theme is invalid, Zeno keeps the previous settings.
 
-Share a theme as one Muster TOML file. `[colors]` accepts the same keys and hex colors as
+Share a theme as one Zeno TOML file. `[colors]` accepts the same keys and hex colors as
 `config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings
-and an `appearance` of `"dark"` or `"light"`, which sets how Muster's window is drawn: its title,
+and an `appearance` of `"dark"` or `"light"`, which sets how Zeno's window is drawn: its title,
 traffic lights, menus and sheets. A theme without one, or a config that sets `[colors]` or
 `[chrome.sidebar]` `background` itself, gets the appearance that suits the title bar's color.
 
@@ -644,7 +644,7 @@ colors pane headers, and `[chrome.surface]` colors the pane area, including conv
 banners. Each surface accepts `background`, `raised`, `text`, `dim_text`, and `accent`. A header
 uses its `raised` color when its pane has the keyboard. Set any of the same keys in `config.toml`
 to override the theme one key at a time. A `palette` override replaces all 16 colors together.
-Muster derives omitted chrome colors and adjusts colors where needed to keep text at 4.5:1
+Zeno derives omitted chrome colors and adjusts colors where needed to keep text at 4.5:1
 contrast.
 
 The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro),
@@ -652,17 +652,17 @@ The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See
-`muster docs overview` for the commands and accepted values.
+`zeno docs overview` for the commands and accepted values.
 
 **`bold` is the one appearance setting that changes how readable an agent is.** A terminal
 paints bold text in whatever colour the text already had, and a harness writes `**bold**` with
 nothing else distinguishing it - so a Claude pane reads flat until you give bold a colour of its
 own. Omitting it is the behaviour every terminal has by default.
 
-**The colours Muster invented are yours too, and only in the window.** `agent_working` and its
+**The colours Zeno invented are yours too, and only in the window.** `agent_working` and its
 six siblings are what a pane's header and its row's state icon are painted in; `focus_ring` is the ring
 around the pane the keyboard feeds. Each is optional on its own - fixing the one row
-you cannot see is not adopting a theme - and leaving one out gives you the colour Muster ships.
+you cannot see is not adopting a theme - and leaving one out gives you the colour Zeno ships.
 
 `context_empty` and `context_full` are the two ends of the short bar on an agent's row, which
 fills as the agent's context does. Its colour moves from one end to the other as it fills, slowly at
@@ -676,9 +676,9 @@ macOS accent, which is a decision rather than a shortfall: the accent is the pla
 you made in System Settings. Nothing else on a pane's edge is a color, so whatever your accent
 is, focus still reads as focus.
 
-**`muster window` keeps its own sixteen and honours none of this.** A terminal has sixteen
+**`zeno window` keeps its own sixteen and honours none of this.** A terminal has sixteen
 colours and a hex triple is not one of them, so the alternative was mapping your colour onto the
-nearest slot - a judgement that would be wrong for somebody, and Muster would no longer know what
+nearest slot - a judgement that would be wrong for somebody, and Zeno would no longer know what
 the legend was. Instead the CLI paints the default legend on everybody's machine, which for an
 agent reading it is a feature. `docs/cli/window.md` says the same thing from the other side.
 
@@ -688,47 +688,47 @@ different thing, and it used to look identical - a family name is a string, so `
 `Fira Code` both paint on a machine with neither. It now appears at the foot of the agent list,
 naming the font and saying that panes are using the renderer's default instead. A family that
 *is* installed but is not monospaced is reported the same way and for the same reason: the
-columns stop lining up, which reads as a Muster bug rather than a font one. Both are warnings
+columns stop lining up, which reads as a Zeno bug rather than a font one. Both are warnings
 rather than refusals - a font is wrong only on the machine that lacks it, so refusing the file
 would mean one config could not be shared between a laptop and a devenv.
 
-Use Muster's TOML format for theme files and put font and cursor behavior in `config.toml`.
+Use Zeno's TOML format for theme files and put font and cursor behavior in `config.toml`.
 
 ### Packages
 
 A package is a git repository, or a directory of one, holding harness directories, Lua plugins and
-themes, that you name with `muster pkg add`, which writes a block like this one. Muster fetches nothing a person did not
-explicitly name, and moves a pin only when `muster pkg update` asks it to.
+themes, that you name with `zeno pkg add`, which writes a block like this one. Zeno fetches nothing a person did not
+explicitly name, and moves a pin only when `zeno pkg update` asks it to.
 
 ```toml
 [packages.widgets]
-source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repository's path
+source = "https://github.com/someone/zeno-widgets"  # a git URL, or a git repository's path
 path = "widgets"               # optional: the directory of the repository the package is in
 commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
 branch = "main"                # optional: what `update` follows; the source's default otherwise
-auto_update = true             # optional, off by default: update it each time Muster launches
-replaces = ["pi"]              # optional: Muster's own harnesses and plugins it may replace
+auto_update = true             # optional, off by default: update it each time Zeno launches
+replaces = ["pi"]              # optional: Zeno's own harnesses and plugins it may replace
 ```
 
 A package whose name has its author's namespace is one block with the name in quotes,
 `[packages."alice/widgets"]`; TOML would read `[packages.alice.widgets]` as two tables, and
-Muster refuses it.
+Zeno refuses it.
 
 A package may add harnesses, plugins and plugin commands of new names freely. Taking the name of
-one of Muster's own harnesses, built-in plugins or a built-in plugin's commands changes how every
+one of Zeno's own harnesses, built-in plugins or a built-in plugin's commands changes how every
 agent of that harness is detected and woken, so it needs that name in `replaces`; without it, the
-package's copy is not loaded and `muster pkg list` says what to add. A changed `replaces`
-reaches plugins when the file is saved and harness detection at the next `muster pkg fetch`,
+package's copy is not loaded and `zeno pkg list` says what to add. A changed `replaces`
+reaches plugins when the file is saved and harness detection at the next `zeno pkg fetch`,
 which writes it beside the installed package where every daemon reads it.
 
 A `config.toml` synced from another machine can name a package this one never fetched:
-`muster pkg list` says so, and `muster pkg fetch` installs it at its pin. `muster docs
+`zeno pkg list` says so, and `zeno pkg fetch` installs it at its pin. `zeno docs
 packages` has the commands, what a package holds, and how each layer of its content sits below
 yours.
 
 **`[notifications]` is what interrupts you, and all three states are on.** `blocked` is an agent
 waiting on you; `done` is an agent that finished while nobody was looking, which is what
-Muster's `done` already means - the state and the notification are asking the same question.
+Zeno's `done` already means - the state and the notification are asking the same question.
 `stuck` is an agent whose program has stopped reading its input, which only somebody can free:
 it has its own key so that turning it off leaves `blocked` alone.
 Activating one takes you to the pane that raised it, including a pane no split is showing.
@@ -743,15 +743,15 @@ so a program that notifies in a loop costs one banner. It is on because a progra
 decided it is worth it; `programs = false` is for a tool that decides that too often.
 
 `messages` is a message for you from an agent: posted to `@human`, or to a group whose policy
-rings you (`muster docs msg`). While Muster is in front it draws a banner of its own over the
+rings you (`zeno docs msg`). While Zeno is in front it draws a banner of its own over the
 panes, showing the message with a field to reply in; while it is not, or while it is in front
 with no window to draw that banner in, the operating system's banner names the group and who
-wrote, and choosing it brings Muster forward to the group. Either is one per group, replaced by
+wrote, and choosing it brings Zeno forward to the group. Either is one per group, replaced by
 each new message. It is on because an agent addressing you has
 chosen to interrupt you. `messages = false`, or a mute, takes both away and leaves the group
 asking, so ⌘⇧A still reaches it; a banner you were writing a reply in stays.
 
-A pane running an agent Muster recognizes never raises one, whatever this says. Every pane tells
+A pane running an agent Zeno recognizes never raises one, whatever this says. Every pane tells
 its programs it is Ghostty, and agents that see that notify at the moments their state already
 asks about: Claude Code writes "Claude is waiting for your input" once it has sat idle for a
 minute, and "Claude needs your permission to use ..." at every permission prompt. Codex can
@@ -760,7 +760,7 @@ agent, once each, and `done = false` means no banner when an agent finishes. Onc
 leaves the pane, what its shell runs notifies again.
 
 A bell is never a banner, whatever this says: shells ring for a completion that found nothing,
-so a bell marks the pane's row until you look, and bounces the Dock once if Muster is behind
+so a bell marks the pane's row until you look, and bounces the Dock once if Zeno is behind
 another app.
 
 `muted = true` is the quiet path for somebody running fifteen agents, and it is a key of its own
@@ -770,9 +770,9 @@ off your screen at the moment you write it. Switching one back on does not bring
 silenced, which is deliberate - a notification is about the moment an agent started waiting,
 and one that has been waiting ten minutes is already on its row.
 
-Muster asks for permission once, on the launch after you first install it, and macOS
-remembers the answer - System Settings > Notifications > Muster is where to change it. A
-Muster run as a bare binary out of `.build` has no bundle identifier to be granted permission
+Zeno asks for permission once, on the launch after you first install it, and macOS
+remembers the answer - System Settings > Notifications > Zeno is where to change it. A
+Zeno run as a bare binary out of `.build` has no bundle identifier to be granted permission
 against and notifies nothing; it says so in the run log, and `./dev --bundle` is the fix.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
@@ -783,49 +783,49 @@ where that could help. Raise both limits for a machine that is always far away. 
 cannot be above `warn_above_ms`, and a file that lowers only `warn_above_ms` below 300 lowers both.
 Saving the file is enough.
 
-`[telemetry]` decides whether Muster records how it is used, and how much of that it keeps. The
+`[telemetry]` decides whether Zeno records how it is used, and how much of that it keeps. The
 records are lines of JSON on the machine that made them. The app also copies those of each SSH
-machine it is attached to, and Muster sends them nowhere else:
+machine it is attached to, and Zeno sends them nowhere else:
 
 | Written by | File | What its records hold |
 |---|---|---|
-| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | each action you pick, and whether by chord, menu or omni bar; each of Muster's own actions a program runs through the app; each config reload that was refused; each time an SSH machine stopped answering; and how the app is set up: `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords, `[[schedule]]` blocks and `[[daemon]]` blocks there are |
-| each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | each action a program or a plugin asks it for, and each plugin command; what happens to each pane, such as created, closed, hidden, crashed, compacted, or a harness seen in it; each plugin, scheduled run, canvas or handoff that failed; and the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
-| each `muster` command | `cli-YYYY-MM.jsonl` in that machine's daemon's directory | the command (`pane new`), the names of the flags it was given, its exit code, how long it took, the id of the pane it ran in, and whether an agent ran it, when `$AI_AGENT` says so |
+| the app | `~/.zeno/state/<install>/telemetry/app-YYYY-MM.jsonl` | each action you pick, and whether by chord, menu or omni bar; each of Zeno's own actions a program runs through the app; each config reload that was refused; each time an SSH machine stopped answering; and how the app is set up: `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords, `[[schedule]]` blocks and `[[daemon]]` blocks there are |
+| each daemon | `~/.zeno/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | each action a program or a plugin asks it for, and each plugin command; what happens to each pane, such as created, closed, hidden, crashed, compacted, or a harness seen in it; each plugin, scheduled run, canvas or handoff that failed; and the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
+| each `zeno` command | `cli-YYYY-MM.jsonl` in that machine's daemon's directory | the command (`pane new`), the names of the flags it was given, its exit code, how long it took, the id of the pane it ran in, and whether an agent ran it, when `$AI_AGENT` says so |
 
-How Muster is set up is recorded when the app or a daemon starts and again when that changes. The
+How Zeno is set up is recorded when the app or a daemon starts and again when that changes. The
 mouse's back and forward buttons are not recorded, and neither is a chord that a text box or a
 conversation handles itself, so an action missing from the records may still be one you use. A
-`muster` command stopped with Ctrl-C leaves no record.
+`zeno` command stopped with Ctrl-C leaves no record.
 
 The plugins and harnesses named include your own, and so do the plugin actions, commands and flags.
 A record never holds what you typed, the value of a flag, a pane's text, a message, an error's text,
-a path, a URL, or the name of a theme, pane, tab or machine. A pane is recorded by the id Muster
+a path, a URL, or the name of a theme, pane, tab or machine. A pane is recorded by the id Zeno
 gave it. `enabled = false`
-stops the app and every daemon it is attached to, and keeps the files already written. `muster
-telemetry summary` adds the records up and `muster telemetry clear` deletes them (`muster docs
+stops the app and every daemon it is attached to, and keeps the files already written. `zeno
+telemetry summary` adds the records up and `zeno telemetry clear` deletes them (`zeno docs
 telemetry`). The copies from an SSH machine are in `remote/<id>/` beside the app's own records, where
-the id is one Muster drew for that machine's daemon, and they are made when the machine connects and
+the id is one Zeno drew for that machine's daemon, and they are made when the machine connects and
 every 15 minutes. `retain_days` and `max_disk_mb` apply to each directory separately, except that
 copies are kept to `retain_days` alone, and both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
 month's goes too if it alone is over `max_disk_mb`. Saving the file is enough. If the config file is
-refused when Muster starts, the app records nothing until a save fixes it, since the file may be the
+refused when Zeno starts, the app records nothing until a save fixes it, since the file may be the
 one that says not to. A daemon records nothing until the app has first sent it these settings, and
 then keeps the last ones sent.
 
-`name_sessions` decides whether naming a pane - the chord, the menu, `muster pane rename` or `pane
-new --name` - also names the session of the agent running in it, which Muster does by typing the
-harness's own rename, `/rename <name>`, at the agent's prompt once it is idle (`muster docs
+`name_sessions` decides whether naming a pane - the chord, the menu, `zeno pane rename` or `pane
+new --name` - also names the session of the agent running in it, which Zeno does by typing the
+harness's own rename, `/rename <name>`, at the agent's prompt once it is idle (`zeno docs
 harnesses`). It is on because a pane and its session going by one name is the point of naming
-either; `false` keeps the pane's name in Muster, for anyone who would rather nothing were typed
+either; `false` keeps the pane's name in Zeno, for anyone who would rather nothing were typed
 into their agents unasked. It stops only that direction: a session renamed in its harness still
 renames the pane, since nothing is typed for that. A pane's callsign
-(`otter`, `muster docs overview`) is never typed into a session either way: a session keeps
+(`otter`, `zeno docs overview`) is never typed into a session either way: a session keeps
 its own name until a person names the pane. The daemon is the one that types, so it is handed the
 answer as a setting, as `scrollback_bytes` is below.
 
 **Compaction is the `compaction` plugin, and `[plugins.compaction]` holds its thresholds.**
-The plugin is Lua that ships with the daemon (`plugins/compaction/`, `muster docs plugins`): it
+The plugin is Lua that ships with the daemon (`plugins/compaction/`, `zeno docs plugins`): it
 reads the thresholds that apply to each pane and decides when to compact and when to nudge, and
 the daemon types what it asks for.
 
@@ -835,29 +835,29 @@ nudge_at = 60                  # tell an agent to compact itself once its contex
 compact_at = 85                # compact an agent once its context is this full
 ```
 
-`compact_at` is how full, in percent, an agent's context gets before Muster compacts it unasked,
+`compact_at` is how full, in percent, an agent's context gets before Zeno compacts it unasked,
 by typing the harness's compact command at its prompt once it is idle and the prompt is empty, as
-`muster pane compact` does (`muster docs agents`). Once per crossing: an agent compacted at 85%
+`zeno pane compact` does (`zeno docs agents`). Once per crossing: an agent compacted at 85%
 is not compacted again on its next report at 86%, only after its context has fallen below the
 line and crossed it again. It acts on the context the harness's adapter reports, so an agent whose
 harness reports none is never compacted by it. Off unless the file says so, because it types into
 somebody's agent unasked.
 
-`nudge_at` is how full an agent's context gets before Muster tells it to compact itself, in a
-message from `@muster` that says how full the context is and gives the command, `muster pane
+`nudge_at` is how full an agent's context gets before Zeno tells it to compact itself, in a
+message from `@zeno` that says how full the context is and gives the command, `zeno pane
 compact <what to keep> --then <prompt to carry on>`, without `<what to keep>` for a harness whose
 compaction takes none, as Codex's does. An agent chooses a better moment and a better summary than
 a threshold does, and agents forget to compact even when their own instructions tell them to, so
 the two keys work together: the nudge at a lower percent, `compact_at` above it for the agent
 that ignored the nudge. Once per crossing, like `compact_at`. No nudge is sent while a compaction
-`compact_at` asked for is waiting to be typed, to an agent whose harness gives Muster no compact
+`compact_at` asked for is waiting to be typed, to an agent whose harness gives Zeno no compact
 command (today OpenCode), or when the nudge's percent is not below the `compact_at` that applies
-to the same pane, since it would arrive with the compaction. `muster pane compaction` says which
+to the same pane, since it would arrive with the compaction. `zeno pane compaction` says which
 of these holds for a pane. The plugin judges a pane again whenever the thresholds that apply to it
 change, so lowering one under a context already reported acts at once rather than at the agent's
 next report.
 
-A percent is of the model's whole context window, for every harness (`muster docs window`, `facts`),
+A percent is of the model's whole context window, for every harness (`zeno docs window`, `facts`),
 so it reads lower than Claude Code's own display, which counts against the smaller window Claude
 Code compacts at by itself. A threshold above about 60% may never fire for Claude Code: lower it,
 or set it in tokens.
@@ -885,7 +885,7 @@ a value is a percent, rounded to a whole one, or for the `_tokens` keys a whole 
 nudge_at = 60
 compact_at = 85
 
-[harness.claude]               # by the name Muster detects a harness under: claude, codex, ...
+[harness.claude]               # by the name Zeno detects a harness under: claude, codex, ...
 plugins.compaction.nudge_at = 55
 
 [harness.codex]
@@ -893,27 +893,27 @@ plugins.compaction.nudge_at = "none"
 plugins.compaction.compact_at = "none"
 
 [[directory]]
-path = "~/src/muster"          # absolute, or under ~
+path = "~/src/zeno"          # absolute, or under ~
 plugins.compaction.nudge_at = 50
 ```
 
-Before Muster 0.31 the two were root keys called `compact_at` and `compact_nudge_at`, and the same
+Before Zeno 0.31 the two were root keys called `compact_at` and `compact_nudge_at`, and the same
 keys inside `[harness.<name>]` and `[[directory]]`. A file that still has them is refused, saying
 what to write instead.
 
 **`[plugins.conversation]` sets how new groups deliver.** The `conversation` plugin reads its
-one key and declares it as the default every new group starts with (`muster docs plugins`):
+one key and declares it as the default every new group starts with (`zeno docs plugins`):
 
 ```toml
 [plugins.conversation]
 delivery = "when_idle"         # or "now", the daemon's own default
 ```
 
-`delivery` says whether a post reaches an agent at once or once it is idle, as `muster msg group
-set` does for one group (`muster docs msg`). It applies to groups made after the change, without
+`delivery` says whether a post reaches an agent at once or once it is idle, as `zeno msg group
+set` does for one group (`zeno docs msg`). It applies to groups made after the change, without
 a restart; a group keeps the policy it was made with. Left out, new groups take the daemon's
 fallback. The rest of a starting policy, who rings whom and who may override, takes a Lua
-declaration (`muster.group_defaults`, section 11.8 of `docs/lua-plugins.md`).
+declaration (`zeno.group_defaults`, section 11.8 of `docs/lua-plugins.md`).
 
 **`[plugins.models]` colors each agent's model by family.** The `models` plugin shows an agent's
 model and effort, such as `opus·XH`, under the context bar in the agent list and in its header,
@@ -933,24 +933,24 @@ header move any color toward the text until it reads on the row, and `"none"` dr
 in the ordinary text color. `enabled = false` hides the models.
 
 **`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
-plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
+plugin of your own** (`zeno docs plugins`). Each table takes the keys its plugin's `plugin.toml`
 declares, with a value of the type it declares, and every plugin takes `enabled`.
 `plugins.<name>.<key>` inside a `[harness.<name>]` or a `[[directory]]` sets a key for that
 harness's or that directory's panes. For each pane, and for each key on its own, the most specific
 place that sets the key decides it:
 
-1. the pane itself, set with `muster plugin set` (`muster docs plugins`), or for compaction with
-   `muster pane compaction` (`muster docs agents`);
+1. the pane itself, set with `zeno plugin set` (`zeno docs plugins`), or for compaction with
+   `zeno pane compaction` (`zeno docs agents`);
 2. each `[[directory]]` whose `path` is the pane's directory or holds it, longest path first;
 3. the `[harness.<name>]` block of the pane's agent;
 4. `[plugins.<name>]`;
 5. the default the plugin's `plugin.toml` gives.
 
-A place that leaves a key out passes the question down the list, so the `~/src/muster` block above
+A place that leaves a key out passes the question down the list, so the `~/src/zeno` block above
 changes the nudge there and leaves `compact_at` to the harness and the root. `"none"` answers it:
 a Codex agent above is neither nudged nor compacted, in any directory that does not say otherwise.
-A directory holds a pane by whole path components, so `~/src/muster` does not hold
-`~/src/muster-4`, and `~` is the home of whoever runs the pane's daemon, which on an SSH machine
+A directory holds a pane by whole path components, so `~/src/zeno` does not hold
+`~/src/zeno-4`, and `~` is the home of whoever runs the pane's daemon, which on an SSH machine
 is that machine's. Two blocks with the same `path` are refused. Blocks for harnesses and a list of
 blocks for directories, because each is a subject with several answers; a directory is a block
 with a `path` rather than a table named for it, as `[[daemon]]` is, because a path would have to
@@ -958,7 +958,7 @@ be quoted to be a TOML key.
 
 ```toml
 [[directory]]
-path = "~/src/muster"
+path = "~/src/zeno"
 plugins.compaction.enabled = false   # init.lua compacts these panes its own way
 ```
 
@@ -967,14 +967,14 @@ a block it turns the plugin off for that block's panes. `init.lua` is the plugin
 `[plugins.user]` holds its settings and takes any key, and it can `require` any other `.lua` file
 beside this file by its name, which is pushed with it. A plugin directory in the `plugins/` beside
 this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin of the same name.
-Muster sends all of it to every daemon it attaches when it reads this file, and again when this
+Zeno sends all of it to every daemon it attaches when it reads this file, and again when this
 file, a `.lua` file beside it or a plugin is saved, though a file in a folder of a plugin's own that
-an editor writes in place waits for `muster reload`. A daemon keeps the last push, so one that
-restarts with no window attached runs it. A daemon from before Muster 0.31 is sent none, and no
-compaction thresholds either: it goes on with whatever thresholds it already held, and `muster
+an editor writes in place waits for `zeno reload`. A daemon keeps the last push, so one that
+restarts with no window attached runs it. A daemon from before Zeno 0.31 is sent none, and no
+compaction thresholds either: it goes on with whatever thresholds it already held, and `zeno
 window` says so of its machine. A key the plugin's `plugin.toml` does not
 declare, a value not of the type it declares, or a table for a plugin that is not installed, refuses
-the file as any key nobody reads does. `muster-daemon --no-scripts`, or `MUSTER_NO_SCRIPTS=1` in its
+the file as any key nobody reads does. `zeno-daemon --no-scripts`, or `ZENO_NO_SCRIPTS=1` in its
 environment, runs the built-in plugins only, for an `init.lua` that broke.
 
 The built-in `helpers` plugin waits 10 seconds before it tells a parent about a blocked, stuck or
@@ -982,10 +982,10 @@ unreported helper. It tells the parent about a declared wait after 10 minutes. A
 gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
 after 10 seconds at rest. A helper whose agent crashed is told to its parent once, 10 seconds
 after the crash, with the exit status, the signal, and the command that resumes its session.
-The notice includes the path to a macOS crash report or a systemd core dump when Muster finds one.
+The notice includes the path to a macOS crash report or a systemd core dump when Zeno finds one.
 `notify_crash = false` under `[plugins.helpers]`, or in a harness or directory block, turns that notice
 off. Disabling the plugin stops these notices and leaves orphaned helpers open.
-`muster plugin status helpers` reports its state.
+`zeno plugin status helpers` reports its state.
 
 `[lua]` sets the budgets every plugin runs under, on every daemon it is pushed to:
 
@@ -996,16 +996,16 @@ handler_instructions = 10000000  # Lua instructions one handler may run, 1,000,0
 ```
 
 A plugin past `memory_mib` is stopped, and one handler past `handler_instructions` is interrupted
-and counted as a failure (`muster docs plugins`). Both are for every plugin at once, not one of
+and counted as a failure (`zeno docs plugins`). Both are for every plugin at once, not one of
 them: a plugin that needs more than the default is worth hearing about. A change to either loads
 every plugin again, with its store.
 
-`[plugins].max_spawns` limits active `muster.spawn` children per plugin on each daemon. The
+`[plugins].max_spawns` limits active `zeno.spawn` children per plugin on each daemon. The
 default is 32. Zero refuses all new spawns. Changing this limit reloads plugins and stops their
 old spawns. An ordinary settings edit keeps a plugin's children running.
 
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
-`muster docs watch` describes the command. Set `enabled = false` in that table to disable it.
+`zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.
 
 | Key | Default | What it controls |
 |---|---|---|
@@ -1034,7 +1034,7 @@ group's home uses them for every member, including members on linked daemons.
 long a dialog can stand before the person hears about it when no message is waiting on the pane.
 `enabled = false` under `[plugins.stalls]` stops both watches on the daemon. In a harness or
 directory block it stops that pane's long-dialog watch. A group can still be held up by an unread
-message on that pane. `muster plugin status stalls` reports the plugin's state.
+message on that pane. `zeno plugin status stalls` reports the plugin's state.
 
 `long_wait_after` defaults to `"2h"` and resolves per pane the same way. It measures how long an
 agent can wait on work it started (`report --waiting`) before the person hears about it, for a
@@ -1044,12 +1044,12 @@ it gave one (`report --until-time`). A wait the screen shows, or one that runs o
 minutes, never reaches it. `notify_long_wait = false` turns the notice off, for every pane under
 `[plugins.stalls]` or for the panes of one harness or directory block.
 
-A pane nobody made whose agent crashed is told to the person once, in Muster's banner, with the
-same facts a helper's parent gets (`muster docs window` says what counts as a crash). The notice
+A pane nobody made whose agent crashed is told to the person once, in Zeno's banner, with the
+same facts a helper's parent gets (`zeno docs window` says what counts as a crash). The notice
 waits `crash_settle`, `"10s"` by default, so that a pane somebody types into or starts an agent in
-straight away raises none, and then up to a minute for a crash report or core dump if Muster is
+straight away raises none, and then up to a minute for a crash report or core dump if Zeno is
 looking for one.
-Nothing restarts the agent: the notice names Restart Agent and `muster pane restart`.
+Nothing restarts the agent: the notice names Restart Agent and `zeno pane restart`.
 `notify_crash = false` turns it off, per pane as `notify_long_wait` is.
 
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
@@ -1059,12 +1059,12 @@ its harness resumes one (`claude --resume <id>`), with the flags the agent was s
 `claude --model opus --effort high` comes back as `claude --model opus --effort high --resume
 <id>`. The flags are read off the agent's own process when its session is reported, so an agent
 started through a wrapper script comes back with what the wrapper passed it, though not through
-the wrapper unless the wrapper names its own resume with `MUSTER_RESUME`, below. What would start
+the wrapper unless the wrapper names its own resume with `ZENO_RESUME`, below. What would start
 a session of its own is left out - a first prompt, `-p`, another `--resume` - and when a word in
 the flags could be a prompt as easily as a flag's value, only the model and effort go along,
 rather than send that prompt again. The daemon's log says, in `daemon.state.resumed`, every pane it
 resumed, its program and the names of the flags that went along, never their values, and
-`muster window --json` gives each pane's whole command as `resume`. When the agent exits, or its
+`zeno window --json` gives each pane's whole command as `resume`. When the agent exits, or its
 session cannot be resumed, the pane drops back to its shell.
 
 An agent that leaves its pane keeps its saved resume for thirty seconds more, though its pane's
@@ -1079,17 +1079,17 @@ It is on because an agent's work is the point of the pane. Turn it off with `fal
 comes back as a shell, as every pane did before: a resumed agent runs unattended with the flags it
 had, a permission mode that skips prompts among them. A resumed agent is an agent like any other,
 so messages that arrived for it while its daemon was down may ring it as soon as it is back.
-Claude Code, Codex and OpenCode say how to resume them (`muster docs harnesses`), and each needs
+Claude Code, Codex and OpenCode say how to resume them (`zeno docs harnesses`), and each needs
 its adapter, which reports the session. The daemon does the restarting, so it is handed the
 answer as a setting, as `name_sessions` is.
 
 Programs can also register a resume command using the
 [OSC 7577 Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume).
-Muster requires a signed report from the pane's PTY and a matching `[[rules]]` entry in
+Zeno requires a signed report from the pane's PTY and a matching `[[rules]]` entry in
 `resume.toml`. A recognized harness whose manifest declares how to resume takes precedence.
 
 Put the rules in `resume.toml` beside `config.toml` on the machine that owns the pane
-(`~/.muster/resume.toml`, or `$MUSTER_HOME/resume.toml` if set). The daemon does not read resume
+(`~/.zeno/resume.toml`, or `$ZENO_HOME/resume.toml` if set). The daemon does not read resume
 rules from `config.toml`; `resume.toml` is the one local file a daemon reads itself, so a
 revocation applies when a daemon restores before any window attaches, including on a remote
 machine. The daemon validates `resume.toml` at startup, when it accepts a report, and again before
@@ -1131,7 +1131,7 @@ replaces or clears the record. Look for `daemon.program_resume.denied` at debug 
 registration, and `daemon.program_resume.skipped` when a saved report fails the launch checks.
 
 `reopen_closed_minutes` is how long a pane somebody closed can be brought back, by
-`reopen_pane`, `muster pane reopen` or the API (`muster docs agents`). Its daemon remembers the pane
+`reopen_pane`, `zeno pane reopen` or the API (`zeno docs agents`). Its daemon remembers the pane
 that long, through a restart of the daemon too, and forgets it once it is reopened. An hour by
 default: what a closed pane's record holds is small, and a longer window forgives more. `0`
 remembers none. A change applies to panes closed after it. The daemon does the remembering, so it
@@ -1156,7 +1156,7 @@ they hold in memory. Turning it back on saves each pane again at its next quiet 
 does the saving, so it is handed the answer as a setting, and keeps it through a restart with no
 window attached.
 
-`human_name` is what messages between agents call you where they show you: `muster msg who`, and
+`human_name` is what messages between agents call you where they show you: `zeno msg who`, and
 the framing of `read` and `log`, which a transcript is. It goes beside your address rather than
 in place of it - `Alex (@human)` - because an agent reading the transcript has to know what to
 put in `--to`, and the address stays `@human`. Omit it and you are called by your login name.
@@ -1164,17 +1164,17 @@ It is one line of at most 64 bytes. The daemon answers the messaging commands, s
 the name as a setting too, every daemon this window attaches included, since the human a devenv
 shows is you.
 
-`[shell]` and `scrollback_bytes` are the two Muster does not act on at all. What a pane runs
+`[shell]` and `scrollback_bytes` are the two Zeno does not act on at all. What a pane runs
 and how much of it you can scroll back through belong to the daemon that makes the pane - so
-Muster hands them to the daemon as settings over its own connection. `scrollback_bytes` goes to
+Zeno hands them to the daemon as settings over its own connection. `scrollback_bytes` goes to
 the renderer as well, since the surface drawing a pane keeps a history of its own and the two
-should hold the same amount. Muster hands the daemon these as it hands `[font]` and
+should hold the same amount. Zeno hands the daemon these as it hands `[font]` and
 `[colors]` to the renderer, and sends them again whenever the file changes or the daemon
 reconnects. No daemon reads `config.toml` or a general config file of its own; the one exception is
 `resume.toml` beside `config.toml` for OSC 7577 trust rules, which a daemon must check locally on
-restore before any window attaches. When Muster ran herdr, you had to learn
+restore before any window attaches. When Zeno ran herdr, you had to learn
 that herdr existed and find its config file, and a `default_shell` set for your own terminal
-quietly decided what every Muster pane ran.
+quietly decided what every Zeno pane ran.
 
 When an SSH daemon cannot find the configured shell, new and reopened panes use that machine's
 default shell. The daemon records the missing command in its run log once for each configuration.
@@ -1184,19 +1184,19 @@ names, which every pane's shell gets, and they answer one problem: a program on 
 or running as root, that has never heard of `xterm-ghostty`. `ssh_terminfo` has a pane's `ssh`
 install the entry in the host's `~/.terminfo` the first time it reaches that host, over a
 connection of its own, and remember the host; `ssh_env` sends `TERM` and the terminal's name and
-colors along. Both are on, where Ghostty ships them off, because a Muster pane on a devenv is the
-case Muster exists for, and a host without the entry draws a broken screen. They leave alone any
+colors along. Both are on, where Ghostty ships them off, because a Zeno pane on a devenv is the
+case Zeno exists for, and a host without the entry draws a broken screen. They leave alone any
 ssh that opens no terminal on the host, such as `ssh -N` for a tunnel or `ssh -G`. `sudo` wraps
-`sudo` to keep `TERMINFO`, pointed at your `~/.terminfo`, where Muster then puts the entry, so a
+`sudo` to keep `TERMINFO`, pointed at your `~/.terminfo`, where Zeno then puts the entry, so a
 root shell finds it. It is off because keeping `TERMINFO` needs a sudoers rule that allows it -
 `SETENV`, or `ALL` - and under a rule that names its commands without that, sudo refuses the
 command outright. Turn it on where your sudoers rules allow it. With it off, `sudo vim` in a local
 pane cannot find `xterm-ghostty` and draws as a terminal it does not know, as in Ghostty with the
-feature off: sudo drops the variable that points at Muster's copy of the entry, and macOS's own
+feature off: sudo drops the variable that points at Zeno's copy of the entry, and macOS's own
 database has none.
 
-Your own `~/.terminfo` wins over the entry Muster carries, because the terminal database is read
-from there first. On a machine where an older Ghostty or Muster installed `xterm-ghostty`, a pane
+Your own `~/.terminfo` wins over the entry Zeno carries, because the terminal database is read
+from there first. On a machine where an older Ghostty or Zeno installed `xterm-ghostty`, a pane
 uses that one.
 
 `command_done_after_seconds` is how long a command in a pane with no agent has to run before its
@@ -1204,7 +1204,7 @@ end shows `done` or `error` and asks for you, as an agent's finished turn does. 
 leaves nothing behind, so `ls` or a mistyped command never notifies you; `0` counts every command.
 A command interrupted with Ctrl-C (exit 130) leaves nothing however long it ran. The daemon
 times the command, so this is its setting, and it applies to panes already open
-(`muster docs window`, Program status).
+(`zeno docs window`, Program status).
 
 `ignore_commands` lists programs a pane with no agent does not show as its command at all, for
 the ones that are somebody at a prompt rather than work running. An ssh wrapper to a host without
@@ -1212,7 +1212,7 @@ shell integration is the usual case: it reads `working` for the whole session, a
 reads as a finished job that asks for you. A command is matched by its first word without its
 directory, so `ssh-wrap` covers `/opt/bin/ssh-wrap devenv`, whether the shell's integration named
 it or the daemon read it from the foreground process. An entry is a program's name, never a path.
-Nothing is ignored unless named, since Muster cannot tell an interactive client from a long job
+Nothing is ignored unless named, since Zeno cannot tell an interactive client from a long job
 by its name. A program's own OSC 7501 report and an agent's state are unaffected, and a change
 reaches panes already open, including a command running there now.
 
@@ -1224,43 +1224,43 @@ Ghostty's default.
 The limit counts history uncompressed, and a quiet pane costs much less than its limit. The
 daemon compresses a pane's history once the pane has written nothing for a quarter of a second,
 as the surface does its own. Ghostty puts text-heavy history at a tenth to a third of its size
-once compressed, and a full 50 MB of code-like lines measured 3 MB. Reading or replaying history - `muster pane read`, a window
+once compressed, and a full 50 MB of code-like lines measured 3 MB. Reading or replaying history - `zeno pane read`, a window
 attaching - restores the part it touches, and the daemon compresses it again once the pane is
 quiet.
 
-**Detection rules travel with the app, and `~/.muster/agent-detection/` is where you correct
+**Detection rules travel with the app, and `~/.zeno/agent-detection/` is where you correct
 them yourself.** A manifest is data describing how somebody else's agent looks on screen, and
-those agents change on their own schedule. When Muster ran herdr, Claude Code moved its busy
+those agents change on their own schedule. When Zeno ran herdr, Claude Code moved its busy
 spinner from a Braille character to a half-circle while the one rule that could produce
 `working` still matched Braille, and eleven agent transitions over a day on two machines never
 once said `working`. So a fix to a manifest has to reach a daemon that is already running. The
 daemon's manifests are built in, the app sends its own when it connects, and a file here beats
-both. Muster fetches nothing a person did not explicitly name: a package you added
-(`muster docs packages`) is the only manifest that comes from a network, and only when you ask. A file is one agent's manifest in herdr's format,
+both. Zeno fetches nothing a person did not explicitly name: a package you added
+(`zeno docs packages`) is the only manifest that comes from a network, and only when you ask. A file is one agent's manifest in herdr's format,
 named for the agent - `claude.toml` replaces the built-in claude, and a new name adds an agent
-Muster never knew. A file named for a different agent than its `id`, or needing a newer
-detection engine than the daemon has, is ignored, and `muster harness list` and the daemon's log
-say why; `muster harness check <file>` says it before you save the file. A harness directory in
-`~/.muster/harnesses/<id>/` adds a harness the same way, with an adapter beside its manifest, and a
-file here beats it (`muster docs adapters`). The daemon reads
+Zeno never knew. A file named for a different agent than its `id`, or needing a newer
+detection engine than the daemon has, is ignored, and `zeno harness list` and the daemon's log
+say why; `zeno harness check <file>` says it before you save the file. A harness directory in
+`~/.zeno/harnesses/<id>/` adds a harness the same way, with an adapter beside its manifest, and a
+file here beats it (`zeno docs adapters`). The daemon reads
 the directory when it starts, looks at it every couple of seconds while it runs, and reads it again
 when the app sends manifests on connecting, so a file saved here applies within a few seconds and
 ends nothing; only panes running an agent whose manifest changed start their detection over, so
 neither an edit nor a reconnect makes a working agent flash idle.
 
 The manifest's keys, the regions a manifest can define (detection engine 21), a variant that
-extends another harness's manifest (engine 23), and `MUSTER_AGENT`, which names the agent a
-wrapper starts, are in `muster docs adapters`.
+extends another harness's manifest (engine 23), and `ZENO_AGENT`, which names the agent a
+wrapper starts, are in `zeno docs adapters`.
 
-**`MUSTER_RESUME` names the command that resumes a wrapper's agent.** A wrapper that sets up what
+**`ZENO_RESUME` names the command that resumes a wrapper's agent.** A wrapper that sets up what
 its agent needs - a settings file it deletes once the agent has read it, a proxy in the
 environment - loses all of it when the agent is resumed after a restart with only the flags it
 passed, so it exports its own way back, with `{session}` where the session's id goes:
 
-    export MUSTER_RESUME="mywrapper --resume {session}"
+    export ZENO_RESUME="mywrapper --resume {session}"
     exec claude --settings "$settings" "$@"
 
-The daemon reads it off the agent's process, as it reads `MUSTER_AGENT` (`muster docs adapters`),
+The daemon reads it off the agent's process, as it reads `ZENO_AGENT` (`zeno docs adapters`),
 when the agent reports its session, and runs it in place of the manifest's resume. It is words
 separated by spaces, with no quoting, so a wrapper whose path holds a space is named through `PATH`;
 `{session}` is a word of its own, exactly once, and `{args}`, if it is there, takes the flags that
@@ -1270,45 +1270,45 @@ how to resume it, which is Claude Code so far. Without it, a resume leaves out a
 `--mcp-config` whose file has gone, so the agent at least comes back, without what the file set up;
 the log says which in `session.resume.file_gone`.
 
-`refresh_adapters_at_launch = true` has the app run `muster harness refresh --auto` once each
+`refresh_adapters_at_launch = true` has the app run `zeno harness refresh --auto` once each
 time it launches, after any package update has finished, so that a harness which keeps its own copy
-of Muster's adapter, as Antigravity and Codex do, gets this Muster's after an update. It refreshes
+of Zeno's adapter, as Antigravity and Codex do, gets this Zeno's after an update. It refreshes
 only adapters you have installed or refreshed yourself from the harness directory now in use, and
-never a package's or one synced from another machine (`muster docs harnesses`, What runs a
+never a package's or one synced from another machine (`zeno docs harnesses`, What runs a
 helper). It is off by default because a refresh runs
 programs a harness directory ships and changes the harness's own files without being asked; with
-it off, `muster window` says when a copy differs and `muster harness refresh <harness>` brings it
-up to date (`muster docs harnesses`). It is about this machine, so the key is read on the one the
+it off, `zeno window` says when a copy differs and `zeno harness refresh <harness>` brings it
+up to date (`zeno docs harnesses`). It is about this machine, so the key is read on the one the
 app runs on, and nothing refreshes a devenv's copies unasked. The run log says what each launch's
 refresh did under `adapter.refresh.finished` or `adapter.refresh.failed`.
 
 **Both work on a devenv too**, where the daemon reads that machine's own
-`~/.muster/agent-detection/` and `~/.muster/harnesses/`. `sync_harnesses = true` also copies this
-machine's `~/.muster/harnesses/` to every devenv whose daemon Muster installs, into a directory
-there that its daemon reads below the devenv's own harness directories (`muster docs harnesses`).
+`~/.zeno/agent-detection/` and `~/.zeno/harnesses/`. `sync_harnesses = true` also copies this
+machine's `~/.zeno/harnesses/` to every devenv whose daemon Zeno installs, into a directory
+there that its daemon reads below the devenv's own harness directories (`zeno docs harnesses`).
 It is off by default because it sends your files to another machine. A `[[daemon]]` with a `host`
-starts the daemon of this Muster's version over there, `~/.muster/daemon/<version>/muster-daemon` with its data beside it, or reuses
-one still running from last time, agents and all. One left running by an older Muster is asked to
+starts the daemon of this Zeno's version over there, `~/.zeno/daemon/<version>/zeno-daemon` with its data beside it, or reuses
+one still running from last time, agents and all. One left running by an older Zeno is asked to
 hand its panes to the new daemon, which keeps every agent running; the same happens on this
 machine. Older means a lower version number, and 0.10.1 is the first release whose daemon is
-muster-daemon, so the first handoff between releases is from 0.10.1 to 0.11.0. The first
-time, or when that directory holds another build, Muster copies its own daemon there over the same
+zeno-daemon, so the first handoff between releases is from 0.10.1 to 0.11.0. The first
+time, or when that directory holds another build, Zeno copies its own daemon there over the same
 ssh connection; nothing is downloaded. Linux on x86_64 or aarch64 and macOS on Apple silicon are the
-machines it carries a daemon for, and the run log says so for any other. A daemon Muster would
+machines it carries a daemon for, and the run log says so for any other. A daemon Zeno would
 start this way that stops answering - a devenv that rebooted, a daemon that was killed - is started
 again by the open window, and its panes come back from what it saved. The window needs daemon
 protocol 1.20 or later to identify each pane's kind. A managed daemon that speaks an earlier
 protocol hands its panes over before the window attaches. When a `[[daemon]]` block names a
 `socket`, you manage that daemon yourself. Update it if the window reports an earlier protocol.
 
-**A machine that is slow or away does not hold the window closed.** Muster waits a second for the
+**A machine that is slow or away does not hold the window closed.** Zeno waits a second for the
 daemons the file names, opens the window without any that have not answered by then, and their
 panes arrive when they do. A daemon that cannot be reached is tried again, on the same backoff as a
-dropped connection, for as long as Muster runs; the window says which one is missing and why from
+dropped connection, for as long as Zeno runs; the window says which one is missing and why from
 the first failed attempt, and takes that back when it answers, so there is no need to relaunch.
 The exception is a daemon that can never start, such as one whose binary is not there: another
 attempt would fail the same way, so it is reported once, as an error naming what to change, and
-not tried again until Muster is relaunched.
+not tried again until Zeno is relaunched.
 
 **Each machine has a color, and its rows in the agent list carry a swatch of it** while the
 window is attached to more than one, so a laptop pane and a devenv pane can be told apart
@@ -1318,7 +1318,7 @@ agent-state colors. Six go round quickly, and two machines can land on one: a `c
 one's `[[daemon]]` block settles it. Hovering a row names the machine too. A machine's heading,
 drawn when it is unreachable or holds no panes, carries the same swatch.
 
-**Saving the file is enough.** Muster watches it and reads it again, and `cmd+shift+,` or
+**Saving the file is enough.** Zeno watches it and reads it again, and `cmd+shift+,` or
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_policy`,
@@ -1328,7 +1328,7 @@ reaches panes opened afterwards too, and for the same shape of reason: the daemo
 it builds a pane, so a pane you are already typing in keeps the shell it was made with.
 `scrollback_bytes` is split. The daemon applies it to every pane at once, and a lower limit drops
 the history past it at once. The surface already drawing a pane keeps the limit it was made
-with, and gets the new one when Muster next makes it a surface, as a relaunch does.
+with, and gets the new one when Zeno next makes it a surface, as a relaunch does.
 `refresh_adapters_at_launch` is read
 only at launch, so a change to it applies at the next one.
 
@@ -1337,25 +1337,25 @@ If you give it a \`socket\`, use an absolute path on the far machine.
 
 New daemon blocks attach as soon as the file is saved. Editing or removing an SSH block takes
 effect on save. Its existing sessions keep running on the far machine. The local daemon keeps
-the new SSH configuration, so closing Muster's app leaves the remaining links up. Save the config
+the new SSH configuration, so closing Zeno's app leaves the remaining links up. Save the config
 again after fixing a refused login or host key.
 
-Removing or changing an attached local daemon takes effect when Muster is relaunched. A warning
+Removing or changing an attached local daemon takes effect when Zeno is relaunched. A warning
 at the foot of the agent list names the blocks still waiting. Correcting a local block whose
 daemon has never attached takes effect on save. A file that will not parse changes nothing at all,
 which means an editor that saves halfway through a thought cannot leave you running half a config.
 
-**In a standalone config, either `[keymap]` or `[text]` can be refused alone.** A line Muster
+**In a standalone config, either `[keymap]` or `[text]` can be refused alone.** A line Zeno
 cannot use refuses that block and the rest of the file still applies, including `[[daemon]]`.
-At launch a refused block takes its defaults. On save Muster keeps both running blocks, since it
+At launch a refused block takes its defaults. On save Zeno keeps both running blocks, since it
 checks the file's `[text]` and `[keymap]` for conflicting chords together. The refusal appears
 at the foot of the agent list and names the block. When the config uses includes, a refusal in
 either block rejects the whole edit.
 
-**`muster config check` reads the file the way the window does**, without a window: it prints what
+**`zeno config check` reads the file the way the window does**, without a window: it prints what
 would be refused and exits 1, or exits 0 when every setting would apply. `--file <path>` checks a
 file other than this install's `config.toml`, and `--json` answers in JSON. Plugin settings are
-checked against the plugins this install has; a `muster` with no daemon beside it cannot see the
+checked against the plugins this install has; a `zeno` with no daemon beside it cannot see the
 built-in plugins, and says it did not check plugin settings.
 
 **A refused file says so at the foot of the agent list**, in the words the refusal itself used,
@@ -1366,19 +1366,19 @@ what is outstanding is a fact about your file and not a message you have read, s
 the file parses and not when you dismiss it. That disappearance is how you know a save was
 accepted.
 
-Opening a list you closed is the one liberty Muster takes with your window, and this is what it
+Opening a list you closed is the one liberty Zeno takes with your window, and this is what it
 buys. Before it, a refused config went to the run log and nowhere else: you could break your
 keymap at six in the evening, work all night on default bindings, and never be told - not when
 it broke, and not when a later save fixed it.
 
 **A pane that never becomes typeable appears in the same place, and that one is not your
-fault.** Your keystrokes reach a pane through a bridge Muster starts and waits to hear from,
+fault.** Your keystrokes reach a pane through a bridge Zeno starts and waits to hear from,
 and until it does the pane renders, paints, and throws away everything you type. Five seconds
 of that is a problem naming the pane and where to look, so you are told rather than left to
 discover it by typing into something that stopped listening. It clears itself if the bridge
 turns up late, and it goes with the pane if you close it.
 
-`~/.muster/state/` is Muster's to write, and nothing in it should be edited by hand. Arrangements
+`~/.zeno/state/` is Zeno's to write, and nothing in it should be edited by hand. Arrangements
 live under `<install>/windows/` - `release/windows/` for the app you installed - one file per
 window rather than one for the machine, and each is rewritten
 whenever that window settles: which tabs it was showing, in what order, at what widths; under
@@ -1413,7 +1413,7 @@ A pane's own color appears as a small chip behind its callsign in the list and i
 The pane's tint and edge still show its state. Named colors follow the terminal's palette.
 
 A helpers-only tab listed under its parent has no caption or tab color in the sidebar.
-If it has a saved color, `muster window` prints the tab ID and color.
+If it has a saved color, `zeno window` prints the tab ID and color.
 
 Right-click a tab caption or an agent row and open **Color**. Pick a named hue, choose **None** to
 clear the color, or pick **Custom Color…** and click **Apply** to save a specific color.
@@ -1455,16 +1455,16 @@ you can read.
 
 `libghostty.conf` is `[font]`, `[colors]` and `[cursor]` restated in the renderer's own
 format, because libghostty has no way to be handed a value except as a file. Rewritten every
-launch, so editing it changes nothing - but reading it answers "what did Muster actually tell
+launch, so editing it changes nothing - but reading it answers "what did Zeno actually tell
 the renderer", which is the first question when a colour does not take.
 
 The daemon has no such file: what it is told arrives over its connection, and nothing is
-downloaded, so Muster keeps no cache directory either.
+downloaded, so Zeno keeps no cache directory either.
 
 ## Quick Terminal
 
 **Toggle Quick Terminal** in the View menu or omni bar opens a shell in a panel on the display
-under the pointer. Press the shortcut again to hide the panel. Muster keeps the shell running
+under the pointer. Press the shortcut again to hide the panel. Zeno keeps the shell running
 while the panel is hidden or the app is closed. Exiting the shell closes the pane, and the next
 show starts a new shell. The workstation has one Quick Terminal with a single pane. Splits and
 SSH Quick Terminals are unavailable.
@@ -1477,9 +1477,9 @@ hide_on_focus_loss = true
 show_in_agent_list = false
 ```
 
-Muster ships with `global_hotkey` unset. Set a chord with Command, Control, or Option using the
-same syntax as `[keymap]`. The shortcut works from other apps while Muster is running. If macOS
-refuses a new shortcut, Muster reports it in Problems and keeps the previous shortcut active.
+Zeno ships with `global_hotkey` unset. Set a chord with Command, Control, or Option using the
+same syntax as `[keymap]`. The shortcut works from other apps while Zeno is running. If macOS
+refuses a new shortcut, Zeno reports it in Problems and keeps the previous shortcut active.
 Remove `global_hotkey` to release it. To bind a foreground-only shortcut, set
 `toggle_quick_terminal` under `[keymap]`.
 
@@ -1488,7 +1488,7 @@ one. The panel takes the usable width. `hide_on_focus_loss` hides the panel when
 Set `show_in_agent_list = true` to show an unnumbered row once the pane exists. Click the row to
 open the panel. All four settings reload when you save the file.
 
-Run `muster action run core.toggle_quick_terminal` to toggle the same panel from the CLI.
+Run `zeno action run core.toggle_quick_terminal` to toggle the same panel from the CLI.
 
 ## Schedules
 
@@ -1506,7 +1506,7 @@ daemons = ["local", "devenv"]
 enabled = true
 ```
 
-`id` follows the same rules as `muster schedule add --id`. `cron` takes five fields and reads
+`id` follows the same rules as `zeno schedule add --id`. `cron` takes five fields and reads
 the target daemon's time zone. Each string in `command` is one argument. The command runs
 directly. Use an absolute `cwd` or start it with `~/`, which expands on the daemon's machine.
 Omitting `cwd` uses that machine's home directory. `catch_up` defaults to `"0s"`.
@@ -1515,18 +1515,18 @@ Use `daemon` for one target or `daemons` for a list. Omit both to use `local`. O
 are the IDs of `[[daemon]]` blocks in the merged config. When the config names several local
 daemons, `local` uses the one named `local` or the first local daemon in the file.
 
-Muster sends the merged declarations when a daemon connects and when you save the config or
+Zeno sends the merged declarations when a daemon connects and when you save the config or
 an included file. To disable an inherited schedule, replace its block with the same `id`,
 `cron`, and `command` and set `enabled = false`. To remove a declaration, remove it from the
 files that name it. A running command can finish after its schedule is edited or removed.
 
-A daemon keeps its last accepted declarations on disk. When no window is open, `muster reload`
-reads the config and sends plugins and schedules to the local daemon. Use `muster reload --all`
+A daemon keeps its last accepted declarations on disk. When no window is open, `zeno reload`
+reads the config and sends plugins and schedules to the local daemon. Use `zeno reload --all`
 to also reach configured SSH daemons whose links are up. A disconnected daemon uses its cached
 definitions until it can receive an update. Disable its jobs and reload while it is reachable
 before removing the machine from the config.
 
-`tools/run-checkout` sets `MUSTER_DISABLE_CONFIG_SCHEDULES=1` so a checkout using a linked
+`tools/run-checkout` sets `ZENO_DISABLE_CONFIG_SCHEDULES=1` so a checkout using a linked
 config skips schedule pushes. Pass `--with-schedules` as its first argument to publish that
 checkout's declarations. A daemon keeps any declarations it has already
 accepted from that checkout until the checkout sends an update.

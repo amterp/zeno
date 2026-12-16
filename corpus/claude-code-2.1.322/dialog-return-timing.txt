@@ -2,7 +2,7 @@ How soon after Claude Code's plan dialog draws it takes a Return.
 
 Recorded 2026-11-10 on macOS 26.4.1 / arm64, Claude Code 2.1.322 running Haiku 4.5 with
 `--permission-mode plan`, in a 100x30 pseudo-terminal driven by a scratch script built on
-tools/detection-capture.py's Capture, with no Muster in between. Each trial asked for a one-line
+tools/detection-capture.py's Capture, with no Zeno in between. Each trial asked for a one-line
 plan with tools/detection-capture.py's PLAN prompt, waited for the dialog ("Would you like to
 proceed?") to arrive and then for 50 ms with no output, so the dialog was fully drawn and still,
 waited the delay below, and wrote a lone `\r`. Taken means the plan was approved; ignored means

@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1791038830291,
   "creator": "Alexander Terp",
-  "description": "libghostty sends MOUSE_VISIBILITY, which Ghostty uses for mouse-hide-while-typing; Muster's shell drops it. Raised while wiring link hover, 2026-10-03.",
+  "description": "libghostty sends MOUSE_VISIBILITY, which Ghostty uses for mouse-hide-while-typing; Zeno's shell drops it. Raised while wiring link hover, 2026-10-03.",
   "id": "a_2b9mtuGCB",
   "position": "Yyz",
   "title": "🖱️ Hide the pointer while typing",

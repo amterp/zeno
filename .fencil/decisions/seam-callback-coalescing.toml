@@ -1,7 +1,7 @@
 id = "seam-callback-coalescing"
 question = "How does the shell/core event callback handle a shell whose UI thread is slow to drain?"
 tags = ["architecture", "seam", "callback", "backpressure", "concurrency", "mac"]
-paths = ["crates/muster-seam/src/ffi.rs", "Sources/MusterMac/Core.swift", "Sources/MusterMac/ViewSequence.swift", "include/muster.h"]
+paths = ["crates/zeno-seam/src/ffi.rs", "Sources/ZenoMac/Core.swift", "Sources/ZenoMac/ViewSequence.swift", "include/zeno.h"]
 
 [[revisions]]
 id = "okz6rjye"

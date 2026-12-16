@@ -6,18 +6,18 @@
   "comments": [
     {
       "id": "c_3H9t9raWf",
-      "body": "2026-12-14: landed on main: the native test launchers and the opt-in native tiers give each run a scratch Muster home and drop inherited live paths and pane identity. The guard covers paths resolved from the Muster environment; hard-coded filesystem paths are outside it. Reviewed by Gemini Neon at medium, one P2, fixed.",
+      "body": "2026-12-14: landed on main: the native test launchers and the opt-in native tiers give each run a scratch Zeno home and drop inherited live paths and pane identity. The guard covers paths resolved from the Zeno environment; hard-coded filesystem paths are outside it. Reviewed by Gemini Neon at medium, one P2, fixed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797245131916
     }
   ],
   "created_at_millis": 1797219103096,
   "creator": "Alexander Terp",
-  "description": "The seam's main test binary used ~/.muster of whoever ran the suite: a telemetry test reloading a config with a [[schedule]] block left \u003cinstall\u003e.schedule-source in ~/.muster/state, and a later test then failed on every run. Fixed for that binary (1f9dee48d gives it a scratch MUSTER_HOME). Audit the others (muster-cli's tests, the daemon's, the Swift suite) for the same, and consider having the gate fail when a run changes ~/.muster. Upkeep that changes nothing a user sees.",
+  "description": "The seam's main test binary used ~/.zeno of whoever ran the suite: a telemetry test reloading a config with a [[schedule]] block left \u003cinstall\u003e.schedule-source in ~/.zeno/state, and a later test then failed on every run. Fixed for that binary (1f9dee48d gives it a scratch ZENO_HOME). Audit the others (zeno-cli's tests, the daemon's, the Swift suite) for the same, and consider having the gate fail when a run changes ~/.zeno. Upkeep that changes nothing a user sees.",
   "id": "a_3Gyy1fwBS",
   "position": "Z1",
   "provenance": "agent-approved",
-  "title": "Check that no test binary reads or writes the real Muster home",
+  "title": "Check that no test binary reads or writes the real Zeno home",
   "type": "chore",
   "updated_at_millis": 1797245133066,
   "history": [

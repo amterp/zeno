@@ -1,6 +1,6 @@
 # Architecture
 
-How Muster is shaped, and why. This document constrains the load-bearing structure: layers, seams, ownership of
+How Zeno is shaped, and why. This document constrains the load-bearing structure: layers, seams, ownership of
 truth, and how traffic flows. It deliberately does not choose module layouts, type names, wire framings, or
 concurrency mechanisms - implementing agents research those at build time and will make better local decisions than
 this document could. When a decision here proves wrong in practice, change it: update this document in the same
@@ -24,13 +24,13 @@ document is the bridge between the desiderata and code.
     │  mirror · dispatcher · keymap ·      │               │  one stream
     │  attention · config                  │               │  per pane)
     └──────┬───────────────────────────────┘               │
-           │ Muster vocabulary (control plane:             │
+           │ Zeno vocabulary (control plane:             │
            │ events, state, intents, input)                │
     ┌──────▼───────────────────────────────────────────────┴──────────────┐
-    │  backend adapter (muster-daemon-client)                             │
+    │  backend adapter (zeno-daemon-client)                             │
     └──────▲──────────────────────────────▲───────────────────────────────┘
            │                              │
-     muster-daemon (local)         muster-daemon (remote, SSH)
+     zeno-daemon (local)         zeno-daemon (remote, SSH)
 
 Three layers, two seams.
 
@@ -39,7 +39,7 @@ and a terminal, canvas, or conversation view for each visible pane. The shell wi
 core and renders what the core says. Its failure modes should be wiring failures, which a small
 smoke layer can test (see `testing.md`).
 
-The macOS shell is AppKit. SwiftUI draws the find bar ported from Ghostty, Muster's banners, and
+The macOS shell is AppKit. SwiftUI draws the find bar ported from Ghostty, Zeno's banners, and
 a group's conversation. **Either toolkit is a fair choice for a given piece of the window.** This
 layer exists to feel like the platform, and both toolkits are native. A second toolkit in one window does cost integration work, and the find bar is the record of what it cost:
 its layer background is forced clear because a GPU surface sits underneath it, and it puts the keyboard in its own text
@@ -57,17 +57,17 @@ Rust rather than the shell's language (Fencil: `shell-core-language-split`; hist
 platform appears, because a Linux or Windows shell will not be Swift either. Putting a portable core on one side of it
 means macOS pays a well-supported FFI direction and every other platform pays nothing.
 
-**Backend adapter** (`muster-daemon-client`). Translates the Muster vocabulary to muster-daemon's protocol, and is the
-one place the core's requests become that protocol; the core never sees it. The daemon has been Muster's own since
-MIP-3 replaced herdr (Fencil: `own-daemon-replacing-herdr`), so its protocol is part of Muster's contract, and a second
-backend would be a second adapter. Starting this machine's daemon is `muster-daemon-launch`, which the adapter
-re-exports. It is a crate of its own so the `muster` CLI can start a daemon too without linking what the app needs to
+**Backend adapter** (`zeno-daemon-client`). Translates the Zeno vocabulary to zeno-daemon's protocol, and is the
+one place the core's requests become that protocol; the core never sees it. The daemon has been Zeno's own since
+MIP-3 replaced herdr (Fencil: `own-daemon-replacing-herdr`), so its protocol is part of Zeno's contract, and a second
+backend would be a second adapter. Starting this machine's daemon is `zeno-daemon-launch`, which the adapter
+re-exports. It is a crate of its own so the `zeno` CLI can start a daemon too without linking what the app needs to
 install one on another machine.
 
-**Muster ships its daemon and runs it, and talks to no other.** It is what makes the rest of this document mean
-anything. The suite runs against the daemon built from the same commit, so a Muster attached to some other daemon is a
-Muster whose every behavior is unverified. So the app finds its daemon beside its own executable rather than on PATH,
-and it listens on a socket named for the install, `~/.muster/daemon/<install>.sock`: a development build never adopts
+**Zeno ships its daemon and runs it, and talks to no other.** It is what makes the rest of this document mean
+anything. The suite runs against the daemon built from the same commit, so a Zeno attached to some other daemon is a
+Zeno whose every behavior is unverified. So the app finds its daemon beside its own executable rather than on PATH,
+and it listens on a socket named for the install, `~/.zeno/daemon/<install>.sock`: a development build never adopts
 the release daemon, two checkouts never adopt each other's, and tests start one on a socket of their own. A release
 does adopt the release daemon an earlier version started, if it speaks that daemon's protocol, which is what keeps an
 upgrade from ending every agent (MIP-3, Fencil: `daemon-protocol-and-versioning`). A stranger is then not something to
@@ -76,10 +76,10 @@ install put in the installed one's place, which starts an empty daemon beside th
 that finds another install's daemon in its home holding panes raises an error naming it.
 
 **How it runs it is a permissions decision rather than a packaging one.** In a bundle the daemon is a helper
-application of its own, `Contents/Library/MusterDaemon.app`, and Muster starts it through Launch Services rather
+application of its own, `Contents/Library/ZenoDaemon.app`, and Zeno starts it through Launch Services rather
 than spawning it. macOS charges a pane's protected request to the *responsible* process; a spawned child inherits its
-spawner's, and only a process Launch Services started is its own. Spawned, the daemon is charged to Muster until
-Muster exits and to nothing nameable after that, so a permission behaves one way before the first relaunch and
+spawner's, and only a process Launch Services started is its own. Spawned, the daemon is charged to Zeno until
+Zeno exits and to nothing nameable after that, so a permission behaves one way before the first relaunch and
 another way after it. Opened, it is charged to its own bundle for as long as it lives - which, since it is never
 stopped, is across every relaunch - and that bundle carries the same usage strings the app's does, so macOS has both
 a name for the prompt and a reason to put in it. Measured with the arrangements side by side in
@@ -96,16 +96,16 @@ logs `daemon.own_app.refused`. Panes already running cannot be changed from outs
 they are. A daemon of the app's own version is asked to hand over for this too,
 once for as long as the app runs.
 
-The bundle also carries `Contents/Library/MusterSessions.app`, the helper's name before 0.32.0, as a link to
-`MusterDaemon.app`. macOS follows it for the panes still charged to the old name, and judges them as Muster again. It
+The bundle also carries `Contents/Library/ZenoSessions.app`, the helper's name before 0.32.0, as a link to
+`ZenoDaemon.app`. macOS follows it for the panes still charged to the old name, and judges them as Zeno again. It
 goes once no such pane can be running (Fencil: `former-daemon-app-link`).
 
-Started, never stopped, because sessions outliving the app is the point. Naming a `socket` in Muster's config file is
+Started, never stopped, because sessions outliving the app is the point. Naming a `socket` in Zeno's config file is
 the way to ask for a particular daemon on purpose; nothing in the environment chooses one, so the
-`MUSTER_DAEMON_SOCKET` every pane carries cannot quietly redirect a window opened from inside a pane.
+`ZENO_DAEMON_SOCKET` every pane carries cannot quietly redirect a window opened from inside a pane.
 
 **The daemon's environment is built, not inherited, and that follows from it being started and never stopped.**
-Whatever shell launched Muster is a moment; the daemon is not, and every pane's program is its child - so anything
+Whatever shell launched Zeno is a moment; the daemon is not, and every pane's program is its child - so anything
 carried in at birth becomes state handed to every agent, on a process that outlives the app that carried it. An
 allowlist rather than a denylist, because a denylist is wrong until somebody notices, and the way you notice here is
 an agent behaving strangely for reasons nothing on screen explains. It stays short because a pane runs a shell and a
@@ -113,34 +113,34 @@ shell rebuilds its own world from the user's files: what has to survive is only 
 itself - where home is, what to run, the machine's locale, and the person's own ssh agent. The launch says in the run
 log what it carried and what it dropped, by name and never by value.
 
-Not hypothetical. Launching Muster from inside a coding-agent session put that session's markers and its messaging
+Not hypothetical. Launching Zeno from inside a coding-agent session put that session's markers and its messaging
 credentials into the daemon and from there into every pane, where a fresh agent read them, believed it was a child of
-another session, and stopped saving its transcript - and it persisted after that Muster had quit.
+another session, and stopped saving its transcript - and it persisted after that Zeno had quit.
 
-**An allowlist can only carry what exists, so a little is supplied.** Muster is meant to be launched from the Dock,
+**An allowlist can only carry what exists, so a little is supplied.** Zeno is meant to be launched from the Dock,
 and launchd hands a GUI process `HOME`, `PATH`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `SSH_AUTH_SOCK` and little
 else - no locale at all, which is the exact absence `LANG` is on the list to prevent. Nothing looks broken today, and
 the reason is a loan rather than an answer: building the renderer derives a locale from the platform and puts it in
-the whole process, so the environment Muster reads a moment later has a `LANG` in it that no shell set. That is the
-same borrowing as the fonts and colours Muster used to take from a Ghostty config file, and less visible - it depends
+the whole process, so the environment Zeno reads a moment later has a `LANG` in it that no shell set. That is the
+same borrowing as the fonts and colours Zeno used to take from a Ghostty config file, and less visible - it depends
 on the renderer being built before the daemon is started, and the day a renderer changes, every pane drops to the C
-locale in silence. So Muster answers it: the shell reports what the platform says, because only it can ask macOS, and
+locale in silence. So Zeno answers it: the shell reports what the platform says, because only it can ask macOS, and
 the core decides whether a daemon gets it - only when nothing in the environment named a locale, since one half
 inherited and one half supplied is the split the allowlist already refuses to create. The run log names supplied
 variables as a third list beside carried and dropped, so "where did this come from" has an answer.
 
 `TERM` is not one of them, and its absence is the more useful fact. The daemon sets `TERM`, `COLORTERM` and
 `TERM_PROGRAM` on every terminal pane itself, because it uses Ghostty whatever launched the app, so no pane has
-ever seen the daemon's. Dropping it also gives the daemon the same environment whether Muster was started from a
-terminal or from the Dock, which never hands it one. When Muster ran herdr, the daemon's `TERM` also fed herdr's
-host-terminal detection, and a Muster launched from Ghostty had its daemon posting notifications as Ghostty, to a
+ever seen the daemon's. Dropping it also gives the daemon the same environment whether Zeno was started from a
+terminal or from the Dock, which never hands it one. When Zeno ran herdr, the daemon's `TERM` also fed herdr's
+host-terminal detection, and a Zeno launched from Ghostty had its daemon posting notifications as Ghostty, to a
 terminal that was not there.
 
-**The daemon's settings are Muster's, and travel over its protocol rather than in a file.** A daemon of Muster's own
-that took its settings from a stranger's config file would not be a daemon of Muster's own: when Muster ran herdr, a
-`default_shell` somebody set for their own terminal decided what every Muster pane ran. So the shell a pane runs, how
+**The daemon's settings are Zeno's, and travel over its protocol rather than in a file.** A daemon of Zeno's own
+that took its settings from a stranger's config file would not be a daemon of Zeno's own: when Zeno ran herdr, a
+`default_shell` somebody set for their own terminal decided what every Zeno pane ran. So the shell a pane runs, how
 much scrollback it keeps, its palette, its cursor, whether a program may write the clipboard, and how far a wheel
-notch scrolls are read from Muster's file and sent as requests on the control connection - each one when it changes,
+notch scrolls are read from Zeno's file and sent as requests on the control connection - each one when it changes,
 and all of them on every connect (MIP-3, Fencil: `daemon-protocol-and-versioning`). No daemon reads `config.toml` or a
 general config file, so there is nothing for a pane to inherit and nothing to hand back. The one exception is
 `resume.toml` beside `config.toml` for OSC 7577 trust rules, which the owning daemon reads directly so revocations apply
@@ -150,7 +150,7 @@ window attached starts panes the way a window last asked (MIP-3, Fencil: `daemon
 **The guarantee reaches the far machine too, by putting the daemon there.** For a while a remote daemon was
 whatever somebody had installed, and a window's two halves could run different versions with nothing saying so. On
 attach the local daemon asks the far machine what it is with `uname -sm`, and sends it the daemon the app
-carries for it over the SSH master, to `~/.muster/daemon/<version>/`: a static Linux build for x86_64 or aarch64 from
+carries for it over the SSH master, to `~/.zeno/daemon/<version>/`: a static Linux build for x86_64 or aarch64 from
 `Contents/Resources/daemons/`, or for a remote Mac the app's own daemon, which links libghostty-vt statically too. The daemon
 and its data directory travel as one archive, and a SHA-256 of that archive stays beside them, so a machine holding
 any other build - two development builds share a version - gets this one instead. Then the same sequence as here
@@ -166,7 +166,7 @@ One consequence worth stating: a `socket` named in the config file still attache
 either machine - that is the deliberate way out of the whole arrangement, and it
 would be no escape hatch if a remote one behaved differently from a local one.
 
-**Reaching a remote daemon is a transport concern and stops there.** A remote muster-daemon speaks the same socket
+**Reaching a remote daemon is a transport concern and stops there.** A remote zeno-daemon speaks the same socket
 protocol a local one does, so an SSH master forwards that socket onto a path on this machine and the adapter is handed
 a path like any other - the control connection, the input connection and every pane's stream are unchanged. The data
 plane rides the same forward: a bridge dials the forwarded socket and asks for its pane's stream, so a remote pane
@@ -180,7 +180,7 @@ it connects and reaches the far one per connection, so a remote socket that is n
 something dials it.
 
 **The local daemon owns each configured SSH link.** The first time it sends SSH configuration,
-the app chooses the first local daemon in the file, or Muster's default local daemon if the file
+the app chooses the first local daemon in the file, or Zeno's default local daemon if the file
 names none. The app remembers that socket across relaunches so reordering the file leaves one owner.
 Removing every SSH entry releases that choice once the daemon accepts the empty list. The daemon saves the list before applying it, opens one master per entry, and dials the far daemon
 through it.
@@ -191,7 +191,7 @@ When the user quits and asks to end sessions, the local daemon stops the far dae
 forward and saves that it should stay stopped until the app sends configuration again.
 
 A link that fails before the remote daemon answers still has an entry in the API's machine status, by
-its configured name. OpenSSH runs in batch mode. Muster keeps its last error line and distinguishes
+its configured name. OpenSSH runs in batch mode. Zeno keeps its last error line and distinguishes
 authentication and host key refusals, which wait for a config reload, from reachability failures, which
 retry on the reconnect backoff.
 
@@ -203,7 +203,7 @@ process about to die - and calling that a reopen produced 97 of them in two minu
 master's own control path, which is transport proving itself and needs no vocabulary from any daemon. The retry
 interval escalates on the same rule the bridge policy uses - a run of failures ends when a connection has held for
 half a minute, not when one came up - so nothing about a process existing can reset it
-(`crates/muster-core/src/reconnect.rs`). It reports and keeps trying rather than giving up, which is where it
+(`crates/zeno-core/src/reconnect.rs`). It reports and keeps trying rather than giving up, which is where it
 deliberately differs: a bridge that gives up costs one pane, and a tunnel that gave up costs every pane on that
 machine until the app is relaunched, which is the failure this whole arrangement exists to prevent. The one
 exception is a daemon that can never start - its binary is not there, or nothing says where home is - which is
@@ -219,7 +219,7 @@ or a connection refused twice a quarter second apart sends the tunnel through it
 macOS also refuses a live listener whose accept queue is full. The probe works before the remote daemon starts because ssh owns the local
 listener.
 
-Muster sends `ssh -O exit -S <path>` on reopen and on drop. This ends whichever master owns that path, including
+Zeno sends `ssh -O exit -S <path>` on reopen and on drop. This ends whichever master owns that path, including
 a background process or a replacement. Killing the child is the fallback if the master fails to answer
 (kan a_2J1KYPWhZ).
 
@@ -241,7 +241,7 @@ probes wait for a route to return rather than probing into a missing route and e
 brief Wi-Fi drop. Wake detection runs for every host, including `ProxyJump` and `ProxyCommand` hosts (which skip
 route-change triggers because their only observable sockets are forwards). If the probe succeeds, the master stays
 (`tunnel.probed`); if it fails, the supervisor logs `tunnel.probe_failed` and reopens the master immediately
-(`crates/muster-ssh/src/wake.rs`, `crates/muster-ssh/src/tunnel.rs`).
+(`crates/zeno-ssh/src/wake.rs`, `crates/zeno-ssh/src/tunnel.rs`).
 
 **A working master is moved when its host is reached by another interface.** An operating system keeps a connection on
 the interface it was opened on, so a laptop docked after the master opened left it on wifi, and every remote pane froze
@@ -254,14 +254,14 @@ afterwards, as a `BindAddress` keeps it, is left there until the interfaces chan
 `tunnel.not_rerouted` and tried again at doubling waits. It reads the master's connection from the kernel by process id
 on macOS (`proc_pidfdinfo`) and Linux (`/proc/<pid>/fd` and `/proc/<pid>/net/tcp{,6}`), and leaves alone a master that
 goes through a `ProxyJump` or `ProxyCommand`, whose only connections are ones it forwards, and one that reached its host
-at a link-local IPv6 address (`crates/muster-ssh/src/route.rs`).
+at a link-local IPv6 address (`crates/zeno-ssh/src/route.rs`).
 
 **A slow link is told from a slow daemon by timing each over the same master.** SSH alone is a few lines echoed by a
 `cat` on the far machine. The daemon's share is what a request that changes nothing takes over the forwarded socket,
 less that. Neither needs anything new over there, so both work with a daemon of any age
-(`crates/muster-ssh/src/latency.rs`, Fencil `ssh-latency-split`). `muster daemons` takes both when asked. The app takes
+(`crates/zeno-ssh/src/latency.rs`, Fencil `ssh-latency-split`). `zeno daemons` takes both when asked. The app takes
 only the daemon's, on the connection it follows it with, and both once a machine has stayed slow, to word the warning
-(`crates/muster-core/src/link_latency.rs`). Reconnecting by hand replaces the machine's link in the coordinator, so it
+(`crates/zeno-core/src/link_latency.rs`). Reconnecting by hand replaces the machine's link in the coordinator, so it
 also covers one waiting to retry and one whose login was refused.
 
 **User forwards belong to the SSH coordinator.** The listening daemon binds an IPv4 loopback
@@ -269,7 +269,7 @@ port or a Unix socket in a private directory. The master carries traffic over a 
 socket for each forward. A reverse listener follows its control connection to the coordinator.
 The desired forwards survive reconnects and daemon handoff. See `docs/cli/ssh.md` for their lifetime.
 
-**Muster's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
+**Zeno's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy
 while every request is refused (kan a_2NnC4pyPm). The bridges run no ssh at all; they dial the forwarded socket.
@@ -281,13 +281,13 @@ it to exit first, so a stale master cannot keep an old socket answering on the f
 
 ## The vocabulary
 
-The backend contract speaks Muster's terms, not any backend's. Nouns: backend session (one daemon connection), tab
+The backend contract speaks Zeno's terms, not any backend's. Nouns: backend session (one daemon connection), tab
 (the unit that owns one pane tree), layout (a tab's tree, as proportions rather than cells), pane, pane channel (the
 output stream feeding a surface), agent state.
 
 **A layout is proportions, never geometry.** The daemon holds each tab's tree as splits with an axis and a ratio, and
 sends it as a tree. What crosses the seam is the tree and its ratios; the shell lays that out at whatever size it has,
-and the pane's own geometry follows from the controller as below. The rule predates muster-daemon: herdr sized panes
+and the pane's own geometry follows from the controller as below. The rule predates zeno-daemon: herdr sized panes
 for a fixed 54x23 viewport of its own whether a client was attached or not (`observations/herdr-0.8.0.md` section 13),
 so the cell rectangles it published described nobody's window. Verbs, as intents: attach, split, close, focus, resize,
 send input, spawn. Small on purpose - everything the view needs, nothing any particular backend happens to offer. The
@@ -309,12 +309,12 @@ run. It has not finished and nobody is holding it up,
 so it is neither idle nor done, and a caller waiting for `idle` is not answered by it. A wait the screen shows lasts
 until the screen stops showing it, or 10 minutes at most, after which the turn it held back is finished; it never
 replaces one the agent said. A wait the agent said ends with its next turn that does not say it again, and a turn
-Muster typed, a wake for a message or a compaction, does not count: it is not the agent's work waking it. That turn
+Zeno typed, a wake for a message or a compaction, does not count: it is not the agent's work waking it. That turn
 is all that ends it only where the agent's own finished jobs start one, which its manifest says
-(`wakes_when_jobs_end`, Claude Code's); anywhere else, and once carried through a turn Muster typed, where the job may
+(`wakes_when_jobs_end`, Claude Code's); anywhere else, and once carried through a turn Zeno typed, where the job may
 have woken the agent inside that turn, it lasts 10 minutes at most, as the screen's does. One said with
 `--until-exits <pid>` has no limit: it ends when that process exits, turns or no turns, and the agent is told in a
-message from `@muster`, which wakes it as any message does. The daemon's doorbell thread keeps both clocks, looking
+message from `@zeno`, which wakes it as any message does. The daemon's doorbell thread keeps both clocks, looking
 for the process once a second while one is waited on (`messages/waits.rs`).
 
 A wait said with `--until-time <duration>` has a deadline in place of the 10 minute limit. The daemon stores it as a
@@ -367,7 +367,7 @@ with no agent, and a run sat dead for four hours. Detection sees an agent leave 
 needs the exit status, which belongs to the agent's parent. Two parents report it. The script a pane's command runs
 under writes a private OSC 7579 with `$?` when the command ends, and a shell with Ghostty's integration ends every
 command with OSC 133 D and its status. When detection sees the agent gone and a status at most 15 seconds old is
-nonzero and not 130, and Muster's own restart did not end the agent, the daemon puts `crash` on the pane's record:
+nonzero and not 130, and Zeno's own restart did not end the agent, the daemon puts `crash` on the pane's record:
 the status, the signal's name when it is 128 plus a signal, and the harness. An agent typed at a shell without the
 integration has nobody reporting its status and reads `unknown`, since guessing a crash from a screen would call
 every quit one. Only for a signal that leaves a crash report or a core dump, such as SIGSEGV or
@@ -388,14 +388,14 @@ and what it raised before is kept rather than withdrawn, so a dropped VPN that c
 twice.
 
 `done` is an agent that finished while nobody looked, and its two halves have different owners. **The daemon holds the
-finish; the window decides the look.** muster-daemon reports four states and never `done`, and marks a pane's record
+finish; the window decides the look.** zeno-daemon reports four states and never `done`, and marks a pane's record
 `finished_unseen` when an agent that was working or blocked goes idle or leaves the pane. It keeps that for as long as
 it runs, so a window opened after an agent finished still paints it `done` - quitting and coming back is the ordinary
-case, and agents finish in between. A turn that is only a chore, such as Muster compacting the agent's context, is not
+case, and agents finish in between. A turn that is only a chore, such as Zeno compacting the agent's context, is not
 new work and leaves that finish standing, so a look during the compaction counts. Only a window can see its own focus,
 so the shell reports that focus across the seam, and a pane is seen when it is on screen in a window that has it. The
 window then tells the pane's daemon with `PaneRequest.Seen` (MIP-3, Fencil: `daemon-agent-detection-and-reports`), which
-clears the fact for every window. herdr, the daemon Muster ran before its own, derived `done` itself from whether the
+clears the fact for every window. herdr, the daemon Zeno ran before its own, derived `done` itself from whether the
 foreground client's window had focus, which its JSON API had no way to report (`observations/herdr-0.8.0.md` section 3);
 so it answered for a window it could not see.
 
@@ -418,7 +418,7 @@ next look after that settles it. A daemon that refuses the mark has it taken bac
 **One legend, and the window holds it.** working cyan, blocked orange, stuck purple, waiting indigo, done green, idle
 grey, and unknown a fainter grey rather than a hue of its own, which unreachable shares: neither is an answer the
 window can vouch for. The window's palette is canonical because that is where attention lives: a person reads
-headers and icons all day and reads `muster window` when something has already gone strangely, so the surface with
+headers and icons all day and reads `zeno window` when something has already gone strangely, so the surface with
 the smaller audience is the one that moves. The two did disagree once, working and done inverted between them,
 and what it cost was not a wrong pixel - it was somebody learning that the colours could not be trusted, in the one
 vocabulary this product is about.
@@ -478,7 +478,7 @@ state's icon, the callsign and name, the state's word and how long it has held, 
 A blocked or stuck header is tinted and has a colored left edge, as its row does. Panes stay flush, with the divider
 between them and no gaps. The only border a pane has is the focus ring, two points in the accent, and that is the
 reason the state border went: the ring follows `controlAccentColor`, which a person chooses in System Settings and
-Muster cannot know, so *any* fixed state palette collides with somebody's accent - green with done, orange with
+Zeno cannot know, so *any* fixed state palette collides with somebody's accent - green with done, orange with
 blocked. A state drawn on the pane's edge could only be told from focus by weight and a gap; a state drawn in a header
 is told from it by being somewhere else. The header's colors are the terminal's background and foreground moved a
 little toward each other (Fencil `chrome-colors`), so it reads as part of the terminal. It is also what a pane is
@@ -494,12 +494,12 @@ a dot has to be some colour in order to exist.
 carries the seven agent states and the focus ring (`configuration.md`), and only the window
 honours them: the CLI keeps the terminal's fixed sixteen. That answers the question a
 configurable legend raises, which is what "one legend" can still mean once anybody can repaint
-it. `muster window` reads the same on every machine - which for an agent parsing it is a feature
+it. `zeno window` reads the same on every machine - which for an agent parsing it is a feature
 - and nothing has to map a hex triple onto the nearest of sixteen, a judgement that would be
-wrong for somebody and would leave Muster no longer knowing what the legend was.
+wrong for somebody and would leave Zeno no longer knowing what the legend was.
 
 **What crosses the seam is a value somebody wrote, never a legend.** `a_2HPHq3Zck` rejected a hue
-table in `muster-core` on the grounds that a hue never crosses, and half of that survives. A
+table in `zeno-core` on the grounds that a hue never crosses, and half of that survives. A
 configured colour does cross - it arrives in the file the core parses, and rides the same
 `Appearance` message `divider` already does - but the core gains seven optional strings and no
 opinion: it paints nothing, holds no table mapping a state to a hue, and could not say which of
@@ -507,7 +507,7 @@ them is the default. The defaults stay in the shell because the window is the ca
 So the core learns what a person chose and still never learns what a state means.
 
 **The values live in two files, and nothing checks one against the other.** `PaneAppearance.borderColor` in
-`Sources/MusterMac/PaneChrome.swift` and `agent_style` in `crates/muster-cli/src/render.rs`, each citing this section
+`Sources/ZenoMac/PaneChrome.swift` and `agent_style` in `crates/zeno-cli/src/render.rs`, each citing this section
 and the other, each with a test that fails if its own row moves. The Swift side pins its
 *defaults*, which is exactly what the CLI is fixed against, so configurability costs the tripwire
 nothing. A tripwire rather than a mechanism: six rows that
@@ -529,7 +529,7 @@ between "bytes" and "control":
   titles, a program's clipboard write), intents, configuration, and *input*. The daemon holds each terminal pane's
   terminal, so it knows the program's modes (kitty keyboard, bracketed paste, application cursor keys, mouse
   tracking) and encodes against them. The shell reports key, mouse, wheel and text events with full fidelity, the
-  core's keymap takes what is Muster's, and the rest goes to the pane's daemon to be encoded with libghostty-vt.
+  core's keymap takes what is Zeno's, and the rest goes to the pane's daemon to be encoded with libghostty-vt.
   The surface is handed the same keys the program gets, for what Ghostty does on a keystroke - scroll to the
   bottom, clear a selection - and whatever it writes to its PTY in return is discarded by the bridge, so the
   daemon is the only writer to a pane.
@@ -537,9 +537,9 @@ between "bytes" and "control":
   and the daemon's events, in order, and one for input alone, so typing never queues behind a request.
 - **Other programs get a connection of their own: the API** (MIP-10, Fencil: `public-api-own-schema-and-version`). Its
   Hello names `api` and the API's own version, and the daemon reads it before anything about the internal protocol, so a
-  program is never judged by a version it does not speak. Its schema is `proto/muster_api.proto`, versioned and changed
+  program is never judged by a version it does not speak. Its schema is `proto/zeno_api.proto`, versioned and changed
   apart from the internal one, which changes with the app; every request it serves runs the daemon code a windowless CLI
-  request reaches, so it is a third door into the one action path rather than a second implementation. `muster docs api`
+  request reaches, so it is a third door into the one action path rather than a second implementation. `zeno docs api`
   is the client author's guide, and its rules are in the schema's header.
 - **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, Fencil:
   `public-api-local-socket-and-cluster-relay`). Over the local daemon's link, each daemon opens a channel to the other
@@ -549,7 +549,7 @@ between "bytes" and "control":
   and which reads messages and is refused every `msg.*` request that writes, so a channel is no way around the name
   checks the link applies to messages. The channel answers to the daemon protocol's version rule and not the API's:
   neither side judges the API version the other says, a daemon below the minor that has the channel is shown as
-  `too_old` and shares nothing, and `crates/muster-api/tests/feed.rs` holds the API messages the channel feeds to the
+  `too_old` and shares nothing, and `crates/zeno-api/tests/feed.rs` holds the API messages the channel feeds to the
   baseline with no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines by
   construction: the far daemon numbers its events and answers after them on the one channel, and remembers the operation
   ids it carries out, kept apart per client because the near daemon prefixes each with the client's name. The near
@@ -593,7 +593,7 @@ between "bytes" and "control":
 - **A pane is dragged only by its handle.** A small view at the top middle of each pane, Ghostty's, takes the press
   there before the terminal sees it, and nowhere else in a pane starts a move - a modifier that did would be one more
   key no program in a pane could have, and a plain drag is a selection or a report to a program tracking the mouse.
-  Dropped on another pane's side it sends `ArrangePane` with that side, the request `muster pane move --onto X
+  Dropped on another pane's side it sends `ArrangePane` with that side, the request `zeno pane move --onto X
   --down` sends (`PaneDrag.swift`).
 - **The mouse's back and forward buttons are the window's, never the program's.** The window takes them before
   any view sees them, wherever the pointer is, and walks the core's focus history with them, the same walk as
@@ -603,15 +603,15 @@ between "bytes" and "control":
 ## The shell/core seam
 
 The shell and the core are different languages in one process, so the boundary between them is real and has to be
-narrow. It is one C ABI symbol - `muster_dispatch(request_bytes) -> response_bytes` - carrying protobuf-encoded
+narrow. It is one C ABI symbol - `zeno_dispatch(request_bytes) -> response_bytes` - carrying protobuf-encoded
 messages in the vocabulary above, plus a callback the shell registers so the core can wake it unasked (an agent
-changed state, a notification is due). `include/muster.h` is the whole contract and is hand-written, because a shell
+changed state, a notification is due). `include/zeno.h` is the whole contract and is hand-written, because a shell
 on another platform implements against it and should be able to read it without building anything (Fencil:
 `shell-core-seam`; history and alternatives in `mip/0001-portable-core.md`).
 
 Two properties keep this from being a bottleneck or a maintenance tax. **It carries events, never bytes**: the data
 plane runs adapter to surface and never enters the core, so this seam sees keystrokes and daemon events, not output.
-And **the schema is generated on both sides** from `proto/muster.proto` and committed on neither, so a shell and a
+And **the schema is generated on both sides** from `proto/zeno.proto` and committed on neither, so a shell and a
 core that disagree is not a state the repo can hold.
 
 The core answers every request, including the ones it refuses. A shell cannot otherwise tell "the core said no" from
@@ -625,7 +625,7 @@ own rather than a kind of `Failure` because that difference is the one a caller 
 for it. A wait on a pane whose daemon stops answering ends with one too: waiting again repeats nothing, but the window
 still cannot say whether the pane got there. A pane an unanswered request may have made is kept as a warning in the
 roster, and the pane it split is not split again, until the daemon shows the pane, the window lets go of the daemon,
-or three patiences pass (`muster_core::unconfirmed`, kan a_3B5ssvGi0). A reconnect's description that leaves the
+or three patiences pass (`zeno_core::unconfirmed`, kan a_3B5ssvGi0). A reconnect's description that leaves the
 pane out settles nothing, since the daemon places a pane only once its process is running.
 
 Backpressure has no design yet, and the starting answer is a property of this architecture rather than a mechanism:
@@ -639,18 +639,18 @@ codegen - a surface that cannot express an action is a missing message, visible 
 
 - **Daemons own structure**: tabs, pane trees, panes, scrollback, agent states, process lifetimes. View = f(daemon
   state). Owning the scrollback buffer is not the same as deciding how deep it goes: that answer, and what a pane
-  runs, are Muster's, sent onward as settings the daemon keeps (the shape, above). A daemon compresses a pane's
+  runs, are Zeno's, sent onward as settings the daemon keeps (the shape, above). A daemon compresses a pane's
   history once the pane has been quiet for a quarter of a second, as a Ghostty surface does its own. Reading or
   replaying history restores the pages it touches, and they are compressed again at the next quiet moment
-  (`crates/muster-daemon/src/scrollback_compression.rs`). It also saves each terminal pane's history to a file of its
+  (`crates/zeno-daemon/src/scrollback_compression.rs`). It also saves each terminal pane's history to a file of its
   own beside its socket, so that a restart or a reopen brings it back (durability, below).
 - **The core owns a mirror**: a derived, disposable cache of daemon structure, bootstrapped from an authoritative
   snapshot plus event subscription, rebuilt after any gap, never patched across one.
 - **A daemon's events say what changed, and its answer says when.** Every event is numbered, and the events a request
   produced are delivered before its answer, which names the last of them (MIP-3, Fencil:
   `daemon-protocol-and-versioning`). So the mirror applies events and nothing else, and a request waits on its answer
-  only to learn that its change is already there: by the time a submit returns, the mirror shows it. Muster never writes
-  anything it was not told. When Muster ran herdr, an answer arrived about a hundred milliseconds before the broadcast
+  only to learn that its change is already there: by the time a submit returns, the mirror shows it. Zeno never writes
+  anything it was not told. When Zeno ran herdr, an answer arrived about a hundred milliseconds before the broadcast
   of the same change, and the mirror applied answers and then recognized each broadcast as one it had seen
   (`observations/herdr-0.8.0.md`, section 14); with answers after their events there is nothing to reconcile.
 - **The core owns composition**: which daemons are attached, which tabs the window holds and in what order, and which
@@ -658,7 +658,7 @@ codegen - a surface that cannot express an action is a missing message, visible 
   truth: each machine holding part of a tab keeps a copy of the whole tree, the other machines' panes in it as leaves
   it never runs, and the window merges the copies, draws the result and writes every change it makes back to every part
   (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`, `spanning-tab-merge-and-window-writes`;
-  `crates/muster-core/src/spanning.rs`). Muster keeps no tree of its own over panes - that would make it a multiplexer
+  `crates/zeno-core/src/spanning.rs`). Zeno keeps no tree of its own over panes - that would make it a multiplexer
   (non-goal) - and a pane can never move between daemons: the process lives where it lives, and grouping moves which tab
   it is in rather than the process.
 - **One session per process, and a composition per window.** The core follows each daemon once - one mirror, one ssh
@@ -674,31 +674,31 @@ codegen - a surface that cannot express an action is a missing message, visible 
   such way ends in a window that ignores the keyboard and cannot say why, so composition is brought back into line
   with a daemon's mirror whenever that daemon's structure moves. A region whose tab is gone closes; view-local
   focus falls to a pane that exists.
-- **Muster names its own panes.** A name is `p` and nine characters - `p1w3r07bsd` - minted by Muster, and it is what
-  every message in the schema means by a pane id. The reason is not tidiness: Muster has to be able to tell a pane
-  which pane it is, so the name has to exist before the pane does. A name Muster mints
-  (`crates/muster-core/src/names.rs`) goes into the request that creates the pane, reaches it as `MUSTER_PANE`, and is
-  what the daemon knows the pane by from then on. herdr forced that order on Muster by assigning its `w1:p3` only in
-  its *answer* to `pane.split`, after the new pane's environment had been sent; muster-daemon has no id of its own to
+- **Zeno names its own panes.** A name is `p` and nine characters - `p1w3r07bsd` - minted by Zeno, and it is what
+  every message in the schema means by a pane id. The reason is not tidiness: Zeno has to be able to tell a pane
+  which pane it is, so the name has to exist before the pane does. A name Zeno mints
+  (`crates/zeno-core/src/names.rs`) goes into the request that creates the pane, reaches it as `ZENO_PANE`, and is
+  what the daemon knows the pane by from then on. herdr forced that order on Zeno by assigning its `w1:p3` only in
+  its *answer* to `pane.split`, after the new pane's environment had been sent; zeno-daemon has no id of its own to
   assign (MIP-3, section 2). A name is unique across every attached machine, which is what makes it an answer on its
   own: a caller naming a pane on the devenv has no way to know and no reason to say which machine holds it. So a
   request that names a pane and no daemon finds the daemon from the pane. The empty pane means "the one this window's
   keyboard is on", which is what a keybinding means and what every menu item sends. The one daemon detail the shell is
   handed is `ViewMachine`'s `daemon_socket`, for the bridge, which streams a pane from the daemon directly.
 - **A pane also has a name to type**, because nobody remembers `p1w3r07bsd`: the name somebody gave it, or else a
-  word its daemon drew as it made the pane (`otter`, from `crates/muster-core/src/words.rs`). The daemon draws, and
+  word its daemon drew as it made the pane (`otter`, from `crates/zeno-core/src/words.rs`). The daemon draws, and
   not the window, because it knows which words its open panes hold and has to name a pane no window asked for; it
   refuses to give two open panes one name. So a name is unique on one machine and not across machines, and
   `otter@devenv` says which. The id stays the address everything is kept by - the daemon's requests, the logs, the
   message log - and a name is read into an id where a person or an agent types one: by the window over every mirror
   it holds, before anything else reads the request, or by the CLI over its daemon's panes when no window answers
-  (`crates/muster-core/src/pane_address.rs`). A drawn word is never typed into an agent's session, as a given name
+  (`crates/zeno-core/src/pane_address.rs`). A drawn word is never typed into an agent's session, as a given name
   is.
-- **Muster names its own tabs too, for the other half of the reason.** `t1w3r07bsd`, minted by the same registry
-  (`crates/muster-core/src/names.rs`) and passed in the request that makes the tab (`proto/muster_daemon.proto`), as a
-  pane's name is. Nothing has to tell a tab which tab it is, so there is no `MUSTER_TAB` in any pane's environment.
+- **Zeno names its own tabs too, for the other half of the reason.** `t1w3r07bsd`, minted by the same registry
+  (`crates/zeno-core/src/names.rs`) and passed in the request that makes the tab (`proto/zeno_daemon.proto`), as a
+  pane's name is. Nothing has to tell a tab which tab it is, so there is no `ZENO_TAB` in any pane's environment.
   What the name buys is uniqueness: a request that names a tab and no daemon finds the daemon from the tab, exactly as
-  a pane request does, and `muster tab focus` and `muster tab rename` are sayable. It also lets a tab hold a laptop
+  a pane request does, and `zeno tab focus` and `zeno tab rename` are sayable. It also lets a tab hold a laptop
   pane beside a devenv one: each machine's part of the tab carries the same name and its copy of the tab's layout
   (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`), saved in each daemon's state file (MIP-3,
   Fencil: `daemon-state-file-persistence`), so the two daemons record between them that they are one tab without
@@ -707,14 +707,14 @@ codegen - a surface that cannot express an action is a missing message, visible 
   title bar. The unhappiest is what shows, named - reporting one state for the window would let a dropped VPN read as
   though every session had gone. A change is announced to the windows open at the time, so a window is told each
   daemon's health as it stands when it opens.
-- **Where the keyboard is belongs to the window.** muster-daemon keeps no focus of its own, so which pane Muster's
+- **Where the keyboard is belongs to the window.** zeno-daemon keeps no focus of its own, so which pane Zeno's
   keyboard feeds is view-local and nothing another window does can move it. Rendering follows the same rule: the
   daemon records which pane of a tab is zoomed, but a window fills a zoomed tab with the pane its own keyboard is on,
   on whichever machine that pane runs, and uses the daemon's zoomed pane only when its keyboard is on none
   (`composition/view.rs`). Following the daemon there would let another window decide what this one paints, and would
   leave ⌘2 inside a zoomed tab typing into a pane nobody can see.
 - **A hidden tab is its daemon's, and no window holds it.** Hiding a pane moves it into a tab of its own that its
-  daemon holds as hidden (`muster docs agents`, "Out of sight"), so every pane is still in exactly one tab and
+  daemon holds as hidden (`zeno docs agents`, "Out of sight"), so every pane is still in exactly one tab and
   nothing the daemon restores or hands over changes. No window takes a hidden tab or opens a region onto one
   (`Composition::reconcile`); the roster lists hidden tabs apart, the same in every window. Showing a pane shows the
   whole hidden tab holding it, which the asking window takes before it asks, so no pane moves between tabs; a
@@ -722,7 +722,7 @@ codegen - a surface that cannot express an action is a missing message, visible 
   made hidden or not alike, so a pane split from a hidden one onto another machine is hidden there too. A helper's
   parent is the same kind of fact, kept on the helper's record (MIP-7, Fencil: `helper-relation-explicit-on-pane`,
   `helpers-shared-hidden-tab`), and the daemon puts a parent's hidden helpers in one hidden tab as each is placed.
-  Handing a helper to another parent (`muster pane adopt`) is a change to that record on the helper's own daemon, which
+  Handing a helper to another parent (`zeno pane adopt`) is a change to that record on the helper's own daemon, which
   moves it into the new parent's helpers' tab there; the window checks across every machine that the new parent is none
   of the helpers' own, since each daemon sees only its own panes.
 - **A pane is shown once a tree places it.** The daemon announces a pane as opened before the change to the tab that
@@ -731,8 +731,8 @@ codegen - a surface that cannot express an action is a missing message, visible 
 - **Geometry follows the window.** Pane cell dimensions are daemon truth. The shell converts pixels to cells, and a
   pane's bridge reports its surface's grid to the daemon on every resize, so the pane's PTY is sized to what the window
   draws (history in MIP-3, section 4). A pane is drawn by one bridge at a time, so no two windows contest its size, and
-  a pane keeps its last size when its bridge detaches. When Muster ran herdr, it handed every pane back to herdr's own
-  layout on quit, because herdr kept a PTY at the size its last client set and published no other; muster-daemon has no
+  a pane keeps its last size when its bridge detaches. When Zeno ran herdr, it handed every pane back to herdr's own
+  layout on quit, because herdr kept a PTY at the size its last client set and published no other; zeno-daemon has no
   layout of its own to hand back to, so nothing is handed back.
 - **The shell owns nothing.** Surfaces are disposable renders of a pane channel. A surface attaching to a live pane
   starts with a full repaint and never assumes it saw the start of the stream. Closing a window destroys surfaces
@@ -749,7 +749,7 @@ for this (MIP-3, Fencil: `daemon-protocol-and-versioning`):
 - **Events arrive in order, and a gap is a resubscribe.** Subscribing answers with a snapshot and the number it is
   current to, then every later event in order, with nothing replayed from before it. A client that sees a number
   skipped subscribes again, and the fresh snapshot is the whole repair: the mirror reports only what differs from what
-  it held (`muster-daemon-client`'s `follow`). A reconnect, a daemon that restarted and one replaced by a handoff are
+  it held (`zeno-daemon-client`'s `follow`). A reconnect, a daemon that restarted and one replaced by a handoff are
   the same case.
 - **One event removes a pane**, whether a request closed it or its program ended.
 - **Agent state travels with the pane.** It is a field of the pane's record, on the one stream every other change
@@ -759,7 +759,7 @@ for this (MIP-3, Fencil: `daemon-protocol-and-versioning`):
   for correctness.
 
 The API's events (MIP-10, Fencil: `public-api-subscription-events-and-budgets`) keep these rules and add what a program
-that is not Muster needs:
+that is not Zeno needs:
 
 - **Numbers belong to the subscription.** Each subscription has an epoch of its own and numbers its events from 1, and
   a topic it did not ask for takes no numbers, so a gap means exactly that this client missed something. The snapshot
@@ -804,7 +804,7 @@ first afternoon.
 **A program in a pane can ask too, and a bell never does.** A program's own notification (OSC 9, OSC 777) asks with
 its own words, which is the notification saying why; it stands until somebody looks, the program's later notifications
 raise nothing until then, and a blocked agent outranks it.
-A pane running an agent Muster recognizes is the exception: an agent notifies when it has sat idle or wants permission,
+A pane running an agent Zeno recognizes is the exception: an agent notifies when it has sat idle or wants permission,
 the moments `done` and `blocked` already ask about, so its own notification raises nothing and its state asks instead.
 A bell only marks the pane until somebody looks, because shells ring for trivia. Progress (OSC 9;4) asks nothing and
 is shown with the pane's agent. None of the three is in a daemon's snapshot, so a window that reconnects holds a
@@ -816,31 +816,31 @@ each group, as state in its snapshot and events, and the core asks by that group
 before a program's notification, because addressing the human is the one interruption an agent chooses to make. Every
 message that waits announces again, one banner per group replaced each time, and a group met at launch announces where
 a pane does not: a message to the human waits for the next window rather than being history. Going to it shows the
-group's conversation (below), as `muster msg open` does. When the conversation pane has keyboard focus in the front,
-focused window and its first page of messages has loaded, Muster tells the daemon the human is reading the group
+group's conversation (below), as `zeno msg open` does. When the conversation pane has keyboard focus in the front,
+focused window and its first page of messages has loaded, Zeno tells the daemon the human is reading the group
 (Fencil: `conversation-reading-and-composer-addressing`). The banner comes down when the daemon says nothing waits. A
-pane running `muster msg log --follow` is an ordinary pane, and reads nothing for the human.
+pane running `zeno msg log --follow` is an ordinary pane, and reads nothing for the human.
 
-**While Muster is in front, a message is answered where it is read** (MIP-9, Fencil: `muster-own-message-ui`). Muster
+**While Zeno is in front, a message is answered where it is read** (MIP-9, Fencil: `zeno-own-message-ui`). Zeno
 draws its own banner over the top right of the panes rather than posting the operating system's: the message's first
 lines, its Markdown parsed in the core (`markdown.rs`) into blocks every shell draws alike, and a reply field addressed
 to its author. The core keeps the banners (`banners.rs`), one per group, newest on top, three at most. It fetches the
 message the daemon's notice numbers from the group's log as the human, and posts a reply as the human with the request
-`muster msg post` sends. A banner holds the message it shows, so a reply goes to that author whatever arrives meanwhile,
+`zeno msg post` sends. A banner holds the message it shows, so a reply goes to that author whatever arrives meanwhile,
 and a banner the human is writing in is not replaced: the newer message waits behind it, named. A question's answers are
 buttons in its banner; a pick holds the banner as writing does and goes with the reply, whose body the core composes
-(`posting.rs`), as `muster msg post --answer` does. A reply the daemon kept takes the banner down at once and
+(`posting.rs`), as `zeno msg post --answer` does. A reply the daemon kept takes the banner down at once and
 acknowledges the group through the banner's message (`msg.ack`) when no older message still waits, leaving anything
 newer unread; dismissing a banner still reads nothing (Fencil: `banner-reply-reads`, superseding MIP-9's earlier rule).
 A post has four outcomes - pending, posted, refused, unknown - and an unknown one is never sent again: the core asks
 the group's log once whether it was kept (Fencil: `human-window-send-four-outcomes`). While a reply is on its way the
-banner cannot be dismissed, since it is where the outcome shows. While Muster is not in front, or is in front with no
+banner cannot be dismissed, since it is where the outcome shows. While Zeno is not in front, or is in front with no
 window on screen to draw the banner, the operating system's notification is the pointer back, with no reply in it.
 
 **The banner and the conversation share their messaging.** Both read a group's log through the daemon client's
 `convert::messaging`, where the daemon's wire types become the core's entries, and both post as the human through the
 seam's `session/posting.rs`: one request, one way of settling an unanswered post from the log, one answer per outcome.
-Both name a participant by one rule (`posting::shown`): "you", "Muster", an agent in a pane by its callsign from the
+Both name a participant by one rule (`posting::shown`): "you", "Zeno", an agent in a pane by its callsign from the
 daemon's answers, anybody else by name.
 
 **A conversation is a pane in the daemon's tab tree.** Opening a group focuses its existing pane or makes one
@@ -850,7 +850,7 @@ on a connection of its own, since a follow holds its connection until an entry a
 (`conversation/`): folded runs between agents, merged membership rows, the unread line, a long body cut at 40 lines, and
 the message box's draft and whom it addresses. A question's row carries its answers, and who answered it once somebody
 has; the draft keeps an answer picked from one, whole, by the question's number and the answer's words, and a post of it
-is the answer with the words as a note, carrying `answering`. Muster reads the group for the human once the
+is the answer with the words as a note, carrying `answering`. Zeno reads the group for the human once the
 conversation pane has the keyboard in the focused window and its first page has arrived. A box the human has not touched opens afresh each time the conversation is shown, addressed to
 whoever last wrote to them, since that can change while it is not shown. Its header and rows, its members column and its
 message box travel as three events, because they change at different paces and typing must never send the thread again:
@@ -862,13 +862,13 @@ keeps its draft and any pending post when it moves to another window, including 
 Reopening a closed pane brings back its own draft.
 
 **A quiet pane asks for nobody.** Quiet is a flag on the pane that its daemon keeps, set when the pane is made or
-later (`muster docs agents`, "Out of sight"), for an agent's helpers that the agent watches over messaging. Such a
+later (`zeno docs agents`, "Out of sight"), for an agent's helpers that the agent watches over messaging. Such a
 pane takes no part in the unread set: no banner, and nothing for the chord to whatever asks to go to. That is more
 than a mute does, which keeps panes asking without banners; a person who made a pane quiet has said it is somebody
 else's to watch. Its state still paints, `done` included, because seen-ness is untouched. Made quiet, a pane takes
 down a banner it had; let ask again, it asks silently for the state it is in, as a pane met at launch does. A message
 its agent addresses to the human still notifies, since that banner is the group's and addressing the human was the
-agent's choice. A quiet helper is not left unheard: its daemon tells its parent, from `@muster`, when it blocks, stops
+agent's choice. A quiet helper is not left unheard: its daemon tells its parent, from `@zeno`, when it blocks, stops
 reading its input, or goes idle without having reported to it (MIP-7, Fencil: `helper-notices-to-parent-and-escalation`).
 Once its parent's pane closes, the daemon makes it ask again and tells the person so once, since nobody is left to hear
 from it.
@@ -878,8 +878,8 @@ rule: seen-ness is already computed for exactly that pane, and a finish there is
 So the notification set is the same fold the state is, with the file's answer laid over it.
 
 **Notifying and seen-ness are two sets, deliberately.** Seen-ness decides what a pane *is* and is not a person's to
-configure, beyond marking one unread; the unread set decides what Muster does about it and is. A muted window still paints `done` on its
-borders, still lists it in the roster, and still prints it from `muster window` - what mute takes away is the
+configure, beyond marking one unread; the unread set decides what Zeno does about it and is. A muted window still paints `done` on its
+borders, still lists it in the roster, and still prints it from `zeno window` - what mute takes away is the
 interruption. Folded together, a preference about banners would quietly change the state vocabulary the product is
 built on.
 
@@ -887,12 +887,12 @@ built on.
 a pane somebody looks at, a pane that closes, and a state switched off in the file are all moments the core already
 computes, and a banner outliving any of them is a keystroke that lands somebody on an agent which stopped needing
 them - the exact failure notifying exists to prevent, arriving one step later. A pane that was already `done` when
-the window attached raises nothing at all: Muster witnessed no transition there, so a banner would be Muster
+the window attached raises nothing at all: Zeno witnessed no transition there, so a banner would be Zeno
 announcing history at launch.
 
 **The daemon keeps what waits on the human too, with or without a window** (MIP-10, Fencil:
 `public-api-subscription-events-and-budgets`). The window's attention decides what interrupts a person in front of
-Muster; a program reading the daemon, such as a phone tool deciding whether to push, needs the same facts while Muster
+Zeno; a program reading the daemon, such as a phone tool deciding whether to push, needs the same facts while Zeno
 is closed. So the daemon keeps them as state, in its snapshot and as events: every group where a message waits for the
 human, which it already kept, and every pane asking for them. A pane asks while its agent is blocked or stuck and it is
 not quiet, and a quiet helper asks anyway while its parent cannot hear it, because the parent's pane holds no agent.
@@ -902,9 +902,9 @@ own notification ask only in a window, the daemon has no idea what is on screen,
 parent on another machine holds an agent, so in the daemon its helpers ask until panes travel over the link (MIP-10,
 stage 3).
 
-**Beside it, the human's presence, which only the app can report.** A window attending a daemon reports whether Muster
+**Beside it, the human's presence, which only the app can report.** A window attending a daemon reports whether Zeno
 is in front and when somebody last used it: the last keystroke, paste, scroll or click the shell sent the core, never
-input through the command socket. It reports every 15 seconds, and at once when Muster comes forward or goes behind or
+input through the command socket. It reports every 15 seconds, and at once when Zeno comes forward or goes behind or
 somebody uses it after the daemon last heard of no use for 15 seconds. Each report lasts 45 seconds unless it says
 otherwise, never more than ten minutes, and ends when its connection closes. So a quit or crashed app reads as unknown
 at once and a hung one within 45 seconds, while one report delayed on a loaded machine never reads as the person gone,
@@ -912,12 +912,12 @@ since three heartbeats fit in a report. That answers MIP-10's open question on h
 there is no presence, and what waits keeps accumulating. When the app shows a banner or posts a notification, it tells
 the daemon holding what asked, which passes it on as an event; nothing depends on it.
 
-**Programs read all of it through the API** (`proto/muster_api.proto`): the attention topic carries the panes asking,
+**Programs read all of it through the API** (`proto/zeno_api.proto`): the attention topic carries the panes asking,
 the messages waiting and the presence, and the messages topic every group's metadata, each entry of its log as an event,
 and `msg.history` for pages of it. The human's place in a group and what waits for them there are one event, sent once
 to a subscription hearing either topic, and a subscription gathers its snapshot one lock at a time, everything kept
 under the session's lock in one acquisition and everything under the messages lock in another, so the two topics never
-disagree about what the human has read. Programs act on messages through it too, through the requests `muster msg`
+disagree about what the human has read. Programs act on messages through it too, through the requests `zeno msg`
 sends: `msg.post` posts as the human, with the program's name kept beside the author, and `msg.ack` moves the human's
 place only as far as the message the program showed, so whatever arrived since stays unread at the desk.
 
@@ -964,7 +964,7 @@ asked to see would vanish from the window entirely the moment you closed its las
 a_2HpkpfIfq was about.
 
 Naming is the core's, on the same terms as the ordering: a tab nobody named is captioned by its place in the window's
-count. Each row carries the tab's Muster name beside its place, so reading the roster and acting on what it says are
+count. Each row carries the tab's Zeno name beside its place, so reading the roster and acting on what it says are
 the same vocabulary.
 
 **The order of tabs is the window's, and so is the numbering over it.** Which tabs a window holds, and in what order,
@@ -980,7 +980,7 @@ that the modifier came up. A window of one tab numbers its panes
 instead, because there a first press carries no information. Each row carries the whole chord that reaches it, built
 from the same functions that resolve a press, so the digits drawn and the keys pressed cannot disagree.
 
-Panes also keep a place in the whole window's order, which is what `muster window` prints and `muster focus --place`
+Panes also keep a place in the whole window's order, which is what `zeno window` prints and `zeno focus --place`
 takes. A script needs a number that means one thing, and a chord means one thing or another depending on the press
 before it, so the two are separate requests.
 
@@ -993,11 +993,11 @@ you moved the row, which is the opposite of what the gesture asked for. What it 
 between reading it and pressing it, and the answer to that is elsewhere - a notification names the agent, not the
 chord.
 
-**Arranging the list is arranging the window, and Muster stores no order of its own.** Dragging a row is an ordinary
+**Arranging the list is arranging the window, and Zeno stores no order of its own.** Dragging a row is an ordinary
 intent through the one action path: the daemon rearranges its own tree and the list is a view of that, so
 `view = f(daemon state)` holds and the order survives a restart the way the panes do. The alternative - a
 presentation order in a window's saved arrangement beside tab order and widths - buys free-form insertion at the price of a list
-that no longer says where a pane is on screen, and of Muster owning an ordering the daemon has never heard of.
+that no longer says where a pane is on screen, and of Zeno owning an ordering the daemon has never heard of.
 
 One gesture, two requests, and the choice is the core's. Two panes in one tab exchange places; a pane dropped on a
 row in another tab moves into that tab behind it. The shell knows only which two rows were involved, so it sends
@@ -1021,7 +1021,7 @@ pane, naming the daemon, and a pane made on such a machine joins the tab as that
 
 **A drop onto a tab caption names no pane**, so nothing says where in the tab the pane goes: it lands as a column at
 the right of the tab's tree, where a second machine's part went before a tab was one tree. A tab on the pane's own
-machine alone takes it beside its last pane, as its daemon always has. `muster pane move --tab` is the same request
+machine alone takes it beside its last pane, as its daemon always has. `zeno pane move --tab` is the same request
 from a script.
 
 **Moving the keyboard comes in two axes, and the second is what makes the first a guarantee at all.** Panes and
@@ -1036,7 +1036,7 @@ tree, which crosses machines, and wrap, so between them they reach every pane - 
 directions are geometric: the core lays the tab's one tree out from the ratios it already publishes, and picks the
 pane actually in that direction, requiring it to overlap the source across the direction of travel. They do not wrap, because reachability
 is already covered and predictability is worth more. Asking the daemon was rejected: `BackendChannel::submit` is
-write-only by design, and every future backend would owe us a read to answer a question about an arrangement Muster
+write-only by design, and every future backend would owe us a read to answer a question about an arrangement Zeno
 already holds. A tree walk was rejected too - on a perpendicular split it has to pick a child by position in the tree
 rather than by where it is, so in any asymmetric arrangement it lands somewhere the user did not point at.
 
@@ -1089,7 +1089,7 @@ entry first and marks the pane second. Anybody who finds the first without the s
 is idempotent.
 
 The two can disagree after a request reached one daemon and not the other, or after one of them changed while the
-other was away. One pure function settles it, `muster_core::window_float::reconcile`, and answers plain data: what
+other was away. One pure function settles it, `zeno_core::window_float::reconcile`, and answers plain data: what
 to ask the pane's daemon, and whether to drop the entry.
 
 | The pane's daemon says | The workstation's daemon says | What happens |
@@ -1106,7 +1106,7 @@ to ask the pane's daemon, and whether to drop the entry.
 
 A workstation's daemon applies the table to its own panes after every change to the workspace or to a pane's
 placement, and once at start, which covers a lost `workspace.json`. Between two machines the app applies it, since
-it hears both daemons (`muster-seam/src/session/window_floats.rs`). It does so only from what each daemon has said
+it hears both daemons (`zeno-seam/src/session/window_floats.rs`). It does so only from what each daemon has said
 since it last connected and finished restoring. A mirror kept while a machine is away is a guess, and acting on one
 would hide a pane that is only unreachable. With no app attached, a disagreement between two machines waits
 (`docs/cli/limits.md`).
@@ -1125,7 +1125,7 @@ floats, and the agent list gives each a row under no tab.
 
 ## Input precedence
 
-A keystroke resolves in fixed order: first the Muster keymap - if the chord is bound to an action, dispatch it and
+A keystroke resolves in fixed order: first the Zeno keymap - if the chord is bound to an action, dispatch it and
 stop; otherwise it is reported, with full fidelity, toward the focused pane via the control plane. The wheel is the
 exception: it goes to the surface and to the daemon both (see data plane). The keymap is data in the config file, not
 code.
@@ -1162,7 +1162,7 @@ is discarded. When the daemon closes only the input connection, the window opens
 different run there. After a restart, or with no answer, it reconnects in full, so the callback runs before any input.
 
 The pane shows `Pasting image…` while input is held. Conversion has ten seconds to finish; each upload write
-has ten seconds without progress. After the last upload write, Muster waits up to 120 seconds for the daemon's
+has ten seconds without progress. After the last upload write, Zeno waits up to 120 seconds for the daemon's
 response because SSH may still hold bytes that the local socket has accepted. Cancellation closes that socket,
 and operation ids reject late results.
 
@@ -1175,58 +1175,58 @@ reference. Partial writes are removed. Completed images survive pane close, reop
 ## One action path
 
 Every operation - keybinding, menu, CLI, socket API - dispatches the same action into the same core dispatcher;
-invocation surfaces carry no logic of their own (desiderata: parity by construction). The Muster CLI talks to the
-running app over a local IPC endpoint, and it covers everything Muster does - panes and tabs as well as focus and
+invocation surfaces carry no logic of their own (desiderata: parity by construction). The Zeno CLI talks to the
+running app over a local IPC endpoint, and it covers everything Zeno does - panes and tabs as well as focus and
 arrangement.
 
 **The endpoint is the same schema on a different transport, not a second path.** A window binds
-`~/.muster/state/command-<pid>.sock` and answers a length-prefixed `Request` through the same `dispatch` the C ABI
+`~/.zeno/state/command-<pid>.sock` and answers a length-prefixed `Request` through the same `dispatch` the C ABI
 calls, one request per connection, a thread each so a request waiting on a slow daemon does not hold up a
 caller asking what the window looks like. Nothing there decides anything; a second entry point that made its own
-decisions would be a second Muster.
+decisions would be a second Zeno.
 
 **One request is answered more than once.** A `WatchPanes` keeps its connection open and is sent each change to a
 pane's agent as the window hears it - the same changes the shell is sent as events - until the watch ends or the
 caller hangs up. The one-answer rule was about a caller that runs one command and exits; a caller waiting for an
 agent to finish is the one that does not, and polling `ReadWindow` for it was late by the interval and blind to a
 finish and a new turn between two polls (kan a_2M9T8O6dL). The endpoint routes a watch away from `dispatch`, which has
-one answer to give, and checks once a second whether a quiet watch's caller is still there, so an interrupted `muster
+one answer to give, and checks once a second whether a quiet watch's caller is still there, so an interrupted `zeno
 pane wait` does not hold a thread. A watch is also told when a daemon it follows stops answering and when it is back,
 because nothing about that daemon's panes reaches the window in between (kan a_2P5njTPcm).
 
 **A request about another window's tab is answered by that window.** A tab belongs to exactly one window, and any
 verb works from any window. Every window of an install is a window of one app, so the core finds the window holding
 the tab a request names, or the tab of the pane it names, and answers there; a request that names neither is about the
-window it names in `Request.window` (`muster --window`), else the window holding the tab of the pane it came from, else
+window it names in `Request.window` (`zeno --window`), else the window holding the tab of the pane it came from, else
 the window in front (MIP-6, Fencil: `window-routing-in-protobuf-and-one-socket`).
 
 **A program's `core.` action comes to the app from the daemon.** A program asks a daemon's API, and only a window
 can run a core action, so the app subscribes to each daemon it follows as running them. The daemon sends one such
 app, the attending one first, a `RunCoreAction` on that app's control connection alone, and waits for the
-`CoreActionRan` that answers it. The app runs it on a thread of its own as the request `muster action run` sends from
+`CoreActionRan` that answers it. The app runs it on a thread of its own as the request `zeno action run` sends from
 outside any pane, so the window holding the pane answers, and says what came of it on the same connection.
 
 **One app per install per home, and a pid in the socket name.** The first launch takes a lock, `state/app-<install>.lock`,
-for as long as it runs, and writes its socket into it; a second launch - `open -n`, Finder, an older `muster` - finds it
+for as long as it runs, and writes its socket into it; a second launch - `open -n`, Finder, an older `zeno` - finds it
 held, sends the running app what it was launched to do, and exits (MIP-6, Fencil: `one-process-for-all-windows`). The
 lock is an `flock`, so the kernel lets go when the process ends however it ends. Two installs are two apps with a socket
 each, which is why the socket still carries a pid: a caller has to be able to reach the one it means. Which app a pane
-belongs to is settled when the pane is made: Muster puts `MUSTER_SOCKET` in the environment of that request, beside the
-`MUSTER_PANE` that says which pane it is, and between them a program inside a pane can drive the window it is drawn in
+belongs to is settled when the pane is made: Zeno puts `ZENO_SOCKET` in the environment of that request, beside the
+`ZENO_PANE` that says which pane it is, and between them a program inside a pane can drive the window it is drawn in
 without being configured. The pane outlives that process, so a pane whose app has quit asks the sockets beside its own
 that share its name up to the pid - the app running now - and every request the CLI sends from a pane says which pane it
 came from, so the app answers from the window holding that pane's tab. Before any request the CLI asks each window it
 would try what it is showing: that answer lists every tab the app holds, so of several apps answering, the request goes
-to the one holding the pane, and a pane whose `MUSTER_SOCKET` is gone or unset is still reached. A name kept per
+to the one holding the pane, and a pane whose `ZENO_SOCKET` is gone or unset is still reached. A name kept per
 arrangement was the other way, and
 would have left every pane already running unreachable after the relaunch that brought it in.
 
 **A devenv pane is told a path on the devenv, which the local daemon's SSH master carries back.** A Unix socket
 path means nothing on another machine, so each app asks the master to forward its command socket back to
 `window-<install>-<name>.sock` beside the daemon's own socket over there, and that is what the pane is told. Beside the
-daemon's socket because that directory is Muster's however the daemon was configured; with the install, the daemon
+daemon's socket because that directory is Zeno's however the daemon was configured; with the install, the daemon
 socket's own name, because a development build and the release can both forward there and a pane asking its quit
-window's neighbours must meet only its own Muster's; and with a name minted the way a pane's is, because two laptops
+window's neighbours must meet only its own Zeno's; and with a name minted the way a pane's is, because two laptops
 can attach one devenv and a pid is unique only on its own machine. Asked of the master
 through its control path rather than given at its start: the master exits on any forward it cannot make, and a far
 sshd that refuses this one should cost a program over there its window, not every pane on that machine. Made again
@@ -1234,46 +1234,46 @@ at the same path whenever the master reconnects, so a pane told it before a drop
 taken off the devenv when the window closes. Full trust in both directions is the default, and the socket sshd makes
 is readable only by the devenv's own user.
 
-**The command has to be findable, or the surface is taught rather than discovered.** Muster keeps `~/.muster/bin`,
+**The command has to be findable, or the surface is taught rather than discovered.** Zeno keeps `~/.zeno/bin`,
 points a link in it at the CLI the running app shipped, and gives the directory to every daemon it starts as the
 front of that daemon's `PATH`. A pane is a child of its daemon, so that is every pane. The link is refreshed at each
 launch rather than installed once, because the app it points at moves.
 
-An install now puts a second `muster` on the `PATH` outside Muster, and what keeps that from mattering is
-`$MUSTER_SOCKET` rather than the prepend. Prepending is best effort and measurably so: a login shell rebuilds `PATH`
-from a profile after the daemon has handed one over, and on the machine this was measured on `~/.muster/bin` came
+An install now puts a second `zeno` on the `PATH` outside Zeno, and what keeps that from mattering is
+`$ZENO_SOCKET` rather than the prepend. Prepending is best effort and measurably so: a login shell rebuilds `PATH`
+from a profile after the daemon has handed one over, and on the machine this was measured on `~/.zeno/bin` came
 49th while Homebrew's directory came 20th. It costs nothing, because a pane's window is named by the environment and
 not by which binary answers - either CLI drives the window it is sitting in, and the only difference left is which
-build does the driving, which is a question only across versions. Wanting the prepend to hold would mean Muster
+build does the driving, which is a question only across versions. Wanting the prepend to hold would mean Zeno
 rewriting a person's `PATH` after their own profile had, which is not a thing a terminal should do.
 
 A profile can also drop the directory altogether: Debian's `/etc/profile` sets `PATH` outright for every login shell,
-which is what every devenv pane is. What Muster does after the profile is what Ghostty does, append and never reorder:
+which is what every devenv pane is. What Zeno does after the profile is what Ghostty does, append and never reorder:
 the daemon turns on the shell integration's `path` feature, which appends the `bin/` of its data directory when it is
 missing, and writes the same line into the script a pane's command runs in, which has no integration. That directory
-holds a `muster` which runs the one in `~/.muster/bin`, so the CLI that answers is the one the prepend would have
+holds a `zeno` which runs the one in `~/.zeno/bin`, so the CLI that answers is the one the prepend would have
 found.
 
 The one thing an install does owe the link is cleanup: uninstall deletes the bundle the link points into, and the
 app that would have repaired it is the one that just left.
 
 **It is not a view-layer CLI beside the backend's own.** That was the earlier plan, on the reasoning that herdr had a
-good CLI already and Muster should not reimplement it, and three things sank it. A window can be attached to more
+good CLI already and Zeno should not reimplement it, and three things sank it. A window can be attached to more
 than one daemon, and a backend CLI inside a pane reaches that pane's daemon and no other - so it cannot put a pane on
 the devenv, and cannot answer what the window is showing, because no single daemon knows. Making a pane and landing
 on it is one intent to whoever asked, and splitting it across two CLIs makes the second half unsayable: an
-arrangement made behind Muster's back appears, because view = f(daemon state), but nothing focuses or zooms it and
+arrangement made behind Zeno's back appears, because view = f(daemon state), but nothing focuses or zooms it and
 the caller has no way to ask. And a documented backend-shaped surface becomes the contract whatever this document
 says, because every script and skill written against it is what a replacement would have to provide - which is the
 one thing "we never let one own our contract" rules out.
 
-So Muster's CLI is the agent surface, and the daemon offers no other: `muster-daemon` has no verbs for panes or tabs,
+So Zeno's CLI is the agent surface, and the daemon offers no other: `zeno-daemon` has no verbs for panes or tabs,
 only `report`, for a harness in a pane to say what its agent is doing, `replace`, which hands a running daemon's
-panes to a successor, and `ssh`, Muster's port of `ghostty +ssh`, which Ghostty's shell integration calls when a
+panes to a successor, and `ssh`, Zeno's port of `ghostty +ssh`, which Ghostty's shell integration calls when a
 pane runs `ssh`.
 
 What that CLI is *not* is a verb-per-backend-verb translation. It is shaped to intents, one call each, because that is
-where the knowledge lives: `muster pane new --run` puts the command in the request that makes the pane, so the daemon
+where the knowledge lives: `zeno pane new --run` puts the command in the request that makes the pane, so the daemon
 starts it before anything could be typed, and nobody scripting "make a pane and run this in it" has to find out that
 typing it into a fresh pane races the shell's first prompt.
 
@@ -1285,10 +1285,10 @@ the rest of it is a mirror, and a mirror nobody has heard from in an hour looks 
 
 On macOS a keybinding *is* a menu item, because that is where the platform dispatches a key equivalent. Matching
 chords before the pane sees them would take shortcuts the user rebound in System Settings and make them mean
-something else, and would hide from every menu what the app can do. So the menu is where Muster's own actions live,
+something else, and would hide from every menu what the app can do. So the menu is where Zeno's own actions live,
 and each item does nothing but dispatch.
 
-The menu is therefore also where a press is written down. A chord Muster consumes never reaches a pane, so
+The menu is therefore also where a press is written down. A chord Zeno consumes never reaches a pane, so
 `input.key` has nothing to record and the action's own effect is the only trace it leaves. Eight `pane.font_size`
 records 100 ms apart read as a replay bug for an evening; they were one person holding ⌘+. So a dispatch writes
 `input.bound.action` before it dispatches: the action's name, the chord as it was actually pressed, whether the key
@@ -1370,21 +1370,21 @@ prose somebody reads under pressure can be reviewed as prose.
 **A problem can offer its remedy as a button, and only where clicking it without reading is safe.** The remedy is a
 request with its pane already named, carried on the problem and sent back by the shell exactly as it arrived, so the
 shell decides nothing about it. A remedy one click away and wrong is worse than a sentence, because the sentence is
-read first, so the line is drawn at things Muster would do on its own, that touch only what this window owns, or that
+read first, so the line is drawn at things Zeno would do on its own, that touch only what this window owns, or that
 another window can undo the same way: a reattach for a pane no bridge ever dialed, for one whose connection went, for
 one that stopped painting, and for one another window took over, which that window takes back with its own Reattach.
 That last one was a sentence once, and a pane with an error and no way out read as dead, so somebody closed a live
 session over it (kan a_3B5srHrMw); it is a warning now, since nothing is broken. A refused pane gets none, because
 nothing displaced this window there and a reattach takes the pane from whatever already held it, which may be a window
-somebody is looking at (kan a_2IQsToWVW). Neither does a refused config, since Muster has no request that opens a
-file, nor a machine that is away, where the remedy is the network rather than anything Muster can do.
+somebody is looking at (kan a_2IQsToWVW). Neither does a refused config, since Zeno has no request that opens a
+file, nor a machine that is away, where the remedy is the network rather than anything Zeno can do.
 
 **The same watch asks for another bridge, timed from when the shell started the last one.** The shell builds a bridge
 when the number a view carries for a pane moves, and reports `BridgeStarted` once it has acted on it. A pane whose
-started bridge has not dialed three deadlines later is asked for again. Timed from Muster's own ask instead, a loaded
+started bridge has not dialed three deadlines later is asked for again. Timed from Zeno's own ask instead, a loaded
 machine whose shell ran minutes behind was asked nine times in two minutes and had bridges replaced that were only slow
-to spawn (kan a_2YBZU4Ujx), so Muster also asks nothing more on its own for a pane whose last ask has not been
-started. A person's `muster pane reattach` always asks, since it is the way back for a shell that never started one,
+to spawn (kan a_2YBZU4Ujx), so Zeno also asks nothing more on its own for a pane whose last ask has not been
+started. A person's `zeno pane reattach` always asks, since it is the way back for a shell that never started one,
 and so does a replacement for a bridge that ended.
 
 **And a daemon that answers again gets bridges for its dark panes at once.** Bridges started while a devenv's tunnel
@@ -1394,7 +1394,7 @@ has dialed rather than telling the person to check a connection that is back (ka
 
 Nothing renders an intent optimistically. A split, a close, a focus and a divider drag are all requests, and what
 came of them arrives as the next published view - so a window can never show an arrangement no daemon agreed to. The
-one thing an intent may settle locally is where Muster's own keyboard lands, because that is Muster's state and not
+one thing an intent may settle locally is where Zeno's own keyboard lands, because that is Zeno's state and not
 the daemon's: a split hands back the pane it made, and that pane takes the keyboard, because that is what pressing
 the key meant.
 
@@ -1479,15 +1479,15 @@ is always sent. Discrete operations such as New Tab keep every request instead.
 
 **Input never waits at all.** Every keystroke, click and paste goes to the daemon on the input connection, which is
 never answered: events queue for a writer thread, and a queue full enough to mean the daemon has stopped reading drops
-an event rather than freezing the window (`muster-daemon-client`'s `input`).
+an event rather than freezing the window (`zeno-daemon-client`'s `input`).
 
 ## Messages between agents
 
 Agents post to each other through the daemon on their own machine, not through a window (MIP-4, Fencil:
-`muster-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`). The rules - participants, groups, each group's
-log and policy, every participant's place in it, the guard, and who is due a wake - are `muster-msg`, a crate that knows
+`zeno-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`). The rules - participants, groups, each group's
+log and policy, every participant's place in it, the guard, and who is due a wake - are `zeno-msg`, a crate that knows
 a pane only as a name and knows nothing of protobuf or files, so they are tested as conformance cases
-(`corpus/conformance/messaging.json`) with no daemon running. `muster-daemon` hosts it behind the `msg` requests, under
+(`corpus/conformance/messaging.json`) with no daemon running. `zeno-daemon` hosts it behind the `msg` requests, under
 a lock of its own so that a post never waits behind the pane tree, keeps each group's log in `<install>.msg/` beside its
 socket, synced before a post is answered, and delivers wakes after releasing that lock, because a wake is a connection
 to another process that may be slow or gone.
@@ -1504,7 +1504,7 @@ period ending, a Return due again, or five seconds while a prompt holds a draft 
 `messaging-push-wakes-and-coalescing`, `doorbell-empty-prompt-guard`).
 
 **An agent whose hooks read in the last five minutes is not rung while it works.** Claude Code's, Codex's, OpenCode's
-and Antigravity's adapters call `muster-daemon report --read-messages at-work` (after tool calls in Claude Code, Codex
+and Antigravity's adapters call `zeno-daemon report --read-messages at-work` (after tool calls in Claude Code, Codex
 and OpenCode, and before each model call in Antigravity), which reads, on the same connection, the agent's messages
 from each group holding one delivered at once, and hands them to the model. The read moves nothing; the report moves
 the agent's place only once it has printed them, so a hook that gave up or failed leaves them unread. The daemon notes
@@ -1520,8 +1520,8 @@ daemons call each other over that connection (`messages/peer.rs`), including whi
 sends its members' joins, leaves and posts in a group kept elsewhere to the group's home, which numbers the entry,
 checks the guard against the cursor the post brought, and sends the entry on to every other machine with a member. Each
 daemon wakes only its own members. Each machine writes its own members bare and another's as `name@machine`, and
-whatever crosses the link is turned into the receiver's names on arrival. That happens in `muster-msg`, so the rules are
-tested with two services and no daemon (`crates/muster-msg/tests/msg/across.rs`). While a link is down, a change to a
+whatever crosses the link is turned into the receiver's names on arrival. That happens in `zeno-msg`, so the rules are
+tested with two services and no daemon (`crates/zeno-msg/tests/msg/across.rs`). While a link is down, a change to a
 group kept elsewhere is refused at once, naming the machine. Replicas are not kept on disk, so a daemon that starts
 holds each group a cursor names as an empty replica until a link comes up and refetches it, a page of at most 8 MiB of
 bodies at a time, since a link carries 16 MiB in a frame and a log is never cut short. Every name a peer sends is
@@ -1545,32 +1545,32 @@ has stopped reading waits until it reads, and a ring it stopped before taking en
 The `stalls` plugin runs the group watch on the group's home. A message that has waited unread for 2 minutes on an
 agent that is not working holds up its group. The home records the group as it stood (`plugin.stalls.stalled`),
 then wakes the member once more if its last wake never landed, and otherwise tells whoever posted what waits why,
-once, in a message from `@muster`. That name is reserved like `@human`, is never addressed, and its messages never
+once, in a message from `@zeno`. That name is reserved like `@human`, is never addressed, and its messages never
 count toward a stall, so nothing rings in a loop. Members waiting on each other with everything read are not watched:
-that is also what a finished group looks like (MIP-4, Fencil: `messaging-stuck-panes-and-muster-author`).
+that is also what a finished group looks like (MIP-4, Fencil: `messaging-stuck-panes-and-zeno-author`).
 
 **Messaging is one of two request paths that do not run through the core.** Messaging has to work with no window
-open, and the core lives in the app, so `muster msg` dials the daemon itself: `$MUSTER_DAEMON_SOCKET`, which every pane has,
+open, and the core lives in the app, so `zeno msg` dials the daemon itself: `$ZENO_DAEMON_SOCKET`, which every pane has,
 or else this install's daemon. A window that shows messages will send the same requests, which is parity by the same
 construction the core gives everything else. The command, its namespace and its verbs are spelled once, in
-`muster-daemon-proto`'s `messaging` module, which the CLI's grammar, the daemon's wake text and every refusal naming
+`zeno-daemon-proto`'s `messaging` module, which the CLI's grammar, the daemon's wake text and every refusal naming
 the next command all read - so a rename is one edit.
 
-**The other is a window's questions about panes when no window answers.** `muster window` and the pane verbs whose
+**The other is a window's questions about panes when no window answers.** `zeno window` and the pane verbs whose
 answer the daemon holds - reading, typing into, waiting on and compacting a pane, and making, naming, hiding, showing,
-quieting and closing one on this machine, as `docs/cli/overview.md` lists them - ask the same daemon when `$MUSTER_SOCKET` names a window that is not there, or none is listening: on
-an SSH devenv nothing forwards a window to, or in a pane whose window has quit with no other window of that Muster
+quieting and closing one on this machine, as `docs/cli/overview.md` lists them - ask the same daemon when `$ZENO_SOCKET` names a window that is not there, or none is listening: on
+an SSH devenv nothing forwards a window to, or in a pane whose window has quit with no other window of that Zeno
 open. A window that takes the connection and does not answer what it is showing within two seconds (ten for a verb
 the daemon cannot answer instead) counts as not there, because a devenv's forward of a sleeping laptop does exactly that; nothing but that question was sent to it,
 so passing it over cannot send a request twice. The CLI builds the window's own
 answers from the daemon's records, so one renderer prints both. It stays a second path in transport only: the rules
-the window applies on the way - paging to a pane's newest rows (`muster-daemon-proto`'s `pane_text`), counting rows
-and confirming a send (`muster-core`'s `pane_text`), and which states end a wait (`AgentState::counts_as`) - are
+the window applies on the way - paging to a pane's newest rows (`zeno-daemon-proto`'s `pane_text`), counting rows
+and confirming a send (`zeno-core`'s `pane_text`), and which states end a wait (`AgentState::counts_as`) - are
 the same functions on both paths rather than copies of them.
 
 ## The renderer seam
 
-The renderer gets the same treatment as the backend: a narrow contract in Muster's terms - create a surface in a
+The renderer gets the same treatment as the backend: a narrow contract in Zeno's terms - create a surface in a
 region, run a pane channel into it, resize it, search it, read its grid (the test oracle) - and nothing
 libghostty-shaped escapes the seam.
 
@@ -1587,24 +1587,24 @@ libghostty, not a choice - re-verify on upgrades, and revisit if upstream grows 
 **A surface belongs to its pane, not to the tab showing it.** One per pane per window, held by the shell for as long
 as the pane's daemon holds the pane, and lent to the tab while it shows it. It follows from the line above:
 a bridge is a surface's command, so a surface torn down when its tab went off screen took the bridge with it, and
-every switch back paid for a new attach and its replay. When Muster ran herdr a remote bridge was also an `ssh` exec,
+every switch back paid for a new attach and its replay. When Zeno ran herdr a remote bridge was also an `ssh` exec,
 measured at 444-561ms a switch against 29-59ms for a local pane. The rule also keeps a pane drawn twice from
 becoming two bridges dialing one pane, which the daemon allows only as a takeover. What it costs is one bridge and one
 stream per pane rather than per pane on screen; the roster is what says a pane has closed, and that is when its
 surface goes.
 
-**Appearance crosses this seam in Muster's words, and reads no file belonging to another application.** Muster
+**Appearance crosses this seam in Zeno's words, and reads no file belonging to another application.** Zeno
 called `ghostty_config_load_default_files` until 2026-08-16, so a Ghostty config on disk decided what a pane looked
 like - which left the renderer the one dependency not behind the contract, since a replacement would have had
-nothing to read. What replaced it is `[font]`, `[colors]` and `[cursor]` in `~/.muster/config.toml`, parsed and
+nothing to read. What replaced it is `[font]`, `[colors]` and `[cursor]` in `~/.zeno/config.toml`, parsed and
 refused by the core, published on one `Appearance` read, and translated by the shell for whichever renderer is
-behind the seam. One function in `MusterRenderer` knows a ghostty config key exists, and no ghostty spelling
-appears in `crates/`, in the schema, or in the corpus - `hollow` is Muster's word and `block_hollow` is the
+behind the seam. One function in `ZenoRenderer` knows a ghostty config key exists, and no ghostty spelling
+appears in `crates/`, in the schema, or in the corpus - `hollow` is Zeno's word and `block_hollow` is the
 translation's problem.
 
 The vocabulary names what a person may change, and nothing else: every value is optional, and absent means the
-renderer's own default rather than one Muster invented. That is deliberate and it is a stated limit rather than a
-gap. Muster has no opinion about which monospace font a machine has, and a sixteen-entry default palette written
+renderer's own default rather than one Zeno invented. That is deliberate and it is a stated limit rather than a
+gap. Zeno has no opinion about which monospace font a machine has, and a sixteen-entry default palette written
 into the core would be a transcription of somebody else's rather than a decision - so a replacement renderer
 supplies its own defaults for anything unnamed.
 
@@ -1613,10 +1613,10 @@ API has no setter, so the shell writes a derived config file and hands over its 
 (`docs/observations/libghostty-9f9b8d1d.md` section 9). A synthesized argv works too and needs nothing on disk, but
 `ghostty_init` assigns process-global state and so can only be done once - a file serves both the first launch and
 every reload after it, and one mechanism cannot disagree with itself. The derived file is state, lives in
-`~/.muster/state/` beside the saved arrangements, and is rewritten every launch; it is also the answer to "what did Muster actually tell the
+`~/.zeno/state/` beside the saved arrangements, and is rewritten every launch; it is also the answer to "what did Zeno actually tell the
 renderer", which is the first question when a colour does not take.
 
-The backend seam needs no such file, because muster-daemon takes its settings as requests on its control connection
+The backend seam needs no such file, because zeno-daemon takes its settings as requests on its control connection
 (the shape, above).
 
 ## Pane bodies
@@ -1644,22 +1644,22 @@ view. See the [canvas web view decision](../.fencil/decisions/canvas-web-view.to
 
 The policy is a set of permissions the core derives from the document's kind and `canvas_policy`
 (`CanvasPolicy::for_document`): whether scripts run, whether the page may use the network, whether
-it must run under the platform's strictest web content mode, whether it gets `window.muster`,
+it must run under the platform's strictest web content mode, whether it gets `window.zeno`,
 whether it may navigate, and whether its storage persists. Only an HTML document gets anything:
 scripts, the network and the bridge under `unrestricted`, scripts in the strict mode under
 `offline`, nothing under `no-scripts`. A Markdown or image page gets nothing under any setting,
-because Muster builds it, often from a file nobody vetted. A page kept off the network may load
-only from `muster-canvas:`, `about:`, `blob:`, and `data:`.
+because Zeno builds it, often from a file nobody vetted. A page kept off the network may load
+only from `zeno-canvas:`, `about:`, `blob:`, and `data:`.
 
-A URL document is the one kind whose page Muster does not build. Under `unrestricted` the core
+A URL document is the one kind whose page Zeno does not build. Under `unrestricted` the core
 returns the URL in place of a page, with scripts, the network, navigation and persistent storage
 allowed and the bridge refused; under any other setting it returns a page of its own saying which
 setting refused the URL, with a Markdown page's policy. The shell loads the URL in the same web
 view with none of what it installs for a local page: no scheme handler, no user script, no
 message handler, no content rules. Website data goes to one `WKWebsiteDataStore` per install,
-identified by a UUID derived from the Muster home. The four navigation actions are core actions
+identified by a UUID derived from the Zeno home. The four navigation actions are core actions
 that end as a `CanvasStepRequested` event to the window drawing the pane, so a chord, the menu,
-the strip's buttons and `muster canvas reload` take one path. For a canvas on an SSH machine the
+the strip's buttons and `zeno canvas reload` take one path. For a canvas on an SSH machine the
 shell asks the core, with `CanvasForward`, to forward the port of each loopback address the main
 frame goes to. The coordinator tags the forward with the canvas's pane and frees it when the
 pane closes, as it does for a link clicked in a terminal. `CanvasForward` is refused from the
@@ -1667,7 +1667,7 @@ command socket, and a URL from that socket is refused while `open_urls` is `deny
 written to the run log or to telemetry: `canvas_url.requested` carries the scheme, host and
 origin, as `open_url.requested` does.
 
-The macOS shell serves each page from `muster-canvas://<pane-id>/` through a URL scheme handler,
+The macOS shell serves each page from `zeno-canvas://<pane-id>/` through a URL scheme handler,
 which gives the page an origin of its own. For a page kept off the network it installs the
 resource rules before loading and runs scripts only under WebKit's Lockdown Mode; for a page
 allowed the network it installs no rules and lets frames load. Under every policy it cancels a
@@ -1678,15 +1678,15 @@ latest known revision. The WebKit observations for
 [macOS 26.4.1](observations/webkit-21624.1.16.11.4.md) and
 [macOS 27.2.1](observations/webkit-22625.2.8.11.9.md) explain the policy's constraints.
 
-A page whose policy gives it the bridge has `window.muster`, through which it posts a message as
+A page whose policy gives it the bridge has `window.zeno`, through which it posts a message as
 its canvas and runs a plugin's action (`docs/cli/canvas.md`). The page is a document a model
 wrote, which may load scripts and frames from anywhere, so each of the three layers a call
 crosses checks it without trusting the one before:
 
-- **The shell** defines `window.muster` with a user script in the main frame, and registers the
+- **The shell** defines `window.zeno` with a user script in the main frame, and registers the
   message handler behind it, only for a page with the bridge. `WKCanvasBrowser.admit` takes a
   message as a call only from the main frame of its own web view, at the origin
-  `muster-canvas://<this pane>`, carrying a token the script was given for the document shown
+  `zeno-canvas://<this pane>`, carrying a token the script was given for the document shown
   now. WebKit lets every frame reach a handler in the page's world, so the frame and origin
   checks are what stop a document the page embeds from acting as the canvas.
 - **The core** takes the request `CanvasBridgeCall` from a window and refuses it from the command
@@ -1697,7 +1697,7 @@ crosses checks it without trusting the one before:
   caller `PLUGIN_CALLER_CANVAS`, and checks again that the pane is an HTML canvas it holds. It
   refuses a `core.` action and arguments over 64 KiB, because its socket is a door of its own.
 
-A canvas's post is appended as a non-member's, the way Muster's own posts are. The canvas joins
+A canvas's post is appended as a non-member's, the way Zeno's own posts are. The canvas joins
 no group: a member that never reads would hold its group up and invite replies nothing would
 see. The post carries `author_kind = canvas`, and a post addressed to a canvas is refused at
 every door. An action run for a canvas counts as started by a person at a window, so its handler
@@ -1706,7 +1706,7 @@ with how the action ended. See the
 [canvas web view decision](../.fencil/decisions/canvas-web-view.toml).
 
 An HTML page's script errors travel the same three steps, and need no bridge: they are collected
-under every policy in which the page's scripts run. A user script in Muster's own content world
+under every policy in which the page's scripts run. A user script in Zeno's own content world
 listens in the main frame for a script that did not parse, an uncaught exception and an
 unhandled rejection, and `WKCanvasBrowser.admitScriptError` applies the bridge's checks of
 frame, origin and token. The canvas view draws a banner of its own above the page and sends
@@ -1745,8 +1745,8 @@ were, with their widths, without taking the keyboard from whoever is typing by t
 slow devenv a window that did not appear for a minute and a half.
 
 Liveness needs an active probe - the control plane is legitimately silent when nothing happens - and how it probes
-is an implementation choice. Version skew between Muster and a daemon is detected at attach and surfaced plainly.
-Sessions survive anything Muster does: a broken Muster must never strand a session (see also geometry, above).
+is an implementation choice. Version skew between Zeno and a daemon is detected at attach and surfaced plainly.
+Sessions survive anything Zeno does: a broken Zeno must never strand a session (see also geometry, above).
 
 **A fourth state, and the one that is easy to get wrong: the daemon answered, and the session it describes is not the
 one we knew.** A daemon that restarts brings back every tab, name and directory from its saved state, with a new shell
@@ -1754,15 +1754,15 @@ in each pane - or the pane's agent resumed in its session, where its harness rep
 the old processes, and says in a `restored` event what it could not bring back; a daemon whose saved state it could not
 read starts empty (MIP-3, Fencil: `daemon-state-file-persistence`, `daemon-restart-resumes-agents`). Every test for
 "connected" passes in each case, and rendering an empty session as though the user closed everything is the worst
-available answer. It belongs to Muster because no daemon can know what a window was showing.
+available answer. It belongs to Zeno because no daemon can know what a window was showing.
 
 So the mirror keeps which run of the daemon it holds (`instance`), and a snapshot from a different run is compared with
 the panes it held: a pane back under its name was started again if that run brought its panes back from its file
 (`restored_from_file`, which a run keeps for its whole life so a window that reconnects late still learns it), and one
 missing was lost. A handover is a new run too, with every process still running, and says nothing. A run still
 restoring is judged once it says it has finished, or every pane not back yet would read as lost
-(`crates/muster-core/src/mirror/restart.rs`). What it cost - how many panes started again, which were lost, which
-agents the daemon resumed in their sessions and which stopped - is the machine's `detail` in `muster window` for the rest of the run, once per restart rather than on
+(`crates/zeno-core/src/mirror/restart.rs`). What it cost - how many panes started again, which were lost, which
+agents the daemon resumed in their sessions and which stopped - is the machine's `detail` in `zeno window` for the rest of the run, once per restart rather than on
 every reconnect, and the connection itself stays `connected`, because it is. A resumed agent is told apart by its pane coming back
 with the resume as its command, which a restored pane otherwise never has. While the restart still needs somebody it
 is also a warning in the window's problem list and a row for the machine in the agent list, whose tooltip says what it
@@ -1770,15 +1770,15 @@ cost: while a pane whose agent it stopped is still open without one, or while a 
 what it held holds nothing. An agent found again, the pane closed, or a pane made on the empty machine takes both
 down. Panes that did not come back hold nothing up - the window has no row for them to act on - and nor do shells that
 only started again, so a restart that stopped no agent raises no warning at all. Rebuilding is
-the daemon's file and `resume_agents` already doing it; Muster says what they could not bring back rather than keeping
+the daemon's file and `resume_agents` already doing it; Zeno says what they could not bring back rather than keeping
 a second copy to restore from.
 
 **A connection dropping costs a pane its bridge, and the bridge is what has to come back.** The row below saying a
 dropped connection loses nothing is about the daemon, which keeps running with the agent in it; the near side gives
 up, because a remote bridge's stream rides the ssh forward and ends with the route. So a bridge that ended is replaced
 while its daemon still holds its pane, and the interval between one ending and the next tells a connection that
-blinked from a pane nothing will fix - three replacements inside half a minute and Muster stops and says why
-(`crates/muster-core/src/respawn.rs`). Two things make that harder than it sounds. The exits arrive before the tunnel
+blinked from a pane nothing will fix - three replacements inside half a minute and Zeno stops and says why
+(`crates/zeno-core/src/respawn.rs`). Two things make that harder than it sounds. The exits arrive before the tunnel
 is reported down rather than after, so nothing may key on the reopen. And the far machine refuses the replacement: a
 pane has one bridge at a time, and the stream from before the drop stays open over there until its ssh notices, so a
 replacement re-attaches with `--takeover`, which a first bridge never does, because the pane it would take could be
@@ -1789,7 +1789,7 @@ on a bridge whose stream write makes no progress for 30 seconds, and a bridge st
 surface stops reading the pty - which every surface in a window does while the window's main thread is paging, because
 libghostty's readers wait on a mailbox only that thread drains. Nothing is wrong with that bridge or its surface, and
 exiting would cost a new surface for each, so the bridge attaches again and the replay redraws what was missed
-(`crates/muster-bridge/src/daemon.rs`). A stream lost again within ten seconds, or an attach that fails, ends the
+(`crates/zeno-bridge/src/daemon.rs`). A stream lost again within ten seconds, or an attach that fails, ends the
 bridge as before, saying the loss rather than the refusal, so the replacement policy above still judges a bridge that
 keeps losing its stream.
 
@@ -1811,12 +1811,12 @@ exactly like this until it paints again. When the pane's daemon says its program
 names that program and offers no reattach, since the pane and its bridge are fine; a warning raised before the daemon
 knew is said again in those words.
 
-**How the app finds out a bridge has died is Muster's own business, not the renderer's.** libghostty offers a
+**How the app finds out a bridge has died is Zeno's own business, not the renderer's.** libghostty offers a
 `close_surface` callback and it does not arrive: a dead pane sits on libghostty's own "Process exited. Press any
 key" screen, which is the surface being held open rather than the host being asked to close it, so for two releases
 the replacement policy above was written, covered by the corpus, and reachable from nothing (kan a_2IRcMjFs0). What
-Muster watches instead is the socket it bound for the pane and the bridge dialed back on
-(`crates/muster-seam/src/bridge_link.rs`). That connection ends when the process does, whether it exited, was killed,
+Zeno watches instead is the socket it bound for the pane and the bridge dialed back on
+(`crates/zeno-seam/src/bridge_link.rs`). That connection ends when the process does, whether it exited, was killed,
 or lost the machine it was running on, and it needs no cooperation from the renderer or the daemon. The bridge writes
 one sentence there before it goes, saying which ending this was, because the answer differs: a refused attach is worth
 taking the pane over for, a pane another bridge took over is not, and a pane the daemon says no longer exists -
@@ -1824,13 +1824,13 @@ which is what a bridge hears when its pane is closed under it - is worth no brid
 second source rather than the one that matters, and a pane whose bridge is already known gone ignores the second
 arrival.
 
-**Every answer says what happened, and a decline is never dressed as a success.** muster-daemon answers each change
+**Every answer says what happened, and a decline is never dressed as a success.** zeno-daemon answers each change
 with one of four outcomes: done, already so, refused because the thing named does not exist, or refused for a stated
-reason (`proto/muster_daemon.proto`, `Outcome`; history in MIP-3, section 9). The adapter reads the first two as
-success and the others as Muster's own `Refusal`, one decision serving the keyboard and the CLI, because both reach the
+reason (`proto/zeno_daemon.proto`, `Outcome`; history in MIP-3, section 9). The adapter reads the first two as
+success and the others as Zeno's own `Refusal`, one decision serving the keyboard and the CLI, because both reach the
 adapter by the same route. Already so is a success because the state the caller asked for holds - a resize against a
 pane already at its limit, say - while a change that did not happen is a refusal, and answering it with a success would
-tell the caller something untrue. When Muster ran herdr, this took reading a reason herdr put beside an ordinary
+tell the caller something untrue. When Zeno ran herdr, this took reading a reason herdr put beside an ordinary
 answer, since herdr answered a zoom, swap, move or resize it had considered and not performed as a success, and the one
 symptom was a window that did not move.
 
@@ -1841,19 +1841,19 @@ and because the layer that can honestly answer each is different.
 
 | | what is lost | who can help |
 |---|---|---|
-| Muster quits or crashes | nothing | nobody needs to; the daemon owns the PTYs, and holds the panes' permissions with them |
+| Zeno quits or crashes | nothing | nobody needs to; the daemon owns the PTYs, and holds the panes' permissions with them |
 | the connection drops (VPN, lid, SSH) | nothing; the view goes stale and resyncs | the degradation model above |
 | the daemon restarts | every process; titles; whatever a pane printed since its history was last saved | the daemon restores its tabs, names and directories, and each pane's saved scrollback above its new shell; the window says what was lost |
 | the machine reboots | the same, plus the daemon must come back | the window starts a daemon it manages again once it stops answering; then as above |
 | the machine is gone | local work only | remote daemons keep running |
 
-**A tab that spans two machines is written down on both, so no tab depends on a file of Muster's.** A tab holding a
-laptop pane beside a devenv pane is a part on each daemon, and each part carries the tab's one Muster name, so each
+**A tab that spans two machines is written down on both, so no tab depends on a file of Zeno's.** A tab holding a
+laptop pane beside a devenv pane is a part on each daemon, and each part carries the tab's one Zeno name, so each
 daemon restores its part under that name (MIP-3, Fencil: `daemon-state-file-persistence`). Each part also keeps the
 tab's whole tree, the other machines' panes in it as leaves it carries through every save, restore and handoff, so the
 tab comes back the shape it was (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`). Only the order of a
-tab's parts is Muster's, in the window's arrangement, and their widths for a tab whose machines are too old to keep the
-tree. That closed the weaker tier MIP-2 accepted, where the grouping lived in `~/.muster/state/names.toml` and nowhere
+tab's parts is Zeno's, in the window's arrangement, and their widths for a tab whose machines are too old to keep the
+tree. That closed the weaker tier MIP-2 accepted, where the grouping lived in `~/.zeno/state/names.toml` and nowhere
 else.
 
 Two states it answers either way. **A daemon restarts:** it returns every tab, each pane's name and each pane's
@@ -1862,14 +1862,14 @@ directory, not the processes - an agent whose harness reported its session comes
 tab's machines is unreachable:** the tab opens showing the panes it can reach rather than refusing to open, which is the
 rule the mirror already follows for a stale daemon applied to a tab, with a placeholder in the place of each pane it
 cannot, so nothing moves when that machine answers (MIP-8, Fencil: `spanning-tab-unreachable-machine`). A placeholder
-offers Remove from Tab, which `muster pane remove` also does, and a machine taken out of the config leaves every tab at
+offers Remove from Tab, which `zeno pane remove` also does, and a machine taken out of the config leaves every tab at
 the next launch; a part removed either way comes back as a tab of its own if its machine answers again (MIP-8, Fencil:
 `spanning-tab-departed-machine`).
 
 **The first row used to have an exception, and what closed it is the daemon being a helper application.** macOS
 charges a protected request - a folder, the camera, AppleScript, the local network - to the *responsible* process.
-For a pane's program that used to be the Muster which started its daemon, and only while that Muster was alive:
-every surviving pane became its own responsible process the moment the app exited, a later Muster could not adopt
+For a pane's program that used to be the Zeno which started its daemon, and only while that Zeno was alive:
+every surviving pane became its own responsible process the moment the app exited, a later Zeno could not adopt
 them, and a permission therefore behaved one way before the first relaunch and another way after it, under two
 names and with no prompt saying which case you were in. Starting the daemon through Launch Services makes it its own
 responsible process from its first instant, so every pane it ever makes is charged to one subject that outlives every
@@ -1906,7 +1906,7 @@ no alternate screen, no keyboard protocol state and no title. A file that is mis
 pane its history and nothing else, and says so in the log (`daemon.scrollback.unreadable`). A pane's file is deleted
 once the pane can no longer come back. Replacing a daemon while its panes run needs none of this, since the
 processes and their screens are handed over. `persist_scrollback = false` turns it off and deletes the files
-(`docs/configuration.md`; `crates/muster-daemon/src/scrollback.rs`).
+(`docs/configuration.md`; `crates/zeno-daemon/src/scrollback.rs`).
 
 Session transcript provenance is a live observation. A handoff can carry it with the session.
 A cold restart can resume the saved session, and its transcript provenance comes from a fresh
@@ -1962,10 +1962,10 @@ strictly: it is a verb, whose use the daemon asked writes to its journal before 
 log leaves behind, so it never posts one use twice. A daemon that sends a post to another machine's home writes down
 where it sent it, synced through a power loss before the post leaves, so asking again goes to the same home.
 
-**Muster's own durable state is composition, plus what the window looks like.** Composition is which daemons are
+**Zeno's own durable state is composition, plus what the window looks like.** Composition is which daemons are
 attached, which tabs the window holds and in what order, which of them is on screen, and how each divides between the
 machines holding panes in it. Beside it, in the same file and under a table of its own, is the window's own chrome: whether the roster is open and how wide, how far the text is sized from what the
-config asked for, how big the window is, and whether it is full-screen. Everything else Muster holds is derived.
+config asked for, how big the window is, and whether it is full-screen. Everything else Zeno holds is derived.
 That is a few hundred bytes, and its smallness is the point: the shell owns nothing, so there is nearly nothing to
 save.
 
@@ -1983,15 +1983,15 @@ easy to break in one line - **nothing writes the file before the window has open
 opened is empty, and a shell reports its frame the moment the window exists, which is before it asks the core to
 open anything.
 
-**One arrangement per window.** They live under `~/.muster/state/<install>/windows/`, one file each. Every window
+**One arrangement per window.** They live under `~/.zeno/state/<install>/windows/`, one file each. Every window
 of an install is a window of one app, which holds `state/app-<install>.lock` for as long as it runs, so no other
 process can be writing an arrangement this app has not opened. A window that is not asked for by name takes the most
-recently written arrangement no window of the app has open - the window Muster comes back to, and the one closed last
-when another is open. `muster window new` and ⌘N take an arrangement nothing has ever held. Reopening a closed window,
+recently written arrangement no window of the app has open - the window Zeno comes back to, and the one closed last
+when another is open. `zeno window new` and ⌘N take an arrangement nothing has ever held. Reopening a closed window,
 by name or by going to one of its tabs, names its arrangement outright.
 
 Two things stand on that. The file has a single writer, where before every window shared one and whichever published
-last decided what came back. And a window that closes leaves something to come back to, which is what `muster window
+last decided what came back. And a window that closes leaves something to come back to, which is what `zeno window
 reopen` reads.
 
 **The workstation's daemon keeps this state too, and the app and the daemon follow each other.** The decision is that
@@ -2013,11 +2013,11 @@ say: the change is answered and kept in memory, the daemon logs it, and the next
 again. A daemon that starts from an older or a damaged file can therefore report a lower `workspace_rev` than a
 client last saw, which is why a client takes the snapshot of each new connection as the state. A live handoff carries it in the handoff itself, with
 the screens the shell last reported, which are never written to the file because they describe hardware that may be
-gone at the next start. A file from a newer Muster is left alone and the store refuses requests; one that does not
+gone at the next start. A file from a newer Zeno is left alone and the store refuses requests; one that does not
 parse is moved aside with `corrupt` in its name and the daemon starts with no windows.
 
 The core keeps each window's composition as the copy a person works on, and follows the daemon's workspace in both
-directions (`crates/muster-seam/src/session/workspace_sync.rs`). A chord, a click or a tab switch changes the
+directions (`crates/zeno-seam/src/session/workspace_sync.rs`). A chord, a click or a tab switch changes the
 composition at once and waits for no daemon (Fencil: `window-action-order`). Each time the arrangements are saved
 the core compares them with what the daemon was last sent and queues one narrow request per difference: show this
 tab, move this tab, set this frame. A background thread sends them one at a time. A newer request about the same
@@ -2055,12 +2055,12 @@ daemon and for that daemon to report which panes it holds.
 
 The daemon still holds a window as closed when somebody reopens it here, so it is told the window is open before
 its account of that window is applied. A window a launch brings back is not one of these: if it was closed at the
-daemon while Muster was not running, it is shut.
+daemon while Zeno was not running, it is shut.
 
 A window the daemon holds that this install has never shown is taken into the record of holders below, closed, with
 an arrangement written from the daemon's account, and opened if the daemon has it open. That is how a window added
 at the daemon becomes a window on screen. Two kinds are left out: a window named after a process (`pid-4321`),
-which remembered nothing and whose process is gone, is forgotten at the daemon; and a Muster whose own windows
+which remembered nothing and whose process is gone, is forgotten at the daemon; and a Zeno whose own windows
 remember nothing has nowhere to keep an arrangement, so it leaves the daemon's window as it is.
 
 Frames at the daemon are in logical points from the primary display's top left, which a shell on any platform can
@@ -2077,7 +2077,7 @@ and read from the files. A daemon from
 before workspaces (protocol minor under 23) is asked nothing, and the files are then the only record, as they were.
 
 **Every tab belongs to exactly one window, and that is written down where every window reads it** (kan
-a_2Mhi0EZlv). `~/.muster/state/<install>/holding/tabs.toml` says which window holds each tab. The app reads it once
+a_2Mhi0EZlv). `~/.zeno/state/<install>/holding/tabs.toml` says which window holds each tab. The app reads it once
 at launch and writes it as tabs move, and it is the only writer: two windows of one app change it under one lock in
 memory. A pane is drawn by one bridge at a time, so a tab two windows both listed was a
 tab whose panes the second took from the first at a click - and before this every window listed every tab, so a
@@ -2085,7 +2085,7 @@ window holding nothing drew the next tab anybody made. Now a window lists the ta
 and its arrangement names only those.
 
 A window here is its arrangement's name, `window-2`, not its process, so a window keeps its tabs across a quit and
-`muster window reopen` comes back to them. A row with a pid is a window that was open, and a close clears it, so a
+`zeno window reopen` comes back to them. A row with a pid is a window that was open, and a close clears it, so a
 row a quit or a crash left still carrying one is a window the next launch reopens. A tab a window asks for is recorded as its own before anybody else can take it: the window writes that it
 is waiting on that machine before it asks, and one write takes the tab and clears the wait, because the daemon
 announces a new tab to every window before the asking one hears its answer. A tab nothing asked for - made by another
@@ -2094,12 +2094,12 @@ the window that was in front most recently.
 
 But composition is the piece nobody else can save. A daemon's saved state is scoped to itself: it can record that its
 part of a tab carries a name and the tab's whole tree, but not which window shows that tab or where the tab sits in
-the window's list, because no daemon knows the windows exist. Muster is the only
+the window's list, because no daemon knows the windows exist. Zeno is the only
 layer that sees across them, which makes that part of durability genuinely ours - and it follows that restore is
 per-daemon and partial by nature, since after a reboot the local daemon comes back from its own file while the remote
 one never noticed.
 
-What Muster must not do here: keep its own session store, or infer an agent's resume token by reading its output.
+What Zeno must not do here: keep its own session store, or infer an agent's resume token by reading its output.
 The first is the multiplexer non-goal and the second is the agent-framework one. Reporting a session reference the
 harness hands over is metadata about a pane and is fine, and that is how an agent comes back after a restart: its
 hooks report the session's id, the daemon reads the arguments the agent process was started with off the pane's
@@ -2124,41 +2124,41 @@ new token and passes the approved arguments to the program without evaluating th
 
 ## Extensibility: harness directories and Lua plugins
 
-Muster separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
+Zeno separates two extension mechanisms that answer two different questions (Fencil: `harness-catalog`,
 `lua-agent-plugins`, `lua-runtime-placement-and-scope`, `lua-ui-and-cli-surfaces`, `config-toml-and-init-lua`,
 `package-fetching-and-pinning`). [`lua-plugins.md`](lua-plugins.md) is the design the plugin runtime is built from:
 its crates, the wire formats and the test harness. [`contracts.md`](contracts.md) is the design of what outside code
-is written against: the Lua API, the API for programs, `muster events --json`, and the names they share.
+is written against: the Lua API, the API for programs, `zeno events --json`, and the names they share.
 
-- **A harness directory teaches Muster about a program running inside a pane.** Each one - bundled (Claude Code,
+- **A harness directory teaches Zeno about a program running inside a pane.** Each one - bundled (Claude Code,
   Codex, Antigravity, OpenCode) and user-supplied alike - holds `manifest.toml`, an optional
   `adapter.toml`, the hook or plugin files the harness itself runs, and optional bounded helpers invoked only on
   explicit install, refresh, or stale-copy checks. Loading is strictly passive data (zero code runs on load or per
   terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, wake socket,
-  and helper primitives. A daemon loads them in layers, lowest first: Muster's own, the app's manifests, directories
-  synced from the app's machine (`~/.muster/synced/harnesses/`), the machine's own `~/.muster/harnesses/`, then
+  and helper primitives. A daemon loads them in layers, lowest first: Zeno's own, the app's manifests, directories
+  synced from the app's machine (`~/.zeno/synced/harnesses/`), the machine's own `~/.zeno/harnesses/`, then
   override files. With `sync_harnesses` on, the local daemon's SSH link copies the app machine's harness
   directories to each managed machine as one archive, unpacked beside the last copy and put in use by renaming a
   link over the old one, so a reader never meets half a copy or none, at each connect and each
   `SetMachineLinks`; the far daemon's directory watcher picks the copy up, so the sync needs no request of its own
   (Fencil: `harness-directory-sync`).
-- **A Lua plugin tells Muster what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
+- **A Lua plugin tells Zeno what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
-  daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
+  daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
   use the same primitives as user plugins. The daemon ships five built-in plugins in its data
   directory: `compaction`, `conversation`, `helpers`, `models`, and `stalls`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For
   harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the
-  daemon also supports delegated attachment tokens (`MUSTER_PANE_TOKEN`, minted via `muster-daemon delegate mint`
+  daemon also supports delegated attachment tokens (`ZENO_PANE_TOKEN`, minted via `zeno-daemon delegate mint`
   only under positive foreground-agent attribution, bound to the terminal client's pid and start time, stored only as
   SHA-256 hashes verified in constant time, carried across live daemon handoffs as hashes, and invalidated on client
   exit, pane close, revocation, or replacement).
 
 **What a plugin, a program or a person asks for ends once, and is written down first**
-(`contracts.md`, sections 4.2 to 4.5; `crates/muster-verbs` holds the rules with no IO, and
-`crates/muster-daemon/src/verbs/` applies them). The daemon that is asked binds the operation's name to a use and
+(`contracts.md`, sections 4.2 to 4.5; `crates/zeno-verbs` holds the rules with no IO, and
+`crates/zeno-daemon/src/verbs/` applies them). The daemon that is asked binds the operation's name to a use and
 counts the tries under it. The daemon that runs the pane, or keeps the member, keeps a record of each use, so a try
 that arrives twice acts once. Each keeps its side in a journal beside its socket, `<socket>.verbs/asked.log` and
 `acting.log`: one JSON line for each change, appended and synced before the step the change covers. A try is bound
@@ -2179,7 +2179,7 @@ Declarative settings stay in `config.toml` (including `[plugins.<name>]` tuning 
 optional `init.lua` beside it for user code. Built-in plugins ship in the daemon's data archive; user Lua pushes from
 the laptop over the daemon protocol and caches on disk, while durable plugin state lives behind a namespaced
 `PluginStore` trait backed by atomic JSON files carried across handoffs. Plugins draw keyed pane
-decorations in the sidebar and header, tell the person something in Muster's banner (`ui.banner`), and ask them
+decorations in the sidebar and header, tell the person something in Zeno's banner (`ui.banner`), and ask them
 something over the window that ran an action (`ui.pick`, `ui.input`; `docs/contracts.md`, section 5.9). A question is
 the answer to the request that ran the action, and the answer to it is a request of its own, so neither the seam nor
 the daemon protocol holds a request open while the person decides. Interactive
@@ -2188,7 +2188,7 @@ canvases render Markdown, HTML, or images (an HTML page's scripts run under WebK
 namespaced records and events on the daemon API and declare typed CLI subcommands, while core
 structural CLI verbs remain in Rust and always take precedence.
 
-Third-party harness directories, Lua plugins, and TOML themes share one package manager (`muster pkg` backed by
+Third-party harness directories, Lua plugins, and TOML themes share one package manager (`zeno pkg` backed by
 `[packages]` in `config.toml`), pinned to a commit SHA, never auto-updated unless opted in per source, validated
 before replacing loaded state, and synced to SSH machines over the daemon link rather than cloned remotely.
 
@@ -2217,7 +2217,7 @@ Events are named for the question they answer, not for the code that emitted the
 boundaries where a process can silently stop mattering: the control socket binding, a bridge dialing back, the first
 frame painted, and the reason a pane's stream ended.
 
-On by default in every build, and `MUSTER_LOG=0` turns it off. A terminal multiplexer's logs are unusually
+On by default in every build, and `ZENO_LOG=0` turns it off. A terminal multiplexer's logs are unusually
 sensitive, so what the user typed is recorded only under a separate switch: by default a keystroke record carries
 its shape - which key, how many bytes - and not its content. The default must stay the one that cannot leak a
 password into a file destined for a bug report. It used to be opt-in outside debug builds, which made no difference
@@ -2225,14 +2225,14 @@ while every bundle was one; the optimized bundles of 0.9.0 would otherwise have 
 reports are made of.
 
 Where the file lives is an OS question and therefore the shell's; nothing in the core knows the path. On macOS it is
-`~/Library/Logs/muster/`, where Console lists it, with `latest.jsonl` naming the newest run. A run with `MUSTER_HOME`
+`~/Library/Logs/zeno/`, where Console lists it, with `latest.jsonl` naming the newest run. A run with `ZENO_HOME`
 set logs to `logs/` under that home instead, so an isolated run - a test, a bug being reproduced - neither mixes its
-records into the person's own runs nor takes `latest.jsonl` from them. `MUSTER_LOG_FILE` names one file outright and
+records into the person's own runs nor takes `latest.jsonl` from them. `ZENO_LOG_FILE` names one file outright and
 wins over both.
 
 ## Usage records
 
-How Muster is used is recorded apart from the diagnostic log, as typed events in `muster_core::telemetry` (Fencil:
+How Zeno is used is recorded apart from the diagnostic log, as typed events in `zeno_core::telemetry` (Fencil:
 `local-usage-telemetry`). The log says what one run did and may name a path. A usage record is kept for a year, so
 no event has a field that could hold free text: each is a number, an enum, or a name checked against a short grammar
 when it is built and again when it is read. Names a person gives are left out, except those of plugins and harnesses.
@@ -2246,14 +2246,14 @@ A daemon records in `<install>.telemetry/` beside its socket and the app in `sta
 shell names in `Startup`. A checkout's use is therefore never counted as the release's, and a test that names no
 directory records nothing. Each deletes old files only from its own directory. A daemon reads no config, so the app
 sends it `[telemetry]` as `SetTelemetry`, which it keeps through a restart. It records nothing until it is first told.
-While recording is off the directory holds an empty file named `disabled`, so that a `muster` command can find out
+While recording is off the directory holds an empty file named `disabled`, so that a `zeno` command can find out
 with one `stat`. A command writes only into a directory a daemon has already made.
 
 The app copies each SSH daemon's files, byte for byte, into `remote/<identity>/` in its own directory, with a
-`PullTelemetry` request when the machine connects, every 15 minutes, and for `muster telemetry sync`. The identity is
+`PullTelemetry` request when the machine connects, every 15 minutes, and for `zeno telemetry sync`. The identity is
 the one the daemon drew for itself (`<install>.identity`), because the app's own name for a machine is the person's. A
 copy's length is how much of the file has been copied, so no cursor is written down that a crash could leave wrong. The
-machine's directory is locked from reading that length to adding the answer, and while `muster telemetry clear` deletes
+machine's directory is locked from reading that length to adding the answer, and while `zeno telemetry clear` deletes
 from it, so that a part on its way cannot bring back what was just deleted. The daemon cuts each part at the end of a
 line, and sends a file whose `file_id` no longer matches the copy's from its start. It neither deletes nor remembers
 anything for a pull, so several apps can copy one daemon. Each machine is copied on a connection of its own, off the
@@ -2269,16 +2269,16 @@ Each use is recorded once, by the one process that can name it from a declaratio
 | a core action run over the app's socket | the app, with its outcome |
 | a core action a program asks a daemon for | that daemon, with what the window answered |
 | a plugin's action run by a program or a plugin | the daemon that runs it, when its handler ends |
-| a core `muster` command | the command itself, after it has answered |
-| a plugin's `muster` command | the daemon that runs it |
+| a core `zeno` command | the command itself, after it has answered |
+| a plugin's `zeno` command | the daemon that runs it |
 
 The rest follows from that:
 
 - The app hears of a pick before it is carried out, so a picked action has no outcome.
-- `muster action run` leaves two records, a command and an action.
+- `zeno action run` leaves two records, a command and an action.
 - A name nothing declares is dropped, and a command line that does not read keeps at most its first word, when that is a
-  command Muster has.
-- A pane is recorded only under an id Muster minted.
+  command Zeno has.
+- A pane is recorded only under an id Zeno minted.
 - A daemon that stops or hands over records none of its panes as closed, and none as created when they come back.
 - A failure is a subsystem and a code, without its message. One that stands, such as a machine that stays unreachable,
   is recorded when it begins and not at each retry.
@@ -2289,7 +2289,7 @@ The rest follows from that:
 
 The injected edges, matching `testing.md`: the clock, and the renderer seam (tests feed pane channels through
 libghostty-vt and assert the resulting grid). The backend connection is deliberately *not* one of them - tests
-spawn a real muster-daemon built from the same commit rather than a stand-in, so the adapter is judged against the
+spawn a real zeno-daemon built from the same commit rather than a stand-in, so the adapter is judged against the
 daemon itself. What is injectable there is narrower and lives in the code's own shape: the message reader takes a
 reader rather than a socket, so a recorded stream can be cut anywhere, and the connection loop takes a socket path,
 so a killed daemon is the disconnect case. The perf harness measures at the same edges, at 1 and 15 panes (desiderata budgets).

@@ -16,7 +16,7 @@ related: 2, 3, 6, 7
 
 A tab gets one split tree over all of its panes, whatever machine each runs on. A devenv pane can
 sit below one laptop pane and beside another, and every way of placing a pane - the right-click
-menu, dragging, `muster pane new --daemon`, `muster pane move --onto` - treats a pane on another
+menu, dragging, `zeno pane new --daemon`, `zeno pane move --onto` - treats a pane on another
 machine like one on the same machine. A pane's process still never moves: what moves is its place
 in the tab.
 
@@ -28,7 +28,7 @@ tab's shape depends on the window's arrangement file, any one reachable machine 
 whole shape, and the window still owns no truth.
 
 This reverses two linked decisions in `docs/architecture.md`: that a tab holds one region per
-machine side by side, and that Muster owns no tree over panes because owning one "would make it a
+machine side by side, and that Zeno owns no tree over panes because owning one "would make it a
 multiplexer". Section 10 says what changes in the doctrine. Four questions were put to amterp
 and end this document; all four are decided.
 
@@ -48,19 +48,19 @@ that."
 
 A tab holds one region per machine that has panes in it. Each region draws that machine's own tree,
 and the regions sit side by side, in a list, at weights the window keeps (`architecture.md`, "The
-core owns composition" and "The arrangement over regions is Muster's, and only Muster's"). Every way
+core owns composition" and "The arrangement over regions is Zeno's, and only Zeno's"). Every way
 of placing a pane follows that rule:
 
-- **Split on Machine**, in a pane's right-click menu (`Sources/MusterMac/ContextMenus.swift`),
+- **Split on Machine**, in a pane's right-click menu (`Sources/ZenoMac/ContextMenus.swift`),
   splits right only. When the chosen machine already has a part of the tab, the new pane splits
   the pane that part's keyboard is on, not the pane clicked (`split_onto` in
-  `crates/muster-seam/src/handler.rs`). When it has none, the machine joins the tab as a new
+  `crates/zeno-seam/src/handler.rs`). When it has none, the machine joins the tab as a new
   region beside the clicked pane's region.
 - **Dragging a pane** onto another machine's pane is refused in the shell (`PaneDrag.accepts` in
-  `Sources/MusterMac/PaneDrag.swift`), and `muster pane move --onto` refuses it in the core
-  (`arrange_pane` in `crates/muster-seam/src/session.rs`). Only a drop on a tab's caption, or
-  `muster pane move --tab`, adds a machine's part to a tab.
-- **`muster pane new --daemon devenv --down`** run in a laptop pane puts the new pane in devenv's
+  `Sources/ZenoMac/PaneDrag.swift`), and `zeno pane move --onto` refuses it in the core
+  (`arrange_pane` in `crates/zeno-seam/src/session.rs`). Only a drop on a tab's caption, or
+  `zeno pane move --tab`, adds a machine's part to a tab.
+- **`zeno pane new --daemon devenv --down`** run in a laptop pane puts the new pane in devenv's
   region, not below the pane it ran from.
 
 So a devenv pane can be left or right of the laptop's panes as a whole, and never below one of
@@ -73,8 +73,8 @@ no region holds both.
 The one-region-per-machine rule is a recorded decision, and its reason is recorded with it. The
 reason was written on 2026-08-15 (commit `bbacf572`), when every tree belonged to herdr: "regions
 are a list and not a tree - owning a tree over them is the multiplexer this project deliberately
-is not." MIP-3 has since made the session daemon Muster's own, so the question has changed from
-"should Muster keep a tree herdr does not have" to "which of Muster's daemons keeps it, and how
+is not." MIP-3 has since made the session daemon Zeno's own, so the question has changed from
+"should Zeno keep a tree herdr does not have" to "which of Zeno's daemons keeps it, and how
 does the tree survive one of them going away". Durability depends on the answer, and so do
 degradation, the saved arrangement, the protocol, and every placement path.
 
@@ -91,7 +91,7 @@ machine is a *spanning tab*. In a part's copy a leaf is one of two kinds:
 - **A foreign leaf**: a pane on another machine, as its id and the name of its machine. The daemon
   keeps it where it is, carries it through every save, restore and handoff, and never runs,
   checks or reports it. The id is what identifies the pane, since a pane id is unique across
-  machines (`crates/muster-core/src/names.rs`). The machine's name is the one the writing window's
+  machines (`crates/zeno-core/src/names.rs`). The machine's name is the one the writing window's
   config gives it (`devenv`), and another window may call that machine something else, so a
   window finds a leaf's machine by asking which attached machine holds the pane, and goes by the
   name only when none does: to say which machine it is waiting for, and to drop the leaf once
@@ -136,7 +136,7 @@ function beside `composition/view.rs`, and draws the result:
 
 This is how tab names already work: `rename_tab` writes one generation to every part and
 `catch_up_tab_names` rewrites a part that lagged when its machine answers again (both in
-`crates/muster-seam/src/session.rs`). The merged tree is derived and disposable, like the rest of
+`crates/zeno-seam/src/session.rs`). The merged tree is derived and disposable, like the rest of
 the mirror; the copies on the daemons are what is kept.
 
 A window that changes the arrangement - a split across machines, a drag, a divider moved in a
@@ -166,7 +166,7 @@ and holds nothing.
 
 Protocol minor 7 adds:
 
-- `Node.foreign { pane, daemon }`, the foreign leaf. `daemon` because that is the word `muster
+- `Node.foreign { pane, daemon }`, the foreign leaf. `daemon` because that is the word `zeno
   window --json` already uses for a machine.
 - `Tab.layout_generation`.
 - `TabRequest.SetTree { tab, root, zoomed, generation, based_on }`, the window's write, which
@@ -193,7 +193,7 @@ and start empty. So a file holding a foreign leaf is version 2 of the format, an
 before it refuses the file as newer, starting with no tabs and saving nothing over it (MIP-3,
 section 2). A file with no foreign leaf is still written as version 1, so going back to an older
 daemon costs nothing until somebody makes a tab spanning machines. A daemon handoff carries
-`persist::Tab` whole (`crates/muster-daemon/src/handoff/mod.rs`), so it carries both without a
+`persist::Tab` whole (`crates/zeno-daemon/src/handoff/mod.rs`), so it carries both without a
 change.
 
 ### 5. What the window draws
@@ -214,7 +214,7 @@ change.
   optimistically"), and the merge takes the copy with the highest generation, so the drag shows
   as soon as the fastest part answers. A tab whose parts are all remote drags at remote speed, as
   a remote tab does today.
-- **Equalize** (`crates/muster-core/src/equalize.rs`) works over the whole tree, so it evens out
+- **Equalize** (`crates/zeno-core/src/equalize.rs`) works over the whole tree, so it evens out
   panes across machines.
 
 ### 6. Each placement path, afterwards
@@ -222,7 +222,7 @@ change.
 - **Split on Machine** creates the pane on the chosen machine beside the pane clicked, on the side
   asked for, with `Placement.InTree`. The menu offers a submenu per side, "Split Right on" to
   "Split Up on", each listing the machines (question C).
-- **`muster pane new --daemon devenv --down`** puts the pane below the pane it ran from, or below
+- **`zeno pane new --daemon devenv --down`** puts the pane below the pane it ran from, or below
   `--pane` when one is named, whatever machine either is on.
 - **Dragging a pane onto another pane's edge** is accepted across machines. `PaneDrag.accepts`
   keeps refusing a drop onto the pane itself and a drop from another window, and stops comparing
@@ -231,10 +231,10 @@ change.
   making a pane there, or moving one of its panes into another tab.
 - **Dropping a pane on an agent-list row in another tab** puts it in that tab, beside the row's
   pane, with `Placement.InTree` when its machine has no part there.
-- **`muster pane move --onto`** with a side is the same move as the drag. Without a side, two
+- **`zeno pane move --onto`** with a side is the same move as the drag. Without a side, two
   panes in one tab exchange places, which across machines is two leaves trading places in the
   tree, and a pane in another tab joins it as the row drop does.
-- **A drop on a tab caption**, and `muster pane move --tab`, put the pane in as a column at the
+- **A drop on a tab caption**, and `zeno pane move --tab`, put the pane in as a column at the
   right of that tab's tree, which is where they put a second machine's region today.
 
 ### 7. When a machine restarts, hands over, or goes away
@@ -243,7 +243,7 @@ change.
   and the window keeps that machine's leaves in every other part's copy, since the closes are of
   panes its file holds (section 4). Its file holds the whole tree, foreign leaves included. It
   restores its own panes, keeps every leaf's place, and drops the leaves of its own panes that did
-  not come back. What the window says about a restart (`crates/muster-core/src/mirror/restart.rs`) counts
+  not come back. What the window says about a restart (`crates/zeno-core/src/mirror/restart.rs`) counts
   only the daemon's own panes, as now.
 - **A daemon hands over** to a newer one (MIP-3, section 10). The tree is part of the tab record
   the handoff carries, so the tab is the same shape on the other side.
@@ -264,7 +264,7 @@ change.
   to the other parts. With no window open, the other parts keep a foreign leaf for a pane that has
   gone; the next window to merge drops it.
 - **A machine leaves the config, or is gone for good.** A placeholder's right-click menu offers
-  Remove from Tab, which writes every part that answers without that pane, and `muster pane
+  Remove from Tab, which writes every part that answers without that pane, and `zeno pane
   remove` does the same from the CLI. Taking the machine out
   of the config does the same for every one of its panes in every tab the window holds, at the
   next launch, since a machine taken out of the config stays attached until then; the window
@@ -286,7 +286,7 @@ Hidden tabs and helpers are unchanged. Every part of a tab is hidden or shown al
 made from a hidden pane onto another machine is hidden there too, and `Placement.Helpers` adds a
 helper as a column after the others, which works the same in a spanning tree.
 
-### 8. `muster window --layout` and `--json`
+### 8. `zeno window --layout` and `--json`
 
 `--layout` draws one tree per tab, and each box names its machine whenever more than one is
 attached, as boxes already do. A pane on an unreachable machine is drawn in its place and says
@@ -314,7 +314,7 @@ is today's arrangement. A pane created on it beside a foreign pane is created wi
 it knows, and then placed in the newer copies where it was asked for. It never says it is
 stopping, so a window takes its closes on the way down at their word and drops its panes from the
 newer copies; they come back as columns at the right once it restarts. Only a daemon somebody runs
-themselves, at a socket named in the config, can be older for long, because Muster installs its
+themselves, at a socket named in the config, can be older for long, because Zeno installs its
 own build on every machine it reaches over ssh. A tab whose parts are all on such daemons has
 nowhere to keep a spanning tree, so it is arranged as today, and a placement that needs one, such
 as a devenv pane below a laptop pane there, is refused, naming the daemon to update.
@@ -326,17 +326,17 @@ When this is accepted and built, these change with it:
 - `architecture.md`, "The core owns composition": mixing stops being at tab granularity, and "a
   region per machine ... side by side" becomes one tree per tab, kept by its daemons. The line
   that a pane can never move between daemons stays true of its process.
-- `architecture.md`, "The arrangement over regions is Muster's, and only Muster's": goes. The
+- `architecture.md`, "The arrangement over regions is Zeno's, and only Zeno's": goes. The
   window still owns which tabs it holds and in what order; the shape inside a tab is daemon state.
 - `architecture.md`, "A drop across daemons is refused in the shell": goes, replaced by section 6.
 - `architecture.md`, "Durability" and "Degradation": "Only the order and widths of the tab's
-  regions are Muster's" and "halves of tabs go back where they were, with their widths" become
+  regions are Zeno's" and "halves of tabs go back where they were, with their widths" become
   the merge of section 2. "A grouped tab is whole again as soon as both daemons have spoken"
   stays true.
 - `AGENTS.md`'s "Not built" line, which names exactly this. Its non-goal "Not a multiplexer"
-  stays as written: the tree lives in a daemon that "exists only to serve Muster and has no
+  stays as written: the tree lives in a daemon that "exists only to serve Zeno and has no
   interface of its own".
-- `crates/muster-core/src/composition/mod.rs`'s module comment, and `docs/cli/window.md`'s
+- `crates/zeno-core/src/composition/mod.rs`'s module comment, and `docs/cli/window.md`'s
   `regions[]`.
 - MIP-2 said a pane belongs to one machine and "`pane move` refuses across machines and will keep
   refusing". The process still belongs to one machine; the refusal lifts for a pane's place.
@@ -344,8 +344,8 @@ When this is accepted and built, these change with it:
 ## Rationale
 
 **The daemons keep the tree because nothing else may.** `AGENTS.md` holds that the app owns no
-truth, and `architecture.md` that no tab depends on a file of Muster's. MIP-3 section 2 ended the
-case where a spanning tab existed only in `~/.muster/state/names.toml`, and a tree in the window's
+truth, and `architecture.md` that no tab depends on a file of Zeno's. MIP-3 section 2 ended the
+case where a spanning tab existed only in `~/.zeno/state/names.toml`, and a tree in the window's
 arrangement file would bring that case back. It would also have to move with a tab handed to another
 window (MIP-6), and a window attached to only some of the machines would never see it.
 
@@ -366,8 +366,8 @@ generation it was based on is idempotent, needs no ordering between machines, an
 part everything in one write.
 
 **The multiplexer non-goal is about an interface, not a tree.** The worry in commit `bbacf572` was
-Muster growing a session layer of its own over herdr's. Muster has since built its own session
-daemon and drawn the line in `AGENTS.md`: a daemon that exists only to serve Muster and has no
+Zeno growing a session layer of its own over herdr's. Zeno has since built its own session
+daemon and drawn the line in `AGENTS.md`: a daemon that exists only to serve Zeno and has no
 interface of its own. A tree in that daemon naming panes it does not run keeps to that line.
 
 ## Alternatives Considered
@@ -381,10 +381,10 @@ with no window open could check nothing.
 because the tab loses its shape whenever the home machine is down, which is the case that most
 needs it, and because the other parts would still need a tree of their own to restore from.
 
-**An outer tree over each machine's subtree.** Muster would keep a tree whose leaves are regions,
+**An outer tree over each machine's subtree.** Zeno would keep a tree whose leaves are regions,
 so a devenv region could sit below the laptop's region. It cannot interleave: laptop pane A, devenv
 pane B below A, and laptop pane C to the right of both needs A and C in one laptop subtree with B
-between them. It also keeps the outer tree in Muster, with the durability problem of the first
+between them. It also keeps the outer tree in Zeno, with the durability problem of the first
 alternative.
 
 **Replicating edits rather than trees.** Each daemon would apply the same split or move. Rejected:
@@ -408,7 +408,7 @@ below a laptop pane at all (Context, "What exists").
   each drag step to both. Tabs held by one machine send nothing new.
 - **An arrangement changed on both sides while two machines could not reach each other keeps
   only the changes of the side that wrote more of them** (section 7).
-- **A breaking change to `muster window --json`**, unless question D keeps `regions[]` for a while.
+- **A breaking change to `zeno window --json`**, unless question D keeps `regions[]` for a while.
 - **The shell's view changes shape.** Regions laid out side by side become one tree. This is the
   largest single change here, and stage 3 of How it lands is that change alone.
 - **What gets simpler.** Zoom covers nothing but the tab, the four directional moves lay out one
@@ -527,7 +527,7 @@ reachable only by dragging, which a person looking in the menu for them will not
 Decided 2026-11-10 by amterp: (b), against the recommendation. Recorded in Fencil as
 `split-onto-machine-menu`.
 
-**Question D. Whether `muster window --json` drops `regions[]` at once.**
+**Question D. Whether `zeno window --json` drops `regions[]` at once.**
 
 - (a) Drop `regions[]` and `tabs[].regions` for one tree per tab with a machine on each leaf, and
   say so in the release notes.

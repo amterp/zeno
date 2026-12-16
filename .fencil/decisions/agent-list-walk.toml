@@ -1,7 +1,7 @@
 id = "agent-list-walk"
 question = "Which chord walks the agent list row by row across tabs, and which rows does the walk visit?"
 tags = ["keymap", "agent-list", "helpers"]
-paths = ["crates/muster-core/src/roster.rs", "crates/muster-core/src/input/bindings.rs", "crates/muster-seam/src/session/navigation.rs"]
+paths = ["crates/zeno-core/src/roster.rs", "crates/zeno-core/src/input/bindings.rs", "crates/zeno-seam/src/session/navigation.rs"]
 
 [[revisions]]
 id = "cnn4syxh"
@@ -12,7 +12,7 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 core.next_in_roster on cmd+ctrl+down and core.previous_in_roster on cmd+ctrl+up, both rebindable in
-[keymap] and reachable from the Pane menu, the omni bar and `muster focus --next-in-roster` /
+[keymap] and reachable from the Pane menu, the omni bar and `zeno focus --next-in-roster` /
 `--previous-in-roster`. The walk visits the rows the agent list draws, in its order, and wraps: each
 numbered tab's panes, each followed by the helpers its row lists. It steps over a folded tab's panes,
 the Hidden section and helpers shown only as pills. From a pane with no row of its own it continues
@@ -24,7 +24,7 @@ row does.
 why = '''
 next_pane stays inside what the window shows and next_tab lands on a tab's first pane, so going from
 the last pane of one tab to the first of the next took two chords. The arrows walk a list, and
-cmd+ctrl sits on Muster's arrow ladder beside cmd+opt (focus) and cmd+ctrl+shift (resize) without
+cmd+ctrl sits on Zeno's arrow ladder beside cmd+opt (focus) and cmd+ctrl+shift (resize) without
 claiming plain cmd+up/down. Following the drawn rows makes the chord go where the eye goes down the
 list; a walk that landed on rows the list hides would move the keyboard somewhere the person cannot
 see.
@@ -41,7 +41,7 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 core.next_in_roster on cmd+ctrl+down and core.previous_in_roster on cmd+ctrl+up, both rebindable in
-[keymap] and reachable from the Pane menu, the omni bar and `muster focus --next-in-roster` /
+[keymap] and reachable from the Pane menu, the omni bar and `zeno focus --next-in-roster` /
 `--previous-in-roster`. The walk visits the rows the agent list draws, in its order, and wraps: each
 numbered tab's panes, each followed by the helpers its row lists. It steps over a folded tab's panes,
 the Hidden section and helpers shown only as pills. From a pane with no row of its own it continues
@@ -54,7 +54,7 @@ restored.
 why = '''
 next_pane stays inside what the window shows and next_tab lands on a tab's first pane, so going from
 the last pane of one tab to the first of the next took two chords. The arrows walk a list, and
-cmd+ctrl sits on Muster's arrow ladder beside cmd+opt (focus) and cmd+ctrl+shift (resize) without
+cmd+ctrl sits on Zeno's arrow ladder beside cmd+opt (focus) and cmd+ctrl+shift (resize) without
 claiming plain cmd+up/down. Following the drawn rows makes the chord go where the eye goes down the
 list; a walk that landed on rows the list hides would move the keyboard somewhere the person cannot
 see.

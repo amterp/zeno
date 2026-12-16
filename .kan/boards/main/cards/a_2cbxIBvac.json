@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1791253724947,
   "creator": "Alexander Terp",
-  "description": "crates/muster-cli/src/windowless.rs and crates/muster-seam/src/session.rs each compare speaks.minor with KEYS_IN_A_SEND, with near-identical refusals, while crates/muster-cli/src/messaging.rs uses a needs_minor(request) table. One helper in muster-daemon-proto::version would keep them from drifting.",
+  "description": "crates/zeno-cli/src/windowless.rs and crates/zeno-seam/src/session.rs each compare speaks.minor with KEYS_IN_A_SEND, with near-identical refusals, while crates/zeno-cli/src/messaging.rs uses a needs_minor(request) table. One helper in zeno-daemon-proto::version would keep them from drifting.",
   "id": "a_2cbxIBvac",
   "position": "YtE",
   "title": "Two ways to ask whether a daemon is new enough for a request",

@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3BbSiZOw1",
-      "body": "2026-12-04: not drift. Codex 0.173 drafts are seen and the wake is held; the test then timed out because the Codex worker would not run the muster msg post its message dictated (a_3Bb246rzk). Fixed by having the worker answer in words (test(codex): Have the draft-wake check's worker answer in words). New Codex 0.173 captures added to corpus/ by the gate-deadline work.",
+      "body": "2026-12-04: not drift. Codex 0.173 drafts are seen and the wake is held; the test then timed out because the Codex worker would not run the zeno msg post its message dictated (a_3Bb246rzk). Fixed by having the worker answer in words (test(codex): Have the draft-wake check's worker answer in words). New Codex 0.173 captures added to corpus/ by the gate-deadline work.",
       "author": "Alexander Terp",
       "created_at_millis": 1796424267235
     }

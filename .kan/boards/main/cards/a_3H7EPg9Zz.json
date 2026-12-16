@@ -5,7 +5,7 @@
   "column": "backlog-hi",
   "created_at_millis": 1797238799250,
   "creator": "Alexander Terp",
-  "description": "muster canvas read --json prints an HTML canvas's script errors (a_3GeyK6y4H) and reads URL canvases (a_3GonLOYYW), but the daemon's public API CanvasRead and Lua's muster.canvas.read carry neither the errors nor more than kind = url. Adds public interface, so the owner decides. Recommendation: add both in the API minor that ships these features, so a program and a plugin can check a page the way an agent can.",
+  "description": "zeno canvas read --json prints an HTML canvas's script errors (a_3GeyK6y4H) and reads URL canvases (a_3GonLOYYW), but the daemon's public API CanvasRead and Lua's zeno.canvas.read carry neither the errors nor more than kind = url. Adds public interface, so the owner decides. Recommendation: add both in the API minor that ships these features, so a program and a plugin can check a page the way an agent can.",
   "id": "a_3H7EPg9Zz",
   "position": "b4G",
   "provenance": "ai-proposed",

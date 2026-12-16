@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797205320361,
   "creator": "Alexander Terp",
-  "description": "From the review of a_3GeyiRAKM: two reconnects on a bad network make the new worker wait on the old one's lock. crates/muster-daemon/src/machine_links.rs, Worker::run: retry a held lock at a short fixed interval. It recovers by itself.",
+  "description": "From the review of a_3GeyiRAKM: two reconnects on a bad network make the new worker wait on the old one's lock. crates/zeno-daemon/src/machine_links.rs, Worker::run: retry a held lock at a short fixed interval. It recovers by itself.",
   "id": "a_3GtBTTeb5",
   "position": "Yz5",
   "provenance": "agent-approved",

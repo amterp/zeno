@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3HLoRkgsE",
-      "body": "Part 2 did not reproduce on WebKit 22625: WebKit runs Muster's script again when document.write reopens the document, before the written script runs. A test now holds that under both policies. Part 1 needs a new public error kind, so it is a card of its own in ideas.",
+      "body": "Part 2 did not reproduce on WebKit 22625: WebKit runs Zeno's script again when document.write reopens the document, before the written script runs. A test now holds that under both policies. Part 1 needs a new public error kind, so it is a card of its own in ideas.",
       "author": "Alexander Terp",
       "created_at_millis": 1797273550164
     }

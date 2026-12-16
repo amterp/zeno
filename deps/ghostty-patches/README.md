@@ -23,7 +23,7 @@ Run the filtered Zig tests from `deps/ghostty`.
 ../../tools/zig build test -Demit-macos-app=false '-Dtest-filter=custom link'
 ```
 
-Run the renderer tests and the GUI contract suite from the Muster checkout. The GUI suite requires
+Run the renderer tests and the GUI contract suite from the Zeno checkout. The GUI suite requires
 a logged-in session.
 
 ```sh

@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797281537906,
   "creator": "Alexander Terp",
-  "description": "`Tests/MusterMacTests/LinkHoverTests.swift` line 19, `#expect(SurfaceView.cursor(for: .text) == .iBeam)`, trapped once in about a dozen focused runs on 2026-12-14 (macOS 27.2, EXC_BREAKPOINT). A crash there ends the whole Swift suite, so every later test is lost with it.\n\nThe trap is inside Swift Testing's `_callBinaryOperator`, while it evaluates the right-hand side of the comparison of two `NSCursor`s, not in Muster's code. The test is much older than the work that met it. The cause is not known.\n\nWorth trying first: run the test in a loop to get a rate, then read both cursors into constants before `#expect`, and see whether the rate falls to zero. Other tests in the file compare `view.cursor == .iBeam` the same way.",
+  "description": "`Tests/ZenoMacTests/LinkHoverTests.swift` line 19, `#expect(SurfaceView.cursor(for: .text) == .iBeam)`, trapped once in about a dozen focused runs on 2026-12-14 (macOS 27.2, EXC_BREAKPOINT). A crash there ends the whole Swift suite, so every later test is lost with it.\n\nThe trap is inside Swift Testing's `_callBinaryOperator`, while it evaluates the right-hand side of the comparison of two `NSCursor`s, not in Zeno's code. The test is much older than the work that met it. The cause is not known.\n\nWorth trying first: run the test in a loop to get a rate, then read both cursors into constants before `#expect`, and see whether the rate falls to zero. Other tests in the file compare `view.cursor == .iBeam` the same way.",
   "id": "a_3HPAF0yRj",
   "position": "Yyl",
   "provenance": "agent-approved",

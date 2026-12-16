@@ -1,9 +1,9 @@
 <!--
-  Muster's icon: three panes, each outlined in the state its agent is in.
+  Zeno's icon: three panes, each outlined in the state its agent is in.
 
   The drawing is the product's first claim rather than a mark that happens to be
   pretty - "every pane shows working / blocked / done / idle at a glance" is what
-  Muster is for, so the icon shows a split window with three states in it and
+  Zeno is for, so the icon shows a split window with three states in it and
   nothing else.
 
   The outline is the squircle macOS actually uses, measured rather than guessed:

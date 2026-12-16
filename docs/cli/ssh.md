@@ -1,15 +1,15 @@
 # SSH forwards and file copy
 
-Run these commands on the machine running Muster's SSH coordinator. Use the name of an SSH
+Run these commands on the machine running Zeno's SSH coordinator. Use the name of an SSH
 machine in `config.toml`, such as `devenv`. The commands work with the app closed.
 
 ```sh
-muster forward add devenv --local 8080 --to 3000
-muster forward add devenv --remote 9000 --to 9000
-muster forward add devenv --local /path/to/private/dev.sock --to 3000
-muster forward list
-muster forward list devenv
-muster forward remove ID
+zeno forward add devenv --local 8080 --to 3000
+zeno forward add devenv --remote 9000 --to 9000
+zeno forward add devenv --local /path/to/private/dev.sock --to 3000
+zeno forward list
+zeno forward list devenv
+zeno forward remove ID
 ```
 
 The first command reaches the remote port 3000 at `http://127.0.0.1:8080` on this machine.
@@ -24,32 +24,32 @@ Unix targets cannot contain a colon, backslash, percent sign, or shell-style env
 expansion, which OpenSSH can interpret in forwarding paths.
 
 `add` prints the ID and address to use. `list` shows the address and current state.
-`muster window` also lists forwards for its SSH machines. In JSON, `forwards` appears when
+`zeno window` also lists forwards for its SSH machines. In JSON, `forwards` appears when
 there are forwards to show. Each entry gives `id`, `daemon`, `direction`, `listen`, `target`,
 `state`, and `detail`. `state` is `active` or `reconnecting`. The `detail` field says why a
 forward needs to reconnect.
 
-The coordinator keeps forwards when the app quits. If SSH disconnects, Muster hands over to a
-new daemon during an upgrade, or Muster reopens SSH on another network interface, such as
+The coordinator keeps forwards when the app quits. If SSH disconnects, Zeno hands over to a
+new daemon during an upgrade, or Zeno reopens SSH on another network interface, such as
 ethernet after wifi, existing connections may break. The forward reconnects
 at the same address. If another process took that address on the listening machine, `list`
-shows the bind error while Muster retries it. A normal daemon restart clears the table.
+shows the bind error while Zeno retries it. A normal daemon restart clears the table.
 Removing an SSH machine or changing its connection settings clears that machine's forwards.
 
-Reverse forwards require a Muster daemon that supports them on the SSH machine. Both
+Reverse forwards require a Zeno daemon that supports them on the SSH machine. Both
 directions use the coordinator's existing SSH connection.
 
 ## Find out why an SSH machine is slow
 
 ```sh
-muster daemons
-muster daemons reconnect devenv
+zeno daemons
+zeno daemons reconnect devenv
 ```
 
-`muster daemons` times the SSH connection and the daemon behind it apart (`muster docs window`):
+`zeno daemons` times the SSH connection and the daemon behind it apart (`zeno docs window`):
 
 - **SSH is slow.** The network is, or the connection is on an interface this machine has moved
-  off. Muster moves to a better interface by itself; `reconnect` does it now.
+  off. Zeno moves to a better interface by itself; `reconnect` does it now.
 - **The daemon adds most of it.** That machine is busy, and reconnecting changes nothing.
 
 The app warns in the agent list once a machine stays slow, and offers Reconnect SSH where SSH is
@@ -60,18 +60,18 @@ SSH machine if that pane is on this one.
 ## Copy a file
 
 ```sh
-muster cp ./result.json devenv:/tmp/result.json
-muster cp devenv:/tmp/result.json ./result.json
+zeno cp ./result.json devenv:/tmp/result.json
+zeno cp devenv:/tmp/result.json ./result.json
 ```
 
 Name exactly one remote file with `DAEMON:/absolute/path`. If a local filename
 contains a colon, use its absolute path or prefix it with `./`. Each command copies one
 file. Quote arguments containing spaces for your shell.
 
-Muster stages the copy beside the destination and renames it into place when the transfer
+Zeno stages the copy beside the destination and renames it into place when the transfer
 finishes. An existing file at that path is replaced. For remote replacement, the SSH server
-must support OpenSSH's atomic SFTP rename. If a disconnect prevents Muster from confirming
-the final rename, check the destination before retrying. Muster reports a staging directory
+must support OpenSSH's atomic SFTP rename. If a disconnect prevents Zeno from confirming
+the final rename, check the destination before retrying. Zeno reports a staging directory
 that it could not remove.
 
 File copy uses the existing master and the SSH machine's SFTP subsystem, so a copy in flight
@@ -81,8 +81,8 @@ coordinating machine.
 ## Open a pane's port
 
 ```sh
-muster forward open
-muster forward open --pane otter --port 3000
+zeno forward open
+zeno forward open --pane otter --port 3000
 ```
 
 The first command finds a TCP listener in the current pane's process tree, including
@@ -92,15 +92,15 @@ command for that pane.
 
 The window opens the port in its machine's browser using HTTP and prints the URL. For an
 SSH pane, it first forwards the port to the window's machine and opens that local address.
-The forward belongs to the pane: asking again from that pane reuses it, `muster forward
-list` shows it with the pane's ID, and Muster removes it when the pane closes or when the
+The forward belongs to the pane: asking again from that pane reuses it, `zeno forward
+list` shows it with the pane's ID, and Zeno removes it when the pane closes or when the
 browser could not be opened. Run from the SSH pane, the command prints that the window
 opened the port rather than a URL, since the address is on the window's machine.
 
 ## Open a localhost link from an SSH pane
 
 Cmd-clicking an `http://` or `https://` link to `localhost`, `127.0.0.1` or `[::1]` in an SSH
-pane opens that machine's port, not the Mac's. The window forwards the port as `muster forward
+pane opens that machine's port, not the Mac's. The window forwards the port as `zeno forward
 open` does, with the same lifetime: the forward belongs to the pane, a second click reuses it,
 and it closes with the pane. The browser opens the link with its path, query and fragment
 unchanged. The local port is the link's own port when nothing on the Mac answers there, and a
@@ -111,9 +111,9 @@ not subject to `open_urls`, which covers programs that ask to open URLs.
 A link in a canvas on an SSH machine opens the same way, and its forward closes with the canvas.
 Links in messages and banners are not forwarded: `localhost` in one is the Mac.
 
-Running `muster open <url>` or using `BROWSER=muster-open` from an SSH pane uses the same
+Running `zeno open <url>` or using `BROWSER=zeno-open` from an SSH pane uses the same
 forward for these loopback links. Program requests still follow `open_urls` and the browser
-open rate limits. Muster supplies `muster-open` when the remote login environment leaves
+open rate limits. Zeno supplies `zeno-open` when the remote login environment leaves
 `BROWSER` unset.
 
 ## Drop files or folders on a pane
@@ -129,8 +129,8 @@ the copy. The remote daemon deletes drops older than seven days.
 
 ## Trust boundary
 
-An attached SSH machine is fully trusted. `muster pane send` from a remote pane reaches shells on
-the Mac, and `muster open` from any process on the machine opens any `http://` or `https://` URL
+An attached SSH machine is fully trusted. `zeno pane send` from a remote pane reaches shells on
+the Mac, and `zeno open` from any process on the machine opens any `http://` or `https://` URL
 in the Mac's browser unless `open_urls = "deny"` is set in `config.toml`. Installed packages are
 also synced to every attached SSH machine. Attach only machines you trust at the same level as your
 local account.

@@ -4,7 +4,7 @@
 # Every Zig call in the repo goes through here rather than through whatever `zig` is on PATH:
 # libghostty accepts only one major.minor, so a machine-wide upgrade breaks every checkout still
 # on the old pin, and Homebrew keeps no versioned formula to hold one back. The toolchain lands
-# in ${XDG_CACHE_HOME:-~/.cache}/muster-zig/<version>/, shared by every checkout on that pin.
+# in ${XDG_CACHE_HOME:-~/.cache}/zeno-zig/<version>/, shared by every checkout on that pin.
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,12 +26,12 @@ want=""
 if [ -z "$want" ]; then
     echo "tools/zig: no Zig in $pin for this machine ($(uname -sm))." >&2
     echo "Impact: libghostty and the Linux daemons cannot be built here, so nothing that" >&2
-    echo "compiles can run. Only macOS builds Muster today; to try another host, add its" >&2
+    echo "compiles can run. Only macOS builds Zeno today; to try another host, add its" >&2
     echo "checksum from https://ziglang.org/download/index.json under \"checksums\"." >&2
     exit 1
 fi
 
-home="${XDG_CACHE_HOME:-$HOME/.cache}/muster-zig/$version"
+home="${XDG_CACHE_HOME:-$HOME/.cache}/zeno-zig/$version"
 zig="$home/zig"
 
 if [ ! -x "$zig" ]; then

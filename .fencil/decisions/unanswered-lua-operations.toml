@@ -1,7 +1,7 @@
 id = "unanswered-lua-operations"
 question = "How does Lua pace and cancel a verb that nobody answered?"
 tags = ["lua", "plugins", "verbs"]
-paths = ["docs/contracts.md", "docs/cli/plugins.md", "crates/muster-lua/src/operations.rs", "crates/muster-lua/src/plugin.rs"]
+paths = ["docs/contracts.md", "docs/cli/plugins.md", "crates/zeno-lua/src/operations.rs", "crates/zeno-lua/src/plugin.rs"]
 
 [[revisions]]
 id = "z4oras5t"
@@ -36,7 +36,7 @@ An `unknown` ending with `no_answer` still permits retry when a plugin chose
 `retry_after = false`. Use the runtime's default exponential delay in that case. A cancel
 after this ending still goes to the daemon. Its binding decides whether the acting daemon
 may still have work queued. An ending that leaves nothing queued still costs no cancel.
-`muster.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
+`zeno.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
 for it, when that daemon is the plugin's own. The read changes nothing and is told as no event. A
 record on another machine is not read.
 '''
@@ -64,7 +64,7 @@ An `unknown` ending with `no_answer` still permits retry when a plugin chose
 `retry_after = false`. Use the runtime's default exponential delay in that case. A plugin's
 cancel always goes to the daemon's host, as `forget` does: the daemon's binding decides whether
 the acting daemon may still have work queued.
-`muster.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
+`zeno.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
 for it, when that daemon is the plugin's own. The read changes nothing and is told as no event. A
 record on another machine is not read.
 '''

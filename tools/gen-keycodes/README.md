@@ -18,9 +18,9 @@ Writes:
 
 | Output | What |
 |---|---|
-| `crates/muster-core/src/input/key.rs` | `Key`, Muster's own physical-key enum, and the macOS keycode it comes from |
-| `crates/muster-vt/src/key_mapping.rs` | `Key` onto `GhosttyKey`, the encoder seam's mapping |
-| `Sources/MusterMac/KeyNames.generated.swift` | the W3C name a macOS virtual keycode carries, for the shell |
+| `crates/zeno-core/src/input/key.rs` | `Key`, Zeno's own physical-key enum, and the macOS keycode it comes from |
+| `crates/zeno-vt/src/key_mapping.rs` | `Key` onto `GhosttyKey`, the encoder seam's mapping |
+| `Sources/ZenoMac/KeyNames.generated.swift` | the W3C name a macOS virtual keycode carries, for the shell |
 
 ## Re-run it on every ghostty pin bump
 
@@ -32,7 +32,7 @@ loudly (see below) rather than silently mis-map a key.
 **`./dev` refuses to build if you forget.** Each generated file records the pin it came
 from, and the build compares that against `deps/ghostty.pin` before compiling anything.
 What it is protecting against is the half that fails silently: a *renamed* key already
-takes the build down, because `muster-vt` generates its bindings to the C enum fresh
+takes the build down, because `zeno-vt` generates its bindings to the C enum fresh
 every time, but an *added* key just has no row here - it reaches no pane, nothing
 errors, and the suite stays green while that one key does nothing.
 
@@ -48,7 +48,7 @@ keycodes.zig builds its own DOM-code-to-key table from a hand-curated
 `StaticStringMap` that has gaps: it has no entry for `AudioVolumeMute`,
 `IntlBackslash`, `IntlRo`, `IntlYen`, or `NumpadComma`, even though all five have real
 macOS keycodes and real `GhosttyKey` members. Trusting that map would carry the gap
-into Muster as keys that silently do nothing. Instead, this script derives each
+into Zeno as keys that silently do nothing. Instead, this script derives each
 `GhosttyKey` name straight from its DOM code and validates the result against the
 enum parsed from `event.h`, so a name it gets wrong fails the run instead of shipping.
 

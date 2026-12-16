@@ -16,11 +16,11 @@
   ],
   "created_at_millis": 1797169416961,
   "creator": "Alexander Terp",
-  "description": "Use authenticated gh downloads, check the signed release, and reuse tools/install-main for first installs and upgrades. Route the menu and muster upgrade through the same installer. Keep the release private, stop publishing to the public Homebrew tap and update installation instructions.",
+  "description": "Use authenticated gh downloads, check the signed release, and reuse tools/install-main for first installs and upgrades. Route the menu and zeno upgrade through the same installer. Keep the release private, stop publishing to the public Homebrew tap and update installation instructions.",
   "id": "a_3Ge7SlJMA",
   "position": "a0",
   "provenance": "approved",
-  "title": "Install and upgrade Muster from private GitHub releases",
+  "title": "Install and upgrade Zeno from private GitHub releases",
   "type": "feature",
   "updated_at_millis": 1797172899671,
   "history": [

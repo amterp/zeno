@@ -1,0 +1,893 @@
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use prost_reflect::{DescriptorPool, Kind as FieldKind, MessageDescriptor};
+
+use crate::host::Kind;
+use crate::{PLUGIN_API, PLUGIN_API_MINIMUM};
+
+pub const HEADING: &str = "## Lua API reference";
+
+const V01: &str = "0.1";
+const V02: &str = "0.2";
+const V03: &str = "0.3";
+const V04: &str = "0.4";
+const V05: &str = "0.5";
+
+struct Item {
+    name: &'static str,
+    signature: &'static str,
+    meaning: &'static str,
+    since: &'static str,
+}
+
+macro_rules! items {
+    ($($since:ident $name:literal $signature:literal $meaning:literal;)*) => {
+        &[$(Item { name: $name, signature: $signature, meaning: $meaning, since: $since }),*]
+    };
+}
+
+const FUNCTIONS: &[Item] = items![
+    V01 "zeno.api_version" "" "Version of the Lua API.";
+    V01 "zeno.plugin" "" "This plugin's name, version and source.";
+    V01 "zeno.config" "" "Settings resolved for this plugin.";
+    V01 "zeno.person" "" "Whether the person is in reach.";
+    V02 "zeno.machine" "" "This daemon's identity, name, version and home.";
+    V02 "zeno.machines" "()" "Known daemons and the state of their links.";
+    V02 "zeno.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
+    V01 "zeno.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
+    V05 "zeno.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result. An optional `match` byte regex checks stdout lines and sets `matched` in the result.";
+    V05 "zeno.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch.";
+    V05 "zeno.proc" "" "Watch a process on the daemon running this plugin.";
+    V05 "zeno.proc.watch_pid" "(pid, opts)" "Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error.";
+    V05 "zeno.fs" "" "Read, write and inspect local files on the daemon running this plugin.";
+    V05 "zeno.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
+    V05 "zeno.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
+    V05 "zeno.fs.stat" "(path)" "Read existence, kind, size in bytes and modification time in Unix milliseconds.";
+    V01 "zeno.after" "(duration, fn)" "Run once after a duration. Returns a cancellable timer.";
+    V02 "zeno.at" "(at_ms, fn)" "Run once at a Unix timestamp in milliseconds. Returns a cancellable timer.";
+    V02 "zeno.watch_panes" "(kinds, filter, fn)" "Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch.";
+    V02 "zeno.watch" "(kinds, fn)" "Run fn() when an event or a requested dependency changes. Returns a watch.";
+    V02 "zeno.again" "(opts)" "From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change.";
+    V01 "zeno.action" "(name, spec, fn)" "Register an action for the omni bar and CLI.";
+    V05 "zeno.link_rule" "({ id, pattern, [priority], [preview], url or action })" "Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin.";
+    V01 "zeno.command" "(name, spec)" "Register a CLI command.";
+    V02 "zeno.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
+    V02 "zeno.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
+    V01 "zeno.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
+    V05 "zeno.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
+    V05 "zeno.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list.";
+    V05 "zeno.window.focused" "()" "Read the focused workstation window, or nil.";
+    V05 "zeno.window.new" "(opts)" "Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID.";
+    V05 "zeno.window.close" "(window_id, [opts])" "Close the window and keep its tabs. The last open window and a window held open by a sheet are refused.";
+    V05 "zeno.window.focus" "(window_id, [opts])" "Bring a window forward, reopening it if closed.";
+    V05 "zeno.window.set_frame" "(window_id, {x, y, w, h}, [opts])" "Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows.";
+    V05 "zeno.tabs" "([window_id])" "Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window.";
+    V05 "zeno.tab.active" "([window_id])" "Read the tab a window shows, or nil. Omit window_id to use the focused window.";
+    V05 "zeno.tab.new" "(opts)" "Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign.";
+    V05 "zeno.tab.focus" "(tab_id, [opts])" "Show the tab and focus its window, reopening it if closed.";
+    V05 "zeno.tab.reorder" "(tab_id, [placement], [opts])" "Place the tab in placement.window or its current window. Specify before, after, or the one-based final index. Omit all three to append.";
+    V05 "zeno.tab.rename" "(tab_id, name, [opts])" "Name a tab. Pass nil to clear the name.";
+    V05 "zeno.tab.color" "(tab_id, color, [opts])" "Color a tab. Pass nil to clear the color.";
+    V05 "zeno.tab.close" "(tab_id, [opts])" "Close the tab and all its panes.";
+    V05 "zeno.tab.zoom" "(tab_id, pane_ids, [opts])" "Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs.";
+    V05 "zeno.tab.unzoom" "(tab_id, [opts])" "Show all the tab's tiles.";
+    V05 "zeno.pane.focus" "(pane, [opts])" "Focus the pane, its tab and its window. Restores and raises a floating pane.";
+    V05 "zeno.pane.move" "(pane, opts)" "Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope (\"tab\" or \"window\"), rect ({x, y, w, h}) and minimized.";
+    V05 "zeno.pane.set_rect" "(pane, {x, y, w, h}, [opts])" "Move and resize a floating pane in fractional coordinates of its tab or window.";
+    V05 "zeno.displays" "()" "Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records.";
+    V05 "zeno.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
+    V05 "zeno.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `zeno.pane` does.";
+    V05 "zeno.pane.color" "(pane, color, [opts])" "Color a pane with a terminal hue or #rrggbb, or take its color away with nil.";
+    V05 "zeno.pane.quiet" "(pane, quiet, [opts])" "Make a pane quiet, so that nothing about it interrupts the person, or end that with false.";
+    V05 "zeno.pane.mark_unread" "(pane, [opts])" "Mark an idle agent's finish unread, as one that finished out of sight is.";
+    V05 "zeno.pane.mark_seen" "(pane, [opts])" "Mark a pane's finish seen.";
+    V05 "zeno.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
+    V05 "zeno.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
+    V05 "zeno.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
+    V05 "zeno.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` \"window\" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. The intent that ended `done` has the new pane's `pane` and `callsign`.";
+    V05 "zeno.canvas.open" "{ operation, kind, body, [title], [name], [beside], [side], [ratio] }" "Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is \"markdown\" or \"html\", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is \"left\", \"right\" (when not said), \"up\" or \"down\", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`.";
+    V05 "zeno.canvas.write" "(pane, { kind, body, [title] })" "Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became.";
+    V05 "zeno.canvas.read" "(pane)" "Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when the machine's daemon is too old to serve it.";
+    V02 "zeno.groups" "()" "Read groups this daemon knows.";
+    V02 "zeno.group" "(name)" "Read one group. Returns nil when absent.";
+    V02 "zeno.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
+    V05 "zeno.holding" "({ own = true, [group], [member], [pane] })" "Also include unread posts the calling plugin addressed to a local or linked pane.";
+    V01 "zeno.now_ms" "()" "Unix time in milliseconds.";
+    V01 "zeno.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
+    V02 "zeno.post" "(opts)" "Post a message. Returns an intent.";
+    V02 "ui.banner" "(opts)" "Tell or ask the person in Zeno's banner. Returns an intent. banner.answered tells how they answered.";
+    V02 "ui.pick" "({ title, options })" "Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window.";
+    V02 "ui.input" "({ title, placeholder })" "Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window.";
+    V02 "zeno.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
+    V02 "zeno.cancel" "(operation)" "Cancel queued work for an operation.";
+    V02 "zeno.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
+    V02 "zeno.intent" "(operation)" "Read how an operation stands, or nil if it is unknown. One that ended `no_answer` reads as it really ended once this daemon knows.";
+    V01 "zeno.store" "" "This plugin's durable store.";
+    V01 "zeno.schedule" "(opts)" "Schedule a durable timer.";
+    V01 "zeno.unschedule" "(key)" "Remove a durable timer.";
+    V01 "zeno.scheduled" "([key])" "Read durable timers.";
+    V02 "zeno.set_record" "(namespace, key, value, [opts])" "Publish a record.";
+    V01 "zeno.delete_record" "(namespace, key)" "Remove a record.";
+    V02 "zeno.emit" "(namespace, name, [value])" "Send a typed event to other plugins.";
+    V02 "zeno.null" "" "An explicit null for a map or list.";
+    V02 "zeno.array" "(table)" "Mark a Lua table as a list.";
+    V01 "zeno.log" "" "Functions for writing to the run log.";
+    V01 "zeno.log.debug" "(event, [fields])" "Write at debug level.";
+    V01 "zeno.log.info" "(event, [fields])" "Write at info level.";
+    V01 "zeno.log.warn" "(event, [fields])" "Write at warning level.";
+    V01 "zeno.log.error" "(event, [fields])" "Write at error level.";
+    V01 "store:get" "(key)" "Read a stored value.";
+    V01 "store:set" "(key, value)" "Set a stored value.";
+    V01 "store:delete" "(key)" "Delete a stored value.";
+    V01 "store:keys" "()" "List stored keys.";
+    V01 "timer.cancel" "()" "Cancel a timer returned by zeno.after, zeno.every or zeno.at.";
+    V02 "watch:run" "([pane])" "Ask for a run of this watch, for a pane when the watch matches it.";
+];
+
+const TEST_FUNCTIONS: &[Item] = items![
+    V01 "t.case" "(name, fn)" "One test. It fails if `fn` raises.";
+    V01 "t.eq" "(got, want, [what])" "Fails unless the two are equal, tables compared by content.";
+    V01 "t.pane" "{...}" "Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = \"devenv\", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it.";
+    V01 "t.group" "{...}" "Makes a group. `members` may be pane callsigns.";
+    V01 "t.group_default" "([name])" "Read the policy a new group would start with, including the daemon's fallback and any declared overrides.";
+    V01 "t.close" "(pane)" "Close a pane, and end the time in which it can be reopened.";
+    V01 "t.forget" "(pane)" "Close a pane, and end the time in which it can be reopened.";
+    V01 "t.state" "(pane, to, [source])" "Change a pane's state. `source` defaults to `hook`.";
+    V01 "t.facts" "(pane, {...})" "An agent's report: `context_used`, `model` and so on.";
+    V01 "t.session" "(pane, id, [change])" "A new session id, or the same one `cleared` or `compacted`.";
+    V01 "t.turn" "(pane, {...})" "Begin a turn with `by`, `number` and `since_ms`. Defaults to `typed`, the next episode number and the current time.";
+    V02 "t.update_pane" "(pane, {...})" "Change several pane fields in one batch. Use `t.null` to clear an optional field.";
+    V02 "t.null" "" "The value with which `t.update_pane` clears an optional field.";
+    V01 "t.orphan" "(pane, parent)" "A helper's parent closed. `nil` for the parent undoes it.";
+    V01 "t.post" "{ group, author, to, body, delivery, override }" "Store a post. `delivery` is `now` or `when_idle`. Returns the entry number.";
+    V05 "t.post" "{ group, author, to, body, via_plugin }" "Store a post by Zeno for the named plugin. The addressed pane holds it for that plugin until `t.read`.";
+    V01 "t.read" "(member, group, through)" "A member read up to a message.";
+    V01 "t.holding" "(member, group, {...})" "What a member holds unread. `nil` in place of the table means nothing.";
+    V01 "t.busy" "(participant, answer)" "`busy`, `free` or `unknown`.";
+    V01 "t.reach" "(in_reach)" "Whether the person can be reached.";
+    V01 "t.link" "(machine, up)" "Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and a try for one waits unsent, until the link is back or its deadline ends it `gave_up` with `unreachable`.";
+    V02 "t.emit" "(name, value)" "Another plugin's event, named `plugin.<id>.<namespace>.<name>`.";
+    V01 "t.drop_observations" "(n)" "Lose the next `n` events, then deliver `resync`.";
+    V01 "t.advance" "(duration)" "Move the clock, running each timer when it comes due and ending each try whose deadline passes.";
+    V01 "t.config" "{...}" "Set the plugin's settings, for every pane or for one.";
+    V01 "t.pane_config" "(pane, {...})" "Set the plugin's settings, for every pane or for one.";
+    V01 "t.expect_intent" "{...}" "The next thing the plugin asked for must have these fields. Returns all of its fields.";
+    V01 "t.expect_no_intent" "()" "The plugin asked for nothing and cancelled nothing since the last assertion.";
+    V02 "t.expect_cancel" "(operation)" "The next operation the plugin cancelled must be this one. Forgetting an in-flight operation counts as a cancel.";
+    V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
+    V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
+    V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending, since 0.5) `pane`, `callsign` and `revision`: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { pane = \"p2\", callsign = \"otter\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
+    V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.restart" "([downtime])" "Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once.";
+    V02 "t.answer_banner" "(operation, { answer | reply })" "The person answers the banner raised under `operation`, with one of its options or with words of their own, which delivers `banner.answered`.";
+    V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
+    V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
+    V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
+    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
+    V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
+    V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
+    V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
+    V05 "t.spawn_fixture" "(events)" "Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`.";
+    V05 "t.pid_fixture" "(pid, start_time_ns, [exit_after])" "Make a process available to `zeno.proc.watch_pid` with the given start time and an optional duration until it exits.";
+    V05 "t.file_fixture" "(path, [content])" "Write bytes to the fake filesystem, creating parents. Omit content to remove the file.";
+    V05 "t.exec_fixture" "(result)" "Queue a result for the next exec. Fields are at, exit_code, signal, stdout, stderr and timed_out. An otherwise empty result exits zero.";
+    V05 "t.exec_requests" "()" "Read the fake host's exec requests in arrival order, each with argv, cwd, env and timeout_ms.";
+    V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `zeno`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
+    V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
+    V01 "t.now_ms" "()" "The fake clock's time.";
+    V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
+];
+
+const PANE_METHODS: &[Item] = items![
+    V02 "compact" "(opts)" "Compact this pane's agent context. Returns an intent.";
+    V02 "clear" "(opts)" "Clear this pane's agent context. Returns an intent.";
+    V02 "type" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
+    V02 "cancel" "(operation)" "Cancel queued work for an operation.";
+    V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
+    V02 "intent" "(operation)" "Read how an operation stands, as `zeno.intent` does.";
+    V02 "close" "(opts)" "Close this pane. Returns an intent.";
+    V02 "expect" "(...)" "Build an intent guard from the named fields of this pane.";
+    V01 "store" "()" "This plugin's durable store for the pane.";
+    V01 "config" "()" "Settings resolved for this plugin and pane.";
+    V01 "decorate" "(key, spec)" "Put a badge, subtitle or status on the pane.";
+    V01 "undecorate" "(key)" "Remove a decoration.";
+    V02 "set_record" "(namespace, key, value, [opts])" "Publish a record for this pane.";
+    V01 "delete_record" "(namespace, key)" "Remove a record for this pane.";
+    V02 "emit" "(namespace, name, [value])" "Send a typed event about this pane.";
+];
+
+struct Verb {
+    call: &'static str,
+    options: &'static [Item],
+}
+
+const GUARDS: &[Item] = items![
+    V02 "operation" "string" "Name for this work within the plugin. Omit to generate a name.";
+    V02 "expect" "table" "Fields that must still match. pane:expect builds this table.";
+    V02 "unless" "list of strings" "Suppress the try under pending, out_of_reach or holding.";
+    V02 "give_up_after" "duration" "How long to wait before giving up. Defaults to 10 minutes.";
+    V02 "give_up_at_ms" "integer" "An absolute deadline, instead of give_up_after.";
+    V02 "retry_after" "duration or false" "Wait before trying again. False prevents a retry for an ending that did nothing.";
+    V02 "data" "value" "Up to 4 KiB to keep with the operation and return with its ending.";
+    V05 "await" "boolean" "Wait for the ending: the call returns the intent as it ended. Only in an action's or a command's handler, and not in a coroutine it made. Up to 8 of a plugin's handlers wait at once, on intents and on the person together.";
+];
+
+const VERBS: &[Verb] = &[
+    Verb {
+        call: "pane:compact",
+        options: items![
+            V01 "focus" "string" "Optional focus passed to the harness.";
+            V02 "then_prompt" "string" "A follow-up line to type when ready.";
+        ],
+    },
+    Verb {
+        call: "pane:clear",
+        options: items![
+            V02 "then_prompt" "string" "A follow-up line to type when ready.";
+        ],
+    },
+    Verb {
+        call: "pane:type",
+        options: items![
+            V01 "text" "string" "The line to type, as the first argument.";
+            V02 "turn_by" "message or chore" "Count the turn as a message by default. A chore is a line nobody waits on an answer to.";
+        ],
+    },
+    Verb {
+        call: "pane:close",
+        options: items![
+            V03 "with_parent" "boolean" "Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
+        ],
+    },
+    Verb {
+        call: "zeno.post",
+        options: items![
+            V01 "body" "string" "Message text.";
+            V01 "to" "pane, string or list" "Recipients.";
+            V01 "group" "string" "Conversation to post in.";
+            V02 "between" "list of panes or strings" "Use the group of exactly these participants, their only shared group, or a new group for them, in that order.";
+            V02 "about" "pane or string" "Pane the post's pane guards check. The default is its one recipient when that recipient is a pane.";
+            V02 "delivery" "now or when_idle" "When to tell recipients.";
+            V01 "options" "list of strings" "Suggested replies.";
+            V02 "recommended" "string" "The option the plugin recommends.";
+            V02 "no_reply" "boolean" "The post needs no answer.";
+        ],
+    },
+    Verb {
+        call: "ui.banner",
+        options: items![
+            V02 "body" "string" "Text for the person.";
+            V02 "about" "pane or string" "Pane the banner leads to and its guards are checked against.";
+            V02 "group" "string" "Conversation to post in.";
+            V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
+            V02 "delivery" "now or when_idle" "When to tell the others in the conversation.";
+            V02 "options" "list of strings" "Answers offered as buttons.";
+            V02 "recommended" "string" "The option the plugin recommends.";
+            V02 "no_reply" "boolean" "The banner needs no answer.";
+        ],
+    },
+    Verb {
+        call: "zeno.window.new",
+        options: items![
+            V05 "tab" "string" "Move this tab into the new window.";
+            V05 "machine" "string" "Daemon for the window's first tab. Pass either machine or tab.";
+        ],
+    },
+    Verb {
+        call: "zeno.window.set_frame",
+        options: items![
+            V05 "display" "string" "Display ID from zeno.displays().";
+        ],
+    },
+    Verb {
+        call: "zeno.tab.new",
+        options: items![
+            V05 "window" "string" "Destination window. Defaults to the focused window.";
+            V05 "machine" "string" "Daemon for the first terminal.";
+            V05 "pane" "string" "Source pane for the daemon and working directory.";
+            V05 "directory" "string" "Absolute directory for the first terminal.";
+            V05 "run" "string" "Command to run in the first terminal.";
+            V05 "name" "string" "Name of the first pane.";
+            V05 "focus" "boolean" "Show the new tab and focus its window.";
+        ],
+    },
+    Verb {
+        call: "zeno.pane.move",
+        options: items![
+            V05 "tab" "string" "Destination tab ID.";
+            V05 "window" "string" "Destination window ID, or its active tab when tiling or floating over a tab. A window float defaults to the pane's own window.";
+            V05 "split" "string" "Cardinal split direction beside the target tab's selected pane (left, right, up, down).";
+            V05 "floating" "boolean" "True to float the pane; false to return a floating pane to tiles.";
+            V05 "scope" "string" "Float over the tab (\"tab\", default) or over the window (\"window\"). Requires floating = true.";
+            V05 "rect" "Rect" "Fractional rectangle {x, y, w, h} within the tab or window.";
+            V05 "minimized" "boolean" "Minimize or restore a floating pane.";
+        ],
+    },
+    Verb {
+        call: "zeno.ring",
+        options: items![
+            V01 "member" "string" "Member to ring.";
+            V01 "group" "string" "Group whose holding to ring.";
+        ],
+    },
+];
+
+const DECORATION: &[Item] = items![
+    V01 "kind" "badge, subtitle or status" "Where the shell draws it.";
+    V01 "text" "string" "What it says: up to 24 characters for a badge, 120 for a subtitle and 48 for a status.";
+    V01 "tone" "neutral, info, ok, warn or error" "How it reads. Defaults to neutral.";
+    V03 "color" "string" "A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb, drawn in place of the tone and kept legible on the row.";
+    V01 "progress_percent" "integer" "For a status, a bar from 0 to 100.";
+];
+
+const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
+
+/// API fields newer than the Lua API that first shipped their record, as `Record.field`. A
+/// helper's parent was its `maker` before 0.3.
+const SCHEMA_SINCE: &[(&str, &str)] = &[
+    ("PaneDecoration.color", V03),
+    ("Facts.context_window_tokens", V03),
+    ("Pane.parent", V03),
+    ("PaneOrphan.parent", V03),
+    ("PaneOrphan.parent_label", V03),
+    ("PaneOrphan.parent_closing", V03),
+    ("PaneWait.deadline_ms", V04),
+    ("Pane.crash", V04),
+    ("PaneCrash.number", V04),
+    ("PaneCrash.since_ms", V04),
+    ("PaneCrash.exit_status", V04),
+    ("PaneCrash.signal", V04),
+    ("PaneCrash.report_path", V04),
+    ("PaneCrash.report_pending", V04),
+    ("PaneCrash.harness", V04),
+    ("PaneCrash.resumes", V04),
+];
+
+/// Events newer than the first Lua API release.
+const EVENT_SINCE: &[(&str, &str)] = &[
+    ("pane.parent", V03),
+    ("window.opened", V05),
+    ("window.closed", V05),
+    ("window.focused", V05),
+    ("window.frame_changed", V05),
+    ("displays.changed", V05),
+    ("tab.opened", V05),
+    ("tab.closed", V05),
+    ("tab.focused", V05),
+    ("tab.reordered", V05),
+    ("pane.focused", V05),
+];
+
+struct Record {
+    name: &'static str,
+    fields: &'static [Item],
+}
+
+const RECORDS: &[Record] = &[
+    Record {
+        name: "Machine",
+        fields: items![
+            V02 "daemon" "string" "Daemon identity.";
+            V02 "name" "string" "Local machine name.";
+            V02 "version" "string" "Zeno build version.";
+            V02 "home" "string" "Local home directory.";
+        ],
+    },
+    Record {
+        name: "MachineStatus",
+        fields: items![
+            V02 "daemon" "string" "Daemon identity.";
+            V02 "name" "string" "Machine name in this daemon's configuration.";
+            V02 "version" "string" "Zeno build version.";
+            V02 "state" "string" "What this daemon knows of its connection.";
+        ],
+    },
+    Record {
+        name: "Person",
+        fields: items![
+            V01 "in_reach" "boolean" "Whether the person can be reached.";
+        ],
+    },
+    Record {
+        name: "Intent",
+        fields: items![
+            V02 "operation" "string" "Operation name.";
+            V02 "intent" "string" "Verb name.";
+            V02 "pane" "string" "Pane this try concerns, when it has one.";
+            V02 "submission" "integer" "Try number, when accepted.";
+            V02 "outcome" "string" "Outcome, when the try already ended or was refused.";
+            V02 "step" "string" "Where the try ended.";
+            V02 "reason" "string" "Reason for an outcome, when given.";
+            V02 "guard" "string" "Guard that refused the try, when applicable.";
+            V02 "already" "boolean" "The operation had already ended.";
+            V02 "attempt" "integer" "Number of tries remembered for the operation.";
+            V02 "retry_at_ms" "integer" "When a repeat may next submit a try, if known.";
+            V02 "data" "value" "The data recorded when this try was submitted.";
+            V05 "callsign" "string" "The callsign of the pane a `new` or a `canvas_open` that ended `done` made. Its ID is `pane`.";
+            V05 "revision" "integer" "The revision of the document a `canvas_open` or a `canvas_write` that ended `done` wrote.";
+            V05 "program" "string" "The program a restart that ended `done` ended.";
+            V05 "killed" "boolean" "A restart's program did not end when asked, and was killed.";
+            V05 "typed" "string" "The line a restart typed at the pane's shell to resume the session.";
+        ],
+    },
+    Record {
+        name: "Holding",
+        fields: items![
+            V01 "member" "string" "The member holding the unread messages.";
+            V01 "pane" "string" "The member's pane, when known.";
+            V01 "group" "string" "Conversation name.";
+            V01 "first" "integer" "First unread entry number.";
+            V01 "first_at_ms" "integer" "Time of that entry.";
+            V01 "authors" "list of strings" "Authors of unread posts.";
+            V01 "woken" "boolean" "The member was rung for the holding.";
+            V01 "wake" "string" "Wake state.";
+            V01 "held_reason" "string" "Why it was held, when known.";
+            V01 "can_ring" "boolean" "Whether this holding can ring.";
+            V01 "prompt" "string" "What detector knows about the prompt.";
+            V02 "closed" "HoldingClose" "The member's pane closed.";
+            V02 "revision" "string" "Opaque revision, usable as a guard.";
+            V02 "agent_starting" "boolean" "Its agent is starting.";
+            V03 "parents" "list of strings" "Parents that may moderate this holding.";
+            V02 "grid" "HeldGrid" "Pane grid size.";
+            V02 "zoomed_on" "string" "Pane zoomed over the member's pane.";
+            V05 "zoomed_more" "integer" "Number of tiles zoomed alongside zoomed_on.";
+            V02 "prompt_diagnosis" "PromptDiagnosis" "How detection read the prompt.";
+            V02 "drawn_ms_ago" "integer" "How long ago it last drew.";
+            V02 "held_kind" "string" "Kind of wait, when known.";
+            V01 "stale" "boolean" "The member's daemon is out of reach.";
+        ],
+    },
+    Record {
+        name: "HoldingClose",
+        fields: items![
+            V02 "by" "list of strings" "Who closed the pane, when known.";
+            V02 "at_ms" "integer" "When the pane closed.";
+        ],
+    },
+    Record {
+        name: "HeldGrid",
+        fields: items![
+            V02 "cols" "integer" "Columns.";
+            V02 "rows" "integer" "Rows.";
+        ],
+    },
+    Record {
+        name: "PromptDiagnosis",
+        fields: items![
+            V02 "rule" "string" "The detector rule.";
+            V02 "shape" "string" "Shape of the prompt.";
+            V02 "title_shape" "string" "Shape of the pane title.";
+        ],
+    },
+    Record {
+        name: "Workspace window",
+        fields: items![
+            V05 "id" "string" "Stable window ID.";
+            V05 "open" "boolean" "Whether the workspace records this window as open.";
+            V05 "title" "string" "Window title, when recorded.";
+            V05 "active_tab" "string" "ID of the window's shown tab, when it has one.";
+            V05 "frame" "table" "Recorded x, y, w and h in logical points from the primary display's top left.";
+            V05 "display" "string" "Display ID, when recorded.";
+            V05 "full_screen" "boolean" "Whether the window is full-screen.";
+            V05 "floating" "list of WindowFloat" "Window-scoped floating panes from back to front.";
+        ],
+    },
+    Record {
+        name: "WindowFloat",
+        fields: items![
+            V05 "pane" "string" "Floating pane ID.";
+            V05 "daemon" "string" "Daemon ID running the pane.";
+            V05 "rect" "Rect" "Fractional bounds within the window's content area.";
+            V05 "minimized" "boolean" "Whether the floating pane is minimized.";
+            V05 "order" "integer" "Zero-based stacking position, zero at the back.";
+        ],
+    },
+    Record {
+        name: "PaneFloat",
+        fields: items![
+            V05 "scope" "string" "Float scope: \"tab\" or \"window\".";
+            V05 "window" "string" "Window ID holding the float, when known.";
+            V05 "tab" "string" "Tab ID for a tab-scoped float; nil for a window-scoped float.";
+            V05 "rect" "Rect" "Fractional bounds within the tab or window, when known to this daemon.";
+            V05 "minimized" "boolean" "Whether the float is minimized, when known to this daemon.";
+            V05 "order" "integer" "Zero-based stacking position, when known to this daemon.";
+        ],
+    },
+    Record {
+        name: "Rect",
+        fields: items![
+            V05 "x" "number" "Left edge as a fraction of the tab or window (0..1).";
+            V05 "y" "number" "Top edge as a fraction of the tab or window (0..1).";
+            V05 "w" "number" "Width as a fraction of the tab or window (0..1).";
+            V05 "h" "number" "Height as a fraction of the tab or window (0..1).";
+        ],
+    },
+    Record {
+        name: "Workspace tab",
+        fields: items![
+            V05 "id" "string" "Stable tab ID.";
+            V05 "window" "string" "ID of the window holding this tab.";
+            V05 "name" "string" "Tab name, when set.";
+            V05 "color" "string" "Tab palette color or RGB value, when set.";
+            V05 "zoomed" "list of strings" "Ordered tiled pane IDs shown while zoomed. Empty when unzoomed.";
+        ],
+    },
+    Record {
+        name: "Action menu options",
+        fields: items![
+            V05 "menus" "list of strings" "Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu.";
+            V05 "when" "table" "Show the action when every predicate matches the menu's target. See Action menu predicates.";
+            V05 "run_on" "string" "Pane runs on the target daemon. Workstation runs keybinding, omni bar and menu invocations on the workstation daemon.";
+        ],
+    },
+    Record {
+        name: "Action menu predicates",
+        fields: items![
+            V05 "kind" "string" "Pane kind, terminal, canvas, or conversation.";
+            V05 "harness" "string or list of strings" "Match any of these harness IDs.";
+            V05 "state" "string or list of strings" "Match any of these displayed pane states.";
+            V05 "floating" "boolean" "Whether the pane floats.";
+            V05 "hidden" "boolean" "Whether the tab is hidden.";
+            V05 "quiet" "boolean" "Whether the pane is quiet.";
+            V05 "daemon" "string" "Use local, remote, or a configured daemon name.";
+            V05 "has_decoration" "string" "Match a decoration key on the pane.";
+        ],
+    },
+    Record {
+        name: "Action context",
+        fields: items![
+            V01 "args" "map" "Named action arguments.";
+            V01 "pane" "Pane" "Pane this action is about. For a workstation action, the focused or clicked pane.";
+            V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
+            V05 "tab" "string" "ID of the clicked tab or the tab holding a workstation action's pane.";
+            V05 "daemon" "string" "ID of the daemon holding the context pane or tab.";
+            V05 "window" "string" "ID of the window that invoked the workstation action.";
+            V01 "interactive" "boolean" "The caller can interact with the action.";
+            V01 "caller" "string" "Who invoked the action.";
+        ],
+    },
+    Record {
+        name: "Command spec",
+        fields: items![
+            V01 "summary" "string" "One line for `zeno --help` and the command's own help.";
+            V01 "flags" "map of command parameters" "Flags by name. `json` and `help` are taken.";
+            V01 "args" "list of command parameters" "Positional arguments in order, each with a `name`.";
+            V01 "run" "function" "Handler, called with the command context.";
+            V01 "subcommands" "map of command specs" "Commands under this one, by name.";
+            V05 "target" "pane or caller" "Whose daemon runs it. `pane`, the default, is the daemon of the pane `--pane` names. `caller` is the daemon of the pane it is called from, and is what a repeatable `--pane` means. A subcommand takes its parent's unless it sets its own.";
+        ],
+    },
+    Record {
+        name: "Command parameter",
+        fields: items![
+            V01 "type" "string" "string, int, number, bool, duration, time, pane or enum.";
+            V01 "values" "list of strings" "The words an enum may be.";
+            V01 "required" "boolean" "Refuse the command line without it.";
+            V01 "default" "value" "What the handler gets when it is left out. A repeatable flag or a variadic argument has a list here. On a pane flag, but not on a positional argument, `current` is the pane the command is called from; a repeatable one writes { \"current\" }.";
+            V01 "help" "string" "Its line in the command's help.";
+            V05 "repeatable" "boolean" "On a flag: it may be given more than once. The handler gets a list, empty when it is left out.";
+            V05 "variadic" "boolean" "On the last positional argument: it takes every word the arguments before it did not, and everything after `--`, which never fills an earlier one. The handler gets a list, empty when there are none.";
+        ],
+    },
+    Record {
+        name: "Command context",
+        fields: items![
+            V01 "args" "map" "Named command arguments.";
+            V01 "flags" "map" "Parsed flags.";
+            V01 "pane" "Pane" "Pane the command runs for, when given.";
+            V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
+            V01 "interactive" "boolean" "The caller can interact with the command.";
+            V01 "caller" "string" "Who invoked the command.";
+            V01 "json" "boolean" "The caller asked for a JSON answer.";
+            V01 "cwd" "string" "The caller's working directory, when given.";
+        ],
+    },
+    Record {
+        name: "Scheduled timer",
+        fields: items![
+            V01 "key" "string" "Timer's name.";
+            V01 "at_ms" "integer" "When it is due.";
+            V01 "pane" "string" "Pane it is about, when given.";
+            V01 "data" "value" "Value passed to the timer.";
+        ],
+    },
+    Record {
+        name: "Plugin",
+        fields: items![
+            V01 "name" "string" "Plugin ID.";
+            V01 "version" "string" "Plugin's own version.";
+            V01 "source" "string" "Layer it was loaded from.";
+        ],
+    },
+];
+
+fn item_row(out: &mut String, item: &Item, prefix: &str) {
+    writeln!(
+        out,
+        "| `{prefix}{}{}` | {} | {} |",
+        item.name, item.signature, item.since, item.meaning
+    )
+    .unwrap();
+}
+
+fn table(out: &mut String, heading: &str, items: &[Item], prefix: &str) {
+    writeln!(out, "\n### {heading}\n\n| Name | Since | Meaning |\n|---|---|---|").unwrap();
+    for item in items {
+        item_row(out, item, prefix);
+    }
+}
+
+fn fields_table(out: &mut String, heading: &str, fields: &[Item]) {
+    writeln!(out, "\n### {heading}\n\n| Field | Type | Since | Meaning |\n|---|---|---|---|")
+        .unwrap();
+    for item in fields {
+        writeln!(
+            out,
+            "| `{}` | {} | {} | {} |",
+            item.name, item.signature, item.since, item.meaning
+        )
+        .unwrap();
+    }
+}
+
+fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &MessageDescriptor) {
+    if !seen.insert(descriptor.full_name().into()) {
+        return;
+    }
+    let record = descriptor.name();
+    writeln!(out, "\n### {record}\n\n| Field | Type | Since |\n|---|---|---|").unwrap();
+    let mut nested = Vec::new();
+    for field in descriptor.fields() {
+        let kind = match field.kind() {
+            FieldKind::Message(message) if field.is_map() => {
+                format!("map of {:?}", message.map_entry_value_field().kind())
+            }
+            FieldKind::Message(message) => {
+                let kind = message.name().to_owned();
+                nested.push(message);
+                kind
+            }
+            FieldKind::Enum(enumeration) => enumeration.name().to_owned(),
+            scalar => format!("{scalar:?}").to_ascii_lowercase(),
+        };
+        let list = if field.is_list() { "list of " } else { "" };
+        let path = format!("{record}.{}", field.name());
+        let since = SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, v)| v);
+        writeln!(out, "| `{}` | {list}{kind} | {since} |", field.name()).unwrap();
+    }
+    for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
+        writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
+    }
+    if API_RECORDS[..2].contains(&record) {
+        writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();
+    }
+    if record == "Pane" {
+        writeln!(out, "| `floating` | PaneFloat (Lua) | {V05} |").unwrap();
+    }
+    for child in nested {
+        schema_record(out, seen, &child);
+    }
+}
+
+/// Reference appended to the CLI's plugin guide and kept with each release.
+pub fn render() -> String {
+    let mut out = format!(
+        "{HEADING}\n\nLua API {PLUGIN_API}. Oldest supported version {PLUGIN_API_MINIMUM}.\n\n\
+         The 0.1 API was used during development. The first release ships 0.2.\n"
+    );
+    table(&mut out, "Functions and live values", FUNCTIONS, "");
+    table(&mut out, "Test functions", TEST_FUNCTIONS, "");
+    table(&mut out, "Pane methods (Lua)", PANE_METHODS, "pane:");
+    fields_table(&mut out, "Common intent options", GUARDS);
+    for verb in VERBS {
+        if verb.options.is_empty() {
+            writeln!(out, "\n### `{}`\n\nTakes the common intent options.\n", verb.call).unwrap();
+        } else {
+            fields_table(&mut out, &format!("`{}` options", verb.call), verb.options);
+        }
+    }
+    fields_table(&mut out, "`pane:decorate` spec", DECORATION);
+    writeln!(out, "\n### Events\n\nEvery event includes `kind` and `at_ms` and, where applicable, `pane` or `group`.\n\n| Kind | Fields | Since | Sent when |\n|---|---|---|---|").unwrap();
+    for &kind in Kind::NAMED.iter().chain([&Kind::Plugin]) {
+        let name =
+            if kind == Kind::Plugin { "plugin.<id>.<namespace>.<name>" } else { kind.name() };
+        let fields =
+            kind.fields().iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        let since = EVENT_SINCE.iter().find(|(event, _)| *event == name).map_or(V02, |(_, v)| v);
+        writeln!(out, "| `{name}` | {fields} | {since} | {} |", kind.meaning()).unwrap();
+    }
+    let pool = DescriptorPool::decode(zeno_api::DESCRIPTOR_SET).expect("API descriptors decode");
+    let mut seen = BTreeSet::new();
+    for name in API_RECORDS {
+        let message =
+            pool.get_message_by_name(&format!("zeno.api.{name}")).expect("catalog record exists");
+        schema_record(&mut out, &mut seen, &message);
+    }
+    for record in RECORDS {
+        fields_table(&mut out, &format!("{} (Lua)", record.name), record.fields);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use mlua::{Table, Value};
+
+    use crate::host::{FakeClock, Settings};
+    use crate::loader::{Layer, PluginSource};
+    use crate::store::MemoryStore;
+    use crate::testing::RecordingHost;
+    use crate::{ApiVersion, Runtime};
+
+    use super::*;
+
+    fn names(table: &Table, prefix: &str) -> BTreeSet<String> {
+        table
+            .pairs::<String, Value>()
+            .map(|pair| {
+                let (name, _) = pair.unwrap();
+                format!("{prefix}{name}")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn runtime_registrations_and_reference_names_match() {
+        let mut runtime = Runtime::new(
+            Box::new(RecordingHost::default()),
+            Arc::new(FakeClock::new()),
+            Box::new(MemoryStore::new()),
+            crate::Limits::default(),
+        );
+        let source = PluginSource::in_memory(
+            "name = \"reference\"\nversion = \"1.0.0\"\napi = \"0.3\"",
+            &[(
+                "init.lua",
+                "reference_timer = zeno.after('1m', function() end)\n\
+                 reference_watch = zeno.watch({}, function() end)",
+            )],
+            Layer::Local,
+        )
+        .unwrap();
+        let testing = crate::testing::reference_library_names(&source);
+        let reports = runtime.load(&[source], &Settings::default());
+        let lua = runtime.reference_lua().unwrap_or_else(|| panic!("{reports:?}"));
+        let zeno: Table = lua.globals().get("zeno").unwrap();
+        let mut exported = names(&zeno, "zeno.");
+        let live: Table = lua.named_registry_value("reference.live").unwrap();
+        exported.extend(names(&live, "zeno."));
+        exported.extend(names(&lua.globals().get("ui").unwrap(), "ui."));
+        exported.extend(names(&zeno.get("log").unwrap(), "zeno.log."));
+        let fs: Table = lua.named_registry_value("reference.fs").unwrap();
+        exported.extend(names(&fs, "zeno.fs."));
+        let proc: Table = lua.named_registry_value("reference.proc").unwrap();
+        exported.extend(names(&proc, "zeno.proc."));
+        exported.extend(names(&zeno.get("pane").unwrap(), "zeno.pane."));
+        for namespace in ["canvas", "window", "tab"] {
+            let name = format!("zeno.{namespace}");
+            assert!(exported.remove(&name));
+            exported.extend(names(&zeno.get(namespace).unwrap(), &format!("{name}.")));
+        }
+        exported.extend(names(&zeno.get("store").unwrap(), "store:"));
+        exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
+        exported.extend(names(&lua.globals().get("reference_watch").unwrap(), "watch:"));
+        let described = FUNCTIONS.iter().map(|row| row.name.to_owned()).collect();
+        assert_eq!(exported, described);
+        let methods = names(&lua.named_registry_value("reference.pane_methods").unwrap(), "");
+        assert_eq!(methods, PANE_METHODS.iter().map(|row| row.name.to_owned()).collect());
+        assert_eq!(testing, TEST_FUNCTIONS.iter().map(|row| row.name.to_owned()).collect());
+    }
+
+    fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {
+        reference
+            .split_once(&format!("### {record}\n"))
+            .unwrap()
+            .1
+            .split("\n### ")
+            .next()
+            .unwrap()
+            .lines()
+            .filter_map(|row| {
+                row.strip_prefix("| `")?.split_once('`').map(|(name, _)| name.to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn schema_record_fields_and_lua_additions_match_the_reference() {
+        let reference = render();
+        let pool = DescriptorPool::decode(zeno_api::DESCRIPTOR_SET).unwrap();
+        for name in API_RECORDS {
+            let record = pool.get_message_by_name(&format!("zeno.api.{name}")).unwrap();
+            let expected = record
+                .fields()
+                .map(|field| field.name().to_owned())
+                .chain(
+                    record
+                        .oneofs()
+                        .filter(|oneof| !oneof.is_synthetic())
+                        .map(|oneof| oneof.name().to_owned()),
+                )
+                .chain(API_RECORDS[..2].contains(name).then(|| "owned".to_owned()))
+                .chain((*name == "Pane").then(|| "floating".to_owned()))
+                .collect();
+            assert_eq!(table_fields(&reference, name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn machine_status_fields_match_the_reference() {
+        let status = crate::host::MachineStatus {
+            daemon: "far-daemon".into(),
+            name: "far".into(),
+            version: "0.31.0".into(),
+            state: "unreachable".into(),
+        };
+        let status = serde_json::to_value(status).unwrap();
+        let actual = status.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(table_fields(&render(), "MachineStatus (Lua)"), actual);
+    }
+
+    fn changed_at_same_version(
+        saved: &str,
+        shipped: ApiVersion,
+        generated: &str,
+        current: ApiVersion,
+    ) -> bool {
+        shipped == current && saved != generated
+    }
+
+    #[test]
+    fn the_shipped_reference_changes_only_with_the_lua_minor() {
+        let saved = include_str!("../../../corpus/lua-baseline/reference.md");
+        if saved == "Unreleased Lua API 0.2\n" {
+            assert_eq!(
+                PLUGIN_API,
+                V02.parse().unwrap(),
+                "the first Lua API release must record the reference"
+            );
+            return;
+        }
+        let line =
+            saved.lines().find(|line| line.starts_with("Lua API ")).expect("reference version");
+        let shipped: ApiVersion = line
+            .strip_prefix("Lua API ")
+            .unwrap()
+            .split_once(". Oldest supported version ")
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        assert!(shipped <= PLUGIN_API, "the Lua API version went backwards");
+        let generated = render();
+        assert!(
+            !changed_at_same_version(saved, shipped, &generated, PLUGIN_API),
+            "raise the Lua API minor before changing the shipped reference",
+        );
+    }
+
+    #[test]
+    fn changing_a_shipped_reference_requires_a_new_minor() {
+        let since_v01 = V01.parse().unwrap();
+        let since_v02 = V02.parse().unwrap();
+        assert!(changed_at_same_version("earlier", since_v02, "current", since_v02));
+        assert!(!changed_at_same_version("earlier", since_v01, "current", since_v02));
+        assert!(!changed_at_same_version("current", since_v02, "current", since_v02));
+    }
+
+    #[test]
+    fn action_and_command_contexts_document_caller_pane() {
+        let reference = render();
+        assert!(table_fields(&reference, "Action context (Lua)").contains("caller_pane"));
+        assert!(table_fields(&reference, "Command context (Lua)").contains("caller_pane"));
+    }
+}

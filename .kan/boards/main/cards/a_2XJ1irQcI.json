@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_2XShCxNGD",
-      "body": "From round 4: the daemon now persists state beside its socket and writes its own log there (both single-writer under the socket's lock), so a handoff must pass both cleanly to the successor. MIP-4 notes for amterp's decisions: slot 2 suggests persisted wake tokens (CLAUDE_CODE_MESSAGING_TOKEN) are a secret at rest, and that muster-daemon report stay the implementation with muster report exec-ing it.",
+      "body": "From round 4: the daemon now persists state beside its socket and writes its own log there (both single-writer under the socket's lock), so a handoff must pass both cleanly to the successor. MIP-4 notes for amterp's decisions: slot 2 suggests persisted wake tokens (CLAUDE_CODE_MESSAGING_TOKEN) are a secret at rest, and that zeno-daemon report stay the implementation with zeno report exec-ing it.",
       "author": "Alexander Terp",
       "created_at_millis": 1790492840316
     },

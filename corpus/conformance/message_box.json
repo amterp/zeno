@@ -2,7 +2,7 @@
   "concept": "message box",
   "source": "authored",
   "citation": "MIP-9, section 3 (docs/mip/0009-group-conversation.md): the message box opens addressed to whoever last wrote to the human when that author can be addressed, otherwise to nobody; Reply changes the recipients; a message starting with @ and a member's name addresses that member, several at the start address several, Backspace straight after one turns it back into text, and an @ later only completes. That a later leading name adds to recipients a leading name set, and that a name the human turned back into text is not taken again, are the implementation's own reading.",
-  "why": "The message box decides whom the human's words reach. A draft opened to Muster, a name typed mid-sentence that silently readdressed the post, or a recipient the human removed coming back each sends a message somewhere the human did not mean.",
+  "why": "The message box decides whom the human's words reach. A draft opened to Zeno, a name typed mid-sentence that silently readdressed the post, or a recipient the human removed coming back each sends a message somewhere the human did not mean.",
   "cases": [
     {
       "name": "it opens addressed to the last member who wrote to the human",
@@ -18,13 +18,13 @@
       "expect": { "to": ["heron"] }
     },
     {
-      "name": "it opens addressed to nobody when the last author to the human is Muster",
-      "why": "@muster is never an addressee; and falling back to an older author would address somebody the human was not answering.",
+      "name": "it opens addressed to nobody when the last author to the human is Zeno",
+      "why": "@zeno is never an addressee; and falling back to an older author would address somebody the human was not answering.",
       "given": {
         "members": ["otter", "@human"],
         "entries": [
           { "seq": 1, "author": "otter", "to": ["@human"] },
-          { "seq": 2, "author": "@muster", "to": ["@human"] }
+          { "seq": 2, "author": "@zeno", "to": ["@human"] }
         ]
       },
       "expect": { "to": [] }
@@ -152,10 +152,10 @@
       "expect": { "text": "@he", "to": ["otter"], "cursor": 3, "addressed": "opening" }
     },
     {
-      "name": "completion offers members, never Muster or the human",
+      "name": "completion offers members, never Zeno or the human",
       "why": "Neither can be addressed by the human's post, so offering them only leads to a refusal.",
       "given": {
-        "members": ["otter", "olive", "@human", "@muster"],
+        "members": ["otter", "olive", "@human", "@zeno"],
         "draft": { "text": "" },
         "edit": { "text": "@" }
       },

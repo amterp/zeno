@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_2x37Yu25J",
-      "body": "2026-11-09 evening, the owner: 'that's one of the things that we're also fixing tonight. When an agent is working, right now, there just seems to be like a 75% filled icon, blue icon, and it looks like it's supposed to be spinning, but it doesn't. I just think that's kind of weird design'. Folded into the sidebar-entry redesign (mock-up page muster-sidebar-entries, built tonight): the page offers the choice between a slowly turning icon (honoring Reduce Motion) and a shape that does not read as a spinner.",
+      "body": "2026-11-09 evening, the owner: 'that's one of the things that we're also fixing tonight. When an agent is working, right now, there just seems to be like a 75% filled icon, blue icon, and it looks like it's supposed to be spinning, but it doesn't. I just think that's kind of weird design'. Folded into the sidebar-entry redesign (mock-up page zeno-sidebar-entries, built tonight): the page offers the choice between a slowly turning icon (honoring Reduce Motion) and a shape that does not read as a spinner.",
       "author": "Alexander Terp",
       "created_at_millis": 1794273735445
     },

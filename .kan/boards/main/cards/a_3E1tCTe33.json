@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3E41iIffI",
-      "body": "Built on main (79c7c48f6, 9ae39b7eb) and full ./dev gate green. Muster-initiated chore turns (pane:compact without --then) restore prior finished_unseen state instead of promoting idle panes to Done, while preserving waits and human/wake interruptions. Check: background compaction on an idle agy pane does not enter Needs You.",
+      "body": "Built on main (79c7c48f6, 9ae39b7eb) and full ./dev gate green. Zeno-initiated chore turns (pane:compact without --then) restore prior finished_unseen state instead of promoting idle panes to Done, while preserving waits and human/wake interruptions. Check: background compaction on an idle agy pane does not enter Needs You.",
       "author": "Alexander Terp",
       "created_at_millis": 1796787871022
     }
   ],
   "created_at_millis": 1796782777317,
   "creator": "Alexander Terp",
-  "description": "When `[plugins.compaction]` or `init.lua` triggers `pane:compact` on an idle Antigravity (`agy`) pane, `agy` runs `/compact` as a normal `PreInvocation` (`working`) -\u003e `Stop` (`idle`) turn. Muster treats that completed compaction as a finished user turn and promotes every unfocused compacted pane into 'Needs You' as `Done`.\n\nFix: do not promote a pane to `done` / Needs You when the turn was a Muster-initiated `pane:compact` (with no `--then` prompt) on an already-idle pane, or when `agy` reports a `/compact` turn. From tooling feedback a_3DluMlp3b.",
+  "description": "When `[plugins.compaction]` or `init.lua` triggers `pane:compact` on an idle Antigravity (`agy`) pane, `agy` runs `/compact` as a normal `PreInvocation` (`working`) -\u003e `Stop` (`idle`) turn. Zeno treats that completed compaction as a finished user turn and promotes every unfocused compacted pane into 'Needs You' as `Done`.\n\nFix: do not promote a pane to `done` / Needs You when the turn was a Zeno-initiated `pane:compact` (with no `--then` prompt) on an already-idle pane, or when `agy` reports a `/compact` turn. From tooling feedback a_3DluMlp3b.",
   "id": "a_3E1tCTe33",
   "position": "Yns",
   "provenance": "agent-approved",

@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1796597896532,
   "creator": "Alexander Terp",
-  "description": "`api_linked::a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice` failed once in two large daemon runs on 2026-12-06 and passed 12 of 12 alone. Its relay (`CutAfterCarriedNewPane`, `crates/muster-daemon/tests/daemon/api_linked.rs`) sleeps a fixed second before cutting the link. It should wait until the far pane exists, then cut.\n\nRaised on 2026-12-06 by the work on a_3Cib1om7r.",
+  "description": "`api_linked::a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice` failed once in two large daemon runs on 2026-12-06 and passed 12 of 12 alone. Its relay (`CutAfterCarriedNewPane`, `crates/zeno-daemon/tests/daemon/api_linked.rs`) sleeps a fixed second before cutting the link. It should wait until the far pane exists, then cut.\n\nRaised on 2026-12-06 by the work on a_3Cib1om7r.",
   "id": "a_3CmJbWWCD",
   "position": "Ypc",
   "provenance": "agent-approved",

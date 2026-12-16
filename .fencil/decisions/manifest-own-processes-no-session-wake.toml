@@ -1,6 +1,6 @@
 id = "manifest-own-processes-no-session-wake"
 question = "How does a harness manifest name its own non-session processes, and does [session] support a wake command?"
-paths = ["crates/muster-detect/src/manifest.rs", "extras/harnesses/codex/manifest.toml", "docs/cli/adapters.md"]
+paths = ["crates/zeno-detect/src/manifest.rs", "extras/harnesses/codex/manifest.toml", "docs/cli/adapters.md"]
 
 [[revisions]]
 id = "5039clpp"

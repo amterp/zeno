@@ -1,7 +1,7 @@
 id = "initial-post-outcomes"
 question = "What does a post answer tell a client about each recipient?"
 tags = ["api", "messaging"]
-paths = ["proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-daemon/src/api/posting.rs"]
+paths = ["proto/zeno_api.proto", "proto/zeno_daemon.proto", "crates/zeno-daemon/src/api/posting.rs"]
 
 [[revisions]]
 id = "njbf1rk6"

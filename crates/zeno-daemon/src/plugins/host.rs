@@ -1,0 +1,269 @@
+//! What the runtime asks of the daemon (`zeno_lua::host::Host`).
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use zeno_core::diagnostics::poison;
+
+use zeno_lua::host::{
+    Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
+    MachineStatus, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessId,
+    Publication, RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
+};
+
+use crate::clock::{self, Moment};
+use crate::session::Shared;
+use crate::verbs::Verbs;
+
+/// The daemon's clock, for plugins. The CPU time a handler spends and the local time zone are the
+/// machine's.
+pub(super) struct PluginClock {
+    started: Moment,
+    machine: SystemClock,
+}
+
+impl PluginClock {
+    pub(super) fn new() -> PluginClock {
+        PluginClock { started: clock::now(), machine: SystemClock::new() }
+    }
+}
+
+impl Clock for PluginClock {
+    fn now_ms(&self) -> u64 {
+        clock::now_ms()
+    }
+
+    fn monotonic(&self) -> Duration {
+        clock::since(self.started)
+    }
+
+    fn thread_cpu(&self) -> Duration {
+        self.machine.thread_cpu()
+    }
+
+    fn utc_offset_s(&self, at_ms: u64) -> i32 {
+        self.machine.utc_offset_s(at_ms)
+    }
+}
+
+pub(super) struct DaemonHost {
+    pub(super) shared: Weak<Shared>,
+    pub(super) machine: Machine,
+    pub(super) verbs: Arc<Verbs>,
+    pub(super) exec: Arc<super::exec::Pool>,
+    pub(super) spawns: Arc<super::spawn::Spawns>,
+    pub(super) pid_watches: Option<super::pid::PidWatches>,
+    pub(super) clock: Arc<dyn Clock>,
+    pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
+}
+
+impl Host for DaemonHost {
+    fn exec(&self, plugin: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        self.exec.submit(plugin, id, exec)
+    }
+
+    fn cancel_exec(&self, id: ExecId) {
+        self.exec.cancel(id);
+    }
+
+    fn spawn(
+        &self,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        request: Spawn,
+    ) -> Result<(), IoFailure> {
+        self.spawns.submit(plugin, id, request, self.exec.environment())
+    }
+
+    fn stop_spawn(&self, id: ProcessId, _reason: &'static str) {
+        self.spawns.stop(id);
+    }
+
+    fn watch_pid(&self, id: ProcessId, request: PidWatch) -> Result<PidInfo, IoFailure> {
+        self.pid_watches
+            .as_ref()
+            .ok_or_else(|| IoFailure::new("watch_unavailable"))?
+            .watch(id, request)
+    }
+
+    fn stop_watching_pid(&self, id: ProcessId) {
+        if let Some(watches) = &self.pid_watches {
+            watches.stop(id);
+        }
+    }
+
+    fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+        super::files::read(path, &self.machine.home, max_bytes)
+    }
+
+    fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
+        super::files::write(path, &self.machine.home, content, options)
+    }
+
+    fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
+        super::files::stat(path, &self.machine.home)
+    }
+
+    fn world(&self) -> World {
+        let Some(shared) = self.shared.upgrade() else { return World::default() };
+        // One lock at a time, each let go before the next is taken.
+        let peers = shared.peers.speaking(zeno_daemon_proto::version::WORKSPACE_VERBS);
+        let (mut world, tab_floats) =
+            shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
+        {
+            let messages = shared.messages();
+            messages.plugin_groups(&mut world);
+            world.person.in_reach = messages.helper_facts.person_in_reach;
+        }
+        world.machine = self.machine.clone();
+        world.machines.push(MachineStatus {
+            daemon: self.machine.daemon.clone(),
+            name: self.machine.name.clone(),
+            version: self.machine.version.clone(),
+            state: "current".into(),
+        });
+        shared.api.linked.extend_plugin_world(&mut world);
+        crate::plugins::workspace::attach_pane_floats(&mut world, &tab_floats);
+        world.holdings = crate::messages::plugin_holdings(&shared);
+        world
+    }
+
+    fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<BTreeMap<String, JsonMap>> {
+        self.shared.upgrade()?.lock().linked_pane_settings(placement)
+    }
+
+    fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {
+        self.verbs.call(plugin, operation, intent)
+    }
+
+    fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
+        self.verbs.cancel(plugin, operation);
+    }
+
+    fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {
+        self.verbs.read(plugin, operation)
+    }
+
+    fn forget(&self, plugin: &PluginIdentity, operation: &str) {
+        self.verbs.forget(plugin, operation);
+    }
+
+    fn read_canvas(&self, pane: &str) -> Result<zeno_lua::host::CanvasRead, zeno_verbs::Reason> {
+        match self.shared.upgrade() {
+            Some(shared) => crate::verbs::canvas::read(&shared, pane),
+            None => Err(zeno_verbs::Reason::Cannot),
+        }
+    }
+
+    fn adopt(&self, heir: &PluginIdentity) {
+        self.verbs.adopt(heir);
+    }
+
+    fn banner_answers(&self, plugin: &PluginIdentity) -> Vec<zeno_lua::host::BannerAnswer> {
+        let Some(shared) = self.shared.upgrade() else { return Vec::new() };
+        let answers = shared.messages().banner_answers(plugin.name.as_str());
+        let answers = answers.into_iter().filter_map(banner_answer);
+        answers.filter(|(raised_by, _)| raised_by.is_for(plugin)).map(|(_, told)| told).collect()
+    }
+
+    fn ask_linked_banner_answers(&self) {
+        if let Some(shared) = self.shared.upgrade() {
+            crate::messages::ask_banner_answers(&shared);
+        }
+    }
+
+    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+        if let Publication::Decoration { pane, key, decoration } = publication {
+            let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
+            let cause = poison::lock(&self.cause, "daemon.plugin.decoration_cause").clone();
+            return shared.lock().set_plugin_decoration(plugin, &pane, key, decoration, cause);
+        }
+        self.publish_record_or_event(plugin, publication, false)
+    }
+
+    fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
+        self.publish_record_or_event(plugin, record, true)
+    }
+
+    fn remove_plugin_records(&self, plugin: &PluginId) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.remove_plugin_records(plugin, self.clock.now_ms());
+            shared.lock().remove_plugin_decorations(plugin.as_str());
+        }
+    }
+
+    fn set_plugin_order(&self, plugins: &[PluginId]) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().set_plugin_order(plugins.iter().map(ToString::to_string).collect());
+        }
+    }
+
+    fn pane_records(&self, pane: &str, state: RecordPane) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.plugin_pane_records(pane, state, self.clock.now_ms());
+        }
+    }
+
+    fn reconcile_records(&self, world: &World) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.api.reconcile_plugin_records(world, self.clock.now_ms());
+        }
+    }
+}
+
+/// An answer to a banner as the plugin that raised it hears it, and that plugin.
+pub(crate) fn banner_answer(
+    answer: zeno_msg::BannerAnswer,
+) -> Option<(PluginIdentity, zeno_lua::host::BannerAnswer)> {
+    let name = PluginId::new(&answer.raised.plugin).ok()?;
+    let plugin = PluginIdentity { name, source: answer.raised.source };
+    let told = zeno_lua::host::BannerAnswer {
+        operation: answer.raised.operation,
+        pane: answer.raised.pane,
+        data: serde_json::from_str(&answer.raised.data_json).unwrap_or_default(),
+        group: answer.group,
+        question: answer.question,
+        entry: answer.entry,
+        answer: answer.answer,
+        reply: answer.reply,
+    };
+    Some((plugin, told))
+}
+
+impl DaemonHost {
+    fn publish_record_or_event(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        restore: bool,
+    ) -> Result<(), Refused> {
+        let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
+        let visible = match &publication {
+            Publication::Record { pane: Some(pane), value: Some(_), durable, .. } => {
+                let session = shared.lock();
+                if session.runs(pane) {
+                    true
+                } else if *durable
+                    && (session.reopen_until(pane).is_some() || (restore && session.restoring()))
+                {
+                    false
+                } else if restore {
+                    return Ok(());
+                } else {
+                    return Err(Refused::because("no_pane"));
+                }
+            }
+            _ => true,
+        };
+        let cause = poison::lock(&self.cause, "daemon.plugin.action_cause").clone();
+        shared.api.plugin_publication(
+            plugin,
+            publication,
+            self.clock.as_ref(),
+            restore,
+            visible,
+            cause.as_ref(),
+        )
+    }
+}

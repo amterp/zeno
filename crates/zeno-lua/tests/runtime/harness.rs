@@ -1,0 +1,506 @@
+//! The test library's own promises: a case runs against a loaded plugin, and a fixture shows
+//! the plugin what a daemon would.
+
+use zeno_lua::loader::{Layer, PluginSource};
+use zeno_lua::testing;
+use zeno_lua::{PLUGIN_API, PLUGIN_API_MINIMUM};
+
+fn run(api: &str, init: &str, cases: &str) -> testing::Report {
+    let manifest = format!("name = \"subject\"\nversion = \"1.0.0\"\napi = \"{api}\"\n");
+    let tests = format!("local t = require('zeno.test')\n{cases}");
+    let source = PluginSource::in_memory(
+        &manifest,
+        &[("init.lua", init), ("tests/cases.lua", &tests)],
+        Layer::Local,
+    )
+    .unwrap();
+    testing::run(&source)
+}
+
+pub(crate) fn passes(init: &str, cases: &str) {
+    let report = run("0.3", init, cases);
+    assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
+fn a_case_fails_when_the_plugin_was_not_loaded() {
+    let report = run("1.0", "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
+    assert!(!report.passed());
+    assert!(
+        report.render().contains(&format!(
+            "the plugin was not loaded: needs_api. It declares API 1.0. This Zeno serves \
+             {PLUGIN_API_MINIMUM} through {PLUGIN_API}."
+        )),
+        "{}",
+        report.render()
+    );
+}
+
+#[test]
+fn a_read_is_delivered_after_the_holding_it_changed() {
+    passes(
+        "zeno.on('msg.read', function() zeno.emit('test', 'saw', { first = zeno.holding()[1].first }) end)",
+        "t.case('read', function()
+           t.pane{ callsign = 'otter' }
+           local group = t.group{ members = { 'otter' } }
+           t.post{ group = group.group, author = 'heron', body = 'one' }
+           t.post{ group = group.group, author = 'heron', body = 'two' }
+           t.holding('otter', group, { first = 1 })
+           t.read('otter', group, 1)
+           t.eq(t.emitted(), { { namespace = 'test', name = 'saw', at_ms = os.time() * 1000, value = { first = 2 } } })
+         end)",
+    );
+}
+
+#[test]
+fn a_plugin_can_see_only_its_own_unread_posts_by_zeno() {
+    let report = run(
+        "0.5",
+        r#"
+          zeno.action("holds", { title = "Holdings" }, function()
+            local default = zeno.holding{ pane = "p1" }
+            local own = zeno.holding{ pane = "p1", own = true }
+            return { json = { default = #default, own = #own, first = own[1] and own[1].first } }
+          end)
+        "#,
+        r#"
+          t.case("plugin posts", function()
+            local pane = t.pane{ id = "p1", callsign = "otter" }
+            local inbox = t.group{ members = { "otter" } }
+            t.post{ group = inbox.group, author = "@zeno", to = { "otter" } }
+            t.post{ group = inbox.group, author = "@zeno", to = { "otter" }, via_plugin = "stalls" }
+            local first = t.post{
+              group = inbox.group, author = "@zeno", to = { "otter" }, via_plugin = "subject",
+            }
+            local second = t.post{
+              group = inbox.group, author = "@zeno", to = { "otter" }, via_plugin = "subject",
+            }
+            t.eq(t.run_action("holds").json, { default = 0, own = 1, first = first })
+            t.read(pane, inbox, first)
+            t.eq(t.run_action("holds").json, { default = 0, own = 1, first = second })
+            t.read(pane, inbox, second)
+            t.eq(t.run_action("holds").json, { default = 0, own = 0 })
+          end)
+        "#,
+    );
+    assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
+fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
+    passes(
+        "zeno.on('pane.state', function(ev) zeno.emit('test', 'state', { to = ev.to }) end)",
+        "t.case('state', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.state(otter, 'working')
+           t.state(otter, 'working')
+           t.state(otter, 'working', 'screen')
+           t.eq(#t.emitted(), 2)
+         end)",
+    );
+}
+
+#[test]
+fn a_fixture_turn_supplies_the_episode_a_plugin_reads() {
+    passes(
+        "zeno.on('pane.turn', function(ev)
+           local turn = zeno.pane(ev.pane).turn
+           zeno.emit('test', 'turn', { number = turn.number, since_ms = turn.since_ms, by = turn.by })
+         end)",
+        "t.case('turn', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.turn(otter, { number = 17, by = 'message' })
+           local first = t.emitted()[1].value
+           t.eq(first.number, 17)
+           t.eq(first.by, 'message')
+           t.eq(first.since_ms, t.now_ms())
+           local accepted = pcall(t.turn, otter, { by = 'bogus' })
+           assert(not accepted)
+           t.eq(#t.emitted(), 1)
+           t.turn(otter, {})
+           local second = t.emitted()[2].value
+           assert(second.number > first.number)
+           t.eq(second.by, 'typed')
+         end)",
+    );
+}
+
+const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
+    zeno.store:set('opened', (zeno.store:get('opened') or 0) + 1)
+    local pane = zeno.pane(ev.pane)
+    pane:decorate('mark', { kind = 'badge', text = 'new' })
+    pane:set_record('seen', 'kept', { n = 1 }, { durable = true })
+    pane:set_record('seen', 'passing', { n = 1 })
+  end)
+  zeno.action('opened', { title = 'Opened' }, function() return tostring(zeno.store:get('opened')) end)";
+
+/// A pane with no harness - a shell, a canvas, a pane whose agent exited - has no `can`, in a
+/// test as in a daemon, so a plugin that reads it unguarded fails its test rather than only live.
+#[test]
+fn a_pane_without_a_harness_has_no_can() {
+    passes(
+        "zeno.watch_panes({ 'pane.harness' }, {}, function(pane)
+           zeno.emit('test', 'can', { has = pane.can ~= nil })
+         end)",
+        "t.case('can', function()
+           t.eq(t.pane{}.can, nil)
+           t.eq(t.pane{ can = { compact = true } }.can, nil)
+           local agent = t.pane{ harness = 'claude' }
+           t.eq(agent.can.compact, false)
+           t.eq(t.pane{ harness = 'claude', can = { compact = true } }.can.compact, true)
+           t.update_pane(agent, { harness = t.null })
+           local emitted = t.emitted()
+           t.eq(emitted[#emitted].value, { has = false })
+         end)",
+    );
+    passes(
+        "zeno.watch_panes({ 'pane.state' }, {}, function(pane)
+           if pane.can.compact then zeno.emit('test', 'compacts', {}) end
+         end)",
+        "t.case('unguarded', function()
+           t.pane{}
+           local failed = {}
+           for _, logged in ipairs(t.logged()) do
+             if logged.event == 'plugin.handler.error' then
+               for _, value in pairs(logged.fields) do
+                 if tostring(value):find(\"field 'can'\", 1, true) then table.insert(failed, value) end
+               end
+             end
+           end
+           t.eq(#failed, 1)
+         end)",
+    );
+}
+
+#[test]
+fn a_handoff_carries_what_a_failed_save_left_in_memory() {
+    passes(
+        REMEMBERS,
+        "t.case('handoff', function()
+           t.fail_saves(true)
+           t.pane{ callsign = 'otter' }
+           t.handoff()
+           t.eq(t.run_action('opened').stdout, '1')
+         end)",
+    );
+}
+
+#[test]
+fn a_restart_keeps_only_the_records_the_plugin_asked_to_keep() {
+    passes(
+        REMEMBERS,
+        "t.case('restart', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.eq(#t.decorations(otter), 1)
+           t.eq(#t.records(), 2)
+           t.restart()
+           t.eq(t.decorations(otter), {})
+           local records = t.records()
+           t.eq(#records, 1)
+           t.eq(records[1].key, 'kept')
+           t.eq(records[1].durable, true)
+         end)",
+    );
+}
+
+/// A plugin that calls one compaction for each report, under the name the report gives, and
+/// says in events what each call returned and how each try ended.
+const CALLS: &str = "zeno.on('pane.facts', { scope = 'all' }, function(ev)
+    local pane = zeno.pane(ev.pane)
+    local model = pane.facts and pane.facts.model
+    local intent = pane:compact{ operation = model and model ~= '' and model or 'c' }
+    zeno.emit('test', 'called', {
+      submission = intent.submission, outcome = intent.outcome, reason = intent.reason,
+      already = intent.already,
+    })
+  end)
+  zeno.on('pane.state', function() zeno.cancel('c') end)
+  zeno.on('intent.ended', function(ev)
+    zeno.emit('test', 'ended', {
+      submission = ev.submission, operation = ev.operation, outcome = ev.outcome,
+      reason = ev.reason, guard = ev.guard, step = ev.step,
+    })
+  end)";
+
+/// What `CALLS` emitted since the test last looked, each as its name and its value.
+pub(crate) const SAID: &str = "local seen = 0
+  local function said()
+    local all, new = t.emitted(), {}
+    for at = seen + 1, #all do new[#new + 1] = { all[at].name, all[at].value } end
+    seen = #all
+    return new
+  end";
+
+/// The lines a compaction or a clear types at an agent's prompt are refused offline as a daemon
+/// refuses them when it comes to act: each try ends `refused` with `invalid`.
+#[test]
+fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
+    passes(
+        "local asked = {
+           long = { focus = string.rep('é', 32768) .. 'x' },
+           fits = { focus = string.rep('é', 32768),
+             then_prompt = 'one\\n' .. string.rep('y', 65532) },
+           newline = { focus = 'keep\\nthis' },
+           long_then = { then_prompt = 'one\\n' .. string.rep('y', 65533) },
+           clear_then = { clear = true, then_prompt = string.rep('y', 65537) },
+           nul_then = { then_prompt = 'one' .. string.char(0) .. 'two' },
+           esc_then = { then_prompt = 'one' .. string.char(27) .. 'two' },
+           shell = { focus = string.rep('x', 65537) },
+         }
+         zeno.on('pane.opened', { scope = 'all' }, function(ev)
+           local pane = zeno.pane(ev.pane)
+           local lines = asked[pane.callsign]
+           if lines.clear then
+             pane:clear{ operation = pane.callsign, then_prompt = lines.then_prompt }
+           else
+             pane:compact{ operation = pane.callsign, focus = lines.focus,
+               then_prompt = lines.then_prompt }
+           end
+         end)
+         zeno.on('intent.ended', function(ev)
+           zeno.emit('test', 'ended', { operation = ev.operation, outcome = ev.outcome,
+             reason = ev.reason })
+         end)",
+        &format!(
+            "{SAID}
+         t.case('refused', function()
+           for _, callsign in ipairs({{ 'long', 'newline', 'long_then', 'clear_then',
+               'nul_then', 'esc_then' }}) do
+             t.pane{{ callsign = callsign, harness = 'claude' }}
+             t.expect_intent{{ operation = callsign }}
+             t.eq(said(), {{ {{ 'ended', {{ operation = callsign, outcome = 'refused',
+               reason = 'invalid' }} }} }}, callsign)
+           end
+           t.pane{{ callsign = 'fits', harness = 'claude' }}
+           t.eq(said(), {{}}, 'a 64 KiB focus and multiline prompt are accepted')
+           t.expect_intent{{ intent = 'compact', operation = 'fits' }}
+           -- A daemon refuses a pane that runs no agent before it reads the line.
+           t.pane{{ callsign = 'shell' }}
+           t.eq(said(), {{}}, 'left for the test to finish, as no_agent')
+           t.expect_intent{{ intent = 'compact', operation = 'shell' }}
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn a_repeat_meets_the_rule_a_daemon_keeps_for_an_operation() {
+    passes(
+        CALLS,
+        &format!(
+            "{SAID}
+         t.case('repeats', function()
+           local otter = t.pane{{ callsign = 'otter' }}
+           local heron = t.pane{{ callsign = 'heron' }}
+           t.facts(otter, {{}})
+           t.facts(otter, {{}})
+           t.eq(said(), {{ {{ 'called', {{ submission = 1 }} }}, {{ 'called', {{ submission = 1 }} }} }})
+           t.eq(#t.intents(), 1, 'a call while its try is in flight submits nothing')
+
+           t.facts(heron, {{}})
+           t.eq(said(), {{ {{ 'called', {{ outcome = 'refused', reason = 'operation_reused' }} }} }})
+
+           t.finish('c', 'refused', {{ guard = 'session' }})
+           t.eq(said(), {{ {{ 'ended', {{ submission = 1, operation = 'c', outcome = 'refused',
+             reason = 'guard', guard = 'session', step = 'line' }} }} }})
+           t.facts(otter, {{}})
+           t.expect_no_intent()
+           t.advance('5s')
+           said()
+           t.facts(otter, {{}})
+           local again = t.expect_intent{{ intent = 'compact', operation = 'c', submission = 2 }}
+           t.finish(again, 'done')
+           t.facts(otter, {{}})
+           t.eq(said(), {{
+             {{ 'called', {{ submission = 2 }} }},
+             {{ 'ended', {{ submission = 2, operation = 'c', outcome = 'done', step = 'line' }} }},
+             {{ 'called', {{ submission = 2, outcome = 'done', already = true }} }},
+           }})
+           t.expect_no_intent()
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn a_try_nobody_answers_ends_unknown_at_its_deadline_and_a_repeat_begins_the_next() {
+    passes(
+        CALLS,
+        &format!(
+            "{SAID}
+         t.case('no answer', function()
+           local otter = t.pane{{ callsign = 'otter' }}
+           t.facts(otter, {{}})
+           t.advance('599s')
+           t.eq(#said(), 1)
+           t.advance('1s')
+           t.eq(said(), {{ {{ 'ended', {{ submission = 1, operation = 'c', outcome = 'unknown',
+             reason = 'no_answer', step = 'line' }} }} }})
+           t.advance('5s')
+           t.facts(otter, {{}})
+           t.eq(said(), {{ {{ 'called', {{ submission = 2 }} }} }})
+           t.finish('c', 'unknown', {{ reason = 'interrupted', step = 'then' }})
+           t.facts(otter, {{}})
+           t.eq(said()[2], {{ 'called', {{ submission = 2, outcome = 'unknown', reason = 'interrupted' }} }})
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn a_try_for_a_machine_whose_link_is_down_waits_for_the_link_or_its_deadline() {
+    passes(
+        CALLS,
+        &format!(
+            "{SAID}
+         t.case('link', function()
+           local otter = t.pane{{ callsign = 'otter', machine = 'devenv', owned = false }}
+           t.link('devenv', false)
+           t.facts(otter, {{}})
+           local ok, why = pcall(t.finish, 'c', 'done')
+           assert(not ok and why:find('was never sent', 1, true), why)
+           t.link('devenv', true)
+           t.finish('c', 'done')
+           t.eq(said()[2][2].outcome, 'done')
+
+           t.link('devenv', false)
+           t.facts(otter, {{ model = 'd' }})
+           t.advance('10m')
+           t.eq(said()[2], {{ 'ended', {{ submission = 2, operation = 'd', outcome = 'gave_up',
+             reason = 'unreachable', step = 'line' }} }})
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn a_cancel_is_no_intent_and_its_try_ends_as_the_test_says_the_daemon_ended_it() {
+    passes(
+        CALLS,
+        &format!(
+            "{SAID}
+         t.case('cancel', function()
+           local otter = t.pane{{ callsign = 'otter' }}
+           t.facts(otter, {{}})
+           t.expect_intent{{ intent = 'compact' }}
+           t.state(otter, 'working')
+           local ok, why = pcall(t.expect_no_intent)
+           assert(not ok and why:find('the plugin cancelled `c`', 1, true), why)
+           t.state(otter, 'idle')
+           t.expect_cancel('c')
+           t.eq(#said(), 1, 'a cancel has no ending of its own')
+           t.finish('c', 'cancelled')
+           t.eq(said(), {{ {{ 'ended', {{ submission = 1, operation = 'c', outcome = 'cancelled',
+             step = 'line' }} }} }})
+           t.facts(otter, {{}})
+           t.expect_intent{{ intent = 'compact', submission = 2 }}
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn a_restart_gives_up_what_this_daemon_had_queued_and_keeps_what_was_done() {
+    passes(
+        CALLS,
+        &format!(
+            "{SAID}
+         t.case('restart', function()
+           local otter = t.pane{{ callsign = 'otter' }}
+           t.facts(otter, {{ model = 'kept' }})
+           t.finish('kept', 'done')
+           t.facts(otter, {{ model = 'c' }})
+           said()
+           t.restart()
+           t.eq(said(), {{ {{ 'ended', {{ submission = 2, operation = 'c', outcome = 'gave_up',
+             reason = 'restarted', step = 'line' }} }} }})
+           t.advance('5s')
+           t.facts(otter, {{ model = 'c' }})
+           t.facts(otter, {{ model = 'kept' }})
+           t.eq(said(), {{
+             {{ 'called', {{ submission = 3 }} }},
+             {{ 'called', {{ submission = 1, outcome = 'done', already = true }} }},
+           }})
+         end)"
+        ),
+    );
+}
+
+#[test]
+fn an_ending_a_test_gives_is_checked_against_the_words_there_are() {
+    let report = run(
+        "0.3",
+        CALLS,
+        "t.case('words', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.facts(otter, {})
+           t.finish('c', 'lost')
+         end)",
+    );
+    assert!(!report.passed());
+    assert!(report.render().contains("`lost` is not an outcome"), "{}", report.render());
+}
+
+#[test]
+fn t_finish_carries_pane_callsign_and_revision_details_and_validates_them() {
+    let plugin = r#"
+        zeno.action("spawn_and_write", { title = "Spawn", pane = "required" }, function(ctx)
+          local made = zeno.pane.new{ operation = "mk", helper_of = ctx.pane, await = true }
+          local opened = zeno.canvas.open{ operation = "cv", kind = "markdown", body = "hi",
+            beside = ctx.pane, await = true }
+          local wrote = zeno.canvas.write(opened.pane, { operation = "wr", kind = "markdown",
+            body = "next", await = true })
+          return table.concat({
+            made.pane, made.callsign,
+            opened.pane, opened.callsign, tostring(opened.revision),
+            tostring(wrote.revision),
+          }, "|")
+        end)
+    "#;
+    let report = run(
+        "0.5",
+        plugin,
+        r#"
+        t.case("details reach awaited intents and intent.ended", function()
+          local otter = t.pane{ callsign = "otter" }
+          local first = t.run_action("spawn_and_write", {}, { pane = otter })
+          t.eq(first.waits, true)
+          local mk = t.expect_intent{ intent = "new", operation = "mk" }
+          t.finish(mk, "done", { pane = "p2", callsign = "heron" })
+          local cv = t.expect_intent{ intent = "canvas_open", operation = "cv" }
+          t.finish(cv, "done", { pane = "c1", callsign = "wren", revision = 1 })
+          local wr = t.expect_intent{ intent = "canvas_write", operation = "wr" }
+          t.finish(wr, "done", { revision = 3 })
+          local ran = t.resumed()
+          t.eq(ran.stdout, "p2|heron|c1|wren|1|3")
+        end)
+
+        t.case("detail validation rejects mismatched or mistyped fields", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.run_action("spawn_and_write", {}, { pane = otter })
+          local mk = t.expect_intent{ intent = "new", operation = "mk" }
+
+          local ok, why = pcall(t.finish, mk, "refused", { pane = "p2", callsign = "heron" })
+          assert(not ok and why:find("only valid on a `done` ending", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { pane = "p2" })
+          assert(not ok and why:find("must be given together", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { callsign = "heron" })
+          assert(not ok and why:find("must be given together", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { pane = 7, callsign = "heron" })
+          assert(not ok and why:find("`pane` must be a string", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { revision = -1 })
+          assert(not ok and why:find("non-negative integer", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { revision = 1.5 })
+          assert(not ok and why:find("non-negative integer", 1, true), why)
+
+          t.finish(mk, "done", { pane = "p2", callsign = "heron" })
+        end)
+        "#,
+    );
+    assert!(report.passed(), "{}", report.render());
+}

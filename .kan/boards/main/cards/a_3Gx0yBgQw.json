@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797214449678,
   "creator": "Alexander Terp",
-  "description": "A plugin's own tests cannot fake pane, callsign or revision on an ended intent, so a handler that awaits muster.pane.new or a canvas write cannot be tested offline. Follows from M1.1 (a_3GnaTRl4l).",
+  "description": "A plugin's own tests cannot fake pane, callsign or revision on an ended intent, so a handler that awaits zeno.pane.new or a canvas write cannot be tested offline. Follows from M1.1 (a_3GnaTRl4l).",
   "id": "a_3Gx0yBgQw",
   "position": "YzH",
   "provenance": "agent-approved",

@@ -7,7 +7,7 @@ tools/detection-capture.py, with a logging hook on every event. The session was 
 written <folder>.
 
 The line written, the doorbell's urgent wake:
-    [muster] review: 1 new (#4), 1 urgent, 1 to you, from director. Read it now, before you go on: muster msg read --group review
+    [zeno] review: 1 new (#4), 1 urgent, 1 to you, from director. Read it now, before you go on: zeno msg read --group review
 
 09:13:11  idle at the prompt
 09:13:17  the Bash permission dialog is up; the terminal's bracketed paste mode is on

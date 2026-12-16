@@ -21,49 +21,49 @@
     },
     {
       "id": "c_2hIgK3z1c",
-      "body": "Three more Codex instances, from GitHub issue #2 part 9 and its two comments (Muster 0.15.0):\n\n- Undated: in a two-member group, the wake for #5 arrived twice. The first read returned the message; the second wake arrived after the reply (#6), and the read returned \"nothing unread\".\n- 2026-10-13, macOS: a wake for #74 arrived again after the pane had read it, done the review and posted #78. `muster msg read --group \u003csame group\u003e` returned `nothing unread`.\n- 2026-10-13, macOS: a peer-group wake for #43 was read and reviewed, the findings posted as #45, the turn ended, and the identical wake for #43 arrived and started another turn. Both the group and the team group had nothing unread.\n\nIn every instance so far, the repeat arrived after the agent had answered and ended its turn.\n\nAnd one from Claude Code on 0.15.0 (tooling feedback, 2026-10-12), so the `codex queue` paths above cannot be the whole story. A harness-agnostic path to check: `doorbell.rs`'s module doc says a ring given up with its text still in the prompt is sent by the next ring that finds that text. That matches a stale wake line seen left unsubmitted in an idle worker's prompt the same day. The same day also had one notice naming two groups that had already been read.",
+      "body": "Three more Codex instances, from GitHub issue #2 part 9 and its two comments (Zeno 0.15.0):\n\n- Undated: in a two-member group, the wake for #5 arrived twice. The first read returned the message; the second wake arrived after the reply (#6), and the read returned \"nothing unread\".\n- 2026-10-13, macOS: a wake for #74 arrived again after the pane had read it, done the review and posted #78. `zeno msg read --group \u003csame group\u003e` returned `nothing unread`.\n- 2026-10-13, macOS: a peer-group wake for #43 was read and reviewed, the findings posted as #45, the turn ended, and the identical wake for #43 arrived and started another turn. Both the group and the team group had nothing unread.\n\nIn every instance so far, the repeat arrived after the agent had answered and ended its turn.\n\nAnd one from Claude Code on 0.15.0 (tooling feedback, 2026-10-12), so the `codex queue` paths above cannot be the whole story. A harness-agnostic path to check: `doorbell.rs`'s module doc says a ring given up with its text still in the prompt is sent by the next ring that finds that text. That matches a stale wake line seen left unsubmitted in an idle worker's prompt the same day. The same day also had one notice naming two groups that had already been read.",
       "author": "Alexander Terp",
       "created_at_millis": 1791946607079
     },
     {
       "id": "c_2jQGDNlex",
-      "body": "Claude Code instance 2026-10-17, Mac mini, a helper pane in a private project, adapter reporting. At 12:51:39 I ran muster msg read --group \u003cits group with its maker\u003e and it printed #7, #8 and #9. About ten minutes later Muster typed '3 new (#7-9), 1 urgent, 3 to you ... still unread' into my prompt. It was not submitted until the sender pressed Return for me (submitted 13:01:57 per my transcript), and a read then printed nothing. muster window showed me idle the whole time. A Claude Code 'Heads up' banner was showing above the prompt, which may also be why the Return was lost (see the late-urgent-ring report on the feedback board, a_2iUefqPcQ there). So: the stale-wake recheck is still missing, and a typed wake can be left unsubmitted.",
+      "body": "Claude Code instance 2026-10-17, Mac mini, a helper pane in a private project, adapter reporting. At 12:51:39 I ran zeno msg read --group \u003cits group with its maker\u003e and it printed #7, #8 and #9. About ten minutes later Zeno typed '3 new (#7-9), 1 urgent, 3 to you ... still unread' into my prompt. It was not submitted until the sender pressed Return for me (submitted 13:01:57 per my transcript), and a read then printed nothing. zeno window showed me idle the whole time. A Claude Code 'Heads up' banner was showing above the prompt, which may also be why the Return was lost (see the late-urgent-ring report on the feedback board, a_2iUefqPcQ there). So: the stale-wake recheck is still missing, and a typed wake can be left unsubmitted.",
       "author": "Alexander Terp",
       "created_at_millis": 1792260196450
     },
     {
       "id": "c_2k4Y3gqV8",
-      "body": "Four more instances on 2026-10-18 (muster 0.15.x, Mac Mini), all Codex workers (gpt-6.1-sol) in one parallel-work round, each woken again for a message it had already read and acted on; muster msg read then returned 'nothing unread': approval #23 in group proj-2+proj-integrator, and #20, #25 and #30 in proj-3+proj-integrator. In each, the duplicate came after the worker's own post to the group (a plan, report or reply). No work was repeated, but each costs a Codex turn and a message asking the integrator to file it.",
+      "body": "Four more instances on 2026-10-18 (zeno 0.15.x, Mac Mini), all Codex workers (gpt-6.1-sol) in one parallel-work round, each woken again for a message it had already read and acted on; zeno msg read then returned 'nothing unread': approval #23 in group proj-2+proj-integrator, and #20, #25 and #30 in proj-3+proj-integrator. In each, the duplicate came after the worker's own post to the group (a plan, report or reply). No work was repeated, but each costs a Codex turn and a message asking the integrator to file it.",
       "author": "Alexander Terp",
       "created_at_millis": 1792356213563
     },
     {
       "id": "c_2k5gozNj0",
-      "body": "One more, same round, ~17:40: Codex worker in pane p2cnhzb1m5 was woken again for #35 (proj-3+proj-integrator) after it had read and executed #35 and posted its report #37; muster msg read returned 'nothing unread'. Same pattern: the duplicate follows the worker's own post.",
+      "body": "One more, same round, ~17:40: Codex worker in pane p2cnhzb1m5 was woken again for #35 (proj-3+proj-integrator) after it had read and executed #35 and posted its report #37; zeno msg read returned 'nothing unread'. Same pattern: the duplicate follows the worker's own post.",
       "author": "Alexander Terp",
       "created_at_millis": 1792358933690
     },
     {
       "id": "c_2k7tascf5",
-      "body": "Another, ~17:43: Codex worker p2cnhzb1m5 re-woken for #41 (proj-3+proj-integrator) after it had completed that work and posted #43; 'nothing unread'. New side effect: the duplicate turn ended idle without a post, so @muster then sent the integrator a 'went idle without posting to you' notice (#44), which sent the integrator to investigate a worker that had nothing wrong.",
+      "body": "Another, ~17:43: Codex worker p2cnhzb1m5 re-woken for #41 (proj-3+proj-integrator) after it had completed that work and posted #43; 'nothing unread'. New side effect: the duplicate turn ended idle without a post, so @zeno then sent the integrator a 'went idle without posting to you' notice (#44), which sent the integrator to investigate a worker that had nothing wrong.",
       "author": "Alexander Terp",
       "created_at_millis": 1792364191221
     },
     {
       "id": "c_2lLKXG0Nw",
-      "body": "Another instance, 2026-10-20, Mac: a Codex worker (gpt-6.1-sol) in a parallel-work round read approval #8 in its group with the integrator, built the assignment, and posted its completion as #9. Another wake then arrived for #8 ('1 new (#8), 1 to you, from denim'), and muster msg read returned 'nothing unread'. Cost: one wasted agent turn.",
+      "body": "Another instance, 2026-10-20, Mac: a Codex worker (gpt-6.1-sol) in a parallel-work round read approval #8 in its group with the integrator, built the assignment, and posted its completion as #9. Another wake then arrived for #8 ('1 new (#8), 1 to you, from denim'), and zeno msg read returned 'nothing unread'. Cost: one wasted agent turn.",
       "author": "Alexander Terp",
       "created_at_millis": 1792543972866
     },
     {
       "id": "c_2lLX77cZK",
-      "body": "Same round, 2026-10-20, a second Codex worker: approval #6 was read before building, then after it posted its report as #7 another wake for #6 arrived and muster msg read found nothing unread. Both instances follow the same shape: the stale wake fires right after the worker's own next post.",
+      "body": "Same round, 2026-10-20, a second Codex worker: approval #6 was read before building, then after it posted its report as #7 another wake for #6 arrived and zeno msg read found nothing unread. Both instances follow the same shape: the stale wake fires right after the worker's own next post.",
       "author": "Alexander Terp",
       "created_at_millis": 1792544456370
     },
     {
       "id": "c_2lLoS7aaf",
-      "body": "Third instance in the same round, 2026-10-20 (Muster 0.16.2-dev, Codex pane, adapter reporting): wake for approval #6 arrived again after the worker posted its report #7; nothing unread. Three of three Codex workers hit it after their first report.",
+      "body": "Third instance in the same round, 2026-10-20 (Zeno 0.16.2-dev, Codex pane, adapter reporting): wake for approval #6 arrived again after the worker posted its report #7; nothing unread. Three of three Codex workers hit it after their first report.",
       "author": "Alexander Terp",
       "created_at_millis": 1792545122870
     },
@@ -75,7 +75,7 @@
     },
     {
       "id": "c_2lO1JTizG",
-      "body": "A worse variant, same round, 2026-10-20 (Muster 0.16.2-dev, Codex pane, adapter reporting, daemon connected): right after the integrator typed /new into the Codex pane and posted a new brief (#14), the wake arrived but muster msg read returned 'nothing unread'. The brief was only recoverable through muster msg log --since 13. So a new message was counted as read before the agent read it, and a worker that trusted msg read would have sat idle with its assignment unseen. Possibly tied to the /new reset.",
+      "body": "A worse variant, same round, 2026-10-20 (Zeno 0.16.2-dev, Codex pane, adapter reporting, daemon connected): right after the integrator typed /new into the Codex pane and posted a new brief (#14), the wake arrived but zeno msg read returned 'nothing unread'. The brief was only recoverable through zeno msg log --since 13. So a new message was counted as read before the agent read it, and a worker that trusted msg read would have sat idle with its assignment unseen. Possibly tied to the /new reset.",
       "author": "Alexander Terp",
       "created_at_millis": 1792550383795
     },
@@ -93,13 +93,13 @@
     },
     {
       "id": "c_2luRWec1S",
-      "body": "Three more Codex instances, 2026-10-21, 0.16.2-dev on the Mac, one parallel round, daemon connected and both adapters reporting. One pane was woken again for #8 right after posting its plan as #9, and later for #16 right after posting #17; a second pane was woken again for #21 after reading it. `muster msg read --group` answered 'nothing unread' each time. Same shape as the 10-18 and 10-20 rounds: the stale wake follows the Codex pane's own post.",
+      "body": "Three more Codex instances, 2026-10-21, 0.16.2-dev on the Mac, one parallel round, daemon connected and both adapters reporting. One pane was woken again for #8 right after posting its plan as #9, and later for #16 right after posting #17; a second pane was woken again for #21 after reading it. `zeno msg read --group` answered 'nothing unread' each time. Same shape as the 10-18 and 10-20 rounds: the stale wake follows the Codex pane's own post.",
       "author": "Alexander Terp",
       "created_at_millis": 1792627656366
     },
     {
       "id": "c_2lwGT4Ges",
-      "body": "Another instance, 2026-10-21 ~20:20, Mac, Codex worker (gpt-6.1-sol via bunx @openai/codex@0.162.1, adapter not reporting at first) in a parallel-work round, group cougar+topaz: the approval wake for #6 rang a second time after the worker had read #6, built and committed the work, and posted its waiting report. The second muster msg read returned 'nothing unread'. Same pattern as the earlier Codex instances: the duplicate follows the worker's own post in the group.",
+      "body": "Another instance, 2026-10-21 ~20:20, Mac, Codex worker (gpt-6.1-sol via bunx @openai/codex@0.162.1, adapter not reporting at first) in a parallel-work round, group cougar+topaz: the approval wake for #6 rang a second time after the worker had read #6, built and committed the work, and posted its waiting report. The second zeno msg read returned 'nothing unread'. Same pattern as the earlier Codex instances: the duplicate follows the worker's own post in the group.",
       "author": "Alexander Terp",
       "created_at_millis": 1792631997862
     },
@@ -129,26 +129,26 @@
     },
     {
       "id": "c_2lzNFzE49",
-      "body": "Another instance on 2026-10-21, Mac, Codex worker gecko (pane p2dhmjmvgq, adapter reporting), cwd /Users/amterp/src/project-1, group gecko+holly. Read approval #7, completed the work, and posted report #8. After ending the turn, received the identical wake: \"[muster] gecko+holly: 1 new (#7), 1 to you, from holly\". Running `muster msg read --group gecko+holly` returned \"nothing unread\". The local daemon was connected. No work ran twice; it cost a turn and an empty read. Cause and installed-fix status not investigated.",
+      "body": "Another instance on 2026-10-21, Mac, Codex worker gecko (pane p2dhmjmvgq, adapter reporting), cwd /Users/amterp/src/project-1, group gecko+holly. Read approval #7, completed the work, and posted report #8. After ending the turn, received the identical wake: \"[zeno] gecko+holly: 1 new (#7), 1 to you, from holly\". Running `zeno msg read --group gecko+holly` returned \"nothing unread\". The local daemon was connected. No work ran twice; it cost a turn and an empty read. Cause and installed-fix status not investigated.",
       "author": "Alexander Terp",
       "created_at_millis": 1792639408671
     },
     {
       "id": "c_2m0VLe2Kp",
-      "body": "Another instance, 2026-10-21 23:07 CDT, Mac, Codex gpt-6.1-sol worker saffron (pane p2dh32xjyb), group holly+saffron. The worker read review brief #13, completed the checks, and posted its report as #14. After the turn ended, the identical wake arrived again: [muster] holly+saffron: 1 new (#13), 1 to you, from holly. Running `muster msg read --group holly+saffron` returned `nothing unread`. No work ran twice. Installed build and wake-path cause were not investigated.",
+      "body": "Another instance, 2026-10-21 23:07 CDT, Mac, Codex gpt-6.1-sol worker saffron (pane p2dh32xjyb), group holly+saffron. The worker read review brief #13, completed the checks, and posted its report as #14. After the turn ended, the identical wake arrived again: [zeno] holly+saffron: 1 new (#13), 1 to you, from holly. Running `zeno msg read --group holly+saffron` returned `nothing unread`. No work ran twice. Installed build and wake-path cause were not investigated.",
       "author": "Alexander Terp",
       "created_at_millis": 1792642102984
     },
     {
       "id": "c_2m1gfp4pQ",
-      "body": "2026-10-21 23:55 CDT: another duplicate wake on the Mac, Codex reviewer saffron (pane p2dh32xjyb), cwd /Users/amterp/src/proj-2, group holly+saffron. Read brief #20, rebuilt the requested commit, reran the real-binary probe, and posted completion #21. After ending the turn, received the identical wake for #20; muster msg read --group holly+saffron returned \"nothing unread\". No work ran twice; the duplicate cost another turn. Recording recurrence without changing this done card or assuming the installed daemon includes its fix.",
+      "body": "2026-10-21 23:55 CDT: another duplicate wake on the Mac, Codex reviewer saffron (pane p2dh32xjyb), cwd /Users/amterp/src/proj-2, group holly+saffron. Read brief #20, rebuilt the requested commit, reran the real-binary probe, and posted completion #21. After ending the turn, received the identical wake for #20; zeno msg read --group holly+saffron returned \"nothing unread\". No work ran twice; the duplicate cost another turn. Recording recurrence without changing this done card or assuming the installed daemon includes its fix.",
       "author": "Alexander Terp",
       "created_at_millis": 1792644921617
     }
   ],
   "created_at_millis": 1791223112987,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-10-05, Muster 0.13.0, codex-cli 0.159.0 on the laptop (adapter reporting, so `codex queue` wakes were available), group mixed-demo: the director posted #11 `--to p297eckk7w`. The agent was woken, ran `muster msg read`, did the work, and posted #16. It then got a second, identical wake for #11; `muster msg read --group mixed-demo` answered `nothing unread`. It reported this itself as #17.\n\nOne wrinkle: #11 asked it to run `\"$MUSTER_DAEMON\" report --waiting \"director test\"`, so it declared itself waiting during that turn, and `muster window` still shows it `waiting` afterwards.\n\nUnverified guesses: (a) the `codex queue` wake started the turn after the 5 s fallback had already typed a ring, so both arrived; (b) the waiting state made the doorbell re-ring once the turn ended. The run log for the window has both wake paths.",
+  "description": "Seen 2026-10-05, Zeno 0.13.0, codex-cli 0.159.0 on the laptop (adapter reporting, so `codex queue` wakes were available), group mixed-demo: the director posted #11 `--to p297eckk7w`. The agent was woken, ran `zeno msg read`, did the work, and posted #16. It then got a second, identical wake for #11; `zeno msg read --group mixed-demo` answered `nothing unread`. It reported this itself as #17.\n\nOne wrinkle: #11 asked it to run `\"$ZENO_DAEMON\" report --waiting \"director test\"`, so it declared itself waiting during that turn, and `zeno window` still shows it `waiting` afterwards.\n\nUnverified guesses: (a) the `codex queue` wake started the turn after the 5 s fallback had already typed a ring, so both arrived; (b) the waiting state made the doorbell re-ring once the turn ended. The run log for the window has both wake paths.",
   "id": "a_2cP6w1lHN",
   "position": "YwE",
   "title": "📬 A Codex agent got a second wake for a message it had read and answered",

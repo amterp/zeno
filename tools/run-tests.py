@@ -9,7 +9,7 @@ their package's directory, with the variables cargo gives them.
 
 A binary named with --split runs each of its tests in a process of its own. That is for the
 seam's tests, which share one session per process and so take turns behind a lock
-(`muster::testing::fresh_session`); one test to a process, nothing waits for it. And for the
+(`zeno::testing::fresh_session`); one test to a process, nothing waits for it. And for the
 longest binary, whose tests then fill whatever the others leave rather than running last on
 threads of their own.
 
@@ -390,7 +390,7 @@ def main():
     if arguments.slow_waits:
         arguments.slow_waits.parent.mkdir(parents=True, exist_ok=True)
         # Absolute, because each test runs in its package's directory.
-        os.environ["MUSTER_SLOW_WAITS"] = str(arguments.slow_waits.absolute())
+        os.environ["ZENO_SLOW_WAITS"] = str(arguments.slow_waits.absolute())
     # Each job's group is its own, so a ^C at the terminal reaches only this process.
     for stopping in STOPPED_BY:
         signal.signal(stopping, stop_everything)

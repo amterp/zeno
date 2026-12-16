@@ -1,7 +1,7 @@
 id = "floating-pane-controls"
 question = "How do users arrange and select floating panes?"
 tags = ["panes", "layout", "input"]
-paths = ["crates/muster-core/src/input/bindings.rs", "crates/muster-cli/src/args.rs", "Sources/MusterMac/TabView.swift", "docs/configuration.md"]
+paths = ["crates/zeno-core/src/input/bindings.rs", "crates/zeno-cli/src/args.rs", "Sources/ZenoMac/TabView.swift", "docs/configuration.md"]
 
 [[revisions]]
 id = "v1jgnrkz"

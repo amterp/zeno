@@ -1,7 +1,7 @@
 id = "harness-degrades-by-capability"
-question = "Does Muster target specific coding harnesses, or stay open to additional harnesses by enabling features per capability?"
+question = "Does Zeno target specific coding harnesses, or stay open to additional harnesses by enabling features per capability?"
 tags = ["architecture", "harnesses", "capabilities"]
-paths = ["crates/muster-detect/src/manifests.rs", "crates/muster-daemon/src/session/reports.rs", "crates/muster-daemon/src/messages/presence.rs", "docs/cli/harnesses.md"]
+paths = ["crates/zeno-detect/src/manifests.rs", "crates/zeno-daemon/src/session/reports.rs", "crates/zeno-daemon/src/messages/presence.rs", "docs/cli/harnesses.md"]
 
 [[revisions]]
 id = "t268x9d2"
@@ -11,7 +11,7 @@ level = "owner-decided"
 proposed_by = "owner"
 reversibility = "two-way"
 answer = '''
-Muster stays open to additional coding harnesses rather than targeting specific harnesses. Features that depend on what a harness exposes are enabled only for harnesses that allow them rather than requiring every harness to support every feature.
+Zeno stays open to additional coding harnesses rather than targeting specific harnesses. Features that depend on what a harness exposes are enabled only for harnesses that allow them rather than requiring every harness to support every feature.
 '''
 why = '''
 Adding OpenAI Codex alongside Claude Code set this boundary so new harnesses plug in through adapter directories (`harness-catalog`, `harness-name-gate`) while harnesses that expose less degrade cleanly. Rejected: a declared `[capabilities]` table in each manifest duplicates facts the daemon already discovers from rules and reports, and driving a harness headless through a private server replaces the agent the user already runs.
@@ -20,5 +20,5 @@ Adding OpenAI Codex alongside Claude Code set this boundary so new harnesses plu
   [[revisions.evidence]]
   by = "owner"
   date = 2026-10-03
-  quote = "I also want us to add Openai codex support, with extendability properly planned for additional harnesses , muster must not be only for specific harnesses (tho may support some features only for some harnesses depending on what they allow)"
-  note = "Directive when asking for OpenAI Codex support alongside Claude Code, requiring Muster to stay extendable to additional harnesses with per-capability feature support."
+  quote = "I also want us to add Openai codex support, with extendability properly planned for additional harnesses , zeno must not be only for specific harnesses (tho may support some features only for some harnesses depending on what they allow)"
+  note = "Directive when asking for OpenAI Codex support alongside Claude Code, requiring Zeno to stay extendable to additional harnesses with per-capability feature support."

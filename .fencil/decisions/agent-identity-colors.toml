@@ -1,7 +1,7 @@
 id = "agent-identity-colors"
 question = "Where does an agent's own color appear?"
 tags = ["ui", "messages", "agent-list"]
-paths = ["Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Banners.swift", "Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Conversation.swift", "Sources/ZenoMac/Banners.swift", "Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "umox3ogs"

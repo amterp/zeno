@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "add-muster-plugin",
+  "alias": "add-zeno-plugin",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -15,24 +15,24 @@
     },
     {
       "id": "c_3E2vObB5r",
-      "body": "Owner approved 2026-12-08 (slam-dunk triage): add muster plugin logs and standalone init.lua support for muster plugin test.",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): add zeno plugin logs and standalone init.lua support for zeno plugin test.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785244896
     },
     {
       "id": "c_3EAHQ8BWt",
-      "body": "Landed on main in a8cd9c373, c24eb5f78, 23e8a4d44, bdfa80451, and 096d6e525. Added standalone init.lua support (plus sibling .lua files and tests/*.lua, and [TEST]... filtering) to muster plugin test/check, and added muster plugin logs [NAME] [-f] [--level] [--daemon] [-n] [--json] backed by daemon ReadPluginLog/PluginLog (protocol 1.21 tags 42/39) with rotation-safe reading and gapless --follow. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (507.3s, green). Owner check: test muster plugin logs user --follow with a devenv attached, and muster plugin test ~/.muster/init.lua.",
+      "body": "Landed on main in a8cd9c373, c24eb5f78, 23e8a4d44, bdfa80451, and 096d6e525. Added standalone init.lua support (plus sibling .lua files and tests/*.lua, and [TEST]... filtering) to zeno plugin test/check, and added zeno plugin logs [NAME] [-f] [--level] [--daemon] [-n] [--json] backed by daemon ReadPluginLog/PluginLog (protocol 1.21 tags 42/39) with rotation-safe reading and gapless --follow. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (507.3s, green). Owner check: test zeno plugin logs user --follow with a devenv attached, and zeno plugin test ~/.zeno/init.lua.",
       "author": "Alexander Terp",
       "created_at_millis": 1796802774487
     }
   ],
   "created_at_millis": 1796782839254,
   "creator": "Alexander Terp",
-  "description": "Iterating on user Lua plugins in `~/.muster/init.lua` across local and SSH daemons has two ergonomics gaps: (1) no `muster plugin logs [name]` command to inspect or tail `muster.log.*` entries across attached daemons without locating run logs by hand, and (2) `muster plugin test` only accepts directory plugins (`plugin.toml` + `tests/*.lua`), not standalone `~/.muster/init.lua`.\n\nProposal: add `muster plugin logs [name]` (`--follow`, `--level`, `--daemon`) and let `muster plugin test` run against standalone `init.lua`. From tooling feedback a_3DmApGY0S.",
+  "description": "Iterating on user Lua plugins in `~/.zeno/init.lua` across local and SSH daemons has two ergonomics gaps: (1) no `zeno plugin logs [name]` command to inspect or tail `zeno.log.*` entries across attached daemons without locating run logs by hand, and (2) `zeno plugin test` only accepts directory plugins (`plugin.toml` + `tests/*.lua`), not standalone `~/.zeno/init.lua`.\n\nProposal: add `zeno plugin logs [name]` (`--follow`, `--level`, `--daemon`) and let `zeno plugin test` run against standalone `init.lua`. From tooling feedback a_3DmApGY0S.",
   "id": "a_3E1uoNXps",
   "position": "YnO",
   "provenance": "approved",
-  "title": "Add muster plugin logs CLI and allow muster plugin test on standalone init.lua",
+  "title": "Add zeno plugin logs CLI and allow zeno plugin test on standalone init.lua",
   "type": "feature",
   "updated_at_millis": 1797172263500,
   "history": [

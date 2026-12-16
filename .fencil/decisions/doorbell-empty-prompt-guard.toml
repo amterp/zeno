@@ -1,7 +1,7 @@
 id = "doorbell-empty-prompt-guard"
 question = "When is the doorbell allowed to type a wake into an agent's pane, and how does it avoid answering dialogs or submitting user drafts?"
 tags = ["messaging", "doorbell", "detection"]
-paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/messages/prompt.rs", "crates/muster-detect/src/manifest.rs"]
+paths = ["crates/zeno-daemon/src/messages/doorbell.rs", "crates/zeno-daemon/src/messages/prompt.rs", "crates/zeno-detect/src/manifest.rs"]
 
 [[revisions]]
 id = "7vqcvs6m"

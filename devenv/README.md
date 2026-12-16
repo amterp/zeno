@@ -1,6 +1,6 @@
 # devenv
 
-The Linux machine Muster's remote half talks to: a container running sshd and nothing
+The Linux machine Zeno's remote half talks to: a container running sshd and nothing
 else, reachable at `ssh -p $(./devenv/devenv port) dev@localhost`, or `./devenv/devenv ssh`.
 
 ```
@@ -27,7 +27,7 @@ in the image is a secret, and the port is published on loopback only, so nothing
 this machine can reach it.
 
 **Each checkout has its own container, image, port and key.** The container and image are
-`muster-devenv-<checkout>`, where `<checkout>` is the first eight hex digits of the SHA-256 of
+`zeno-devenv-<checkout>`, where `<checkout>` is the first eight hex digits of the SHA-256 of
 the checkout's path - the same name `./dev --contract` gives its directory - and the port is
 22000 plus that number modulo 1000. So two worktrees run `./dev --ssh` at once, neither
 recreates the other's container, and a Dockerfile edit in one reaches no other. The port is
@@ -50,10 +50,10 @@ if there is only one of them.
 
 ## No daemon is installed here
 
-That absence is the fixture. Muster puts its own daemon on a machine it attaches to, so a
+That absence is the fixture. Zeno puts its own daemon on a machine it attaches to, so a
 container that arrived with one would exercise the adopt path and never the install path -
 and a person setting up a real devenv installs nothing either.
 
-Muster puts one in on attach, under `~/.muster/daemon/<version>/`, copying the Linux build
+Zeno puts one in on attach, under `~/.zeno/daemon/<version>/`, copying the Linux build
 the app carries over the ssh master, and `./dev --ssh`'s remote tests go through that same
 install. The image itself never does.

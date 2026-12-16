@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796567810073,
   "creator": "Alexander Terp",
-  "description": "`crates/muster-cli/src/harness/login.rs` reads the person's login environment with `$SHELL -l -i -c` and stops after 10 s. A heavy shell profile on a busy machine can take longer (a test that ran the real `/bin/zsh` timed out 3 of 3 at load 9 to 11 on 2026-12-06), and then the adapter is not refreshed at launch.\nThe message already says what happened and how to run the refresh by hand. Open: a longer limit, a setting, or leave it.",
+  "description": "`crates/zeno-cli/src/harness/login.rs` reads the person's login environment with `$SHELL -l -i -c` and stops after 10 s. A heavy shell profile on a busy machine can take longer (a test that ran the real `/bin/zsh` timed out 3 of 3 at load 9 to 11 on 2026-12-06), and then the adapter is not refreshed at launch.\nThe message already says what happened and how to run the refresh by hand. Open: a longer limit, a setting, or leave it.",
   "id": "a_3CZgv76pN",
   "position": "b0A",
   "provenance": "ai-proposed",

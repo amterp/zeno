@@ -1,10 +1,10 @@
 # Codex 0.163.0
 
-What changed since 0.160.0 that Muster acts on: how long a session takes to start a turn for a
+What changed since 0.160.0 that Zeno acts on: how long a session takes to start a turn for a
 message `codex queue` stored.
 
 Measured 2026-10-21 on macOS 26.4.1 / arm64, with codex-cli 0.163.0 from the Homebrew cask, in a
-Muster pane, with a scratch `CODEX_HOME` and a local stub as the model provider, so every turn
+Zeno pane, with a scratch `CODEX_HOME` and a local stub as the model provider, so every turn
 ended at once and none reached a model. The transcript is `corpus/codex-0.163.0/queue-latency.txt`.
 
 ## 1. A session with no shared app-server takes a queued message up to 10 s later
@@ -18,7 +18,7 @@ seconds. Joined to a shared app-server, the default, the same session started th
 A session at work holds a queued message until its turn ends and then starts a turn of its own
 with it, as 0.154.0 did (`docs/observations/codex-0.154.0.md`, section 9).
 
-## What this decides for Muster
+## What this decides for Zeno
 
 - A wake handed to Codex by `codex queue` is given 20 seconds, two of those polls, to start a turn
   before the doorbell types it instead. With five seconds, the doorbell typed 22 of 45 such wakes

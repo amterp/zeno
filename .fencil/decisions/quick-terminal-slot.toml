@@ -1,7 +1,7 @@
 id = "quick-terminal-slot"
 question = "Where does the quick terminal live, and how does a user enable its global shortcut?"
 tags = ["daemon", "panes", "config", "shell"]
-paths = ["crates/muster-daemon/src/session/panes.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-core/src/config/quick_terminal.rs", "crates/muster-seam/src/session/quick_terminal.rs", "docs/configuration.md"]
+paths = ["crates/zeno-daemon/src/session/panes.rs", "crates/zeno-daemon/src/persist.rs", "crates/zeno-core/src/config/quick_terminal.rs", "crates/zeno-seam/src/session/quick_terminal.rs", "docs/configuration.md"]
 
 [[revisions]]
 id = "ssaerfwe"

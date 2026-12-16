@@ -2,11 +2,11 @@
   "concept": "daemon.carried",
   "source": "authored",
   "citation": "README.md desiderata, sessions outlive the app; docs/architecture.md, durability; kan a_28YgGqYq7",
-  "why": "Muster's daemon is started by whichever shell started Muster, and it outlives that shell, that window and that app. Every pane it ever spawns is its child, so whatever it was handed at birth becomes permanent state handed to every agent - which for a tool whose entire purpose is running coding agents is close to the worst place for a stray variable to end up.\n\nThat is not hypothetical. Launching Muster from inside a Claude Code session put that session's CLAUDE_CODE_* markers and its messaging credentials into the daemon; a fresh Claude Code started in a pane read them, silently turned its own transcript saving off, and held another session's IPC token. It persisted after that Muster had quit.\n\nSo the daemon is handed an allowlist rather than an inheritance. A denylist would have to keep up with every tool that invents a variable, and would be wrong until somebody noticed - which is the same shape of failure again.\n\nThe list is short on purpose, and the reason is worth stating: a pane runs a shell, and a shell rebuilds its own world from the user's rc files. Toolchain managers, version switchers and prompts all put themselves back. What has to survive is only what a shell cannot work out for itself - where home is, what to run, and the machine's conventions.\n\nCases below name the whole environment a launch might carry and say which of it reaches the daemon. `carried` is name=value so that a case can show a value surviving intact; `dropped` is names alone.\n\n`supplied` is what Muster adds that nobody handed it: a locale when the launch named none, and Muster's own command directory at the front of PATH.\n\nA daemon on another machine is started from that machine's own environment as an ssh session there sees it, through the same allowlist less SSH_AUTH_SOCK (`far`). The SSH launch also supplies a browser default and marks the daemon as running on that machine.",
+  "why": "Zeno's daemon is started by whichever shell started Zeno, and it outlives that shell, that window and that app. Every pane it ever spawns is its child, so whatever it was handed at birth becomes permanent state handed to every agent - which for a tool whose entire purpose is running coding agents is close to the worst place for a stray variable to end up.\n\nThat is not hypothetical. Launching Zeno from inside a Claude Code session put that session's CLAUDE_CODE_* markers and its messaging credentials into the daemon; a fresh Claude Code started in a pane read them, silently turned its own transcript saving off, and held another session's IPC token. It persisted after that Zeno had quit.\n\nSo the daemon is handed an allowlist rather than an inheritance. A denylist would have to keep up with every tool that invents a variable, and would be wrong until somebody noticed - which is the same shape of failure again.\n\nThe list is short on purpose, and the reason is worth stating: a pane runs a shell, and a shell rebuilds its own world from the user's rc files. Toolchain managers, version switchers and prompts all put themselves back. What has to survive is only what a shell cannot work out for itself - where home is, what to run, and the machine's conventions.\n\nCases below name the whole environment a launch might carry and say which of it reaches the daemon. `carried` is name=value so that a case can show a value surviving intact; `dropped` is names alone.\n\n`supplied` is what Zeno adds that nobody handed it: a locale when the launch named none, and Zeno's own command directory at the front of PATH.\n\nA daemon on another machine is started from that machine's own environment as an ssh session there sees it, through the same allowlist less SSH_AUTH_SOCK (`far`). The SSH launch also supplies a browser default and marks the daemon as running on that machine.",
   "cases": [
     {
       "name": "a harness's session state does not reach the daemon",
-      "why": "The bug this exists for, in the shape it was found. CLAUDE_CODE_CHILD_SESSION told a fresh agent it was a child session and to stop saving its transcript; CLAUDE_CODE_MESSAGING_TOKEN handed it another session's credentials. Neither belongs to the agents Muster runs - they belonged to whoever launched Muster - and both would have outlived the app that carried them in.",
+      "why": "The bug this exists for, in the shape it was found. CLAUDE_CODE_CHILD_SESSION told a fresh agent it was a child session and to stop saving its transcript; CLAUDE_CODE_MESSAGING_TOKEN handed it another session's credentials. Neither belongs to the agents Zeno runs - they belonged to whoever launched Zeno - and both would have outlived the app that carried them in.",
       "given": {
         "env": {
           "HOME": "/Users/a",
@@ -110,7 +110,7 @@
     },
     {
       "name": "the user's ssh agent travels, deliberately",
-      "why": "A credential channel carried on purpose, which is worth writing down so it reads as a decision rather than a hole in the list. A pane that cannot `git push` or reach a devenv is a pane somebody stops using, every terminal emulator on this platform passes this through, and unlike a harness's session token it belongs to the person rather than to whichever program happened to launch Muster.",
+      "why": "A credential channel carried on purpose, which is worth writing down so it reads as a decision rather than a hole in the list. A pane that cannot `git push` or reach a devenv is a pane somebody stops using, every terminal emulator on this platform passes this through, and unlike a harness's session token it belongs to the person rather than to whichever program happened to launch Zeno.",
       "given": {
         "env": {
           "HOME": "/Users/a",
@@ -128,7 +128,7 @@
     },
     {
       "name": "a person's own herdr does not come along",
-      "why": "HERDR_SOCKET_PATH and HERDR_SESSION name a herdr daemon, which is a person's own and nothing of Muster's. Carrying either would point a pane's own `herdr` CLI at a daemon chosen by whoever happened to launch Muster, rather than the one its owner's shell profile names.",
+      "why": "HERDR_SOCKET_PATH and HERDR_SESSION name a herdr daemon, which is a person's own and nothing of Zeno's. Carrying either would point a pane's own `herdr` CLI at a daemon chosen by whoever happened to launch Zeno, rather than the one its owner's shell profile names.",
       "given": {
         "env": {
           "HOME": "/Users/a",
@@ -176,7 +176,7 @@
     },
     {
       "name": "a variable set to nothing is not carried",
-      "why": "An empty value and an unset name mean the same thing to everything that reads one, and the rest of Muster already treats them alike when resolving a socket path. Passing the empty one through would make a daemon that has HOME set to nothing look different from one that has no HOME, which is a distinction nobody wants to debug.",
+      "why": "An empty value and an unset name mean the same thing to everything that reads one, and the rest of Zeno already treats them alike when resolving a socket path. Passing the empty one through would make a daemon that has HOME set to nothing look different from one that has no HOME, which is a distinction nobody wants to debug.",
       "given": {
         "env": {
           "HOME": "/Users/a",
@@ -209,7 +209,7 @@
     },
     {
       "name": "a window launched from the Dock is given the locale nobody gave it",
-      "why": "launchd hands a GUI process the environment below and nothing more - no LANG, no LC_* - so the allowlist has no locale to carry and a daemon started from it would run in the C locale, handing that to every pane it spawns. That is exactly what LANG is on the list to prevent, and an allowlist cannot carry what is absent. The environment here is measured rather than imagined: a bundle opened under `env -i`, which is the closest thing to a double-click a script can arrange.\n\nWorth knowing why nothing looks broken in the app today. Building the renderer calls Ghostty's own ensureLocale, which derives a locale from CFLocale and setenvs it into the whole process before Muster starts its daemon - so the daemon gets one by way of the renderer. That is a loan of the same kind as the fonts and colours Muster used to take from a Ghostty config, and less visible: it depends on the renderer being built first, and a renderer that stopped doing it would drop every pane to the C locale in silence. This case is Muster's own answer, which is why it is here rather than left to a dependency.",
+      "why": "launchd hands a GUI process the environment below and nothing more - no LANG, no LC_* - so the allowlist has no locale to carry and a daemon started from it would run in the C locale, handing that to every pane it spawns. That is exactly what LANG is on the list to prevent, and an allowlist cannot carry what is absent. The environment here is measured rather than imagined: a bundle opened under `env -i`, which is the closest thing to a double-click a script can arrange.\n\nWorth knowing why nothing looks broken in the app today. Building the renderer calls Ghostty's own ensureLocale, which derives a locale from CFLocale and setenvs it into the whole process before Zeno starts its daemon - so the daemon gets one by way of the renderer. That is a loan of the same kind as the fonts and colours Zeno used to take from a Ghostty config, and less visible: it depends on the renderer being built first, and a renderer that stopped doing it would drop every pane to the C locale in silence. This case is Zeno's own answer, which is why it is here rather than left to a dependency.",
       "given": {
         "env": {
           "HOME": "/Users/amterp",
@@ -307,14 +307,14 @@
       }
     },
     {
-      "name": "a pane can reach the muster command belonging to its own window",
-      "why": "The whole of how an agent in a pane comes to be able to drive the window it is drawn in. Every pane is a child of the daemon, so the daemon's PATH is the pane's PATH, and Muster's own command directory goes on the front of it. In front rather than behind, so a pane reaches the CLI of the window it is in rather than one somebody installed years ago; macOS path_helper appends to an inherited PATH rather than replacing it, so the entry survives a pane's login shell. PATH is in both lists here, which is the honest description of a variable that was inherited and then added to - and this is the list somebody reads when `muster` is not found in a pane.",
+      "name": "a pane can reach the zeno command belonging to its own window",
+      "why": "The whole of how an agent in a pane comes to be able to drive the window it is drawn in. Every pane is a child of the daemon, so the daemon's PATH is the pane's PATH, and Zeno's own command directory goes on the front of it. In front rather than behind, so a pane reaches the CLI of the window it is in rather than one somebody installed years ago; macOS path_helper appends to an inherited PATH rather than replacing it, so the entry survives a pane's login shell. PATH is in both lists here, which is the honest description of a variable that was inherited and then added to - and this is the list somebody reads when `zeno` is not found in a pane.",
       "given": {
         "env": {
           "HOME": "/Users/a",
           "PATH": "/usr/bin:/bin"
         },
-        "commands": "/Users/a/.muster/bin"
+        "commands": "/Users/a/.zeno/bin"
       },
       "expect": {
         "carried": [
@@ -322,25 +322,25 @@
           "PATH=/usr/bin:/bin"
         ],
         "supplied": [
-          "PATH=/Users/a/.muster/bin:/usr/bin:/bin"
+          "PATH=/Users/a/.zeno/bin:/usr/bin:/bin"
         ],
         "dropped": []
       }
     },
     {
       "name": "a directory already on the PATH is not put there twice",
-      "why": "Anybody who added this to their own shell profile would otherwise have it prepended again on every launch, and a daemon adopted from an earlier Muster hands its PATH to every pane it ever spawns. The entry is already doing its job; a second copy only makes the value longer and the log harder to read.",
+      "why": "Anybody who added this to their own shell profile would otherwise have it prepended again on every launch, and a daemon adopted from an earlier Zeno hands its PATH to every pane it ever spawns. The entry is already doing its job; a second copy only makes the value longer and the log harder to read.",
       "given": {
         "env": {
           "HOME": "/Users/a",
-          "PATH": "/Users/a/.muster/bin:/usr/bin"
+          "PATH": "/Users/a/.zeno/bin:/usr/bin"
         },
-        "commands": "/Users/a/.muster/bin"
+        "commands": "/Users/a/.zeno/bin"
       },
       "expect": {
         "carried": [
           "HOME=/Users/a",
-          "PATH=/Users/a/.muster/bin:/usr/bin"
+          "PATH=/Users/a/.zeno/bin:/usr/bin"
         ],
         "supplied": [],
         "dropped": []
@@ -348,13 +348,13 @@
     },
     {
       "name": "an empty PATH is left empty rather than filled with one entry",
-      "why": "A PATH holding only Muster's commands is a pane whose shell cannot run `ls`, which is worse than a pane with no `muster` in it - and nothing here can honestly say what the rest of the PATH should be. An empty value is not carried either, so the shell in that pane builds its own from scratch, which is what it did before this existed.",
+      "why": "A PATH holding only Zeno's commands is a pane whose shell cannot run `ls`, which is worse than a pane with no `zeno` in it - and nothing here can honestly say what the rest of the PATH should be. An empty value is not carried either, so the shell in that pane builds its own from scratch, which is what it did before this existed.",
       "given": {
         "env": {
           "HOME": "/Users/a",
           "PATH": ""
         },
-        "commands": "/Users/a/.muster/bin"
+        "commands": "/Users/a/.zeno/bin"
       },
       "expect": {
         "carried": [
@@ -368,7 +368,7 @@
     },
     {
       "name": "a build that staged no command changes nobody's PATH",
-      "why": "The state a checkout without a staged CLI is in, and it has to be a quiet one: the window works exactly as it did before any of this existed, and a pane simply finds no `muster`. Inventing a directory to name would put a path on every daemon's PATH that holds nothing.",
+      "why": "The state a checkout without a staged CLI is in, and it has to be a quiet one: the window works exactly as it did before any of this existed, and a pane simply finds no `zeno`. Inventing a directory to name would put a path on every daemon's PATH that holds nothing.",
       "given": {
         "env": {
           "HOME": "/Users/a",
@@ -399,15 +399,15 @@
           "SSH_TTY": "/dev/pts/0"
         },
         "locale": "en_AU.UTF-8",
-        "commands": "/home/dev/.muster/bin"
+        "commands": "/home/dev/.zeno/bin"
       },
       "expect": {
         "carried": [
-          "BROWSER=muster-open",
+          "BROWSER=zeno-open",
           "HOME=/home/dev",
           "LANG=C.UTF-8",
-          "MUSTER_SSH_DAEMON=1",
-          "PATH=/usr/bin:/bin"
+          "PATH=/usr/bin:/bin",
+          "ZENO_SSH_DAEMON=1"
         ],
         "supplied": [],
         "dropped": [
@@ -420,40 +420,40 @@
     },
     {
       "name": "the process a test daemon ends with is carried",
-      "why": "A test names its own pid in MUSTER_DAEMON_ENDS_WITH so that every daemon it starts stops when the test process exits, however it exits; a killed test never runs its teardown. A daemon the seam or the CLI starts in a test is started through this allowlist, so the name has to be on it or that daemon outlives the test. Nothing outside a test sets it, so a person's daemon is handed nothing new.",
+      "why": "A test names its own pid in ZENO_DAEMON_ENDS_WITH so that every daemon it starts stops when the test process exits, however it exits; a killed test never runs its teardown. A daemon the seam or the CLI starts in a test is started through this allowlist, so the name has to be on it or that daemon outlives the test. Nothing outside a test sets it, so a person's daemon is handed nothing new.",
       "given": {
         "env": {
           "HOME": "/Users/a",
-          "MUSTER_DAEMON_ENDS_WITH": "4242"
+          "ZENO_DAEMON_ENDS_WITH": "4242"
         }
       },
       "expect": {
         "carried": [
           "HOME=/Users/a",
-          "MUSTER_DAEMON_ENDS_WITH=4242"
+          "ZENO_DAEMON_ENDS_WITH=4242"
         ],
         "supplied": [],
         "dropped": []
       }
     },
     {
-      "name": "MUSTER_HOME travels to the daemon so its directories match its socket",
-      "why": "When MUSTER_HOME is set locally or over SSH, Muster installs the daemon, binds its socket and syncs harness directories under that home. Dropping MUSTER_HOME when starting the daemon made it fall back to ~/.muster for agent-detection overrides, harnesses, synced directories, packages and resume.toml instead of reading the home it was started in.",
+      "name": "ZENO_HOME travels to the daemon so its directories match its socket",
+      "why": "When ZENO_HOME is set locally or over SSH, Zeno installs the daemon, binds its socket and syncs harness directories under that home. Dropping ZENO_HOME when starting the daemon made it fall back to ~/.zeno for agent-detection overrides, harnesses, synced directories, packages and resume.toml instead of reading the home it was started in.",
       "given": {
         "far": true,
         "env": {
           "HOME": "/home/dev",
-          "MUSTER_HOME": "/tmp/muster-custom",
+          "ZENO_HOME": "/tmp/zeno-custom",
           "PATH": "/usr/bin:/bin"
         }
       },
       "expect": {
         "carried": [
-          "BROWSER=muster-open",
+          "BROWSER=zeno-open",
           "HOME=/home/dev",
-          "MUSTER_HOME=/tmp/muster-custom",
-          "MUSTER_SSH_DAEMON=1",
-          "PATH=/usr/bin:/bin"
+          "PATH=/usr/bin:/bin",
+          "ZENO_HOME=/tmp/zeno-custom",
+          "ZENO_SSH_DAEMON=1"
         ],
         "supplied": [],
         "dropped": []

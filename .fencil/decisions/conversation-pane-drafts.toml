@@ -1,7 +1,7 @@
 id = "conversation-pane-drafts"
-question = "Where does Muster keep the draft for a conversation pane?"
+question = "Where does Zeno keep the draft for a conversation pane?"
 tags = ["messages", "panes", "persistence"]
-paths = ["crates/muster-seam/src/session/conversation.rs", "crates/muster-core/src/composition/saved.rs"]
+paths = ["crates/zeno-seam/src/session/conversation.rs", "crates/zeno-core/src/composition/saved.rs"]
 
 [[revisions]]
 id = "uw2c3elh"

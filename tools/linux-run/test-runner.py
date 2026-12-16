@@ -12,7 +12,7 @@ RUNNER = Path(__file__).resolve().parent
 
 def run(checkout, mount, binary, *args):
     cwd = checkout / "crates"
-    env = os.environ | {"PWD": str(cwd), "MUSTER_LINUX_ROOT": str(mount)}
+    env = os.environ | {"PWD": str(cwd), "ZENO_LINUX_ROOT": str(mount)}
     return subprocess.run(
         [checkout / "tools/linux-run/run", sys.argv[1], binary, *args],
         cwd=cwd,
@@ -56,7 +56,7 @@ def make_checkout(root):
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
-    with TemporaryDirectory(prefix="muster-linux-run-") as scratch:
+    with TemporaryDirectory(prefix="zeno-linux-run-") as scratch:
         root = Path(scratch).resolve()
         checkout = make_checkout(root)
         external = root / "external target"
@@ -64,12 +64,12 @@ def main():
         target = checkout / "target"
         target.symlink_to(external)
         check(checkout, external, checkout)
-        check(checkout, external, Path("/muster-test-checkout"))
+        check(checkout, external, Path("/zeno-test-checkout"))
 
         checkout = make_checkout(root / "plain")
         target = checkout / "target"
         target.mkdir()
-        check(checkout, target, Path("/muster-test-checkout"))
+        check(checkout, target, Path("/zeno-test-checkout"))
 
 
 if __name__ == "__main__":

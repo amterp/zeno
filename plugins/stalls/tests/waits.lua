@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function setup(options)
   t.config{ long_wait_after = "20m" }
@@ -28,7 +28,7 @@ t.case("a pane nobody made that waits past the threshold is told to the person o
   local told = person(pane)
   assert(told.body:find("otter (" .. pane.id .. ") has been waiting on the subagents for 20 minutes", 1, true), told.body)
   assert(told.body:find("gave the wait no deadline", 1, true), told.body)
-  assert(told.body:find("muster pane read --pane otter --turn", 1, true), told.body)
+  assert(told.body:find("zeno pane read --pane otter --turn", 1, true), told.body)
   assert(told.expect.wait ~= nil, "the notice is guarded by the wait it is about")
   t.finish(told, "done")
   t.advance("1h")
@@ -114,7 +114,7 @@ t.case("a person out of reach is told once back in reach", function()
   person(pane)
 end)
 
-t.case("a wait at its deadline is Muster's to end, and is not told", function()
+t.case("a wait at its deadline is Zeno's to end, and is not told", function()
   local pane = setup()
   declare(pane, { deadline_ms = t.now_ms() + 20 * 60 * 1000 })
   t.advance("20m")

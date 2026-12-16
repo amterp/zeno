@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796720900322,
   "creator": "Alexander Terp",
-  "description": "api_panes.rs, api_linked.rs, reopen.rs, unread.rs and waits.rs in crates/muster-daemon/tests/daemon, and one test of muster-cli's messaging.rs, set MUSTER_DAEMON_AGENT_TO_COME_MS, _STUCK_MS or _DECLARED_WAIT_MS and wait in real time. On the test clock they need none of the three, and the overrides could go. session_names::a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it waits 35 of its 60 s and fits too. docs/testing.md has the rules, and 71 converted tests are the examples. Nobody has looked at how well each fits.",
+  "description": "api_panes.rs, api_linked.rs, reopen.rs, unread.rs and waits.rs in crates/zeno-daemon/tests/daemon, and one test of zeno-cli's messaging.rs, set ZENO_DAEMON_AGENT_TO_COME_MS, _STUCK_MS or _DECLARED_WAIT_MS and wait in real time. On the test clock they need none of the three, and the overrides could go. session_names::a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it waits 35 of its 60 s and fits too. docs/testing.md has the rules, and 71 converted tests are the examples. Nobody has looked at how well each fits.",
   "id": "a_3DbvUtaef",
   "position": "Yo1",
   "provenance": "agent-approved",

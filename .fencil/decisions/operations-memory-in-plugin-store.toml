@@ -1,7 +1,7 @@
 id = "operations-memory-in-plugin-store"
 question = "Where does the Lua runtime keep what it remembers of a plugin's operations, and how do built-in plugins written before it paced calls keep working?"
 tags = ["plugins", "lua", "daemon"]
-paths = ["crates/muster-lua/src/operations.rs", "crates/muster-lua/src/watch.rs", "plugins/*/init.lua"]
+paths = ["crates/zeno-lua/src/operations.rs", "crates/zeno-lua/src/watch.rs", "plugins/*/init.lua"]
 
 [[revisions]]
 id = "d5iaimp3"

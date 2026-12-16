@@ -8,100 +8,100 @@ The 0.1 API was used during development. The first release ships 0.2.
 
 | Name | Since | Meaning |
 |---|---|---|
-| `muster.api_version` | 0.1 | Version of the Lua API. |
-| `muster.plugin` | 0.1 | This plugin's name, version and source. |
-| `muster.config` | 0.1 | Settings resolved for this plugin. |
-| `muster.person` | 0.1 | Whether the person is in reach. |
-| `muster.machine` | 0.2 | This daemon's identity, name, version and home. |
-| `muster.machines()` | 0.2 | Known daemons and the state of their links. |
-| `muster.on(kind, [opts], fn)` | 0.2 | Register an event handler. Pass a name, a list of names or a prefix ending in .*. |
-| `muster.every(duration, fn)` | 0.1 | Run a handler at an interval. Returns a cancellable timer. |
-| `muster.exec(argv, [opts])` | 0.5 | Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result. An optional `match` byte regex checks stdout lines and sets `matched` in the result. |
-| `muster.spawn(argv, [opts])` | 0.5 | Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch. |
-| `muster.proc` | 0.5 | Watch a process on the daemon running this plugin. |
-| `muster.proc.watch_pid(pid, opts)` | 0.5 | Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error. |
-| `muster.fs` | 0.5 | Read, write and inspect local files on the daemon running this plugin. |
-| `muster.fs.read(path, [opts])` | 0.5 | Read a regular file, up to 4 MiB. Returns a result with bytes and content. |
-| `muster.fs.write(path, content, [opts])` | 0.5 | Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents. |
-| `muster.fs.stat(path)` | 0.5 | Read existence, kind, size in bytes and modification time in Unix milliseconds. |
-| `muster.after(duration, fn)` | 0.1 | Run once after a duration. Returns a cancellable timer. |
-| `muster.at(at_ms, fn)` | 0.2 | Run once at a Unix timestamp in milliseconds. Returns a cancellable timer. |
-| `muster.watch_panes(kinds, filter, fn)` | 0.2 | Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch. |
-| `muster.watch(kinds, fn)` | 0.2 | Run fn() when an event or a requested dependency changes. Returns a watch. |
-| `muster.again(opts)` | 0.2 | From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change. |
-| `muster.action(name, spec, fn)` | 0.1 | Register an action for the omni bar and CLI. |
-| `muster.link_rule({ id, pattern, [priority], [preview], url or action })` | 0.5 | Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin. |
-| `muster.command(name, spec)` | 0.1 | Register a CLI command. |
-| `muster.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
-| `muster.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper. |
-| `muster.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
-| `muster.pane.focused()` | 0.5 | Read the pane with the workstation keyboard, or nil. |
-| `muster.windows()` | 0.5 | Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list. |
-| `muster.window.focused()` | 0.5 | Read the focused workstation window, or nil. |
-| `muster.window.new(opts)` | 0.5 | Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID. |
-| `muster.window.close(window_id, [opts])` | 0.5 | Close the window and keep its tabs. The last open window and a window held open by a sheet are refused. |
-| `muster.window.focus(window_id, [opts])` | 0.5 | Bring a window forward, reopening it if closed. |
-| `muster.window.set_frame(window_id, {x, y, w, h}, [opts])` | 0.5 | Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows. |
-| `muster.tabs([window_id])` | 0.5 | Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window. |
-| `muster.tab.active([window_id])` | 0.5 | Read the tab a window shows, or nil. Omit window_id to use the focused window. |
-| `muster.tab.new(opts)` | 0.5 | Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign. |
-| `muster.tab.focus(tab_id, [opts])` | 0.5 | Show the tab and focus its window, reopening it if closed. |
-| `muster.tab.reorder(tab_id, [placement], [opts])` | 0.5 | Place the tab in placement.window or its current window. Specify before, after, or the one-based final index. Omit all three to append. |
-| `muster.tab.rename(tab_id, name, [opts])` | 0.5 | Name a tab. Pass nil to clear the name. |
-| `muster.tab.color(tab_id, color, [opts])` | 0.5 | Color a tab. Pass nil to clear the color. |
-| `muster.tab.close(tab_id, [opts])` | 0.5 | Close the tab and all its panes. |
-| `muster.tab.zoom(tab_id, pane_ids, [opts])` | 0.5 | Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs. |
-| `muster.tab.unzoom(tab_id, [opts])` | 0.5 | Show all the tab's tiles. |
-| `muster.pane.focus(pane, [opts])` | 0.5 | Focus the pane, its tab and its window. Restores and raises a floating pane. |
-| `muster.pane.move(pane, opts)` | 0.5 | Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope ("tab" or "window"), rect ({x, y, w, h}) and minimized. |
-| `muster.pane.set_rect(pane, {x, y, w, h}, [opts])` | 0.5 | Move and resize a floating pane in fractional coordinates of its tab or window. |
-| `muster.displays()` | 0.5 | Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records. |
-| `muster.pane.lifecycle(id)` | 0.5 | Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down. |
-| `muster.pane.rename(pane, name, [opts])` | 0.5 | Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does. |
-| `muster.pane.color(pane, color, [opts])` | 0.5 | Color a pane with a terminal hue or #rrggbb, or take its color away with nil. |
-| `muster.pane.quiet(pane, quiet, [opts])` | 0.5 | Make a pane quiet, so that nothing about it interrupts the person, or end that with false. |
-| `muster.pane.mark_unread(pane, [opts])` | 0.5 | Mark an idle agent's finish unread, as one that finished out of sight is. |
-| `muster.pane.mark_seen(pane, [opts])` | 0.5 | Mark a pane's finish seen. |
-| `muster.pane.hide(pane, [opts])` | 0.5 | Hide a pane from every window, in a tab of its own, with its agent running. |
-| `muster.pane.show(pane, [opts])` | 0.5 | Show the hidden tab that holds a pane. |
-| `muster.pane.restart(pane, [opts])` | 0.5 | End a pane's agent and start it again in its session, as `muster pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`. |
-| `muster.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `muster pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. The intent that ended `done` has the new pane's `pane` and `callsign`. |
-| `muster.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio] }` | 0.5 | Make a canvas pane holding a document, as `muster canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
-| `muster.canvas.write(pane, { kind, body, [title] })` | 0.5 | Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became. |
-| `muster.canvas.read(pane)` | 0.5 | Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when the machine's daemon is too old to serve it. |
-| `muster.groups()` | 0.2 | Read groups this daemon knows. |
-| `muster.group(name)` | 0.2 | Read one group. Returns nil when absent. |
-| `muster.holding([filter])` | 0.2 | Read unread holdings. Filters are group, member and pane. |
-| `muster.holding({ own = true, [group], [member], [pane] })` | 0.5 | Also include unread posts the calling plugin addressed to a local or linked pane. |
-| `muster.now_ms()` | 0.1 | Unix time in milliseconds. |
-| `muster.duration_ms(duration)` | 0.1 | Parse a duration with units and return milliseconds. |
-| `muster.post(opts)` | 0.2 | Post a message. Returns an intent. |
-| `ui.banner(opts)` | 0.2 | Tell or ask the person in Muster's banner. Returns an intent. banner.answered tells how they answered. |
+| `zeno.api_version` | 0.1 | Version of the Lua API. |
+| `zeno.plugin` | 0.1 | This plugin's name, version and source. |
+| `zeno.config` | 0.1 | Settings resolved for this plugin. |
+| `zeno.person` | 0.1 | Whether the person is in reach. |
+| `zeno.machine` | 0.2 | This daemon's identity, name, version and home. |
+| `zeno.machines()` | 0.2 | Known daemons and the state of their links. |
+| `zeno.on(kind, [opts], fn)` | 0.2 | Register an event handler. Pass a name, a list of names or a prefix ending in .*. |
+| `zeno.every(duration, fn)` | 0.1 | Run a handler at an interval. Returns a cancellable timer. |
+| `zeno.exec(argv, [opts])` | 0.5 | Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result. An optional `match` byte regex checks stdout lines and sets `matched` in the result. |
+| `zeno.spawn(argv, [opts])` | 0.5 | Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch. |
+| `zeno.proc` | 0.5 | Watch a process on the daemon running this plugin. |
+| `zeno.proc.watch_pid(pid, opts)` | 0.5 | Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error. |
+| `zeno.fs` | 0.5 | Read, write and inspect local files on the daemon running this plugin. |
+| `zeno.fs.read(path, [opts])` | 0.5 | Read a regular file, up to 4 MiB. Returns a result with bytes and content. |
+| `zeno.fs.write(path, content, [opts])` | 0.5 | Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents. |
+| `zeno.fs.stat(path)` | 0.5 | Read existence, kind, size in bytes and modification time in Unix milliseconds. |
+| `zeno.after(duration, fn)` | 0.1 | Run once after a duration. Returns a cancellable timer. |
+| `zeno.at(at_ms, fn)` | 0.2 | Run once at a Unix timestamp in milliseconds. Returns a cancellable timer. |
+| `zeno.watch_panes(kinds, filter, fn)` | 0.2 | Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch. |
+| `zeno.watch(kinds, fn)` | 0.2 | Run fn() when an event or a requested dependency changes. Returns a watch. |
+| `zeno.again(opts)` | 0.2 | From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change. |
+| `zeno.action(name, spec, fn)` | 0.1 | Register an action for the omni bar and CLI. |
+| `zeno.link_rule({ id, pattern, [priority], [preview], url or action })` | 0.5 | Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin. |
+| `zeno.command(name, spec)` | 0.1 | Register a CLI command. |
+| `zeno.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
+| `zeno.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper. |
+| `zeno.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
+| `zeno.pane.focused()` | 0.5 | Read the pane with the workstation keyboard, or nil. |
+| `zeno.windows()` | 0.5 | Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list. |
+| `zeno.window.focused()` | 0.5 | Read the focused workstation window, or nil. |
+| `zeno.window.new(opts)` | 0.5 | Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID. |
+| `zeno.window.close(window_id, [opts])` | 0.5 | Close the window and keep its tabs. The last open window and a window held open by a sheet are refused. |
+| `zeno.window.focus(window_id, [opts])` | 0.5 | Bring a window forward, reopening it if closed. |
+| `zeno.window.set_frame(window_id, {x, y, w, h}, [opts])` | 0.5 | Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows. |
+| `zeno.tabs([window_id])` | 0.5 | Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window. |
+| `zeno.tab.active([window_id])` | 0.5 | Read the tab a window shows, or nil. Omit window_id to use the focused window. |
+| `zeno.tab.new(opts)` | 0.5 | Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign. |
+| `zeno.tab.focus(tab_id, [opts])` | 0.5 | Show the tab and focus its window, reopening it if closed. |
+| `zeno.tab.reorder(tab_id, [placement], [opts])` | 0.5 | Place the tab in placement.window or its current window. Specify before, after, or the one-based final index. Omit all three to append. |
+| `zeno.tab.rename(tab_id, name, [opts])` | 0.5 | Name a tab. Pass nil to clear the name. |
+| `zeno.tab.color(tab_id, color, [opts])` | 0.5 | Color a tab. Pass nil to clear the color. |
+| `zeno.tab.close(tab_id, [opts])` | 0.5 | Close the tab and all its panes. |
+| `zeno.tab.zoom(tab_id, pane_ids, [opts])` | 0.5 | Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs. |
+| `zeno.tab.unzoom(tab_id, [opts])` | 0.5 | Show all the tab's tiles. |
+| `zeno.pane.focus(pane, [opts])` | 0.5 | Focus the pane, its tab and its window. Restores and raises a floating pane. |
+| `zeno.pane.move(pane, opts)` | 0.5 | Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope ("tab" or "window"), rect ({x, y, w, h}) and minimized. |
+| `zeno.pane.set_rect(pane, {x, y, w, h}, [opts])` | 0.5 | Move and resize a floating pane in fractional coordinates of its tab or window. |
+| `zeno.displays()` | 0.5 | Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records. |
+| `zeno.pane.lifecycle(id)` | 0.5 | Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down. |
+| `zeno.pane.rename(pane, name, [opts])` | 0.5 | Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `zeno.pane` does. |
+| `zeno.pane.color(pane, color, [opts])` | 0.5 | Color a pane with a terminal hue or #rrggbb, or take its color away with nil. |
+| `zeno.pane.quiet(pane, quiet, [opts])` | 0.5 | Make a pane quiet, so that nothing about it interrupts the person, or end that with false. |
+| `zeno.pane.mark_unread(pane, [opts])` | 0.5 | Mark an idle agent's finish unread, as one that finished out of sight is. |
+| `zeno.pane.mark_seen(pane, [opts])` | 0.5 | Mark a pane's finish seen. |
+| `zeno.pane.hide(pane, [opts])` | 0.5 | Hide a pane from every window, in a tab of its own, with its agent running. |
+| `zeno.pane.show(pane, [opts])` | 0.5 | Show the hidden tab that holds a pane. |
+| `zeno.pane.restart(pane, [opts])` | 0.5 | End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`. |
+| `zeno.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. The intent that ended `done` has the new pane's `pane` and `callsign`. |
+| `zeno.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio] }` | 0.5 | Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
+| `zeno.canvas.write(pane, { kind, body, [title] })` | 0.5 | Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became. |
+| `zeno.canvas.read(pane)` | 0.5 | Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when the machine's daemon is too old to serve it. |
+| `zeno.groups()` | 0.2 | Read groups this daemon knows. |
+| `zeno.group(name)` | 0.2 | Read one group. Returns nil when absent. |
+| `zeno.holding([filter])` | 0.2 | Read unread holdings. Filters are group, member and pane. |
+| `zeno.holding({ own = true, [group], [member], [pane] })` | 0.5 | Also include unread posts the calling plugin addressed to a local or linked pane. |
+| `zeno.now_ms()` | 0.1 | Unix time in milliseconds. |
+| `zeno.duration_ms(duration)` | 0.1 | Parse a duration with units and return milliseconds. |
+| `zeno.post(opts)` | 0.2 | Post a message. Returns an intent. |
+| `ui.banner(opts)` | 0.2 | Tell or ask the person in Zeno's banner. Returns an intent. banner.answered tells how they answered. |
 | `ui.pick({ title, options })` | 0.2 | Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window. |
 | `ui.input({ title, placeholder })` | 0.2 | Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window. |
-| `muster.ring(opts)` | 0.2 | Ring a member again about what holds them in a group. Returns an intent. |
-| `muster.cancel(operation)` | 0.2 | Cancel queued work for an operation. |
-| `muster.forget(operation)` | 0.2 | Cancel and forget an operation so its name may be used again. |
-| `muster.intent(operation)` | 0.2 | Read how an operation stands, or nil if it is unknown. One that ended `no_answer` reads as it really ended once this daemon knows. |
-| `muster.store` | 0.1 | This plugin's durable store. |
-| `muster.schedule(opts)` | 0.1 | Schedule a durable timer. |
-| `muster.unschedule(key)` | 0.1 | Remove a durable timer. |
-| `muster.scheduled([key])` | 0.1 | Read durable timers. |
-| `muster.set_record(namespace, key, value, [opts])` | 0.2 | Publish a record. |
-| `muster.delete_record(namespace, key)` | 0.1 | Remove a record. |
-| `muster.emit(namespace, name, [value])` | 0.2 | Send a typed event to other plugins. |
-| `muster.null` | 0.2 | An explicit null for a map or list. |
-| `muster.array(table)` | 0.2 | Mark a Lua table as a list. |
-| `muster.log` | 0.1 | Functions for writing to the run log. |
-| `muster.log.debug(event, [fields])` | 0.1 | Write at debug level. |
-| `muster.log.info(event, [fields])` | 0.1 | Write at info level. |
-| `muster.log.warn(event, [fields])` | 0.1 | Write at warning level. |
-| `muster.log.error(event, [fields])` | 0.1 | Write at error level. |
+| `zeno.ring(opts)` | 0.2 | Ring a member again about what holds them in a group. Returns an intent. |
+| `zeno.cancel(operation)` | 0.2 | Cancel queued work for an operation. |
+| `zeno.forget(operation)` | 0.2 | Cancel and forget an operation so its name may be used again. |
+| `zeno.intent(operation)` | 0.2 | Read how an operation stands, or nil if it is unknown. One that ended `no_answer` reads as it really ended once this daemon knows. |
+| `zeno.store` | 0.1 | This plugin's durable store. |
+| `zeno.schedule(opts)` | 0.1 | Schedule a durable timer. |
+| `zeno.unschedule(key)` | 0.1 | Remove a durable timer. |
+| `zeno.scheduled([key])` | 0.1 | Read durable timers. |
+| `zeno.set_record(namespace, key, value, [opts])` | 0.2 | Publish a record. |
+| `zeno.delete_record(namespace, key)` | 0.1 | Remove a record. |
+| `zeno.emit(namespace, name, [value])` | 0.2 | Send a typed event to other plugins. |
+| `zeno.null` | 0.2 | An explicit null for a map or list. |
+| `zeno.array(table)` | 0.2 | Mark a Lua table as a list. |
+| `zeno.log` | 0.1 | Functions for writing to the run log. |
+| `zeno.log.debug(event, [fields])` | 0.1 | Write at debug level. |
+| `zeno.log.info(event, [fields])` | 0.1 | Write at info level. |
+| `zeno.log.warn(event, [fields])` | 0.1 | Write at warning level. |
+| `zeno.log.error(event, [fields])` | 0.1 | Write at error level. |
 | `store:get(key)` | 0.1 | Read a stored value. |
 | `store:set(key, value)` | 0.1 | Set a stored value. |
 | `store:delete(key)` | 0.1 | Delete a stored value. |
 | `store:keys()` | 0.1 | List stored keys. |
-| `timer.cancel()` | 0.1 | Cancel a timer returned by muster.after, muster.every or muster.at. |
+| `timer.cancel()` | 0.1 | Cancel a timer returned by zeno.after, zeno.every or zeno.at. |
 | `watch:run([pane])` | 0.2 | Ask for a run of this watch, for a pane when the watch matches it. |
 
 ### Test functions
@@ -123,7 +123,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.null` | 0.2 | The value with which `t.update_pane` clears an optional field. |
 | `t.orphan(pane, parent)` | 0.1 | A helper's parent closed. `nil` for the parent undoes it. |
 | `t.post{ group, author, to, body, delivery, override }` | 0.1 | Store a post. `delivery` is `now` or `when_idle`. Returns the entry number. |
-| `t.post{ group, author, to, body, via_plugin }` | 0.5 | Store a post by Muster for the named plugin. The addressed pane holds it for that plugin until `t.read`. |
+| `t.post{ group, author, to, body, via_plugin }` | 0.5 | Store a post by Zeno for the named plugin. The addressed pane holds it for that plugin until `t.read`. |
 | `t.read(member, group, through)` | 0.1 | A member read up to a message. |
 | `t.holding(member, group, {...})` | 0.1 | What a member holds unread. `nil` in place of the table means nothing. |
 | `t.busy(participant, answer)` | 0.1 | `busy`, `free` or `unknown`. |
@@ -156,11 +156,11 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.dismiss_prompt([asked])` | 0.2 | The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does. |
 | `t.resumed()` | 0.5 | How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits. |
 | `t.spawn_fixture(events)` | 0.5 | Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`. |
-| `t.pid_fixture(pid, start_time_ns, [exit_after])` | 0.5 | Make a process available to `muster.proc.watch_pid` with the given start time and an optional duration until it exits. |
+| `t.pid_fixture(pid, start_time_ns, [exit_after])` | 0.5 | Make a process available to `zeno.proc.watch_pid` with the given start time and an optional duration until it exits. |
 | `t.file_fixture(path, [content])` | 0.5 | Write bytes to the fake filesystem, creating parents. Omit content to remove the file. |
 | `t.exec_fixture(result)` | 0.5 | Queue a result for the next exec. Fields are at, exit_code, signal, stdout, stderr and timed_out. An otherwise empty result exits zero. |
 | `t.exec_requests()` | 0.5 | Read the fake host's exec requests in arrival order, each with argv, cwd, env and timeout_ms. |
-| `t.run_command(argv, [{ pane, cwd }])` | 0.1 | Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent. |
+| `t.run_command(argv, [{ pane, cwd }])` | 0.1 | Run a command as typed after `zeno`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent. |
 | `t.fail_saves(failing)` | 0.1 | Make saving the store fail, as a full disk does. |
 | `t.now_ms()` | 0.1 | The fake clock's time. |
 | `t.cancels()` | 0.2 | Read each cancellation since the last assertion. |
@@ -174,7 +174,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `pane:type(text, opts)` | 0.2 | Type a line when the pane's agent is ready. Returns an intent. |
 | `pane:cancel(operation)` | 0.2 | Cancel queued work for an operation. |
 | `pane:forget(operation)` | 0.2 | Cancel and forget an operation. Operation names are shared across the plugin. |
-| `pane:intent(operation)` | 0.2 | Read how an operation stands, as `muster.intent` does. |
+| `pane:intent(operation)` | 0.2 | Read how an operation stands, as `zeno.intent` does. |
 | `pane:close(opts)` | 0.2 | Close this pane. Returns an intent. |
 | `pane:expect(...)` | 0.2 | Build an intent guard from the named fields of this pane. |
 | `pane:store()` | 0.1 | This plugin's durable store for the pane. |
@@ -224,7 +224,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 |---|---|---|---|
 | `with_parent` | boolean | 0.3 | Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over. |
 
-### `muster.post` options
+### `zeno.post` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
@@ -251,20 +251,20 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `recommended` | string | 0.2 | The option the plugin recommends. |
 | `no_reply` | boolean | 0.2 | The banner needs no answer. |
 
-### `muster.window.new` options
+### `zeno.window.new` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
 | `tab` | string | 0.5 | Move this tab into the new window. |
 | `machine` | string | 0.5 | Daemon for the window's first tab. Pass either machine or tab. |
 
-### `muster.window.set_frame` options
+### `zeno.window.set_frame` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
-| `display` | string | 0.5 | Display ID from muster.displays(). |
+| `display` | string | 0.5 | Display ID from zeno.displays(). |
 
-### `muster.tab.new` options
+### `zeno.tab.new` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
@@ -276,7 +276,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `name` | string | 0.5 | Name of the first pane. |
 | `focus` | boolean | 0.5 | Show the new tab and focus its window. |
 
-### `muster.pane.move` options
+### `zeno.pane.move` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
@@ -288,7 +288,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `rect` | Rect | 0.5 | Fractional rectangle {x, y, w, h} within the tab or window. |
 | `minimized` | boolean | 0.5 | Minimize or restore a floating pane. |
 
-### `muster.ring` options
+### `zeno.ring` options
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
@@ -344,7 +344,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `tab.focused` | `window`, `tab` | 0.5 | An open window has a different active tab. |
 | `tab.reordered` | `window`, `tabs` | 0.5 | A window's existing tabs changed order or a tab moved into the window. Tabs lists the resulting order. |
 | `pane.focused` | `window`, `tab`, `daemon` | 0.5 | The workstation keyboard moved to this pane. |
-| `plugin.<id>.<namespace>.<name>` | `plugin`, `namespace`, `name`, `value` | 0.2 | Another plugin called muster.emit. |
+| `plugin.<id>.<namespace>.<name>` | `plugin`, `namespace`, `name`, `value` | 0.2 | Another plugin called zeno.emit. |
 
 ### Pane
 
@@ -584,8 +584,8 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 
 | Field | Type | Since |
 |---|---|---|
-| `ring` | map of muster.api.Names | 0.2 |
-| `allow` | map of muster.api.Names | 0.2 |
+| `ring` | map of zeno.api.Names | 0.2 |
+| `allow` | map of zeno.api.Names | 0.2 |
 | `membership` | list of string | 0.2 |
 | `may_override` | Names | 0.2 |
 | `delivery` | Delivery | 0.2 |
@@ -667,7 +667,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 |---|---|---|---|
 | `daemon` | string | 0.2 | Daemon identity. |
 | `name` | string | 0.2 | Local machine name. |
-| `version` | string | 0.2 | Muster build version. |
+| `version` | string | 0.2 | Zeno build version. |
 | `home` | string | 0.2 | Local home directory. |
 
 ### MachineStatus (Lua)
@@ -676,7 +676,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 |---|---|---|---|
 | `daemon` | string | 0.2 | Daemon identity. |
 | `name` | string | 0.2 | Machine name in this daemon's configuration. |
-| `version` | string | 0.2 | Muster build version. |
+| `version` | string | 0.2 | Zeno build version. |
 | `state` | string | 0.2 | What this daemon knows of its connection. |
 
 ### Person (Lua)
@@ -847,7 +847,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
-| `summary` | string | 0.1 | One line for `muster --help` and the command's own help. |
+| `summary` | string | 0.1 | One line for `zeno --help` and the command's own help. |
 | `flags` | map of command parameters | 0.1 | Flags by name. `json` and `help` are taken. |
 | `args` | list of command parameters | 0.1 | Positional arguments in order, each with a `name`. |
 | `run` | function | 0.1 | Handler, called with the command context. |

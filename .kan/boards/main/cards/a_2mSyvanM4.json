@@ -15,7 +15,7 @@
     },
     {
       "id": "c_2soTr5JPA",
-      "body": "2026-11-02, tool=muster, low severity: a Codex builder posted its completed commit and checks to its director, then went idle awaiting review. After two minutes @muster woke only the builder to say the director had not read the handoff because its prompt held unsent text. The builder read that notice and ended its turn without posting because there was no new work or question. About 18 seconds later @muster told the director that the builder \"went idle without posting to you since it went to work\" and might have ended on an error.\n\nThis is another no-reply turn, but the input is Muster's own held-wake notice rather than a stay-idle instruction from the director. A notification-only turn should not create a fresh unreported-work warning. No workaround was applied; an extra standing-by post would add another wake without advancing the review.",
+      "body": "2026-11-02, tool=zeno, low severity: a Codex builder posted its completed commit and checks to its director, then went idle awaiting review. After two minutes @zeno woke only the builder to say the director had not read the handoff because its prompt held unsent text. The builder read that notice and ended its turn without posting because there was no new work or question. About 18 seconds later @zeno told the director that the builder \"went idle without posting to you since it went to work\" and might have ended on an error.\n\nThis is another no-reply turn, but the input is Zeno's own held-wake notice rather than a stay-idle instruction from the director. A notification-only turn should not create a fresh unreported-work warning. No workaround was applied; an extra standing-by post would add another wake without advancing the review.",
       "author": "Alexander Terp",
       "created_at_millis": 1793647789752
     },
@@ -27,32 +27,32 @@
     },
     {
       "id": "c_2vJGN0hVH",
-      "body": "2026-11-06, the phone client: a reviewer helper answered another agent (not its maker) with muster msg post, twice in 4 minutes, and its maker got 'went idle without posting to you' both times. Counting a post to anyone at the end of the turn would cover this.",
+      "body": "2026-11-06, the phone client: a reviewer helper answered another agent (not its maker) with zeno msg post, twice in 4 minutes, and its maker got 'went idle without posting to you' both times. Counting a post to anyone at the end of the turn would cover this.",
       "author": "Alexander Terp",
       "created_at_millis": 1794016679788
     },
     {
       "id": "c_2x1YTd3gt",
-      "body": "Another instance from tooling feedback a_2neJkhNSM, 2026-11-09 in paper-engine: wind's last turn only dismissed a Heads up notice in anvil's pane, after wind had already posted its review (#9). Muster then told anvil 'wind went idle without posting to you since it went to work 2 minutes ago', which read as a failed review until anvil checked the pane. (Muster no longer holds on that notice since 1013c711, so this particular trigger will stop.)",
+      "body": "Another instance from tooling feedback a_2neJkhNSM, 2026-11-09 in paper-engine: wind's last turn only dismissed a Heads up notice in anvil's pane, after wind had already posted its review (#9). Zeno then told anvil 'wind went idle without posting to you since it went to work 2 minutes ago', which read as a failed review until anvil checked the pane. (Zeno no longer holds on that notice since 1013c711, so this particular trigger will stop.)",
       "author": "Alexander Terp",
       "created_at_millis": 1794270003490
     },
     {
       "id": "c_2x5oarWLO",
-      "body": "2026-11-09 instance, parallel round: worker panda (slot 3) ended turns to wait on its own two reviewer helpers (stone, condor) after posting them briefs, and once while a background test ran under a declared wait. Muster twice told integrator lizard 'panda went idle without posting to you', though panda was mid-assignment and posted its done report minutes later. A worker waiting on its own helpers is not idle-without-posting.",
+      "body": "2026-11-09 instance, parallel round: worker panda (slot 3) ended turns to wait on its own two reviewer helpers (stone, condor) after posting them briefs, and once while a background test ran under a declared wait. Zeno twice told integrator lizard 'panda went idle without posting to you', though panda was mid-assignment and posted its done report minutes later. A worker waiting on its own helpers is not idle-without-posting.",
       "author": "Alexander Terp",
       "created_at_millis": 1794280156131
     },
     {
       "id": "c_2xf7OEpQt",
-      "body": "From the tooling feedback hub (a_2lt9THKQ6), five more instances:\n- 2026-11-06 (devenv, an integrator): four helpers (two Claude Code, two Codex) were each told 'landed, stand by' or 'findings assigned, stand by', read it and went idle within 30s, and each time @muster woke the integrator with 'went idle without posting to you ... may have ended on an error': four wasted integrator turns in one afternoon.\n- Muster 0.24.0: a Codex reviewer helper told its findings were accepted and to keep its context until fix commits arrive acknowledged in its pane and went idle as asked; Muster then posted the same notice to its maker, which cost a pane read to rule out an error.",
+      "body": "From the tooling feedback hub (a_2lt9THKQ6), five more instances:\n- 2026-11-06 (devenv, an integrator): four helpers (two Claude Code, two Codex) were each told 'landed, stand by' or 'findings assigned, stand by', read it and went idle within 30s, and each time @zeno woke the integrator with 'went idle without posting to you ... may have ended on an error': four wasted integrator turns in one afternoon.\n- Zeno 0.24.0: a Codex reviewer helper told its findings were accepted and to keep its context until fix commits arrive acknowledged in its pane and went idle as asked; Zeno then posted the same notice to its maker, which cost a pane read to rule out an error.",
       "author": "Alexander Terp",
       "created_at_millis": 1794364293460
     }
   ],
   "created_at_millis": 1792709971945,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-10-21, before 0.18.0, in a directed council with the helper on another machine. The maker was done with a helper's assignment and told it to stay idle until its next message. The helper read that and ended its turn without posting, as `extras/skill/council/SKILL.md` says to: \"Pass the turn by ending it.\" About 21 s later the maker was told the helper \"went idle without posting to you since it went to work\", with the hint that its turn may have ended on an error.\n\nThe turn that read the stay-idle message counted as going to work, so its end raised `Need::Unreported` (`crates/muster-daemon/src/messages/makers.rs`). a_2luQuOfD1 (done, in 0.18.0) stopped compactions and declared waits from raising it, and MIP-7 section 4 lists those as not going to work. A message from the maker that asks for no reply is a case neither covers, and the only way a helper can avoid the notice today is the \"standing by\" post the council skill forbids.\n\nPossibly: let `msg post` mark a message as needing no reply, and start no stretch of work for a turn whose only input was such a message. A simpler rule, exempting any short turn that only read a message from the maker, would also hide a helper whose turn failed while reading it.",
+  "description": "Seen 2026-10-21, before 0.18.0, in a directed council with the helper on another machine. The maker was done with a helper's assignment and told it to stay idle until its next message. The helper read that and ended its turn without posting, as `extras/skill/council/SKILL.md` says to: \"Pass the turn by ending it.\" About 21 s later the maker was told the helper \"went idle without posting to you since it went to work\", with the hint that its turn may have ended on an error.\n\nThe turn that read the stay-idle message counted as going to work, so its end raised `Need::Unreported` (`crates/zeno-daemon/src/messages/makers.rs`). a_2luQuOfD1 (done, in 0.18.0) stopped compactions and declared waits from raising it, and MIP-7 section 4 lists those as not going to work. A message from the maker that asks for no reply is a case neither covers, and the only way a helper can avoid the notice today is the \"standing by\" post the council skill forbids.\n\nPossibly: let `msg post` mark a message as needing no reply, and start no stretch of work for a turn whose only input was such a message. A simpler rule, exempting any short turn that only read a message from the maker, would also hide a helper whose turn failed while reading it.",
   "id": "a_2mSyvanM4",
   "position": "Ytt",
   "title": "A helper told to stay idle is reported to its maker as idle without posting",

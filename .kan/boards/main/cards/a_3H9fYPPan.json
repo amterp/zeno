@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797244609125,
   "creator": "Alexander Terp",
-  "description": "Pushing a macOS `[shell] command` such as `/opt/homebrew/bin/fish` to a Linux SSH daemon causes every new pane on that machine to fail with ENOENT, unlike restored panes which already fall back to `default_shell`. Fall back to the remote daemon's default shell with a warning when the configured shell path is missing, and decide whether `[[daemon]]` should also allow a per-machine shell override. From the remote pane parity spike (a_3E2PJ4jwf, gap card 3; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Only the fallback; a per-daemon shell key is the owner's.",
+  "description": "Pushing a macOS `[shell] command` such as `/opt/homebrew/bin/fish` to a Linux SSH daemon causes every new pane on that machine to fail with ENOENT, unlike restored panes which already fall back to `default_shell`. Fall back to the remote daemon's default shell with a warning when the configured shell path is missing, and decide whether `[[daemon]]` should also allow a per-machine shell override. From the remote pane parity spike (a_3E2PJ4jwf, gap card 3; /Users/amterp/Documents/zeno-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Only the fallback; a per-daemon shell key is the owner's.",
   "id": "a_3H9fYPPan",
   "position": "Yzv",
   "provenance": "agent-approved",

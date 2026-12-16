@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797365552854,
   "creator": "Alexander Terp",
-  "description": "Only the quick terminal can stay out of the agent list (`show_in_roster = false`). Every other pane or canvas appears as a row or under HIDDEN, so a plugin's floating scratchpad or other utility pane clutters the list. An option on `pane.new` and `canvas.open` could keep such a pane out of both, reachable through its own action or the CLI (`crates/muster-core/src/roster.rs`).\n\nRaised from tooling feedback a_3HtB53aBK (2026-12-15).",
+  "description": "Only the quick terminal can stay out of the agent list (`show_in_roster = false`). Every other pane or canvas appears as a row or under HIDDEN, so a plugin's floating scratchpad or other utility pane clutters the list. An option on `pane.new` and `canvas.open` could keep such a pane out of both, reachable through its own action or the CLI (`crates/zeno-core/src/roster.rs`).\n\nRaised from tooling feedback a_3HtB53aBK (2026-12-15).",
   "id": "a_3HyPr0Gm7",
   "position": "Zzzzl",
   "provenance": "approved",

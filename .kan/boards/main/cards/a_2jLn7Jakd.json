@@ -19,14 +19,14 @@
     },
     {
       "id": "c_2zCujVrmn",
-      "body": "2026-11-13 design, not started: the maker id has to travel with the notice, as an optional field on What::Message (crates/muster-msg/src/entry.rs) and its cross-machine copy, then the notice to the window, the core's attention state, and the banner in proto/muster.proto. Both click paths in Swift (Muster's banner and the macOS notification) then send ShowHelpers for that maker. Seam test beside a_closed_makers_notice_carries_its_words_to_the_banner in crates/muster-seam/tests/seam/hiding.rs.",
+      "body": "2026-11-13 design, not started: the maker id has to travel with the notice, as an optional field on What::Message (crates/zeno-msg/src/entry.rs) and its cross-machine copy, then the notice to the window, the core's attention state, and the banner in proto/zeno.proto. Both click paths in Swift (Zeno's banner and the macOS notification) then send ShowHelpers for that maker. Seam test beside a_closed_makers_notice_carries_its_words_to_the_banner in crates/zeno-seam/tests/seam/hiding.rs.",
       "author": "Alexander Terp",
       "created_at_millis": 1794592601819
     }
   ],
   "created_at_millis": 1792249544851,
   "creator": "Alexander Terp",
-  "description": "MIP-7 section 6 (docs/mip/0007-helpers.md) has a click on the notice that a helper's maker closed bring the helpers forward, as Show Helpers does. Stage 2 (2026-10-17) made the banner show the notice's own words, which end `muster pane show --helpers-of \u003cmaker id\u003e`, but a click still opens the transcript.\n\nWhy it was left: to know which maker a banner is about, the message has to carry the maker - a new field on a saved transcript entry (`What::Message` in crates/muster-msg/src/entry.rs), the same field on the wire that copies entries between machines, and again on the notice, the core's attention state and the banner's userInfo.",
+  "description": "MIP-7 section 6 (docs/mip/0007-helpers.md) has a click on the notice that a helper's maker closed bring the helpers forward, as Show Helpers does. Stage 2 (2026-10-17) made the banner show the notice's own words, which end `zeno pane show --helpers-of \u003cmaker id\u003e`, but a click still opens the transcript.\n\nWhy it was left: to know which maker a banner is about, the message has to carry the maker - a new field on a saved transcript entry (`What::Message` in crates/zeno-msg/src/entry.rs), the same field on the wire that copies entries between machines, and again on the notice, the core's attention state and the banner's userInfo.",
   "id": "a_2jLn7Jakd",
   "position": "b1L",
   "title": "A click on a closed-maker banner brings its helpers forward",

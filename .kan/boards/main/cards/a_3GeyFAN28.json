@@ -17,7 +17,7 @@
   ],
   "created_at_millis": 1797171445827,
   "creator": "Alexander Terp",
-  "description": "Muster's `ssh-terminfo` wrapper (`muster-daemon ssh`) is wired through Ghostty's interactive shell function for `ssh`. Compiled CLIs or scripts that invoke `ssh` directly via `PATH` bypass the shell function and forward `TERM=xterm-ghostty` to remote hosts that lack its terminfo, breaking full-screen TUI tools like vim.\n\nDesign options: ship a `PATH`-level `ssh` shim (with recursion guard) delegating to `muster-daemon ssh`, or offer an opt-in config/fallback setting. From tooling feedback a_3FX6sPYIr.",
+  "description": "Zeno's `ssh-terminfo` wrapper (`zeno-daemon ssh`) is wired through Ghostty's interactive shell function for `ssh`. Compiled CLIs or scripts that invoke `ssh` directly via `PATH` bypass the shell function and forward `TERM=xterm-ghostty` to remote hosts that lack its terminfo, breaking full-screen TUI tools like vim.\n\nDesign options: ship a `PATH`-level `ssh` shim (with recursion guard) delegating to `zeno-daemon ssh`, or offer an opt-in config/fallback setting. From tooling feedback a_3FX6sPYIr.",
   "id": "a_3GeyFAN28",
   "labels": [
     "blocked"
@@ -27,7 +27,7 @@
   "related": [
     "a_2vgzhlyS8"
   ],
-  "title": "Subprocess CLIs that spawn ssh bypass Muster's shell-function terminfo wrapper",
+  "title": "Subprocess CLIs that spawn ssh bypass Zeno's shell-function terminfo wrapper",
   "type": "enhancement",
   "updated_at_millis": 1797171446279,
   "history": [

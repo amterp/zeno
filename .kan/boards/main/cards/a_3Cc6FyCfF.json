@@ -5,7 +5,7 @@
   "column": "ideas",
   "created_at_millis": 1796573550554,
   "creator": "Alexander Terp",
-  "description": "`muster pane send --pane \u003cp\u003e \"/clear\" --enter --confirm` to an idle Claude Code 2.x pane typed `/clear`, exited 0, and left the text in the prompt with the slash-command menu open. `muster pane send --pane \u003cp\u003e --key enter` then submitted it. The parallel-work skill and `muster docs` say text and Return sent in one call are taken together.\nEither the Return should submit while the menu is open, or the exit status should say the line was not submitted.\nSeen on 2026-12-06 by an integrator clearing a worker between assignments; an earlier `/clear` the same way had worked.",
+  "description": "`zeno pane send --pane \u003cp\u003e \"/clear\" --enter --confirm` to an idle Claude Code 2.x pane typed `/clear`, exited 0, and left the text in the prompt with the slash-command menu open. `zeno pane send --pane \u003cp\u003e --key enter` then submitted it. The parallel-work skill and `zeno docs` say text and Return sent in one call are taken together.\nEither the Return should submit while the menu is open, or the exit status should say the line was not submitted.\nSeen on 2026-12-06 by an integrator clearing a worker between assignments; an earlier `/clear` the same way had worked.",
   "id": "a_3Cc6FyCfF",
   "position": "b0B",
   "provenance": "ai-proposed",

@@ -26,7 +26,7 @@ def main() -> None:
     functions = source[source.index("fn announce(") : source.index("// What the machine is doing,")]
     start = source.index('\nquiet $`mkdir -p target/gate`', source.index("report_machine(cores, fast_cores"))
     initialize = source[start : source.index("\nif doctor:", start)]
-    with tempfile.TemporaryDirectory(prefix="muster-dev-timing-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-timing-") as directory:
         root = Path(directory)
         processes = []
         try:

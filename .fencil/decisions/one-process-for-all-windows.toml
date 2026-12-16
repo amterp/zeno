@@ -1,7 +1,7 @@
 id = "one-process-for-all-windows"
-question = "Does each Muster window run in its own OS process, or do all windows of an install share one process?"
+question = "Does each Zeno window run in its own OS process, or do all windows of an install share one process?"
 tags = ["architecture", "window", "process", "mac"]
-paths = ["crates/muster-seam/src/app_lock.rs", "Sources/muster/main.swift", "Sources/MusterMac/Core.swift"]
+paths = ["crates/zeno-seam/src/app_lock.rs", "Sources/zeno/main.swift", "Sources/ZenoMac/Core.swift"]
 
 [[revisions]]
 id = "jrfaizym"
@@ -11,7 +11,7 @@ level = "shown"
 proposed_by = "owner"
 reversibility = "two-way"
 answer = '''
-Every window of a Muster install in one Muster home runs in a single app process. Each install enforces this with an OS file lock per install per home. A second launch of the same install and home hands its window request to the running app over its command socket and exits. Separate installs in the same home, such as a development build beside the release, stay separate processes with their own locks, daemons, and state.
+Every window of a Zeno install in one Zeno home runs in a single app process. Each install enforces this with an OS file lock per install per home. A second launch of the same install and home hands its window request to the running app over its command socket and exits. Separate installs in the same home, such as a development build beside the release, stay separate processes with their own locks, daemons, and state.
 '''
 why = '''
 Running one process per window broke Mac app conventions with multiple Dock icons, per-window cmd+q, and no shared Window menu. Daemons own every PTY, so ending one shared app process loses no running agents. Reopening open windows on relaunch keeps quitting painless (quitting-is-not-closing). Rejected: keeping one process per window and fixing relaunch alone leaves every Mac-convention and cross-process cost intact. Rejected: locking per home rather than per install would hand a development launch to the release app and its different daemon.
@@ -21,5 +21,5 @@ Running one process per window broke Mac app conventions with multiple Dock icon
   by = "owner"
   date = 2026-10-03
   source = "docs/mip/0006-one-process.md"
-  quote = "I think we wanna make all Windows part of one muster process"
+  quote = "I think we wanna make all Windows part of one zeno process"
   note = "Came under the heading \"Another couple requests\" and was built as asked (kan a_2b6rC0K3Q); recorded at shown because \"I think we wanna\" is a hedge and between two levels the lower applies."

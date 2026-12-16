@@ -23,7 +23,7 @@
   ],
   "created_at_millis": 1796490622390,
   "creator": "Alexander Terp",
-  "description": "`muster msg leave` gives up membership of a group. `muster msg close` closes a conversation pane, sends a request named `LeaveConversation` to do it, and the keymap action for the same thing is `leave_conversation`. A person binding a key reads `leave_conversation` as leaving the group. `msg close` also cannot name the pane to close (`crates/muster-cli/src/args.rs:1888-1890`; `messaging.rs:108-112, 245-247`).\n\nRead by a reviewer.\n\n**Direction**\n\nRename the keymap action and the request to `close_conversation`. `muster msg close` takes no argument today and closes the conversation in focus; let it take a group's name, as `msg open` does, or `--pane`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "`zeno msg leave` gives up membership of a group. `zeno msg close` closes a conversation pane, sends a request named `LeaveConversation` to do it, and the keymap action for the same thing is `leave_conversation`. A person binding a key reads `leave_conversation` as leaving the group. `msg close` also cannot name the pane to close (`crates/zeno-cli/src/args.rs:1888-1890`; `messaging.rs:108-112, 245-247`).\n\nRead by a reviewer.\n\n**Direction**\n\nRename the keymap action and the request to `close_conversation`. `zeno msg close` takes no argument today and closes the conversation in focus; let it take a group's name, as `msg open` does, or `--pane`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IutB18",
   "position": "YrI",
   "provenance": "approved",

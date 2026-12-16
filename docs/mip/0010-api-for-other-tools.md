@@ -14,10 +14,10 @@ related: 3, 4, 5, 7, 9
 
 ## Summary
 
-muster-daemon gets a public API: a protobuf protocol on its Unix socket, with a schema and a
-version of its own, through which another program on the same machine reads what Muster's agents
+zeno-daemon gets a public API: a protobuf protocol on its Unix socket, with a schema and a
+version of its own, through which another program on the same machine reads what Zeno's agents
 are doing and acts on them. It is meant to last and to serve integrations nobody has written yet,
-so its reach is the CLI's: over time, everything a person or an agent can do through `muster`, a
+so its reach is the CLI's: over time, everything a person or an agent can do through `zeno`, a
 program can do through the API. Its rules (topics a client chooses, requests a client can list,
 values a client may not know yet) let it grow by minor versions without a new major.
 
@@ -29,13 +29,13 @@ client connected to the laptop's daemon also sees and reaches the devenv's agent
 conversations. A client that restarts or loses its connection resumes without missing anything,
 and when it cannot know whether a request happened, the answer says so.
 
-Three of amterp's tools already drive Muster from outside by running `muster`, and two of them
+Three of amterp's tools already drive Zeno from outside by running `zeno`, and two of them
 parse its `--json`, which nothing promises to keep stable. The phone client, his tool for working with his
 agents from his phone, would be the fourth, and needs a stream that survives a restart. They are
 the first cases, not the scope.
 
 The API is local. It listens only on the daemon's socket, which only the user can open, so it
-grants nothing that a program running as the user cannot already do through `muster`. This
+grants nothing that a program running as the user cannot already do through `zeno`. This
 reverses the non-goal in `AGENTS.md` that the daemon "has no interface of its own", and builds the
 API that the desideratum "AI-native surface" already names beside the GUI and the CLI. amterp
 decided its five questions on 2026-10-28, all as recommended.
@@ -45,10 +45,10 @@ decided its five questions on 2026-10-28, all as recommended.
 ### What was asked for
 
 amterp, 2026-10-28, while designing the phone client (dictated, lightly cleaned up): "we need to formalize
-some sort of Muster API. I guess the daemons would probably be the providers of this API, but it
+some sort of Zeno API. I guess the daemons would probably be the providers of this API, but it
 should be an API for other tools to basically plug in and be able to interact with agents running
-through Muster." The phone client "should be able to subscribe to all the various Muster state and Muster
-messages going around, be able to send messages, and the Muster daemon is basically able to route
+through Zeno." The phone client "should be able to subscribe to all the various Zeno state and Zeno
+messages going around, be able to send messages, and the Zeno daemon is basically able to route
 things correctly." The banner and the group conversations keep working at the desk, and when he is
 away a phone app shows the same messages.
 
@@ -59,26 +59,26 @@ as a cluster." He does not see authentication between the daemons as an issue, s
 already connected.
 
 And on scope: "this API is not just built for what we need and what maybe some existing projects
-need. Ideally, it is like a long-term API that can support pretty much any sort of Muster
+need. Ideally, it is like a long-term API that can support pretty much any sort of Zeno
 integrations we want or anyone would want. Obviously within reason: if it becomes too difficult to
 design, then hopefully there are no one-way doors. ... we're not overly myopic to the current cases
 we know about."
 
 The phone client's side of this is the first step of its own roadmap.
 
-### What uses Muster from outside today
+### What uses Zeno from outside today
 
 | Tool | What it runs | For |
 |---|---|---|
-| The job scheduler | `muster window --json`, polled by its daemon under a deadline (`crates/daemon/src/muster.rs`) | which panes run agents and in what state, to share the machine |
-| A dictation tool | `muster window --json`, `muster pane read`, `muster pane send --confirm` (`crates/core/src/muster.rs`) | delivering dictated text to an agent's prompt |
-| A review tool | `muster msg post --as gallery-adapter` from its TypeScript adapter, reading only the exit code (`adapters/muster/src/runtime.ts`, `index.ts`) | sending a reader's comment thread to the agent that published the page |
+| The job scheduler | `zeno window --json`, polled by its daemon under a deadline (`crates/daemon/src/zeno.rs`) | which panes run agents and in what state, to share the machine |
+| A dictation tool | `zeno window --json`, `zeno pane read`, `zeno pane send --confirm` (`crates/core/src/zeno.rs`) | delivering dictated text to an agent's prompt |
+| A review tool | `zeno msg post --as gallery-adapter` from its TypeScript adapter, reading only the exit code (`adapters/zeno/src/runtime.ts`, `index.ts`) | sending a reader's comment thread to the agent that published the page |
 | The phone client (planned) | nothing yet | a phone app: agents, their states, messages, starting agents |
 
 Each one starts a process per request and relies on output or exit codes that `docs/cli/` writes
-for agents and people, with no promise that they stay the same. A `muster window --watch` that
+for agents and people, with no promise that they stay the same. A `zeno window --watch` that
 restarts has missed whatever changed while it was gone, and messages stream only one group at a
-time, through `muster msg log --follow`.
+time, through `zeno msg log --follow`.
 
 ### What the daemon already has
 
@@ -88,14 +88,14 @@ time, through `muster msg log --follow`.
   then every later event in order (MIP-3 section 9).
 - **The facts.** Each pane's agent state and facts, what its harness's adapter reports (context,
   model, cost, session), its maker, and whether it is hidden or quiet (MIP-3, MIP-5, MIP-7). It
-  answers `muster window`, `--watch` and eleven `pane` verbs with no window open (`muster docs
+  answers `zeno window`, `--watch` and eleven `pane` verbs with no window open (`zeno docs
   overview`, "With no window").
 - **The messages.** Every group's numbered log, kept under `<install>.msg/`; the human as the
   participant `@human`; questions and their answers (MIP-4, MIP-9).
 - **A private socket.** The daemon sets its socket to mode 0600
-  (`crates/muster-daemon/src/main.rs`).
+  (`crates/zeno-daemon/src/main.rs`).
 
-It lacks two things. Its protocol serves Muster's own app, bridges and CLI and changes with them:
+It lacks two things. Its protocol serves Zeno's own app, bridges and CLI and changes with them:
 every schema change is a new minor. And it knows only its own panes. Across machines, the window
 attached to both is what joins them: it mirrors each daemon, and tells the local daemon where to
 dial the far one for messages (`msg.peer`, MIP-4 section 11). MIP-4 recommended that the app hold
@@ -104,7 +104,7 @@ and a devenv agent cannot message each other and no daemon can say what runs on 
 
 ### Why it needs a MIP
 
-It reverses a non-goal, adds a contract Muster has to keep for programs it does not ship, and
+It reverses a non-goal, adds a contract Zeno has to keep for programs it does not ship, and
 decides how daemons on different machines answer for each other.
 
 ## Decision
@@ -116,17 +116,17 @@ A fifth kind of connection joins control, input, stream (MIP-3 section 9) and pe
 speaks, and from then on sends requests and receives answers and events on that one connection.
 
 The API's Hello is read before anything about the internal protocol. Today the daemon checks the
-internal version before it looks at the kind of connection (`crates/muster-daemon/src/server.rs`),
+internal version before it looks at the kind of connection (`crates/zeno-daemon/src/server.rs`),
 so an API client would otherwise depend on the internal Hello for life. An `api` Hello names only
 the API's version.
 
-The API has a schema of its own, `proto/muster_api.proto`, and a version of its own, apart from the
+The API has a schema of its own, `proto/zeno_api.proto`, and a version of its own, apart from the
 daemon's internal protocol: a major and a minor, a client served only by its own major, a minor for
-every change, and `proto/muster_api.v1.baseline.proto` with a test that fails when the schema
+every change, and `proto/zeno_api.v1.baseline.proto` with a test that fails when the schema
 stops reading it.
 
 That test protects decoding, and a public API has to promise behavior as well. The promise
-starts at API 1.0, which ships no earlier than Muster's own 1.0. Until then the API is 0.x and may
+starts at API 1.0, which ships no earlier than Zeno's own 1.0. Until then the API is 0.x and may
 break whenever there is a reason to: each break raises the version, says so in the release notes,
 and updates the recorded conversations below in the same change. The aim is still to change it
 rarely. From 1.0, within a major:
@@ -142,13 +142,13 @@ Every API request runs the same daemon code that the CLI's request reaches with 
 the desideratum "every action runs through one shared path exposed to GUI, CLI, and API alike"
 holds by construction.
 
-A client finds the socket as `muster msg` does: `$MUSTER_DAEMON_SOCKET`, which every pane has, and
-otherwise this install's daemon under `~/.muster/daemon/`.
+A client finds the socket as `zeno msg` does: `$ZENO_DAEMON_SOCKET`, which every pane has, and
+otherwise this install's daemon under `~/.zeno/daemon/`.
 
 ### 2. Built for integrations nobody has written yet
 
-The API's reach is the CLI's. Every `muster` verb gets an API request, in the CLI's vocabulary, so
-nothing a person or an agent can do through `muster` is out of a program's reach. The stages under
+The API's reach is the CLI's. Every `zeno` verb gets an API request, in the CLI's vocabulary, so
+nothing a person or an agent can do through `zeno` is out of a program's reach. The stages under
 "How it lands" deliver it in the order integrations need it, starting with what sections 4 and 5
 list. A verb only a window can carry out (anything about tabs, layout, focus or zoom) reaches the
 API the way the CLI reaches it: the daemon carries the request to an attached window, and refuses
@@ -166,7 +166,7 @@ Six rules keep later additions to minor versions:
   machine in the snapshot carries its own daemon's list, so a client knows whether a request about
   a pane on an older devenv will be understood there. Today's internal protocol already has to gate
   individual options this way, because an older daemon drops fields it does not know
-  (`crates/muster-daemon-proto/src/version.rs`).
+  (`crates/zeno-daemon-proto/src/version.rs`).
 - **Unknown values are normal.** Every enum has an unspecified zero, a client treats a value it
   does not know as unknown, and it skips fields and events it does not know. Agent states show why:
   `waiting`, `stuck` and `unreachable` were added after the first four.
@@ -185,14 +185,14 @@ Two integrations the rules leave room for, which no stage below delivers yet.
 A terminal on a phone needs a pane's replay and output, and to type into it. It cannot attach as
 another bridge does: a pane has one bridge, which sets the program's terminal size, and a second
 attach either is refused or displaces the first (`Attach.takeover` in
-`proto/muster_daemon.proto`; `docs/architecture.md`). So the API keeps two things apart. An
+`proto/zeno_daemon.proto`; `docs/architecture.md`). So the API keeps two things apart. An
 observer reads a pane's replay and output on a connection of its own, never sets its size, and can
 neither displace the window's bridge nor slow it down, because the daemon drops an observer that
 falls behind rather than waiting for it. Taking control of the pane, its size and its input, is a
 separate, explicit request, and the window shows that someone else has it.
 
-A harness Muster ships no adapter for could report its own state, context and session through
-`agent.report`, which the internal protocol already takes from Muster's adapters (MIP-5), so
+A harness Zeno ships no adapter for could report its own state, context and session through
+`agent.report`, which the internal protocol already takes from Zeno's adapters (MIP-5), so
 anybody could write an adapter.
 
 ### 3. Events, snapshots and numbering
@@ -207,7 +207,7 @@ other machines are added:
 - **Every event names its source**: the stable identity of the daemon it came from, and that
   daemon's instance (MIP-3's `instance`). A daemon's identity is fixed when its install first
   starts and never changes. It is not the machine's configured name, and not the name another
-  daemon calls it by, which is relative to that daemon today (`crates/muster-msg/src/across.rs`).
+  daemon calls it by, which is relative to that daemon today (`crates/zeno-msg/src/across.rs`).
   Display names travel beside it. The source lets the daemon a client talks to drop duplicates
   and anything from an older link or a replaced daemon.
 - **A snapshot is a view of independent sources, each with its status**: current, restoring (as
@@ -227,14 +227,14 @@ other machines are added:
 
 `api.subscribe` names its topics and returns a snapshot, then events:
 
-- **Panes.** What `muster window --json` gives today, as typed fields: id, callsign, given name,
+- **Panes.** What `zeno window --json` gives today, as typed fields: id, callsign, given name,
   title, machine, directory, harness, state, facts, `unread_input`, context used, model, cost,
   session, `maker`, hidden and quiet, and whether the adapter is reporting. Events: a pane
   appears, changes or closes.
 
   `since` is when the pane's daemon saw the agent enter its current state. The daemon does not
-  keep that today: `muster window` with no window prints no time, and the window counts from when
-  it first saw the pane (`crates/muster-cli/src/windowless.rs`). The daemon starts recording it
+  keep that today: `zeno window` with no window prints no time, and the window counts from when
+  it first saw the pane (`crates/zeno-cli/src/windowless.rs`). The daemon starts recording it
   where it publishes a state change, and carries it across a handoff. When the daemon did not see
   the change, after a restart for instance, `since` is unknown and says so; it is never filled in
   with the moment a client first looked. A machine that stopped answering has its own
@@ -253,22 +253,22 @@ other machines are added:
 - **Attention.** What waits on the human now, as state rather than as a record of notifications:
   each unread message that would ring the human (addressed to them, or rung by a group's policy),
   and each pane asking for them (blocked, stuck, or a quiet helper whose maker cannot hear it, as
-  `muster docs agents` describes). It is in the snapshot, and each change is an event, so a client
+  `zeno docs agents` describes). It is in the snapshot, and each change is an event, so a client
   that restarts finds everything still waiting. Beside it, the human's **presence** at the desk, as
-  the app reports it: whether a window attends, whether Muster is in front, and when the person last
+  the app reports it: whether a window attends, whether Zeno is in front, and when the person last
   used it. A report expires after a set time, so a crashed app reads as unknown rather than as
-  present. With Muster quit there is no presence, and attention still accumulates. When the app
+  present. With Zeno quit there is no presence, and attention still accumulates. When the app
   shows a banner or posts a notification, an event says so, as information a client may use; nothing
   depends on it.
 
-Separately, `api.read_pane` returns a pane's text in pages, as `muster pane read` does.
+Separately, `api.read_pane` returns a pane's text in pages, as `zeno pane read` does.
 
 Reading changes nothing. Subscribing and fetching move nobody's place in any group, read nothing
 for the human, and clear no `done`.
 
 Every subscription has a budget, in queued bytes as well as messages: the daemon's queue for a
 control connection holds 4096 messages on the reasoning that events are a few hundred bytes
-(`crates/muster-daemon/src/control.rs`), and message bodies of up to 1 MiB break that reasoning.
+(`crates/zeno-daemon/src/control.rs`), and message bodies of up to 1 MiB break that reasoning.
 A client that falls behind its budget is disconnected with the number it had reached, and resumes
 from there by subscribing again and fetching the pages it lacks.
 
@@ -288,7 +288,7 @@ of:
   may have happened.
 
 The daemon already tells the last two apart internally (`Unsent` and `Unanswered` in
-`crates/muster-daemon/src/messages/peer.rs`), and MIP-9 gives the window an Unknown state for the
+`crates/zeno-daemon/src/messages/peer.rs`), and MIP-9 gives the window an Unknown state for the
 same reason. A client never treats unknown as refused.
 
 A post and a new pane carry an operation id the client chooses. The daemon that carries out the
@@ -300,20 +300,20 @@ that period. Typing into a pane is never retried for the client: its answer says
 
 The requests:
 
-- Post a message, with offered answers or answering a question, as `muster msg post` does.
+- Post a message, with offered answers or answering a question, as `zeno msg post` does.
 - Acknowledge the human's messages in a group through a given number, `msg.ack`. It moves the
   human's place to that number at the human's home if that is further on, and never back, so a
   phone acknowledges what it showed and nothing that arrived since. Fetching, replying and
   dismissing a notification are separate requests, and none of them acknowledges anything.
-  `muster msg read`, which reads to the end, keeps working as it does.
+  `zeno msg read`, which reads to the end, keeps working as it does.
 - Make a pane that runs a command in a directory, on a machine, as a helper of a pane or not, as
-  `muster pane new --run` does. With no pane named it gets a tab of its own, as it does from a
+  `zeno pane new --run` does. With no pane named it gets a tab of its own, as it does from a
   plain terminal today.
-- Type into a pane: text, Enter or keys, with the `--confirm` read-back, as `muster pane send` does.
+- Type into a pane: text, Enter or keys, with the `--confirm` read-back, as `zeno pane send` does.
 - Close a pane, and compact or restart its agent.
 
 A request acts as the human unless it names another participant, as `--as` does. Every post records
-the client that sent it, which the conversation and `muster msg log` show beside the author:
+the client that sent it, which the conversation and `zeno msg log` show beside the author:
 `Alex (@human) via lookout`.
 
 ### 6. One daemon answers for every machine linked to it
@@ -322,14 +322,14 @@ A client connects to one daemon, and sees and reaches every machine that daemon 
 Another machine's panes and groups arrive in the same snapshot, each naming its daemon. A request
 about one of them is carried over the link to the daemon holding it, under the rules of sections 3
 and 5. While a link is down, its machine's panes read `unreachable` with their `last_state`, as
-`muster window` shows them, and requests about them answer "not sent".
+`zeno window` shows them, and requests about them answer "not sent".
 
 This needs three things the daemon does not do today:
 
 - **Panes over the link.** The link between two daemons carries messages. It also carries each
   side's pane snapshot and events, and requests about panes, in both directions.
 - **Groups over the link without joining them.** Today a daemon holds a copy of another machine's
-  group only if one of its own participants is a member (`crates/muster-msg/src/across.rs`), so a
+  group only if one of its own participants is a member (`crates/zeno-msg/src/across.rs`), so a
   conversation between two devenv agents is invisible from the laptop. A new peer request lists
   and follows the far daemon's groups: those that exist, those made later, changes to policy and
   members, deletion, and catching up after a reconnect, with each copy saying whether it is
@@ -337,7 +337,7 @@ This needs three things the daemon does not do today:
   its log.
 - **A link that does not need a window.** Today the app dials, and a link lasts as long as the app's
   request for it. amterp's aim is a daemon that runs, starts and links on its own, so that the phone client
-  works with Muster closed; the daemon already runs without the app, and a `muster msg` verb starts
+  works with Zeno closed; the daemon already runs without the app, and a `zeno msg` verb starts
   it when nothing is listening. For a client to see every machine with no window open, the daemon
   keeps the list of machines the app last gave it and holds those links itself. This is MIP-4's
   decision 4 (b), and it has to settle more than MIP-4's two unmeasured questions (whether a daemon
@@ -352,7 +352,7 @@ This needs three things the daemon does not do today:
   - a login that fails: ssh runs in batch mode and refuses a password, and with no app the failure
     has to reach a client as the machine's status;
   - where the human is at home. Today the daemon infers it from which side dialed last, unless a
-    window attends (`crates/muster-msg/src/service.rs`). With links held by daemons the home is
+    window attends (`crates/zeno-msg/src/service.rs`). With links held by daemons the home is
     declared, by the machine the app runs on, instead of inferred.
 
   Each of these is an acceptance case for stage 4.
@@ -361,10 +361,10 @@ A daemon links only to the machines it is linked to directly. A client on the la
 laptop and every devenv, and a client on a devenv sees that devenv and the laptop but no other
 devenv, until a second hop exists (card a_2YXDyGQIi).
 
-**Muster adds no authentication.** A link is an ssh forward that the user's own ssh authenticated,
+**Zeno adds no authentication.** A link is an ssh forward that the user's own ssh authenticated,
 and the API never leaves the machine, so the API grants a program what the user's shell already
 has: full control, including acting as any participant. A program that reaches the network for
-Muster's agents, such as the phone client's server answering a phone, authenticates its own clients.
+Zeno's agents, such as the phone client's server answering a phone, authenticates its own clients.
 
 ### 7. The human, at the desk and away
 
@@ -374,7 +374,7 @@ read at the desk, and the desk learns when the phone acknowledged. A question an
 phone shows as answered in the banner and the conversation through `answering`, and the group's
 home refuses a second answer, as it does today.
 
-Muster sends nothing to a phone. It keeps what waits on the human and what it knows of their
+Zeno sends nothing to a phone. It keeps what waits on the human and what it knows of their
 presence (section 4), and a client such as the phone client decides when to push, keeps its own record of
 what it delivered, and acknowledges only what the person saw.
 
@@ -382,23 +382,23 @@ what it delivered, and acknowledges only what the person saw.
 
 The CLI keeps working as it does. Its `--json` stays written for agents and scripts and gets no new
 promise; a program that needs one uses the API. The job scheduler, a dictation tool and a review tool can move to the
-API when their owners want to, and nothing makes them. A `muster` verb added later that reads or
+API when their owners want to, and nothing makes them. A `zeno` verb added later that reads or
 acts on agents is added to the API in the same change, or the change says why not.
 
 ### 9. Doctrine and docs that change
 
-- The non-goal in `AGENTS.md` becomes: "Not a multiplexer. Muster runs a session daemon of its own,
-  which exists to serve Muster; its one interface to other programs is the API (MIP-10)."
+- The non-goal in `AGENTS.md` becomes: "Not a multiplexer. Zeno runs a session daemon of its own,
+  which exists to serve Zeno; its one interface to other programs is the API (MIP-10)."
 - `docs/architecture.md` gains the `api` connection and its event rules in the protocol section,
   and pane and group traffic on the link between daemons.
-- `docs/cli/` gains an `api` topic, so `muster docs api` tells a client's author where the socket
-  is and what each request does, and `muster docs api --schema` prints `muster_api.proto`, so a
+- `docs/cli/` gains an `api` topic, so `zeno docs api` tells a client's author where the socket
+  is and what each request does, and `zeno docs api --schema` prints `zeno_api.proto`, so a
   client in any language can generate its own bindings.
 
 ## Rationale
 
-The CLI's reach is the API's scope because it is the boundary Muster has already drawn and keeps
-documented: what a person or an agent may do to Muster from outside the window. A smaller, curated
+The CLI's reach is the API's scope because it is the boundary Zeno has already drawn and keeps
+documented: what a person or an agent may do to Zeno from outside the window. A smaller, curated
 API would make every new integration wait on a decision about whether it belongs.
 
 The daemon serves the API because it holds the truth. The app owns none ("View = f(daemon
@@ -450,12 +450,12 @@ daemon already answers without it.
 **Each client dials every machine's daemon.** A simpler daemon. It lost because each client would
 rebuild the app's ssh supervision, and amterp asked for one connection.
 
-**Muster pushes to the phone itself.** It lost because that needs a server on the network, accounts
-and a phone app, which are the phone client's job. Muster stays on the machine.
+**Zeno pushes to the phone itself.** It lost because that needs a server on the network, accounts
+and a phone app, which are the phone client's job. Zeno stays on the machine.
 
 ## Consequences & Trade-offs
 
-- Muster keeps a second contract, for programs it does not ship, and it grows with the CLI: a new
+- Zeno keeps a second contract, for programs it does not ship, and it grows with the CLI: a new
   verb is also a new request. Before 1.0 a break costs a version and a release note; from 1.0 an
   incompatible change is a new major.
 - The daemon does more: it relays another machine's panes and groups, remembers operation ids, and
@@ -472,7 +472,7 @@ and a phone app, which are the phone client's job. Muster stays on the machine.
 1. **Reads on one machine.** The `api` connection and its Hello, the event rules of section 3,
    panes with a `since` the daemon keeps, machines with their features, groups with their heads
    and the human's place, `msg.history`, attention and presence, byte budgets, `api.read_pane`,
-   the API corpus and `muster docs api`. Enough for the phone client's server to show agents, messages and
+   the API corpus and `zeno docs api`. Enough for the phone client's server to show agents, messages and
    what waits on the owner, without acting.
 2. **Acting.** Correlation and operation ids, the "not sent" and "unknown" answers, posting and
    answering as the human, `msg.ack`, and making, typing into, closing, compacting and restarting
@@ -488,13 +488,13 @@ Every stage adds its cases to the API corpus. Among them: a subscription filtere
 a group on another machine with no member here; catching up a long backlog in pages; a handoff
 mid-subscription; a reply lost after the other machine acted; the desk and a phone answering one
 question at once; acknowledging an older message the phone showed while a newer one arrives; a
-client restarting while something waits on the human; and Muster's app not running at all.
+client restarting while something waits on the human; and Zeno's app not running at all.
 
 ## Decisions for amterp
 
 **Question A. Whether the API has a schema of its own.**
 
-- (a) A separate `muster_api.proto` with its own version and Hello (section 1).
+- (a) A separate `zeno_api.proto` with its own version and Hello (section 1).
 - (b) A public subset of the internal protocol, marked as such, under the internal version.
 
 Recommendation: (a). It is a second schema to keep, but (b) makes every internal minor a question
@@ -507,7 +507,7 @@ Decided 2026-10-28: (a).
 - (a) Every group on every linked machine, followed without joining (sections 4 and 6).
 - (b) Only groups the human is in.
 
-Recommendation: (a). It is what was asked ("all the various Muster messages going around"), and
+Recommendation: (a). It is what was asked ("all the various Zeno messages going around"), and
 the logs are already files the user can read. (b) would hide the agents' own conversations, which
 the phone client needs to show what a team is doing.
 
@@ -519,11 +519,11 @@ what they want to do, it's not like it's secret information."
 - (a) Yes: a client sees other machines only while a window is open, until stage 4.
 - (b) No: stages 3 and 4 ship together.
 
-Recommendation: (a). The home Mac usually runs Muster, so the phone client loses little, and stage 4 waits on
+Recommendation: (a). The home Mac usually runs Zeno, so the phone client loses little, and stage 4 waits on
 measurement that may take a while.
 
 Decided 2026-10-28: (a), as a first step. The goal stays a daemon that runs, starts and links on its
-own, so the phone client works without Muster open; it is not needed on day one (section 6).
+own, so the phone client works without Zeno open; it is not needed on day one (section 6).
 
 **Question D. How a post a tool made for the human shows in the log.**
 
@@ -543,14 +543,14 @@ Decided 2026-10-28: (a).
 Recommendation: (a). (b) holds still output written for agents, to spare two tools a migration
 their owner can do when he chooses.
 
-Decided 2026-10-28: (a). amterp: Muster is pre-1.0 and has no outside users, so neither the CLI nor
+Decided 2026-10-28: (a). amterp: Zeno is pre-1.0 and has no outside users, so neither the CLI nor
 the API should carry compatibility burden yet; breaking changes are fine with a reason, and the
 promises start at 1.0. Section 1 says how that applies to the API.
 
 ## Open Questions
 
-- What a client in a sandbox that refuses sockets can do. It meets the same limits as `muster msg`
-  (`muster docs limits`).
+- What a client in a sandbox that refuses sockets can do. It meets the same limits as `zeno msg`
+  (`zeno docs limits`).
 - How long a daemon remembers operation ids, and whether that is a time or a count.
 - How long the app's presence report lasts before it reads as unknown.
 - How a followed group on another machine behaves after a long disconnect: refetch in pages, or
@@ -562,9 +562,9 @@ promises start at 1.0. Section 1 says how that applies to the API.
 - MIP-4 decision 4 and section 11, links between daemons.
 - MIP-5, what each harness's adapter reports. MIP-7, helpers and `maker`. MIP-9, the human's banner
   and conversation.
-- The phone client's board, card "Muster API" (the first consumer).
-- The consumers today: the job scheduler `crates/daemon/src/muster.rs`, a dictation tool
-  `crates/core/src/muster.rs`, a review tool `adapters/muster/src/runtime.ts`.
+- The phone client's board, card "Zeno API" (the first consumer).
+- The consumers today: the job scheduler `crates/daemon/src/zeno.rs`, a dictation tool
+  `crates/core/src/zeno.rs`, a review tool `adapters/zeno/src/runtime.ts`.
 
 ---
 
@@ -577,7 +577,7 @@ promises start at 1.0. Section 1 says how that applies to the API.
   per-option features, the lifecycle questions for daemon-held links, and an observer for a pane's
   output that cannot displace the window.
 - 2026-10-28 Accepted, with every decision as recommended. The API's compatibility promise starts at
-  API 1.0, no earlier than Muster's own 1.0 (question E). Nothing is built yet.
+  API 1.0, no earlier than Zeno's own 1.0 (question E). Nothing is built yet.
 - 2026-12-14 Recorded MIP-10's remaining durable decisions in Fencil:
   `public-api-own-schema-and-version`, `public-api-reads-every-linked-group`,
   `public-api-client-via-attribution`, `cli-json-unstabilized-outside-api`,

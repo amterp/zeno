@@ -24,10 +24,10 @@ INPUTS = [
     "deps/ghostty/zig-out/share/terminfo/67/ghostty",
     "deps/ghostty/zig-out/share/terminfo/ghostty.terminfo",
     "deps/ghostty/LICENSE",
-    "packaging/muster-daemon-data/bin/ghostty",
-    "packaging/muster-daemon-data/bin/muster",
-    "packaging/muster-daemon-data/bin/muster-open",
-    "packaging/muster-daemon-data/README.md",
+    "packaging/zeno-daemon-data/bin/ghostty",
+    "packaging/zeno-daemon-data/bin/zeno",
+    "packaging/zeno-daemon-data/bin/zeno-open",
+    "packaging/zeno-daemon-data/README.md",
     "licenses/GPL-3.0.txt",
 ]
 
@@ -65,7 +65,7 @@ def main() -> None:
         f"DAEMON_DATA ({data_path}) is inside GHOSTTY_DIR ({ghostty}), which worktrees share"
     )
 
-    with tempfile.TemporaryDirectory(prefix="muster-dev-data-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-data-") as directory:
         root = Path(directory)
         checkout = root / "checkout"
         for name in INPUTS:

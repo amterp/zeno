@@ -1,5 +1,5 @@
 id = "agy-background-task-state"
-question = "How should Muster read Antigravity's composer while tracked background tasks are running?"
+question = "How should Zeno read Antigravity's composer while tracked background tasks are running?"
 tags = ["agy", "detection", "waiting"]
 paths = ["extras/harnesses/agy/manifest.toml", "corpus/conformance/agent-detection-agy.json"]
 

@@ -1,7 +1,7 @@
 id = "pane-body"
 question = "How does a pane record say whether it holds a terminal, canvas, or conversation?"
 tags = ["daemon", "panes", "api"]
-paths = ["proto/muster_api.proto", "proto/muster_daemon.proto", "crates/muster-cli/src/render.rs"]
+paths = ["proto/zeno_api.proto", "proto/zeno_daemon.proto", "crates/zeno-cli/src/render.rs"]
 
 [[revisions]]
 id = "28pgo8t2"

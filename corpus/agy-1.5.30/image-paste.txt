@@ -2,7 +2,7 @@ What Antigravity 1.5.30 draws when image paths are pasted into its composer.
 
 Recorded 2026-12-14 on macOS / arm64, signed in, under a status line of the person's own, in a
 pseudo-terminal driven by tools/detection-capture.py and a scratch script built on its Capture,
-with no Muster in between. Every paste was a bracketed paste. No Return was sent after the folder
+with no Zeno in between. Every paste was a bracketed paste. No Return was sent after the folder
 trust dialog, so no turn ran. Screens are cut to the rows from above the composer to its lower
 rule, and the capture folder's path is written /scratch. Each PNG is 8x8 pixels and 75 bytes.
 

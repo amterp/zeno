@@ -1,29 +1,29 @@
 # Usage records
 
-`muster telemetry` adds up, exports and deletes the records Muster keeps of how it is used: which
+`zeno telemetry` adds up, exports and deletes the records Zeno keeps of how it is used: which
 actions, commands and plugins are used, who runs the commands, and what fails. `[telemetry]` in
-`config.toml` turns recording on or off and says how long records are kept, and `muster docs
+`config.toml` turns recording on or off and says how long records are kept, and `zeno docs
 configuration` lists what they hold. They never hold what you typed, and they stay on your machines.
 
 ```sh
-muster telemetry summary
-muster telemetry summary --since 30d --by action
-muster telemetry summary --json
-muster telemetry export --since 7d | jq -c '.event'
-muster telemetry sync
-muster telemetry clear --before 90d
+zeno telemetry summary
+zeno telemetry summary --since 30d --by action
+zeno telemetry summary --json
+zeno telemetry export --since 7d | jq -c '.event'
+zeno telemetry sync
+zeno telemetry clear --before 90d
 ```
 
 All but `sync` read and delete files, so they need no window and no daemon. Run in a pane, they use
 the records of the daemon that pane runs on and of that daemon's app. The app's are found by the
 daemon's socket: those for `<home>/daemon/<name>.sock` are in `<home>/state/<name>/telemetry/`. A
 `socket` line in `config.toml` can put a daemon's socket elsewhere. A pane on such a daemon then
-sees that daemon's records alone, so run these commands outside Muster for the app's.
+sees that daemon's records alone, so run these commands outside Zeno for the app's.
 
 ## Which machine
 
 A record belongs to a machine. `local` is the one the command runs on. Any other is an id such as
-`d1w3r07bsd`, which Muster drew for that machine's daemon; the name you gave the machine in
+`d1w3r07bsd`, which Zeno drew for that machine's daemon; the name you gave the machine in
 `config.toml` is in no record. `--machine` takes `local` or one of those ids, and the first line of
 a summary names every machine it counts.
 
@@ -35,12 +35,12 @@ connects and every 15 minutes after that, unless `[telemetry]` is off here. It s
 than this machine's `retain_days`, and it deletes nothing over there, so two laptops attached to one
 machine both get every record.
 
-`muster telemetry sync` has the app copy what is new now, also when `[telemetry]` is off here. It
+`zeno telemetry sync` has the app copy what is new now, also when `[telemetry]` is off here. It
 prints a line for each machine, with the name you gave it beside its id:
 
 ```
 devenv (d1w3r07bsd): 12 records, 4 kB
-gpu: Muster is not connected to it.
+gpu: Zeno is not connected to it.
 ```
 
 It exits 1 if any machine could not be copied from in full, after printing the others. A machine
@@ -55,10 +55,10 @@ always holds every part in full.
 
 | `--by` | What it counts |
 |---|---|
-| `action` | each action by how it was run (`chord`, `menu`, `omni_bar`, `api`, `plugin`), then every action of Muster's own with no record |
+| `action` | each action by how it was run (`chord`, `menu`, `omni_bar`, `api`, `plugin`), then every action of Zeno's own with no record |
 | `cli` | each command, who ran it, and how often it exited with anything but 0 |
 | `feature` | commands by their first word, each plugin's actions and commands together, and what happened to panes |
-| `failure` | what Muster failed to do, such as load a plugin, then the commands that failed, the highest rate first |
+| `failure` | what Zeno failed to do, such as load a plugin, then the commands that failed, the highest rate first |
 | `harness` | commands run by each harness's agents, and how many panes it was seen in |
 
 With no `--by`, a summary ends with how the app and each daemon were last set up.
@@ -92,7 +92,7 @@ still count as that agent's.
 machines, so sort by `ts_ms` for one timeline. `caller` is what the command knew of itself; only a
 summary works out from the pane whether an agent ran it.
 
-A line that was cut short, or that a newer Muster wrote, is left out and counted: in a summary as
+A line that was cut short, or that a newer Zeno wrote, is left out and counted: in a summary as
 `skipped_lines`, and after an export on stderr.
 
 ## Deleting records
@@ -102,5 +102,5 @@ file for each month, and a file is deleted whole once its last day is older than
 Deleting does not turn recording off: the `clear` command itself is the next thing recorded.
 
 `clear` deletes from this machine only. What it deletes of another machine's records is a copy, and
-the app copies back what that machine still holds. Run `muster telemetry clear` over there to delete
+the app copies back what that machine still holds. Run `zeno telemetry clear` over there to delete
 the records themselves, and first: a copy outlives the file it was made from.

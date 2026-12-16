@@ -1,7 +1,7 @@
 id = "helpers-shared-hidden-tab"
-question = "How does Muster group, show, and hide a parent's hidden helpers?"
+question = "How does Zeno group, show, and hide a parent's hidden helpers?"
 tags = ["helpers", "tabs", "hidden", "layout"]
-paths = ["crates/muster-daemon/src/session/layout.rs", "crates/muster-seam/src/session/intents.rs", "crates/muster-core/src/making.rs", "crates/muster-cli/src/args.rs"]
+paths = ["crates/zeno-daemon/src/session/layout.rs", "crates/zeno-seam/src/session/intents.rs", "crates/zeno-core/src/making.rs", "crates/zeno-cli/src/args.rs"]
 
 [[revisions]]
 id = "0ji70y24"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Helpers created with default placement join one shared tab per parent on each daemon, created hidden with the first helper and named `<parent>'s helpers`. Later default-placed helpers reuse that shared tab even while shown if it still holds only that parent's helpers. `muster pane show --helpers-of` (or Show Helpers) brings every hidden tab holding a helper of that parent into the asking window just after the parent's tab, or at the end if the parent's tab is not in that window. Showing one helper in a shared helpers tab brings that whole tab forward in the same place instead of splitting the helper out. `muster pane hide --helpers-of` hides each on-screen daemon tab part holding only that parent's helpers, leaving helpers placed beside other panes in place.
+Helpers created with default placement join one shared tab per parent on each daemon, created hidden with the first helper and named `<parent>'s helpers`. Later default-placed helpers reuse that shared tab even while shown if it still holds only that parent's helpers. `zeno pane show --helpers-of` (or Show Helpers) brings every hidden tab holding a helper of that parent into the asking window just after the parent's tab, or at the end if the parent's tab is not in that window. Showing one helper in a shared helpers tab brings that whole tab forward in the same place instead of splitting the helper out. `zeno pane hide --helpers-of` hides each on-screen daemon tab part holding only that parent's helpers, leaving helpers placed beside other panes in place.
 '''
 why = '''
 Sharing one tab lets a person bring a parent's helpers forward together in their arranged layout without tearing a helper out of its group on click, and leaving mixed tabs alone avoids hiding unrelated panes a person placed beside a helper. Rejected: giving each hidden helper its own tab scatters a round across many tabs, and opening a helpers tab at the end of the window loses sight of which parent it belongs to.

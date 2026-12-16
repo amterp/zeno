@@ -5,7 +5,7 @@ urgent post reaches an agent in a pane mid-turn (MIP-4, section 6), what its dia
 with what is typed at them, and how its session is named.
 
 Measured 2026-10-03 on macOS 26.4.1 / arm64, with Claude Code 2.1.288 logged in to a Claude Max
-account, by `crates/muster-daemon/tests/daemon/claude_code_doorbell.rs`
+account, by `crates/zeno-daemon/tests/daemon/claude_code_doorbell.rs`
 (`a_post_reaches_claude_code_mid_turn`, then named `an_urgent_post_reaches_claude_code_mid_turn`,
 run by `./dev --claude-code`). The session runs in a pane of a daemon the test started,
 bypassing permission prompts, and is given a command that runs for forty seconds; ten seconds
@@ -51,7 +51,7 @@ Plan mode ends in a dialog asking whether to go ahead with the plan: "Claude has
 and is ready to execute. Would you like to proceed?", over numbered options whose first is a
 "Yes" (`plan-dialog.txt`). It is a permission prompt for the `ExitPlanMode` tool: `PreToolUse`,
 then `PermissionRequest`, then a `Notification` of type `permission_prompt` fire as it opens, so
-Muster's hooks report the session blocked. Its question is not the "Do you want to proceed?" of a
+Zeno's hooks report the session blocked. Its question is not the "Do you want to proceed?" of a
 tool's permission prompt, and in a pane narrower than it the question wraps inside its last
 words.
 
@@ -75,7 +75,7 @@ background agent to finish", the line `claude.toml`'s `background_agents_working
 which came with herdr's manifests; that rule is left as it is, with no prompt, since no screen of
 it could be recorded to read one from.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 An urgent ring is typed into a working Claude Code's prompt box, under the doorbell's usual
 guards, and counts as taken once the box is empty again (section 1). Its line is harmless at a

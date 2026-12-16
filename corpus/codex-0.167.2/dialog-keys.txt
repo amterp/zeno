@@ -94,7 +94,7 @@ All CLI sends exit 0. Paths and pane IDs below are replaced with placeholders.
 
 
 Commands through the CLI, in order:
-muster pane send --pane $PANE --key 1 --no-window -> 0
-muster pane send --pane $PANE --key enter --no-window -> 0
-muster pane send --pane $PANE --key down --no-window -> 0
-muster pane send --pane $PANE --key enter --no-window -> 0
+zeno pane send --pane $PANE --key 1 --no-window -> 0
+zeno pane send --pane $PANE --key enter --no-window -> 0
+zeno pane send --pane $PANE --key down --no-window -> 0
+zeno pane send --pane $PANE --key enter --no-window -> 0

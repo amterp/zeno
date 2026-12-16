@@ -1,9 +1,9 @@
 # ssh from a daemon with no app, at OpenSSH 10.2p1 on macOS 26.4.1
 
-Whether a muster-daemon can hold its own ssh links to other machines, which MIP-10 stage 4 needs so
-that a client such as the phone client sees every machine while Muster's app is closed. The answer on macOS
+Whether a zeno-daemon can hold its own ssh links to other machines, which MIP-10 stage 4 needs so
+that a client such as the phone client sees every machine while Zeno's app is closed. The answer on macOS
 is yes: a daemon started through Launch Services gets the user's launchd ssh agent and reads
-`~/.ssh` as a terminal does, and an ssh master with Muster's own arguments forwards from it. What it
+`~/.ssh` as a terminal does, and an ssh master with Zeno's own arguments forwards from it. What it
 cannot do is answer a prompt, and ssh's reason for a refused login reaches nothing a client reads
 today.
 
@@ -14,15 +14,15 @@ them. Raised by kan `a_2q475xGWz`, which asked MIP-4's two unmeasured questions 
 
 ## 1. A Launch Services daemon reaches the agent, with or without being handed it
 
-The app opens `MusterSessions.app` with `env -i open -n -a` and passes the daemon's environment as
+The app opens `ZenoSessions.app` with `env -i open -n -a` and passes the daemon's environment as
 `--env`. A scratch `.app` opened the same way, twice, got the same `SSH_AUTH_SOCK` both times: once
 given the app's list, and once given no environment at all (`launch-services-ssh.txt`). Its parent
 was launchd (pid 1) in both runs. The socket is the one launchd's `com.openssh.ssh-agent` serves,
 so the variable comes from the user's launchd session rather than from `open`; that is inferred
 from the second run, not read from launchd.
 
-So the variable the app carries (`crates/muster-daemon-launch/src/environment.rs`) is not what gives
-a bundled daemon its agent. The CLI's route shows it: `muster msg` from an environment that looks
+So the variable the app carries (`crates/zeno-daemon-launch/src/environment.rs`) is not what gives
+a bundled daemon its agent. The CLI's route shows it: `zeno msg` from an environment that looks
 like an ssh login to the Mac, where `for_daemon_from_a_shell` drops `SSH_AUTH_SOCK`, still started a
 daemon holding launchd's agent socket (`daemon-environment.txt`). The owner's own daemon, opened by
 the app on 2026-11-29, holds the same socket.
@@ -34,9 +34,9 @@ environment (`agent-only-key.txt`).
 On the owner's Mac the agent holds no keys. `~/.ssh/id_ed25519` has no passphrase, so ssh reads it
 straight from disk, and the agent plays no part in reaching winbox.
 
-## 2. An ssh master with Muster's arguments works from there
+## 2. An ssh master with Zeno's arguments works from there
 
-From the same scratch `.app`, against `workbox` (the host Muster's config names for winbox, a
+From the same scratch `.app`, against `workbox` (the host Zeno's config names for winbox, a
 Tailscale name on port 2222):
 
 | case | result |
@@ -50,7 +50,7 @@ explicit `-S` and `ControlPersist=no` override both, so the master stayed in the
 `tunnel.rs` expects.
 
 A Unix socket path over 104 bytes makes ssh refuse the control path and the `-L` specification
-("ControlPath too long", "Bad local forwarding specification"). Muster's tunnel paths sit in
+("ControlPath too long", "Bad local forwarding specification"). Zeno's tunnel paths sit in
 `$TMPDIR` and are short enough, but a daemon home chosen by a client must keep that budget.
 
 ## 3. A login that needs a human fails at once, and ssh does not say which kind
@@ -60,7 +60,7 @@ Batch mode never waits. Every case below exited 255 in under a second (`batch-mo
 | the login needs | ssh's last line |
 |---|---|
 | a passphrase for a key the server accepts (`-v`: "Server accepts key") | `Permission denied (publickey).` |
-| the same, as Muster's master | `Permission denied (publickey).` |
+| the same, as Zeno's master | `Permission denied (publickey).` |
 | a password: the server offers only password and keyboard-interactive | `Permission denied (password,keyboard-interactive).` |
 | a key the server does not hold (winbox, which offers publickey only) | `Permission denied (publickey).` |
 | a host key nobody has accepted, with strict checking | `Host key verification failed.` |
@@ -72,7 +72,7 @@ without running ssh again verbosely.
 
 ## 4. Where that message goes today
 
-`Tunnel` spawns ssh with its stderr inherited (`crates/muster-ssh/src/tunnel.rs`, `spawn`), and the
+`Tunnel` spawns ssh with its stderr inherited (`crates/zeno-ssh/src/tunnel.rs`, `spawn`), and the
 error `wait_for_socket` returns carries only the exit status and a list of usual causes. In the app
 that stderr is the app's own. In a daemon started through Launch Services it is the file `open
 --stderr` names, beside the daemon's socket. Neither is in the run log or anything the API serves,
@@ -93,7 +93,7 @@ That daemon does not dial out today, and stage 4 as MIP-10 describes it has the 
 so nothing on winbox needs an agent.
 
 winbox's LAN address answered on port 22 from a pane of the owner's daemon but timed out on port
-2222, where WSL's sshd listens, while winbox was awake and Tailscale reached it. So Muster's link to
+2222, where WSL's sshd listens, while winbox was awake and Tailscale reached it. So Zeno's link to
 winbox runs over Tailscale. Whether a connection attempt wakes winbox from sleep was not tested,
 since it was awake throughout; the wake the owner relies on is a TCP connection to the LAN address,
 which the current host alias does not make.

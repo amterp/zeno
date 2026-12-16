@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function started(argv, pane)
   local ran = t.run_command(argv, { pane = pane, cwd = "/work" })
@@ -39,11 +39,11 @@ t.case("streams wait for the read and throttle before sending buffered lines", f
   t.advance("500ms")
   local first = t.expect_intent{ intent = "post", to = { owner.id } }
   local entry = t.post{
-    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = first.body,
+    group = inbox.group, author = "@zeno", via_plugin = "watch", to = { "owner" }, body = first.body,
   }
-  t.post{ group = inbox.group, author = "@muster", via_plugin = "stalls", to = { "owner" }, body = first.body }
+  t.post{ group = inbox.group, author = "@zeno", via_plugin = "stalls", to = { "owner" }, body = first.body }
   t.post{
-    group = other.group, author = "@muster@remote", via_plugin = "watch", to = { "owner" },
+    group = other.group, author = "@zeno@remote", via_plugin = "watch", to = { "owner" },
     body = (first.body:gsub("%[[^%]]+%]", "[other-daemon]", 1)),
   }
   t.holding(owner, other, { first = 1, authors = { "elsewhere" } })
@@ -55,7 +55,7 @@ t.case("streams wait for the read and throttle before sending buffered lines", f
   local second = t.expect_intent{ intent = "post", to = { owner.id } }
   assert(second.body:find("[+2 earlier matching lines dropped]\nccc\ndddd", 1, true), second.body)
   entry = t.post{
-    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = second.body,
+    group = inbox.group, author = "@zeno", via_plugin = "watch", to = { "owner" }, body = second.body,
   }
   t.finish(second, "done")
   t.read(owner, inbox, entry)
@@ -76,7 +76,7 @@ t.case("streams recover the unread wake after its posted event is dropped", func
   t.finish(first, "done")
   t.drop_observations(1)
   local entry = t.post{
-    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = first.body,
+    group = inbox.group, author = "@zeno", via_plugin = "watch", to = { "owner" }, body = first.body,
   }
   t.advance("3s")
   t.expect_no_intent()

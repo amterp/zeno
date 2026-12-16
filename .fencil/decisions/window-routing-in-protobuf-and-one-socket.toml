@@ -1,7 +1,7 @@
 id = "window-routing-in-protobuf-and-one-socket"
-question = "How does a multi-window Muster process identify which window a request or event is for, and how many command sockets does it listen on?"
+question = "How does a multi-window Zeno process identify which window a request or event is for, and how many command sockets does it listen on?"
 tags = ["architecture", "window", "seam", "protobuf", "cli", "ipc"]
-paths = ["proto/muster.proto", "crates/muster-proto/src/lib.rs", "crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session/navigation.rs", "crates/muster-seam/src/command.rs", "crates/muster-cli/src/args.rs", "crates/muster-cli/src/dial.rs", "Sources/MusterMac/Core.swift"]
+paths = ["proto/zeno.proto", "crates/zeno-proto/src/lib.rs", "crates/zeno-seam/src/handler.rs", "crates/zeno-seam/src/session/navigation.rs", "crates/zeno-seam/src/command.rs", "crates/zeno-cli/src/args.rs", "crates/zeno-cli/src/dial.rs", "Sources/ZenoMac/Core.swift"]
 
 [[revisions]]
 id = "mirc8wbz"
@@ -11,10 +11,10 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Window identity travels in protobuf fields on requests and events rather than in the C ABI (shell-core-seam). Each app process listens on one Unix command socket ($MUSTER_SOCKET) for all its windows, and the CLI exposes a global --window flag. A per-window request naming a tab or pane routes to the open window holding it, while focusing a tab or pane in a closed window reopens that window.
+Window identity travels in protobuf fields on requests and events rather than in the C ABI (shell-core-seam). Each app process listens on one Unix command socket ($ZENO_SOCKET) for all its windows, and the CLI exposes a global --window flag. A per-window request naming a tab or pane routes to the open window holding it, while focusing a tab or pane in a closed window reopens that window.
 '''
 why = '''
-Carrying window identity in protobuf keeps the C ABI narrow and lets the shell, CLI, and tests share one schema. Using one command socket per process lets a pane whose tab moved to another window keep reaching the right window through its existing $MUSTER_SOCKET. Rejected: adding a window handle to the C ABI creates a second contract surface every request has to pass. Rejected: keeping one command socket per window breaks existing panes whenever their tab moves between windows.
+Carrying window identity in protobuf keeps the C ABI narrow and lets the shell, CLI, and tests share one schema. Using one command socket per process lets a pane whose tab moved to another window keep reaching the right window through its existing $ZENO_SOCKET. Rejected: adding a window handle to the C ABI creates a second contract surface every request has to pass. Rejected: keeping one command socket per window breaks existing panes whenever their tab moves between windows.
 '''
 
   [[revisions.evidence]]

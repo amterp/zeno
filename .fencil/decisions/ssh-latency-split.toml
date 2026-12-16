@@ -1,7 +1,7 @@
 id = "ssh-latency-split"
-question = "How does Muster tell a slow SSH connection from a slow daemon at the other end of it?"
+question = "How does Zeno tell a slow SSH connection from a slow daemon at the other end of it?"
 tags = ["ssh", "latency", "daemon"]
-paths = ["crates/muster-ssh/src/latency.rs", "crates/muster-daemon-launch/src/latency.rs", "crates/muster-seam/src/session/ssh_latency.rs"]
+paths = ["crates/zeno-ssh/src/latency.rs", "crates/zeno-daemon-launch/src/latency.rs", "crates/zeno-seam/src/session/ssh_latency.rs"]
 
 [[revisions]]
 id = "1f1ja4vn"

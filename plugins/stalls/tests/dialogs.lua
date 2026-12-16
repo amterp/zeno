@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function setup(options)
   t.config{ after = "2s", escalate_after = "8s", long_block_after = "20s" }
@@ -118,7 +118,7 @@ t.case("an old dialog of a pane whose name has spaces is opened by its callsign"
   t.advance("20s")
   local asked = person(pane)
   assert(asked.body:find("Fix the login page (" .. pane.id .. ")", 1, true), asked.body)
-  assert(asked.body:find("muster pane show --pane otter`", 1, true), asked.body)
+  assert(asked.body:find("zeno pane show --pane otter`", 1, true), asked.body)
 end)
 
 t.case("a message held by a pane whose name has spaces is escalated with its callsign", function()
@@ -129,7 +129,7 @@ t.case("a message held by a pane whose name has spaces is escalated with its cal
   poster(group)
   t.advance("6s")
   local asked = person(pane)
-  assert(asked.body:find("muster pane show --pane otter`", 1, true), asked.body)
+  assert(asked.body:find("zeno pane show --pane otter`", 1, true), asked.body)
 end)
 
 t.case("an old dialog without an unread is noticed once and a later dialog anew", function()

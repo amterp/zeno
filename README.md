@@ -1,36 +1,36 @@
 <p align="center">
   <img src="packaging/readme-icon.png" width="128" alt="">
 </p>
-<h1 align="center">Muster</h1>
+<h1 align="center">Zeno</h1>
 <p align="center">
   A macOS terminal for running several AI coding agents at once,<br>
   where every pane tells you what its agent is doing.
 </p>
 
 <p align="center">
-  <img src="packaging/readme-screenshot.png" width="900" alt="A Muster window: the agent list down the left, then an agent working, an agent waiting on a decision, and a shell.">
+  <img src="packaging/readme-screenshot.png" width="900" alt="A Zeno window: the agent list down the left, then an agent working, an agent waiting on a decision, and a shell.">
 </p>
 
 ## Install
 
-Muster runs on Apple Silicon with macOS 26.4 or newer. You need access to the private repository,
+Zeno runs on Apple Silicon with macOS 26.4 or newer. You need access to the private repository,
 [GitHub CLI](https://cli.github.com/) signed in to an account with read access, and
 [Rad](https://amterp.dev/rad/) on your `PATH`. From a current checkout, run
 
     ./tools/install-release
 
 The installer verifies the latest release and asks before installing it at
-`/Applications/Muster.app`. Use `--dry-run` to check without installing. Open Muster once to create
-`~/.muster/bin/muster`. Add `~/.muster/bin` to your `PATH` to use the CLI outside Muster.
+`/Applications/Zeno.app`. Use `--dry-run` to check without installing. Open Zeno once to create
+`~/.zeno/bin/zeno`. Add `~/.zeno/bin` to your `PATH` to use the CLI outside Zeno.
 
 ## Upgrade
 
-Choose **Upgrade muster** in the app menu or run `muster upgrade`. The installer runs in its own
+Choose **Upgrade zeno** in the app menu or run `zeno upgrade`. The installer runs in its own
 tab and reopens the app after the upgrade. Your agents keep running.
 
 **Coming from Homebrew or 0.33.0 and earlier?** Run `./tools/install-release` from a current
 checkout for the first upgrade. Older builds still ask Homebrew to download a private ZIP.
-The installer leaves Homebrew's receipt alone. Avoid `brew uninstall muster` afterward because it
+The installer leaves Homebrew's receipt alone. Avoid `brew uninstall zeno` afterward because it
 can remove the new app at the same path.
 
 ## What it is
@@ -43,9 +43,9 @@ edge too. Fifteen agents is something you read rather than something you click t
 It is a real terminal underneath: every pane is a
 [libghostty](https://github.com/ghostty-org/ghostty) surface, the same engine Ghostty renders with,
 and the keybindings are the platform's own - `cmd+d` splits, `cmd+t` opens a tab, `cmd+f` searches.
-No prefix key, so nothing you type has to get past Muster before the agent sees it.
+No prefix key, so nothing you type has to get past Zeno before the agent sees it.
 
-Your agents do not live in the app. A session daemon owns the terminals, so quitting Muster, closing
+Your agents do not live in the app. A session daemon owns the terminals, so quitting Zeno, closing
 the lid or dropping the VPN costs you nothing: the agents keep working and every pane comes back.
 When you are finished for the day and want them to stop too, the app menu has a second way out that
 says what it would end before it ends it.
@@ -74,17 +74,17 @@ another and the two panes trade places; drop it on a row in a different tab and 
 there. Grab a pane by its header and drop it on another pane's edge to put it
 on that side, as in Ghostty, which is also how a side by side pair becomes one above the other.
 Right-click a pane, a tab's caption or an agent's row to split, rename, move or close it, or to
-copy the ID `muster` takes for it. A pane's Split goes on the side nearest where you clicked.
+copy the ID `zeno` takes for it. A pane's Split goes on the side nearest where you clicked.
 
 **More than one window, and `cmd+n` to make one.** Every window is a window of one app, so
 `cmd+q` quits them all - and the next launch brings every one of them back onto its own tabs,
-after a crash as well as a quit. Launching Muster again, from the Dock or with `open -n`, brings
-the running app forward rather than starting a second one. `cmd+shift+w` or `muster window
+after a crash as well as a quit. Launching Zeno again, from the Dock or with `open -n`, brings
+the running app forward rather than starting a second one. `cmd+shift+w` or `zeno window
 close <name>` closes one window, which keeps its tabs; Reopen Closed Window, the Reopen submenu
-beside it, or `muster window reopen <name>` brings it back. Every tab belongs to one window,
+beside it, or `zeno window reopen <name>` brings it back. Every tab belongs to one window,
 and each window lists only its own; drag a tab's row, or any row of a window holding one tab,
 into another window, or use Move Tab to Window, and its agents go with it still running. Any
-`muster` command reaches any tab from any window, and `--window` names the window one is about.
+`zeno` command reaches any tab from any window, and `--window` names the window one is about.
 
 **Local and remote in one window.** Name an SSH host in your config and its agents appear in the
 same list as the ones on your laptop. `cmd+shift+]` and `cmd+shift+[` step between a laptop tab and a
@@ -95,30 +95,30 @@ it onto the devenv.
 Paste a screenshot into a remote Antigravity, Claude Code, Codex or OpenCode composer with `ctrl+v`.
 `cmd+v` takes copied text first, or an image when there is no text, in local and remote panes alike.
 
-**A CLI that drives the window.** `muster` reports what every agent is doing, draws where every
+**A CLI that drives the window.** `zeno` reports what every agent is doing, draws where every
 pane sits and how big it is, waits for one to finish, reads back what any pane has printed, makes
-panes and tabs, moves and resizes them, names them, types into them, moves the keyboard and zooms. Every pane Muster opens on your laptop can reach
+panes and tabs, moves and resizes them, names them, types into them, moves the keyboard and zooms. Every pane Zeno opens on your laptop can reach
 it, and it talks to the window that pane is drawn in - the address is in the pane's environment, so nothing
 has to be told which window it belongs to.
 
-    muster window
-    muster window --layout
-    muster pane new --down --run claude
-    muster pane send --pane p1w3r07bsd "read AGENTS.md and wait" --enter
-    muster pane wait --pane p1w3r07bsd --until idle,blocked
-    muster pane read --pane p1w3r07bsd
-    muster pane move --pane p1w3r0ab2n --onto p1w3r07bsd
+    zeno window
+    zeno window --layout
+    zeno pane new --down --run claude
+    zeno pane send --pane p1w3r07bsd "read AGENTS.md and wait" --enter
+    zeno pane wait --pane p1w3r07bsd --until idle,blocked
+    zeno pane read --pane p1w3r07bsd
+    zeno pane move --pane p1w3r0ab2n --onto p1w3r07bsd
 
 <p align="center">
-  <img src="packaging/readme-cli.png" width="760" alt="muster window printing a tree of five tabs and eight panes, each row carrying its agent's state.">
+  <img src="packaging/readme-cli.png" width="760" alt="zeno window printing a tree of five tabs and eight panes, each row carrying its agent's state.">
 </p>
 
 So an agent told "split two panes below you and start an agent in each" can do it, and read back
-what happened. `muster docs` is the reference, and it ships inside the binary.
+what happened. `zeno docs` is the reference, and it ships inside the binary.
 
 ## Configuring
 
-One file, `~/.muster/config.toml`, every line of it optional:
+One file, `~/.zeno/config.toml`, every line of it optional:
 
 ```toml
 option_as_alt = "left"         # so opt+t reaches an agent instead of typing †
@@ -137,20 +137,20 @@ size = 13
 
 Saving is enough: colours, fonts and the keymap reach panes that are already open. A file that will
 not parse changes nothing and says why at the foot of the agent list, naming the value and what to
-write instead; a bad `[keymap]` or `[text]` line refuses only that block. `muster config check`
+write instead; a bad `[keymap]` or `[text]` line refuses only that block. `zeno config check`
 says the same from a terminal, and `docs/configuration.md` is every key.
 
 ## What is not built yet
 
-Muster is young, and these are the gaps worth knowing about before you install rather than
+Zeno is young, and these are the gaps worth knowing about before you install rather than
 after:
 
-- A pane dropped on a tab's caption lands where Muster puts it, as a column at the tab's right; to
+- A pane dropped on a tab's caption lands where Zeno puts it, as a column at the tab's right; to
   choose, drop it on a pane's edge once that tab is on screen.
-- Two windows cannot show the same tab. Muster's daemon draws each pane in one window at a time, so a
+- Two windows cannot show the same tab. Zeno's daemon draws each pane in one window at a time, so a
   tab is in exactly one window and moves between them rather than being shown in both.
 - A pane on its own cannot be dragged to another window; it goes with its tab.
 
-Muster is not a multiplexer, an agent framework, or a workflow: it gives you panes, states, sessions
+Zeno is not a multiplexer, an agent framework, or a workflow: it gives you panes, states, sessions
 and a scriptable surface, and has no opinion about how you run your agents. `AGENTS.md` is the
 project's own account of itself, and what to read before contributing.

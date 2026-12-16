@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790599791155,
   "creator": "Alexander Terp",
-  "description": "STALLED_WRITE (30 s, crates/muster-daemon/src/stream.rs) hangs up on a bridge whose stdout is not drained, which under a stalled window is the window's fault, not the bridge's. Since the bridge reattaches after a lost stream this costs a replay, not a surface. Worth a look beside the stall watch.",
+  "description": "STALLED_WRITE (30 s, crates/zeno-daemon/src/stream.rs) hangs up on a bridge whose stdout is not drained, which under a stalled window is the window's fault, not the bridge's. Since the bridge reattaches after a lost stream this costs a replay, not a surface. Worth a look beside the stall watch.",
   "id": "a_2YBZUGuxv",
   "position": "YyV",
   "title": "The daemon's 30 s stalled-write cut-off drops a bridge that is behind only because its window is",

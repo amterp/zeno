@@ -74,7 +74,7 @@ local function decorate(pane)
   if not ok and color then
     if not refused[color] then
       refused[color] = true
-      muster.log.warn("color_refused", {
+      zeno.log.warn("color_refused", {
         color = color, setting = family .. "_color",
         why = "Models in this family are drawn without a color until it is fixed. Set "
           .. "[plugins.models] " .. family .. "_color to red, green, yellow, blue, magenta, "
@@ -87,5 +87,5 @@ local function decorate(pane)
   if not ok then pane:undecorate(KEY) end
 end
 
-muster.watch_panes(
+zeno.watch_panes(
   { "pane.facts", "pane.session", "pane.harness", "pane.moved" }, { owned = true }, decorate)

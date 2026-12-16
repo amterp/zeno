@@ -1,7 +1,7 @@
 id = "spanning-tab-replicated-tree-with-foreign-leaves"
-question = "Where does Muster store the split tree of a tab that spans machines, and how does a daemon represent panes it does not run?"
+question = "Where does Zeno store the split tree of a tab that spans machines, and how does a daemon represent panes it does not run?"
 tags = ["architecture", "spanning-tabs", "daemon", "layout", "durability"]
-paths = ["crates/muster-core/src/spanning.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-daemon/src/persist.rs", "proto/muster_daemon.proto"]
+paths = ["crates/zeno-core/src/spanning.rs", "crates/zeno-daemon/src/session/layout.rs", "crates/zeno-daemon/src/persist.rs", "proto/zeno_daemon.proto"]
 
 [[revisions]]
 id = "uem2kzt5"

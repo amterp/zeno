@@ -11,8 +11,8 @@ import zipfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-CLI = "Contents/MacOS/muster-cli"
-DAEMON = "Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"
+CLI = "Contents/MacOS/zeno-cli"
+DAEMON = "Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"
 
 
 def executable(path, body):
@@ -25,12 +25,12 @@ def make_app(app, version):
     executable(app / CLI, f"""
 if [[ $1 == --version ]]; then
     echo ran >> "$HOME/cli"
-    echo "muster {version}"
+    echo "zeno {version}"
 else
-    printf '%s\\n' "$SHELL" "${{MUSTER_HOME:-}}" > "$HOME/checked-env"
+    printf '%s\\n' "$SHELL" "${{ZENO_HOME:-}}" > "$HOME/checked-env"
     echo '{{"daemons":[]}}'
 fi""")
-    executable(app / DAEMON, f'echo "muster-daemon {version} (release)"')
+    executable(app / DAEMON, f'echo "zeno-daemon {version} (release)"')
     with (app / "Contents/Info.plist").open("wb") as plist:
         plistlib.dump({"CFBundleShortVersionString": version}, plist)
 
@@ -40,39 +40,39 @@ class Release(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="install release ")
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        self.app = self.root / "Applications/Muster.app"
+        self.app = self.root / "Applications/Zeno.app"
         self.app.parent.mkdir()
         self.installer = self.root / "install-release"
         # Redirect just the install destination. No test can target the Mac's own app.
         script = (TOOLS / "install-release").read_text()
-        self.assertEqual(script.count("/Applications/Muster.app"), 1)
-        self.installer.write_text(script.replace("/Applications/Muster.app", f'"{self.app}"'))
+        self.assertEqual(script.count("/Applications/Zeno.app"), 1)
+        self.installer.write_text(script.replace("/Applications/Zeno.app", f'"{self.app}"'))
         self.installer.chmod(0o755)
         shutil.copy(TOOLS / "install-main", self.root)
         self.bin = self.root / "bin"
         executable(self.bin / "uname", "echo 'Darwin arm64'")
         executable(self.bin / "sw_vers", "echo 26.4")
         executable(self.bin / "codesign", """
-[[ "$*" == *dev.amterp.muster* && "$*" == *CV4835A2BN* && $FAIL != signature ]]""")
+[[ "$*" == *dev.amterp.zeno* && "$*" == *CV4835A2BN* && $FAIL != signature ]]""")
         executable(self.bin / "spctl", """
 [[ $FAIL != notarization ]] || exit 1
 echo 'source=Notarized Developer ID' >&2""")
         executable(self.bin / "pgrep", "exit 1")
-        executable(self.bin / "muster", "exit 1")
+        executable(self.bin / "zeno", "exit 1")
         executable(self.bin / "gh", """
-[[ "$*" == *github.com/amterp/muster* ]] || exit 2
+[[ "$*" == *github.com/amterp/zeno* ]] || exit 2
 case "$2" in
   view)
     [[ $FAIL != auth ]] || exit 1
     printf 'v2.0.0\\tsha256:%s\\n' "$DIGEST" ;;
   download)
-    [[ $3 == v2.0.0 && "$*" == *Muster-2.0.0-arm64.zip* ]] || exit 2
+    [[ $3 == v2.0.0 && "$*" == *Zeno-2.0.0-arm64.zip* ]] || exit 2
     touch "$HOME/download"
-    cp "$HOME/asset.zip" "${!#}/Muster-2.0.0-arm64.zip" ;;
+    cp "$HOME/asset.zip" "${!#}/Zeno-2.0.0-arm64.zip" ;;
   *) exit 2 ;;
 esac""")
         self.archive = self.root / "asset.zip"
-        source = self.root / "Muster.app"
+        source = self.root / "Zeno.app"
         make_app(source, "2.0.0")
         with zipfile.ZipFile(self.archive, "w") as asset:
             for file in source.rglob("*"):
@@ -82,13 +82,13 @@ esac""")
     def install(self, *args, fail="", ok=True):
         digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         env = dict(HOME=str(self.root), TMPDIR=str(self.root), SHELL="/bin/zsh",
-                   MUSTER_DAEMON_SOCKET=str(self.root / "custom/daemon/release.sock"),
+                   ZENO_DAEMON_SOCKET=str(self.root / "custom/daemon/release.sock"),
                    PATH=f"{self.bin}:{os.environ['PATH']}", FAIL=fail,
                    DIGEST="0" * 64 if fail == "checksum" else digest)
         run = subprocess.run([self.installer, *args], env=env, cwd=self.root,
                              text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
         self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
-        self.assertFalse(list(self.root.glob("muster-release.*")))
+        self.assertFalse(list(self.root.glob("zeno-release.*")))
         return run.stdout + run.stderr
 
     def test_first_install_and_no_downgrade(self):

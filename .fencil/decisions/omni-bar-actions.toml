@@ -1,7 +1,7 @@
 id = "omni-bar-actions"
 question = "Does the Cmd-K omni bar run actions as well as finding panes?"
 tags = ["ui", "shell", "keymap"]
-paths = ["crates/muster-core/src/input/bindings.rs", "Sources/MusterMac/MenuActions.swift", "Sources/MusterMac/Shortcuts.swift"]
+paths = ["crates/zeno-core/src/input/bindings.rs", "Sources/ZenoMac/MenuActions.swift", "Sources/ZenoMac/Shortcuts.swift"]
 
 [[revisions]]
 id = "o7xe8nwn"
@@ -10,8 +10,8 @@ recorded_by = "other"
 level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "Yes. The Cmd-K overlay is called the omni bar. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Muster's existing action list and menu metadata."
-why = "Muster ships actions with no default chord and will gain user-defined Lua actions; combining pane jump and command palette in one Cmd-K bar makes every action discoverable without adding a second overlay or rewriting the protocol."
+answer = "Yes. The Cmd-K overlay is called the omni bar. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Zeno's existing action list and menu metadata."
+why = "Zeno ships actions with no default chord and will gain user-defined Lua actions; combining pane jump and command palette in one Cmd-K bar makes every action discoverable without adding a second overlay or rewriting the protocol."
 review = "Quote summarizes the owner's earlier-today ruling from the session notes rather than a raw verbatim transcript; confirm if desired."
 
   [[revisions.evidence]]
@@ -28,8 +28,8 @@ recorded_by = "other"
 level = "owner-decided"
 proposed_by = "owner"
 reversibility = "two-way"
-answer = "Yes. The omni bar ships on cmd+p (leaving cmd+k as clear_screen), with cmd+shift+p optionally opening it prefilled with `>` for actions. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Muster's existing action list and menu metadata."
-why = "Muster ships actions with no default chord and supports user-defined Lua actions; combining pane jump and command palette in one bar makes every action discoverable. Putting it on cmd+p preserves terminal muscle memory for cmd+k clear_screen while keeping quick pane jumping a two-key chord without Shift."
+answer = "Yes. The omni bar ships on cmd+p (leaving cmd+k as clear_screen), with cmd+shift+p optionally opening it prefilled with `>` for actions. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Zeno's existing action list and menu metadata."
+why = "Zeno ships actions with no default chord and supports user-defined Lua actions; combining pane jump and command palette in one bar makes every action discoverable. Putting it on cmd+p preserves terminal muscle memory for cmd+k clear_screen while keeping quick pane jumping a two-key chord without Shift."
 change = "Moved the omni bar default chord from cmd+k to cmd+p so cmd+k stays clear_screen."
 
   [[revisions.evidence]]

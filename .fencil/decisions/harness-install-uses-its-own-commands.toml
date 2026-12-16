@@ -1,7 +1,7 @@
 id = "harness-install-uses-its-own-commands"
-question = "How does `muster harness install` change a harness's configuration?"
+question = "How does `zeno harness install` change a harness's configuration?"
 tags = ["harnesses", "adapters", "install"]
-paths = ["crates/muster-cli/src/harness.rs", "crates/muster-adapters/src/directory.rs", "extras/harnesses/*/adapter.toml"]
+paths = ["crates/zeno-cli/src/harness.rs", "crates/zeno-adapters/src/directory.rs", "extras/harnesses/*/adapter.toml"]
 
 [[revisions]]
 id = "lmy4xz04"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-`muster harness install` runs the harness's own plugin commands through `install.run` or a declared install helper (`harness-adapter-helpers`). Muster never edits a harness's configuration files in place. Steps that no harness command performs, such as adding a statusline entry or symlinking an OpenCode plugin, are printed for the user via `install.then`.
+`zeno harness install` runs the harness's own plugin commands through `install.run` or a declared install helper (`harness-adapter-helpers`). Zeno never edits a harness's configuration files in place. Steps that no harness command performs, such as adding a statusline entry or symlinking an OpenCode plugin, are printed for the user via `install.then`.
 '''
 why = '''
 Invoking a harness's own CLI avoids clobbering configuration files managed by dotfiles or external tools while staying safe across harness upgrades. Rejected: editing a harness's config files in place risks overwriting user-managed settings and breaks when a harness changes its config format.

@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790597570938,
   "creator": "Alexander Terp",
-  "description": "Configured daemons that cannot be attached are retried on the reconnect backoff for as long as Muster runs. A daemon whose start can never succeed (a missing binary, a config naming a host that does not exist) keeps retrying and logging. Some failures could be told apart as permanent and stop, with the problem saying why.",
+  "description": "Configured daemons that cannot be attached are retried on the reconnect backoff for as long as Zeno runs. A daemon whose start can never succeed (a missing binary, a config naming a host that does not exist) keeps retrying and logging. Some failures could be told apart as permanent and stop, with the problem saying why.",
   "id": "a_2YAdjHjmh",
   "position": "Yya",
   "title": "A daemon whose start can never succeed is retried forever",

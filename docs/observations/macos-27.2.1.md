@@ -4,9 +4,9 @@ What happens to a pane's permissions when the app its daemon was started from is
 deleted, and what gives them back.
 
 Measured 2026-12-14 on macOS 27.2.1 / arm64. `tools/tcc-probe/handoff` builds throwaway apps in the
-shape of Muster's, hands over from one daemon to another, and records which app macOS charges each
+shape of Zeno's, hands over from one daemon to another, and records which app macOS charges each
 part to. Its transcript is `corpus/macos-27.2.1/handoff-app-gone.txt`. Section 3 reads
-`app-deleted-volume.txt` beside it, the log of a Muster this happened to.
+`app-deleted-volume.txt` beside it, the log of a Zeno this happened to.
 
 `macos-26.4.1.md` explains the responsible process and why Launch Services starts the daemon. Both
 still hold. This file corrects its section 9, which found that panes keep their app through a handoff
@@ -38,12 +38,12 @@ and its panes inherit them too. tccd opens the file by its id, and falls back to
 | is deleted, with nothing at its path | **the program asking, by its own path** |
 | is deleted, with a link at its path to the new app | the outer app |
 
-The outer app is the one the helper is nested in, as `MusterDaemon.app` is in `Muster.app`. The moved
+The outer app is the one the helper is nested in, as `ZenoDaemon.app` is in `Zeno.app`. The moved
 and replaced rows name the helper itself only because the probe moves it out of its outer app, or
-replaces it without signing the outer app again. An update moves `Muster.app` whole.
+replaces it without signing the outer app again. An update moves `Zeno.app` whole.
 
 The fifth row is the fault. tccd logs `Failed to fetch responsible file descriptor: [2: No such file or
-directory]` and a grant given to Muster is not consulted.
+directory]` and a grant given to Zeno is not consulted.
 
 So an update that keeps the helper's name does no harm, and one that renames it breaks every open pane
 once the old copy of the app is deleted. Until then nothing is wrong, which can put days between the
@@ -51,7 +51,7 @@ update and the first refusal.
 
 ## 3. What the refusal looks like
 
-Muster 0.32.0 renamed `MusterSessions.app` to `MusterDaemon.app`. On one machine, 153 processes were
+Zeno 0.32.0 renamed `ZenoSessions.app` to `ZenoDaemon.app`. On one machine, 153 processes were
 still charged to the old name on 2026-12-14. What they met on an external drive depended on the program,
 since each was judged by its own path:
 
@@ -60,7 +60,7 @@ since each was judged by its own path:
 - `mkdir` and `diskutil` were refused with no prompt. tccd logs `Policy disallows prompt` for programs
   that ship with macOS. They print "Operation not permitted", which reads as a failing drive.
 
-**Full Disk Access for MusterDaemon did not reach an open pane.** Two minutes after it was turned on, a
+**Full Disk Access for ZenoDaemon did not reach an open pane.** Two minutes after it was turned on, a
 program in a pane asked for it, was judged by its own path, and was refused.
 
 **Access to the drive came back anyway, and why is not known.** After the volume was mounted again, one
@@ -78,7 +78,7 @@ lets a process change what it is charged to: the pid, the parent and the open de
 In the `-own` rows of the transcript the new daemon does this as it starts. It and the panes it makes
 are then charged to the new app, by the call in section 1. tccd judged the daemon as the outer app, as
 it judged one Launch Services started. It logged no check for the new panes in these rows, so that a
-grant to Muster reaches them is inferred: in the `opened` rows, a pane charged to the same app was
+grant to Zeno reaches them is inferred: in the `opened` rows, a pane charged to the same app was
 judged as the outer app.
 
 It changes nothing for processes already running. A pane that lived through the handoff stays charged

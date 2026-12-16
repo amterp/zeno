@@ -23,7 +23,7 @@
   ],
   "created_at_millis": 1796787872599,
   "creator": "Alexander Terp",
-  "description": "When Muster compacts a pane whose previous turn had an unseen finish, the window forgets the finish once the pane reads working (Attention::observed), and restoring finished_unseen when the compaction ends raises a second Done alert - even if the person looked at the pane during compaction. Found during review of 79c7c48f6.",
+  "description": "When Zeno compacts a pane whose previous turn had an unseen finish, the window forgets the finish once the pane reads working (Attention::observed), and restoring finished_unseen when the compaction ends raises a second Done alert - even if the person looked at the pane during compaction. Found during review of 79c7c48f6.",
   "id": "a_3E41ke2mK",
   "position": "Yn7",
   "provenance": "agent-approved",

@@ -1,7 +1,7 @@
 id = "unguarded-compaction-outlives-new-session"
 question = "What happens to a compaction or a clear queued with no guard when its pane's agent begins a new session before it is typed?"
 tags = ["daemon", "compaction"]
-paths = ["crates/muster-daemon/src/compaction.rs"]
+paths = ["crates/zeno-daemon/src/compaction.rs"]
 
 [[revisions]]
 id = "k88ne5w4"

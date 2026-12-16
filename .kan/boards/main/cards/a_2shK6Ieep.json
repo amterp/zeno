@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3EGKTeKrC",
-      "body": "Fixed on main (02154c3a2): daemon arranging test matches the rename-reply PaneChanged event by pane id and assigned name before asserting the retained program title. Passed 5/5 alone and in full ./dev gate (muster-daemon:daemon green); reviewed by Antigravity gemini-4-neon medium (no issues).",
+      "body": "Fixed on main (02154c3a2): daemon arranging test matches the rename-reply PaneChanged event by pane id and assigned name before asserting the retained program title. Passed 5/5 alone and in full ./dev gate (zeno-daemon:daemon green); reviewed by Antigravity gemini-4-neon medium (no issues).",
       "author": "Alexander Terp",
       "created_at_millis": 1796817191664
     }
   ],
   "created_at_millis": 1793630732134,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-11-02 once in a full gate on the Mac mini at load 17 to 31 (other agents' builds), on branch reopen-closed-pane, and it passed run alone straight after. It failed at crates/muster-daemon/tests/daemon/arranging.rs:420: the first event in the rename's answer was a PaneChanged for \"a\" with no label, `(None, \"first working build\")`, where the test expects the rename's own `(Some(\"🤖 A\"), \"first working build\")`.\n\nSo the answer carried another PaneChanged for the same pane ahead of the rename's, likely one the title change or a state change queued just before the rename landed. The test reads `asked.events[0]` and assumes it is the rename's. Have it look for the PaneChanged that carries the label, or wait until the title's change has been announced before renaming.",
+  "description": "Seen 2026-11-02 once in a full gate on the Mac mini at load 17 to 31 (other agents' builds), on branch reopen-closed-pane, and it passed run alone straight after. It failed at crates/zeno-daemon/tests/daemon/arranging.rs:420: the first event in the rename's answer was a PaneChanged for \"a\" with no label, `(None, \"first working build\")`, where the test expects the rename's own `(Some(\"🤖 A\"), \"first working build\")`.\n\nSo the answer carried another PaneChanged for the same pane ahead of the rename's, likely one the title change or a state change queued just before the rename landed. The test reads `asked.events[0]` and assumes it is the rename's. Have it look for the PaneChanged that carries the label, or wait until the title's change has been announced before renaming.",
   "id": "a_2shK6Ieep",
   "position": "Yml",
   "provenance": "agent-approved",

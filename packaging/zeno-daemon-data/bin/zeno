@@ -1,0 +1,14 @@
+#!/bin/sh
+# Zeno's, and not Ghostty's (README.md). Ghostty's shell integration appends this directory to
+# a pane's PATH once the login profile has run, which a PATH the daemon hands a shell does not
+# survive: Debian's /etc/profile sets PATH outright. So `zeno` is found here too, and runs the
+# one in Zeno's own commands directory, which is the one a pane would have found first.
+commands="${ZENO_HOME:-$HOME/.zeno}/bin"
+if [ -x "$commands/zeno" ]; then
+    exec "$commands/zeno" "$@"
+fi
+echo "zeno: there is no $commands/zeno for this to run." >&2
+echo "  Impact: nothing Zeno's CLI does is reachable from this pane by that name." >&2
+echo "  Fix: open Zeno once on this machine, or attach it from a Zeno window over ssh;" >&2
+echo "  either puts the CLI there." >&2
+exit 127

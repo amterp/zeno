@@ -1,6 +1,6 @@
 # Codex 0.154.0
 
-What Codex does that Muster acts on: the hooks it fires and when, what its screen shows at its
+What Codex does that Zeno acts on: the hooks it fires and when, what its screen shows at its
 composer, what its sandbox lets a command reach, what it asks before a session starts, how its
 sessions are named, what it does with a line typed while it works, what reaches its model from a
 hook, how it counts its context, and what `codex queue` does.
@@ -137,7 +137,7 @@ and then no hook for over three minutes, showing "Reconnecting... waiting for ne
 working line with its title spinning (`api-error.txt`). What it fires once it stops retrying was
 not reached.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 - Codex's adapter reports state through hooks, as Claude Code's does, from the same daemon verb:
   `UserPromptSubmit` and `PostToolUse` working, `PermissionRequest` blocked, and `Stop` and
@@ -146,7 +146,7 @@ not reached.
   line above the footer, and nothing else on screen (section 2). A ring, one paste and a Return,
   is sent as a prompt (`hooks.txt`), once Codex has finished drawing: the doorbell rings an idle
   agent only after half a second with nothing drawn (section 2).
-- A sandboxed Codex cannot run `muster` without the sandbox's network; its hooks can (section 3).
+- A sandboxed Codex cannot run `zeno` without the sandbox's network; its hooks can (section 3).
   `extras/codex/README.md` says so.
 - `extras/` carries Codex's marketplace beside Claude Code's, so each harness is offered only its
   own plugin (section 4).

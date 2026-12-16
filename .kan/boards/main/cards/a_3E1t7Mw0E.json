@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1796782774136,
   "creator": "Alexander Terp",
-  "description": "On Codex v0.174.0, an empty prompt (`› Ask Codex to do anything`) is misread as holding typed text (`──── GPT-6.2-Sol high · ...`), so wakes are held ('its prompt holds something typed and not sent') and `muster pane send --confirm` refuses. Seen both on a fresh helper pane and after its first turn.\n\nFix: bound Codex's prompt region above its bottom divider in `extras/harnesses/codex` and treat the placeholder line as empty; add a captured screen of Codex 0.174's idle prompt to the detection corpus. From tooling feedback a_3BeFfDB4C.",
+  "description": "On Codex v0.174.0, an empty prompt (`› Ask Codex to do anything`) is misread as holding typed text (`──── GPT-6.2-Sol high · ...`), so wakes are held ('its prompt holds something typed and not sent') and `zeno pane send --confirm` refuses. Seen both on a fresh helper pane and after its first turn.\n\nFix: bound Codex's prompt region above its bottom divider in `extras/harnesses/codex` and treat the placeholder line as empty; add a captured screen of Codex 0.174's idle prompt to the detection corpus. From tooling feedback a_3BeFfDB4C.",
   "id": "a_3E1t7Mw0E",
   "position": "Ynq",
   "provenance": "agent-approved",

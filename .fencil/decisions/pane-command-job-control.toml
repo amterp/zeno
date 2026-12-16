@@ -1,7 +1,7 @@
 id = "pane-command-job-control"
 question = "Does a pane's requested command keep running through the job-control shell wrapper, given the macOS SIGTTOU race it exposes?"
 tags = ["daemon", "pty", "macos", "testing"]
-paths = ["crates/muster-daemon/src/spawn.rs"]
+paths = ["crates/zeno-daemon/src/spawn.rs"]
 
 [[revisions]]
 id = "42kkbzpv"

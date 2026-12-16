@@ -1,4 +1,4 @@
-# Muster's release, on a version tag.
+# Zeno's release, on a version tag.
 #
 # One job, and the same shape as the gate: everything above the last two steps
 # exists only to put a toolchain or a credential where `./dev` expects to find
@@ -34,9 +34,9 @@
 # Signing credentials come from these and never from a local keychain, which is
 # what makes the release reproducible by somebody who is not the author. Running
 # the same thing on your own machine is the other way round: store the App Store
-# Connect key once with `xcrun notarytool store-credentials muster-notary`, and
+# Connect key once with `xcrun notarytool store-credentials zeno-notary`, and
 # `./dev --notarize` finds it without a key file existing anywhere. Set
-# MUSTER_NOTARY_PROFILE to use a profile under a different name.
+# ZENO_NOTARY_PROFILE to use a profile under a different name.
 
 name: release
 
@@ -183,7 +183,7 @@ jobs:
           KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
-          keychain="$RUNNER_TEMP/muster-signing.keychain-db"
+          keychain="$RUNNER_TEMP/zeno-signing.keychain-db"
           cert="$RUNNER_TEMP/certificate.p12"
           echo "$CERT_P12" | base64 --decode > "$cert"
 
@@ -207,27 +207,27 @@ jobs:
           # The name the release's daemon and app agree on for their socket. Without it
           # every build is named for the checkout it came from, and two released versions
           # could not find each other's daemon.
-          MUSTER_INSTALL: release
-          MUSTER_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          MUSTER_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          MUSTER_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          ZENO_INSTALL: release
+          ZENO_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          ZENO_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          ZENO_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
         run: |
           set -euo pipefail
           # notarytool wants a path, so the key has to land on disk. Outside the
           # workspace, so nothing can sweep it into the artifact.
-          export MUSTER_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
-          echo "$NOTARY_KEY" | base64 --decode > "$MUSTER_NOTARY_KEY"
-          chmod 600 "$MUSTER_NOTARY_KEY"
+          export ZENO_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          echo "$NOTARY_KEY" | base64 --decode > "$ZENO_NOTARY_KEY"
+          chmod 600 "$ZENO_NOTARY_KEY"
           ./dev --bundle --notarize
-          rm -f "$MUSTER_NOTARY_KEY"
+          rm -f "$ZENO_NOTARY_KEY"
 
       # What a person's machine will conclude, asked before publishing rather
       # than after. `-t exec` is Gatekeeper's own question about an application.
       - name: Verify the stapled bundle
         run: |
           set -euo pipefail
-          app=.build/release/Muster.app
+          app=.build/release/Zeno.app
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv --verbose=4 "$app" 2>&1 | grep -E 'Authority|TeamIdentifier|flags'
           spctl -a -vv -t exec "$app"
@@ -245,7 +245,7 @@ jobs:
             exit 1
           fi
           version="${GITHUB_REF_NAME#v}"
-          archive=".build/Muster-${version}-arm64.zip"
+          archive=".build/Zeno-${version}-arm64.zip"
           sha=$(shasum -a 256 "$archive" | cut -d' ' -f1)
           # What somebody updating has to know, written for this version and
           # read before the install lines. Most versions have none.
@@ -258,11 +258,11 @@ jobs:
           # Keep the artifact checksum in the release body so verification and
           # local cask tracking can check the downloaded archive against it.
           gh release create "$GITHUB_REF_NAME" "$archive" \
-            --title "Muster $version" \
+            --title "Zeno $version" \
             --generate-notes \
             --notes "${notes}Apple Silicon, macOS 26.4 or newer. Notarized and stapled.
 
-          From a current Muster checkout with \`gh\` authenticated and \`rad\` on \`PATH\`:
+          From a current Zeno checkout with \`gh\` authenticated and \`rad\` on \`PATH\`:
 
           \`\`\`
           ./tools/install-release
@@ -275,5 +275,5 @@ jobs:
       - name: Remove the signing keychain
         if: always()
         run: |
-          security delete-keychain "$RUNNER_TEMP/muster-signing.keychain-db" || true
+          security delete-keychain "$RUNNER_TEMP/zeno-signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8"

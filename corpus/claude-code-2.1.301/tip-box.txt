@@ -2,7 +2,7 @@ How Claude Code 2.1.301 draws its tip box, the "Heads up" it sometimes leaves un
 line, and where that box sits relative to the prompt.
 
 Captured 2026-10-17 at about 10:40 local time on macOS, from a Claude Code 2.1.301 pane sitting
-idle in Muster 0.16.0, by `muster pane read`, which returned the pane's 39 rows at 198 columns.
+idle in Zeno 0.16.0, by `zeno pane read`, which returned the pane's 39 rows at 198 columns.
 Not recorded by `tools/detection-capture.py`: this is the pane's text as a read returned it, not
 the bytes Claude Code wrote. The session belonged to another project, so everything that would
 name it is replaced: the turn's output above the done line, the tip's one line of text, the

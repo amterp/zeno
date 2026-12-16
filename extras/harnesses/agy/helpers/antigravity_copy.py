@@ -1,4 +1,4 @@
-"""What the differs and refresh helpers share: where Antigravity keeps its copy of Muster's
+"""What the differs and refresh helpers share: where Antigravity keeps its copy of Zeno's
 plugin, and whether that copy is this directory's."""
 
 import json
@@ -10,15 +10,15 @@ import sys
 import time
 from pathlib import Path
 
-NAME = "muster"
-# The directory as Muster names it, so that a refresh installs from the path an install does.
-HERE = os.environ.get("MUSTER_HARNESS_DIR") or Path(__file__).resolve().parent.parent
+NAME = "zeno"
+# The directory as Zeno names it, so that a refresh installs from the path an install does.
+HERE = os.environ.get("ZENO_HARNESS_DIR") or Path(__file__).resolve().parent.parent
 PLUGIN = Path(HERE) / "plugin"
-# Under the ten seconds Muster gives a differs helper, so a step that hangs is stopped here, with
-# what it started, and said, rather than the whole helper being stopped by Muster.
+# Under the ten seconds Zeno gives a differs helper, so a step that hangs is stopped here, with
+# what it started, and said, rather than the whole helper being stopped by Zeno.
 STEP_SECONDS = 8
-# When every step must have ended: before the shortest limit Muster gives a helper using this
-# module, differs's ten seconds, since a step runs in a process group of its own, which Muster
+# When every step must have ended: before the shortest limit Zeno gives a helper using this
+# module, differs's ten seconds, since a step runs in a process group of its own, which Zeno
 # stopping this helper would not reach. A refresh, with a minute, sets its own.
 deadline = time.monotonic() + 9
 
@@ -92,7 +92,7 @@ def run(words):
 def stop_group(step):
     """Kills `step`'s process group, reaps the step, then kills the group again every 10 ms until
     nothing is left in it, for at most a second: a child mid-fork when the first signal arrived
-    can leave one behind (as Muster's own run_within does)."""
+    can leave one behind (as Zeno's own run_within does)."""
     # macOS answers EPERM rather than ESRCH for a group whose members have all exited but are not
     # yet reaped, which happens once the step's children are left to launchd.
     try:
@@ -114,7 +114,7 @@ def stop_group(step):
 
 
 def copy_now(root):
-    """Antigravity's copy of Muster's plugin, or None when it keeps none: the one it lists, as
+    """Antigravity's copy of Zeno's plugin, or None when it keeps none: the one it lists, as
     `refresh` replaces, so that a check and a refresh read the same copy. Only with no `agy` to
     ask, where Antigravity installs one."""
     if shutil.which("agy") is None:
@@ -124,7 +124,7 @@ def copy_now(root):
 
 
 def installed(root):
-    """Antigravity's own account of Muster's plugin: (its copy, whether it is enabled), or None
+    """Antigravity's own account of Zeno's plugin: (its copy, whether it is enabled), or None
     when Antigravity lists no plugin of that name."""
     listing = run(["agy", "plugin", "list", "--json"])
     try:
@@ -141,18 +141,18 @@ def installed(root):
         if name != NAME:
             continue
         if found is not None:
-            raise Trouble("Antigravity listed the Muster plugin twice.")
+            raise Trouble("Antigravity listed the Zeno plugin twice.")
         path = entry.get("path")
         if not isinstance(path, str):
-            raise Trouble("Antigravity listed Muster without a path")
+            raise Trouble("Antigravity listed Zeno without a path")
         copy = copy_in(root, Path(path))
         if copy is None:
             raise Trouble(
-                "Antigravity listed Muster outside its plugins directory or at an invalid path"
+                "Antigravity listed Zeno outside its plugins directory or at an invalid path"
             )
         enabled = entry.get("enabled")
         if not isinstance(enabled, bool):
-            raise Trouble("Antigravity did not say whether Muster is enabled")
+            raise Trouble("Antigravity did not say whether Zeno is enabled")
         found = (copy, enabled)
     return found
 

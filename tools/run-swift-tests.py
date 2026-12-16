@@ -30,7 +30,7 @@ from test_environment import test_environment
 
 # Past this many tests in progress, their names do not tell which one hung.
 MOST_NAMED_HUNG = 10
-CORE_PANIC = "muster: the core panicked answering a request, so this one went unanswered."
+CORE_PANIC = "zeno: the core panicked answering a request, so this one went unanswered."
 PANIC_HEADER = re.compile(r"^thread .* panicked at ", re.MULTILINE)
 
 
@@ -53,7 +53,7 @@ class Ran:
     """One run of `swift test`."""
 
     def __init__(self, *arguments, alone=False):
-        with tempfile.TemporaryDirectory(prefix="muster-swift-tests-") as directory:
+        with tempfile.TemporaryDirectory(prefix="zeno-swift-tests-") as directory:
             stream = Path(directory, "events.jsonl")
             printed = Path(directory, "printed")
             # A file rather than a pipe, which a program the tests left behind could hold open.

@@ -5,7 +5,7 @@ calling thread, which for an embedder is the main thread. Those threads
 push to the app mailbox with no timeout when it is full, only the main
 thread drains it (ghostty_app_tick), and the IO thread joins its reader
 on the way out. So a main thread that let the mailbox fill and then
-freed a surface waits on itself for good. Muster's window did, for three
+freed a surface waits on itself for good. Zeno's window did, for three
 hours, while the machine was swapping and seven agents were setting
 titles and progress faster than the stalled main thread could drain.
 
@@ -37,7 +37,7 @@ keep servicing the main queue until then.
 Not purely additive: Surface.deinit is split into stopThreads and
 deinitStopped, which it calls in order, so its behavior is unchanged but
 a re-pin can conflict there. Otherwise one new function; ghostty_surface_free
-is unchanged. Muster carries this for good rather than sending it upstream.
+is unchanged. Zeno carries this for good rather than sending it upstream.
 
 diff --git a/include/ghostty.h b/include/ghostty.h
 index 83fe7152..63190e09 100644

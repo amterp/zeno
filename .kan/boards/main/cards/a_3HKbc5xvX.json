@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797270673682,
   "creator": "Alexander Terp",
-  "description": "The fix that moves a daemon's own floats to the name the config gives it covers this machine's daemon only. Floats on an SSH machine renamed in the config stay filed under the old name, so the app finds no place for them and hides them. Read from the code (WorkspaceState::put_shared in crates/muster-daemon/src/workspace/state.rs), not tested. First test: it fixes a defect.",
+  "description": "The fix that moves a daemon's own floats to the name the config gives it covers this machine's daemon only. Floats on an SSH machine renamed in the config stay filed under the old name, so the app finds no place for them and hides them. Read from the code (WorkspaceState::put_shared in crates/zeno-daemon/src/workspace/state.rs), not tested. First test: it fixes a defect.",
   "id": "a_3HKbc5xvX",
   "position": "YzO",
   "provenance": "agent-approved",

@@ -1,7 +1,7 @@
 id = "harness-session-prompt-commands"
-question = "How does `muster-daemon` deliver session renames and compactions into a running harness?"
+question = "How does `zeno-daemon` deliver session renames and compactions into a running harness?"
 tags = ["harnesses", "daemon", "naming", "compaction"]
-paths = ["crates/muster-daemon/src/session_name.rs", "crates/muster-daemon/src/messages/renames.rs", "crates/muster-daemon/src/messages/compacts.rs", "crates/muster-detect/src/manifest.rs", "crates/muster-core/src/config.rs"]
+paths = ["crates/zeno-daemon/src/session_name.rs", "crates/zeno-daemon/src/messages/renames.rs", "crates/zeno-daemon/src/messages/compacts.rs", "crates/zeno-detect/src/manifest.rs", "crates/zeno-core/src/config.rs"]
 
 [[revisions]]
 id = "sqm9cp13"

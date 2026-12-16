@@ -1,8 +1,8 @@
 {
   "concept": "conversation",
   "source": "authored",
-  "citation": "MIP-9, section 1 (docs/mip/0009-group-conversation.md): messages to the human stand out, a run of messages that woke nobody but agents folds into one line, a line marks where unread messages begin, joins, leaves, pauses and policy changes are merged one-line rows, @muster's messages take no Reply, a body over 40 lines shows its first 40, and dividers are dated yyyy-mm-dd. Folding only runs of two or more, a membership row or a new day ending a run, and judging a policy-woken message by the group's current policy are the implementation's own reading.",
-  "why": "The thread is what lets the human find the two messages that were for them without reading the other forty. A message for the human folded away, an unread line in the wrong place, or a Reply offered to Muster each fails quietly: nothing crashes, and the human misses a question or answers nobody.",
+  "citation": "MIP-9, section 1 (docs/mip/0009-group-conversation.md): messages to the human stand out, a run of messages that woke nobody but agents folds into one line, a line marks where unread messages begin, joins, leaves, pauses and policy changes are merged one-line rows, @zeno's messages take no Reply, a body over 40 lines shows its first 40, and dividers are dated yyyy-mm-dd. Folding only runs of two or more, a membership row or a new day ending a run, and judging a policy-woken message by the group's current policy are the implementation's own reading.",
+  "why": "The thread is what lets the human find the two messages that were for them without reading the other forty. A message for the human folded away, an unread line in the wrong place, or a Reply offered to Zeno each fails quietly: nothing crashes, and the human misses a question or answers nobody.",
   "cases": [
     {
       "name": "the header names the machine keeping a group copied from another",
@@ -183,12 +183,12 @@
       }
     },
     {
-      "name": "Muster's messages are rows of their own with no Reply",
-      "why": "@muster is never an addressee, so a Reply to it could only be refused; and its notices are about the group, so they do not fold among agents' messages.",
+      "name": "Zeno's messages are rows of their own with no Reply",
+      "why": "@zeno is never an addressee, so a Reply to it could only be refused; and its notices are about the group, so they do not fold among agents' messages.",
       "given": {
         "entries": [
           { "seq": 1, "author": "otter", "to": ["heron"] },
-          { "seq": 2, "author": "@muster", "body": "heron has not read #1" },
+          { "seq": 2, "author": "@zeno", "body": "heron has not read #1" },
           { "seq": 3, "author": "heron", "to": ["otter"] }
         ]
       },
@@ -196,7 +196,7 @@
         "rows": [
           { "divider": "1970-01-01" },
           { "message": 1, "author": "otter", "to": ["heron"] },
-          { "message": 2, "author": "Muster", "no_reply": true, "muster": true },
+          { "message": 2, "author": "Zeno", "no_reply": true, "zeno": true },
           { "message": 3, "author": "heron", "to": ["otter"] }
         ]
       }

@@ -41,7 +41,7 @@ match sys.argv[1:]:
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="muster-devenv-test-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-devenv-test-") as directory:
         root = Path(directory)
         devenv = root / "checkout" / "devenv"
         (devenv / ".ssh").mkdir(parents=True)

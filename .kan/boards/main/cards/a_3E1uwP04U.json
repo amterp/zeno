@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-window-json-omits",
+  "alias": "zeno-window-json-omits",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -9,30 +9,30 @@
   "comments": [
     {
       "id": "c_3E1uwwumf",
-      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (changes `muster window --json` output contract across windows). Recommendation: approve so plain and `--json` cover the same windows.",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (changes `zeno window --json` output contract across windows). Recommendation: approve so plain and `--json` cover the same windows.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782844469
     },
     {
       "id": "c_3E2vN4kjt",
-      "body": "Owner approved 2026-12-08: include all windows' panes in muster window --json consistently with plain muster window.",
+      "body": "Owner approved 2026-12-08: include all windows' panes in zeno window --json consistently with plain zeno window.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785243940
     },
     {
       "id": "c_3E9oOtyLQ",
-      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). muster window --json .panes[] now includes every pane plain muster window lists (this window's, other windows', and hidden panes) with a window field on each row; docs updated to use .panes[] instead of [.panes[], .hidden[].panes[]].",
+      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). zeno window --json .panes[] now includes every pane plain zeno window lists (this window's, other windows', and hidden panes) with a window field on each row; docs updated to use .panes[] instead of [.panes[], .hidden[].panes[]].",
       "author": "Alexander Terp",
       "created_at_millis": 1796801658953
     }
   ],
   "created_at_millis": 1796782844329,
   "creator": "Alexander Terp",
-  "description": "Plain `muster window` lists panes across all open windows, whereas `muster window --json` only includes the current window's panes in `.panes[]` and silently omits active panes in other windows.\n\nProposal: make `muster window --json` consistent with plain `muster window` (include all windows' panes or structure all windows consistently). From tooling feedback a_3DnIhIGaq.",
+  "description": "Plain `zeno window` lists panes across all open windows, whereas `zeno window --json` only includes the current window's panes in `.panes[]` and silently omits active panes in other windows.\n\nProposal: make `zeno window --json` consistent with plain `zeno window` (include all windows' panes or structure all windows consistently). From tooling feedback a_3DnIhIGaq.",
   "id": "a_3E1uwP04U",
   "position": "YnS",
   "provenance": "approved",
-  "title": "muster window --json omits other windows' panes that plain muster window prints",
+  "title": "zeno window --json omits other windows' panes that plain zeno window prints",
   "type": "bug",
   "updated_at_millis": 1797172261906,
   "history": [

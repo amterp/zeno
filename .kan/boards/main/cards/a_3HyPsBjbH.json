@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1797365553584,
   "creator": "Alexander Terp",
-  "description": "With a pane zoomed, the titlebar reads `muster · \u003cpane-id\u003e · zoomed (2 of 3)`, which the person found neither useful nor good-looking. Decide what belongs there, if anything: other metadata, or a minimal titlebar merged into the chrome (`Sources/MusterMac/MusterWindow.swift`).\n\nRaised from tooling feedback a_3HwmPIQ3E (2026-12-15).",
+  "description": "With a pane zoomed, the titlebar reads `zeno · \u003cpane-id\u003e · zoomed (2 of 3)`, which the person found neither useful nor good-looking. Decide what belongs there, if anything: other metadata, or a minimal titlebar merged into the chrome (`Sources/ZenoMac/ZenoWindow.swift`).\n\nRaised from tooling feedback a_3HwmPIQ3E (2026-12-15).",
   "id": "a_3HyPsBjbH",
   "position": "Zzzzz",
   "provenance": "approved",

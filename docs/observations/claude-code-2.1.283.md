@@ -1,20 +1,20 @@
 # Claude Code 2.1.283
 
 What Claude Code does with a message that reaches a session's wake socket from a process that is
-not one of that session's children, which is what `muster-daemon` is to every Claude session it
+not one of that session's children, which is what `zeno-daemon` is to every Claude session it
 wakes (MIP-4, section 6). Sections 4 and 5 add what its hooks can do instead, which the hooks
 adapter rests on.
 
 Measured 2026-09-28 on macOS 26.4.1 / arm64, with Claude Code 2.1.283 logged in to a Claude Max
 account and running Haiku 4.5, by
-`crates/muster-daemon/tests/daemon/claude_code_wake_socket.rs`
-(`MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code`). Each session runs in a pane of a daemon the
-test started, with `MUSTER_PANE` removed from its environment. The sender is the test process
+`crates/zeno-daemon/tests/daemon/claude_code_wake_socket.rs`
+(`ZENO_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code`). Each session runs in a pane of a daemon the
+test started, with `ZENO_PANE` removed from its environment. The sender is the test process
 itself, which is neither the session nor any child of it. The transcripts are
 `corpus/claude-code-2.1.283/wake-socket-*.txt`, summarized in `wake-socket.json`, and every claim below reads
 off one of them. Raised by MIP-4's "What is not yet verified" and kan `a_2Y3OZzZl4`.
 
-Without `MUSTER_RECORD_CLAUDE_WAKE_SOCKET`, the same test holds the installed Claude Code to the newest
+Without `ZENO_RECORD_CLAUDE_WAKE_SOCKET`, the same test holds the installed Claude Code to the newest
 `wake-socket.json`, so `./dev --claude-code` fails when an update changes any outcome below.
 
 ## 1. A session that prompts for permissions delivers it; one that bypasses them holds it
@@ -54,7 +54,7 @@ session does not see.
 
 ## 4. An `asyncRewake` `Stop` hook wakes an idle session, until the hook's timeout ends it
 
-Measured on the same machine and version by `crates/muster-daemon/tests/daemon/claude_code_hooks.rs`,
+Measured on the same machine and version by `crates/zeno-daemon/tests/daemon/claude_code_hooks.rs`,
 in a session bypassing permission prompts, as workers run. Its only hook is a `Stop` hook marked
 `asyncRewake`, a script that waits until the test tells it to exit and with which code, and says
 on stderr to touch a file, which is how the test sees the model act on it.
@@ -92,7 +92,7 @@ additional context: <text>`. The other wrote to stderr and exited 2, which it re
 `PostToolUse:Bash hook blocking error from command: "<command>": [<command>]: <text>`. Both arrive
 as system reminders after the tool's result, before the model's next step.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 The wake socket adapter stays the default, and sends no auth line. It wakes every Claude session that
 prompts for permissions, which includes `auto` mode, with nothing configured. A session started
@@ -105,7 +105,7 @@ its hook is the session's own child.
 Since the token verifies nothing here, the daemon neither sends nor keeps it: a participant's
 wake socket is its socket path alone.
 
-The hooks adapter's `Stop` hook is `muster msg wait --due >&2 && exit 2; exit 0`, marked
+The hooks adapter's `Stop` hook is `zeno msg wait --due >&2 && exit 2; exit 0`, marked
 `asyncRewake` and given a `timeout` of a day, since without one Claude Code ends it after its
 default and the session is not woken after that (section 4). Its `PostToolUse` hook writes what
 arrived to stderr and exits 2: both forms reach the model (section 5), and stderr needs no JSON

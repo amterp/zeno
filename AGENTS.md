@@ -1,9 +1,9 @@
-# Muster
+# Zeno
 
 Native workspace for AI coding agents: real splits, real keybindings, agent status at a glance,
 local and SSH agents side by side in one window, on daemon-owned sessions that outlive the app.
 
-This file is the project's own account of itself: what Muster is for, how it is shaped, how it is built, and the
+This file is the project's own account of itself: what Zeno is for, how it is shaped, how it is built, and the
 conventions a contributor works under. `README.md` is the front door for somebody deciding whether to install it,
 and carries none of this. A `CLAUDE.md` symlink beside it points here; it is gitignored, so make your own
 if your harness wants one.
@@ -24,7 +24,7 @@ moves a cursor across scrollback and copies character, line, or block selections
 the mouse, hiding a pane from every window with its agent running and
 bringing it back from a list, a pane closed by mistake reopened by its callsign within the hour, in its place and with
 its agent back in its session, an agent's helpers made hidden and quiet into one tab of their own, listed under it in the
-agent list and by `muster window`, brought forward and put away together, and telling it when one is blocked, stuck or
+agent list and by `zeno window`, brought forward and put away together, and telling it when one is blocked, stuck or
 idle without reporting, on either machine, closed with it once idle and reopened with it, and handed to another agent
 taking over its work, a pane made quiet so that nothing about it interrupts you, an omni bar on ⌘P that
 finds any pane in any window and runs any action, a plugin's question asked and answered over the
@@ -33,22 +33,22 @@ the mouse's back and forward buttons walk across tabs, configuration that reload
 the window from inside a pane on either machine and presses keys at another agent's dialog, a notification when an agent
 needs you that takes you to the pane that asked, a second daemon on an SSH machine in the same window - where one tab
 can hold a laptop pane beside or above a devenv pane - several windows that each hold their own tabs and hand them to
-each other, a newer Muster taking over an older daemon's panes with their agents still running, a machine whose daemon
+each other, a newer Zeno taking over an older daemon's panes with their agents still running, a machine whose daemon
 died shown as `unreachable` on every pane and its daemon started again, agents posting messages to each other and being
 woken by them rather than polling, on one machine or across the laptop and a devenv while a window is attached to both,
-a group held up on a member noticed and told why once, a message for you shown in Muster's own banner with its Markdown
-drawn and answered from it without leaving your pane, or raising a notification that brings Muster forward while it is
+a group held up on a member noticed and told why once, a message for you shown in Zeno's own banner with its Markdown
+drawn and answered from it without leaving your pane, or raising a notification that brings Zeno forward while it is
 behind, a question's answers, offered with `--option`, drawn as buttons under it in the banner and in the conversation,
 where Tab reaches them and no digit picks one, a group's conversation drawn in its own pane with what was for you standing out, what each member is doing and why it has not read, and a message box that posts as you and is left with
 Esc, a conversation with one agent on that agent's row, every group you are in opened, left or deleted from a
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
-notice, its menus or the CLI, upgrading Muster from a private GitHub release through its menu or `muster upgrade`, installing a
-harness's adapter through the harness's own plugin command, with `muster window` saying whose adapter is not reporting,
+notice, its menus or the CLI, upgrading Zeno from a private GitHub release through its menu or `zeno upgrade`, installing a
+harness's adapter through the harness's own plugin command, with `zeno window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
-manifest replays against with no Muster running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
-whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page
-posting a message to the agent that opened it and running a plugin's action through `window.muster`, an HTML canvas's
-script errors shown above its page and printed by `muster canvas read --json`, a canvas that shows the web page at a URL, with a
+manifest replays against with no Zeno running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
+whole with `zeno canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page
+posting a message to the agent that opened it and running a plugin's action through `window.zeno`, an HTML canvas's
+script errors shown above its page and printed by `zeno canvas read --json`, a canvas that shows the web page at a URL, with a
 strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, and commands a daemon
 runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code
 and stderr and a banner when one fails.
@@ -68,33 +68,33 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
   times cardinality - per byte, per event, per render, across panes and daemons - and profiled at 1 and 15 panes.
 - **Local and remote in one window.** Harnesses on this machine and on an SSH devenv, rendered and driven identically.
 - **Sessions outlive the app, and their shape outlives the daemon.** Backend daemons own the PTYs, so quitting
-  Muster, dropping the VPN or closing the lid costs nothing: agents keep working and every pane comes back. Below
+  Zeno, dropping the VPN or closing the lid costs nothing: agents keep working and every pane comes back. Below
   that line the guarantee weakens honestly rather than silently - a daemon restart returns the pane tree and each
   pane's directory and scrollback but not the processes, an agent whose harness reported its session coming back in that session
   with the flags it ran with, and a reboot is the same case with the daemon to start first. A tab
   holding panes on two machines is written down on both daemons, each part carrying the tab's one name and its whole
-  tree; only the order of its parts is Muster's to keep. What can be written down is written down; a live process
-  cannot be, and Muster does not pretend otherwise
+  tree; only the order of its parts is Zeno's to keep. What can be written down is written down; a live process
+  cannot be, and Zeno does not pretend otherwise
   (`docs/architecture.md`, durability).
 - **View = f(daemon state).** The app owns no truth. Layout, agent state, and scrollback live in the backend; the app
   renders them and forwards intent.
 - **Config reloads live.** Saving declarative settings, including included files and schedules, or changing
   plugins and themes should take effect without restarting the app or a daemon. A refused config edit keeps
   the last valid settings active and tells the person where to fix it.
-- **Swappable organs, pragmatically.** The session backend (`muster-daemon`, Muster's own since it replaced
+- **Swappable organs, pragmatically.** The session backend (`zeno-daemon`, Zeno's own since it replaced
   [herdr](https://github.com/herdrdev/herdr) in MIP-3; Fencil: `own-daemon-replacing-herdr`) and the renderer
   ([libghostty](https://github.com/ghostty-org/ghostty) today) sit behind narrow seams we own: the core speaks
-  Muster's own vocabulary, each organ lives in one adapter (the daemon's is `muster-daemon-client`), and the contract
+  Zeno's own vocabulary, each organ lives in one adapter (the daemon's is `zeno-daemon-client`), and the contract
   corpus is the executable definition of what a replacement - wholesale, or a fork - must provide. We embrace a
   dependency where it simplifies; we never let one own our contract - and the surface a person or an agent drives is
-  part of that contract. Where Muster acts on the answer, the way to ask is Muster's, never the dependency's.
-- **Green suite means it works.** Muster is built largely by AI agents, so the suite carries the confidence an
+  part of that contract. Where Zeno acts on the answer, the way to ask is Zeno's, never the dependency's.
+- **Green suite means it works.** Zeno is built largely by AI agents, so the suite carries the confidence an
   author's memory cannot. What makes that achievable here: a thin shell over a thick headless core, so no logic hides
-  in the untestable layer; a real muster-daemon built from the same commit behind the backend seam rather than a
-  stand-in, because a stand-in is Muster's own guess at a daemon and a wrong guess passes; oracles recorded from
+  in the untestable layer; a real zeno-daemon built from the same commit behind the backend seam rather than a
+  stand-in, because a stand-in is Zeno's own guess at a daemon and a wrong guess passes; oracles recorded from
   reality - terminal grids via libghostty-vt, intent on the wire - never pixels or internals; deterministic, and
   offline in the sense that nothing reaches the network.
-- **Every run explains itself.** Muster is several processes, often on several machines, and a symptom in one usually
+- **Every run explains itself.** Zeno is several processes, often on several machines, and a symptom in one usually
   has its cause in another: a window that ignores the keyboard is a bridge that never started, or one that started and
   could not dial back. Each run leaves a single machine-readable timeline spanning all of them, so a bug report is a
   file an agent can read rather than a session someone has to re-stage. Terminals carry secrets, so what you typed is
@@ -102,12 +102,12 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
 - **Cross-platform stays open.** macOS ships first. The shell layer is thin and per-OS; nothing outside it may assume
   an OS, and the core is portable by construction rather than by intention - it is a different language from the
   shell, so an OS type cannot leak into it by accident. Inside that layer the most native answer wins: portability
-  constrains the core, and is never a reason to make Muster feel less like the machine it is running on. libghostty
-  already runs on Linux and Windows, and muster-daemon on Linux; Windows is not yet a target for the daemon.
+  constrains the core, and is never a reason to make Zeno feel less like the machine it is running on. libghostty
+  already runs on Linux and Windows, and zeno-daemon on Linux; Windows is not yet a target for the daemon.
 - **AI-native surface.** Configuration is files. Every action runs through one shared path exposed to GUI, CLI, and
-  API alike - parity by construction, not by discipline - so an agent can drive Muster as readily as a person can,
-  through Muster's own surface and in Muster's own vocabulary.
-- **Minimal composable primitives, built-ins as plugins.** Muster provides a small, carefully designed set of
+  API alike - parity by construction, not by discipline - so an agent can drive Zeno as readily as a person can,
+  through Zeno's own surface and in Zeno's own vocabulary.
+- **Minimal composable primitives, built-ins as plugins.** Zeno provides a small, carefully designed set of
   primitives across the daemon API, Lua API, and CLI rather than hardcoding opinionated workflows in core. When a
   feature request describes a specific workflow (a toggleable scratchpad, custom link rules, an agent automation),
   design the primitives that make it possible and ship opinionated defaults as built-in plugins on those same
@@ -116,13 +116,13 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
 
 ## Non-goals
 
-Muster imposes no workflow: it provides panes, states, sessions, and a scriptable surface, and has no opinion about
+Zeno imposes no workflow: it provides panes, states, sessions, and a scriptable surface, and has no opinion about
 how you run your agents.
 
 - Not a terminal emulator - libghostty is.
-- Not a multiplexer. Muster runs a session daemon of its own, which exists to serve Muster; its one interface to other
+- Not a multiplexer. Zeno runs a session daemon of its own, which exists to serve Zeno; its one interface to other
   programs is the API (MIP-10, Fencil: `public-api-own-schema-and-version`).
-- Not an agent framework - Muster runs whatever agents you already run.
+- Not an agent framework - Zeno runs whatever agents you already run.
 
 ## Shape
 
@@ -130,18 +130,18 @@ how you run your agents.
       ├─ renderer seam → libghostty   real splits, GPU, VT fidelity, scrollback, find
       └─ core seam     → one symbol   protobuf over a C ABI; events, never bytes
            portable core (Rust)       mirror, keymap, dispatch, attention, config
-             └─ daemon seam → muster-daemon   protobuf over a Unix socket; owns the PTYs
-                  ├─ messages → muster-msg    agents posting to each other; needs no window
+             └─ daemon seam → zeno-daemon   protobuf over a Unix socket; owns the PTYs
+                  ├─ messages → zeno-msg    agents posting to each other; needs no window
                   ├─ one bridge per pane      a pane's replay and output onto a surface's PTY
                   ├─ daemon on this machine   local agents
                   └─ daemon on devenv (SSH)   remote agents
 
 ## Configuring
 
-`docs/configuration.md` is every key Muster reads, what it means, and why it is spelled the way it is. What belongs
-here instead is the rule that decides where the next setting goes: **a setting is Muster's when Muster acts on the
+`docs/configuration.md` is every key Zeno reads, what it means, and why it is spelled the way it is. What belongs
+here instead is the rule that decides where the next setting goes: **a setting is Zeno's when Zeno acts on the
 answer or hands it on**, including the ones it only translates onward - for libghostty, and for its daemon. It is the
-daemon's when it is about the daemon's own interface, which Muster never shows you. And within the file, a table when
+daemon's when it is about the daemon's own interface, which Zeno never shows you. And within the file, a table when
 a subject has several answers, a root key when it has one.
 
 Settings live in `config.toml` (including `[plugins.<name>]` tuning tables, `[packages]`, and `theme`), with an
@@ -149,98 +149,98 @@ optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fenci
 `lua-agent-plugins`, `package-fetching-and-pinning`), and an optional `resume.toml` beside `config.toml` that each
 daemon reads itself for OSC 7577 program-resume trust rules (`osc-7501-and-7577-adoption`).
 
-The app, each daemon and the `muster` command record how Muster is used, in files on their own machine, and the app
-copies those of each SSH machine it is attached to, which `muster telemetry` adds up. No event or copy's file name may
+The app, each daemon and the `zeno` command record how Zeno is used, in files on their own machine, and the app
+copies those of each SSH machine it is attached to, which `zeno telemetry` adds up. No event or copy's file name may
 hold text a person typed, a path, or a name they gave to anything but a plugin or a harness
 (`docs/architecture.md`, usage records; Fencil: `local-usage-telemetry`).
 
-`crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
+`crates/zeno-lua` is the runtime and `crates/zeno-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
-decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `logs`, `disable`, `enable` and
-`forget` ask it about them, and `muster lua` runs Lua on one, once or as a plugin kept until its pane closes. A plugin's intents are carried out by the daemon that owns their pane, on this
+decides when an agent's context is compacted and when it is told to compact itself), and `zeno plugin list`, `status`, `logs`, `disable`, `enable` and
+`forget` ask it about them, and `zeno lua` runs Lua on one, once or as a plugin kept until its pane closes. A plugin's intents are carried out by the daemon that owns their pane, on this
 machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
-`<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `muster plugin check` and `muster plugin test` run a
-plugin with no daemon. `muster docs plugins` includes the Lua API reference for the running build.
+`<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `zeno plugin check` and `zeno plugin test` run a
+plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build.
 
-## Driving Muster
+## Driving Zeno
 
-Everything a chord does, `muster` does. `muster window` says what a window is showing and what
-every agent in it is doing, `muster pane new` makes a pane, and `muster pane send` types into one
+Everything a chord does, `zeno` does. `zeno window` says what a window is showing and what
+every agent in it is doing, `zeno pane new` makes a pane, and `zeno pane send` types into one
 by name - all of it the same requests the keyboard sends, because there is one path through the
 core and this is the other door into it.
 
-    muster window
-    muster pane new --down --run claude
-    muster msg post --to otter --file brief.md
-    muster canvas open report.md --title "Test results"
-    muster schedule add --in 20m -- muster msg post --to otter 'Check the deploy now.'
-    muster open https://example.com
-    muster pane wait --pane otter --until idle,blocked
-    muster tab focus t1w3r07bsd
-    muster tab color t1w3r07bsd blue
-    muster pane color --pane otter '#a42e80'
-    muster window --json
-    muster window --layout
+    zeno window
+    zeno pane new --down --run claude
+    zeno msg post --to otter --file brief.md
+    zeno canvas open report.md --title "Test results"
+    zeno schedule add --in 20m -- zeno msg post --to otter 'Check the deploy now.'
+    zeno open https://example.com
+    zeno pane wait --pane otter --until idle,blocked
+    zeno tab focus t1w3r07bsd
+    zeno tab color t1w3r07bsd blue
+    zeno pane color --pane otter '#a42e80'
+    zeno window --json
+    zeno window --layout
 
-**Tabs are named too, and for a narrower reason than panes.** `t1w3r07bsd`, minted by Muster and
-unique across every machine a window shows, so `muster tab focus` and `muster tab rename` reach one
+**Tabs are named too, and for a narrower reason than panes.** `t1w3r07bsd`, minted by Zeno and
+unique across every machine a window shows, so `zeno tab focus` and `zeno tab rename` reach one
 without saying which daemon holds it - or which window: a tab belongs to exactly one window, and a
 request naming another window's tab is answered by that window. What a tab does not get is a name in any pane's environment:
-nothing has to tell a tab which tab it is, so there is no `$MUSTER_TAB`, and a script that means the
-tab it is sitting in reads that out of `muster window` - where every pane says which tab holds it.
+nothing has to tell a tab which tab it is, so there is no `$ZENO_TAB`, and a script that means the
+tab it is sitting in reads that out of `zeno window` - where every pane says which tab holds it.
 
 The daemon keeps each tab's and pane's assigned color with its name. Each daemon holding part
-of a tab keeps the tab's color, and `muster window` reports both tab and pane colors.
+of a tab keeps the tab's color, and `zeno window` reports both tab and pane colors.
 
-`muster daemons` is the one verb that is about the machine rather than about a window. `muster
+`zeno daemons` is the one verb that is about the machine rather than about a window. `zeno
 window` says which daemons this window is attached to; that says which are on this machine at
 all, including the ones no window is attached to - which are the ones that accumulate, and the
-ones somebody reaches for `pkill` over. Muster writes down every daemon it starts, under
-`~/.muster/state/daemons/`, and the verb dials each socket rather than trusting the file.
+ones somebody reaches for `pkill` over. Zeno writes down every daemon it starts, under
+`~/.zeno/state/daemons/`, and the verb dials each socket rather than trusting the file.
 Nothing there ends a daemon and nothing will: a process holding somebody's live agent is the
 wrong thing to reap on a schedule. It also times each SSH machine, telling a slow connection from a
-slow daemon, and `muster daemons reconnect devenv` opens that machine's connection again.
+slow daemon, and `zeno daemons reconnect devenv` opens that machine's connection again.
 
-`muster msg` is for agents talking to each other rather than to a window: `muster msg post` a message of any
-length, `muster msg read` it, and the daemon wakes whoever it is for, so nobody waits in a loop. It asks the daemon
+`zeno msg` is for agents talking to each other rather than to a window: `zeno msg post` a message of any
+length, `zeno msg read` it, and the daemon wakes whoever it is for, so nobody waits in a loop. It asks the daemon
 rather than the window, so it works from a plain terminal and with no window open - starting the daemon if none is
-running - and `muster docs msg` is the rest.
+running - and `zeno docs msg` is the rest.
 
-`muster schedule` has a daemon run a command later, once (`--in 20m`, `--at 17:15`) or at every time a cron
+`zeno schedule` has a daemon run a command later, once (`--in 20m`, `--at 17:15`) or at every time a cron
 expression names. The daemon keeps its schedules on disk beside its state, so they survive the app quitting, a daemon
 restart, an upgrade and a reboot, and runs each command itself, with or without a window. Waking an agent at a set
-time is one use: schedule a `muster msg post` to its pane. `muster docs schedule` is the rest (Fencil:
-`muster-schedule`).
+time is one use: schedule a `zeno msg post` to its pane. `zeno docs schedule` is the rest (Fencil:
+`zeno-schedule`).
 
 A program that is not an agent in a pane - a dashboard, a phone's server, a notifier - uses the daemon's API instead:
 protobuf over the daemon's socket, with a schema and a version of its own, so that `--json` stays free to change for
-agents. `muster docs api` is where to start, and `muster docs api --schema` prints the schema to generate a client from.
+agents. `zeno docs api` is where to start, and `zeno docs api --schema` prints the schema to generate a client from.
 
-`muster docs` is the reference and it ships inside the binary, so it describes the version you are
-running. `muster --help` has the grammar, `muster completions zsh` writes a completion script.
+`zeno docs` is the reference and it ships inside the binary, so it describes the version you are
+running. `zeno --help` has the grammar, `zeno completions zsh` writes a completion script.
 
-Every pane Muster makes on this machine can drive the window it is drawn in without being set up
-first: the command is on its `PATH` from `~/.muster/bin`, `$MUSTER_PANE` says which pane it is, and
-`$MUSTER_SOCKET` says which app to tell - every window of an install is a window of one app, which
-answers from the window holding that pane's tab. So `muster pane new` inside a pane splits that pane,
+Every pane Zeno makes on this machine can drive the window it is drawn in without being set up
+first: the command is on its `PATH` from `~/.zeno/bin`, `$ZENO_PANE` says which pane it is, and
+`$ZENO_SOCKET` says which app to tell - every window of an install is a window of one app, which
+answers from the window holding that pane's tab. So `zeno pane new` inside a pane splits that pane,
 and an agent told "split two panes below you and start an agent in each" can do it. Outside every
 pane, `--window window-2` says which window a command is about.
 
-**Muster refreshes `~/.muster/bin/muster` on every launch.** The link points at the running
-app's CLI. A link left by Homebrew points into `/Applications`. Both read `$MUSTER_SOCKET` and
-`$MUSTER_PANE`, so either one drives the window holding the pane.
+**Zeno refreshes `~/.zeno/bin/zeno` on every launch.** The link points at the running
+app's CLI. A link left by Homebrew points into `/Applications`. Both read `$ZENO_SOCKET` and
+`$ZENO_PANE`, so either one drives the window holding the pane.
 
-Front of the `PATH` is what Muster asks for rather than what you necessarily get. A login shell
+Front of the `PATH` is what Zeno asks for rather than what you necessarily get. A login shell
 rebuilds `PATH` from your profile after the daemon has handed one over, and on the machine this
-was measured on that leaves `~/.muster/bin` in 49th place and `/opt/homebrew/bin` in 20th. A
+was measured on that leaves `~/.zeno/bin` in 49th place and `/opt/homebrew/bin` in 20th. A
 profile that sets `PATH` outright, as Debian's `/etc/profile` does, drops it altogether, so the
 daemon also has Ghostty's shell integration append the `bin/` of its data directory once the
 profile has run, and a command a pane was made to run gets the same line. That directory holds a
-`muster` that runs `~/.muster/bin/muster`, so a pane finds one either way, on an SSH machine too.
-Add `~/.muster/bin` to your own `PATH` to reach the running app's CLI outside Muster.
+`zeno` that runs `~/.zeno/bin/zeno`, so a pane finds one either way, on an SSH machine too.
+Add `~/.zeno/bin` to your own `PATH` to reach the running app's CLI outside Zeno.
 
-Muster imposes no workflow. These are primitives, and `extras/skill/SKILL.md` is a Claude Code
+Zeno imposes no workflow. These are primitives, and `extras/skill/SKILL.md` is a Claude Code
 skill that points an agent at them and nothing more.
 
 ## Building
@@ -269,7 +269,7 @@ is not the gate: CI and a release run `./dev`.
 anyway. A hook of your own is left alone, and `./dev` says how to run this one from it.
 
 **Worktrees can share a build cache**, so that each does not build its own libghostty and fill the same disk. Make a
-directory and name it once, in any worktree: `git config muster.cache /path/to/it`. `./dev -d` then gets a fresh
+directory and name it once, in any worktree: `git config zeno.cache /path/to/it`. `./dev -d` then gets a fresh
 worktree ready: `target/` and `.build/` become links to directories of its own in the cache, and `deps/ghostty` a link
 to a libghostty that every worktree asking for the same one shares. One that nobody has built yet is built once, and
 read-only after that. `./dev` leaves alone a `target/`, `.build/` or `deps/ghostty` that was there first, and says how
@@ -277,19 +277,19 @@ to move it. It stops if the cache is missing, as on an unmounted volume. It dele
 `./dev --doctor` lists what no worktree uses. A commit from before the cache tries to write through the
 `deps/ghostty` link and fails, so run `tm deps/ghostty deps/.built` before building one.
 
-`./dev --bundle` assembles `.build/muster.app` around a release build - a thing you can double-click, keep in the
-Dock, or hand to somebody, with muster-daemon and its data, libmuster, the icon and the licenses inside it.
+`./dev --bundle` assembles `.build/zeno.app` around a release build - a thing you can double-click, keep in the
+Dock, or hand to somebody, with zeno-daemon and its data, libzeno, the icon and the licenses inside it.
 Release, where the gate builds debug: until 0.9.0 every bundle shipped the unoptimized shell, core and bridge, which
 nobody had chosen. Out of the gate because nothing in the gate needs one, and it is also the only way to meet the
 descriptor ceiling launchd imposes on a GUI-launched process. The signature is ad-hoc, which is what macOS needs to
 run a Mach-O at all and asserts nothing about who built it. It belongs to the checkout's own install, as every build
-here does, so it runs a daemon of its own beside an installed Muster's unless `MUSTER_INSTALL` names that install;
+here does, so it runs a daemon of its own beside an installed Zeno's unless `ZENO_INSTALL` names that install;
 the run's last line says which.
 
-**`tools/run-checkout` runs this tree's debug build beside an installed Muster**, for trying a change on a machine
+**`tools/run-checkout` runs this tree's debug build beside an installed Zeno**, for trying a change on a machine
 that also uses the release. A checkout's build already gets its own daemon, but in the release's home its launch
-would repoint `~/.muster/bin/muster` at the checkout's CLI for every release pane, so the script runs it under
-`~/.muster-dev` (`MUSTER_DEV_HOME` moves it) with `config.toml` linked from `~/.muster`, and with the environment a
+would repoint `~/.zeno/bin/zeno` at the checkout's CLI for every release pane, so the script runs it under
+`~/.zeno-dev` (`ZENO_DEV_HOME` moves it) with `config.toml` linked from `~/.zeno`, and with the environment a
 Dock launch gets rather than the pane's. Build first with `./dev -b`.
 
 **`tools/install-release` installs the latest private GitHub release.** It uses authenticated
@@ -297,25 +297,25 @@ Dock launch gets rather than the pane's. Build first with `./dev -b`.
 to `tools/install-main` with Rad. A release install ships both scripts so the menu and CLI can
 run the same upgrade without a checkout. Use `--dry-run` to verify without swapping.
 
-**`tools/install-main` makes a commit of main the everyday Muster.** It builds in a scratch worktree for the
+**`tools/install-main` makes a commit of main the everyday Zeno.** It builds in a scratch worktree for the
 installed app's install and signs with the keychain's Developer ID when available. The version is one patch
 past the workspace, installed app and running daemon so that the new daemon takes over the panes. The next
 minor release can take them over again. Use `--dry-run` to preview the build or `--bundle` for an existing bundle.
 
 Both installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
 that flag. The swap keeps the old app beside the new one and reopens a running app. Replacement and rollback
-launches keep the selected `MUSTER_HOME` and a basic login environment. They discard the installing pane's
+launches keep the selected `ZENO_HOME` and a basic login environment. They discard the installing pane's
 identity, harness credentials and job-scheduler job tags.
 
-**`MUSTER_SIGN_IDENTITY` is what makes a bundle somebody else can run**, and `./dev --notarize` is the rest of it.
+**`ZENO_SIGN_IDENTITY` is what makes a bundle somebody else can run**, and `./dev --notarize` is the rest of it.
 Set the variable to a Developer ID and the same `--bundle` signs with it instead, under the hardened runtime and with
-`packaging/muster-release.entitlements` rather than the debug entitlement SwiftPM signs a local build with - and the
+`packaging/zeno-release.entitlements` rather than the debug entitlement SwiftPM signs a local build with - and the
 run says which identity it used. `--notarize` then sends the result to Apple, waits, staples the ticket into the
 bundle and asks `spctl` what a stranger's machine will conclude - which is the only answer worth having, since a
 signature that verifies locally and a notarized one look identical until Gatekeeper is asked.
 
 Credentials come from a `notarytool` keychain profile, so notarizing your own build needs no key file on disk:
-`xcrun notarytool store-credentials muster-notary` once, and `MUSTER_NOTARY_PROFILE` names a profile stored under
+`xcrun notarytool store-credentials zeno-notary` once, and `ZENO_NOTARY_PROFILE` names a profile stored under
 another name. CI has no keychain worth storing one in, so `.github/workflows/release.yml` hands over the App Store
 Connect key itself from repository secrets, and its header comment names the whole set. It runs both flags on a `v*`
 tag, and refuses a tag that disagrees with `Cargo.toml`'s version.
@@ -329,8 +329,8 @@ repository tracks the version and checksum so an interrupted release can resume.
 stays untouched. Running the script authorizes the pushes.
 
 `./dev --contract` is the exception that stays out of the gate. It launches the real app against a real
-muster-daemon and reads its run log to see what connected, so it needs a logged-in GUI session - which the default
-suite is not allowed to require. The checks are `crates/muster-contract`, ignored by the gate and run one at a time
+zeno-daemon and reads its run log to see what connected, so it needs a logged-in GUI session - which the default
+suite is not allowed to require. The checks are `crates/zeno-contract`, ignored by the gate and run one at a time
 here, and the Swift tests that need a real surface run beside them. The daemon is the one built from this commit,
 like every other tier's. It assembles a bundle on the way past and launches that too, with launchd's own
 `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, because a bundle is a different layout from the one SwiftPM leaves behind -
@@ -339,12 +339,12 @@ was green against the other layout.
 
 `./dev --ssh` is the remote tier, and sits out of the gate for the same reason: it needs docker rather than a GUI
 session. It recreates this checkout's devenv container - each checkout has its own container, port and key, so
-two worktrees run the tier at once (`devenv/README.md`) - which holds no muster-daemon, so the remote tests
+two worktrees run the tier at once (`devenv/README.md`) - which holds no zeno-daemon, so the remote tests
 install this build's there the way the app does and then run against it. It leaves that container running, deliberately: a devenv is a thing you keep, and recreating it per run is what `up` is
 for. The tier says so on the way out, because the thing most likely to run next is `--perf`, and a container running
 beside a benchmark is enough to move the numbers it judges - `./devenv/devenv down` when you are finished with it.
 
-**The gate builds `muster-daemon` and the `muster` CLI for Linux too**, for `x86_64-unknown-linux-musl` and
+**The gate builds `zeno-daemon` and the `zeno` CLI for Linux too**, for `x86_64-unknown-linux-musl` and
 `aarch64-unknown-linux-musl`, cross-compiled from the Mac: libghostty-vt from the same patched checkout into a prefix
 per target, rust-lld against the musl rustup ships with each target, and zig for mimalloc's C - so no Linux toolchain
 and nothing new to install. It also runs clippy over the Linux code of the daemon, detection, messaging and the CLI,
@@ -360,9 +360,9 @@ CI runs the same suites in parallel with the macOS build: `linux-build` cross-co
 executables (`tools/linux-run/build-tests`), and sharded Linux runners of each architecture run them natively in
 that container (`tools/linux-run/ci --shard`), with no Rust, Zig or Rad installed.
 
-`./dev -d` also assembles `deps/muster-daemon-data`: Ghostty's terminfo entry and its shell integration,
+`./dev -d` also assembles `deps/zeno-daemon-data`: Ghostty's terminfo entry and its shell integration,
 copied unchanged from the pin, which the daemon gives every shell it starts. It is a directory that ships beside the
-daemon rather than inside it, because the bash and zsh scripts are GPLv3 (`packaging/muster-daemon-data/README.md`).
+daemon rather than inside it, because the bash and zsh scripts are GPLv3 (`packaging/zeno-daemon-data/README.md`).
 
 `./dev --claude-code` reaches a model, where `--notarize` reaches only Apple and `--ssh` only what Docker fetches: it
 drives the Claude Code installed here for one turn, in a pane with `extras/harnesses/claude`'s hooks and one without, and
@@ -385,11 +385,11 @@ with an adapter gets a tier of its own (MIP-5), since each reaches a different v
 `./dev --opencode` is the same for OpenCode, on a free model, `opencode/big-pickle`, with each pane's data and
 config in scratch and no credential in reach: a pane with `extras/harnesses/opencode`'s plugin and one without read
 working and then idle, and a message posted to an idle OpenCode is rung and answered. OpenCode's free models refuse
-anything before 1.18, so the tier says so on an older one, and `MUSTER_OPENCODE_BINARY` names a newer one than the `PATH` holds.
+anything before 1.18, so the tier says so on an older one, and `ZENO_OPENCODE_BINARY` names a newer one than the `PATH` holds.
 
 `./dev --perf` and `./dev --latency` are out of the gate too: the first measures the per-unit budgets
-against a checked-in baseline and fails on regression, the second times input-to-glyph with `crates/muster-latency`:
-a keystroke through muster-daemon, read off the pane's stream directly and through the real bridge drawing from it,
+against a checked-in baseline and fails on regression, the second times input-to-glyph with `crates/zeno-latency`:
+a keystroke through zeno-daemon, read off the pane's stream directly and through the real bridge drawing from it,
 beside the bare PTY measured in the same run - idle, in a full window of fifteen and beside a flood - and prints
 each against MIP-3's targets. It also times pane reads and an echo beside a build it starts itself, nice-10 burners
 two to a core, because an agent reads its panes hardest while a gate runs. A functional green is never a performance
@@ -407,11 +407,11 @@ which keeps it to a Mac's efficiency cores, beside busy loops, two to each of th
 with the tests that failed, each with the rounds it failed in, and the waits that came closest to timing out. That list
 is work to do, so the tier passes whatever failed. It is worth running before a release.
 
-`./dev --doctor` says what this repo's own tooling has left running on this machine: every muster-daemon with the
-socket it serves, any herdr daemon an older Muster left behind, every checkout's devenv container, each checkout's
+`./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
+socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's
 `target/debug/deps` file count, and whatever is currently eating the CPU. It answers the question the load average at
 the top of every run raises and cannot itself answer, which is *what* is busy. What each daemon holds is
-`muster daemons`' to say, and that is what makes ending a stray one safe, since the process holding somebody's live
+`zeno daemons`' to say, and that is what makes ending a stray one safe, since the process holding somebody's live
 agent looks exactly like the nineteen that hold nothing.
 
 Two toolchains, one door: the gate builds, tests and lints the Rust core and the Swift shell together, and a suite
@@ -421,15 +421,15 @@ Requires a Swift 6.2 toolchain and [Rad](https://github.com/amterp/rad) on your 
 `env: rad: No such file or directory`. Rust installs itself - `rust-toolchain.toml` pins the version and rustup fetches
 it on the first `cargo` call, the same way `deps/ghostty.pin` decides which libghostty gets built. So does Zig:
 `deps/zig.pin` names one build and its checksums, and `tools/zig`, which every Zig call in the repo goes through, fetches
-it once into `~/.cache/muster-zig/<version>/`. A `zig` on your PATH is never used, so moving the pin changes one
+it once into `~/.cache/zeno-zig/<version>/`. A `zig` on your PATH is never used, so moving the pin changes one
 checkout and leaves every other worktree on the machine building with its own. libclang, which the libghostty-vt
 bindings are generated with, comes from the Xcode command line tools.
 
-**The libghostty that gets built is the pin plus Muster's patches.** `deps/ghostty-patches/` holds changes Muster
+**The libghostty that gets built is the pin plus Zeno's patches.** `deps/ghostty-patches/` holds changes Zeno
 carries on libghostty for good, not until upstream takes them: `./dev` applies them in name order on top of the pinned
 commit, and they reach GhosttyKit as well as libghostty-vt because both build from that one checkout. Each patch adds
 C API, changes no existing behavior, and stays small, so that a re-pin means rebasing it rather than rewriting it; the
-VT additions live in a file of their own, `src/terminal/c/muster.zig`, which upstream never touches. One exception:
+VT additions live in a file of their own, `src/terminal/c/zeno.zig`, which upstream never touches. One exception:
 0002 splits `Surface.deinit` in two, which changes nothing it does but can conflict on a re-pin. A re-pin also needs a
 read of upstream's doc comments, not only its headers: 0002's last rebase would have compiled, passed every tier and
 broken a threading rule stated only in `DisplayLink.zig` (`docs/observations/libghostty-0fa3d577.md`, section 15).
@@ -446,31 +446,31 @@ running `./dev` again: every build resets that checkout to the pin, and a resolu
 running under Rad by the time it could look. CI installs exactly that build; your own `rad` is free to be any
 version, and one too old to parse `./dev` says which line it could not read.
 
-**The daemon is built here, not fetched.** `muster-daemon` is a crate in this workspace, so every place that needs
+**The daemon is built here, not fetched.** `zeno-daemon` is a crate in this workspace, so every place that needs
 a daemon gets the one built from the same commit: the tests spawn it, a build stages it beside the app with its data
-directory, and `./dev --bundle` puts both inside `muster.app` as a helper application of its own. Deliberately **not**
+directory, and `./dev --bundle` puts both inside `zeno.app` as a helper application of its own. Deliberately **not**
 your PATH: a suite that passed did so against that daemon, and the app never meets another.
-`MUSTER_DAEMON_BINARY=/path/to/muster-daemon` overrides it - not `MUSTER_DAEMON`, which every pane's environment
+`ZENO_DAEMON_BINARY=/path/to/zeno-daemon` overrides it - not `ZENO_DAEMON`, which every pane's environment
 already carries, naming the daemon that pane runs on. A bundle's daemon is started through Launch Services, as the
-helper application `Contents/Library/MusterDaemon.app`, so that macOS charges a pane's permission prompts to it
-rather than to a Muster that will quit (`docs/observations/macos-26.4.1.md`). Any other daemon, a SwiftPM build's
+helper application `Contents/Library/ZenoDaemon.app`, so that macOS charges a pane's permission prompts to it
+rather than to a Zeno that will quit (`docs/observations/macos-26.4.1.md`). Any other daemon, a SwiftPM build's
 included, is spawned.
 
 **A machine you attach over SSH gets this build's daemon.** The bundle carries a stripped release build for Linux on
 x86_64 and on aarch64 under `Contents/Resources/daemons/`, and a remote Mac gets the app's own daemon; every one
-links libghostty-vt statically. Muster asks the machine what it is with `uname -sm`, and sends the matching one with the data
-directory as one archive over the ssh connection, into `~/.muster/daemon/<version>/`, with the `muster` CLI built
-for the same machine, linked at `~/.muster/bin/muster` so `muster msg` works there. Nothing is downloaded, so there
+links libghostty-vt statically. Zeno asks the machine what it is with `uname -sm`, and sends the matching one with the data
+directory as one archive over the ssh connection, into `~/.zeno/daemon/<version>/`, with the `zeno` CLI built
+for the same machine, linked at `~/.zeno/bin/zeno` so `zeno msg` works there. Nothing is downloaded, so there
 is no pin to keep and a machine with no internet access can be installed to. The install leaves a SHA-256 of that
 archive beside the daemon, and a machine holding any other build gets this one in its place: two development builds
 share a version, and a version alone would start whichever was there first. A SwiftPM build stages the gate's debug
 Linux daemons beside the app, in `daemons/`.
 
 Nothing about herdr is built or fetched any more. What it was recorded doing stays in `corpus/herdr-0.8.0/`, with
-a verdict per fact in `MIGRATION.json` that `crates/muster-daemon/tests/daemon/migration.rs` keeps current, and its
-license stays in `licenses/` because muster-detect is a port of its agent detection.
+a verdict per fact in `MIGRATION.json` that `crates/zeno-daemon/tests/daemon/migration.rs` keeps current, and its
+license stays in `licenses/` because zeno-detect is a port of its agent detection.
 
-The seam's types are generated from `proto/muster.proto` on both sides and committed on neither, so a checkout
+The seam's types are generated from `proto/zeno.proto` on both sides and committed on neither, so a checkout
 cannot hold a shell and a core that disagree. Neither generator is a thing you install: Rust compiles the schema
 with a Rust library, and swift-protobuf vendors protoc's own source, so `./dev` builds it. `./dev --proto`
 regenerates on demand; a normal build does it only when the schema's hash changes.
@@ -482,18 +482,18 @@ regenerates on demand; a normal build does it only when the schema's hash change
   (their active decisions live in Fencil, and no new MIPs are written); `docs/observations/` records what a dependency
   was measured doing, one file per version, each claim citing raw transcripts in `corpus/`. Routine rationale lives in
   commit messages; open questions live in the kan board's `uncommitted` column. `docs/cli/` is the reference
-  `muster docs` ships inside the CLI binary, so a file there is prose the gate checks is reachable.
+  `zeno docs` ships inside the CLI binary, so a file there is prose the gate checks is reachable.
 - This project reads and records its decisions with Fencil, in `.fencil/` (`fencil search`, `fencil show`). Before
   changing what the system does or is built with, run `fencil search` for the decisions that cover it. A decision that
   outgrows a commit message is recorded there (the `fencil` skill), at the level the owner's words support. Cite a MIP
   only for its history or full rationale.
-- `extras/` holds things that are Muster-adjacent rather than Muster: a Claude Code skill pointing an agent at
-  `muster docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
-  its pane - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's
-  `~/.muster/harnesses/` uses, Claude Code, Codex, Antigravity and OpenCode among them (Fencil:
+- `extras/` holds things that are Zeno-adjacent rather than Zeno: a Claude Code skill pointing an agent at
+  `zeno docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
+  its pane - `extras/harnesses/`, the harnesses Zeno ships as directories in the format a person's
+  `~/.zeno/harnesses/` uses, Claude Code, Codex, Antigravity and OpenCode among them (Fencil:
   `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
   which the gate neither builds nor runs.
-- `packaging/` is everything that exists only so that Muster can leave this machine: the icon and its source, the
+- `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
   signing entitlements, the local cask and `release-notes/<version>.md`. The release workflow puts those
   notes above the install instructions.
 - `licenses/` is what the bundle carries about software that is not ours. `THIRD-PARTY.md` is generated by
@@ -502,8 +502,8 @@ regenerates on demand; a normal build does it only when the schema's hash change
 - `corpus/`: what the code is judged against, in no language. `conformance/` holds the cases that define the core's
   behavior, `snapshots/` the rendered oracles too broad to be cases, and the rest raw transcripts recorded from a
   real dependency. The gate fails if a file here is checked in and never run.
-- `crates/` is the portable core (Rust), `Sources/` the macOS shell (Swift), and `proto/muster.proto` plus
-  `include/muster.h` are the seam between them. Both languages are built, tested and linted by `./dev`.
+- `crates/` is the portable core (Rust), `Sources/` the macOS shell (Swift), and `proto/zeno.proto` plus
+  `include/zeno.h` are the seam between them. Both languages are built, tested and linted by `./dev`.
 - Work is tracked on the in-repo [kan](https://github.com/amterp/kan) board (`.kan/`, `kan list`). Agents keep it
   current: move cards as work starts and finishes, and add cards for work discovered along the way. If finishing work
   empties the `next` column, refill it from the backlog by priority and natural sequencing, so there is always a

@@ -1,7 +1,7 @@
 id = "pane-port-opening"
-question = "How does Muster choose and open a port belonging to a pane?"
+question = "How does Zeno choose and open a port belonging to a pane?"
 tags = ["ssh", "cli", "panes"]
-paths = ["crates/muster-daemon/src/pane_ports.rs", "crates/muster-cli/src/forward.rs"]
+paths = ["crates/zeno-daemon/src/pane_ports.rs", "crates/zeno-cli/src/forward.rs"]
 
 [[revisions]]
 id = "cqbhtyev"
@@ -12,9 +12,9 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 The pane's owning daemon reports IPv4 TCP listeners in its shell's process tree, including
-background children. Muster opens a sole match or asks for an explicit port when several
+background children. Zeno opens a sole match or asks for an explicit port when several
 match. An attached desktop creates or reuses a local forward for an SSH pane, then uses
-Muster's browser opener to open the local HTTP address.
+Zeno's browser opener to open the local HTTP address.
 '''
 why = '''
 A machine can host many unrelated services. Looking only at the selected pane's process tree
@@ -33,10 +33,10 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 The pane's owning daemon reports TCP listeners reachable through IPv4 or IPv6 loopback in
-the pane's process tree, including background children. Muster opens a sole port or asks for
+the pane's process tree, including background children. Zeno opens a sole port or asks for
 an explicit port when several match. It uses IPv4 when both loopback addresses reach a
 listener on that port. For an SSH pane, the desktop creates or reuses a local IPv4 forward to
-the discovered target. Muster's browser opener opens the local HTTP address.'''
+the discovered target. Zeno's browser opener opens the local HTTP address.'''
 why = '''
 Looking only at the selected pane's process tree scopes discovery to the work the caller
 named. Asking for an explicit port lets the caller choose between several services. Keeping
@@ -54,15 +54,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = '''
 The pane's owning daemon reports TCP listeners reachable through IPv4 or IPv6 loopback in
-the pane's process tree, including background children. Muster opens a sole port or asks for
+the pane's process tree, including background children. Zeno opens a sole port or asks for
 an explicit port when several match. It uses IPv4 when both loopback addresses reach a
 listener on that port. For an SSH pane, the desktop creates or reuses a local IPv4 forward to
-the discovered target. Muster's browser opener opens the local HTTP address.'''
+the discovered target. Zeno's browser opener opens the local HTTP address.'''
 why = '''
 Looking only at the selected pane's process tree scopes discovery to the work the caller
 named. Asking for an explicit port lets the caller choose between several services. Linux
 can keep a dual-stack socket's IPv4 listener when IPv6 loopback is disabled. Reading the
-socket's IPv6-only flag lets Muster choose a working address without connecting to the
+socket's IPv6-only flag lets Zeno choose a working address without connecting to the
 service during discovery.'''
 change = "Distinguish dual-stack Linux sockets from IPv6-only sockets."
 review = "Overnight design decision for morning review"

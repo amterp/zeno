@@ -2,7 +2,7 @@ What OpenCode 1.19.6 draws when image paths are pasted into its prompt box.
 
 Recorded 2026-12-14 on macOS / arm64 with `tools/detection-capture.py --harness opencode --only
 image`, as `opencode -m opencode/big-pickle` with no credential in the environment and its data,
-config, state and cache folders in the capture folder, in a 100x30 pseudo-terminal with no Muster
+config, state and cache folders in the capture folder, in a 100x30 pseudo-terminal with no Zeno
 in between. Every paste was a bracketed paste, and no Return was sent, so no turn ran. Screens are
 cut to the prompt box, and the capture folder's path is written /scratch.
 

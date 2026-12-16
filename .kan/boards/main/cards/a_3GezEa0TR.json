@@ -23,7 +23,7 @@
   ],
   "created_at_millis": 1797171483929,
   "creator": "Alexander Terp",
-  "description": "Allow defining custom text-to-URL cmd-click link rules so tokens like `PROJ-1234` or `OTHER-5634` in pane output open their configured tracker URLs on cmd-click (with ordered per-prefix overrides). Today Muster only makes standard URLs (libghostty's default matcher) and OSC 8 hyperlinks clickable.\n\nSurface to decide: ordered pattern-to-URL rules in `config.toml`, Lua plugin primitives for matching/rewriting links, or both. Note libghostty already supports custom regex link patterns (`deps/ghostty-patches/0004-surface-read-link.patch`), while `onHoverLink`/`onOpenLink` in `MusterMac` control hover preview and opened URL. Where: Sources/MusterRenderer/Appearance.swift, Sources/MusterMac/MusterWindow.swift. From tooling feedback a_3FiluawJ5.",
+  "description": "Allow defining custom text-to-URL cmd-click link rules so tokens like `PROJ-1234` or `OTHER-5634` in pane output open their configured tracker URLs on cmd-click (with ordered per-prefix overrides). Today Zeno only makes standard URLs (libghostty's default matcher) and OSC 8 hyperlinks clickable.\n\nSurface to decide: ordered pattern-to-URL rules in `config.toml`, Lua plugin primitives for matching/rewriting links, or both. Note libghostty already supports custom regex link patterns (`deps/ghostty-patches/0004-surface-read-link.patch`), while `onHoverLink`/`onOpenLink` in `ZenoMac` control hover preview and opened URL. Where: Sources/ZenoRenderer/Appearance.swift, Sources/ZenoMac/ZenoWindow.swift. From tooling feedback a_3FiluawJ5.",
   "id": "a_3GezEa0TR",
   "position": "YzR",
   "provenance": "approved",

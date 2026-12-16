@@ -9,7 +9,7 @@ name their integration suites after user-visible behaviors (detach_reattach, mul
 them recorded corpora (keyboard_protocol_corpus.tsv, per-OS terminal-variant tables). cmux's CI once passed with
 every test silently skipped ("Executed 0 tests"); they now lint for it.
 
-Muster's principles, adapted to that evidence:
+Zeno's principles, adapted to that evidence:
 
 - **Thin shell, thick core.** Testability is structural, not bolted on (a rule borrowed from
   [radish](https://github.com/amterp/radish)). Every decidable behavior - layout mirroring, input translation, state
@@ -18,27 +18,27 @@ Muster's principles, adapted to that evidence:
   to test, it is in the wrong layer: move it, don't mock around it.
 - **Do not fake the backend. Run a real one.** This started as "fake only the seams, and audit the fakes against
   reality," on the reasoning that a real daemon would be too slow for the default gate. Measured, that reasoning was
-  wrong: herdr, the daemon Muster ran first, cost 25 ms to spawn and answer, a session snapshot 0.7 ms, and a full
+  wrong: herdr, the daemon Zeno ran first, cost 25 ms to spawn and answer, a session snapshot 0.7 ms, and a full
   mirror bootstrap - snapshot, subscribe, first event - 0.7 ms. Thirty repeated runs across serial and parallel
-  execution produced no failures. Muster-daemon answers its first request in about 4 ms. `./dev --perf` checks
+  execution produced no failures. Zeno-daemon answers its first request in about 4 ms. `./dev --perf` checks
   that it still answers within 25 ms on a quiet machine. A test that needs an agent state pays the detector's
   three-second startup grace once per pane, unless it holds the daemon's clock (below), which the harness then moves
   past the grace.
 
   So the backend seam is not faked at all. Tests that need a daemon spawn a real one through
-  `crates/muster-harness` - one daemon per test, stopped on drop including on a panic, isolated by a scratch root
+  `crates/zeno-harness` - one daemon per test, stopped on drop including on a panic, isolated by a scratch root
   holding its socket, its HOME and its log. What this buys is the removal of a whole category: there is no
-  hand-written daemon in this repo, so there is nothing to drift, and "a drifted fake daemon is Muster's top
+  hand-written daemon in this repo, so there is nothing to drift, and "a drifted fake daemon is Zeno's top
   false-green risk" stops being a risk we manage and becomes one we do not have.
 
   A test daemon also stops when its test process exits, however it exits, because a killed test never reaches its
-  drop. The harness starts each daemon with `MUSTER_DAEMON_ENDS_WITH` set to the test's pid, and the daemon watches
+  drop. The harness starts each daemon with `ZENO_DAEMON_ENDS_WITH` set to the test's pid, and the daemon watches
   that process and stops when it exits, as it does on SIGTERM. The harness also puts each daemon in a process group
   of its own, so a group kill of the test, which is how `tools/run-tests.py` ends a job, leaves the daemon alive
   long enough to close its panes. Each pane leads a session of its own, so a pane whose program ignores SIGHUP
   outlives a daemon that is killed outright, and drop therefore stops the daemon with SIGTERM rather than SIGKILL.
   A handoff's successor inherits the variable, and the daemon launch allowlist carries it, so a daemon the seam or
-  the CLI starts in a test ends with the test too. `crates/muster-harness/tests/ending.rs` kills a process holding
+  the CLI starts in a test ends with the test too. `crates/zeno-harness/tests/ending.rs` kills a process holding
   such daemons, alone and with its group, and checks nothing it started is left. `./dev --doctor` lists any pane
   shell left without its daemon.
 
@@ -46,39 +46,39 @@ Muster's principles, adapted to that evidence:
   it a request, and refuses an agent what it would let a person do; above a test it looks no further. A test that
   starts a daemon without the harness sets the variable itself.
 
-  It also catches what a stand-in cannot. When Muster ran herdr, building the subscription against it turned up
+  It also catches what a stand-in cannot. When Zeno ran herdr, building the subscription against it turned up
   two facts no invented one would have contradicted: a subscription is requested by a dotted name and answered
   with a snake one, and half-closing the write side - which is how every other herdr call signals it is finished -
   ends a subscription on the spot. Both fail as silence rather than as an error, which is the shape of bug a fake
   is worst at.
 
   The daemon is built from the same commit rather than pinned: the daemon's own tests hand the harness
-  `CARGO_BIN_EXE_muster-daemon`, and cargo gives that only to the daemon's own package, so a test anywhere else -
+  `CARGO_BIN_EXE_zeno-daemon`, and cargo gives that only to the daemon's own package, so a test anywhere else -
   the seam's, the CLI's, the bridge's - calls `Daemon::start_built()`, which finds the daemon in the target
   directory the test runs from. `./dev` builds the workspace before testing, so that daemon is
   from the same commit; a narrowed `cargo test -p` builds only its own package and gets whichever daemon was built
   last. Its built-in plugins come from the data directory `./dev` assembles, which `cargo test` alone does not
-  refresh, so `muster_harness::daemon_data()` compares the plugins there with the checkout's `plugins/` and fails
+  refresh, so `zeno_harness::daemon_data()` compares the plugins there with the checkout's `plugins/` and fails
   every test that asks for it, naming `./dev -b`, when they differ.
 
   A daemon loads its detection manifests after it starts answering, and until then finds no agent and refuses
   messages. So the harness waits for that load whenever it starts, restarts or replaces a daemon. A test of that time
-  names a file in `MUSTER_DAEMON_DETECT_HOLD`: while the file exists, the load does not finish and the harness does
+  names a file in `ZENO_DAEMON_DETECT_HOLD`: while the file exists, the load does not finish and the harness does
   not wait. A restarted daemon also answers before it has brought back its panes, and a stopping one after it has
-  closed them: `MUSTER_DAEMON_RESTORE_HOLD` and `MUSTER_DAEMON_STOP_HOLD` each name a file that keeps it there.
-  `MUSTER_DAEMON_RING_HOLD` names one that stops the thread that wakes agents once it has pressed Return for a wake
+  closed them: `ZENO_DAEMON_RESTORE_HOLD` and `ZENO_DAEMON_STOP_HOLD` each name a file that keeps it there.
+  `ZENO_DAEMON_RING_HOLD` names one that stops the thread that wakes agents once it has pressed Return for a wake
   left in a prompt, before it types another.
 
   The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
-  `muster_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon
-  with `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
-  `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/muster-harness/fake-agent/`)
+  `zeno_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon
+  with `zeno_config()`. The daemon's fake agent drives the same detector as a real agent:
+  `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/zeno-harness/fake-agent/`)
   under the name `claude` and an override manifest that reads its markers - `start_detecting_as` puts both under
   an id no built-in manifest has, and `start_detecting_laid_out` lays that harness out as a person's harness
-  directory, with or without an adapter, which `crates/muster-cli/tests/cli/unknown_harness.rs` holds to every
+  directory, with or without an adapter, which `crates/zeno-cli/tests/cli/unknown_harness.rs` holds to every
   capability - `run_agent` starts it in a pane, and
   `set_agent_state` tells it what to paint - so no test sets a state the detector did not reach. Every daemon the
-  harness starts reads Muster's own harness directories from the checkout's `extras/harnesses/` (`--extras`), and
+  harness starts reads Zeno's own harness directories from the checkout's `extras/harnesses/` (`--extras`), and
   detection's tests load them with `Manifests::shipped`, so a test detects OpenCode as an installed daemon does.
   Beside the control
   connection it drives the other two the way a bridge and the app will: a `Stream` that attaches and gives or
@@ -87,11 +87,11 @@ Muster's principles, adapted to that evidence:
   the bytes it should have received come from libghostty's own encoders, configured from a terminal fed the same
   modes, so no test spells an escape sequence the encoder is the authority on. The flood test holds the structure
   that keeps one pane's flood from delaying another's echo and times nothing; an ignored test beside it prints the
-  latency. `./dev --latency` times the same keystroke through the daemon with `crates/muster-latency`: the pane's
-  stream read directly, and the real bridge (`muster-bridge --daemon-socket`) onto a PTY where a surface would be,
+  latency. `./dev --latency` times the same keystroke through the daemon with `crates/zeno-latency`: the pane's
+  stream read directly, and the real bridge (`zeno-bridge --daemon-socket`) onto a PTY where a surface would be,
   beside the bare PTY measured in the same run, idle, in a window of fifteen panes and beside a pane flooding into
   a surface that reads slowly. Last it times a pane read, of the last rows and of the whole history, and an echo,
-  idle and then beside nice-10 burners two to a core, which is what a build beside Muster looks like. It starts its
+  idle and then beside nice-10 burners two to a core, which is what a build beside Zeno looks like. It starts its
   own daemon from `target/release` by spawning it, as a SwiftPM build does, rather than through Launch Services as a
   bundle does. `--socket` measures a daemon already running instead,
   which is how a devenv's is measured through a forwarded socket, and skips the section beside a build, whose load
@@ -101,26 +101,26 @@ Muster's principles, adapted to that evidence:
   focus twice, with the daemon answering and with every request that changes its workspace held, and fails a
   switch that did not show its tab on return or was slower held than answered: navigation waits for no daemon
   (Fencil: `window-action-order`). Agent detection is checked against what herdr did: the first test in
-  `crates/muster-daemon/tests/daemon/detection.rs` reruns the `detection` scenario recorded in
+  `crates/zeno-daemon/tests/daemon/detection.rs` reruns the `detection` scenario recorded in
   `corpus/herdr-0.8.0/detection/` with the same fake agent and override manifest, and prints each state's settle
   time beside herdr's. Everything else herdr was recorded doing is kept as a
   reference: `corpus/herdr-0.8.0/MIGRATION.json` gives each recorded fact a verdict - pinned to the test that holds
-  muster-daemon to the same behavior, different on purpose and why, or about herdr alone - and
-  `crates/muster-daemon/tests/daemon/migration.rs` fails when a fact has none or a verdict names a test that is gone.
+  zeno-daemon to the same behavior, different on purpose and why, or about herdr alone - and
+  `crates/zeno-daemon/tests/daemon/migration.rs` fails when a fact has none or a verdict names a test that is gone.
 
   A lost answer is staged the same way. `Daemon::withholding_answers_where` puts a relay in front of the real
   daemon that passes every connection through and, for the requests a test picks out, reads the daemon's answer and
   never delivers it. The daemon does the work and every byte a caller receives is one it sent, so what is staged is a transport
-  fault - the thing a loaded machine produces and no request can ask for - rather than a daemon of Muster's
+  fault - the thing a loaded machine produces and no request can ask for - rather than a daemon of Zeno's
   invention.
 
   Nothing consults PATH for a daemon: a test that resolved its own could quietly run against one nobody built
-  from this commit. The contract tier (`crates/muster-contract`) is no exception: it launches the app against a
+  from this commit. The contract tier (`crates/zeno-contract`) is no exception: it launches the app against a
   daemon built from the same commit, whether the harness started it or the app did.
-- **Detect wire drift mechanically, not by waiting for a test to fail.** muster-daemon is built from this repo, so
+- **Detect wire drift mechanically, not by waiting for a test to fail.** zeno-daemon is built from this repo, so
   its wire cannot drift from the code under test. What can drift is the wire between two builds, because an app adopts
-  whichever daemon is running. So `proto/muster_daemon.v<major>.baseline.proto` records the schema as its last minor
-  version was published, and a test in `muster-daemon-proto` fails when a field's number or type moved, a number was
+  whichever daemon is running. So `proto/zeno_daemon.v<major>.baseline.proto` records the schema as its last minor
+  version was published, and a test in `zeno-daemon-proto` fails when a field's number or type moved, a number was
   freed without being reserved, or the schema changed without its minor version moving past the baseline's.
 - **Inject at the seams the code already has, not by impersonating a daemon.** Three different things get called
   fault injection, and only one needs machinery. *Daemon state* - a blocked agent, fifteen panes, a pane whose
@@ -132,16 +132,16 @@ Muster's principles, adapted to that evidence:
   wants, covers truncation, split reads and malformed lines offline; and process control covers the rest, since
   killing a real daemon ends a held-open subscription in 0.8 ms. A daemon that stops between writing a verb's
   record and taking the step the record covers is the one case a kill cannot time, so a debug build reads
-  `MUSTER_DAEMON_VERBS_FAULT=exit-after:<record>` and exits as soon as a journal line of that kind is on the disk
+  `ZENO_DAEMON_VERBS_FAULT=exit-after:<record>` and exits as soon as a journal line of that kind is on the disk
   (`binding`, `sent`, `queued`, `started`, `then`, `then-begun`, `ended`, `ending`); `tests/daemon/verbs.rs` restarts
-  it without the fault and reads how the verb ended. `MUSTER_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
+  it without the fault and reads how the verb ended. `ZENO_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
   records are kept by, for two daemons whose clocks disagree. Every daemon a test starts is one build, so two
-  more stand in for linked daemons of different builds: `MUSTER_DAEMON_PEERS_SPEAK=1.19` has a daemon take every
-  linked daemon to speak that protocol, and `MUSTER_DAEMON_FIELD_SINCE=Expect.session=21` gives schema fields a
+  more stand in for linked daemons of different builds: `ZENO_DAEMON_PEERS_SPEAK=1.19` has a daemon take every
+  linked daemon to speak that protocol, and `ZENO_DAEMON_FIELD_SINCE=Expect.session=21` gives schema fields a
   later minor than the schema records, as a build ahead of its peer would have.
-  `MUSTER_DAEMON_API_SAID=0.3` has a daemon say another API version in its Welcome and to a linked daemon,
+  `ZENO_DAEMON_API_SAID=0.3` has a daemon say another API version in its Welcome and to a linked daemon,
   which puts a breaking API minor between two. What a dropped link does to a verb is staged by
-  `muster_harness::VerbPump`, a relay between two real daemons that loses, repeats or holds the whole frames a verb
+  `zeno_harness::VerbPump`, a relay between two real daemons that loses, repeats or holds the whole frames a verb
   crosses the link as, those of a plugin's post and a banner's answer included, and passes every other frame as it
   came. A proxy that corrupted real traffic was
   considered and rejected - it would reintroduce byte-level protocol emulation, which is the thing being deleted.
@@ -164,10 +164,10 @@ Muster's principles, adapted to that evidence:
   in the harness by libghostty-vt - the production engine. The daemon-facing oracle is the exact intent messages on
   the wire. Never pixels (GPU-flaky), never internal structures (false confidence in both directions).
 - **Deterministic or it does not merge.** Injected clock, event-driven waits (the daemon's subscription events,
-  and a pane's text read until it holds what is expected: `muster_harness::requests::events_until` and
+  and a pane's text read until it holds what is expected: `zeno_harness::requests::events_until` and
   `until_text`), no sleeps, nothing reaches the network. Async byte streams are replayed, never raced. A real
   daemon does not weaken this: what makes a test flaky is waiting on wall-clock time, not talking to a process, and
-  muster-daemon's own suite is built the same way.
+  zeno-daemon's own suite is built the same way.
 
   **"No sleeps" means no fixed wait standing in for a condition**, and two things in the suite look like sleeps
   without being one. A poll interval inside a deadline-bounded `until` is not a wait - what the test waits for is
@@ -182,7 +182,7 @@ Muster's principles, adapted to that evidence:
   returns, and the count fails unless it has every line from the first. Where an agent could show the thing happening
   too, the test also checks everything the agent heard, since a path that logs nothing would pass the count. Only a
   wait on an agent, a person, a surface or a policy goes by that clock. A wait on the machine, such as for a process to
-  end, still passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence
+  end, still passes in real time, as everything outside the daemon does (`crates/zeno-daemon/src/clock.rs`). Hence
   five rules:
 
   - Before advancing, wait until whatever the last step set off outside the daemon has shown. `advance` waits for the
@@ -198,7 +198,7 @@ Muster's principles, adapted to that evidence:
     settings or hand the daemon over.
 
   An advance the daemon has not settled after within 15 seconds fails the test and says which part of the daemon had
-  not finished; `crates/muster-daemon/src/settle.rs` is how it tells.
+  not finished; `crates/zeno-daemon/src/settle.rs` is how it tells.
 
   Some negatives need no elapsed time, because the daemon does its work in an order. To show that it did not do one
   thing, cause another that it does only after the first, wait for that, and then look. A test that a pane's name was
@@ -213,19 +213,19 @@ Muster's principles, adapted to that evidence:
   look too early, so it waits for the list. To show that the window did nothing, ring a bell in a new pane and wait
   for the window to mark it (`until_heard` in `tests/seam/unreachable.rs`): it marks a bell once it has acted on all it
   was told before. To find tests that look too early, add a sleep of 400 ms to the top of `announce` in
-  `session/notices.rs` and run the window's tests. A test that then fails may have found a race in Muster instead.
+  `session/notices.rs` and run the window's tests. A test that then fails may have found a race in Zeno instead.
   To test such a race, `HeldNotices` in `tests/seam/held_notices.rs` stops the second thread at a bell until the test
   lets it go.
 
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production
-  deadline in its way through `muster::testing` (`set_startup_grace`, `set_typeable_deadline`), never a margin that
+  deadline in its way through `zeno::testing` (`set_startup_grace`, `set_typeable_deadline`), never a margin that
   held on the machine it was written on. Every test of a window waits for a daemon's answers, so `fresh_session` gives
   them a minute, where a person gets ten seconds. A test of an answer that never comes calls
-  `muster::testing::use_product_patience`. And a scratch path carries the process id, since another checkout's run
+  `zeno::testing::use_product_patience`. And a scratch path carries the process id, since another checkout's run
   of the same test is using the same name at the same time.
 
-  **There is one `until`, in `muster-harness`, and it has one deadline.** There were twenty-four, one per test file,
+  **There is one `until`, in `zeno-harness`, and it has one deadline.** There were twenty-four, one per test file,
   because the way a test gets written is by copying the nearest one - and they had drifted to deadlines of two, ten,
   fifteen, twenty and thirty seconds, with not one of the outliers saying why. The deadline is `PATIENCE`, a minute.
   One generous number works because a wait ends as soon as its condition holds, so the deadline only decides how long
@@ -240,7 +240,7 @@ Muster's principles, adapted to that evidence:
   wedge or run out of room, and each argued from a stopwatch held around `cargo test` - which times the build, the
   process start and the wait together. On a loaded machine that is almost all process start: the measurement that
   read as 2.4 seconds of headroom under a 20-second deadline was a 12 ms wait inside a 10-second invocation.
-  `MUSTER_WAIT_LOG=1` makes every wait record what it cost and `tools/wait-margins.py` reads them back, and the
+  `ZENO_WAIT_LOG=1` makes every wait record what it cost and `tools/wait-margins.py` reads them back, and the
   answer that ended the argument was that the whole family had over 19 of its 20 seconds to spare and was failing on a
   **500 ms** socket timeout three layers down, which is why four rounds of looking at deadlines never found it. A
   deadline here is not a suspect until the numbers make it one.
@@ -248,7 +248,7 @@ Muster's principles, adapted to that evidence:
   **The gate names the waits that came closest to timing out.** One test waited 18 to 25 seconds alone against a
   20-second deadline, and nothing said so until it timed out in a gate. So a wait that ends in time but uses more
   than half its allowance adds a line of JSON to `target/gate/slow-waits-<uuid>.jsonl`, and every run, green or
-  red, ends with the worst ten. `muster_harness::until` and the harness's other waits do it, and so does the Swift
+  red, ends with the worst ten. `zeno_harness::until` and the harness's other waits do it, and so does the Swift
   tests' `until`. It fails nothing.
 - **Tiered by what a tier can reach, not by what it fakes.** Most of the core is pure - a keymap, a fold over
   events, a byte-stream parser - and needs no daemon in any tier, so those stay microseconds. Tests that need a
@@ -259,18 +259,18 @@ Muster's principles, adapted to that evidence:
   their window to be key, since macOS makes none of a test process's windows key - `--latency` and `--perf`
   measure timing and would be flaky as
   assertions (`--latency` prints verdicts against MIP-3's targets and fails only when it cannot measure),
-  the SSH tier needs the devenv container - which holds no muster-daemon, so the SSH tier's tests install this
+  the SSH tier needs the devenv container - which holds no zeno-daemon, so the SSH tier's tests install this
   build's the way the app does, and is the checkout's own, named, ported and keyed after its path, so two
   worktrees run the tier at once without recreating each other's - `--linux`, which runs the daemon's,
   detection's and messaging's suites on Linux, needs docker, here or on the machine `--on` names, and runs them
   only on that machine's own architecture, since CI runs both,
   and `--claude-code` needs the network and a model: it drives the Claude Code installed here for one turn, in a
-  pane with Muster's hooks and one without, and checks both read working and then idle. It runs with
+  pane with Zeno's hooks and one without, and checks both read working and then idle. It runs with
   `ANTHROPIC_API_KEY` and `--bare` when that is set, and otherwise with `claude`'s own login and only project
   settings, so nobody's own hooks take part; with neither it fails and says which is missing. It also has two
   sessions message each other through the daemon, the second woken from idle by its wake socket, and holds how
   Claude Code treats a wake from outside the session to the newest recording under `corpus/claude-code-*/`, which
-  `MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1` rewrites (`docs/observations/claude-code-2.1.283.md`). It checks that the
+  `ZENO_RECORD_CLAUDE_WAKE_SOCKET=1` rewrites (`docs/observations/claude-code-2.1.283.md`). It checks that the
   prompt is still found in a 24-column pane and in shell mode. `--codex` does the same
   for the Codex installed here: a pane with `extras/harnesses/codex`'s hooks and one without read working and then idle,
   Esc mid-turn and the end of a typed `/compact` read idle from Codex's own reports, and a message posted to an idle
@@ -305,7 +305,7 @@ Muster's principles, adapted to that evidence:
   failed test again with nothing beside it. One that fails again has failed, and the gate is red. One that passes
   twice is flaky: the gate is not red for it, and names it last, just above the verdict. In GitHub Actions it is
   also a warning annotation. The rerun only says which kind of failure this is. Passing alone shows that a test
-  can pass, not that Muster has no race, so a flaky test gets a card and a fix the same day.
+  can pass, not that Zeno has no race, so a flaky test gets a card and a fix the same day.
 
   Some failures are never called flaky. A test that hung is not run again, nor is any test of a binary that was
   ended for hanging or that crashed without naming one. And past ten failures none is run again, because that is
@@ -348,8 +348,8 @@ Muster's principles, adapted to that evidence:
 
   **A test does not make a program it could share.** macOS checks each new program the first time it starts, one at a
   time for the whole machine, so a suite that makes many slows the tests of every checkout. Ten minutes of one
-  checkout repeating three tests that each copy `muster` left another waiting 370 s to list its tests. Write a stand-in
-  script once and symlink to it wherever a test needs one, as `muster_harness::write_script` does. A hard link to a
+  checkout repeating three tests that each copy `zeno` left another waiting 370 s to list its tests. Write a stand-in
+  script once and symlink to it wherever a test needs one, as `zeno_harness::write_script` does. A hard link to a
   script is checked again.
 
   Each run keeps its timing marks in `target/gate/steps-<uuid>.txt`, including a failed run. Two
@@ -368,10 +368,10 @@ Muster's principles, adapted to that evidence:
   again, and macOS scans each new one before its first run, so 154 of them spent much of a gate linking and listing
   rather than testing. What it costs is a shared process: whatever one test sets for the process, every test in its
   binary sees. So no test sets the environment. The settings the seam reads from it for the suite's sake are set
-  through `muster::testing` and put back by `fresh_session`, and a test that uses the seam's one session takes that
+  through `zeno::testing` and put back by `fresh_session`, and a test that uses the seam's one session takes that
   turn first; a bridge test's `Typing` takes it for you. A test that needs a process of its own stays a top-level
-  file, which cargo builds as its own binary, and says why at the top: `muster-seam/tests/named_daemon.rs` sets
-  `HOME`, and `muster-daemon-client/tests/log_relay.rs` installs the process's log sink. A file without its `mod`
+  file, which cargo builds as its own binary, and says why at the top: `zeno-seam/tests/named_daemon.rs` sets
+  `HOME`, and `zeno-daemon-client/tests/log_relay.rs` installs the process's log sink. A file without its `mod`
   line compiles to nothing and the gate stays green, so `tools/test-mods.py` fails the gate on one, here or in a
   crate's `src/`, where a `tests.rs` whose `#[cfg(test)] mod tests;` is missing goes as quietly.
 - **The gate runs the binaries side by side.** `cargo test` runs one test binary at a time, and the seam's tests
@@ -399,9 +399,9 @@ Muster's principles, adapted to that evidence:
 - **`./dev --changed` runs the suites a change can break.** Before it, the choice was the whole gate or a list of
   `cargo test -p` commands worked out by hand. While 0.31.0 was built such a list was written about 30 times, and twice
   it missed a crate. `tools/changed-suites.py` now writes it. A crate's suite runs when one of the crate's files
-  changed, when a crate it is built from did, or when its source names a changed file by path, as muster-cli's does
+  changed, when a crate it is built from did, or when its source names a changed file by path, as zeno-cli's does
   `docs/cli/msg.md`. Swift's runs by the same rule. What neither cargo nor the source says is in that script's tables:
-  muster-harness runs muster-daemon's binary, so a change to the daemon runs every suite that starts one.
+  zeno-harness runs zeno-daemon's binary, so a change to the daemon runs every suite that starts one.
 
   The daemon's integration tests are most of a run, about 280 s on a busy ten-core Mac. So when all that changed of
   the daemon is modules of that test binary with nothing `pub` in them, only those modules' tests run from it. No
@@ -459,11 +459,11 @@ concept, because prose survives it and both languages parse it without a depende
 **A wrong oracle gets agreed on twice.** If the corpus is wrong, every implementation passes and every
 implementation is wrong. Each file declares its `source`:
 
-- `recorded` - captured from real libghostty-vt, a real terminal, or real herdr when Muster ran it. Carries the
+- `recorded` - captured from real libghostty-vt, a real terminal, or real herdr when Zeno ran it. Carries the
   command that regenerates it, so it can be re-derived rather than believed.
 - `ported` - lifted from an existing suite. Trusted exactly as far as that implementation was, which is the honest
   label for most of an extraction.
-- `authored` - our own policy, with a citation. Muster's keymap defaults have no oracle beyond ghostty's config;
+- `authored` - our own policy, with a citation. Zeno's keymap defaults have no oracle beyond ghostty's config;
   saying so is better than implying a verification we do not have.
 
 And the rule that makes the corpus a spec rather than a record of one implementation's habits: **when two
@@ -499,16 +499,16 @@ survey argues its reason once - that is the whole argument for it not being case
 apply to it, and the gate holds it to a `why` of its own instead.
 
 **What stays native.** Not everything should be data, and forcing it produces an unreadable pseudo-language. The
-line falls where behavior stops being expressible in Muster's vocabulary: driving an `NSView` with a synthesized
+line falls where behavior stops being expressible in Zeno's vocabulary: driving an `NSView` with a synthesized
 `NSEvent`, or proving that two processes appending to one log file never tear a line. Translation *into* the
 vocabulary is the hybrid case - a macOS driver maps `NSEvent` to a `KeyEvent` and asserts against a portable
 expectation, and a GTK shell would write its own table producing the same `KeyEvent`.
 
 **The API's corpus is conversations.** `corpus/conformance/api-*.json` holds what a program and the daemon say to each
 other over the API (MIP-10, Fencil: `public-api-own-schema-and-version`), one file per concept. Requests and answers
-are written in protobuf's canonical JSON for `muster_api.proto`, which every protobuf library reads, so a daemon or
+are written in protobuf's canonical JSON for `zeno_api.proto`, which every protobuf library reads, so a daemon or
 client written in another language can be held to the same cases with its own `protojson`. The driver,
-`crates/muster-daemon/tests/daemon/api_corpus.rs`, encodes and decodes through the schema alone rather than through the
+`crates/zeno-daemon/tests/daemon/api_corpus.rs`, encodes and decodes through the schema alone rather than through the
 generated Rust types. A case's `given` is the daemon it starts on, `{"daemon": {}}` or `{"daemon": {"detecting": true}}`
 (with optional `"trust_osc_7501": true` to opt the fake agent into OSC 7501 fallback while process-only) for one that
 detects agents, and its `expect` is the conversation, played in order:
@@ -553,7 +553,7 @@ prose a program is told not to parse, `reason` and `detail`, is written `"*"`.
 **An answer changes only with a break the daemon admits to.** Played by the commit that wrote it, a corpus can always
 be edited to agree. So `./release`, once its gate has passed, copies the API's files into `corpus/api-baseline/` with
 the schema they were recorded against and a `VERSION` naming the API version it ships them as, and while the daemon
-still serves clients of that version (`SERVES_FROM` in `crates/muster-api/src/version.rs` is no newer), every shipped
+still serves clients of that version (`SERVES_FROM` in `crates/zeno-api/src/version.rs` is no newer), every shipped
 case must be in the corpus with the same `given` and `expect`, but for what a client of that version skips. Its `why`
 may be reworded; a message the daemon sends may hold a field the shipped schema did not have, while what the client
 sends stays as shipped, since an old client cannot send a new field; and a list under `features` may gain entries,

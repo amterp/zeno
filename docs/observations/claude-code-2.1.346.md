@@ -3,8 +3,8 @@
 Where Claude Code 2.1.346 draws horizontal rules that are not borders of its prompt box. One of them,
 in the status line, held every wake for an idle pane.
 
-Seen 2026-12-14 on macOS, in 103-column Muster panes. The transcript is
-`corpus/claude-code-2.1.346/status-line-rule.txt`, saved with `muster pane capture`, so it is the
+Seen 2026-12-14 on macOS, in 103-column Zeno panes. The transcript is
+`corpus/claude-code-2.1.346/status-line-rule.txt`, saved with `zeno pane capture`, so it is the
 screen a pane held and not the bytes Claude Code wrote. The screens are the "claude 2.1.346" cases in
 `corpus/conformance/agent-prompt.json` and `corpus/conformance/agent-detection-recorded.json`.
 
@@ -56,7 +56,7 @@ that took 7.5 s, its debug log has one gap of 4.7 s, just before it saves `~/.cl
 session shares. The same log, while that session started, has a save refused with `Lock file is already
 being held`, so waiting for the lock is the likely cause and was not proved.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 Claude's manifest looks for the bottom rule at column 0. A rule in the status line used to count as
 the lower border, leaving messages and queued compactions waiting for the prompt. The row directly

@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796710695179,
   "creator": "Alexander Terp",
-  "description": "A post an agent makes `--as @human` is marked with its pane, and is not meant to count as the person's. `Messaging::banner_answer` does not look at that mark (`via_pane`), so an agent can answer a plugin's banner question in the person's name.\n\nTo reproduce, read in the code and not run: a plugin raises a banner with answers; from an agent, `muster msg --as @human post --group g --answer \u003cseq\u003e:1`; `banner.answered` fires. Found by the review of 86c021f08 on 2026-12-08.",
+  "description": "A post an agent makes `--as @human` is marked with its pane, and is not meant to count as the person's. `Messaging::banner_answer` does not look at that mark (`via_pane`), so an agent can answer a plugin's banner question in the person's name.\n\nTo reproduce, read in the code and not run: a plugin raises a banner with answers; from an agent, `zeno msg --as @human post --group g --answer \u003cseq\u003e:1`; `banner.answered` fires. Found by the review of 86c021f08 on 2026-12-08.",
   "id": "a_3DXe0yRkb",
   "position": "YoG",
   "provenance": "agent-approved",

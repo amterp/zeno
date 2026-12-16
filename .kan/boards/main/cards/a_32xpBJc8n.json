@@ -15,13 +15,13 @@
     },
     {
       "id": "c_35Xo5LPCs",
-      "body": "Built as d90b8bb5. PreCompact and PostCompact skip hook input carrying an agent_id key, and all four hooks match the key rather than the bare word. Inferred from Claude Code's documented hook input, not observed live. Reviewed by a Codex reviewer; its four P2s on the first attempt were fixed. Gate: ./dev green at a31f3e16 on factory/muster-1124-lemon.",
+      "body": "Built as d90b8bb5. PreCompact and PostCompact skip hook input carrying an agent_id key, and all four hooks match the key rather than the bare word. Inferred from Claude Code's documented hook input, not observed live. Reviewed by a Codex reviewer; its four P2s on the first attempt were fixed. Gate: ./dev green at a31f3e16 on factory/zeno-1124-lemon.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528975312
     },
     {
       "id": "c_35Xo5Vi5E",
-      "body": "Built in factory run muster-1124-lemon. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1124-lemon. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528975413
     }

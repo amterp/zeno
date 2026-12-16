@@ -48,7 +48,7 @@ subprocess.Popen = Popen
 @contextmanager
 def started(plan, *arguments, before=""):
     """tools/stress.py under way in a directory of its own, which is gone afterwards."""
-    with tempfile.TemporaryDirectory(prefix="muster-stress-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-stress-") as directory:
         root = Path(directory)
         (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
         (root / "plan.json").write_text(json.dumps(plan))

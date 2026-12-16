@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_27M3GFJHy",
-      "body": "Proven possible headlessly during the seam work: load target/debug/libmuster.dylib, dispatch Startup + AttachPane, spawn muster-bridge at the returned socket path, dispatch KeyDown, then read the pane back with herdr's pane.read. `echo hi` echoed. Worth writing as a Rust integration test against muster-seam rather than in Python - the probe used to prove it hand-rolled protobuf, which would rot.",
+      "body": "Proven possible headlessly during the seam work: load target/debug/libzeno.dylib, dispatch Startup + AttachPane, spawn zeno-bridge at the returned socket path, dispatch KeyDown, then read the pane back with herdr's pane.read. `echo hi` echoed. Worth writing as a Rust integration test against zeno-seam rather than in Python - the probe used to prove it hand-rolled protobuf, which would rot.",
       "author": "Alexander Terp",
       "created_at_millis": 1786635157719
     },
@@ -27,14 +27,14 @@
     },
     {
       "id": "c_27U03UbpP",
-      "body": "Done. crates/muster-bridge/tests/input_path.rs runs in the ordinary\ngate: a real daemon from herdr-harness, a real muster-bridge process,\n`cat -v` in the pane, and the screen as libghostty-vt computes it.\n\nBoth routes are covered, which needed one trick worth remembering. In a\npane's default mode the local encoder and the daemon both turn Up into\nESC [ A, so an arrow test there passes whether or not the server route\nworked at all. The pane is put into application cursor mode first: the\nright answer becomes ESC O A while Muster's blind profile still says\nESC [ A, so a fallback is visible. Verified by forcing the fallback -\nthe test failed with ^[[A on screen.\n\nIt lives beside the bridge rather than beside the seam because cargo\nhands CARGO_BIN_EXE_\u003cname\u003e only to the owning package's tests, and one\ntest per binary because the seam's attached pane is a process global.",
+      "body": "Done. crates/zeno-bridge/tests/input_path.rs runs in the ordinary\ngate: a real daemon from herdr-harness, a real zeno-bridge process,\n`cat -v` in the pane, and the screen as libghostty-vt computes it.\n\nBoth routes are covered, which needed one trick worth remembering. In a\npane's default mode the local encoder and the daemon both turn Up into\nESC [ A, so an arrow test there passes whether or not the server route\nworked at all. The pane is put into application cursor mode first: the\nright answer becomes ESC O A while Zeno's blind profile still says\nESC [ A, so a fallback is visible. Verified by forcing the fallback -\nthe test failed with ^[[A on screen.\n\nIt lives beside the bridge rather than beside the seam because cargo\nhands CARGO_BIN_EXE_\u003cname\u003e only to the owning package's tests, and one\ntest per binary because the seam's attached pane is a process global.",
       "author": "Alexander Terp",
       "created_at_millis": 1786654100727
     }
   ],
   "created_at_millis": 1786614280073,
   "creator": "Alexander Terp",
-  "description": "The input path is verified end to end today by a throwaway script: isolated daemon, cat -v in a pane, muster-bridge relaying, assert the bytes that arrive. That check is worth keeping and is not in the suite, because the default tier must stay offline and deterministic (docs/testing.md).\n\nShape: the contract tier docs/testing.md already describes - real version-pinned herdr, isolated config dir, throwaway session per test, synchronized by event waits rather than sleeps. The oracle is the grid harness that already exists: put a program in the pane, send encoded keys, snapshot what the screen becomes.\n\nWorth doing once there is a second thing to verify this way, so the tier is built for two cases rather than shaped around one.",
+  "description": "The input path is verified end to end today by a throwaway script: isolated daemon, cat -v in a pane, zeno-bridge relaying, assert the bytes that arrive. That check is worth keeping and is not in the suite, because the default tier must stay offline and deterministic (docs/testing.md).\n\nShape: the contract tier docs/testing.md already describes - real version-pinned herdr, isolated config dir, throwaway session per test, synchronized by event waits rather than sleeps. The oracle is the grid harness that already exists: put a program in the pane, send encoded keys, snapshot what the screen becomes.\n\nWorth doing once there is a second thing to verify this way, so the tier is built for two cases rather than shaped around one.",
   "id": "a_27DI8d0td",
   "position": "b1q",
   "title": "Run the input path against a real herdr, in the gate",

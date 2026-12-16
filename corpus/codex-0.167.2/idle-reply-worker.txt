@@ -10,19 +10,19 @@ This is a model response, not a transport loss. No timeout or reply assertion wa
      $PROBE_ROOT/worker
 
 
-› [muster] integrator+$WORKER: 1 new (#4), 1 to you, from integrator. Read: muster msg read --group
+› [zeno] integrator+$WORKER: 1 new (#4), 1 to you, from integrator. Read: zeno msg read --group
   integrator+$WORKER
 
 
 • I’ll read the message and follow up on the work it describes.
 
-• Ran muster msg read --group integrator+$WORKER
+• Ran zeno msg read --group integrator+$WORKER
   └ --- integrator+$WORKER #4 | integrator -> $WORKER (worker) ---
-    Answer this message by running exactly: muster msg post --to integrator 'got $NONCE'. Do nothin…
+    Answer this message by running exactly: zeno msg post --to integrator 'got $NONCE'. Do nothin…
     --- end integrator+$WORKER #4 | integrator ---
     + 1 line (⌃t to expand)
 
-• The message from integrator says: “Answer this message by running exactly: muster msg post --to
+• The message from integrator says: “Answer this message by running exactly: zeno msg post --to
   integrator 'got $NONCE'. Do nothing else.”
 
   Worked for 16s • 09:45

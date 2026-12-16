@@ -1,7 +1,7 @@
 id = "core-builds-conversation-models-and-markdown"
-question = "Where does Muster build conversation threads, banners, and Markdown rendering, and how are open group logs shared across windows?"
+question = "Where does Zeno build conversation threads, banners, and Markdown rendering, and how are open group logs shared across windows?"
 tags = ["architecture", "conversation", "banner", "markdown", "portability"]
-paths = ["crates/muster-core/src/conversation/mod.rs", "crates/muster-core/src/conversation/log.rs", "crates/muster-core/src/markdown.rs", "crates/muster-core/src/banners.rs", "crates/muster-seam/src/session/conversation.rs", "Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Banners.swift"]
+paths = ["crates/zeno-core/src/conversation/mod.rs", "crates/zeno-core/src/conversation/log.rs", "crates/zeno-core/src/markdown.rs", "crates/zeno-core/src/banners.rs", "crates/zeno-seam/src/session/conversation.rs", "Sources/ZenoMac/Conversation.swift", "Sources/ZenoMac/Banners.swift"]
 
 [[revisions]]
 id = "fgl57t5h"

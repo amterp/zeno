@@ -402,11 +402,11 @@ def make_programs(directory):
 
 def main():
     def run(check):
-        with tempfile.TemporaryDirectory(prefix="muster-pre-commit-") as directory:
+        with tempfile.TemporaryDirectory(prefix="zeno-pre-commit-") as directory:
             check(Checkout(directory, Path(programs)))
 
     failed = []
-    with tempfile.TemporaryDirectory(prefix="muster-pre-commit-programs-") as programs, ThreadPoolExecutor() as pool:
+    with tempfile.TemporaryDirectory(prefix="zeno-pre-commit-programs-") as programs, ThreadPoolExecutor() as pool:
         make_programs(Path(programs))
         for check, ran in [(check, pool.submit(run, check)) for check in CHECKS]:
             try:

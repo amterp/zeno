@@ -1,7 +1,7 @@
 id = "ssh-forward-lifetime"
 question = "What happens to user forwards on reconnect, handoff, and restart?"
 tags = ["ssh", "daemon", "forward"]
-paths = ["crates/muster-daemon/src/forwards/mod.rs", "crates/muster-daemon/src/handoff/mod.rs"]
+paths = ["crates/zeno-daemon/src/forwards/mod.rs", "crates/zeno-daemon/src/handoff/mod.rs"]
 
 [[revisions]]
 id = "kezvc56s"

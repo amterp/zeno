@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1796746312154,
   "creator": "Alexander Terp",
-  "description": "Three Python programs from muster-prepare-* directories, whose name suggests tools/prepare-checkout-test.py, were running on 2026-12-08, two of them for over 11 hours, using almost no CPU.",
+  "description": "Three Python programs from zeno-prepare-* directories, whose name suggests tools/prepare-checkout-test.py, were running on 2026-12-08, two of them for over 11 hours, using almost no CPU.",
   "id": "a_3DmaZipfh",
   "position": "Yny",
   "provenance": "agent-approved",

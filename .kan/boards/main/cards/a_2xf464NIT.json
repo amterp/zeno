@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_3B66wYy0H",
-      "body": "2026-12-03 re-triage: the open question here (does the bar also run actions) came up again in a comparison with Rex 1.0.1, whose palette lists every action including a user's own. Still the owner's to answer; recommended yes.\n\nIf yes, no new machinery is needed: `Action::ALL` already lists the window's 68 actions (`crates/muster-core/src/input/bindings.rs:21,82,228`), 14 of which ship with no chord, and `MenuActions` holds their labels and groups for the shortcut sheet (`Sources/MusterMac/MenuActions.swift:3`, `Shortcuts.swift:47`). Build the bar on that metadata and dispatch. Key sequences and modes can follow on the same list.",
+      "body": "2026-12-03 re-triage: the open question here (does the bar also run actions) came up again in a comparison with Rex 1.0.1, whose palette lists every action including a user's own. Still the owner's to answer; recommended yes.\n\nIf yes, no new machinery is needed: `Action::ALL` already lists the window's 68 actions (`crates/zeno-core/src/input/bindings.rs:21,82,228`), 14 of which ship with no chord, and `MenuActions` holds their labels and groups for the shortcut sheet (`Sources/ZenoMac/MenuActions.swift:3`, `Shortcuts.swift:47`). Build the bar on that metadata and dispatch. Key sequences and modes can follow on the same list.",
       "author": "Alexander Terp",
       "created_at_millis": 1796349548547
     },

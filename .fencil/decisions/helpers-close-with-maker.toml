@@ -1,7 +1,7 @@
 id = "helpers-close-with-maker"
 question = "What becomes of a helper when its maker's pane closes?"
 tags = ["helpers", "daemon"]
-paths = ["crates/muster-daemon/src/messages/parents.rs"]
+paths = ["crates/zeno-daemon/src/messages/parents.rs"]
 
 [[revisions]]
 id = "fqjd6em0"

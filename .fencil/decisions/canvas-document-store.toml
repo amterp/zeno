@@ -1,7 +1,7 @@
 id = "canvas-document-store"
 question = "Where does a canvas's document live, and what survives?"
 tags = ["canvas", "daemon", "persistence"]
-paths = ["crates/muster-daemon/src/canvas.rs", "crates/muster-daemon/src/persist.rs"]
+paths = ["crates/zeno-daemon/src/canvas.rs", "crates/zeno-daemon/src/persist.rs"]
 
 [[revisions]]
 id = "eivj2lut"

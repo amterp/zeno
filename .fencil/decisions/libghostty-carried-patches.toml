@@ -1,5 +1,5 @@
 id = "libghostty-carried-patches"
-question = "How does Muster get libghostty capabilities missing from the pinned Ghostty commit, and are patches upstreamed?"
+question = "How does Zeno get libghostty capabilities missing from the pinned Ghostty commit, and are patches upstreamed?"
 tags = ["architecture", "build", "libghostty"]
 paths = ["deps/ghostty.pin", "deps/ghostty-patches", "dev", "tools/prepare-checkout.py"]
 
@@ -11,10 +11,10 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Muster applies small carried patches from deps/ghostty-patches/ onto deps/ghostty.pin at build time rather than forking Ghostty. The original VT formatter patch stays purely additive, and carried patches are maintained on pin bumps as ongoing parts of Muster's build rather than temporary upstreaming workarounds. Muster does not send pull requests upstream to Ghostty.
+Zeno applies small carried patches from deps/ghostty-patches/ onto deps/ghostty.pin at build time rather than forking Ghostty. The original VT formatter patch stays purely additive, and carried patches are maintained on pin bumps as ongoing parts of Zeno's build rather than temporary upstreaming workarounds. Zeno does not send pull requests upstream to Ghostty.
 '''
 why = '''
-Ghostty's C API omits capabilities Muster needs, starting with formatting the primary screen during alternate-screen use and emitting terminal state without text. Keeping the formatter patch minimal and additive avoids changing stock Ghostty behavior and makes pin bumps straightforward to rebase. The owner explicitly turned down sending pull requests to Ghostty, so carried patches are maintained indefinitely rather than queued for upstream merge. Rejected: waiting on upstream or relying on Ghostty's snapshot API leaves state-without-content unsolved.
+Ghostty's C API omits capabilities Zeno needs, starting with formatting the primary screen during alternate-screen use and emitting terminal state without text. Keeping the formatter patch minimal and additive avoids changing stock Ghostty behavior and makes pin bumps straightforward to rebase. The owner explicitly turned down sending pull requests to Ghostty, so carried patches are maintained indefinitely rather than queued for upstream merge. Rejected: waiting on upstream or relying on Ghostty's snapshot API leaves state-without-content unsolved.
 '''
 
   [[revisions.evidence]]

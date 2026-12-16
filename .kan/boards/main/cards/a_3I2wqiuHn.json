@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797376354319,
   "creator": "Alexander Terp",
-  "description": "doorbell::a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint failed once in a Linux arm64 gate (2026-12-15): at crates/muster-daemon/tests/daemon/doorbell.rs:1934 the dismissal file was empty where the byte 0 was expected. The fixture runs its own shell script, not the shared fake agent. Both at-work frames show the same 'Cooking…' line and read Working, so the waits above the assertion can succeed against the original overlay before dd writes the byte. Make the frames distinguishable or wait on the byte itself.",
+  "description": "doorbell::a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint failed once in a Linux arm64 gate (2026-12-15): at crates/zeno-daemon/tests/daemon/doorbell.rs:1934 the dismissal file was empty where the byte 0 was expected. The fixture runs its own shell script, not the shared fake agent. Both at-work frames show the same 'Cooking…' line and read Working, so the waits above the assertion can succeed against the original overlay before dd writes the byte. Make the frames distinguishable or wait on the byte itself.",
   "id": "a_3I2wqiuHn",
   "position": "Yy0",
   "provenance": "agent-approved",

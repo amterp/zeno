@@ -6,7 +6,7 @@ why. So no rule reads `4;3` as working.
 
 Recorded 2026-12-14 on macOS in one session on Haiku 5.5. `corpus/claude-code-2.1.347/progress.txt`
 has the progress and the row above the prompt through every moment below, sampled four times a second
-with `muster pane capture`. Whole screens are the "claude 2.1.347" cases in
+with `zeno pane capture`. Whole screens are the "claude 2.1.347" cases in
 `corpus/conformance/agent-prompt.json` and `corpus/conformance/agent-detection-recorded.json`.
 
 ## 1. Progress stays at 4;3 while a background agent or workflow runs
@@ -35,7 +35,7 @@ while streaming text, Esc during a Bash call, a permission dialog, a question, a
 
 While it streams text, Claude Code draws no spinner. `esc to interrupt` in the footer still says it is
 at work, until somebody types: a draft takes those words away. For 6.4 seconds of one answer the screen
-held growing text, a draft in the prompt and no sign of work, and Muster's rules read it idle.
+held growing text, a draft in the prompt and no sign of work, and Zeno's rules read it idle.
 
 With a draft typed, the idle prompt of section 1 looks the same: text above the prompt, no spinner and
 `4;3`. A rule reading that as working would put every Claude whose background agent outlives its turn
@@ -57,13 +57,13 @@ reads idle: at 2.1.288 the title said it was working.
 - `· Bootstrapping… (running PostToolUse hook · 26s · ↓ 148 tokens)`: while a hook runs, its event
   comes before the timer.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 Claude Code streaming text with a draft in its prompt still reads idle by the screen rules. The working
-report from Muster's hooks outranks them, so this shows only in a pane without the hooks. The draft
+report from Zeno's hooks outranks them, so this shows only in a pane without the hooks. The draft
 itself keeps a message from being typed into the prompt.
 
-`4;3` does say that the turn may still be running. So while it is up, Muster does not take an empty
+`4;3` does say that the turn may still be running. So while it is up, Zeno does not take an empty
 prompt with nothing moving above it as the end of a working report. If no hook reported the end of a
 turn whose background agent goes on, the report stays until that agent is done.
 

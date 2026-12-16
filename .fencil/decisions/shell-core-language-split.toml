@@ -1,7 +1,7 @@
 id = "shell-core-language-split"
-question = "What languages are Muster's headless core and per-OS shells written in, and do they run in one process?"
+question = "What languages are Zeno's headless core and per-OS shells written in, and do they run in one process?"
 tags = ["architecture", "core", "shell", "rust", "swift", "cross-platform"]
-paths = ["crates/muster-core/Cargo.toml", "crates/muster-core/src/lib.rs", "crates/muster-seam/Cargo.toml", "crates/muster-daemon-client/src/lib.rs", "Sources/MusterMac/Core.swift", "Sources/MusterRenderer/Renderer.swift", "docs/architecture.md"]
+paths = ["crates/zeno-core/Cargo.toml", "crates/zeno-core/src/lib.rs", "crates/zeno-seam/Cargo.toml", "crates/zeno-daemon-client/src/lib.rs", "Sources/ZenoMac/Core.swift", "Sources/ZenoRenderer/Renderer.swift", "docs/architecture.md"]
 
 [[revisions]]
 id = "x5b01xv0"
@@ -11,10 +11,10 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Muster's headless core is written in Rust and runs in the same process as the shell, with no
+Zeno's headless core is written in Rust and runs in the same process as the shell, with no
 platform UI, windowing, or rendering types. Each platform shell is native to its OS: on macOS,
 Swift with AppKit (plus SwiftUI where worth the integration cost) and libghostty's native surface
-embedding. Since MIP-1, Muster replaced herdr with its own daemon (MIP-3) and moved durable
+embedding. Since MIP-1, Zeno replaced herdr with its own daemon (MIP-3) and moved durable
 workspace state into the local workstation daemon (`local-daemon-workspace-state`,
 `window-action-order`).'''
 why = '''

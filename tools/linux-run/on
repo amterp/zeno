@@ -110,7 +110,7 @@ def start(host: str, target: str, checkout: bytes, tests: bytes) -> tuple[subpro
         # As tools/linux-run/run hands to the container.
         "env": {
             name: value for name, value in os.environ.items()
-            if name.startswith("RUST_") or name == "MUSTER_WAIT_LOG"
+            if name.startswith("RUST_") or name == "ZENO_WAIT_LOG"
         },
     }
     command = f"python3 -c {shlex.quote(load)} {shlex.quote(json.dumps(asked))}"
@@ -162,7 +162,7 @@ def run_there(host: str, target: str, checkout: bytes, tests: bytes) -> int:
             say(f"stopped, and nothing of it is left on {host}")
         elif status == UNREACHABLE:
             say(f"lost {host} before it said that it had cleaned up. It does that within a minute of losing this")
-            say("connection. A muster-linux-run.* directory left in its /var/tmp would be this run's.")
+            say("connection. A zeno-linux-run.* directory left in its /var/tmp would be this run's.")
         else:
             say(f"stopped, and not everything is cleaned up on {host}. What it said is above.")
         return STOPPED

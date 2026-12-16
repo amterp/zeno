@@ -30,7 +30,7 @@
     },
     {
       "name": "done",
-      "why": "Never stored by a backend - it is idle on a pane nobody has seen. Muster reads the derived value rather than computing it, so the name still has to survive the wire.",
+      "why": "Never stored by a backend - it is idle on a pane nobody has seen. Zeno reads the derived value rather than computing it, so the name still has to survive the wire.",
       "given": { "backendValue": "done" },
       "expect": { "state": "done" }
     },

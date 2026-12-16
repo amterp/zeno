@@ -11,11 +11,11 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The native Antigravity plugin owns the Muster lifecycle hooks. The user or their
-configuration manager owns the statusLine setting and may use the Muster wrapper
+The native Antigravity plugin owns the Zeno lifecycle hooks. The user or their
+configuration manager owns the statusLine setting and may use the Zeno wrapper
 to report state and facts while retaining a custom command.'''
 why = '''
 Antigravity copies and enables its own plugins, and loads their hooks alongside
-workspace and user hooks. Using one native plugin gives the Muster hooks one
+workspace and user hooks. Using one native plugin gives the Zeno hooks one
 installation and one configuration source. A separate statusLine setting preserves
 the user's command, padding, stacking and enabled state.'''

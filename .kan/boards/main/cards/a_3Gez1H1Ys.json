@@ -21,7 +21,7 @@
     },
     {
       "id": "c_3HKSa3Vrr",
-      "body": "2026-12-14: The installed 0.33.1-dev daemon logged 15 Antigravity unreadable warnings from 18:00 Dec 13 through 11:40 Dec 14 local time. It predates `a932857db`, so none includes the reason or last matched rule. The log cannot identify either cause, and the manifest has no evidence of a specific missed screen. Keep open for a warning on a daemon that includes `a932857db`. Record its reason, last matched rule, and report state and age. If the pane is still in that state, save a scrubbed `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` with the Antigravity and Muster versions. ",
+      "body": "2026-12-14: The installed 0.33.1-dev daemon logged 15 Antigravity unreadable warnings from 18:00 Dec 13 through 11:40 Dec 14 local time. It predates `a932857db`, so none includes the reason or last matched rule. The log cannot identify either cause, and the manifest has no evidence of a specific missed screen. Keep open for a warning on a daemon that includes `a932857db`. Record its reason, last matched rule, and report state and age. If the pane is still in that state, save a scrubbed `zeno pane capture --pane \u003cpane\u003e \u003cfile\u003e` with the Antigravity and Zeno versions. ",
       "author": "Alexander Terp",
       "created_at_millis": 1797270326355
     },
@@ -33,14 +33,14 @@
     },
     {
       "id": "c_3HLa2AidF",
-      "body": "2026-12-14: fixed on main for the task-list screen: an active list with a step count beside the spinner reads working, however long the list, under either footer; a finished or quoted one stays idle. Muster still types nothing into Antigravity mid-turn. Whether this was behind all the older warnings is not known; newer logs name the reason. Built by Codex sol at high; reviewed by Gemini Neon at medium, one finding fixed.",
+      "body": "2026-12-14: fixed on main for the task-list screen: an active list with a step count beside the spinner reads working, however long the list, under either footer; a finished or quoted one stays idle. Zeno still types nothing into Antigravity mid-turn. Whether this was behind all the older warnings is not known; newer logs name the reason. Built by Codex sol at high; reviewed by Gemini Neon at medium, one finding fixed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797272996149
     }
   ],
   "created_at_millis": 1797171475671,
   "creator": "Alexander Terp",
-  "description": "`daemon.detection.unreadable` fired 367 times for `agy` in Dec 4 - 11 (out of 371 total; 4 `codex`, 0 `claude`), including 11 times in 4.7h on v0.33.0: `why: \"for a minute the screen kept changing while no rule read it, or the rules read idle while the agent reported working\"`. Muster falls back to hooks-only state for those panes.\n\nInspect current Antigravity CLI TUI working/spinner/status-line screens (capture with `muster pane capture`) and update `extras/harnesses/agy/manifest.toml` so active screens match a rule cleanly. Where: extras/harnesses/agy/manifest.toml, crates/muster-daemon/src/session/reports.rs:107. From tooling feedback a_3Fhbyfob3.",
+  "description": "`daemon.detection.unreadable` fired 367 times for `agy` in Dec 4 - 11 (out of 371 total; 4 `codex`, 0 `claude`), including 11 times in 4.7h on v0.33.0: `why: \"for a minute the screen kept changing while no rule read it, or the rules read idle while the agent reported working\"`. Zeno falls back to hooks-only state for those panes.\n\nInspect current Antigravity CLI TUI working/spinner/status-line screens (capture with `zeno pane capture`) and update `extras/harnesses/agy/manifest.toml` so active screens match a rule cleanly. Where: extras/harnesses/agy/manifest.toml, crates/zeno-daemon/src/session/reports.rs:107. From tooling feedback a_3Fhbyfob3.",
   "id": "a_3Gez1H1Ys",
   "position": "Yze",
   "provenance": "agent-approved",

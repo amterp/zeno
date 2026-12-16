@@ -4,7 +4,7 @@
 -- start a new use.
 
 -- A threshold is a whole percent from 1 to 100, rounded as the daemon rounds the one it shows
--- (`muster pane compaction`); under 1 is off, since a threshold of 0 would compact every context
+-- (`zeno pane compaction`); under 1 is off, since a threshold of 0 would compact every context
 -- as soon as it reported.
 local function percent(value)
   if type(value) ~= "number" then return nil end
@@ -36,7 +36,7 @@ local function nudge_body(facts, crossed, nudge, compact, takes_focus)
   if compact.percent then table.insert(limits, string.format("%d%%", compact.percent)) end
   if compact.tokens then table.insert(limits, string.format("%d tokens", compact.tokens)) end
   local backstop = #limits > 0
-    and string.format(" Muster compacts you itself at %s.", table.concat(limits, " or "))
+    and string.format(" Zeno compacts you itself at %s.", table.concat(limits, " or "))
     or ""
   local full = crossed == "tokens"
     and string.format("Your context holds %d tokens, past the %d tokens",
@@ -46,7 +46,7 @@ local function nudge_body(facts, crossed, nudge, compact, takes_focus)
   return string.format(
     "%s this pane is set to be reminded at. If you "
       .. "have not compacted since this was sent, compact yourself at your next clean break: "
-      .. "`muster pane compact %s--then <prompt to carry on>`.%s",
+      .. "`zeno pane compact %s--then <prompt to carry on>`.%s",
     full, keep, backstop)
 end
 
@@ -82,7 +82,7 @@ local function judge(pane)
   elseif past_at then
     pane:cancel(nudge_op)
   else
-    muster.post{
+    zeno.post{
       to = pane.pane, about = pane.pane, operation = nudge_op,
       expect = expect, unless = { "pending" }, retry_after = "1m",
       body = nudge_body(facts, nudged, nudge, compact, pane.can.compact_focus),
@@ -90,19 +90,19 @@ local function judge(pane)
   end
 end
 
-muster.watch_panes(
+zeno.watch_panes(
   { "pane.facts", "pane.session", "pane.harness", "pane.moved" },
   { owned = true },
   judge)
 
-muster.on("intent.ended", function(ev)
+zeno.on("intent.ended", function(ev)
   if ev.outcome == "done" and not ev.already then
-    muster.log.info(ev.intent == "compact" and "compacted" or "nudged", { pane = ev.pane })
+    zeno.log.info(ev.intent == "compact" and "compacted" or "nudged", { pane = ev.pane })
   elseif ev.intent == "post" and ev.attempt == 1 then
-    muster.log.warn("nudge_not_posted", {
+    zeno.log.warn("nudge_not_posted", {
       pane = ev.pane, why = ev.reason or ev.outcome,
       impact = "the watch tries again in a minute if the context stays past the threshold",
-      check = "whether messages reach this pane at all (`muster msg post`)",
+      check = "whether messages reach this pane at all (`zeno msg post`)",
     })
   end
 end)

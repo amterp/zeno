@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3HTafCht9",
-      "body": "2026-12-14: partly fixed (a8e57b0bf: two more spinner rows read as working). What is left cannot be closed from the screen: Claude Code 2.1.347 streaming text with a draft typed looks the same as an idle prompt whose background agent is still running, progress 4;3 included. It shows only in a pane without Muster's hooks. Evidence: docs/observations/claude-code-2.1.347.md.",
+      "body": "2026-12-14: partly fixed (a8e57b0bf: two more spinner rows read as working). What is left cannot be closed from the screen: Claude Code 2.1.347 streaming text with a draft typed looks the same as an idle prompt whose background agent is still running, progress 4;3 included. It shows only in a pane without Zeno's hooks. Evidence: docs/observations/claude-code-2.1.347.md.",
       "author": "Alexander Terp",
       "created_at_millis": 1797292086584
     }

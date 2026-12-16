@@ -17,7 +17,7 @@ local function refuse(reason)
 end
 
 local function after_ms(delay_ms)
-  local now_ms = muster.now_ms()
+  local now_ms = zeno.now_ms()
   return now_ms + math.min(delay_ms, math.maxinteger - now_ms)
 end
 
@@ -39,18 +39,18 @@ local function pane_name(pane)
 end
 
 local function lookup_pane(ref)
-  local named = muster.pane(ref)
+  local named = zeno.pane(ref)
   if named then return named end
   local name, machine = ref:match("^(.+)@([^@]+)$")
   local daemon
   if machine then
-    for _, linked in ipairs(muster.machines()) do
+    for _, linked in ipairs(zeno.machines()) do
       if linked.name == machine then daemon = linked.daemon break end
     end
     if not daemon then return end
   end
   local found
-  for _, pane in ipairs(muster.panes()) do
+  for _, pane in ipairs(zeno.panes()) do
     if pane.name == (name or ref) and (not daemon or pane.source.daemon == daemon) then
       if found then return end
       found = pane
@@ -64,10 +64,10 @@ local function active(watch)
 end
 
 local function persist(watch)
-  local saved, reason = muster.store:set(watch.id, watch)
+  local saved, reason = zeno.store:set(watch.id, watch)
   if not saved then
-    if not active(watch) then muster.store:delete(watch.id) end
-    muster.log.warn("watch.save_failed", { watch = watch.id, reason = reason })
+    if not active(watch) then zeno.store:delete(watch.id) end
+    zeno.log.warn("watch.save_failed", { watch = watch.id, reason = reason })
   end
   return saved, reason
 end
@@ -84,7 +84,7 @@ local function selected(owner, only_active)
 end
 
 local function badge(owner)
-  local pane = owner and muster.pane(owner)
+  local pane = owner and zeno.pane(owner)
   if not pane then return end
   local count = #selected(owner, true)
   if count == badges[owner] then return end
@@ -98,7 +98,7 @@ end
 
 local function clear(watch)
   watches[watch.id] = nil
-  muster.store:delete(watch.id)
+  zeno.store:delete(watch.id)
   cancel_timer(timeout_timers, watch.id)
   cancel_timer(retention_timers, watch.id)
   for _, part in ipairs(watch.conditions) do conditions[part.kind].stop(watch, part) end
@@ -108,15 +108,15 @@ end
 local function retain_until(watch, at_ms)
   cancel_timer(retention_timers, watch.id)
   watch.retain_until_ms = at_ms
-  if at_ms <= muster.now_ms() then
+  if at_ms <= zeno.now_ms() then
     clear(watch)
   else
-    retention_timers[watch.id] = muster.at(at_ms, function() clear(watch) end)
+    retention_timers[watch.id] = zeno.at(at_ms, function() clear(watch) end)
   end
 end
 
 local function post(watch, body, operation)
-  return muster.post{
+  return zeno.post{
     to = watch.wake, about = watch.wake,
     body = body, operation = operation, delivery = "now", no_reply = true, await = false, retry_after = "0s",
   }
@@ -136,7 +136,7 @@ local terminal_deliveries = {
 
 local function terminal_delivery(watch, body, delivery)
   local operation = watch.id .. delivery.suffix
-  local previous = muster.intent(operation)
+  local previous = zeno.intent(operation)
   if previous and previous.outcome == "done" then
     watch[delivery.sent] = true
     persist(watch)
@@ -168,7 +168,7 @@ local function notice_pending(watch)
   return false
 end
 
-muster.on("intent.ended", function(ev)
+zeno.on("intent.ended", function(ev)
   if ev.outcome ~= "done" then return end
   local id, suffix = ev.operation:match("^(w_%d+)(:.*)$")
   local watch = watches[id]
@@ -204,7 +204,7 @@ local function finish(watch, state, reason, triggered)
   watch.state = state
   watch.reason = reason
   watch.triggered = watch.action and triggered or nil
-  watch.ended_at_ms = muster.now_ms()
+  watch.ended_at_ms = zeno.now_ms()
   cancel_timer(timeout_timers, watch.id)
   badge(watch.owner)
   persist(watch)
@@ -217,7 +217,7 @@ local function finish(watch, state, reason, triggered)
 end
 
 local function expire(watch)
-  if not watch.deadline_at_ms or muster.now_ms() < watch.deadline_at_ms then return false end
+  if not watch.deadline_at_ms or zeno.now_ms() < watch.deadline_at_ms then return false end
   finish(watch, "timed_out", "timed out after " .. duration_text(watch.timeout_ms))
   return true
 end
@@ -252,12 +252,12 @@ end
 
 local function arm_timeout(watch)
   if watch.deadline_at_ms then
-    timeout_timers[watch.id] = muster.at(watch.deadline_at_ms, function() expire(watch) end)
+    timeout_timers[watch.id] = zeno.at(watch.deadline_at_ms, function() expire(watch) end)
   end
 end
 
 local function capacity(owner)
-  local config = muster.config
+  local config = zeno.config
   local function check(who, holding, limit)
     if #holding < limit then return end
     local ids = {}
@@ -281,7 +281,7 @@ local function lifetime(ctx)
   local argv = ctx.args.argv
   local has_action = #argv > 0
   local caller = ctx.caller_pane or (ctx.pane and ctx.pane.pane)
-  local owner = not flags.detached and caller and muster.pane(caller) or nil
+  local owner = not flags.detached and caller and zeno.pane(caller) or nil
   if flags.timeout and flags.forever then return nil, "choose one of --timeout and --forever" end
   if has_action and argv[1] == "" then return nil, "the trigger command requires an executable" end
   if not owner and (not (flags.wake or flags.notify or has_action) or not (flags.timeout or flags.forever)) then
@@ -313,8 +313,8 @@ local function add(ctx)
   local full = capacity(life.owner)
   if full then return refuse(full) end
 
-  local number = (muster.store:get("last_id") or 0) + 1
-  local saved, reason = muster.store:set("last_id", number)
+  local number = (zeno.store:get("last_id") or 0) + 1
+  local saved, reason = zeno.store:set("last_id", number)
   if not saved then return refuse("could not allocate a watch ID (" .. reason .. ")") end
   local watch = {
     id = "w_" .. number,
@@ -324,7 +324,7 @@ local function add(ctx)
     condition = #parts == 1 and last.kind or "and",
     conditions = parts,
     description = table.concat(descriptions, " and "),
-    created_at_ms = muster.now_ms(),
+    created_at_ms = zeno.now_ms(),
     owner = life.owner and life.owner.pane or nil,
     owner_name = life.owner and pane_name(life.owner) or nil,
     wake = life.wake and life.wake.pane or nil,
@@ -399,7 +399,7 @@ local function list(ctx)
     lines[#lines + 1] = describe(watch)
     records[#records + 1] = public_watch(watch)
   end
-  return { text = table.concat(lines, "\n"), json = muster.array(records) }
+  return { text = table.concat(lines, "\n"), json = zeno.array(records) }
 end
 
 local function show(ctx)
@@ -431,11 +431,11 @@ local function cancel(ctx)
   return "Cancelled " .. #found .. (#found == 1 and " watch" or " watches")
 end
 
-muster.on("pane.opened", function(ev)
+zeno.on("pane.opened", function(ev)
   badges[ev.pane] = nil
   badge(ev.pane)
 end)
-muster.on("pane.forgotten", function(ev)
+zeno.on("pane.forgotten", function(ev)
   badges[ev.pane] = nil
   for _, watch in ipairs(selected(ev.pane)) do
     if active(watch) or not watch.retain_until_ms then clear(watch) end
@@ -481,9 +481,9 @@ end
 check_panes = function(watch, part, ev)
   if not active(watch) or expire(watch) then return end
   local machines = {}
-  for _, machine in ipairs(muster.machines()) do machines[machine.daemon] = machine.state end
-  local now_ms = muster.now_ms()
-  local fail_after_ms = muster.duration_ms(muster.config.unreachable_fail_after)
+  for _, machine in ipairs(zeno.machines()) do machines[machine.daemon] = machine.state end
+  local now_ms = zeno.now_ms()
+  local fail_after_ms = zeno.duration_ms(zeno.config.unreachable_fail_after)
   local unreachable_since_ms = {}
   local last_unreachable = watch.unreachable_since_ms or {}
   local changed = false
@@ -496,7 +496,7 @@ check_panes = function(watch, part, ev)
       finish(watch, "failed", "failed: watched pane " .. ref.name .. why)
       return
     end
-    local pane = muster.pane(ref.id)
+    local pane = zeno.pane(ref.id)
     local link = not ref.owned and machines[ref.daemon] or nil
     if not ref.owned and (link == "unreachable" or link == "too_old"
       or (not link and not pane) or (pane and pane.state == "unreachable")) then
@@ -517,7 +517,7 @@ check_panes = function(watch, part, ev)
       if link and link ~= "current" then
         ready = false
       elseif not pane then
-        if muster.pane.lifecycle(ref.id) == "unknown" then
+        if zeno.pane.lifecycle(ref.id) == "unknown" then
           finish(watch, "failed", "failed: watched pane " .. ref.name .. " closed permanently")
           return
         end
@@ -540,7 +540,7 @@ check_panes = function(watch, part, ev)
   end
   cancel_timer(link_timers, watch.id)
   if due_ms then
-    link_timers[watch.id] = muster.at(due_ms, function()
+    link_timers[watch.id] = zeno.at(due_ms, function()
       check_panes(watch, part)
       maybe_finish(watch, true)
     end)
@@ -568,7 +568,7 @@ conditions.pane = {
   end,
 }
 
-muster.on({ "pane.changed", "pane.opened", "pane.closed", "pane.forgotten" }, { scope = "all" }, function(ev)
+zeno.on({ "pane.changed", "pane.opened", "pane.closed", "pane.forgotten" }, { scope = "all" }, function(ev)
   local held = pane_watches[ev.pane]
   if held then
     for _, watch in pairs(held) do
@@ -578,7 +578,7 @@ muster.on({ "pane.changed", "pane.opened", "pane.closed", "pane.forgotten" }, { 
   end
 end)
 
-muster.on({ "machine.changed", "config.changed", "resync" }, { scope = "all" }, function()
+zeno.on({ "machine.changed", "config.changed", "resync" }, { scope = "all" }, function()
   for _, watch in ipairs(selected(nil, true)) do
     if part_of(watch, "pane") then maybe_finish(watch) end
   end
@@ -586,7 +586,7 @@ end)
 
 local function start_pid(watch, part, resumed)
   local details = part.details
-  local handle, info = muster.proc.watch_pid(details.pid, {
+  local handle, info = zeno.proc.watch_pid(details.pid, {
     expected_start_time_ns = details.start_time_ns,
     on_exit = function(result)
       if watches[watch.id] ~= watch or not active(watch) or expire(watch) then return end
@@ -658,7 +658,7 @@ local function poll_options(watch, part)
   local opts = command_options(part.details)
   opts.max_output_bytes = POLL_OUTPUT_BYTES
   if watch.deadline_at_ms then
-    opts.timeout_ms = math.max(1, math.min(30000, watch.deadline_at_ms - muster.now_ms()))
+    opts.timeout_ms = math.max(1, math.min(30000, watch.deadline_at_ms - zeno.now_ms()))
   end
   return opts
 end
@@ -667,7 +667,7 @@ local poll
 local function arm_poll(watch, part, at_ms)
   watch.next_check_at_ms = at_ms
   persist(watch)
-  poll_timers[watch.id] = muster.at(at_ms, function()
+  poll_timers[watch.id] = zeno.at(at_ms, function()
     poll_timers[watch.id] = nil
     poll(watch, part)
   end)
@@ -700,25 +700,25 @@ poll = function(watch, part)
   persist(watch)
   local opts = poll_options(watch, part)
   opts.on_exit = function(result) poll_result(watch, part, result, false) end
-  local admitted = muster.exec(command_argv(part.details), opts)
+  local admitted = zeno.exec(command_argv(part.details), opts)
   if not admitted.ok then poll_result(watch, part, admitted, false) end
 end
 
 conditions.every = {
   parse = poll_condition,
   start = function(watch, part)
-    local result = muster.exec(command_argv(part.details), poll_options(watch, part))
+    local result = zeno.exec(command_argv(part.details), poll_options(watch, part))
     return poll_result(watch, part, result, true)
   end,
   resume = function(watch, part)
-    arm_poll(watch, part, math.max(watch.next_check_at_ms or 0, muster.now_ms()))
+    arm_poll(watch, part, math.max(watch.next_check_at_ms or 0, zeno.now_ms()))
   end,
   stop = function(watch)
     cancel_timer(poll_timers, watch.id)
   end,
 }
 
-muster.on("resync", function(ev)
+zeno.on("resync", function(ev)
   if ev.dropped ~= 0 then return end
   -- The old runtime resumes after a refused handoff with its execs already cancelled.
   for _, watch in ipairs(selected(nil, true)) do
@@ -738,9 +738,9 @@ conditions.stream = require("stream"){
   run_action = function(watch, event, number) run_action(watch, event, number) end,
 }
 
-for _, id in ipairs(muster.store:keys()) do
+for _, id in ipairs(zeno.store:keys()) do
   if id:match("^w_%d+$") then
-    local watch = muster.store:get(id)
+    local watch = zeno.store:get(id)
     if not watch.conditions then
       watch.conditions = { { kind = watch.condition, details = watch.details, satisfied = false } }
       watch.description, watch.details = watch.details.description, nil
@@ -760,7 +760,7 @@ local function boot(how)
     if watch.starting and active(watch) then
       clear(watch)
     elseif active(watch) then
-      if watch.owner and muster.pane.lifecycle(watch.owner) == "unknown" then
+      if watch.owner and zeno.pane.lifecycle(watch.owner) == "unknown" then
         clear(watch)
       else
         badge(watch.owner)
@@ -803,11 +803,11 @@ local function boot(how)
 end
 
 local startup
-muster.on("daemon.started", function(ev)
+zeno.on("daemon.started", function(ev)
   startup = ev.how
   if startup ~= "restored" then boot(startup) end
 end)
-muster.after("0s", function() boot(startup) end)
+zeno.after("0s", function() boot(startup) end)
 
 local pane_arg = { type = "pane", help = "Filter by the pane that owns the watch." }
 local add_flags = {
@@ -815,7 +815,7 @@ local add_flags = {
   timeout = { type = "duration", help = "End the watch after this duration." },
   forever = { type = "bool", help = "Allow a detached watch to run indefinitely." },
   wake = { type = "pane", help = "Wake this pane when the watch has news." },
-  notify = { type = "bool", help = "Raise a banner in Muster when the watch has news." },
+  notify = { type = "bool", help = "Raise a banner in Zeno when the watch has news." },
   pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
   ["fail-on-close"] = { type = "bool", help = "Fail as soon as a watched pane closes." },
@@ -829,7 +829,7 @@ local add_flags = {
   throttle = { type = "duration", help = "Minimum time between wakes from this stream." },
 }
 
-muster.command("watch", {
+zeno.command("watch", {
   target = "caller",
   summary = "Watch for pane, process, file, or command conditions.",
   subcommands = {

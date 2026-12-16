@@ -1,7 +1,7 @@
 id = "daemon-own-log-and-follow-stream"
-question = "Where does muster-daemon write its diagnostic logs, and how do they reach an app run's timeline across local and remote machines?"
+question = "Where does zeno-daemon write its diagnostic logs, and how do they reach an app run's timeline across local and remote machines?"
 tags = ["architecture", "daemon", "diagnostics", "logging"]
-paths = ["crates/muster-daemon/src/daemon_log.rs", "crates/muster-daemon/src/main.rs", "crates/muster-daemon/src/session/mod.rs", "crates/muster-daemon-client/src/follow.rs"]
+paths = ["crates/zeno-daemon/src/daemon_log.rs", "crates/zeno-daemon/src/main.rs", "crates/zeno-daemon/src/session/mod.rs", "crates/zeno-daemon-client/src/follow.rs"]
 
 [[revisions]]
 id = "c0n8hq24"

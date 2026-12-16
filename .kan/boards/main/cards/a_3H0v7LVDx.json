@@ -5,7 +5,7 @@
   "column": "backlog-hi",
   "created_at_millis": 1797223757843,
   "creator": "Alexander Terp",
-  "description": "Each usage record file starts with a header holding the install: release or dev-\u003chash\u003e normally, but a build run with MUSTER_INSTALL set holds a name a person chose, and the copies made from SSH machines carry it. Fencil local-usage-telemetry says no record may hold a name a person gave to anything but a plugin or a harness. Nothing in the product reads the field. T5.1's approved card specifies it, and removing it changes a persisted format, so this is the owner's call. Recommendation: remove it before a release ships it; files already written stay readable.",
+  "description": "Each usage record file starts with a header holding the install: release or dev-\u003chash\u003e normally, but a build run with ZENO_INSTALL set holds a name a person chose, and the copies made from SSH machines carry it. Fencil local-usage-telemetry says no record may hold a name a person gave to anything but a plugin or a harness. Nothing in the product reads the field. T5.1's approved card specifies it, and removing it changes a persisted format, so this is the owner's call. Recommendation: remove it before a release ships it; files already written stay readable.",
   "id": "a_3H0v7LVDx",
   "position": "b4C",
   "provenance": "ai-proposed",

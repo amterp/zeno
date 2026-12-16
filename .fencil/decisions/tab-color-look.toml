@@ -1,7 +1,7 @@
 id = "tab-color-look"
 question = "How does the agent list draw a color a person gives a tab?"
 tags = ["ui", "agent-list", "theming"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "y2dlpzfd"

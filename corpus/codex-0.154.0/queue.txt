@@ -5,7 +5,7 @@ reasoning effort, -a on-request -s read-only, in a 100x30 pseudo-terminal driven
 script built on `tools/detection-capture.py`.
 
 The session took one turn, idle at its composer, and was renamed "queue-probe-<time>" with
-/rename. From another process, with no CODEX_ or MUSTER_ variables:
+/rename. From another process, with no CODEX_ or ZENO_ variables:
     $ codex queue --thread queue-probe-<time> --message "Say the word GRAPE."
     Queued message <message id> for thread <session id>.    (exit 0)
 The session, with nothing typed into its terminal:

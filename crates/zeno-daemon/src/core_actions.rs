@@ -1,0 +1,166 @@
+//! A program's `core.` actions, which only a window can run: the daemon hands each to one app
+//! that subscribed as running them, and waits for what the window did (`docs/contracts.md`,
+//! section 5.11).
+//!
+//! The wait is the API connection's own, on its own thread and with no lock held, as a plugin
+//! action's wait on the plugin worker is. Each ask carries a number of its own, so two asks at
+//! once are never answered with each other's ending, and an ending that comes after its asker
+//! stopped waiting finds nobody and is dropped.
+
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use prost::Message;
+use zeno_daemon_proto as proto;
+
+use crate::control::Outbox;
+
+/// How long a program waits for a window to say what it did. A window answers as soon as its
+/// own request returns, so one silent this long is stuck, not busy.
+pub(crate) const CORE_ACTION_WAIT: Duration = Duration::from_secs(10);
+
+/// The asks handed to windows and not yet ended, by their number.
+#[derive(Debug, Default)]
+pub(crate) struct CoreActions {
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    next_asked: u64,
+    pending: HashMap<u64, Pending>,
+}
+
+#[derive(Debug)]
+struct Pending {
+    /// The connection the ask was sent on, the only one that may end it.
+    runner: u64,
+    reply: Sender<Heard>,
+    #[cfg(debug_assertions)]
+    deadline: crate::clock::Moment,
+}
+
+/// What an ask came to, as far as this daemon heard.
+#[derive(Debug)]
+pub(crate) enum Heard {
+    Ran(proto::CoreActionRan),
+    /// The app's connection closed before it said, so the action may have run.
+    RunnerLeft,
+    /// Nothing came within [`CORE_ACTION_WAIT`], so the action may have run.
+    TimedOut,
+}
+
+/// One ask handed to a window, to wait on.
+#[derive(Debug)]
+pub(crate) struct Handed {
+    asked: u64,
+    heard: Receiver<Heard>,
+    hub: Arc<CoreActions>,
+}
+
+impl CoreActions {
+    #[cfg(debug_assertions)]
+    pub(crate) fn expire(&self, now: crate::clock::Moment) {
+        self.lock().pending.retain(|_, pending| {
+            if now < pending.deadline {
+                return true;
+            }
+            let _ = pending.reply.send(Heard::TimedOut);
+            false
+        });
+    }
+
+    /// Sends `ask` to `runner` under a number of its own. None when the connection is gone or
+    /// too far behind to take it, in which case nothing was sent.
+    pub(crate) fn hand(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::RunCoreAction,
+    ) -> Option<Handed> {
+        let (reply, heard) = mpsc::channel();
+        let asked = {
+            let mut state = hub.lock();
+            state.next_asked += 1;
+            let asked = state.next_asked;
+            state.pending.insert(
+                asked,
+                Pending {
+                    runner: runner.id,
+                    reply,
+                    #[cfg(debug_assertions)]
+                    deadline: crate::clock::now() + CORE_ACTION_WAIT,
+                },
+            );
+            asked
+        };
+        ask.asked = asked;
+        let message = proto::ControlMessage {
+            message: Some(proto::control_message::Message::RunCoreAction(ask)),
+        };
+        if !runner.push(message.encode_to_vec().into()) {
+            hub.lock().pending.remove(&asked);
+            return None;
+        }
+        Some(Handed { asked, heard, hub: Arc::clone(hub) })
+    }
+
+    /// Takes what `connection` says came of an ask. Only the connection the ask was sent on may
+    /// end it; an ending for an ask nobody waits on any more is dropped, as the asker has already
+    /// been answered.
+    pub(crate) fn ran(&self, connection: u64, ran: proto::CoreActionRan) -> Result<(), String> {
+        let mut state = self.lock();
+        let Some(pending) = state.pending.get(&ran.asked) else { return Ok(()) };
+        if pending.runner != connection {
+            return Err(format!(
+                "core action {} was sent to another connection, so this one cannot say what \
+                 came of it; nothing was taken",
+                ran.asked
+            ));
+        }
+        let pending = state.pending.remove(&ran.asked).expect("found above");
+        // An asker that stopped waiting has dropped its receiver.
+        let _ = pending.reply.send(Heard::Ran(ran));
+        Ok(())
+    }
+
+    /// Ends every ask sent on `connection`, which has closed: the app may have run any of them.
+    pub(crate) fn runner_left(&self, connection: u64) {
+        let mut state = self.lock();
+        state.pending.retain(|_, pending| {
+            if pending.runner != connection {
+                return true;
+            }
+            let _ = pending.reply.send(Heard::RunnerLeft);
+            false
+        });
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Handed {
+    /// Waits for what came of the ask, at most [`CORE_ACTION_WAIT`].
+    pub(crate) fn wait(self) -> Heard {
+        match self.receive() {
+            Ok(heard) => heard,
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                // Removed first, so an ending that arrives from here on finds nobody.
+                self.hub.lock().pending.remove(&self.asked);
+                // It may have come between the timeout and the removal.
+                self.heard.try_recv().unwrap_or(Heard::TimedOut)
+            }
+        }
+    }
+
+    fn receive(&self) -> Result<Heard, RecvTimeoutError> {
+        #[cfg(debug_assertions)]
+        if crate::clock::is_held() {
+            return self.heard.recv().map_err(|_| RecvTimeoutError::Disconnected);
+        }
+        self.heard.recv_timeout(CORE_ACTION_WAIT)
+    }
+}

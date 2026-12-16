@@ -16,7 +16,7 @@
     },
     {
       "id": "c_3GmcKWOQy",
-      "body": "2026-12-13 triage: do NOT ship hardcoded scratchpad functionality in Muster. Treat this as a capability test case and ship the workspace/Lua primitives needed so a user-defined Lua plugin can implement it.",
+      "body": "2026-12-13 triage: do NOT ship hardcoded scratchpad functionality in Zeno. Treat this as a capability test case and ship the workspace/Lua primitives needed so a user-defined Lua plugin can implement it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189669606
     },
@@ -28,14 +28,14 @@
     },
     {
       "id": "c_3HGvmDLaW",
-      "body": "2026-12-14: verified by M2.4: docs/cli/plugins.md holds a toggleable scratchpad in user Lua, and two end-to-end tests load that text as it is. Nothing is hardcoded in Muster.",
+      "body": "2026-12-14: verified by M2.4: docs/cli/plugins.md holds a toggleable scratchpad in user Lua, and two end-to-end tests load that text as it is. Nothing is hardcoded in Zeno.",
       "author": "Alexander Terp",
       "created_at_millis": 1797261915537
     }
   ],
   "created_at_millis": 1797171481851,
   "creator": "Alexander Terp",
-  "description": "Workflow goal: bind one shortcut that opens a floating pane mirroring a local file (type into it, save on write) and dismisses it with the same shortcut from any tab.\n\nToday pure Muster cannot express this natively: floating panes belong to a single tab (so `toggle_floating_pane` does not follow across tabs), HTML canvas panes cannot persist edits back to disk, and `[keymap]` / Lua plugins cannot create, move, float, hide, or show panes or run shell commands.\n\nExplore native support: window-scoped (cross-tab) floating/scratchpad panes, keybindable custom pane/layout actions (building on Lua workspace primitives), and/or an editable file-backed pane or clean way to host an auto-saving editor in a toggleable float. From tooling feedback a_3Fi2VqRSS.",
+  "description": "Workflow goal: bind one shortcut that opens a floating pane mirroring a local file (type into it, save on write) and dismisses it with the same shortcut from any tab.\n\nToday pure Zeno cannot express this natively: floating panes belong to a single tab (so `toggle_floating_pane` does not follow across tabs), HTML canvas panes cannot persist edits back to disk, and `[keymap]` / Lua plugins cannot create, move, float, hide, or show panes or run shell commands.\n\nExplore native support: window-scoped (cross-tab) floating/scratchpad panes, keybindable custom pane/layout actions (building on Lua workspace primitives), and/or an editable file-backed pane or clean way to host an auto-saving editor in a toggleable float. From tooling feedback a_3Fi2VqRSS.",
   "id": "a_3GezBFySg",
   "position": "Yzj",
   "provenance": "approved",

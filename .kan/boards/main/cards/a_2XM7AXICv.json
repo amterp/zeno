@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "fuzz-muster-daemon-s",
+  "alias": "fuzz-zeno-daemon-s",
   "alias_explicit": false,
   "area": [
     "backend",
@@ -13,7 +13,7 @@
   "id": "a_2XM7AXICv",
   "parent": "a_2XJ1fUIyr",
   "position": "ZX",
-  "title": "Fuzz muster-daemon's headless terminal with recorded pane output",
+  "title": "Fuzz zeno-daemon's headless terminal with recorded pane output",
   "type": "chore",
   "updated_at_millis": 1790549697880,
   "history": [

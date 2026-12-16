@@ -1,6 +1,6 @@
 Surface: add copy-mode grid inspection and tracked selection C API
 
-Adds four main-thread functions to the embedded C API so Muster can drive
+Adds four main-thread functions to the embedded C API so Zeno can drive
 keyboard copy mode against the surface's real screen, scrollback, and tracked
 selections without changing existing renderer or scrolling behavior:
 

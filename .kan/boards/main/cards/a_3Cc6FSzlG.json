@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796573550229,
   "creator": "Alexander Terp",
-  "description": "The seam turns an unanswered divider update into a failure, so `muster action run core.equalize` and a program's `plugin.run_action` both hear that the action was refused when it may have partly run.\nAnswer unknown when a divider update went unanswered.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5.",
+  "description": "The seam turns an unanswered divider update into a failure, so `zeno action run core.equalize` and a program's `plugin.run_action` both hear that the action was refused when it may have partly run.\nAnswer unknown when a divider update went unanswered.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5.",
   "id": "a_3Cc6FSzlG",
   "position": "Ypr",
   "provenance": "agent-approved",

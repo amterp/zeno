@@ -108,17 +108,17 @@ and `client.outer_focus` are all unknown methods, and sending `\x1b[I` through
 pane's program, not to the client-focus machinery.
 
 `pane.focus` does move a `done` pane to `idle`, because focusing a pane in another tab
-activates that tab. That covers the common case and is what Muster should call. It
+activates that tab. That covers the common case and is what Zeno should call. It
 does not cover a window that loses OS focus while its active tab holds a running
 agent, which is exactly when "did the user see it" stops being guessable from
 daemon-side state.
 
-Settled 2026-08-15, and not by herdr. Muster derives `done` itself, from the transitions
+Settled 2026-08-15, and not by herdr. Zeno derives `done` itself, from the transitions
 the agent channel already delivers and a window focus the shell reports across its own
 seam - and normalizes herdr's answer back to `idle` on the way in, so there is one writer
 rather than two disagreeing. `pane.focus` is still called, for the tab activation other
 clients read. See `architecture.md` (agent state) and `corpus/conformance/attention.json`.
-What that leaves open is only what no client can answer: a second Muster window, or a
+What that leaves open is only what no client can answer: a second Zeno window, or a
 herdr TUI beside us, is focus we cannot observe.
 
 Evidence: `corpus/herdr-0.8.0/agent-states/`.
@@ -150,7 +150,7 @@ different and milder problem.
 
 **The hold does not release on detach.** After the controlling stream closed, the PTY
 stayed at 120x40 rather than returning to 53x23, and was still 120x40 ten seconds
-later. A Muster that quits leaves every pane it touched sized to a window that no
+later. A Zeno that quits leaves every pane it touched sized to a window that no
 longer exists, and the herdr TUI inherits that. `architecture.md` claimed the hold
 releases; it does not. This is the one finding here that looks like a defect rather
 than a design, and it sits directly against "sessions outlive everything".
@@ -201,7 +201,7 @@ cluster cannot carry a terminal's keyboard.
 **So encoding is the client's job, and the client cannot see what to encode for.** No pane
 terminal mode is readable anywhere in the API - not on `PaneInfo`, not in
 `pane.process_info` - and section 2 showed the frame stream consumes the sequences that
-set them. Muster has to encode against a guess: application cursor keys decide `\x1bOA`
+set them. Zeno has to encode against a guess: application cursor keys decide `\x1bOA`
 against `\x1b[A`, kitty flags decide whether shift+enter is distinguishable at all,
 bracketed paste decides whether paste markers reach the program as text, and mouse
 reporting decides whether an SGR click is input or garbage.
@@ -226,7 +226,7 @@ SGR wheel event for a mouse-reporting program, sends alternate-scroll keys, or s
 own scrollback. A control-stream client gets the wheel right while knowing nothing. Keys
 and mouse buttons have no equivalent.
 
-**herdr already holds the state Muster is missing, in one serializable struct.**
+**herdr already holds the state Zeno is missing, in one serializable struct.**
 `crate::pane::InputState` (`src/pane/terminal.rs:113`) carries `application_cursor`,
 `bracketed_paste`, `alternate_screen`, `focus_reporting`, `mouse_protocol_mode`,
 `mouse_protocol_encoding` and `modify_other_keys`; it derives `Serialize`; and the runtime
@@ -235,7 +235,7 @@ hands it out as `input_state()`. Kitty flags are tracked alongside it
 structured key events the way `terminal.scroll` already takes scrolls, is a smaller change
 than it sounds - which is what the upstream ask should say.
 
-**Measured, 2026-08-13, driving a real pane through Muster.** The guess costs less than
+**Measured, 2026-08-13, driving a real pane through Zeno.** The guess costs less than
 feared and exactly one thing more than expected.
 
 | Case | Result |
@@ -267,7 +267,7 @@ accepted. What is genuinely missing is `pageup`, `pagedown`, `home`, `end`, `ins
 those `KeyCode`s, though herdr's terminal handles them everywhere else. Keys may also
 carry modifiers as `+`-joined strings, so `shift+up` and `ctrl+left` are expressible.
 
-So Muster routes bare arrows and paste through `pane.send_input` and encodes everything
+So Zeno routes bare arrows and paste through `pane.send_input` and encodes everything
 else locally. `less` scrolls. A multi-line paste arrives as text to edit rather than as
 commands to run.
 
@@ -278,7 +278,7 @@ separate connection to `ping` for a version check first (`src/cli.rs:759`).
 
 One thing this arrangement has to get right that a single channel would not: ordering.
 Control-stream bytes reach the PTY through the bridge, a routed key reaches it directly,
-and the two race - so Muster serializes, and a routed key completes its round trip before
+and the two race - so Zeno serializes, and a routed key completes its round trip before
 the next byte goes out.
 
 Still open, and needing more of the Swift surface: full IME composition with a candidate
@@ -293,7 +293,7 @@ the command line - so what it captured is a cooked-mode shell echo.
 ## 6. Protocol facts nothing had written down
 
 **One request per connection.** The API socket answers a request and closes. Three
-pings on one connection get one response and then `EPIPE`. Every intent Muster
+pings on one connection get one response and then `EPIPE`. Every intent Zeno
 dispatches pays a `connect()`, which is a latency and a rate question the perf card
 needs to answer, and it rules out modeling the control plane as one long-lived
 request/response channel.
@@ -451,15 +451,15 @@ lost a race against a render that was already in flight. `App::can_render_now`
 (`src/app/mod.rs:35`), so the loser of that race waits out the window. That is the whole
 shape of the distribution - roughly 1.4 ms or roughly 20 ms, with almost nothing between.
 
-**None of it is Muster's.** The measurement runs no Muster code: it is herdr answering
+**None of it is Zeno's.** The measurement runs no Zeno code: it is herdr answering
 its own control stream. One `render_and_stream` serves every render target, so herdr's
-own TUI is behind the same gate. Muster adds frame decode and VT parse on top, budgeted
+own TUI is behind the same gate. Zeno adds frame decode and VT parse on top, budgeted
 at 5.96 and 3.72 ns/byte by `./dev --perf` - about 0.35 ms for a 35 KB full repaint and
 microseconds for the diffs that follow.
 
 So the kill criterion passes, and it passes for a reason worth keeping straight: double
 emulation is cheap, and what latency there is belongs to a daemon-side throttle that is
-tunable rather than to the architecture. It also sets a ceiling Muster cannot beat by
+tunable rather than to the architecture. It also sets a ceiling Zeno cannot beat by
 being fast, which is what makes it worth an upstream conversation rather than local
 optimization.
 
@@ -474,7 +474,7 @@ number described the instrument. Single-threaded blocking reads moved the median
 ### Stage by stage, and what a busy window costs (2026-09-24)
 
 `tools/latency.py` now times every stage in one run, rotating sample by sample so load lands on
-all of them alike: the bare PTY, herdr's own client, the real `muster-bridge` onto a PTY in the
+all of them alike: the bare PTY, herdr's own client, the real `zeno-bridge` onto a PTY in the
 surface's place, the daemon-encoded arrow, and the bridge against a stand-in daemon that echoes
 at once. The machine was at a one-minute load of 27-60 throughout, so wall times below are
 inflated and only good for comparing rows of one table; the CPU and byte counts are the
@@ -487,7 +487,7 @@ What one echoed keystroke costs each process, in CPU time:
 | kernel PTY echo (the floor) | not measurable here |
 | herdr, rendering and framing | 1.5 ms |
 | herdr's client process | 0.10 ms |
-| `muster-bridge` alone (against the stand-in) | 0.11 ms |
+| `zeno-bridge` alone (against the stand-in) | 0.11 ms |
 
 And what reaches the surface: 82 bytes per echoed byte, a cell-addressed repaint of the line
 rather than the byte. At `frame.vt_parse`'s 3.79 ns/byte that is 0.3 µs of parsing, so the extra
@@ -500,7 +500,7 @@ in a run at a different load: under a millisecond either way, and within the noi
 rows. So for the question of replacing herdr, the split is: the floor is the kernel's echo plus
 libghostty parsing the program's own bytes; herdr's share is its client hop, the virtual render
 (1.5 ms of CPU per keystroke), the 16 ms throttle above, and framing that re-sends the line; and
-Muster's share of the path is about a tenth of a millisecond of CPU in the bridge.
+Zeno's share of the path is about a tenth of a millisecond of CPU in the bridge.
 
 **A busy window costs herdr per attached client, visible or not.** Fifteen panes, twelve printing
 `date` twenty times a second, measured alternately with fourteen clients attached and with only
@@ -514,7 +514,7 @@ the two measured panes attached:
 | echo through the bridge, median / p95 ms | 29.5 / 272.9 | 19.1 / 45.0 |
 
 Starting a client and receiving its first frame took 50.5 ms at the median (30-133 ms), which
-is what showing a detached pane costs. Muster now detaches the hidden panes on this machine
+is what showing a detached pane costs. Zeno now detaches the hidden panes on this machine
 (`architecture.md`, output rides the data plane).
 
 **The first client to attach waits out the render window more often.** Two clients on two panes,
@@ -543,7 +543,7 @@ drop an entry.
 
 A mirror that keys removal on `pane_closed` alone therefore keeps every exited pane
 forever. That is a surface rendering a dead PTY that the user cannot get rid of, and it
-would have looked like a Muster bug rather than a missing event name.
+would have looked like a Zeno bug rather than a missing event name.
 
 ### `layout_updated` is the geometry, and it does not fire for tabs
 
@@ -668,12 +668,12 @@ What follows for a client:
 - **Closing a tab or a workspace announces nothing for the panes in it** (`tab_closed` and
   `workspace_closed` only), and that close can land on either side of those panes' creations.
 
-What Muster does about all three is in `muster-core/src/mirror/state.rs`: only a creation or a
+What Zeno does about all three is in `zeno-core/src/mirror/state.rs`: only a creation or a
 snapshot puts a pane in the mirror, an announced removal is remembered, and a tab's or
 workspace's removal takes the panes naming it and refuses any that arrive later. Pinned against
 a real daemon by `a_workspace_closed_before_the_subscription_takes_its_panes_with_it` and
 `a_pane_in_a_tab_closed_before_the_subscription_does_not_come_back`
-(`crates/muster-herdr/tests/subscription.rs`), which left two and three panes on a daemon
+(`crates/zeno-herdr/tests/subscription.rs`), which left two and three panes on a daemon
 holding one before the fix.
 
 ## 11. Agent state is only delivered to a subscriber that names the pane
@@ -706,7 +706,7 @@ started when the pane appears and dropped when it goes. At fifteen panes that is
 connections plus one for structure, and the alternative is polling `session.snapshot`,
 which pays a connect per poll and picks its own staleness.
 
-Worth an upstream ask, and the strongest one Muster has found: an unparameterized
+Worth an upstream ask, and the strongest one Zeno has found: an unparameterized
 `pane.agent_status_changed` would cost herdr one subscription kind and would save every
 client that wants an overview from opening a connection per pane. `pane_updated` already
 exists and is unparameterized, which suggests the plumbing is there.
@@ -720,7 +720,7 @@ Added 2026-08-15, macOS arm64, release build, growing one session from 1 pane to
 subscription open. Regenerate with:
 
 ```
-MUSTER_HERDR=deps/herdr/0.8.0/herdr cargo run --release -p muster-perf --example watcher-cost
+ZENO_HERDR=deps/herdr/0.8.0/herdr cargo run --release -p zeno-perf --example watcher-cost
 ```
 
 |             | 1 pane  | 15 panes   | per added pane |
@@ -741,7 +741,7 @@ shutdown that cannot race, not an oversight.
 measurable CPU at a full window does not justify asking another project to change its API.
 An unparameterized `pane.agent_status_changed` would still save every client a connection
 per pane, and it is still the cheapest thing herdr could do for clients like this one - but
-Muster ships the sidebar without it, and should say so if it asks.
+Zeno ships the sidebar without it, and should say so if it asks.
 
 **Thread-per-watcher stays.** One thread and ~48 KB per pane, idle at zero, against a
 rewrite that would add a polling dependency or a hand-rolled `poll` to reclaim 700 KB. Not
@@ -753,7 +753,7 @@ developer's shell reports a soft `RLIMIT_NOFILE` in the millions, so measuring f
 misleading: a GUI-launched app inherits launchd's limit, which defaults to 256 soft and
 unlimited hard (`launchctl limit maxfiles`). Fifteen panes on each of two daemons is 60
 descriptors in watchers alone, before the structure subscriptions, the control socket per
-visible pane, and the bridge subprocess behind each. Muster should raise its own soft limit
+visible pane, and the bridge subprocess behind each. Zeno should raise its own soft limit
 at startup rather than meet that ceiling as a pane which silently fails to open.
 
 ## 12. A daemon restart keeps the shape and loses the processes
@@ -783,7 +783,7 @@ fresh shell.
 
 This is better than assumed and it is the shape a durability story should take. What is
 lost is exactly what nothing can save - a live process - and what is kept is exactly what
-is cheap to write down. It also means Muster inherits most of this for free rather than
+is cheap to write down. It also means Zeno inherits most of this for free rather than
 needing a persistence layer of its own, which would have made it the multiplexer it says
 it is not.
 
@@ -862,7 +862,7 @@ then three, each as an ordinary `layout_updated` with nothing marking it histori
 client applying them in order walks the tab backwards through arrangements it has outgrown,
 and one that reads a tree as evidence that a pane is gone moves the keyboard off that pane and
 keeps it there - the arrangement arriving next makes the wrong answer valid. The pane list is
-the thing that stayed true throughout, which is why Muster's composition takes it as the
+the thing that stayed true throughout, which is why Zeno's composition takes it as the
 authority and the tree as an ordering only (`corpus/conformance/composition.json`, "a tree
 that has not caught up does not move the keyboard").
 
@@ -876,9 +876,9 @@ sequence is a transcript rather than an inference: a three-pane tab zoomed after
 subscribed to fresh, replayed one pane, then two, then all three unzoomed, then all three zoomed.
 The last two name exactly the panes the tab holds and differ in the flag alone, so nothing short
 of reading the flag tells them apart. The focused pane moved with the zoom, which is why the rule
-below compares the tree and the zoom and not the focus. Muster holds onto the arrangement its
+below compares the tree and the zoom and not the focus. Zeno holds onto the arrangement its
 snapshot gave until the replay states it, counting the tree and the zoom together as one
-arrangement (`crates/muster-core/src/mirror/state.rs`, `still_replaying`).
+arrangement (`crates/zeno-core/src/mirror/state.rs`, `still_replaying`).
 
 **A split seen by a subscription that is already open publishes one arrangement, not two.**
 Splitting a settled two-pane tab broadcast the three-pane tree and nothing before it. Worth
@@ -919,7 +919,7 @@ because `PaneSwapResult` carries the whole settled layout, in the same
 hundred milliseconds ahead of one that waits to be told twice.
 
 So what a viewer sees is not decided by the daemon. Both arrangements still reach the
-subscription, and applying them in order is what draws the wrong one; Muster takes the
+subscription, and applying them in order is what draws the wrong one; Zeno takes the
 arrangement from the answer and drops the broadcast it overtook (`mirror/state.rs`,
 `settle`). The upstream ask stands and would delete all of it - a four-way
 `SplitDirection`, or a request that places a new pane on a named side.
@@ -927,7 +927,7 @@ arrangement from the answer and drops the broadcast it overtook (`mirror/state.r
 **A swap moves daemon focus to the source pane.** Not to the pane that was focused, and
 not to whatever ends up where it was: `focused_pane_id` in the result is the
 `source_pane_id` that was asked for. It shows up when the split before it carried
-`focus: true`, which Muster's does - the intermediate arrangement names the *new* pane as
+`focus: true`, which Zeno's does - the intermediate arrangement names the *new* pane as
 focused and the settled one names the pane that was split, so the two layouts differ in
 their cursor as well as their shape. Worth knowing because it defeats the obvious way to
 recognize the intermediate: comparing whole layouts calls those two different things when
@@ -948,7 +948,7 @@ Evidence: `corpus/herdr-0.8.0/split-sides/`, recorded with
 `tools/herdr-probe/probe split-sides` - `wire.ndjson` for the request timings and
 `FACTS.json` for the broadcast gap. The focus behaviour was measured live against the
 pinned daemon while building the leftward split, 2026-08-15, and is held by
-`crates/muster-herdr/tests/split_sides.rs`.
+`crates/zeno-herdr/tests/split_sides.rs`.
 
 ## 15. A tab closes when its last pane goes, and says nothing
 
@@ -971,7 +971,7 @@ answer either: the workspace outlives its tabs.
 
 **The consequence for a client is a tab it holds forever.** Nothing on a healthy
 connection ever revisits it - only a reconnect re-snapshots - so a mirror waiting to be
-told keeps a tab nobody can reach, which in Muster showed up as a sidebar caption over no
+told keeps a tab nobody can reach, which in Zeno showed up as a sidebar caption over no
 rows and a region still pointed at a tab that is gone.
 
 **Inferring it is safe, and this is the measurement that says so.** A tab is never
@@ -981,7 +981,7 @@ legitimately empty, because on creation the pane arrives *before* the tab:
     pane.split           → pane_created w1:p4, then layout_updated
 
 So there is no moment where a real tab is waiting for its first pane, and "this tab holds
-no panes" means only one thing. Muster removes the tab when its last pane goes
+no panes" means only one thing. Zeno removes the tab when its last pane goes
 (`mirror/state.rs`, `remove_pane`) rather than waiting for an announcement that never
 comes. The upstream ask is still worth making - a client should not have to derive a
 tab's lifetime from its contents.
@@ -1148,7 +1148,7 @@ on their own - leaves the identical shape without any full-screen program involv
     back on the main screen   history intact
 
 This is the one worth knowing before building find on `pane.read`: every agent harness is
-a full-screen program, so it is the shape most panes in a Muster window are in.
+a full-screen program, so it is the shape most panes in a Zeno window are in.
 
 Evidence: `corpus/herdr-0.8.0/read-depth/` - `FACTS.json` for the verdicts, `wire.ndjson`
 for the requests and answers, `recent-tail.txt` and `visible-at-bottom.txt` for the rows
@@ -1157,7 +1157,7 @@ the alignment is read off. Re-record with `tools/herdr-probe/probe read-depth`.
 ## 18. Waiting for a pane to print needs the connection left open
 
 `pane.wait_for_output` is the only call herdr answers slowly on purpose, and it is the
-only one that cares how the caller holds the socket. Muster's client sent its request line
+only one that cares how the caller holds the socket. Zeno's client sent its request line
 and then half-closed the write side, on the belief that the daemon waits for end-of-write
 before answering. It does not - it reads exactly one line - and given a half-closed socket
 this call reads the caller as gone and hangs up without answering.
@@ -1167,7 +1167,7 @@ this call reads the caller as gone and hangs up without answering.
     pane.wait_for_output, write side left open        output_matched, as documented
 
 The failure is the shape of a success. A hang-up is indistinguishable from a read timeout
-at the socket, so Muster saw `TimedOut` roughly a millisecond after asking for a
+at the socket, so Zeno saw `TimedOut` roughly a millisecond after asking for a
 five-second wait - which reads as "the daemon is wedged" rather than "this call needs a
 connection nobody has closed".
 
@@ -1193,17 +1193,17 @@ handed input before its prompt appears runs it anyway - which is why removing th
 nothing for a release. What loses the text is a program that takes the terminal in hand as it
 starts: `tcsetattr` with `TCSAFLUSH` discards input that arrived and has not been read, and
 that is the first thing a full-screen agent harness does. Two panes running such a program,
-one equipped by Muster and one handed the same text with nothing waiting first, split cleanly:
+one equipped by Zeno and one handed the same text with nothing waiting first, split cleanly:
 the first gets its command and the second loses it, and the second gets it on a second attempt
-once the program is reading. `crates/muster-herdr/tests/pane_equipping.rs`.
+once the program is reading. `crates/zeno-herdr/tests/pane_equipping.rs`.
 
-**The readiness signal is satisfied by the terminal's own echo.** Muster waits for `\S` on the
+**The readiness signal is satisfied by the terminal's own echo.** Zeno waits for `\S` on the
 visible screen, and a terminal echoes what is typed into it - so text sent into a pane puts
-non-space there before the program has run a line. Harmless where Muster uses it, since a pane
+non-space there before the program has run a line. Harmless where Zeno uses it, since a pane
 it has just made has had nothing typed into it, and worth knowing for anything else that waits
 this way on a pane already in use.
 
-Pinned by `crates/muster-herdr/tests/client_connection.rs`, which asserts both directions:
+Pinned by `crates/zeno-herdr/tests/client_connection.rs`, which asserts both directions:
 the ordinary calls answer with the write side half-closed, and `pane.wait_for_output` does
 not. Nothing else in the suite would notice a half-close coming back.
 
@@ -1231,10 +1231,10 @@ flattens at 0.9 rather than continuing.
 distance from the focused pane's rect, preferring the requested side and falling back to the
 other (`layout.rs:213-238`, `nearest_resize_split` at 356-366). The ratio is that split
 node's, so it is a share of the whole region only when there is one split on that axis -
-which is what bounds how exact a distance in points can be made without Muster holding a
+which is what bounds how exact a distance in points can be made without Zeno holding a
 tree of its own.
 
-**Why this was worth measuring rather than reading.** Muster sent this field a count of cells
+**Why this was worth measuring rather than reading.** Zeno sent this field a count of cells
 for a release. Every step a person could write - `"1c"`, `"1px"`, `"10c"` - arrived at or
 above 1.0 and landed on 0.9, so the config key had exactly one behaviour and omitting it, at
 herdr's own 0.05, was the only usable setting. Nothing compared the two sides: the intent's
@@ -1242,7 +1242,7 @@ doc comment said cells, the conformance case for it named the field `ratio`, and
 ever put next to a daemon.
 
 Evidence: `a_resize_amount_is_a_share_of_the_region_and_saturates_above_a_half` in
-`crates/muster-herdr/tests/split_sides.rs`, which is the table above, re-derived against
+`crates/zeno-herdr/tests/split_sides.rs`, which is the table above, re-derived against
 `deps/herdr.pin` on every run of `./dev -t`.
 
 ## 20. A pane moved between tabs is announced only to whoever asked for that event by name
@@ -1251,7 +1251,7 @@ Evidence: `a_resize_amount_is_a_share_of_the_region_and_saturates_above_a_half` 
 subscribed to all sixteen of the other structural kinds, and drove a real `pane.move`,
 saw one event: `layout_updated`. Subscribing to `pane.moved` as well, the same move
 announced five - `layout_updated`, `pane_moved`, `pane_focused`, `tab_focused`,
-`workspace_focused`. This matters more than it reads: Muster's own subscription list did
+`workspace_focused`. This matters more than it reads: Zeno's own subscription list did
 not name it, so the event it needed most was one no run had ever received, and the
 decoder's unknown-kind warning could never have fired for it either. A kind nobody
 subscribes to leaves no evidence at all.
@@ -1264,7 +1264,7 @@ an upsert rather than needing a verb of its own.
 **Nothing else states the move.** No `pane_updated` follows one: measured zero across the
 whole exchange. And `pane.move`'s answer, which is the other route a client could learn
 from, carries its trees under `source_layout` and `target_layout` - where `pane.swap`
-answers with a key named plainly `layout`. Muster's adapter looks one level down for
+answers with a key named plainly `layout`. Zeno's adapter looks one level down for
 exactly `layout`, so it settles a swap from its own answer and settles nothing from a
 move. Both trees are sitting in that reply, under names nothing reads.
 
@@ -1272,7 +1272,7 @@ move. Both trees are sitting in that reply, under names nothing reads.
 panes it names disagree with the panes the mirror holds, which is the right behaviour when
 a tree is momentarily ahead of its panes. With the move unread, the disagreement is
 permanent rather than momentary: the pane's tab is never updated, so both the tab it left
-and the tab it joined stop redrawing rather than showing the move. Muster is what causes
+and the tab it joined stop redrawing rather than showing the move. Zeno is what causes
 these events - a row dropped on a row in another tab - so this was reachable from the
 product's own drag-to-swap.
 
@@ -1295,13 +1295,13 @@ closes (`public_pane_id_aliases`). No `pane_closed` is sent for the old id. Movi
 workspace's only pane out closes that workspace, and `workspace_closed` and `tab_closed`
 arrive before `pane_moved`.
 
-**Muster carries the pane's name to the new id.** The process in the pane was started with
-its name, so the name follows the pane rather than the id. Before this was read, Muster named
-the new id afresh: the pane's `$MUSTER_PANE` resolved to nothing, and its old row stayed in
+**Zeno carries the pane's name to the new id.** The process in the pane was started with
+its name, so the name follows the pane rather than the id. Before this was read, Zeno named
+the new id afresh: the pane's `$ZENO_PANE` resolved to nothing, and its old row stayed in
 the tab it left (kan a_2P65uM7yI).
 
 Evidence: not in `arranging/`, which moves a pane between tabs of one workspace. Two tests
-in `crates/muster-herdr/tests/pane_arranging.rs` drive a real daemon and fail without the
+in `crates/zeno-herdr/tests/pane_arranging.rs` drive a real daemon and fail without the
 carried name - `a_pane_moved_to_another_workspace_keeps_its_name` and
 `a_pane_moved_out_of_a_workspace_it_was_alone_in_keeps_its_name`. The event order came from
 a hand-run probe against a scratch daemon.
@@ -1316,7 +1316,7 @@ changes anyway: the list stood at `w1:t3, w1:t1, w1:t2` and came out `w1:t1, w1:
 with the subscriber told none of it. That is a sharper version of section 20's finding rather
 than a repeat of it. A pane carried between tabs at least announced `layout_updated` to an unsubscribed
 client, so something arrived and was merely insufficient; a tab moved reaches such a client as
-silence, and Muster is exactly that client - `tab.moved` is not in its subscription list, so
+silence, and Zeno is exactly that client - `tab.moved` is not in its subscription list, so
 no run has ever received one and the decoder's unknown-kind warning could not have fired for
 it either.
 
@@ -1340,8 +1340,8 @@ had given it. Two consequences, and they point in opposite directions. Anything 
 labels has no way to keep them current without reading this event. And anything that reads the
 event must not take the labels from it: a tab's label has one writer, `tab_renamed`, precisely
 because a replayed creation label puts a number back over somebody's name (section 16), and
-these are the same numbers. Muster discards an all-digits label and draws its own place, so for
-Muster this is a field to ignore rather than a second thing to fix.
+these are the same numbers. Zeno discards an all-digits label and draws its own place, so for
+Zeno this is a field to ignore rather than a second thing to fix.
 
 **A move that moves nothing announces nothing, and still answers with the list.** Asked to put
 a tab at the index it already held, herdr sent no event at all and answered `tab_list` as
@@ -1351,7 +1351,7 @@ declined move from a performed one by looking at its answer - which is the shape
 
 **The answer carries the settled order.** `tab.move` answers `tab_list { tabs }`, so a caller
 is a round trip ahead of its own subscription the way it is for a swap (section 14) - unlike a
-pane move, whose trees arrive under names nothing reads (section 20). Nothing in Muster reorders
+pane move, whose trees arrive under names nothing reads (section 20). Nothing in Zeno reorders
 tabs today, so this is a fact held in reserve rather than one being acted on.
 
 Evidence: `corpus/herdr-0.8.0/arranging/` - `FACTS.json` for the event kinds, the order before
@@ -1379,9 +1379,9 @@ layout_updated
 they arrive ends up holding a pane the session does not have, and nothing later corrects it:
 the removal arrived first, found nothing to remove, and there is no second one.
 
-**This is what "subscribe first, snapshot second" does not survive.** Muster subscribes
+**This is what "subscribe first, snapshot second" does not survive.** Zeno subscribes
 before it snapshots so that no event can fall into the gap between the two, and relies on
-upsert to absorb the overlap (`muster-herdr/src/subscription.rs`). Upsert does absorb a
+upsert to absorb the overlap (`zeno-herdr/src/subscription.rs`). Upsert does absorb a
 replayed pane that still exists, which is the case section 1 recorded. It cannot absorb one
 that does not, because the event carrying a creation looks the same whether or not that
 creation has since been undone.
@@ -1393,9 +1393,9 @@ four phantom rows, which herdr refused with `pane_not_found: pane w6:p39 not fou
 refusal is one of the few things that re-snapshots. A ghost is worse than a stale row: it
 takes a place in the numbered chords, so ⌘1 to ⌘9 name the wrong panes while it is there.
 
-**What Muster does about it.** A removal for a pane the mirror does not hold is remembered
+**What Zeno does about it.** A removal for a pane the mirror does not hold is remembered
 instead of discarded, and a creation for a pane already said to be gone is refused
-(`muster-core/src/mirror/state.rs`). A snapshot clears that memory, being the census it
+(`zeno-core/src/mirror/state.rs`). A snapshot clears that memory, being the census it
 stands in for. Both orders then converge: close-then-create is refused, and create-then-close
 removes the pane the ordinary way.
 
@@ -1406,7 +1406,7 @@ in its kind's queue while its close was first in its own.
 Evidence: not in `corpus/herdr-0.8.0/`, unlike every section above. The finding came from a
 hand-run probe against a scratch daemon rather than from `tools/herdr-probe/probe`, and what
 pins it instead is a test: `a_pane_closed_before_the_subscription_does_not_come_back` in
-`crates/muster-herdr/tests/subscription.rs`, which drives a real daemon and fails without the
+`crates/zeno-herdr/tests/subscription.rs`, which drives a real daemon and fails without the
 guard. Worth folding into the probe next time it is re-recorded.
 
 ## 23. A client whose terminal is taken sees its stream end
@@ -1419,7 +1419,7 @@ of three, 258 to 259 ms after the second client was *spawned* - and most of that
 starting rather than herdr deciding.
 
 **This is the cheap answer to a question two cards were waiting on.** Only one client may hold
-a herdr terminal, which is why a second Muster window opening onto a pane the first is showing
+a herdr terminal, which is why a second Zeno window opening onto a pane the first is showing
 gets `already has an attached client` and renders nothing (`a_2IZ5TL6DQ`). What decides how
 expensive it would be to *hand* a pane from one window to another is whether the window that
 loses it finds out: a stream that ends is an event the losing window already knows how to
@@ -1435,7 +1435,7 @@ route dropped - the respawn policy already has to tell those apart, and a handof
 as a fourth case on the same signal.
 
 Evidence: `a_client_that_loses_its_terminal_sees_its_stream_end` in
-`crates/muster-herdr/tests/one_client_per_terminal.rs`, which drives a real daemon and turns
+`crates/zeno-herdr/tests/one_client_per_terminal.rs`, which drives a real daemon and turns
 red if a later herdr stops telling the client it displaced. Not in `corpus/herdr-0.8.0/`: the
 frame stream is not in the JSON API, so `tools/herdr-probe/probe` has nothing to record it
 with.
@@ -1444,10 +1444,10 @@ with.
 
 Recorded 2026-09-01, later than the rest of this file and by hand rather than through the
 probe. What prompted it: a client that is refused a terminal and a client that has one taken
-away are the same event to Muster - a bridge that stopped - and they call for opposite
+away are the same event to Zeno - a bridge that stopped - and they call for opposite
 answers, so the question was whether herdr says which.
 
-It does. A `terminal.closed` frame carries a `reason` string, and the five Muster can reach
+It does. A `terminal.closed` frame carries a `reason` string, and the five Zeno can reach
 are distinct:
 
 | What happened | `reason` |
@@ -1459,7 +1459,7 @@ are distinct:
 | The stream ended with no closing frame at all | none; the bridge supplies its own |
 
 A string and no code, so anything reading these is matching prose and will stop matching when
-herdr rewords one. `muster-herdr/src/bridge_report.rs` is the one place that does, an
+herdr rewords one. `zeno-herdr/src/bridge_report.rs` is the one place that does, an
 unrecognised reason falls to "the connection was lost", and
 `corpus/conformance/bridge-report.json` fails when a re-pin moves the wording.
 
@@ -1477,11 +1477,11 @@ Evidence: `corpus/herdr-0.8.0/closing-reasons/`, one line per case, recorded aga
 daemon with three `terminal session control` clients, plus a fourth whose pane was closed with
 `pane.close`. That last one is recorded again on every run by
 `a_client_whose_pane_closes_is_told_its_terminal_is_gone` in
-`crates/muster-herdr/tests/one_client_per_terminal.rs`.
+`crates/zeno-herdr/tests/one_client_per_terminal.rs`.
 
 ## 25. Two verbs for sending text, and only one of them is encoded
 
-Recorded 2026-09-03, prompted by kan a_2ImLVumEP: `muster pane send` was reported as
+Recorded 2026-09-03, prompted by kan a_2ImLVumEP: `zeno pane send` was reported as
 truncating at 1024 bytes and losing multi-line messages, and neither half turned out to be
 what it looked like.
 
@@ -1496,7 +1496,7 @@ program is reading. Into a raw-mode receiver that had enabled bracketed paste:
 | `pane.send_input` `"line one\nline two\nline three"` | `\x1b[200~line one\nline two\nline three\x1b[201~` |
 
 So an unfenced multi-line payload reaches a harness as several submissions - every newline in
-it is a newline - and a fenced one reaches it as one thing to edit. Muster's paste already
+it is a newline - and a fenced one reaches it as one thing to edit. Zeno's paste already
 used the second verb and `pane send` used the first, which is the whole of that bug.
 
 **Neither verb caps a payload.** Both carried 10,000 bytes intact into a receiver that drains
@@ -1517,7 +1517,7 @@ is not this case, because zle and readline run in raw mode.
 
 Terminator included on both sides. The right-hand column is the control: a pty this repo's own
 probe forks, with no daemon anywhere near it, answering identically. So the boundary is the
-line discipline's `MAX_CANON` and nothing in herdr or Muster can raise it.
+line discipline's `MAX_CANON` and nothing in herdr or Zeno can raise it.
 
 `MAX_CANON` is the kernel's, so its value is the platform's: 1024 bytes on macOS, 4095 on
 Linux. The table above is macOS. The control pty is forked on the daemon's own machine - over
@@ -1556,8 +1556,8 @@ earlier one for the same pane differed only in the title, and the stripped title
 165 times and `◐` 161 times. The subscription was itself an extra client during the sample. Two
 costs follow beyond the client's own:
 
-- **A Muster republish per frame.** A changed title relabels the pane, and a relabel republishes
-  the window's view and roster. Muster's herdr adapter now also strips `◐◑◒◓` - herdr's list
+- **A Zeno republish per frame.** A changed title relabels the pane, and a relabel republishes
+  the window's view and roster. Zeno's herdr adapter now also strips `◐◑◒◓` - herdr's list
   plus the glyphs seen spinning, rather than the Unicode blocks they sit in, where `✅` and `❌`
   sit too - which took the 320 relabels in that sample to 0 (`corpus/conformance/backend-events.json`,
   "a spinner herdr did not strip").

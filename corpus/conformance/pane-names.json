@@ -2,7 +2,7 @@
   "concept": "names.pane",
   "source": "authored",
   "citation": "docs/architecture.md, one action path; kan a_26BJb2n6o",
-  "why": "Muster names its own panes, and the daemon knows each pane by that name: it goes into the request that makes the pane. A pane is named so that it can be told which pane it is: its process is born knowing the name as MUSTER_PANE. These cases pin the spelling a mint produces at an instant and a seed, since a name is a contract with whatever has read one. The properties no single spelling can state - that a drawn name is never handed out twice, and that later names sort after earlier ones - are asserted natively in the driver.",
+  "why": "Zeno names its own panes, and the daemon knows each pane by that name: it goes into the request that makes the pane. A pane is named so that it can be told which pane it is: its process is born knowing the name as ZENO_PANE. These cases pin the spelling a mint produces at an instant and a seed, since a name is a contract with whatever has read one. The properties no single spelling can state - that a drawn name is never handed out twice, and that later names sort after earlier ones - are asserted natively in the driver.",
   "cases": [
     {
       "name": "a pane's name spells the instant it was made and its entropy",
@@ -24,7 +24,7 @@
     },
     {
       "name": "a name says when its pane was made",
-      "why": "The front of a name counts ten-second ticks since 2026, which is what stops two Musters that never speak to each other minting one name unless they mint within ten seconds of each other - and what makes names sort into the order their panes were made. The same entropy as the case above, one tick later: only the front moves.",
+      "why": "The front of a name counts ten-second ticks since 2026, which is what stops two Zenos that never speak to each other minting one name unless they mint within ten seconds of each other - and what makes names sort into the order their panes were made. The same entropy as the case above, one tick later: only the front moves.",
       "given": {
         "at": "2026-08-17T00:00:10Z",
         "seed": 1,
@@ -42,7 +42,7 @@
     },
     {
       "name": "panes made in the same ten seconds are told apart by the end of their names",
-      "why": "The last four characters are the only thing keeping two panes apart when the tick they were made in cannot, which is the case every split a script makes falls into. A running Muster draws them from the machine's entropy; a case draws them from a seed, so the name it expects can be written down here.",
+      "why": "The last four characters are the only thing keeping two panes apart when the tick they were made in cannot, which is the case every split a script makes falls into. A running Zeno draws them from the machine's entropy; a case draws them from a seed, so the name it expects can be written down here.",
       "given": {
         "at": "2026-08-17T00:00:00Z",
         "seed": 20260817,

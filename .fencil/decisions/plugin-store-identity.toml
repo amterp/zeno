@@ -1,7 +1,7 @@
 id = "plugin-store-identity"
 question = "When a plugin replaces another of the same name from a different layer or package, which store does it read?"
 tags = ["lua", "plugins", "packages"]
-paths = ["docs/contracts.md", "crates/muster-daemon/src/plugins/store.rs"]
+paths = ["docs/contracts.md", "crates/zeno-daemon/src/plugins/store.rs"]
 
 [[revisions]]
 id = "dalqtckm"

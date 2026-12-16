@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1790506278356,
   "creator": "Alexander Terp",
-  "description": "muster-daemon can hand its panes to a newer daemon (SessionRequest.replace, a_2XJ1irQcI), but nothing in the product asks it to. The app should ask an older daemon it finds to replace itself with the bundled one, and each bridge should attach again when its stream ends with DetachReason REPLACED rather than exiting. The reconnect side is part of the cut-over (a_2XJ1hqla3); the trigger belongs with shipping the helper bundle (a_2XJ1ie3Ep).",
+  "description": "zeno-daemon can hand its panes to a newer daemon (SessionRequest.replace, a_2XJ1irQcI), but nothing in the product asks it to. The app should ask an older daemon it finds to replace itself with the bundled one, and each bridge should attach again when its stream ends with DetachReason REPLACED rather than exiting. The reconnect side is part of the cut-over (a_2XJ1hqla3); the trigger belongs with shipping the helper bundle (a_2XJ1ie3Ep).",
   "id": "a_2XYKnBJzP",
   "parent": "a_2XJ1fUIyr",
   "position": "Yzt",

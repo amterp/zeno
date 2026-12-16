@@ -10,14 +10,14 @@
   "comments": [
     {
       "id": "c_2Y3KunALy",
-      "body": "Moot: herdr left Muster with the MIP-3 cut-over; muster-daemon replaces it. Closed without action.",
+      "body": "Moot: herdr left Zeno with the MIP-3 cut-over; zeno-daemon replaces it. Closed without action.",
       "author": "Alexander Terp",
       "created_at_millis": 1790580164730
     }
   ],
   "created_at_millis": 1786461806292,
   "creator": "Alexander Terp",
-  "description": "Their socket API is not a stability contract yet. Pin a tested herdr version per muster release; contract-test corpus doubles as the upgrade gate.",
+  "description": "Their socket API is not a stability contract yet. Pin a tested herdr version per zeno release; contract-test corpus doubles as the upgrade gate.",
   "id": "a_26BJbBnQC",
   "position": "ZJ",
   "title": "herdr version compatibility policy",

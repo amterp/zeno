@@ -42,15 +42,15 @@ def main() -> None:
     checked = subprocess.run(["rad", "check", str(RELEASE)], cwd=REPO, text=True, capture_output=True, timeout=60)
     assert checked.returncode == 0, (checked.stdout, checked.stderr)
 
-    for forbidden in ("homebrew-tap", "update_tap", "brew fetch", "brew update", "amterp/tap/muster", "unzip "):
+    for forbidden in ("homebrew-tap", "update_tap", "brew fetch", "brew update", "amterp/tap/zeno", "unzip "):
         assert forbidden not in release_src, f"unexpected {forbidden!r} in release"
-    assert 'CASK = "packaging/homebrew/muster.rb"' in release_src
-    assert "brew install amterp/tap/muster" not in workflow_src
+    assert 'CASK = "packaging/homebrew/zeno.rb"' in release_src
+    assert "brew install amterp/tap/zeno" not in workflow_src
     assert "./tools/install-release" in workflow_src
     assert workflow_src.count("--json isPrivate -q .isPrivate") >= 2
 
     prefix = release_src.split('step("preflight")', 1)[0]
-    with tempfile.TemporaryDirectory(prefix="muster-release-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="zeno-release-test-") as tmp:
         root = Path(tmp)
         bin_dir = root / "bin"
         bin_dir.mkdir()
@@ -68,17 +68,17 @@ esac''')
         make_stub(bin_dir / "ditto", f'''
 [[ "$1" == "-x" && "$2" == "-k" ]]
 echo ditto >> "$STUB_LOG"
-mkdir -p "$4/Muster.app/Contents/MacOS"
-cat <<'EOF' > "$4/Muster.app/Contents/Info.plist"
+mkdir -p "$4/Zeno.app/Contents/MacOS"
+cat <<'EOF' > "$4/Zeno.app/Contents/Info.plist"
 {PLIST}EOF
-cat <<'EOF' > "$4/Muster.app/Contents/MacOS/muster-cli"
+cat <<'EOF' > "$4/Zeno.app/Contents/MacOS/zeno-cli"
 #!/bin/bash
 echo cli >> "$STUB_LOG"
-echo "muster 0.34.0"
+echo "zeno 0.34.0"
 EOF
-chmod +x "$4/Muster.app/Contents/MacOS/muster-cli"''')
+chmod +x "$4/Zeno.app/Contents/MacOS/zeno-cli"''')
         make_stub(bin_dir / "codesign", '''
-[[ "$*" == *'identifier "dev.amterp.muster"'* && "$*" == *'CV4835A2BN'* ]]
+[[ "$*" == *'identifier "dev.amterp.zeno"'* && "$*" == *'CV4835A2BN'* ]]
 echo codesign >> "$STUB_LOG"
 exit "${STUB_CODESIGN_EXIT:-0}"''')
         make_stub(bin_dir / "xcrun", 'echo stapler >> "$STUB_LOG"')
@@ -89,7 +89,7 @@ exit "${STUB_CODESIGN_EXIT:-0}"''')
         pub = run_prefix(prefix, "require_private_repo()", root, bin_dir, {"STUB_PRIVATE": "false"})
         assert pub.returncode != 0 and "not private" in pub.stderr
 
-        # Signature failure must stop before executing muster-cli.
+        # Signature failure must stop before executing zeno-cli.
         fail_dir = root / "fail"
         (fail_dir / "work").mkdir(parents=True)
         fail_log = fail_dir / "order.log"
@@ -99,7 +99,7 @@ exit "${STUB_CODESIGN_EXIT:-0}"''')
         assert bad.returncode != 0
         assert fail_log.read_text().splitlines() == ["ditto", "codesign"]
 
-        # Happy path: verifies signature, stapler, and Gatekeeper before running muster-cli.
+        # Happy path: verifies signature, stapler, and Gatekeeper before running zeno-cli.
         ok_dir = root / "ok"
         (ok_dir / "work").mkdir(parents=True)
         ok_log = ok_dir / "order.log"

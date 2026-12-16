@@ -1,7 +1,7 @@
 id = "daemon-vt-replay-and-catchup"
-question = "How does muster-daemon bring an attaching or lagging surface up to date, and how are kitty graphics handled?"
+question = "How does zeno-daemon bring an attaching or lagging surface up to date, and how are kitty graphics handled?"
 tags = ["architecture", "daemon", "vt", "replay", "libghostty"]
-paths = ["crates/muster-vt/src/replay.rs", "crates/muster-vt/src/terminal.rs", "crates/muster-vt/tests/vt/replay.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/stream.rs", "deps/ghostty-patches/0001-formatter-screens-and-terminal-state.patch"]
+paths = ["crates/zeno-vt/src/replay.rs", "crates/zeno-vt/src/terminal.rs", "crates/zeno-vt/tests/vt/replay.rs", "crates/zeno-daemon/src/screen.rs", "crates/zeno-daemon/src/stream.rs", "deps/ghostty-patches/0001-formatter-screens-and-terminal-state.patch"]
 
 [[revisions]]
 id = "59n54wzv"

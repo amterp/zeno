@@ -12,7 +12,7 @@
     },
     {
       "id": "c_3HKSYVc4t",
-      "body": "2026-12-14: Fixed the manual Codex compaction case in `5d15e1f1a` and `64273cca6`. Codex 0.177.4 reported `trigger: manual` on both compaction hooks, and the daemon tests preserve the next turn's working state when its prompt or working report arrives first. A virtual-time replay with a changing footer kept the prior working report live for 84 seconds on both Codex and Claude Code. The original warnings do not establish which hook was missing or which rule won. Keep open for the generic problem. At the next occurrence, save a scrubbed `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e`, the daemon log from before the turn ended through the warning, and the harness and Muster versions. Include the last matched rule and report age if the daemon logs them. ",
+      "body": "2026-12-14: Fixed the manual Codex compaction case in `5d15e1f1a` and `64273cca6`. Codex 0.177.4 reported `trigger: manual` on both compaction hooks, and the daemon tests preserve the next turn's working state when its prompt or working report arrives first. A virtual-time replay with a changing footer kept the prior working report live for 84 seconds on both Codex and Claude Code. The original warnings do not establish which hook was missing or which rule won. Keep open for the generic problem. At the next occurrence, save a scrubbed `zeno pane capture --pane \u003cpane\u003e \u003cfile\u003e`, the daemon log from before the turn ended through the warning, and the harness and Zeno versions. Include the last matched rule and report age if the daemon logs them. ",
       "author": "Alexander Terp",
       "created_at_millis": 1797270325391
     },

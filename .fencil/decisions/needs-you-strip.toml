@@ -1,7 +1,7 @@
 id = "needs-you-strip"
 question = "Does the agent list gather the agents that want the person somewhere of their own?"
 tags = ["ui", "agent-list", "attention"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "zffn39k1"

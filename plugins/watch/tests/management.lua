@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("a detached watch requires an explicit lifetime and delivery", function()
   local pane = t.pane{ callsign = "owner" }

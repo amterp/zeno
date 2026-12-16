@@ -1,7 +1,7 @@
 local notice = require("notice")
 
 local episodes = {}
-local started_ms = muster.now_ms()
+local started_ms = zeno.now_ms()
 
 local function is_human(name)
   return name == "@human" or string.sub(name, 1, 7) == "@human@"
@@ -26,7 +26,7 @@ local function who_waits(held, state, pane)
   local let_parent_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
   local names = {}
   for _, author in ipairs(held.authors) do
-    if author ~= held.member and author ~= "@muster" and not closed_by(held, author)
+    if author ~= held.member and author ~= "@zeno" and not closed_by(held, author)
         and not (let_parent_hear and includes(held.parents, author)) then
       names[#names + 1] = author
     end
@@ -44,19 +44,19 @@ end
 
 local function leave(episode, now_ms, reason)
   if not episode.logged then return end
-  muster.log.info("moving", {
+  zeno.log.info("moving", {
     group = episode.group, member = episode.member, held_ms = now_ms - episode.since_ms,
   })
   local to = {}
   for _, name in ipairs(episode.recipients) do
-    local known = muster.intent(poster_operation(episode, name))
+    local known = zeno.intent(poster_operation(episode, name))
     if known and (not known.outcome or known.retry_at_ms) then
       to[#to + 1] = name
     end
   end
   if #to > 0 then
     table.sort(to)
-    muster.log.info("untold_settled", {
+    zeno.log.info("untold_settled", {
       group = episode.group, member = episode.member, first = episode.first,
       to = table.concat(to, ","), reason = reason,
     })
@@ -86,7 +86,7 @@ local function observed(key, held, phase, work_since_ms, now_ms)
 end
 
 local function ring(held, operation, now_ms, after_ms)
-  return muster.ring{
+  return zeno.ring{
     retry_after = after_ms .. "ms", operation = operation,
     member = held.member, group = held.group, expect = { holding = held },
     data = { at_ms = now_ms },
@@ -109,20 +109,20 @@ end
 local function tell_poster(held, episode, recipient, now_ms, work_ms)
   -- The guard asks for a window, and a program can show the person a notice with none open.
   local person = is_human(recipient)
-  if person and not muster.person.in_reach then return end
+  if person and not zeno.person.in_reach then return end
   local operation = poster_operation(episode, recipient)
-  local known = muster.intent(operation)
+  local known = zeno.intent(operation)
   if known and known.outcome == "done" then return end
   local same_phase = known and known.data and known.data.phase == episode.phase
     and known.data.since_ms == episode.since_ms
   if known and not same_phase and not uncertain(known) and known.step == "line"
       and (known.reason == "guard" or known.reason == "restarted") then
     -- This try submitted and did not post. A new phase has a fresh account to give.
-    muster.forget(operation)
+    zeno.forget(operation)
     known = nil
   end
   local body = draft(known, notice.poster, held, now_ms, work_ms)
-  muster.post{
+  zeno.post{
     retry_after = "5s", operation = operation,
     group = held.group, to = recipient, body = body,
     expect = { holding = held }, unless = not person and { "out_of_reach" } or nil,
@@ -141,11 +141,11 @@ local function escalate(held, episode, state, pane, now_ms, after)
   for _, author in ipairs(held.authors) do
     if is_human(author) then return end
   end
-  local at_ms = episode.since_ms + muster.duration_ms(after)
-  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
-  if not muster.person.in_reach then return end
+  local at_ms = episode.since_ms + zeno.duration_ms(after)
+  if now_ms < at_ms then return zeno.again{ at_ms = at_ms } end
+  if not zeno.person.in_reach then return end
   local operation = "person:" .. episode.operation
-  local known = muster.intent(operation)
+  local known = zeno.intent(operation)
   if known and known.outcome == "done" then return end
   local block = state == "blocked" and pane and pane.block and pane.block.number or nil
   if known and uncertain(known) and known.data then block = known.data.block end
@@ -166,7 +166,7 @@ end
 local function settled_without_agent(key, held, state, cfg, now_ms)
   if held.stale or state or held.agent_starting then return false end
   local closed_long_ago = held.closed
-    and now_ms - held.closed.at_ms > muster.duration_ms(cfg.closed_within)
+    and now_ms - held.closed.at_ms > zeno.duration_ms(cfg.closed_within)
   if closed_long_ago then return true end
   local episode = episodes[key]
   return not held.closed and (not episode or episode.phase == "starting")
@@ -186,15 +186,15 @@ local function watch_holding(group, held, cfg, now_ms)
 
   local working = phase == "working"
   local held_ms = now_ms - episode.since_ms
-  local after_ms = muster.duration_ms(cfg.after)
-  local at_ms = episode.since_ms + (working and muster.duration_ms(cfg.worked_after) or after_ms)
+  local after_ms = zeno.duration_ms(cfg.after)
+  local at_ms = episode.since_ms + (working and zeno.duration_ms(cfg.worked_after) or after_ms)
   if now_ms < at_ms then
-    muster.again{ at_ms = at_ms }
+    zeno.again{ at_ms = at_ms }
     return key
   end
 
   local operation = "ring:" .. episode.operation
-  local known = muster.intent(operation)
+  local known = zeno.intent(operation)
   local asked = known and known.submission
   local wake_again = phase == "rest" and (state == "idle" or state == "waiting")
     and held.can_ring and held.wake == "none" and not held.woken
@@ -207,9 +207,9 @@ local function watch_holding(group, held, cfg, now_ms)
   local ring_wait_ms = math.max(1, after_ms)
   if wake_again and not asked then
     local ringing = ring(held, operation, now_ms, ring_wait_ms)
-    if ringing.submission then muster.again{ at_ms = now_ms + ring_wait_ms } end
+    if ringing.submission then zeno.again{ at_ms = now_ms + ring_wait_ms } end
   elseif not working and rang_at_ms and now_ms < rang_at_ms + ring_wait_ms then
-    muster.again{ at_ms = rang_at_ms + ring_wait_ms }
+    zeno.again{ at_ms = rang_at_ms + ring_wait_ms }
   else
     for _, recipient in ipairs(recipients) do
       tell_poster(held, episode, recipient, now_ms, working and held_ms or nil)
@@ -220,16 +220,16 @@ local function watch_holding(group, held, cfg, now_ms)
   return key
 end
 
-muster.watch({
+zeno.watch({
   "msg.holding", "pane.state", "pane.turn", "pane.harness", "pane.unread_input", "pane.closed",
   "machine.changed", "person.reach",
 }, function()
-  local now_ms, cfg = muster.now_ms(), muster.config
+  local now_ms, cfg = zeno.now_ms(), zeno.config
   local groups, active = {}, {}
-  for _, group in ipairs(muster.groups()) do
+  for _, group in ipairs(zeno.groups()) do
     if group.owned then groups[group.group] = group end
   end
-  for _, held in ipairs(muster.holding()) do
+  for _, held in ipairs(zeno.holding()) do
     local group = groups[held.group]
     if group and held.revision then
       local key = watch_holding(group, held, cfg, now_ms)
@@ -246,10 +246,10 @@ end)
 
 local function watch_block(pane)
   if not pane.block or pane.parent or pane.quiet or pane.unread_input then return end
-  if not muster.person.in_reach or #muster.holding{ pane = pane.pane } > 0 then return end
-  local now_ms = muster.now_ms()
-  local at_ms = pane.block.since_ms + muster.duration_ms(pane:config().long_block_after)
-  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  if not zeno.person.in_reach or #zeno.holding{ pane = pane.pane } > 0 then return end
+  local now_ms = zeno.now_ms()
+  local at_ms = pane.block.since_ms + zeno.duration_ms(pane:config().long_block_after)
+  if now_ms < at_ms then return zeno.again{ at_ms = at_ms } end
   local operation = "blocked:" .. pane.pane .. ":" .. pane.block.number
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
@@ -263,14 +263,14 @@ local function watch_block(pane)
 end
 
 local blocks = { owned = true, state = "blocked" }
-local long_block = muster.watch_panes({
+local long_block = zeno.watch_panes({
   "msg.holding", "pane.state", "pane.unread_input", "pane.parent", "pane.changed", "person.reach",
 }, blocks, watch_block)
 
 -- A removed member is no longer among the panes the group event runs the watch for.
-muster.on("msg.holding", { scope = "all" }, function(ev)
+zeno.on("msg.holding", { scope = "all" }, function(ev)
   if ev.holding then return end
-  for _, pane in ipairs(muster.panes(blocks)) do long_block:run(pane) end
+  for _, pane in ipairs(zeno.panes(blocks)) do long_block:run(pane) end
 end)
 
 -- A pane somebody made is its parent's to hear about, which the helpers plugin sees to. A wait
@@ -280,12 +280,12 @@ local function watch_wait(pane)
   if pane.state ~= "waiting" or not wait or wait.source ~= "declared" or wait.ran_out then return end
   if pane.parent or pane.quiet then return end
   local cfg = pane:config()
-  if not cfg.notify_long_wait or not muster.person.in_reach then return end
-  local now_ms = muster.now_ms()
-  -- Muster is ending the wait at its deadline, and tells the agent itself.
+  if not cfg.notify_long_wait or not zeno.person.in_reach then return end
+  local now_ms = zeno.now_ms()
+  -- Zeno is ending the wait at its deadline, and tells the agent itself.
   if wait.deadline_ms and wait.deadline_ms <= now_ms then return end
-  local at_ms = wait.since_ms + muster.duration_ms(cfg.long_wait_after)
-  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  local at_ms = wait.since_ms + zeno.duration_ms(cfg.long_wait_after)
+  if now_ms < at_ms then return zeno.again{ at_ms = at_ms } end
   local operation = "waited:" .. pane.pane .. ":" .. wait.number
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
@@ -298,7 +298,7 @@ local function watch_wait(pane)
   }
 end
 
-muster.watch_panes({
+zeno.watch_panes({
   "pane.state", "pane.parent", "pane.changed", "person.reach",
 }, { owned = true, state = "waiting" }, watch_wait)
 
@@ -308,12 +308,12 @@ local function watch_crash(pane)
   local crash = pane.crash
   if not crash or pane.parent or pane.quiet then return end
   local cfg = pane:config()
-  if not cfg.notify_crash or not muster.person.in_reach then return end
-  local now_ms = muster.now_ms()
-  local at_ms = crash.since_ms + muster.duration_ms(cfg.crash_settle)
-  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  if not cfg.notify_crash or not zeno.person.in_reach then return end
+  local now_ms = zeno.now_ms()
+  local at_ms = crash.since_ms + zeno.duration_ms(cfg.crash_settle)
+  if now_ms < at_ms then return zeno.again{ at_ms = at_ms } end
   -- The notice names the crash report, which macOS writes some seconds after the crash.
-  if crash.report_pending then return muster.again{ after = "3s" } end
+  if crash.report_pending then return zeno.again{ after = "3s" } end
   local operation = "crashed:" .. pane.pane .. ":" .. crash.number
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
@@ -326,16 +326,16 @@ local function watch_crash(pane)
   }
 end
 
-muster.watch_panes({
+zeno.watch_panes({
   "pane.state", "pane.parent", "pane.changed", "person.reach",
 }, { owned = true, state = "crashed" }, watch_crash)
 
-muster.on("intent.ended", function(ev)
+zeno.on("intent.ended", function(ev)
   local data = ev.data
   if not data or not data.log then return end
   if ev.outcome == "done" and not ev.already then
-    muster.log.info(data.log, data.fields)
+    zeno.log.info(data.log, data.fields)
   elseif data.log == "told" and ev.guard == "out_of_reach" and not data.held_logged then
-    muster.log.info("held", data.fields)
+    zeno.log.info("held", data.fields)
   end
 end)

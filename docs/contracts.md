@@ -1,9 +1,9 @@
-# Muster's contracts
+# Zeno's contracts
 
-Three things Muster offers are written against by code Muster does not ship: the Lua plugin API,
-the API for programs (`proto/muster_api.proto`), and `muster events --json`. This document says
+Three things Zeno offers are written against by code Zeno does not ship: the Lua plugin API,
+the API for programs (`proto/zeno_api.proto`), and `zeno events --json`. This document says
 what each one holds and which names they share with each other, with the daemon protocol and with
-`muster window --json`.
+`zeno window --json`.
 
 It is a design. Section 9 lists every place where the tree differs from it, and the kan cards that
 build it cite its sections. Where the tree and this document disagree, the tree is what runs and
@@ -20,19 +20,19 @@ about them on the way.
 
 | Contract | Written against by | Where it is defined | Version |
 |---|---|---|---|
-| Lua plugin API | plugins: a person's `init.lua`, their `plugins/`, packages | section 5, and the reference `muster docs plugins` generates (5.14) | its own, in `plugin.toml`'s `api` |
-| API for programs | dashboards, a phone's server, notifiers, other tools | `proto/muster_api.proto`, section 6 | its own, in `Hello` and `Welcome` |
-| `muster events --json` | scripts reading newline-delimited JSON | derived from the API's schema, section 7 | the API's |
+| Lua plugin API | plugins: a person's `init.lua`, their `plugins/`, packages | section 5, and the reference `zeno docs plugins` generates (5.14) | its own, in `plugin.toml`'s `api` |
+| API for programs | dashboards, a phone's server, notifiers, other tools | `proto/zeno_api.proto`, section 6 | its own, in `Hello` and `Welcome` |
+| `zeno events --json` | scripts reading newline-delimited JSON | derived from the API's schema, section 7 | the API's |
 
 Two more interfaces use the same names and promise nothing to outside code:
 
-- **The daemon protocol** (`proto/muster_daemon.proto`) serves Muster's own app, bridges and CLI,
+- **The daemon protocol** (`proto/zeno_daemon.proto`) serves Zeno's own app, bridges and CLI,
   and changes with them. It also carries what one daemon asks of another (6.5).
-- **`muster window --json`** is written for agents and scripts in a pane and is free to change
+- **`zeno window --json`** is written for agents and scripts in a pane and is free to change
   between releases. A program that needs a promise uses the API.
 
-One rule joins the first three: **a plugin, a program and a person at the CLI act on Muster with
-the same verbs**. `pane:compact{...}` in Lua, `pane.compact` in the API and `muster pane compact`
+One rule joins the first three: **a plugin, a program and a person at the CLI act on Zeno with
+the same verbs**. `pane:compact{...}` in Lua, `pane.compact` in the API and `zeno pane compact`
 are one verb with one set of fields, one set of guards, one way to make a repeat safe and one set
 of words for how it ended (section 4). A plugin reads the same pane record a program reads
 (section 3). So a fact has one name, and the built-in plugins act through nothing a person's own
@@ -62,7 +62,7 @@ what a release shipped, and two builds of main between releases can share a mino
   counts as 0.1, a label given afterward.
 
 Each contract has a file that says what the last release shipped, and a test that fails when the
-tree changes the contract without raising its version: `muster_api.v0.baseline.proto` for the API,
+tree changes the contract without raising its version: `zeno_api.v0.baseline.proto` for the API,
 which exists, and the reference table of 5.14 for the Lua API, which is new.
 
 Each name below is in the contract from the minor of the release that first ships it. The schema's
@@ -101,7 +101,7 @@ comment on a field or request, and the Lua reference's `since` column, record th
 
 ### 3.2 A pane
 
-The API's `Pane` message is the record. `muster events --json` prints it by reflection (section
+The API's `Pane` message is the record. `zeno events --json` prints it by reflection (section
 7), and a Lua pane is the same record converted the same way, with additions the reference marks
 as Lua's own: `owned`, true when this daemon runs the pane, and the methods of section 5.
 
@@ -150,7 +150,7 @@ uses the name, and a dash means it lacks the fact.
 | input its program has not read | `unread_input { number, since_ms, bytes, program, pid }` | `unread { program, bytes }` | no `number` | no `number` | `since`, float seconds |
 | its parent is closed | `orphan { number, since_ms, parent, parent_label, parent_closing, kept }` | `orphan { parent, since_ms, called }`, `since_ms` 0 for unknown | - | `parent_closed` | - |
 | what the daemon has queued to type | `pending`: a list of `compaction`, `follow_up`, `line` | one word | - | `pending_compaction` | `compaction` |
-| what its harness lets Muster do | `can { compact, compact_focus, clear, type }` | `can`, with `read_prompt` always false | - | `agent_compacts`, `agent_clears` | `clearable` |
+| what its harness lets Zeno do | `can { compact, compact_focus, clear, type }` | `can`, with `read_prompt` always false | - | `agent_compacts`, `agent_clears` | `clearable` |
 | whether its adapter reports | `adapter` | - | | | |
 | how many contexts its agent has had | `context_generation` | `context` | `context` | `context` | - |
 | the last replacement | `context_change { kind, at_ms }` | - | | | - |
@@ -171,7 +171,7 @@ handoff, number included.
 | `rest` | `state` being `idle` or `done`, with no agent starting or being restarted in the pane. In a pane with no agent, its shell having been up past the startup grace with nothing in the foreground | while that holds | yes | `pane.state` |
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
-| `crash` | the exit status of the agent's command, reported by the pane's run script or its shell's integration, when it is nonzero, is not 130, and Muster's restart did not end the agent | from the agent leaving until an agent starts in the pane or somebody types into it. `state` is `crashed` exactly while it has this | yes, with the session's resume, which no restart of the daemon runs | `pane.state` |
+| `crash` | the exit status of the agent's command, reported by the pane's run script or its shell's integration, when it is nonzero, is not 130, and Zeno's restart did not end the agent | from the agent leaving until an agent starts in the pane or somebody types into it. `state` is `crashed` exactly while it has this | yes, with the session's resume, which no restart of the daemon runs | `pane.state` |
 | `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
 | `orphan` | learning that the parent closed, from its own record, the parent's daemon, or the app | until the pane closes or its parent is reopened | yes | `pane.parent` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
@@ -197,7 +197,7 @@ Notes on single rows:
   reader gets its current value with the pane's next change or a snapshot. Today it publishes a
   pane event of its own about once a second while somebody types.
 - **`turn`.** `number` rises with each turn. `by` says what started it: `typed` (a person, or
-  `muster pane send`), `message` (the daemon typed for somebody's work: a wake for a post, or a
+  `zeno pane send`), `message` (the daemon typed for somebody's work: a wake for a post, or a
   line typed with the type verb), `chore` (the daemon's own upkeep, a line typed with
   `turn_by = "chore"`, or the agent compacting by itself) or `unknown`. The daemon can correct
   `by` after the turn began, without `number` rising, when a later report says the agent was
@@ -205,7 +205,7 @@ Notes on single rows:
 - **`work`** is the stretch of work somebody asked this agent for. A stretch begins with the
   agent's first turn unless a chore began it, with a turn that somebody typed, or with a turn that
   follows a post asking the agent something since it last posted: a post that is not marked
-  `no_reply`, is not Muster's own and is not the agent's. A turn begun by a chore, the first one
+  `no_reply`, is not Zeno's own and is not the agent's. A turn begun by a chore, the first one
   included, or by a later wake for nothing new belongs to the stretch before it, if there is one.
   A post begins at most one stretch: the daemon marks it, by its group and entry number, when a
   turn it woke the pane for begins a stretch, and a later wake or ring for that same post belongs
@@ -227,7 +227,7 @@ Notes on single rows:
   besides its limit: `message`, `exit`, or absent when only its limit or the agent's next report
   does. A declared wait that is declared again is a new episode. `limit_ms` is the limit the wait
   was declared with, when it has one. `deadline_ms` is when a wait declared with `--until-time`
-  ends, in milliseconds since the epoch; such a wait has no `limit_ms`, and Muster tells the agent
+  ends, in milliseconds since the epoch; such a wait has no `limit_ms`, and Zeno tells the agent
   when it ends this way. A wait that reaches its limit with nothing ending it stays,
   with `ran_out` true, until the agent's next turn. `facts.waiting` leaves `facts`: the reason is
   `wait.reason`.
@@ -314,21 +314,21 @@ when it was kept. Neither says when a recipient got the post: a paused group hol
 and each recipient's outcome is in the answer to the post, as today. `urgent` and `when_idle`
 leave every interface.
 
-A participant is named as `muster msg` names one: `@human` for the person, a pane's id for a pane
-on this machine, and `name@machine` for one kept elsewhere. `muster.pane(name)` answers the pane
+A participant is named as `zeno msg` names one: `@human` for the person, a pane's id for a pane
+on this machine, and `name@machine` for one kept elsewhere. `zeno.pane(name)` answers the pane
 behind a participant name when this daemon can see it.
 
-A post's `author` is who it speaks for. A plugin's post is written by `@muster`, as today, and
+A post's `author` is who it speaks for. A plugin's post is written by `@zeno`, as today, and
 names the plugin in `via_plugin`. A program's post is written by the participant it posts as and
 names the program in `via`. A post an agent's pane made as `@human` names that pane's
 participant in `via_pane`; it is absent on every post that did not come through an agent's pane.
-A post an HTML canvas's page made through `window.muster` is written by the canvas's participant
+A post an HTML canvas's page made through `window.zeno` is written by the canvas's participant
 and has `author_kind` `canvas`. The canvas is a member of no group, and a post addressed to one
 is refused.
 
 ### 3.5 What a member holds unread
 
-A plugin reads holdings with `muster.holding(filter)` (5.3). Each is one member's unread posts in
+A plugin reads holdings with `zeno.holding(filter)` (5.3). Each is one member's unread posts in
 one group, with what the member's daemon knows about delivering them:
 
 | Field | Meaning |
@@ -352,14 +352,14 @@ one group, with what the member's daemon knows about delivering them:
 | `stale` | true when the member's machine cannot be reached, so the rest is as last heard |
 
 These are today's fields with three changes. `pane_facts` is gone: `activity`, `state_since_ms`
-and `unread_input` are on the pane (`muster.pane(holding.pane)`), which for a linked machine is
+and `unread_input` are on the pane (`zeno.pane(holding.pane)`), which for a linked machine is
 now the whole record, and the rest moved up into the holding. `parent_will_hear` is `parents` not
 being empty. `member_callsign` and `epoch` are gone: the first is the pane's `callsign`, and
 `revision` now says what `epoch` said.
 
 A program reads what waits on the person from `TOPIC_ATTENTION` and where members have read
 from `TOPIC_PLACES`. A daemon peer also receives the number and attribution of the first unread
-post each plugin addressed to each pane on the sender. `muster.holding` uses those facts for the
+post each plugin addressed to each pane on the sender. `zeno.holding` uses those facts for the
 plugin that made the post.
 
 ### 3.6 What a plugin publishes
@@ -379,7 +379,7 @@ All three messages, `PluginRecord`, `PluginRecordRemoved` and `PluginEvent`, car
 
 `value` is a message of the API's own, since the schema imports nothing: one of `null`, `bool`,
 `integer` (a signed 64-bit integer), `number` (a double), `string`, `list` or `object`. It keeps
-an integer apart from a float, which a JSON value with one number type cannot, so `muster events
+an integer apart from a float, which a JSON value with one number type cannot, so `zeno events
 --json` prints real JSON and no reader parses a string. An integer prints with every digit. A
 reader that parses JSON numbers as doubles loses the low digits of one past 2^53.
 
@@ -389,24 +389,24 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 
 | Verb | Lua | API | CLI | What `done` means |
 |---|---|---|---|---|
-| compact | `pane:compact{...}` | `pane.compact` | `muster pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
-| clear | `pane:clear{...}` | `pane.clear` | `muster pane clear` | the same for its clear line |
-| type | `pane:type(text, {...})` | `pane.type` | `muster pane send --when-ready` | the line was typed at a ready prompt and taken |
-| close | `pane:close{...}` | `pane.close` | `muster pane close` | the pane closed |
-| post | `muster.post{...}` | `msg.post` | `muster msg post` | the post is kept at its group's home |
-| ring | `muster.ring{...}` | `msg.ring` | `muster msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
-| new | `muster.pane.new{...}` | `pane.new` | `muster pane new` | the pane was made and its command started |
-| rename | `muster.pane.rename(pane, name, {...})` | `pane.rename` | `muster pane rename` | the pane has that name, or none |
-| color | `muster.pane.color(pane, color, {...})` | `pane.color` | `muster pane color` | the pane has that color, or none |
-| quiet | `muster.pane.quiet(pane, quiet, {...})` | `pane.set_quiet` | `muster pane quiet` | the pane is quiet, or no longer is |
-| mark_unread | `muster.pane.mark_unread(pane, {...})` | `pane.set_seen` | `muster pane unread` | the idle agent's finish reads unseen |
-| mark_seen | `muster.pane.mark_seen(pane, {...})` | `pane.set_seen` | `muster pane seen` | the pane's finish reads seen |
-| hide | `muster.pane.hide(pane, {...})` | `pane.set_hidden` | `muster pane hide` | the pane is in a hidden tab of its own |
-| show | `muster.pane.show(pane, {...})` | `pane.set_hidden` | `muster pane show` | the tab that holds the pane is shown |
-| restart | `muster.pane.restart(pane, {...})` | `pane.restart` | `muster pane restart` | the agent was ended and the line that resumes its session typed |
-| canvas_open | `muster.canvas.open{...}` | `pane.new_canvas` | `muster canvas open` | the canvas pane was made, with its document on disk |
-| canvas_write | `muster.canvas.write(pane, {...})` | `pane.write_canvas` | `muster canvas write` | the document was replaced on disk |
-| cancel | `pane:cancel(operation)`, `muster.cancel(operation)` | `api.cancel` | `muster pane cancel` | see 4.4 |
+| compact | `pane:compact{...}` | `pane.compact` | `zeno pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
+| clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
+| type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
+| close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
+| post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
+| ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
+| new | `zeno.pane.new{...}` | `pane.new` | `zeno pane new` | the pane was made and its command started |
+| rename | `zeno.pane.rename(pane, name, {...})` | `pane.rename` | `zeno pane rename` | the pane has that name, or none |
+| color | `zeno.pane.color(pane, color, {...})` | `pane.color` | `zeno pane color` | the pane has that color, or none |
+| quiet | `zeno.pane.quiet(pane, quiet, {...})` | `pane.set_quiet` | `zeno pane quiet` | the pane is quiet, or no longer is |
+| mark_unread | `zeno.pane.mark_unread(pane, {...})` | `pane.set_seen` | `zeno pane unread` | the idle agent's finish reads unseen |
+| mark_seen | `zeno.pane.mark_seen(pane, {...})` | `pane.set_seen` | `zeno pane seen` | the pane's finish reads seen |
+| hide | `zeno.pane.hide(pane, {...})` | `pane.set_hidden` | `zeno pane hide` | the pane is in a hidden tab of its own |
+| show | `zeno.pane.show(pane, {...})` | `pane.set_hidden` | `zeno pane show` | the tab that holds the pane is shown |
+| restart | `zeno.pane.restart(pane, {...})` | `pane.restart` | `zeno pane restart` | the agent was ended and the line that resumes its session typed |
+| canvas_open | `zeno.canvas.open{...}` | `pane.new_canvas` | `zeno canvas open` | the canvas pane was made, with its document on disk |
+| canvas_write | `zeno.canvas.write(pane, {...})` | `pane.write_canvas` | `zeno canvas write` | the document was replaced on disk |
+| cancel | `pane:cancel(operation)`, `zeno.cancel(operation)` | `api.cancel` | `zeno pane cancel` | see 4.4 |
 
 For a program, `new`, `restart`, `canvas_open` and `canvas_write` are the requests they were before
 a plugin could call them (6.1): each keeps a request id of its own and takes no guards. The CLI's
@@ -448,7 +448,7 @@ unnamed call is a new use each time, and would make a second pane after a reload
 | post | `body` | the text |
 | post | `delivery` | `now` or `when_idle`. Absent takes the group's |
 | post | `options`, `recommended` | choices to offer, and the one the author recommends |
-| post | `answering` | the question this post answers, and the answer (API and CLI only; Lua's `muster.post` rejects it) |
+| post | `answering` | the question this post answers, and the answer (API and CLI only; Lua's `zeno.post` rejects it) |
 | post | `no_reply` | the post needs no answer |
 | post | `about` | the pane `expect` and `unless` are checked against, and the pane a banner leads to |
 | post | `as` | in the API only: the participant a program posts as |
@@ -470,9 +470,9 @@ A post with no `group` goes to a conversation among some participants: those in 
 given, otherwise the author and everyone in `to` when the author is a participant, as today. The
 conversation is chosen as `tell_maker` chooses it today: the group that holds exactly those
 participants if there is one, otherwise the only group they all share, wherever it is kept, and
-otherwise a new group of exactly them, which Muster names. A plugin's post has `@muster` for an
+otherwise a new group of exactly them, which Zeno names. A plugin's post has `@zeno` for an
 author, which is no participant, so with neither `group` nor `between` it must name one recipient
-and goes to that recipient's own conversation with Muster.
+and goes to that recipient's own conversation with Zeno.
 
 `cancels`, `expect_session`, `expect_context`, `expect_no_session`, `unless_pending`,
 `unless_busy`, `unless_holding`, `expect_holding`, `expect_first`, `expect_rest_since_ms`,
@@ -787,7 +787,7 @@ operation for the dialog. However long the dialog stays up, a repeat does nothin
                about = pane.pane, body = ... }
 
 A plugin keeps at most 64 remembered operations for each pane and 2048 in all. Past either, the
-oldest is forgotten and `muster plugin status` says so. For a post, the group's home keeps the
+oldest is forgotten and `zeno plugin status` says so. For a post, the group's home keeps the
 record in the post's own log entry, as today.
 
 A Lua call that names no `operation` gets a name no other call will ever have, so no later call
@@ -864,7 +864,7 @@ sooner than `retry_at_ms`, which a `no_answer` ending carries like any ending th
 (5.4).
 
 `lost` is gone. Today it means the link to another machine dropped, and each plugin answers it
-with `muster.retry`. Now the daemon that was asked resends the try when the link returns, always
+with `zeno.retry`. Now the daemon that was asked resends the try when the link returns, always
 to the daemon the use is bound to, and the caller hears one ending. At the deadline a try that was
 never sent ends `gave_up` with the reason `unreachable`, unless the daemon that acts still owes an
 answer for an earlier try (4.4, rule 7), and a try that was sent and not answered ends `unknown`
@@ -958,7 +958,7 @@ link. The workstation checks the request and asks each pane's daemon to change a
 An older peer is refused as `peer_too_old`. A request with no reachable workstation explains
 which link or workstation is missing.
 
-| Verb family | Lua functions under `muster` | What changes |
+| Verb family | Lua functions under `zeno` | What changes |
 |---|---|---|
 | Window | `window.new`, `window.close`, `window.focus`, `window.set_frame` | Create a window, close it and retain its tabs, bring it forward, or record its rectangle |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
@@ -994,7 +994,7 @@ pane. It also floats, minimizes, restores, and tiles panes through `floating`, `
 the default, or `"window"`), `rect` (fractional `{ x, y, w, h }` within the tab or window), and
 `minimized`. `pane.set_rect` updates a floating pane's fractional rectangle and refuses tiled
 panes. `pane.focus` on a floating pane unminimizes and raises it before focusing its window, and
-records `focused_float` for a window-scoped float so `muster.pane.focused()` returns it. `pane.new`
+records `focused_float` for a window-scoped float so `zeno.pane.focused()` returns it. `pane.new`
 accepts the same placement fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`,
 `minimized`) and routes placed creates through the workstation daemon. Floating operations refuse
 the quick terminal, out-of-window bounds, and contradictory combinations such as `floating = true`
@@ -1017,7 +1017,7 @@ an earlier one of the same name, are unchanged: built-in, package, the person's 
 A package plugin replaces a built-in one only when `[packages.<name>] replaces` in `config.toml`
 lists its name.
 
-Code loaded with `muster lua --watch` is a plugin of a fifth layer, `ephemeral`, that takes no
+Code loaded with `zeno lua --watch` is a plugin of a fifth layer, `ephemeral`, that takes no
 other plugin's name, is kept in memory only, and so has no store that outlives it
 ([`lua-plugins.md`](lua-plugins.md), section 5.3).
 
@@ -1037,7 +1037,7 @@ state runs (5.15). The Lua standard libraries include `os.time`, `os.date` and `
 
 ### 5.2 Events
 
-`muster.on(kind, opts, fn)` registers a listener, and `opts` may be left out. `kind` is one kind,
+`zeno.on(kind, opts, fn)` registers a listener, and `opts` may be left out. `kind` is one kind,
 a list of kinds, or a prefix ending in `.*`. A built-in kind no daemon sends is an error at load,
 so a listener can no longer wait forever on `pane.turn` as it can today. A kind under `plugin.` is
 checked only for its form, since the plugin that emits it may load later or not have emitted yet.
@@ -1045,7 +1045,7 @@ checked only for its form, since the plugin that emits it may load later or not 
 Every event table has `kind` and `at_ms`. An event about a pane has `pane`, its id. An event about
 a group has `group`. An event's own fields never reuse those four names. Nothing else is on every
 event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the pane with
-`muster.pane(ev.pane)`.
+`zeno.pane(ev.pane)`.
 
 | Kind | Sent when | Fields |
 |---|---|---|
@@ -1072,7 +1072,7 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `config.changed` | this plugin's settings change | |
 | `resync` | events were dropped, or the plugin was turned on | `dropped`: how many |
 | `daemon.started` | once after the first load | `how`: `fresh`, `restored` or `handoff` |
-| `plugin.<id>.<namespace>.<name>` | another plugin calls `muster.emit` | `plugin`, `namespace`, `name`, `value` (3.6) |
+| `plugin.<id>.<namespace>.<name>` | another plugin calls `zeno.emit` | `plugin`, `namespace`, `name`, `value` (3.6) |
 
 A change fires `pane.changed` and also the narrower kind that covers the field, so every field a
 plugin can read has an event that announces it, apart from two quiet ones: `title` and
@@ -1120,26 +1120,26 @@ the focus identity unchanged. A new daemon or a handoff seeds observation from i
 
 | Call | Answers |
 |---|---|
-| `muster.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `parent` by value, `helper` (true for a pane with a parent), and `directory` by prefix |
-| `muster.pane(name)` | one pane by id, callsign or participant name, or nil |
-| `muster.groups()`, `muster.group(name)` | groups (3.4), each with `owned` |
-| `muster.holding(filter)` | holdings (3.5). Filter by `group`, `member` or `pane`. Set `own = true` to include the calling plugin's posts to those panes. |
-| `muster.person` | `{ in_reach }` |
-| `muster.machine` | this daemon: `{ daemon, name, version, home }` |
-| `muster.machines()` | this daemon and each linked one: `{ daemon, name, version, state }` |
-| `muster.now_ms()` | the wall clock |
-| `muster.duration_ms(text)` | `"10m"` as milliseconds |
-| `muster.log.debug`, `.info`, `.warn`, `.error` `(event, fields)` | nothing. Writes a line to the plugin's log, which `muster plugin status` shows |
+| `zeno.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `parent` by value, `helper` (true for a pane with a parent), and `directory` by prefix |
+| `zeno.pane(name)` | one pane by id, callsign or participant name, or nil |
+| `zeno.groups()`, `zeno.group(name)` | groups (3.4), each with `owned` |
+| `zeno.holding(filter)` | holdings (3.5). Filter by `group`, `member` or `pane`. Set `own = true` to include the calling plugin's posts to those panes. |
+| `zeno.person` | `{ in_reach }` |
+| `zeno.machine` | this daemon: `{ daemon, name, version, home }` |
+| `zeno.machines()` | this daemon and each linked one: `{ daemon, name, version, state }` |
+| `zeno.now_ms()` | the wall clock |
+| `zeno.duration_ms(text)` | `"10m"` as milliseconds |
+| `zeno.log.debug`, `.info`, `.warn`, `.error` `(event, fields)` | nothing. Writes a line to the plugin's log, which `zeno plugin status` shows |
 
-A record is read-only, and every read in one handler run sees the same moment. `muster.busy` is
-gone: whether a post would reach a participant is its pane's `in_reach`. `muster.holding` takes a
+A record is read-only, and every read in one handler run sees the same moment. `zeno.busy` is
+gone: whether a post would reach a participant is its pane's `in_reach`. `zeno.holding` takes a
 filter table where today it takes a group's name.
 
-`muster.windows()` lists saved windows, including closed ones. `muster.window.focused()` reads the
-focused open window. `muster.tabs(window_id)` lists a window's tabs in order and
-`muster.tab.active(window_id)` reads its shown tab. Omit the argument to use the focused window.
-Each tab carries an ordered `zoomed` array of pane IDs. `muster.pane.focused()` reads the live
-pane with the keyboard, and `muster.displays()` reads the last displays reported by the shell.
+`zeno.windows()` lists saved windows, including closed ones. `zeno.window.focused()` reads the
+focused open window. `zeno.tabs(window_id)` lists a window's tabs in order and
+`zeno.tab.active(window_id)` reads its shown tab. Omit the argument to use the focused window.
+Each tab carries an ordered `zoomed` array of pane IDs. `zeno.pane.focused()` reads the live
+pane with the keyboard, and `zeno.displays()` reads the last displays reported by the shell.
 A daemon without a workspace returns empty lists and nil single records.
 
 ### 5.4 Acting
@@ -1190,7 +1190,7 @@ their own endings said.
 The runtime never calls a verb for the plugin. A retry happens when the plugin calls the verb
 again, which a watch does (5.5). Outside a watch nothing repeats: an action or a listener that
 wants another try hears `intent.ended` and calls again at the ending's `retry_at_ms`, with
-`muster.at`.
+`zeno.at`.
 
 **`await = true`** on any verb makes the call wait for the try to end. It returns the intent as it
 ended, with the fields `intent.ended` carries. It works in the handler of an action or a command,
@@ -1209,14 +1209,14 @@ coroutine the handler made. A listener hears `intent.ended` instead.
 - The caller of an action or a command stops waiting for its answer after 30 seconds and reports
   that it does not know how the run ended. The handler still goes on when the try ends.
 
-`pane:intent(operation)` and `muster.intent(operation)` read an intent back without submitting
+`pane:intent(operation)` and `zeno.intent(operation)` read an intent back without submitting
 anything, or nil when nothing is known under that name. A try that ended `unknown` with `no_answer`
 may have acted since. When this daemon is also the daemon that acts, the read gives the ending its
 record has for that try, so a plugin learns that its line was typed though the pane has closed. The
 read tells no `intent.ended` and changes nothing: a repeat still begins the next try.
 `pane:expect(...)` builds an `expect` table (4.3).
 
-`pane:forget(operation)` and `muster.forget(operation)` end the plugin's use of a name (4.4): they
+`pane:forget(operation)` and `zeno.forget(operation)` end the plugin's use of a name (4.4): they
 cancel the use as `cancel` does, and the name is free at once. The next call under that name
 begins a new use, which is a new operation to every daemon, because the runtime sends each use
 under an id of its own making, kept in the binding. The old use's try still ends, as
@@ -1236,19 +1236,19 @@ action.
 
 The verbs after `ring` are functions that take the pane as a record, an id or a callsign:
 
-    local made = muster.pane.new{ operation = "reviewer", helper_of = pane, await = true,
+    local made = zeno.pane.new{ operation = "reviewer", helper_of = pane, await = true,
       command = { "acc", "--model", "opus" } }
-    muster.pane.rename(made.pane, "reviewer")
-    muster.canvas.open{ operation = "report", kind = "markdown", body = report, beside = pane }
+    zeno.pane.rename(made.pane, "reviewer")
+    zeno.canvas.open{ operation = "report", kind = "markdown", body = report, beside = pane }
 
-`muster.canvas.read(pane)` is a read and no verb: it takes no operation and no guards, and returns
+`zeno.canvas.read(pane)` is a read and no verb: it takes no operation and no guards, and returns
 the document as it was last written, with its `revision`, `kind`, `body` and `title`, and an
 image's `image_type`. A read of a canvas on another machine uses a short bounded peer timeout
 (2 seconds total across send and reply). It returns nil and a reason for a pane with no canvas to
 read: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is
 down or times out, and `peer_too_old` when the machine's daemon is too old to serve it.
 
-`muster.retry` is gone, and with it the re-delivery of an ending that was already heard.
+`zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's
 store, with its try's number, its deadline and whether it was sent or has ended (4.4, rule 1). A
@@ -1264,10 +1264,10 @@ A watch is a function the runtime calls whenever something it reads may have cha
 the `judge_all` function, the `pending` table, the retry timer and the `due_ms` bookkeeping that
 each built-in plugin writes by hand today.
 
-    local watch = muster.watch_panes(kinds, filter, fn)   -- fn(pane), once for each pane concerned
-    local watch = muster.watch(kinds, fn)                 -- fn(), once
+    local watch = zeno.watch_panes(kinds, filter, fn)   -- fn(pane), once for each pane concerned
+    local watch = zeno.watch(kinds, fn)                 -- fn(), once
 
-`filter` is `muster.panes`' filter, and the watch runs only for panes it matches. `kinds` are
+`filter` is `zeno.panes`' filter, and the watch runs only for panes it matches. `kinds` are
 heard about those panes on any machine the filter admits, and about the groups this daemon keeps
 or mirrors. The runtime runs a `watch_panes` watch for a pane:
 
@@ -1280,21 +1280,21 @@ or mirrors. The runtime runs a `watch_panes` watch for a pane:
    `current`, for every pane the filter matches;
 5. when an intent the watch submitted for the pane ends, and again at that intent's `retry_at_ms`
    if it has one;
-6. when the watch asked for it with `muster.again` or `watch:run`.
+6. when the watch asked for it with `zeno.again` or `watch:run`.
 
-A `muster.watch` watch has no pane. It runs when the plugin loads, on every event of its `kinds`,
+A `zeno.watch` watch has no pane. It runs when the plugin loads, on every event of its `kinds`,
 after the four events of 4, when an intent it submitted ends or comes due, and when asked.
 
 Whatever happens in one batch (5.2) runs a watch once for each pane, after the batch's listeners.
 Runs go in the order of the panes' ids, so two daemons given the same events run the same calls.
 
-`muster.again`, called inside a watch, asks for one more run for the same pane:
+`zeno.again`, called inside a watch, asks for one more run for the same pane:
 
 | Call | Runs again |
 |---|---|
-| `muster.again{ at_ms = t }`, `muster.again{ after = "30s" }` | then. Several calls keep the earliest |
-| `muster.again{ pane = other }` | when anything in that other pane's record changes but its two quiet fields (5.2), when it opens or closes, and when its machine's link changes. The watch's `kinds` and filter do not narrow this, and the other pane may be on any machine |
-| `muster.again{ panes = filter }` | when a pane that matches the filter changes in that way, and when a pane starts or stops matching it |
+| `zeno.again{ at_ms = t }`, `zeno.again{ after = "30s" }` | then. Several calls keep the earliest |
+| `zeno.again{ pane = other }` | when anything in that other pane's record changes but its two quiet fields (5.2), when it opens or closes, and when its machine's link changes. The watch's `kinds` and filter do not narrow this, and the other pane may be on any machine |
+| `zeno.again{ panes = filter }` | when a pane that matches the filter changes in that way, and when a pane starts or stops matching it |
 
 Each run starts with nothing asked, so a watch that no longer needs a later look does not ask for
 one. A run may ask for one time, up to 16 other panes and up to 4 filters. `watch:run(pane)`,
@@ -1302,7 +1302,7 @@ called from anywhere, asks for a run once the current handler returns: a plugin 
 changing something a watch reads that no event announces, such as its own store.
 
 When a pane stops matching the filter or closes, the watch stops running for it and what it asked
-with `muster.again` is dropped. Intents it has in flight are left to end.
+with `zeno.again` is dropped. Intents it has in flight are left to end.
 
 A watch is written as a function of what is true now: read the pane, decide what should happen,
 call the verb for it under an operation that names the episode, and cancel or forget the
@@ -1313,14 +1313,14 @@ submission, a paced retry or nothing. Section 8 has three plugins written this w
 
 | Call | Answers | Kept across a reload or restart |
 |---|---|---|
-| `muster.after(duration, fn)` | a timer with `:cancel()` | no |
-| `muster.at(at_ms, fn)` | a timer with `:cancel()` | no |
-| `muster.every(duration, fn)` | a timer with `:cancel()` | no |
-| `muster.schedule{ key, after = \| at_ms = , pane, data }` | | yes |
-| `muster.unschedule(key)`, `muster.scheduled()` | | |
+| `zeno.after(duration, fn)` | a timer with `:cancel()` | no |
+| `zeno.at(at_ms, fn)` | a timer with `:cancel()` | no |
+| `zeno.every(duration, fn)` | a timer with `:cancel()` | no |
+| `zeno.schedule{ key, after = \| at_ms = , pane, data }` | | yes |
+| `zeno.unschedule(key)`, `zeno.scheduled()` | | |
 
-`muster.at` is new. `muster.every` returns a timer like the other two, where today it returns a
-bare number for the timer-cancelling `muster.cancel(id)`, which is gone: `muster.cancel` now takes
+`zeno.at` is new. `zeno.every` returns a timer like the other two, where today it returns a
+bare number for the timer-cancelling `zeno.cancel(id)`, which is gone: `zeno.cancel` now takes
 an operation (4.4).
 A durable timer fires as a `timer` event with `key`, `data`, `late_ms` and `attempt`, and `pane`
 when it names one. A timer for a closed pane waits for its reopening and is dropped when the pane
@@ -1328,11 +1328,11 @@ is forgotten, as today.
 
 ### 5.7 Store and settings
 
-`muster.store` and `pane:store()` are unchanged in their calls: `get`, `set`, `delete`, `keys`. A
+`zeno.store` and `pane:store()` are unchanged in their calls: `get`, `set`, `delete`, `keys`. A
 pane's store goes with the pane through a close and a reopen and is dropped when the pane is
 forgotten.
 
-`muster.config` is the plugin's root settings and `pane:config()` the settings that apply to that
+`zeno.config` is the plugin's root settings and `pane:config()` the settings that apply to that
 pane. A local pane's own settings come first, then the longest matching directory, its harness,
 and the root. For a linked pane the observing daemon applies its own directory, harness, and
 root settings using the placement in the published pane record. Within a batch, the same
@@ -1342,9 +1342,9 @@ settings govern enablement and `pane:config()` (Fencil: `linked-pane-plugin-sett
 
 | Call | Publishes |
 |---|---|
-| `muster.set_record(namespace, key, value, { durable = })`, `pane:set_record(...)` | a record (3.6) |
-| `muster.delete_record(namespace, key)`, `pane:delete_record(...)` | its removal |
-| `muster.emit(namespace, name, value)`, `pane:emit(...)` | an event, to other plugins and to the API. `pane:emit` says which pane it is about |
+| `zeno.set_record(namespace, key, value, { durable = })`, `pane:set_record(...)` | a record (3.6) |
+| `zeno.delete_record(namespace, key)`, `pane:delete_record(...)` | its removal |
+| `zeno.emit(namespace, name, value)`, `pane:emit(...)` | an event, to other plugins and to the API. `pane:emit` says which pane it is about |
 | `pane:decorate(key, { kind = , text = , tone = , color = , progress_percent = })`, `pane:undecorate(key)` | a decoration on a pane this daemon runs |
 
 `durable` replaces `persist`. A decoration is given as the record a reader gets, with `kind` one
@@ -1358,10 +1358,10 @@ reader that draws no color.
 ### 5.9 Asking the person
 
 `lua-ui-and-cli-surfaces` gives a plugin three places in the interface: prompts in the omni bar,
-Muster's banner, and decorations on a pane (5.8). The first two are in the `ui` table.
-`muster.tell_person` is gone.
+Zeno's banner, and decorations on a pane (5.8). The first two are in the `ui` table.
+`zeno.tell_person` is gone.
 
-**`ui.banner{ body, about, options, operation, ... }`** tells the person something in Muster's
+**`ui.banner{ body, about, options, operation, ... }`** tells the person something in Zeno's
 banner. It is the post verb addressed to the person, so it takes every field, guard and operation
 rule of section 4 and returns an intent. `about` names the pane it concerns, which the banner
 leads to and the pane its guards read, and it decides nothing else when a conversation is named.
@@ -1409,7 +1409,7 @@ bar, a key or a menu. Anywhere else they raise an error.
 
 ### 5.10 Defaults for new groups
 
-`muster.group_defaults{ default = {...}, named = { <group> = {...} } }` declares the policy a new
+`zeno.group_defaults{ default = {...}, named = { <group> = {...} } }` declares the policy a new
 group starts with. Each policy takes the fields of 3.4: `delivery`, `may_override`, `ring`, `allow`
 and `membership`, with `paused` for a group that starts paused.
 
@@ -1422,7 +1422,7 @@ and `membership`, with `paused` for a group that starts paused.
   over it. So a rule that gives only `delivery` keeps the default's `may_override`.
 - A plugin may call it at load and from a `config.changed` listener, and its last call replaces
   its earlier one. So a changed setting reaches the next group without a reload.
-- An explicit `muster msg group new --policy` wins over every declaration, and the group is made
+- An explicit `zeno msg group new --policy` wins over every declaration, and the group is made
   with its policy in one log entry.
 - The `conversation` plugin reads its defaults from `[plugins.conversation]`, so a person changes
   a default in `config.toml` without writing Lua.
@@ -1431,7 +1431,7 @@ A group keeps the policy it was made with, as today.
 
 ### 5.11 Actions and commands
 
-`muster.action(name, spec, fn)` and `muster.command(name, spec)` register, from `init.lua` only,
+`zeno.action(name, spec, fn)` and `zeno.command(name, spec)` register, from `init.lua` only,
 as today. A command's spec holds its typed arguments and flags, its `run` handler and its
 `subcommands`, each with a `run` of its own. A spec with `interactive = true` says the handler
 asks the person with `ui.pick` or `ui.input`. Either kind of handler may call a verb with
@@ -1446,21 +1446,21 @@ A command with a `--pane` flag runs on the daemon that owns the pane named, and 
 on the daemon asked. A command with `target = "caller"`, or with a repeatable `--pane`, runs on
 the daemon that owns the pane it is called from, whatever panes it names. Called from outside any
 pane, it runs on the daemon asked. It reads the panes it names as they were typed, and
-`muster.pane` finds each, on a linked machine too. A daemon asked to run one for a caller whose
+`zeno.pane` finds each, on a linked machine too. A daemon asked to run one for a caller whose
 pane it does not own refuses it, and says to send the command to the daemon that does. That
 happens to a program on the API, since the CLI in a pane asks that pane's own daemon.
 
 A handler's `ctx` has `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one), `interactive`, and `caller`: `omni`, `key`, `cli`,
 `api`, `plugin` or `canvas`. A `canvas` caller is an HTML canvas's page calling
-`window.muster.action`: `caller_pane` is the canvas, `interactive` is true, a `core.` action is
+`window.zeno.action`: `caller_pane` is the canvas, `interactive` is true, a `core.` action is
 refused and its arguments are at most 64 KiB. A command's `ctx` has `flags`, `json` and `cwd` as
 well. A handler returns nil, a string, or a table of `text`, `stderr`, `json` and `exit`. `caller_pane` is new, and an action
 carried to another machine now arrives with its `caller`, `caller_pane`, `interactive` and the
 window that started it, where today it arrives as `api` with none of them.
 
 An action's id is `<plugin>.<name>`. A core action's is `core.<binding>`. One catalog holds both,
-and the omni bar, a keybinding, `muster action run`, and the API's `plugin.list_actions` and
+and the omni bar, a keybinding, `zeno action run`, and the API's `plugin.list_actions` and
 `plugin.run_action` all read it. Each entry says whether it takes a pane and whether it
 `needs_window`. An interactive plugin action does: asked for by anything but a person at a window,
 it is refused `needs_window`. So do the core actions that run through a window's own menus, which
@@ -1495,10 +1495,10 @@ A value that crosses between Lua and JSON, in the store, a record, an event, `da
 converts by these rules:
 
 - A JSON array becomes a Lua table that remembers it is an array, and goes back as an array, empty
-  or not. `muster.array{}` makes one.
+  or not. `zeno.array{}` makes one.
 - A Lua table with only the keys 1 to n is an array. An empty plain table is an object.
 - JSON `null` as an object's field is read as nil, and a field set to nil is left out. Inside an
-  array `null` is read as `muster.null`, so the array keeps its length. Writing `muster.null`
+  array `null` is read as `zeno.null`, so the array keeps its length. Writing `zeno.null`
   anywhere writes `null`.
 - A whole number stays an integer both ways, across the full signed 64-bit range. A float with no
   fractional part is written as a float.
@@ -1530,8 +1530,8 @@ plugin reloads, as today. A watch is one handler.
 
 ### 5.14 The reference
 
-One table in `crates/muster-lua` lists every function, every field of every record and event, and
-every option of every verb, each with the version it came in. `muster docs plugins` prints its
+One table in `crates/zeno-lua` lists every function, every field of every record and event, and
+every option of every verb, each with the version it came in. `zeno docs plugins` prints its
 reference from that table, and four tests hold it:
 
 - every name the runtime registers is in the table, and every name in the table is registered;
@@ -1545,7 +1545,7 @@ reference from that table, and four tests hold it:
 
 ### 5.15 Processes and local files
 
-`muster.exec(argv, opts?)` passes an argument vector to a program on the plugin's daemon.
+`zeno.exec(argv, opts?)` passes an argument vector to a program on the plugin's daemon.
 An action or command may await its result. A handler that cannot suspend supplies an `on_exit`
 callback. Prompts, awaited intents and execs share the limit of eight suspended handlers. The
 daemon limits the time, bytes and number of processes it accepts. Reload, disable, unload and
@@ -1553,13 +1553,13 @@ handoff terminate active process groups and end their waiting calls. Exec result
 the plugin load that submitted them.
 
 The daemon reports each plugin's handler and CPU counts, sampled Lua memory peak, exec counts and
-duration, and intent calls and refusals through `muster plugin status`. A slow step exceeds
+duration, and intent calls and refusals through `zeno plugin status`. A slow step exceeds
 `slow_handler_ms`, which defaults to 25 ms of thread CPU time. The daemon keeps the ten latest
 handler errors and their available tracebacks in the current load's memory. A code reload, restart
 or handoff starts the measurements over. The run log records slow handlers and exec starts,
 endings and timeouts. Arguments, process output and status tracebacks stay out of those records.
 
-`muster.spawn(argv, opts?)` starts a program using the daemon's login-shell environment. Its
+`zeno.spawn(argv, opts?)` starts a program using the daemon's login-shell environment. Its
 reader filters lines before Lua, coalesces matching output, and counts lines dropped to bound
 memory. A batch reports its stream and whether any delivered line was truncated. The reader
 finishes output before calling `on_exit`. `[plugins].max_spawns` sets the per-plugin admission
@@ -1568,14 +1568,14 @@ terminates the group and suppresses later callbacks. If a handoff fails, the old
 the stopped spawns' exit handlers with `reason = "handoff"` when it resumes. An ordinary settings
 edit preserves active spawns and PID watches when the plugin code stays the same.
 
-`muster.proc.watch_pid(pid, opts)` records the OS process start time as Unix nanoseconds and
+`zeno.proc.watch_pid(pid, opts)` records the OS process start time as Unix nanoseconds and
 watches for exit. The daemon checks an optional `expected_start_time_ns` and reports `gone` or
 `pid_reused` immediately to the callback. The handle can stop the watch without affecting the
 process. The daemon uses native exit notifications on macOS and Linux, with a start-time check
 on each fallback probe when Linux lacks pidfds. After a refused handoff, the old daemon resumes
 the PID watches it held and delivers any exits that arrived while it was quiesced.
 
-`muster.fs.read`, `muster.fs.write` and `muster.fs.stat` operate on that daemon's files and expand
+`zeno.fs.read`, `zeno.fs.write` and `zeno.fs.stat` operate on that daemon's files and expand
 a leading `~/`. A read or write is capped at 4 MiB. Write replaces a regular file atomically by
 default and can append or create missing parent directories when asked. The host supplies
 process and file fixtures to the offline runtime. See section 7.1 of `docs/lua-plugins.md`
@@ -1583,10 +1583,10 @@ for options and result fields.
 
 ### 5.16 Terminal link rules
 
-`muster.link_rule(spec)` registers a rule during plugin load. The ID must match
+`zeno.link_rule(spec)` registers a rule during plugin load. The ID must match
 `[a-z0-9_-]+` and be unique within the plugin. Supply an Oniguruma `pattern` and exactly one
-of `url` or `action`. `action` names a handler the same plugin registers with `muster.action`.
-Pass either the registered name or its qualified `plugin.name` ID. Muster resolves the
+of `url` or `action`. `action` names a handler the same plugin registers with `zeno.action`.
+Pass either the registered name or its qualified `plugin.name` ID. Zeno resolves the
 reference when initialization finishes. `priority` is an integer and defaults to 100.
 
 The workstation daemon gathers rules from package plugins, local plugins, and the user's
@@ -1596,7 +1596,7 @@ OSC 8 hyperlinks are first, followed by `[[links]]` in declaration order, the or
 rules, and the default URL matcher. The combined custom list is capped at 64.
 
 The config and Lua loaders validate the pattern length and template syntax.
-`muster plugin check` uses the same Lua load checks. libghostty compiles the patterns as one
+`zeno plugin check` uses the same Lua load checks. libghostty compiles the patterns as one
 list. A refused registration names the config declaration or the plugin and rule ID. The
 renderer keeps the last successful list, including the template paired with each rule index.
 
@@ -1620,7 +1620,7 @@ they clicked. Its arguments come from the click, with `ctx.args.match` holding t
 that matched an empty string reads as `""`. The encoded arguments are limited to 64 KiB.
 
 The match and captures are untrusted terminal bytes. Validate them before using them in paths
-or markup. Pass validated values as individual arguments in `muster.exec`'s argv array. Keep
+or markup. Pass validated values as individual arguments in `zeno.exec`'s argv array. Keep
 terminal text out of shell strings.
 
 ## 6. The API for programs
@@ -1705,7 +1705,7 @@ becomes one a test can check:
 - every field of an answer or event that came in a later minor than its message is covered by an
   entry in `fields`. One entry may cover several fields that arrive together.
 
-`proto/muster_api.features.toml` lists each such field with the minor it came in and the entry that
+`proto/zeno_api.features.toml` lists each such field with the minor it came in and the entry that
 covers it. A field needs its line for as long as its minor is above the oldest minor served: below
 that, every client served already has the field. A copy of the file as the last release shipped is
 kept beside the schema's baseline. A test fails when:
@@ -1741,7 +1741,7 @@ number, its deadline and the time it has left (4.4). The request inside the enve
 public `operation` field, since the name stays with the daemon that was asked. A cancel is a message
 of its own with the same id, number and deadline, and an ending sent back carries the id and the
 number. The envelope, the ending sent back and anything else only a daemon sends are defined in
-`proto/muster_daemon.proto` and are no part of this contract.
+`proto/zeno_daemon.proto` and are no part of this contract.
 
 Linked daemons can be different builds (4.6), so:
 
@@ -1760,7 +1760,7 @@ Linked daemons can be different builds (4.6), so:
   sees no queued compaction. `state_since_ms`, which dates another state than `since_ms` did, is
   a new field too. A field that only changes its name keeps its number.
 - A daemon built before this feed speaks only the API subscription, and no second feed is kept for
-  it, since Muster is before version one. Its machine is shown as `too_old`: none of its panes or
+  it, since Zeno is before version one. Its machine is shown as `too_old`: none of its panes or
   groups cross the link in either direction, and no verb is sent to it, until a newer app takes its
   panes over, which replaces it.
 - The tests for a change to any of this run an older and a newer daemon against each other in both
@@ -1768,12 +1768,12 @@ Linked daemons can be different builds (4.6), so:
   breaking API minor, and a guarded close that the older daemon cannot check is refused and closes
   nothing.
 
-`muster_api.proto` then holds only what a program is promised, and a test fails if a message in it
+`zeno_api.proto` then holds only what a program is promised, and a test fails if a message in it
 is reachable from no request, answer or event.
 
-## 7. `muster events --json` and `muster window --json`
+## 7. `zeno events --json` and `zeno window --json`
 
-`muster events --json` prints one JSON object a line: a snapshot, then each event, then `ended` if
+`zeno events --json` prints one JSON object a line: a snapshot, then each event, then `ended` if
 the daemon ends the subscription. Its promise is the API's. It subscribes to panes, machines (for
 `machine_link_changed`; static `machine_changed` updates are omitted), and plugins.
 
@@ -1782,7 +1782,7 @@ today's:
 
 | Line | Keys |
 |---|---|
-| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, `machine_links` when the subscription includes machines, and `plugin_records` when it includes plugins, both of which `muster events --json` always asks for |
+| snapshot | `type` (`snapshot`), `api`, `daemon_api`, `epoch`, `through`, `sources`, `panes`, `machine_links` when the subscription includes machines, and `plugin_records` when it includes plugins, both of which `zeno events --json` always asks for |
 | an event | `type` (the event's name in snake case), `epoch`, `number`, `source`, and one more key, which the table below gives |
 | the end | `type` (`ended`), the fields of the API's `Ended`, and `resubscribe` |
 
@@ -1819,7 +1819,7 @@ A message prints by one mechanical rule:
 
 Two checks hold the stream:
 
-- The descriptor comparison in `crates/muster-baseline` already fails a renamed field, enum value
+- The descriptor comparison in `crates/zeno-baseline` already fails a renamed field, enum value
   or oneof unless the API's minor was raised. It stays.
 - A golden file is new: a recorded stream with a snapshot, one of every event and the `ended`
   line, covering an absent field, an unset oneof, an unknown enum value, an integer past 2^53, an
@@ -1829,7 +1829,7 @@ Two checks hold the stream:
   the envelope or to the reflection rule, which no descriptor shows, cannot share a minor with the
   old stream, and editing the file alone does not hide one.
 
-`muster window --json` makes no promise, and uses section 3's names wherever it prints a fact the
+`zeno window --json` makes no promise, and uses section 3's names wherever it prints a fact the
 table lists. The changes that brings: `state_since_ms` for `since`, `unread_input.since_ms` for
 its `since`, `rest` for `idle_since_ms`, `wait` for `facts.waiting`, `name` absent for an unnamed
 pane with `label` as what the window shows, `given_name` gone, `pending` for `compaction`, `can`
@@ -1845,7 +1845,7 @@ is named below.
 One thing is not carried over: what today's plugins saved about notices already sent, which is
 `nudged`, the `told_` keys, `parent_told`, `wait_noticed` and `previously_told`. On the first
 takeover by the release that ports a plugin, a notice already sent for an episode that is still live
-can be sent once more. Muster is before version one and keeps no import path for the old keys
+can be sent once more. Zeno is before version one and keeps no import path for the old keys
 (Fencil: `plugin-ports-import-no-old-markers`), and the release notes say so. The tests of importing
 an older daemon's markers go with the markers. A handoff between two daemons that both have the port
 repeats nothing, since each operation's record goes with the store, and the handoff tests hold that.
@@ -1864,7 +1864,7 @@ that decides what each ending means for each flag.
 
     -- nudge_body(used, nudge_at, compact_at, takes_focus) is today's, unchanged.
 
-    muster.watch_panes({ "pane.facts", "pane.session", "pane.harness", "pane.moved" },
+    zeno.watch_panes({ "pane.facts", "pane.session", "pane.harness", "pane.moved" },
       { owned = true },
       function(pane)
         if not pane.harness or not pane.can.compact then return end
@@ -1901,7 +1901,7 @@ that decides what each ending means for each flag.
           -- posted stays said.
           pane:cancel("nudge:" .. episode)
         else
-          muster.post{
+          zeno.post{
             to = pane.pane, about = pane.pane, operation = "nudge:" .. episode,
             expect = guards, unless = { "pending" }, retry_after = "1m",
             body = nudge_body(used, nudge, at, pane.can.compact_focus),
@@ -1909,15 +1909,15 @@ that decides what each ending means for each flag.
         end
       end)
 
-    muster.on("intent.ended", function(ev)
+    zeno.on("intent.ended", function(ev)
       if ev.outcome == "done" and not ev.already then
-        muster.log.info(ev.intent == "compact" and "compacted" or "nudged", { pane = ev.pane })
+        zeno.log.info(ev.intent == "compact" and "compacted" or "nudged", { pane = ev.pane })
       elseif ev.intent == "post" and ev.attempt == 1 then
-        muster.log.warn("nudge_not_posted", {
+        zeno.log.warn("nudge_not_posted", {
           pane = ev.pane, why = ev.reason or ev.outcome,
           impact = "the agent was not told to compact itself; it is tried again in a minute while "
             .. "its context stays past the threshold",
-          check = "whether messages reach this pane at all (`muster msg post`)",
+          check = "whether messages reach this pane at all (`zeno msg post`)",
         })
       end
     end)
@@ -1931,12 +1931,12 @@ What each line of today's bookkeeping became:
 | `context` and the reset when it changes | a new generation is a new operation; `expect` refuses a request that outlived its context |
 | "the threshold has had its one try" | `retry_after = false` |
 | a compaction refused for the pane's rate is asked again a minute later | 5.4's rule for `rate_limited` |
-| `muster.after("1m", ...)` after a refused nudge | `retry_after = "1m"`, and the watch runs again then |
+| `zeno.after("1m", ...)` after a refused nudge | `retry_after = "1m"`, and the watch runs again then |
 | `nudge_said`: the warning is logged once | `ev.attempt == 1`, which a guard's refusal does not count toward |
 | `withdraw`, and the `cancelling` state | `pane:cancel` and `pane:forget`, which cost nothing when nothing is queued |
 | `pane.facts.compacting` | `pane.compacting_itself`, which Claude Code's own report now sets (3.2). It is also a guard, and what is queued when the report comes is taken back |
 | `enabled == false` for the pane | the runtime runs no watch for that pane and cancels what the plugin queued (5.2) |
-| resets on `pane.opened`, `daemon.started`; `muster.retry` on `lost` | nothing: 5.4, and a watch runs when a pane opens |
+| resets on `pane.opened`, `daemon.started`; `zeno.retry` on `lost` | nothing: 5.4, and a watch runs when a pane opens |
 | `config.changed`, `resync` listeners | a watch runs after both |
 
 Three behaviors change. A nudge refused because a compaction was pending is tried again a minute
@@ -1988,8 +1988,8 @@ the person which orphans are still running.
         if wait and wait.ran_out and told(pane, "waiting", wait.number) then return end
         -- A helper whose own helpers are still at it has not finished. Look again when one of
         -- them changes, and when it gains or loses one.
-        muster.again{ panes = { parent = pane.pane } }
-        for _, helper in ipairs(muster.panes{ parent = pane.pane }) do
+        zeno.again{ panes = { parent = pane.pane } }
+        for _, helper in ipairs(zeno.panes{ parent = pane.pane }) do
           if not helper.rest then return end
         end
         return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
@@ -2000,16 +2000,16 @@ the person which orphans are still running.
     local function watch_helper(pane, now_ms)
       local cfg, needs = pane:config(), need(pane)
       if not needs then return end
-      local wait_ms = muster.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
-      local parent = muster.pane(pane.parent)
+      local wait_ms = zeno.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
+      local parent = zeno.pane(pane.parent)
 
       if now_ms < needs.from_ms + wait_ms then
-        muster.again{ at_ms = needs.from_ms + wait_ms }
+        zeno.again{ at_ms = needs.from_ms + wait_ms }
       elseif parent and not parent.in_reach then
-        muster.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
-        muster.again{ pane = pane.parent }
+        zeno.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
+        zeno.again{ pane = pane.parent }
       else
-        muster.post{
+        zeno.post{
           to = pane.parent, between = { pane.pane, pane.parent }, about = pane.pane,
           operation = to_parent(pane, needs.kind, needs.episode),
           expect = pane:expect("parent", table.unpack(needs.guard)), unless = { "out_of_reach" },
@@ -2020,17 +2020,17 @@ the person which orphans are still running.
       end
 
       if needs.kind == "blocked" then
-        local at_ms = needs.since_ms + muster.duration_ms(cfg.escalate_after)
+        local at_ms = needs.since_ms + zeno.duration_ms(cfg.escalate_after)
         if now_ms < at_ms then
-          muster.again{ at_ms = at_ms }
-        elseif muster.person.in_reach then
+          zeno.again{ at_ms = at_ms }
+        elseif zeno.person.in_reach then
           ui.banner{
             about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
             expect = pane:expect("block"),
             body = string.format(
               "%s, a helper of %s, has been at a dialog for %s, and its parent has not answered it. "
-                .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
-                .. "`muster pane show --pane %s` brings it forward.",
+                .. "Only somebody at its pane can answer it now, so Zeno tells you, once. "
+                .. "`zeno pane show --pane %s` brings it forward.",
               shown(pane), parent and shown(parent) or pane.parent,
               span(now_ms - needs.since_ms), address(pane)),
             data = { log = "escalated", fields = { helper = pane.pane } },
@@ -2043,7 +2043,7 @@ the person which orphans are still running.
     local function close_at_ms(pane)
       if not pane.rest then return nil end
       return math.max(pane.rest.since_ms, pane.orphan.since_ms)
-        + muster.duration_ms(pane:config().settle)
+        + zeno.duration_ms(pane:config().settle)
     end
 
     local function watch_orphan(pane, now_ms)
@@ -2055,16 +2055,16 @@ the person which orphans are still running.
           data = { log = "orphans_closed", fields = { parent = orphan.parent } },
         }
       elseif closes_at_ms then
-        muster.again{ at_ms = closes_at_ms }
+        zeno.again{ at_ms = closes_at_ms }
       end
 
       -- One notice for each closing of a parent, naming its orphans on this daemon that are not
       -- about to close.
-      local notice_at_ms = orphan.since_ms + muster.duration_ms(muster.config.settle)
-      if now_ms < notice_at_ms then return muster.again{ at_ms = notice_at_ms } end
-      if not muster.person.in_reach then return end
+      local notice_at_ms = orphan.since_ms + zeno.duration_ms(zeno.config.settle)
+      if now_ms < notice_at_ms then return zeno.again{ at_ms = notice_at_ms } end
+      if not zeno.person.in_reach then return end
       local running = {}
-      for _, other in ipairs(muster.panes{ owned = true, parent = orphan.parent }) do
+      for _, other in ipairs(zeno.panes{ owned = true, parent = orphan.parent }) do
         local at_ms = other.orphan and not other.orphan.kept and close_at_ms(other)
         if other.orphan and not other.orphan.kept and not (at_ms and now_ms >= at_ms) then
           table.insert(running, name(other))
@@ -2082,20 +2082,20 @@ the person which orphans are still running.
       }
     end
 
-    muster.watch_panes(
+    zeno.watch_panes(
       { "pane.state", "pane.turn", "pane.unread_input", "pane.parent", "person.reach" },
       { owned = true, helper = true },
       function(pane)
-        local now_ms = muster.now_ms()
+        local now_ms = zeno.now_ms()
         if not pane.orphan then return watch_helper(pane, now_ms) end
         -- An orphan a person took over is theirs: it is neither closed nor reported on.
         if not pane.orphan.kept then return watch_orphan(pane, now_ms) end
       end)
 
     -- Today's log lines, each written when the thing it names has happened.
-    muster.on("intent.ended", function(ev)
+    zeno.on("intent.ended", function(ev)
       if ev.outcome == "done" and not ev.already and ev.data then
-        muster.log.info(ev.data.log, ev.data.fields)
+        zeno.log.info(ev.data.log, ev.data.fields)
       end
     end)
 
@@ -2106,9 +2106,9 @@ What each piece of today's bookkeeping became:
 | `told_<kind>` keys, `was_told`, `remember_told` | the operation names the pane and the episode's number, and its `done` is remembered. `pane:intent` reads that back where one notice depends on another |
 | `pending[submission]`, `watch.parent_submission`, `watch.person_submission` | a repeat of an operation in flight submits nothing |
 | `parent_draft`, `delivery_key`, the body kept in the store | the operation. Its `data` holds the rendered notice for a retry, including through a handoff. If the first try already posted, its record answers the retry (4.4) |
-| `retry_ms`, `watch.retry_at_ms`, the shared timer, `due_ms`, `schedule` | `retry_after`'s default, and `muster.again` for the real deadlines |
-| `parent_busy`, `hold_notice`, the `parent_busy` and `unreachable` reasons | the parent's own `in_reach`, on any machine, with `muster.again{ pane = }` to look again when it changes; `unless = { "out_of_reach" }` refuses a post whose parent went out of reach after the watch looked; the runtime carries the post to the parent's machine |
-| `at_work`, recomputed for every helper on every event | `muster.again{ panes = { parent = pane.pane } }`, which runs the watch when one of the helper's own helpers changes, arrives or leaves |
+| `retry_ms`, `watch.retry_at_ms`, the shared timer, `due_ms`, `schedule` | `retry_after`'s default, and `zeno.again` for the real deadlines |
+| `parent_busy`, `hold_notice`, the `parent_busy` and `unreachable` reasons | the parent's own `in_reach`, on any machine, with `zeno.again{ pane = }` to look again when it changes; `unless = { "out_of_reach" }` refuses a post whose parent went out of reach after the watch looked; the runtime carries the post to the parent's machine |
+| `at_work`, recomputed for every helper on every event | `zeno.again{ panes = { parent = pane.pane } }`, which runs the watch when one of the helper's own helpers changes, arrives or leaves |
 | `tell_maker`'s choice of the helper and parent's conversation | `between` |
 | `expect_lifecycle_revision`, `expect_rest_since_ms`, `block`, `orphaned_at_ms` | `expect` on the parent and on the episodes the judgment read, each with every field the watch saw |
 | `close_orphan`, its rest witness, and its mark that the helper closed with its parent | `close` with `with_parent`, which makes the daemon check that the pane is at rest as it closes |
@@ -2143,7 +2143,7 @@ from the omni bar.
       return pane:store():get("limit_usd") or pane:config().limit_usd
     end
 
-    local watch = muster.watch_panes({ "pane.facts", "pane.session" }, { owned = true },
+    local watch = zeno.watch_panes({ "pane.facts", "pane.session" }, { owned = true },
       function(pane)
         local cost = pane.facts.cost_usd
         if not cost then
@@ -2159,7 +2159,7 @@ from the omni bar.
         pane:set_record("budget", "cost", { usd = cost, limit_usd = limit, over = over })
 
         if over then
-          -- Stopping is offered only for an agent whose session Muster knows, so that an answer
+          -- Stopping is offered only for an agent whose session Zeno knows, so that an answer
           -- given late can be held to the agent it was about.
           local options = { raise_to(limit) }
           if pane.session then table.insert(options, 1, STOP) end
@@ -2175,10 +2175,10 @@ from the omni bar.
         end
       end)
 
-    muster.on("banner.answered", function(ev)
+    zeno.on("banner.answered", function(ev)
       -- An answer acts only on the session and the limit its banner named: the person may answer
       -- late, and an answer may be delivered twice.
-      local pane = muster.pane(ev.pane)
+      local pane = zeno.pane(ev.pane)
       if not pane or (pane.session or false) ~= ev.data.session then return end
       if limit_of(pane) ~= ev.data.limit_usd then return end
       if ev.answer == STOP then
@@ -2190,12 +2190,12 @@ from the omni bar.
       -- A typed reply has no `answer` and changes nothing.
     end)
 
-    muster.action("set_limit",
+    zeno.action("set_limit",
       { title = "Budget: set this pane's limit", pane = "required", interactive = true },
       function(ctx)
         local limit = tonumber(ui.input{ title = "Limit in dollars", placeholder = "20" } or "")
         -- The prompt may have been up a while, so the pane is read again before it is acted on.
-        local pane = muster.pane(ctx.pane.pane)
+        local pane = zeno.pane(ctx.pane.pane)
         if not limit or not pane then return end
         pane:store():set("limit_usd", limit)
         watch:run(pane.pane)
@@ -2253,7 +2253,7 @@ Each line is a change to the tree. The card that builds it cites the section.
     of its own. A person's or program's compaction or clear replaces any queued one, as today, and
     a plugin's never does.
 11. One ending for each try, `intent.ended`; `gave_up` only for work that did nothing; `unknown`
-    with `no_answer` or `interrupted`; `lost` and `muster.retry` gone; the daemon resends a try
+    with `no_answer` or `interrupted`; `lost` and `zeno.retry` gone; the daemon resends a try
     across a lost link, to the daemon its use is bound to, under the try's number and deadline.
 12. Every verb is carried to the machine that runs its pane, with who called it, or refused
     `peer_too_old`. A daemon built before the daemon-to-daemon feed is shown as `too_old` and
@@ -2264,22 +2264,22 @@ Each line is a change to the tree. The card that builds it cites the section.
 13. The Lua pane, group, entry and post records are the API's. A holding stays Lua's own, with its
     delivery facts (3.5).
 14. The runtime keeps what is in flight, paces retries, remembers endings, and cancels a
-    turned-off plugin's queued work; `muster.watch`, `muster.watch_panes`, `muster.again`,
+    turned-off plugin's queued work; `zeno.watch`, `zeno.watch_panes`, `zeno.again`,
     `pane:expect`, `pane:intent` and `forget`.
 15. Events: `pane.changed`, `pane.turn`, `pane.parent`, `machine.changed` and `banner.answered` are
     sent; `pane.lifecycle`, `pane.wait`, `pane.rest`, `pane.orphaned`, `busy.changed` and
     `link.changed` are gone; `msg.posted`, `msg.read` and plugin events change shape; a kind nobody
     sends is an error; `scope = "all"` hears linked machines' panes; events come in batches.
 16. `ui.banner`, `ui.pick`, `ui.input`, with a banner's answer delivered at least once to the
-    plugin that raised it and a prompt that suspends its handler; `muster.tell_person` gone.
+    plugin that raised it and a prompt that suspends its handler; `zeno.tell_person` gone.
 17. `api` is a version string; a plugin's identity is its name and where it came from, for its
-    store, operations and banners; arrays survive JSON and `muster.null` holds a place in one;
-    `muster.at` is new and `muster.every` returns a timer; `durable`; decorations take `kind` and
+    store, operations and banners; arrays survive JSON and `zeno.null` holds a place in one;
+    `zeno.at` is new and `zeno.every` returns a timer; `durable`; decorations take `kind` and
     `text`; `pane:emit`; an action or command says when it is `interactive`.
-    `muster.group_defaults` merges field by field, lays a named rule over the default, may be
+    `zeno.group_defaults` merges field by field, lays a named rule over the default, may be
     called again, and shares one default with the daemon.
-18. Calls that change shape or go: `muster.holding` takes a filter table; `muster.cancel` takes an
-    operation; `muster.busy`, `muster.retry`, `muster.tell_person` and the nine intent calls are
+18. Calls that change shape or go: `zeno.holding` takes a filter table; `zeno.cancel` takes an
+    operation; `zeno.busy`, `zeno.retry`, `zeno.tell_person` and the nine intent calls are
     gone; an action carried to another machine keeps its caller.
 19. The reference table, the generated reference and its four tests.
 20. The five built-in plugins rewritten against it, and the Rust that computed
@@ -2290,28 +2290,28 @@ Each line is a change to the tree. The card that builds it cites the section.
 
 **API (section 6)**
 
-21. Daemon-to-daemon messages leave `muster_api.proto` and are versioned with the daemon protocol,
+21. Daemon-to-daemon messages leave `zeno_api.proto` and are versioned with the daemon protocol,
     the feed of panes and shared groups included, whose messages get a wire check of their own.
 22. `IntentEnded`; `api.operation`; `standing` and `submission` on a queued verb's answer;
     `plugin.list_actions`; `plugin.run_action` with two panes and refusals for an unknown action
     and for one that needs a window.
 23. `Features`' rule, its file, the file's shipped copy and its test. `Client.name`'s grammar. A
-    golden file for `muster events --json`, held to its own shipped copy, and a oneof printing its
+    golden file for `zeno events --json`, held to its own shipped copy, and a oneof printing its
     name (section 7).
 
 ## 10. Noticed outside this document's scope
 
 For a later pass over file formats and the CLI's grammar:
 
-- A group's policy file and `muster msg group --json` spell delivery `"when-idle"`. Section 3.4's
+- A group's policy file and `zeno msg group --json` spell delivery `"when-idle"`. Section 3.4's
   word is `when_idle`.
-- `muster msg post` takes `--now` and `--when-idle` as two flags that exclude each other, where
+- `zeno msg post` takes `--now` and `--when-idle` as two flags that exclude each other, where
   the field is one `delivery`.
-- `muster pane send` and the type verb are two CLI spellings of typing into a pane. This document
-  gives the second as `muster pane send --when-ready`; a verb of its own may read better.
-- `muster msg ring` and `muster pane cancel` do not exist yet and need their grammar.
+- `zeno pane send` and the type verb are two CLI spellings of typing into a pane. This document
+  gives the second as `zeno pane send --when-ready`; a verb of its own may read better.
+- `zeno msg ring` and `zeno pane cancel` do not exist yet and need their grammar.
 - `plugin.toml`'s `api` changes type (section 2). A package that replaces a built-in plugin says
   so in `[packages.<name>] replaces`, which 5.1's identity rule assumes it can.
 - `docs/lua-plugins.md` keeps its section numbers, and the sections this document replaces hold
-  one line pointing here. Comments in `crates/`, `proto/muster_daemon.proto` and `AGENTS.md` that
+  one line pointing here. Comments in `crates/`, `proto/zeno_daemon.proto` and `AGENTS.md` that
   cite its sections 6, 11, 12, 14 or 16 for the API can cite this document instead.

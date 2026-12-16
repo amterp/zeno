@@ -19,7 +19,7 @@
   ],
   "created_at_millis": 1796539340281,
   "creator": "Alexander Terp",
-  "description": "`muster-harness` spawns each test's daemon with whatever sockets and pipes the test process has open at that moment, including other tests' in the same binary. A daemon then holds another test's socket open, which is what broke the corpus hang-up test and the fake_ssh foreign_master test (both fixed one at a time in a_3BMD9lDQ0).\nSeal descriptors in the harness before exec (a `pre_exec` that marks everything but stdio close-on-exec), so this class of flake ends for every daemon test.\nUpkeep that changes nothing a user sees. Found on 2026-12-06.",
+  "description": "`zeno-harness` spawns each test's daemon with whatever sockets and pipes the test process has open at that moment, including other tests' in the same binary. A daemon then holds another test's socket open, which is what broke the corpus hang-up test and the fake_ssh foreign_master test (both fixed one at a time in a_3BMD9lDQ0).\nSeal descriptors in the harness before exec (a `pre_exec` that marks everything but stdio close-on-exec), so this class of flake ends for every daemon test.\nUpkeep that changes nothing a user sees. Found on 2026-12-06.",
   "id": "a_3CNkI6LCv",
   "position": "Yqr",
   "provenance": "agent-approved",

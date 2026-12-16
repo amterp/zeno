@@ -1,36 +1,36 @@
 # WebKit canvas pages on a custom scheme, macOS 27.2.1
 
 Measured on 2026-12-13, on macOS 27.2.1 (26B131) and WebKit 22625.2.8.11.9, with
-`Tests/MusterMacTests/CanvasWebKitTests.swift`. Each test there loads a page in the shipped
+`Tests/ZenoMacTests/CanvasWebKitTests.swift`. Each test there loads a page in the shipped
 `WKCanvasBrowser` with no window and repeats its row below in the Swift suite, so there are no
 separate transcripts. Sections 9 to 11 were measured the next day. Listeners and the one HTTP
 server were on 127.0.0.1. The earlier file,
 [webkit-21624.1.16.11.4.md](webkit-21624.1.16.11.4.md), covers pages loaded from a string.
 
-## 1. A page served from `muster-canvas://<pane-id>/`
+## 1. A page served from `zeno-canvas://<pane-id>/`
 
-The shell registers a `WKURLSchemeHandler` for `muster-canvas` and navigates to
-`muster-canvas://p1w3r07bsd/`. The handler answers that URL once with the page.
+The shell registers a `WKURLSchemeHandler` for `zeno-canvas` and navigates to
+`zeno-canvas://p1w3r07bsd/`. The handler answers that URL once with the page.
 
 | Question | Measured |
 |---|---|
-| `location.origin` | `muster-canvas://p1w3r07bsd` |
-| `document.URL` | `muster-canvas://p1w3r07bsd/` |
+| `location.origin` | `zeno-canvas://p1w3r07bsd` |
+| `document.URL` | `zeno-canvas://p1w3r07bsd/` |
 | `localStorage.setItem` then `getItem`, on a non-persistent data store | returns the value; nothing throws |
 | `fetch("/other")` and `fetch(location.href)` from the page | reach the handler; both get its 404 |
-| `fetch("muster-canvas://another-pane/")` from the page | rejects with `TypeError`; the handler's 404 is never seen |
-| The `Origin` header a loopback HTTP server sees on a `fetch` from the page | `muster-canvas://p1w3r07bsd` |
+| `fetch("zeno-canvas://another-pane/")` from the page | rejects with `TypeError`; the handler's 404 is never seen |
+| The `Origin` header a loopback HTTP server sees on a `fetch` from the page | `zeno-canvas://p1w3r07bsd` |
 
 The server answered with `Access-Control-Allow-Origin: *`, and the page read the response.
 
 ## 2. The scheme under Lockdown Mode and the content rules
 
 With `isLockdownModeEnabled` set and a rule list that blocks every URL except those starting
-`muster-canvas:`, `data:`, `blob:` or `about:`, the main document loaded from the scheme handler
+`zeno-canvas:`, `data:`, `blob:` or `about:`, the main document loaded from the scheme handler
 and its inline script ran. The page still had no `WebAssembly` and no `RTCPeerConnection`.
 
 The probe from section 6 of the earlier file ran again from this origin, with an image and a
-frame at `muster-canvas://another-pane/` added. Its listeners saw no TCP connection and no UDP
+frame at `zeno-canvas://another-pane/` added. Its listeners saw no TCP connection and no UDP
 datagram. A page with scripts off that named a listener in a stylesheet, a script, an image, a
 frame and a link also reached nothing, whether the shell was told the page was HTML, Markdown or
 an image.
@@ -82,7 +82,7 @@ A data store made from the private `_WKWebsiteDataStoreConfiguration`
 (`initNonPersistentConfiguration`, then `-[WKWebsiteDataStore _initWithConfiguration:]`) with
 `allowsServerPreconnect` set to false gave no connection in every row, three runs of three, and
 the same store with the switch left true gave one, so the switch is what stops it. The delegate
-still saw and refused each navigation. The page loaded from `muster-canvas://`, and
+still saw and refused each navigation. The page loaded from `zeno-canvas://`, and
 `localStorage` worked, as with the public store. `CanvasWebKitTests` holds the zero for the
 scripted rows.
 
@@ -106,7 +106,7 @@ For a page allowed the network, the shell registers a `WKScriptMessageHandlerWit
 | The reply handler is called with an error string | the Promise rejects with an `Error` whose `message` is that string |
 | The user script in the two frames | absent from both |
 | The handler in the two frames | present in both: `window.webkit.messageHandlers.<name>` can be called from each |
-| `frameInfo` of a message from the main frame | `isMainFrame` true; `securityOrigin` has protocol `muster-canvas` and host the pane id |
+| `frameInfo` of a message from the main frame | `isMainFrame` true; `securityOrigin` has protocol `zeno-canvas` and host the pane id |
 | `frameInfo` of a message from the `srcdoc` frame | `isMainFrame` false; `securityOrigin` is the page's own |
 | `frameInfo` of a message from the `data:` frame | `securityOrigin` is not the page's: the shell's check of protocol and host fails |
 | A script in the `srcdoc` frame calls a function of `parent` | runs as the page's own script; a message it sends has `isMainFrame` true |
@@ -115,7 +115,7 @@ For a page allowed the network, the shell registers a `WKScriptMessageHandlerWit
 
 ## 7. A page loaded from the web, with an identified data store
 
-`Tests/MusterMacTests/CanvasURLWebKitTests.swift` loads `http://127.0.0.1:<port>/` pages from a
+`Tests/ZenoMacTests/CanvasURLWebKitTests.swift` loads `http://127.0.0.1:<port>/` pages from a
 listener the test starts, in a web view whose configuration has
 `WKWebsiteDataStore(forIdentifier:)`, no scheme handler, no user script and no message handler.
 

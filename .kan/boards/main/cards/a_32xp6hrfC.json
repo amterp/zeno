@@ -15,20 +15,20 @@
     },
     {
       "id": "c_35Xo4ECxi",
-      "body": "Built as 90fc23cb. A wait's sender is read as a post's --to reads a name, so --until-message-from @human is accepted, and a message from the person ends it from any machine. Reviewed by a Codex reviewer. Gate: ./dev green at a31f3e16 on factory/muster-1124-lemon.",
+      "body": "Built as 90fc23cb. A wait's sender is read as a post's --to reads a name, so --until-message-from @human is accepted, and a message from the person ends it from any machine. Reviewed by a Codex reviewer. Gate: ./dev green at a31f3e16 on factory/zeno-1124-lemon.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528974622
     },
     {
       "id": "c_35Xo4OKUr",
-      "body": "Built in factory run muster-1124-lemon. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1124-lemon. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795528974720
     }
   ],
   "created_at_millis": 1795147689858,
   "creator": "Alexander Terp",
-  "description": "Seen twice (2026-11-11, 0.25-0.26). An agent asked the owner a question over `muster msg`, then ran `\"$MUSTER_DAEMON\" report --waiting ... --until-message-from @human`, and then with the owner's name. Both were refused: \"nobody here or on a machine linked to this one is called @human\", though `muster msg who` lists the person as `@human`. A wait on the person's answer is the most common wait an agent declares, and the session-start hook tells agents to name the sender.\n\nAccept `@human` (and the person's name) as a sender, the way `msg post --to` does. From tooling feedback a_2xuR6Uxfk and a_2xw1HCBmf.",
+  "description": "Seen twice (2026-11-11, 0.25-0.26). An agent asked the owner a question over `zeno msg`, then ran `\"$ZENO_DAEMON\" report --waiting ... --until-message-from @human`, and then with the owner's name. Both were refused: \"nobody here or on a machine linked to this one is called @human\", though `zeno msg who` lists the person as `@human`. A wait on the person's answer is the most common wait an agent declares, and the session-start hook tells agents to name the sender.\n\nAccept `@human` (and the person's name) as a sender, the way `msg post --to` does. From tooling feedback a_2xuR6Uxfk and a_2xw1HCBmf.",
   "id": "a_32xp6hrfC",
   "position": "Yrd",
   "provenance": "agent-approved",

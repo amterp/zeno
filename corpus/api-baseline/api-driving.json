@@ -1,8 +1,8 @@
 {
   "concept": "api-driving",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, section 5; proto/muster_api.proto, its header's Requests and answers and Acting on a pane, and SendToPane, ClosePane, ReopenPane, CompactAgent and RestartAgent",
-  "why": "`pane.send`, `pane.close`, `pane.compact` and `pane.restart` act on a pane that is already running, as `muster pane send`, `close`, `compact` and `restart` do. None carries an operation id, so what each answers, and which refusal code it gives, is all a client has to go on. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
+  "citation": "docs/mip/0010-api-for-other-tools.md, section 5; proto/zeno_api.proto, its header's Requests and answers and Acting on a pane, and SendToPane, ClosePane, ReopenPane, CompactAgent and RestartAgent",
+  "why": "`pane.send`, `pane.close`, `pane.compact` and `pane.restart` act on a pane that is already running, as `zeno pane send`, `close`, `compact` and `restart` do. None carries an operation id, so what each answers, and which refusal code it gives, is all a client has to go on. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {
       "name": "a close's event reaches its sender before the answer, with the request's correlation id",
@@ -89,7 +89,7 @@
     },
     {
       "name": "a closed pane is reopened under its id and callsign, once for each operation id",
-      "why": "`pane.reopen` brings back a pane closed within the time the person's config allows, as `muster pane reopen` does, under its old id and callsign (the schema's ReopenPane). It makes a pane, so it carries an operation id: a repeat of the id is answered ALREADY_SO with the same pane, so a client whose answer was lost asks again safely. Once reopened the pane is no longer remembered, so a reopen under a new id is refused NOT_FOUND, and one with no operation id is refused INVALID before anything happens.",
+      "why": "`pane.reopen` brings back a pane closed within the time the person's config allows, as `zeno pane reopen` does, under its old id and callsign (the schema's ReopenPane). It makes a pane, so it carries an operation id: a repeat of the id is answered ALREADY_SO with the same pane, so a client whose answer was lost asks again safely. Once reopened the pane is no longer remembered, so a reopen under a new id is refused NOT_FOUND, and one with no operation id is refused INVALID before anything happens.",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -149,7 +149,7 @@
     },
     {
       "name": "a confirmed send is done once the pane shows it, and refused when the pane never takes it",
-      "why": "A send asked to confirm reads the pane back, as `muster pane send --confirm` does, and its answer says what the read-back saw (MIP-10 section 5): DONE once the text shows on the pane more often than it did, and REFUSED when the pane shows it was not taken. The command the pane runs turns echo off, reads one line, prints its first 600 characters and reads nothing more, so a longer line shows only its start. A line past a terminal's canonical-mode limit does not do this everywhere: macOS echoes the start of one and drops it at 1024 bytes, while Linux echoes it whole. A send not asked to confirm is done once the daemon hands it to the pane, whatever becomes of it.",
+      "why": "A send asked to confirm reads the pane back, as `zeno pane send --confirm` does, and its answer says what the read-back saw (MIP-10 section 5): DONE once the text shows on the pane more often than it did, and REFUSED when the pane shows it was not taken. The command the pane runs turns echo off, reads one line, prints its first 600 characters and reads nothing more, so a longer line shows only its start. A line past a terminal's canonical-mode limit does not do this everywhere: macOS echoes the start of one and drops it at 1024 bytes, while Linux echoes it whole. A send not asked to confirm is done once the daemon hands it to the pane, whatever becomes of it.",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -261,7 +261,7 @@
     },
     {
       "name": "a compaction is queued for an agent, and refused with a code where it cannot be",
-      "why": "`pane.compact` does what `muster pane compact` does: DONE with `standing` QUEUED means the compaction is queued, to be typed once the agent is idle at an empty prompt. A focus is typed as one line, so one holding a newline is refused INVALID; a pane running no agent has no context to compact, and the refusal's `ending` carries the reason as a word, `no_agent`; a pane this daemon does not run is refused NOT_FOUND (the schema's CompactAgent and VerbStanding).",
+      "why": "`pane.compact` does what `zeno pane compact` does: DONE with `standing` QUEUED means the compaction is queued, to be typed once the agent is idle at an empty prompt. A focus is typed as one line, so one holding a newline is refused INVALID; a pane running no agent has no context to compact, and the refusal's `ending` carries the reason as a word, `no_agent`; a pane this daemon does not run is refused NOT_FOUND (the schema's CompactAgent and VerbStanding).",
       "given": {"daemon": {"detecting": true}},
       "expect": {
         "conversation": [
@@ -326,7 +326,7 @@
     },
     {
       "name": "a restart resumes an agent's session and says what it typed, and is refused with nothing ended where it cannot",
-      "why": "`pane.restart` does what `muster pane restart` does: it ends the agent and types the line that resumes its session at the shell left behind, and its answer says the program it ended, whether it had to be killed, and the line: the agent's own command with `--resume` and its session, run by the daemon's shell, which this driver makes `/bin/sh`. An agent whose harness has reported no session is refused with nothing ended, a variable Muster sets on every pane is refused INVALID, and a pane this daemon does not run is refused NOT_FOUND (the schema's RestartAgent).",
+      "why": "`pane.restart` does what `zeno pane restart` does: it ends the agent and types the line that resumes its session at the shell left behind, and its answer says the program it ended, whether it had to be killed, and the line: the agent's own command with `--resume` and its session, run by the daemon's shell, which this driver makes `/bin/sh`. An agent whose harness has reported no session is refused with nothing ended, a variable Zeno sets on every pane is refused INVALID, and a pane this daemon does not run is refused NOT_FOUND (the schema's RestartAgent).",
       "given": {"daemon": {"detecting": true}},
       "expect": {
         "conversation": [
@@ -345,7 +345,7 @@
           {"pane": "p1", "session": "s-1"},
           {
             "as": "a",
-            "send": {"correlation": "2", "pane": {"restart": {"pane": "p1", "env": {"MUSTER_PANE": "p2"}}}},
+            "send": {"correlation": "2", "pane": {"restart": {"pane": "p1", "env": {"ZENO_PANE": "p2"}}}},
             "heard": [
               {
                 "answer": {
@@ -379,7 +379,7 @@
                 "answer": {
                   "correlation": "4",
                   "outcome": "OUTCOME_DONE",
-                  "restarted": {"program": "claude", "typed": "'/bin/sh' '-c' 'exec \"$HOME/.muster/bin/claude\" \"$@\"' 'claude' '--resume' 's-1'"}
+                  "restarted": {"program": "claude", "typed": "'/bin/sh' '-c' 'exec \"$HOME/.zeno/bin/claude\" \"$@\"' 'claude' '--resume' 's-1'"}
                 }
               }
             ]

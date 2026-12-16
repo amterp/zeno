@@ -6,7 +6,7 @@
     tools/prepare-checkout.py clean        delete what cargo built
     tools/prepare-checkout.py report       what is in the build cache, for ./dev --doctor
 
-The build cache is the directory `git config muster.cache` names, which every worktree of a clone
+The build cache is the directory `git config zeno.cache` names, which every worktree of a clone
 reads from the one .git/config. Without it, everything is built inside the checkout and nothing here
 makes a link. With it:
 
@@ -34,18 +34,18 @@ REPO = Path(__file__).resolve().parent.parent
 GHOSTTY_REPO = "https://github.com/ghostty-org/ghostty"
 PIN = Path("deps/ghostty.pin")
 ZIG_PIN = Path("deps/zig.pin")
-# Muster's own changes to libghostty, applied in name order on top of the pin and carried for good
+# Zeno's own changes to libghostty, applied in name order on top of the pin and carried for good
 # rather than until upstream takes them: each is additive C API, kept small so a re-pin rebases it
 # rather than rewriting it (docs/mip/0003-own-daemon.md, section 5).
 PATCHES = Path("deps/ghostty-patches")
 # libghostty's source and what is built from it: a directory of this checkout's, or a link.
 GHOSTTY = Path("deps/ghostty")
 # What GHOSTTY was built from. Written whenever GHOSTTY becomes another build, because
-# crates/muster-vt/build.rs watches it: a build finished last week is older than anything cargo
+# crates/zeno-vt/build.rs watches it: a build finished last week is older than anything cargo
 # compiled since, and cargo looks only for files that are newer.
 BUILT = Path("deps/.built")
 # The Linux daemons take a libghostty-vt each, in a prefix of its own, under zig's name for the
-# target, which muster-vt's build script maps cargo's name onto (MIP-3, section 12).
+# target, which zeno-vt's build script maps cargo's name onto (MIP-3, section 12).
 LINUX_TARGETS = ("x86_64-linux-musl", "aarch64-linux-musl")
 # Both builds of the pin: the surface API the shell renders through, and the VT the core encodes
 # keys with and the tests read grids from.
@@ -102,29 +102,29 @@ def output(*command: str | Path) -> str:
 
 
 def build_cache() -> Path | None:
-    """The directory `muster.cache` names, or None for a checkout that builds inside itself."""
+    """The directory `zeno.cache` names, or None for a checkout that builds inside itself."""
     asked = subprocess.run(
-        ["git", "config", "--type=path", "--get", "muster.cache"],
+        ["git", "config", "--type=path", "--get", "zeno.cache"],
         cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     # 1 is for a setting that is not there. Any other failure is of one that is.
     if asked.returncode > 1:
-        raise Stopped(f"git cannot read muster.cache: {asked.stderr.strip()}\n"
-                      "Set it again: git config muster.cache /path/to/a/directory")
+        raise Stopped(f"git cannot read zeno.cache: {asked.stderr.strip()}\n"
+                      "Set it again: git config zeno.cache /path/to/a/directory")
     if not asked.stdout.strip():
         return None
     cache = Path(asked.stdout.strip())
     if not cache.is_absolute():
-        raise Stopped(f"muster.cache is {cache}, which is not an absolute path.\n"
+        raise Stopped(f"zeno.cache is {cache}, which is not an absolute path.\n"
                       "Every worktree reads it, each from its own directory. Set it again:\n"
-                      "  git config muster.cache /path/to/a/directory")
+                      "  git config zeno.cache /path/to/a/directory")
     # Never made here: on a volume that is not mounted, making it would fill this disk instead.
     if not cache.is_dir():
         raise Stopped(
             f"The build cache is not there: {cache}\n"
             "Impact: nothing was built. Building without it would put up to 60 GB in this checkout.\n"
             "If it is on an external volume, mount that. If it is new, make the directory.\n"
-            "To build inside checkouts instead: git config --unset muster.cache, and then, in each\n"
+            "To build inside checkouts instead: git config --unset zeno.cache, and then, in each\n"
             "checkout that has links into it: tm target .build deps/ghostty deps/.built")
     return cache
 
@@ -159,7 +159,7 @@ def build_dirs() -> None:
     if cache is None:
         return
     own = checkout_cache(cache)
-    # Side by side, as they are in a checkout: an executable under .build/ finds libmuster at
+    # Side by side, as they are in a checkout: an executable under .build/ finds libzeno at
     # ../../../target (Package.swift), and that is resolved from where it really is. So they are
     # also linked together or not at all.
     links = {Path("target"): own / "target", Path(".build"): own / "swift-build"}
@@ -177,7 +177,7 @@ def build_dirs() -> None:
         kept.append(str(name))
     if kept and linked:
         raise Stopped(f"{linked[0]} is in the build cache and {kept[0]} is not.\n"
-                      "Impact: nothing was built. Swift programs would load a libmuster from before they parted.\n"
+                      "Impact: nothing was built. Swift programs would load a libzeno from before they parted.\n"
                       "cargo clean deletes a linked target/, where ./dev --clean does not. Put it back with:\n"
                       f"  tm {kept[0]}")
     if kept:
@@ -272,12 +272,12 @@ def refuse_app_bundles(built: Path) -> None:
         bundle = built / path
         if bundle.exists():
             raise Stopped(f"Unexpected Ghostty app bundle: {bundle}\n"
-                          "Muster builds Ghostty's libraries only. Remove this checkout's leftover bundle:\n"
+                          "Zeno builds Ghostty's libraries only. Remove this checkout's leftover bundle:\n"
                           f"  tm {bundle}")
 
 
 def check_out(into: Path) -> None:
-    """The pinned commit with Muster's patches applied, leaving whatever a build left there:
+    """The pinned commit with Zeno's patches applied, leaving whatever a build left there:
     zig-out, .zig-cache and the xcframework."""
     into.mkdir(parents=True, exist_ok=True)
     run("git", "init", "-q", into)
@@ -296,7 +296,7 @@ def check_out(into: Path) -> None:
         if not succeeds("git", "-C", into, "apply", "--whitespace=nowarn", REPO / patch):
             raise Stopped(
                 f"{patch} does not apply to libghostty at {pin()[:12]}.\n"
-                "Impact: nothing is built, because Muster's replay and daemon call the API\n"
+                "Impact: nothing is built, because Zeno's replay and daemon call the API\n"
                 "the patch adds, and a libghostty without it fails at link time instead.\n"
                 "After a re-pin this means the patch needs rebasing: apply it in\n"
                 f"{GHOSTTY} by hand, resolve, and write the result back with `git diff`\n"

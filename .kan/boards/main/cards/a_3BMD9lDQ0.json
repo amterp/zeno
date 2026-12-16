@@ -15,7 +15,7 @@
     },
     {
       "id": "c_3BP7eBE90",
-      "body": "Also failed in a full ./dev at load 23 on 2026-12-04 (passed alone twice): CLI without_a_window::with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes, at line 302. The row it judged was the header line, \"no window answered; the muster-daemon at /tmp/muster-test/d95228-90/daemon.sock holds:\", not p2's row: the test finds the row with text.lines().find(|line| line.contains(\u0026callsign)), so any earlier line containing the callsign's text (the temp path, say) is taken as the row. Likely a test bug, not load: match the row by its leading column, not a substring anywhere.",
+      "body": "Also failed in a full ./dev at load 23 on 2026-12-04 (passed alone twice): CLI without_a_window::with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes, at line 302. The row it judged was the header line, \"no window answered; the zeno-daemon at /tmp/zeno-test/d95228-90/daemon.sock holds:\", not p2's row: the test finds the row with text.lines().find(|line| line.contains(\u0026callsign)), so any earlier line containing the callsign's text (the temp path, say) is taken as the row. Likely a test bug, not load: match the row by its leading column, not a substring anywhere.",
       "author": "Alexander Terp",
       "created_at_millis": 1796394857915
     },
@@ -39,13 +39,13 @@
     },
     {
       "id": "c_3BcFOYCFH",
-      "body": "2026-12-04: muster-daemon unit test detect::tests::a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change (from the atomic harness sync work) failed once in the gate ('manifests.expect(\"the first load\").agent_named(\"sprite\").is_some()' false) and passed 5 of 5 alone. A unit test in the daemon binary failing only beside its neighbors points at shared process state (an environment variable such as the home or synced directory, or a process-wide manifest cache) rather than load; check what detect.rs's tests set globally.",
+      "body": "2026-12-04: zeno-daemon unit test detect::tests::a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change (from the atomic harness sync work) failed once in the gate ('manifests.expect(\"the first load\").agent_named(\"sprite\").is_some()' false) and passed 5 of 5 alone. A unit test in the daemon binary failing only beside its neighbors points at shared process state (an environment variable such as the home or synced directory, or a process-wide manifest cache) rather than load; check what detect.rs's tests set globally.",
       "author": "Alexander Terp",
       "created_at_millis": 1796426138386
     },
     {
       "id": "c_3BcY38PES",
-      "body": "2026-12-04 evening: foreign_master::a_master_without_the_forward_is_ended_and_replaced failed again in a full gate (crates/muster-ssh/tests/fake_ssh/foreign_master.rs:18, at load from parallel builds); the batch touched no SSH code.",
+      "body": "2026-12-04 evening: foreign_master::a_master_without_the_forward_is_ended_and_replaced failed again in a full gate (crates/zeno-ssh/tests/fake_ssh/foreign_master.rs:18, at load from parallel builds); the batch touched no SSH code.",
       "author": "Alexander Terp",
       "created_at_millis": 1796426855460
     },
@@ -94,7 +94,7 @@
   ],
   "created_at_millis": 1796387919936,
   "creator": "Alexander Terp",
-  "description": "In a full `./dev` run at load 14 on 2026-12-04, two tests failed that each passed twice alone:\n\n- `api_corpus::subscribing` (muster-daemon): `/conversation/4/heard/1/event/paneAppeared` expected, nothing heard, and the same at conversation/6. A case waiting a fixed time for an event that arrives later under load is the likely cause.\n- `foreign_master::a_master_without_the_forward_is_ended_and_replaced` (muster-ssh fake_ssh).\n\nAgent-approved: fixes defects (flakes are bugs), changes no decision, adds no interface, nothing outside the repo.",
+  "description": "In a full `./dev` run at load 14 on 2026-12-04, two tests failed that each passed twice alone:\n\n- `api_corpus::subscribing` (zeno-daemon): `/conversation/4/heard/1/event/paneAppeared` expected, nothing heard, and the same at conversation/6. A case waiting a fixed time for an event that arrives later under load is the likely cause.\n- `foreign_master::a_master_without_the_forward_is_ended_and_replaced` (zeno-ssh fake_ssh).\n\nAgent-approved: fixes defects (flakes are bugs), changes no decision, adds no interface, nothing outside the repo.",
   "id": "a_3BMD9lDQ0",
   "position": "YqI",
   "provenance": "agent-approved",

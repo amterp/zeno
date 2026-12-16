@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_2j5DOk9Mv",
-      "body": "2026-10-16: Muster's encoding is right (d6435d94 pins it): Ctrl+Return reaches the daemon as Ghostty's app builds it, and a program in Claude Code's mode (CSI \u003c u, CSI \u003e 5 u, CSI \u003e 4;2 m) receives ESC[13;5u, as from Ghostty. The one link no test covers is AppKit in a real key window: Ghostty's view catches Ctrl+Return in performKeyEquivalent ('prevent the default context menu equivalent'), and Muster's has no such override. By hand: in a Muster pane and in Ghostty, printf '\\e[\u003e5u\\e[\u003e4;2m'; cat -v, then Ctrl+Return - both should print ^[[13;5u. If Muster prints nothing, port Ghostty's performKeyEquivalent case. Meanwhile Claude Code's ctrl+x ctrl+s sends a queued line now.",
+      "body": "2026-10-16: Zeno's encoding is right (d6435d94 pins it): Ctrl+Return reaches the daemon as Ghostty's app builds it, and a program in Claude Code's mode (CSI \u003c u, CSI \u003e 5 u, CSI \u003e 4;2 m) receives ESC[13;5u, as from Ghostty. The one link no test covers is AppKit in a real key window: Ghostty's view catches Ctrl+Return in performKeyEquivalent ('prevent the default context menu equivalent'), and Zeno's has no such override. By hand: in a Zeno pane and in Ghostty, printf '\\e[\u003e5u\\e[\u003e4;2m'; cat -v, then Ctrl+Return - both should print ^[[13;5u. If Zeno prints nothing, port Ghostty's performKeyEquivalent case. Meanwhile Claude Code's ctrl+x ctrl+s sends a queued line now.",
       "author": "Alexander Terp",
       "created_at_millis": 1792210039306
     },
@@ -21,7 +21,7 @@
     },
     {
       "id": "c_2n4PpiJbp",
-      "body": "2026-10-23 re-triage: 73a1352b is in v0.18.0, but this Mac mini still runs Muster 0.16.2-dev, built 2026-10-18 before the fix. The by-hand check waits for an upgrade to 0.18.0 or a tools/install-main build.",
+      "body": "2026-10-23 re-triage: 73a1352b is in v0.18.0, but this Mac mini still runs Zeno 0.16.2-dev, built 2026-10-18 before the fix. The by-hand check waits for an upgrade to 0.18.0 or a tools/install-main build.",
       "author": "Alexander Terp",
       "created_at_millis": 1792799187460
     },
@@ -40,7 +40,7 @@
   ],
   "created_at_millis": 1792200264041,
   "creator": "Alexander Terp",
-  "description": "amterp, notes 2026-10-15: \"Claude asks for Ctrl enter but muster maybe hijacks\".\n\nClaude Code queues a line typed while it works and offers `ctrl+enter to send now` (`docs/observations/claude-code-2.1.288.md`, section 1). In Muster 0.16.0 that seems not to work. Neither the default keymap nor `~/.muster/config.toml` binds ctrl+return, so the key is likelier mis-encoded than taken.\n\nSuspect: c21d7b3e, in 0.16.0 a day before the note, sends any key whose character is a control character with no text, as Ghostty's macOS app does. Its message says Ctrl+Return \"may also change in legacy mode... that was not checked\". Claude Code turns on the kitty keyboard protocol, so compare what a program in that mode receives in Muster and in Ghostty: `printf \"\\e[\u003e1u\"; cat -v`, then Ctrl+Return.\n\nNot yet reproduced. a_2hIfseida's by-hand check of Shift+Tab on 0.16.0 can be done in the same session.",
+  "description": "amterp, notes 2026-10-15: \"Claude asks for Ctrl enter but zeno maybe hijacks\".\n\nClaude Code queues a line typed while it works and offers `ctrl+enter to send now` (`docs/observations/claude-code-2.1.288.md`, section 1). In Zeno 0.16.0 that seems not to work. Neither the default keymap nor `~/.zeno/config.toml` binds ctrl+return, so the key is likelier mis-encoded than taken.\n\nSuspect: c21d7b3e, in 0.16.0 a day before the note, sends any key whose character is a control character with no text, as Ghostty's macOS app does. Its message says Ctrl+Return \"may also change in legacy mode... that was not checked\". Claude Code turns on the kitty keyboard protocol, so compare what a program in that mode receives in Zeno and in Ghostty: `printf \"\\e[\u003e1u\"; cat -v`, then Ctrl+Return.\n\nNot yet reproduced. a_2hIfseida's by-hand check of Shift+Tab on 0.16.0 can be done in the same session.",
   "id": "a_2j1768I1p",
   "position": "YvU",
   "title": "Ctrl+Return does not reach Claude Code in a pane",

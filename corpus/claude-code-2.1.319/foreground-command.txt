@@ -1,11 +1,11 @@
 How Claude Code 2.1.319 draws a Bash permission prompt, and the long foreground command it
 approves, in manual permission mode with Haiku.
 
-Captured 2026-11-09 on macOS from a Claude Code 2.1.319 pane in Muster, by `muster pane read
+Captured 2026-11-09 on macOS from a Claude Code 2.1.319 pane in Zeno, by `zeno pane read
 --pane <that pane> --rows 30` from outside it, in a scratch directory `$PROBE_ROOT`. The turn asked for
 `python3 $PROBE_ROOT/work.py`, a script that prints a line and sleeps for ten seconds, eight times.
 The first read is the prompt, with the pane reading blocked; Return was pressed three seconds later
-(`muster pane send --key enter`), and the second read is twelve seconds into the command. Not
+(`zeno pane send --key enter`), and the second read is twelve seconds into the command. Not
 recorded by `tools/detection-capture.py`: this is the pane's text as a read returned it, not the
 bytes Claude Code wrote, and the pane's title and size were not noted. Paths are replaced with
 `$PROBE_ROOT`, which also reflows two lines the paths wrapped. The rendered screens are the two

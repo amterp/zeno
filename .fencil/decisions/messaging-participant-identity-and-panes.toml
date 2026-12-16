@@ -1,7 +1,7 @@
 id = "messaging-participant-identity-and-panes"
 question = "How do messaging participants register and protect live names, and how do agents message unjoined panes?"
 tags = ["messaging", "identity", "panes"]
-paths = ["crates/muster-msg/src/service.rs", "crates/muster-msg/src/names.rs", "crates/muster-daemon/src/messages/presence.rs", "crates/muster-cli/src/messaging.rs", "extras/skill/SKILL.md"]
+paths = ["crates/zeno-msg/src/service.rs", "crates/zeno-msg/src/names.rs", "crates/zeno-daemon/src/messages/presence.rs", "crates/zeno-cli/src/messaging.rs", "extras/skill/SKILL.md"]
 
 [[revisions]]
 id = "3sx09yk8"
@@ -11,7 +11,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-Verbs that act as a participant register an unjoined caller automatically, while attribution edge cases follow agent-requests-naming-nobody and human-posts-from-agent-panes. No caller with a session address may take over a live participant's name. Joining under a gone participant's name takes over its place and cursors so a resumed session continues where it left off. An open terminal pane can be addressed before it joins, while canvas panes are refused. muster msg post replaces muster pane send for messaging agents, while pane send remains the keyboard.
+Verbs that act as a participant register an unjoined caller automatically, while attribution edge cases follow agent-requests-naming-nobody and human-posts-from-agent-panes. No caller with a session address may take over a live participant's name. Joining under a gone participant's name takes over its place and cursors so a resumed session continues where it left off. An open terminal pane can be addressed before it joins, while canvas panes are refused. zeno msg post replaces zeno pane send for messaging agents, while pane send remains the keyboard.
 '''
 why = '''
 Letting callers auto-register and allowing posts to unjoined terminal panes lets an integrator launch a pane and immediately send a brief without paste folding or dialog collisions. Protecting live names stops a second session from stealing a running agent's wakes, while resuming gone names preserves cursors across restarts. Rejected: fixing pane send to carry briefs fails on PTY paste limits, dialogs, and missing receipt.

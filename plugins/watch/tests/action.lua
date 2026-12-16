@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("a detached trigger action keeps argv and cwd through handoff", function()
   local argv = { "/program", "--json", "two words", "", "--" }
@@ -20,7 +20,7 @@ t.case("a detached trigger action keeps argv and cwd through handoff", function(
   t.file_fixture("/work/ready", "true")
   t.advance("2s")
   t.eq(t.exec_requests(), { {
-    argv = argv, cwd = "/work", env = { MUSTER_WATCH_ID = "w_1", MUSTER_WATCH_EVENT = "matched" },
+    argv = argv, cwd = "/work", env = { ZENO_WATCH_ID = "w_1", ZENO_WATCH_EVENT = "matched" },
     timeout_ms = 300000,
   } })
   t.expect_no_intent()
@@ -105,7 +105,7 @@ t.case("a command-only stream keeps its final notice and expires after handoff",
   assert(ran.waits, ran.stderr)
   t.eq(t.resumed().exit, 0)
   t.advance("1s")
-  t.eq(t.exec_requests()[1].env.MUSTER_WATCH_EVENT, "output")
+  t.eq(t.exec_requests()[1].env.ZENO_WATCH_EVENT, "output")
   t.expect_no_intent()
   t.handoff()
   t.advance("4500ms")

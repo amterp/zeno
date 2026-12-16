@@ -9,7 +9,7 @@
   "column": "backlog-lo",
   "created_at_millis": 1796784009220,
   "creator": "Alexander Terp",
-  "description": "Owner note (WEUAZOKYYVY): bring document-style annotation/commenting to Muster canvas panes, designed from the ground up for Muster canvases rather than copying a review tool's full complexity (threads may or may not make sense). Committed to design and implement; needs a design pass before building.",
+  "description": "Owner note (WEUAZOKYYVY): bring document-style annotation/commenting to Zeno canvas panes, designed from the ground up for Zeno canvases rather than copying a review tool's full complexity (threads may or may not make sense). Committed to design and implement; needs a design pass before building.",
   "id": "a_3E2PFP7ia",
   "labels": [
     "blocked"

@@ -1,0 +1,38 @@
+id = "zeno-units-window-tab-pane"
+question = "What are Zeno's organizational units (window, tab, and pane), and how do they relate to machines and backends?"
+tags = ["architecture", "window", "tab", "pane", "spanning-tabs"]
+paths = ["crates/zeno-core/src/composition/record.rs", "crates/zeno-core/src/spanning.rs", "crates/zeno-seam/src/session/intents.rs"]
+
+[[revisions]]
+id = "pxl4rcph"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Window, tab, and pane are Zeno's own organizational units rather than any backend's. A window holds an ordered list of tabs and shows one at a time, plus any floating panes. A tab is machine-agnostic and can hold panes from several machines side by side. Only a pane belongs to one machine; a terminal pane runs a process on that machine and never moves across machines, though any pane can move freely between tabs.
+'''
+why = '''
+Mapping tabs and window columns to backend machines made switching across machines act differently from switching within one machine. Defining all three units in Zeno's own vocabulary keeps the user model independent of the backend behind it. Rejected: keeping per-machine columns leaves cross-machine tab switching and mixed-machine tabs inexpressible. Rejected: switching one column between single-machine tabs fixes cross-machine switching but still blocks mixed-machine tabs. Rejected: layering a new grouping noun above backend tabs forces users to track two tab concepts.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-08-31
+  source = "docs/mip/0002-zeno-tabs.md"
+  quote = "I would prefer these not as two parallel panes but genuinely two different tabs ... we shouldn't let ourselves be constrained by herdr... I would want a very clear API boundary that translates between Zeno modelling and herdr modelling."
+  note = "Driving a laptop and a devenv in one window (kan a_2HtF52Itm), asking for a local tab and a remote tab to behave as real tabs and for Zeno's model to stay independent of the backend."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-01
+  source = ".kan/boards/main/cards/a_2IZPRaJvB.json"
+  quote = "windows/tabs/panes must be concepts that Zeno itself has its own definitions of, completely un-dictated by herdr. They are simply organizational units. Zeno should be able to have any permutation of these looking at different daemons/machines/whatever, and it will translate into herdr's domain and ultimately herdr shouldn't care or impose restrictions"
+  note = "Widening the unit-independence requirement to windows, tabs, and panes across any permutation of daemons and machines."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-25
+  quote = "tabs need to be machine agnostic. It's the [panes.] only the [panes] really care about what ... machine they're on"
+  note = "Confirming that tabs are machine-agnostic and only panes care about their machine. That a pane never leaves its machine is MIP-2's consequence (originally argued from terminal processes), not the owner's words."

@@ -157,10 +157,10 @@ def run_tests(directory, asked):
     checkout = directory / "checkout"
     checkout.mkdir()
     subprocess.run(["tar", "-xzf", directory / "checkout.tar.gz", "-C", checkout], check=True)
-    label = f"muster-linux-run={directory.name}"
+    label = f"zeno-linux-run={directory.name}"
     running = subprocess.Popen(
         [checkout / "tools/linux-run/ci", asked["target"], directory / "tests.tar.gz"],
-        cwd=checkout, env=os.environ | asked["env"] | {"MUSTER_LINUX_LABEL": label},
+        cwd=checkout, env=os.environ | asked["env"] | {"ZENO_LINUX_LABEL": label},
         stdin=subprocess.DEVNULL, start_new_session=True,
     )
     try:
@@ -195,7 +195,7 @@ def end_group(leader):
 
 def take_turn(place):
     """Holds this machine's one run until this process ends, so that none stops another's docker."""
-    turn = os.open(place / f"muster-linux-run-{os.getuid()}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    turn = os.open(place / f"zeno-linux-run-{os.getuid()}.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -209,7 +209,7 @@ def main():
         signal.signal(number, stop)
     # Not /tmp, which can be in memory: a run takes about a gigabyte.
     place = Path(os.environ.get("TMPDIR", "/var/tmp"))
-    directory = Path(tempfile.mkdtemp(prefix="muster-linux-run.", dir=place))
+    directory = Path(tempfile.mkdtemp(prefix="zeno-linux-run.", dir=place))
     status = STOPPED
     try:
         try:

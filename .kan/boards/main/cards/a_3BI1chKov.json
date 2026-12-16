@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796377943479,
   "creator": "Alexander Terp",
-  "description": "A pane capture records each foreground process's argv as written. Replaying the capture on another machine resolves symlinked argv paths against that machine's filesystem, so the process it reports, and whether a manifest's script_paths identify it, can differ from what the live pane showed. The replayed state is already right; only the reported process and `identifies` can differ. Fixing it needs a filesystem seam through identify.rs's argv parsing. Raised from the review of `muster pane detect` / `capture` (declined there as out of scope).",
+  "description": "A pane capture records each foreground process's argv as written. Replaying the capture on another machine resolves symlinked argv paths against that machine's filesystem, so the process it reports, and whether a manifest's script_paths identify it, can differ from what the live pane showed. The replayed state is already right; only the reported process and `identifies` can differ. Fixing it needs a filesystem seam through identify.rs's argv parsing. Raised from the review of `zeno pane detect` / `capture` (declined there as out of scope).",
   "id": "a_3BI1chKov",
   "position": "b3u",
   "provenance": "ai-proposed",

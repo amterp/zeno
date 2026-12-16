@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1794579871536,
   "creator": "Alexander Terp",
-  "description": "From the fix of a_2q9vTXJH7 (2026-11-13). The windowless CLI now sends through the daemon's answered control request (PaneRequest.Send, protocol 1.16) and exits 1 when nothing could be typed. A window's own send still types over the input connection: muster-seam's send_to_pane (crates/muster-seam/src/handler.rs) exits 0 with nothing typed while the agent restarts or its program has stopped reading. Fix: the window uses the answered Send request, so both doors share one path.",
+  "description": "From the fix of a_2q9vTXJH7 (2026-11-13). The windowless CLI now sends through the daemon's answered control request (PaneRequest.Send, protocol 1.16) and exits 1 when nothing could be typed. A window's own send still types over the input connection: zeno-seam's send_to_pane (crates/zeno-seam/src/handler.rs) exits 0 with nothing typed while the agent restarts or its program has stopped reading. Fix: the window uses the answered Send request, so both doors share one path.",
   "id": "a_2z7ZYfpi4",
   "position": "Yti",
   "title": "A window's own pane send drops input the daemon could not queue",

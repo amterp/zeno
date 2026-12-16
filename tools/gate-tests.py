@@ -48,7 +48,7 @@ TESTS = {
         "tools/test_environment.py"),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
     "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
-    "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/muster.rb"),
+    "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/zeno.rb"),
 }
 
 

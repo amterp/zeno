@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("pane conditions match simultaneously, including a linked pane", function()
   local owner = t.pane{ callsign = "owner" }

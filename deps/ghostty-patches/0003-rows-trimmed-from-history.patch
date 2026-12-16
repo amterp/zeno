@@ -1,6 +1,6 @@
 PageList: count the rows that leave the top of history
 
-Muster numbers a pane's rows for reading them back by line (`muster pane
+Zeno numbers a pane's rows for reading them back by line (`zeno pane
 read`). Counted from the oldest row a screen still holds, a number moves
 every time history is pruned to the scrollback limit, so a row number a
 reader saved points at other text on the next read. Nothing in the
@@ -22,18 +22,18 @@ from the start of the screen's history. A reflow rewraps rows and
 eraseActive removes rows below history that remains, and neither is
 counted: no single count can renumber what they move.
 
-ghostty_terminal_rows_trimmed, beside Muster's other additions in
-src/terminal/c/muster.zig and include/ghostty/vt/muster.h, reads it for
+ghostty_terminal_rows_trimmed, beside Zeno's other additions in
+src/terminal/c/zeno.zig and include/ghostty/vt/zeno.h, reads it for
 the active screen.
 
 Additive only: one field, one function, no existing behavior changed.
-Muster carries this for good rather than sending it upstream. The Zig
-test at the end of src/terminal/c/muster.zig covers it.
+Zeno carries this for good rather than sending it upstream. The Zig
+test at the end of src/terminal/c/zeno.zig covers it.
 
-diff --git a/include/ghostty/vt/muster.h b/include/ghostty/vt/muster.h
+diff --git a/include/ghostty/vt/zeno.h b/include/ghostty/vt/zeno.h
 index 2bb8a624..1ac16321 100644
---- a/include/ghostty/vt/muster.h
-+++ b/include/ghostty/vt/muster.h
+--- a/include/ghostty/vt/zeno.h
++++ b/include/ghostty/vt/zeno.h
 @@ -164,6 +164,20 @@ GHOSTTY_API GhosttyResult ghostty_terminal_kitty_image_loading_bytes(
  GHOSTTY_API GhosttyResult ghostty_terminal_kitty_image_drop_loading(
      GhosttyTerminal terminal);
@@ -60,10 +60,10 @@ index 511df4af..2baeb71e 100644
 --- a/src/lib_vt.zig
 +++ b/src/lib_vt.zig
 @@ -292,6 +292,7 @@ comptime {
-         @export(&c.muster_kitty_image_loading, .{ .name = "ghostty_terminal_kitty_image_loading" });
-         @export(&c.muster_kitty_image_loading_bytes, .{ .name = "ghostty_terminal_kitty_image_loading_bytes" });
-         @export(&c.muster_kitty_image_drop_loading, .{ .name = "ghostty_terminal_kitty_image_drop_loading" });
-+        @export(&c.muster_rows_trimmed, .{ .name = "ghostty_terminal_rows_trimmed" });
+         @export(&c.zeno_kitty_image_loading, .{ .name = "ghostty_terminal_kitty_image_loading" });
+         @export(&c.zeno_kitty_image_loading_bytes, .{ .name = "ghostty_terminal_kitty_image_loading_bytes" });
+         @export(&c.zeno_kitty_image_drop_loading, .{ .name = "ghostty_terminal_kitty_image_drop_loading" });
++        @export(&c.zeno_rows_trimmed, .{ .name = "ghostty_terminal_rows_trimmed" });
          @export(&c.formatter_free, .{ .name = "ghostty_formatter_free" });
          @export(&c.render_state_new, .{ .name = "ghostty_render_state_new" });
          @export(&c.render_state_update, .{ .name = "ghostty_render_state_update" });
@@ -122,18 +122,18 @@ diff --git a/src/terminal/c/main.zig b/src/terminal/c/main.zig
 index 901d78b2..6c6d740e 100644
 --- a/src/terminal/c/main.zig
 +++ b/src/terminal/c/main.zig
-@@ -101,6 +101,7 @@ pub const muster_clear_screen = muster.clear_screen;
- pub const muster_kitty_image_loading = muster.kitty_image_loading;
- pub const muster_kitty_image_loading_bytes = muster.kitty_image_loading_bytes;
- pub const muster_kitty_image_drop_loading = muster.kitty_image_drop_loading;
-+pub const muster_rows_trimmed = muster.rows_trimmed;
+@@ -101,6 +101,7 @@ pub const zeno_clear_screen = zeno.clear_screen;
+ pub const zeno_kitty_image_loading = zeno.kitty_image_loading;
+ pub const zeno_kitty_image_loading_bytes = zeno.kitty_image_loading_bytes;
+ pub const zeno_kitty_image_drop_loading = zeno.kitty_image_drop_loading;
++pub const zeno_rows_trimmed = zeno.rows_trimmed;
  
  pub const render_state_new = render.new;
  pub const render_state_free = render.free;
-diff --git a/src/terminal/c/muster.zig b/src/terminal/c/muster.zig
+diff --git a/src/terminal/c/zeno.zig b/src/terminal/c/zeno.zig
 index f9693fb1..5d0010b4 100644
---- a/src/terminal/c/muster.zig
-+++ b/src/terminal/c/muster.zig
+--- a/src/terminal/c/zeno.zig
++++ b/src/terminal/c/zeno.zig
 @@ -290,6 +290,19 @@ pub fn kitty_image_loading_bytes(
      return .success;
  }

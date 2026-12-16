@@ -669,354 +669,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
-name = "muster-adapters"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-frame",
- "serde_json",
- "sha2",
- "toml",
-]
-
-[[package]]
-name = "muster-api"
-version = "0.34.0"
-dependencies = [
- "muster-baseline",
- "muster-daemon-proto",
- "muster-frame",
- "prost",
- "prost-build",
- "prost-reflect",
- "protox",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "muster-baseline"
-version = "0.34.0"
-dependencies = [
- "prost-types",
- "protox",
-]
-
-[[package]]
-name = "muster-bridge"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-proto",
- "muster-harness",
- "muster-seam",
- "muster-ssh",
- "muster-vt",
- "prost",
-]
-
-[[package]]
-name = "muster-cli"
-version = "0.34.0"
-dependencies = [
- "anstream 0.6.21",
- "anstyle",
- "clap",
- "clap_complete",
- "conformance",
- "libc",
- "muster-adapters",
- "muster-api",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-launch",
- "muster-daemon-proto",
- "muster-detect",
- "muster-frame",
- "muster-harness",
- "muster-lua",
- "muster-proto",
- "muster-seam",
- "muster-ssh",
- "prost",
- "prost-reflect",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "toml",
- "toml_edit",
- "unicode-width 0.2.2",
-]
-
-[[package]]
-name = "muster-contract"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-proto",
- "muster-harness",
- "serde_json",
-]
-
-[[package]]
-name = "muster-core"
-version = "0.34.0"
-dependencies = [
- "base64",
- "conformance",
- "flexid",
- "libc",
- "muster-adapters",
- "pulldown-cmark",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "muster-daemon"
-version = "0.34.0"
-dependencies = [
- "base64",
- "conformance",
- "flexid",
- "getrandom",
- "libc",
- "lz4_flex",
- "mimalloc",
- "muster-adapters",
- "muster-api",
- "muster-baseline",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-proto",
- "muster-descriptors",
- "muster-detect",
- "muster-frame",
- "muster-harness",
- "muster-lua",
- "muster-msg",
- "muster-ssh",
- "muster-verbs",
- "muster-vt",
- "prost",
- "prost-reflect",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
-]
-
-[[package]]
-name = "muster-daemon-client"
-version = "0.34.0"
-dependencies = [
- "conformance",
- "libc",
- "muster-adapters",
- "muster-core",
- "muster-daemon-launch",
- "muster-daemon-proto",
- "muster-detect",
- "muster-harness",
- "muster-ssh",
- "muster-vt",
- "prost",
- "serde_json",
- "sha2",
- "tar",
-]
-
-[[package]]
-name = "muster-daemon-launch"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-core",
- "muster-daemon-proto",
- "muster-frame",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "muster-daemon-proto"
-version = "0.34.0"
-dependencies = [
- "muster-baseline",
- "muster-core",
- "muster-frame",
- "prost",
- "prost-build",
- "prost-types",
- "protox",
- "serde",
- "sha2",
-]
-
-[[package]]
-name = "muster-descriptors"
-version = "0.34.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "muster-detect"
-version = "0.34.0"
-dependencies = [
- "conformance",
- "libc",
- "muster-adapters",
- "muster-vt",
- "regex",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "muster-frame"
-version = "0.34.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "muster-harness"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-api",
- "muster-daemon-launch",
- "muster-daemon-proto",
- "muster-descriptors",
- "muster-frame",
- "prost",
-]
-
-[[package]]
-name = "muster-latency"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-daemon-proto",
- "muster-frame",
- "muster-harness",
- "muster-seam",
- "muster-vt",
- "prost",
- "serde_json",
-]
-
-[[package]]
-name = "muster-lua"
-version = "0.34.0"
-dependencies = [
- "libc",
- "mlua",
- "muster-api",
- "muster-core",
- "muster-msg",
- "muster-verbs",
- "prost",
- "prost-reflect",
- "regex",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "muster-msg"
-version = "0.34.0"
-dependencies = [
- "conformance",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "muster-perf"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-proto",
- "muster-harness",
- "muster-seam",
- "muster-vt",
- "prost",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "muster-proto"
-version = "0.34.0"
-dependencies = [
- "muster-core",
- "muster-frame",
- "prost",
- "prost-build",
- "protox",
-]
-
-[[package]]
-name = "muster-seam"
-version = "0.34.0"
-dependencies = [
- "libc",
- "muster-api",
- "muster-core",
- "muster-daemon-client",
- "muster-daemon-proto",
- "muster-harness",
- "muster-proto",
- "muster-ssh",
- "muster-vt",
- "prost",
- "serde_json",
-]
-
-[[package]]
-name = "muster-ssh"
-version = "0.34.0"
-dependencies = [
- "conformance",
- "libc",
- "muster-core",
- "muster-descriptors",
- "serde_json",
-]
-
-[[package]]
-name = "muster-verbs"
-version = "0.34.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "muster-vt"
-version = "0.34.0"
-dependencies = [
- "bindgen",
- "conformance",
- "libc",
- "muster-core",
- "serde_json",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1621,6 +1273,354 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "zeno-adapters"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "sha2",
+ "toml",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-api"
+version = "0.34.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-reflect",
+ "protox",
+ "serde",
+ "serde_json",
+ "toml",
+ "zeno-baseline",
+ "zeno-daemon-proto",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-baseline"
+version = "0.34.0"
+dependencies = [
+ "prost-types",
+ "protox",
+]
+
+[[package]]
+name = "zeno-bridge"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "prost",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-proto",
+ "zeno-harness",
+ "zeno-seam",
+ "zeno-ssh",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-cli"
+version = "0.34.0"
+dependencies = [
+ "anstream 0.6.21",
+ "anstyle",
+ "clap",
+ "clap_complete",
+ "conformance",
+ "libc",
+ "prost",
+ "prost-reflect",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "toml",
+ "toml_edit",
+ "unicode-width 0.2.2",
+ "zeno-adapters",
+ "zeno-api",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-launch",
+ "zeno-daemon-proto",
+ "zeno-detect",
+ "zeno-frame",
+ "zeno-harness",
+ "zeno-lua",
+ "zeno-proto",
+ "zeno-seam",
+ "zeno-ssh",
+]
+
+[[package]]
+name = "zeno-contract"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-proto",
+ "zeno-harness",
+]
+
+[[package]]
+name = "zeno-core"
+version = "0.34.0"
+dependencies = [
+ "base64",
+ "conformance",
+ "flexid",
+ "libc",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "toml",
+ "zeno-adapters",
+]
+
+[[package]]
+name = "zeno-daemon"
+version = "0.34.0"
+dependencies = [
+ "base64",
+ "conformance",
+ "flexid",
+ "getrandom",
+ "libc",
+ "lz4_flex",
+ "mimalloc",
+ "prost",
+ "prost-reflect",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "zeno-adapters",
+ "zeno-api",
+ "zeno-baseline",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-proto",
+ "zeno-descriptors",
+ "zeno-detect",
+ "zeno-frame",
+ "zeno-harness",
+ "zeno-lua",
+ "zeno-msg",
+ "zeno-ssh",
+ "zeno-verbs",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-daemon-client"
+version = "0.34.0"
+dependencies = [
+ "conformance",
+ "libc",
+ "prost",
+ "serde_json",
+ "sha2",
+ "tar",
+ "zeno-adapters",
+ "zeno-core",
+ "zeno-daemon-launch",
+ "zeno-daemon-proto",
+ "zeno-detect",
+ "zeno-harness",
+ "zeno-ssh",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-daemon-launch"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "sha2",
+ "zeno-core",
+ "zeno-daemon-proto",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-daemon-proto"
+version = "0.34.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protox",
+ "serde",
+ "sha2",
+ "zeno-baseline",
+ "zeno-core",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-descriptors"
+version = "0.34.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "zeno-detect"
+version = "0.34.0"
+dependencies = [
+ "conformance",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "toml",
+ "zeno-adapters",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-frame"
+version = "0.34.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "zeno-harness"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "prost",
+ "zeno-api",
+ "zeno-daemon-launch",
+ "zeno-daemon-proto",
+ "zeno-descriptors",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-latency"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "prost",
+ "serde_json",
+ "zeno-daemon-proto",
+ "zeno-frame",
+ "zeno-harness",
+ "zeno-seam",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-lua"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "mlua",
+ "prost",
+ "prost-reflect",
+ "regex",
+ "serde",
+ "serde_json",
+ "toml",
+ "zeno-api",
+ "zeno-core",
+ "zeno-msg",
+ "zeno-verbs",
+]
+
+[[package]]
+name = "zeno-msg"
+version = "0.34.0"
+dependencies = [
+ "conformance",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zeno-perf"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "prost",
+ "serde",
+ "serde_json",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-proto",
+ "zeno-harness",
+ "zeno-seam",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-proto"
+version = "0.34.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "protox",
+ "zeno-core",
+ "zeno-frame",
+]
+
+[[package]]
+name = "zeno-seam"
+version = "0.34.0"
+dependencies = [
+ "libc",
+ "prost",
+ "serde_json",
+ "zeno-api",
+ "zeno-core",
+ "zeno-daemon-client",
+ "zeno-daemon-proto",
+ "zeno-harness",
+ "zeno-proto",
+ "zeno-ssh",
+ "zeno-vt",
+]
+
+[[package]]
+name = "zeno-ssh"
+version = "0.34.0"
+dependencies = [
+ "conformance",
+ "libc",
+ "serde_json",
+ "zeno-core",
+ "zeno-descriptors",
+]
+
+[[package]]
+name = "zeno-verbs"
+version = "0.34.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zeno-vt"
+version = "0.34.0"
+dependencies = [
+ "bindgen",
+ "conformance",
+ "libc",
+ "serde_json",
+ "zeno-core",
 ]
 
 [[package]]

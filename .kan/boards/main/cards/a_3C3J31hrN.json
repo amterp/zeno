@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796490627427,
   "creator": "Alexander Terp",
-  "description": "`config.toml` and plugin files are watched, and a save takes effect at once. A file in `~/.muster/themes/` is not: after saving one, a person has to run Reload to see it (`docs/configuration.md:480-481`). Someone tuning a theme does this once per color.\n\nRead by a reviewer.\n\nWatch `~/.muster/themes/` as the plugin directory is watched, and reload when the active theme's file changes.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
+  "description": "`config.toml` and plugin files are watched, and a save takes effect at once. A file in `~/.zeno/themes/` is not: after saving one, a person has to run Reload to see it (`docs/configuration.md:480-481`). Someone tuning a theme does this once per color.\n\nRead by a reviewer.\n\nWatch `~/.zeno/themes/` as the plugin directory is watched, and reload when the active theme's file changes.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3J31hrN",
   "labels": [
     "ai-hi"

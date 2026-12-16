@@ -1,8 +1,8 @@
 {
   "concept": "composition",
   "source": "authored",
-  "citation": "docs/architecture.md, ownership of truth (the core owns composition; cursors are written, not read) and durability (Muster's own durable state is composition, and only composition)",
-  "why": "Composition is the only thing Muster owns rather than mirrors, which makes it the only thing it can get wrong on its own. Every other picture in the app converges on a daemon's answer eventually; this one has no authority above it to be corrected by. What it holds is a window's ordered list of Muster tabs, which of them is on screen, and how each is divided between the machines holding panes in it (MIP-2). Three properties carry the file. View-local focus is written and never read back: which pane this window's keyboard feeds is Muster's decision, so another client moving daemon focus must not yank it, and the case that pins that is the one where a reconcile leaves a working focus alone. Composition names daemon things - a tab, a pane - which disappear without asking, and every way they can disappear ends in a window that ignores the keyboard and cannot say why. And a tab left behind keeps its arrangement, which is what makes switching between tabs cost nothing. The cases are written as steps rather than as one call because that is where the bugs are: what a reconcile does to a focus somebody set three steps earlier.",
+  "citation": "docs/architecture.md, ownership of truth (the core owns composition; cursors are written, not read) and durability (Zeno's own durable state is composition, and only composition)",
+  "why": "Composition is the only thing Zeno owns rather than mirrors, which makes it the only thing it can get wrong on its own. Every other picture in the app converges on a daemon's answer eventually; this one has no authority above it to be corrected by. What it holds is a window's ordered list of Zeno tabs, which of them is on screen, and how each is divided between the machines holding panes in it (MIP-2). Three properties carry the file. View-local focus is written and never read back: which pane this window's keyboard feeds is Zeno's decision, so another client moving daemon focus must not yank it, and the case that pins that is the one where a reconcile leaves a working focus alone. Composition names daemon things - a tab, a pane - which disappear without asking, and every way they can disappear ends in a window that ignores the keyboard and cannot say why. And a tab left behind keeps its arrangement, which is what makes switching between tabs cost nothing. The cases are written as steps rather than as one call because that is where the bugs are: what a reconcile does to a focus somebody set three steps earlier.",
   "cases": [
     {
       "name": "focusing a conversation leaves its neighboring terminal visible",
@@ -1371,7 +1371,7 @@
     },
     {
       "name": "a font-size chord sizes the pane the keyboard is on and no other",
-      "why": "Muster sized every pane in the window at once until it did not, on the argument that a grid you read at a glance is harder to read with ragged cell sizes. The grid is fifteen agents doing different jobs, and the one being read closely is worth more room than the one being watched for a colour - so raggedness is the price of being able to say which. This is the case that would still pass under the old behaviour if the view carried one number for the window, and fails the moment a chord reaches a neighbour. The size rides on the pane rather than on a message of its own, because a shell builds a surface from a leaf and joining two messages would draw a pane at the wrong size for as long as they disagreed.",
+      "why": "Zeno sized every pane in the window at once until it did not, on the argument that a grid you read at a glance is harder to read with ragged cell sizes. The grid is fifteen agents doing different jobs, and the one being read closely is worth more room than the one being watched for a colour - so raggedness is the price of being able to say which. This is the case that would still pass under the old behaviour if the view carried one number for the window, and fails the moment a chord reaches a neighbour. The size rides on the pane rather than on a message of its own, because a shell builds a surface from a leaf and joining two messages would draw a pane at the wrong size for as long as they disagreed.",
       "given": {
         "attached": [
           "w1:p1",
@@ -2092,7 +2092,7 @@
     },
     {
       "name": "a view spans daemons, in the order their parts sit",
-      "why": "One window showing a laptop and a devenv side by side is the desideratum this whole layer exists for, and the view is where it becomes one answer rather than two: one tree, the devenv's part first because its region was opened first. Order matters because a tab no window has written as one tree is arranged by Muster alone - a view that sorted its parts would silently rearrange somebody's window.",
+      "why": "One window showing a laptop and a devenv side by side is the desideratum this whole layer exists for, and the view is where it becomes one answer rather than two: one tree, the devenv's part first because its region was opened first. Order matters because a tab no window has written as one tree is arranged by Zeno alone - a view that sorted its parts would silently rearrange somebody's window.",
       "given": {
         "attached": [
           "w1:p1"
@@ -2665,7 +2665,7 @@
     },
     {
       "name": "stepping a window with nothing in it leaves the keyboard alone",
-      "why": "A bare `muster` is the renderer check and has no panes at all. A step there must be a refusal the caller can report rather than a focus set to something invented, because a composition naming a pane no daemon holds is the state that renders and ignores the keyboard.",
+      "why": "A bare `zeno` is the renderer check and has no panes at all. A step there must be a refusal the caller can report rather than a focus set to something invented, because a composition naming a pane no daemon holds is the state that renders and ignores the keyboard.",
       "given": {
         "attached": [],
         "worlds": {},
@@ -4871,7 +4871,7 @@
     },
     {
       "name": "a tab a daemon holds is not this window's until the window holds it",
-      "why": "Measured on 0.8.1 (kan a_2Mhi0EZlv): a window that held nothing drew the tab another window had just asked for, then took the tab that window's keyboard was on, three panes with it. Every window took in every tab a daemon described, so a tab appearing was a tab every window listed and any window with nothing chosen opened onto. Which window a tab belongs to is Muster's own record, so a daemon describing one says nothing about whether it is this window's.",
+      "why": "Measured on 0.8.1 (kan a_2Mhi0EZlv): a window that held nothing drew the tab another window had just asked for, then took the tab that window's keyboard was on, three panes with it. Every window took in every tab a daemon described, so a tab appearing was a tab every window listed and any window with nothing chosen opened onto. Which window a tab belongs to is Zeno's own record, so a daemon describing one says nothing about whether it is this window's.",
       "given": {
         "attached": [],
         "worlds": {

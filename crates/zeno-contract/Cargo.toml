@@ -1,0 +1,18 @@
+[package]
+name = "zeno-contract"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Nothing here ships: the crate is its tests, which launch the app the shell builds. So every
+# dependency is a dev-dependency, and none of them reaches a binary in the bundle.
+[dev-dependencies]
+libc.workspace = true
+zeno-core.workspace = true
+zeno-daemon-client.workspace = true
+zeno-daemon-proto.workspace = true
+zeno-harness.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

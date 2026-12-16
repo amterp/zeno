@@ -1,7 +1,7 @@
 id = "work-episode-post-history"
 question = "How does a pane remember which posts have already begun work?"
 tags = ["panes", "messages", "persistence", "handoff"]
-paths = ["crates/muster-daemon/src/episodes.rs", "crates/muster-daemon/src/post_history.rs", "crates/muster-daemon/src/persist.rs"]
+paths = ["crates/zeno-daemon/src/episodes.rs", "crates/zeno-daemon/src/post_history.rs", "crates/zeno-daemon/src/persist.rs"]
 
 [[revisions]]
 id = "f95xqeji"

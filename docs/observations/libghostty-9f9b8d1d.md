@@ -60,7 +60,7 @@ large because it is a terminal, not because the API is.
 ## 4. Two things about embedding that the header does not say
 
 Both cost an afternoon, and neither is discoverable by reading `ghostty.h`. Recorded
-because the next person to touch `MusterRenderer` will hit them again.
+because the next person to touch `ZenoRenderer` will hit them again.
 
 **`ghostty_init` wants the process's real argv.** It parses `+action` CLI verbs there.
 Handed `argc: 0` and an empty array, the process exits 6 before any error can be
@@ -76,7 +76,7 @@ first time the renderer thread calls `wakeup_cb`:
 thread #8, name = 'renderer', stop reason = EXC_BREAKPOINT
   libdispatch`_dispatch_assert_queue_fail
   libswift_Concurrency`_swift_task_checkIsolatedSwift
-  muster`closure #1 in Renderer.init
+  zeno`closure #1 in Renderer.init
 ```
 
 That backtrace reads like a libghostty threading bug and is a host bug. Declare the six
@@ -101,7 +101,7 @@ to produce, `composing` included for IME.
 The part that matters more: **herdr encodes with this same library.** It vendors
 libghostty-vt under `vendor/libghostty-vt`, and `src/ghostty/mod.rs:2547` and `:2552`
 call `ghostty_key_encoder_setopt_from_terminal` and `ghostty_key_encoder_encode` to
-re-encode input for a pane's real modes. So Muster's input path is ghostty-encode,
+re-encode input for a pane's real modes. So Zeno's input path is ghostty-encode,
 herdr's crossterm parse (`src/raw_input.rs`), ghostty-encode again - one foreign step
 between two runs of the same engine, rather than two independent implementations that
 have to agree.
@@ -119,7 +119,7 @@ disambiguate, report event types, report alternate keys
 (`src/input/model.rs:219`) - and the function is named
 `ime_compatible_keyboard_enhancement_flags` because reporting *all* keys as escape codes
 breaks IME. `src/input/model.rs:427` asserts `REPORT_ALL_KEYS_AS_ESCAPE_CODES` stays out.
-Muster should emit the same three: it is what herdr's parser is tested against, and the
+Zeno should emit the same three: it is what herdr's parser is tested against, and the
 two flags left off are left off on purpose.
 
 ## 6. The grid oracle exists here
@@ -146,7 +146,7 @@ and it is a stable constraint worth stating as one.
 
 The control plane says the shell reports keys with full fidelity and "the daemon
 encodes". That half is now overturned outright - the daemon does not encode on the
-channel Muster uses (`herdr-0.8.0.md` section 5) - but the correction this section asked
+channel Zeno uses (`herdr-0.8.0.md` section 5) - but the correction this section asked
 for still holds: the report is itself a kitty-protocol encoding, the core produces it
 with libghostty-vt, and the flag set matches herdr's TUI rather than being maximal.
 
@@ -189,7 +189,7 @@ libghostty: emoji: 👍 and 👨‍" 👧
 ```
 
 A ZWJ cluster lands in one cell there and several here, so a grid read from an unmodified
-terminal describes a screen the user never saw. `MusterVT.Terminal` writes `CSI ? 2027 h`
+terminal describes a screen the user never saw. `ZenoVT.Terminal` writes `CSI ? 2027 h`
 at creation to match; there is no option on `ghostty_terminal_set` that reaches DEC modes.
 
 Worth noting how this surfaced, because it is the argument for the check that found it:
@@ -201,7 +201,7 @@ screen as the expectation and passed forever.
 
 ## 9. Configuring it without a config file
 
-Measured 2026-08-16, cutting the loan that let a Ghostty config decide what a Muster pane
+Measured 2026-08-16, cutting the loan that let a Ghostty config decide what a Zeno pane
 looks like. The question was whether an embedder can hand libghostty its own appearance
 values at all, since everything else about the seam depends on the answer.
 
@@ -222,13 +222,13 @@ live app.
 `ghostty_config_load_file` takes an absolute path and reads the same syntax without the
 dashes - `key = value`, one per line, `#` comments. It composes: a second file read into a
 second handle gives a second set of values, which is what `ghostty_app_update_config`
-wants. **This is the one Muster uses**, for both the first launch and every reload after
+wants. **This is the one Zeno uses**, for both the first launch and every reload after
 it, because two mechanisms for one job is a way for launch and reload to disagree. The path
 being absolute is asserted rather than refused, so in a ReleaseFast build a relative one is
 undefined rather than an error.
 
-Worth being explicit that today's call is a *latent* bug as well as a design one: Muster
-passes its own `CommandLine.unsafeArgv` to `ghostty_init`, so `muster --pane w1:p1` is
+Worth being explicit that today's call is a *latent* bug as well as a design one: Zeno
+passes its own `CommandLine.unsafeArgv` to `ghostty_init`, so `zeno --pane w1:p1` is
 already being offered to libghostty as configuration. Nothing has come of it because
 nothing calls `load_cli_args`, but the fix is the same either way - hand it a program name
 and nothing else.
@@ -243,14 +243,14 @@ config:1:cursor-style: invalid value "wobble", valid values are: bar, block, und
 ```
 
 Drain them with `ghostty_config_diagnostics_count` and `ghostty_config_get_diagnostic`. For
-Muster this is not a user-facing error path: the person's own file was already parsed and
-refused by the core, so a diagnostic here means Muster's own translation emitted something
+Zeno this is not a user-facing error path: the person's own file was already parsed and
+refused by the core, so a diagnostic here means Zeno's own translation emitted something
 libghostty does not accept, and the log says so.
 
 **`ghostty_config_get` reads back less than you can write.** It answers for
 `?[:0]const u8`, `bool`, `u8`/`u32`, `i16`, `f32`/`f64`, any enum (as its tag name), and
 structs carrying a `cval()` - Color and Palette among them (`src/config/c_get.zig`). It
-returns false for everything else, which turns out to be most of what Muster sets. Of the
+returns false for everything else, which turns out to be most of what Zeno sets. Of the
 twelve keys the appearance vocabulary emits, six read back - `font-size`, `background`,
 `foreground`, `cursor-style`, `cursor-style-blink`, `palette` - and six are write-only:
 `font-family` is a `RepeatableString`; `cursor-color`, `cursor-text`,
@@ -258,7 +258,7 @@ twelve keys the appearance vocabulary emits, six read back - `font-size`, `backg
 `cval`; `window-padding-x`/`-y` are a plain struct with none either. All of them apply.
 
 So the oracle for a translation test is two-sided, and both sides are needed: every
-C-readable key reads back the value Muster meant, and the diagnostics count is zero -
+C-readable key reads back the value Zeno meant, and the diagnostics count is zero -
 which is what covers the keys that cannot be read, since a wrong key name or an
 unparseable value would show up there.
 
@@ -266,7 +266,7 @@ One trap in the readback worth naming, because it fails quietly. The out-pointer
 decided by the key and nothing checks it: reading `font-size`, an `f32`, into a `Double`
 returns true and yields `-1.0000002441229299` rather than the 17 that was set.
 
-## 10. Search is here, and it searches a buffer Muster's panes do not have
+## 10. Search is here, and it searches a buffer Zeno's panes do not have
 
 Read 2026-08-16 while building find-in-pane. libghostty already implements terminal
 search, and the useful finding is what it searches rather than that it exists.
@@ -275,7 +275,7 @@ search, and the useful finding is what it searches rather than that it exists.
 parses whatever string a config file could hold and performs it
 (`src/apprt/embedded.zig:1981-1996`), so `search:<text>`, `search_selection`,
 `navigate_search:next|previous`, `start_search` and `end_search`
-(`src/input/Binding.zig:409-433`) need no new C entry point. Muster already drives font
+(`src/input/Binding.zig:409-433`) need no new C entry point. Zeno already drives font
 sizing this way. Empty text on `search:` cancels the search and leaves any UI up;
 `end_search` is what tears it down.
 
@@ -298,13 +298,13 @@ way to know it has stopped.
 `ScreenSearch` pairs an `ActiveSearch` over the mutable active area with a
 `PageListSearch` walking the entire history in reverse (`src/terminal/search/screen.zig`),
 and keeps a separate search per screen so switching to the alt screen and back does not
-restart it. That is a better find than the one Muster is building - over a buffer Muster's
+restart it. That is a better find than the one Zeno is building - over a buffer Zeno's
 panes do not have. A pane's surface is repainted from herdr's frame diffs, so its own
 scrollback is empty and libghostty would be searching one screen. The scrollback is the
 daemon's, and the daemon cannot search it (`herdr-0.8.0.md` section 17).
 
 **The matcher is `std.ascii.indexOfIgnoreCase`** (`src/terminal/search/sliding_window.zig`)
-- plain substring, ASCII case folding, no regex, no word boundaries. Anything Muster
+- plain substring, ASCII case folding, no regex, no word boundaries. Anything Zeno
 counts itself has to match that exactly, or the number in the find bar disagrees with what
 is highlighted underneath it.
 
@@ -324,9 +324,9 @@ pub const Thread = switch (options.artifact) {
 };                                      // src/terminal/search.zig:11-15
 ```
 
-`.lib` is libghostty-vt, which Muster links for key encoding and the grid oracle; `.ghostty`
+`.lib` is libghostty-vt, which Zeno links for key encoding and the grid oracle; `.ghostty`
 is `GhosttyKit.xcframework`, which is where panes come from. So search is available exactly
-where Muster needs it, and would not have been had the surfaces come from the other library.
+where Zeno needs it, and would not have been had the surfaces come from the other library.
 The two headers are byte-identical either way, so this is not something a build failure
 would report.
 
@@ -334,7 +334,7 @@ would report.
 
 Measured 2026-08-18, while working out what a public release has to attribute. libghostty is
 MIT and `NOTICE` said so, which was true and stopped one layer too early: `libghostty-internal.a`
-is 129 MB, it is statically linked into `Contents/MacOS/muster`, and it carries object code from
+is 129 MB, it is statically linked into `Contents/MacOS/zeno`, and it carries object code from
 ten of the 38 Zig packages in `build.zig.zon.json`.
 
 Which ten cannot be read off the manifest, because a static archive contributes only the members
@@ -379,19 +379,19 @@ pinned hash, so `./dev` rebuilds the chain from source with whatever libintl you
 Nothing here reaches the network. sentry-native and breakpad are what Ghostty uses to write a
 crash report, and `src/crash/sentry.zig` compiles no DSN and states the intent outright: reports
 are written to disk and it is the user who sends them on. `strings` over the linked binary finds
-no DSN-shaped value, so Muster inherits a local crash writer and no endpoint.
+no DSN-shaped value, so Zeno inherits a local crash writer and no endpoint.
 
 ## 12. A surface's selection is pinned to its own buffer, and mouse capture is unknowable
 
 Read 2026-09-03, while fixing a selection that stays put while the text under it scrolls.
-Both halves of this section come from the same fact: a Muster pane's surface is repainted
+Both halves of this section come from the same fact: a Zeno pane's surface is repainted
 in place from herdr's frame stream, so its terminal never moves and never learns anything
 the daemon consumed on the way past (`herdr-0.8.0.md` sections 2 and 17).
 
 **A selection is a pair of pins into the page list, and the page list never scrolls here.**
 `terminal.Selection` holds `start` and `end` as `PageList.Pin`s (`src/terminal/Selection.zig`),
 tracked so they follow the buffer as it moves. In a terminal libghostty owns, scrolling moves
-the pins with the text and the highlight stays on what was selected. A Muster pane scrolls
+the pins with the text and the highlight stays on what was selected. A Zeno pane scrolls
 somewhere else: herdr answers `terminal.scroll` by re-encoding the new screen and sending it
 as cell writes, so a ten-row scroll arrives as 479 bytes of `ESC[row;colH` plus one glyph per
 changed cell, `full: false`. Nothing scrolls. The pins stay on the rows they were dropped on
@@ -408,8 +408,8 @@ apart reset the click count rather than counting as a double click (`repeat_inte
 `max_distance` in `src/terminal/SelectionGesture.zig`), which is what makes re-driving a
 selection on every scroll safe rather than a way to select words by accident.
 
-**`ghostty_surface_mouse_captured` exists, and cannot answer for a Muster pane.** The card
-tracking mouse buttons (kan a_27CTgqqdv) assumed Muster had no way to ask its own surface
+**`ghostty_surface_mouse_captured` exists, and cannot answer for a Zeno pane.** The card
+tracking mouse buttons (kan a_27CTgqqdv) assumed Zeno had no way to ask its own surface
 whether the program in a pane had enabled mouse reporting. It has one, at
 `include/ghostty.h:1155`, and it reads the surface's own terminal flags. Those flags are never
 set here: herdr's VT consumes the sequences that would set them, so they do not reach the frame
@@ -420,7 +420,7 @@ byte among them and no mode change anywhere in the stream.
 So the getter would answer `false` for every pane in every window, and gating clicks on it
 would be gating on a constant - which is worse than not asking, because the code would look
 like it was checking. The upstream ask in kan a_27CTRluw7 is still the way in, and what changes
-is the reason to put on the card: not that Muster cannot ask, but that the only party who can
+is the reason to put on the card: not that Zeno cannot ask, but that the only party who can
 answer is the daemon.
 
 Evidence for the frame-stream half: `corpus/herdr-0.8.0/frames/`, where the same six
@@ -456,7 +456,7 @@ the cell it last drove at.
 The other way the count can end is by expiring, and it gives the word too: a re-drive a second
 after the last press starts over on time rather than on distance, and lands on two.
 
-Evidence: `Tests/MusterMacTests/ClickRedriveTests.swift` is the measurement kept as a test. It
+Evidence: `Tests/ZenoMacTests/ClickRedriveTests.swift` is the measurement kept as a test. It
 stands up a real surface - no window and no GPU, but a real runtime and a real command behind a
 pty - prints two rows of known words, and reads back what each drive selected: a word for a new
 column, a word for the same column one row down, the whole line for the same cell twice, and a
@@ -467,7 +467,7 @@ word again after the interval expires. The rest is source, at the lines named ab
 
 Probed 2026-09-26 for MIP-3's replay (`docs/mip/0003-own-daemon.md`, section 5): feed bytes
 to one libghostty-vt terminal, replay it into a fresh one, and compare everything either can
-be asked. The comparison is now a permanent test, `crates/muster-vt/tests/vt/replay.rs` over
+be asked. The comparison is now a permanent test, `crates/zeno-vt/tests/vt/replay.rs` over
 `corpus/conformance/replay.json`, so each finding below is also a named case.
 
 **The C formatter reaches only the active screen, and never emits state without content.**
@@ -479,7 +479,7 @@ exposed. Tabstops, the scrolling region, charsets and the pen have no
 program holds the alternate screen replays with an empty primary screen, and terminal state
 can only be had wrapped around a second copy of the content. `formatter.zig:301-304` names
 the fix: a no-content terminal formatter followed by screen formatters. Upstream `main` had
-neither on 2026-09-26. Muster carries it as `deps/ghostty-patches/0001`, additive C API only.
+neither on 2026-09-26. Zeno carries it as `deps/ghostty-patches/0001`, additive C API only.
 
 **Its all-in-one output replays wrong in five ways**, each measured:
 
@@ -541,7 +541,7 @@ grapheme clustering off here while a surface configured for it keeps it on.
 | 200 | 100,000 | 59.1 ms | 51.4 ms | 21.5 MB |
 
 Linear in rows, about 0.2 µs per 80-column row to compose and the same to parse
-(`vt.replay_compose` and `vt.replay_parse` in `crates/muster-perf`).
+(`vt.replay_compose` and `vt.replay_parse` in `crates/zeno-perf`).
 
 ## 15. Freeing a surface can wait on the main thread forever
 
@@ -573,7 +573,7 @@ Ghostty's own app frees the same way, synchronously on the main thread
 (`macos/Sources/Ghostty/Ghostty.Surface.swift:26-33`), so the deadlock is latent there too; its
 main thread is rarely late enough to meet it.
 
-**What Muster does instead.** `deps/ghostty-patches/0002` adds `ghostty_surface_free_detached`,
+**What Zeno does instead.** `deps/ghostty-patches/0002` adds `ghostty_surface_free_detached`,
 which does on the main thread the half of the free that touches the app - the surface leaves
 the app's list, so `hasSurface` (`App.zig:534`) drops whatever is still queued for it - and
 stops and joins the threads on a thread of its own, calling back once the memory is released.

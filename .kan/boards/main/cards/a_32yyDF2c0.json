@@ -8,7 +8,7 @@
   "column": "ideas",
   "created_at_millis": 1795150423186,
   "creator": "Alexander Terp",
-  "description": "Seen with a_32xp8grzh: a devenv's daemon directory held about 30 window-release-*.sock files from windows long gone. Remove a window's socket path when the window leaves, or sweep paths nothing listens on at daemon start, keeping any that belong to a current window. Raised by factory run muster-1119-iris while building a_32xp8grzh.",
+  "description": "Seen with a_32xp8grzh: a devenv's daemon directory held about 30 window-release-*.sock files from windows long gone. Remove a window's socket path when the window leaves, or sweep paths nothing listens on at daemon start, keeping any that belong to a current window. Raised by factory run zeno-1119-iris while building a_32xp8grzh.",
   "id": "a_32yyDF2c0",
   "position": "au",
   "provenance": "ai-proposed",

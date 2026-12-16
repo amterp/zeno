@@ -16,11 +16,11 @@ came first, "› 1. Update now (runs `brew upgrade --cask codex`) 2. Skip 3. Ski
 version", and took what was typed next: a prompt typed into it lost its words up to a "3" and
 chose the third option with its Return. -c check_for_update_on_startup=false skipped it.
 
-codex plugin marketplace add <muster>/extras, with only extras/.claude-plugin/marketplace.json:
-    Marketplace `muster`: <muster>/extras/.claude-plugin/marketplace.json
-    muster@muster  not installed  <muster>/extras/claude-code
+codex plugin marketplace add <zeno>/extras, with only extras/.claude-plugin/marketplace.json:
+    Marketplace `zeno`: <zeno>/extras/.claude-plugin/marketplace.json
+    zeno@zeno  not installed  <zeno>/extras/claude-code
 With extras/.agents/plugins/marketplace.json beside it:
-    Marketplace `muster`: <muster>/extras/.agents/plugins/marketplace.json
-    muster-codex@muster  not installed  <muster>/extras/codex
-codex plugin add muster-codex@muster copied extras/codex, hooks/hooks.json included, into
-<CODEX_HOME>/plugins/cache/muster/muster-codex/local and enabled it.
+    Marketplace `zeno`: <zeno>/extras/.agents/plugins/marketplace.json
+    zeno-codex@zeno  not installed  <zeno>/extras/codex
+codex plugin add zeno-codex@zeno copied extras/codex, hooks/hooks.json included, into
+<CODEX_HOME>/plugins/cache/zeno/zeno-codex/local and enabled it.

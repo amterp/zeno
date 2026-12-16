@@ -1,22 +1,22 @@
 #!/bin/bash
-# Runs this checkout's debug build beside an installed Muster without touching it.
+# Runs this checkout's debug build beside an installed Zeno without touching it.
 #
 # A checkout's build already gets a daemon of its own (dev-<hash>.sock), but in the release's
-# home it would still repoint ~/.muster/bin/muster at its own CLI on launch, so every release
-# pane would run the checkout's `muster`. A separate MUSTER_HOME moves that link, the window
+# home it would still repoint ~/.zeno/bin/zeno at its own CLI on launch, so every release
+# pane would run the checkout's `zeno`. A separate ZENO_HOME moves that link, the window
 # state, the command sockets and the run log out of the release's way.
 #
 # The environment is cleared to what a Dock launch gets, because run from a pane this process
-# carries that pane's MUSTER_* and Ghostty variables, and the dev daemon would hand them on to
+# carries that pane's ZENO_* and Ghostty variables, and the dev daemon would hand them on to
 # every pane it spawns.
 #
-# Build first with ./dev -b (or any ./dev that builds). config.toml is linked from ~/.muster on
+# Build first with ./dev -b (or any ./dev that builds). config.toml is linked from ~/.zeno on
 # the first run so both builds share keymap and fonts; replace the link with a file to diverge.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-app="$repo/.build/debug/muster"
-home="${MUSTER_DEV_HOME:-$HOME/.muster-dev}"
+app="$repo/.build/debug/zeno"
+home="${ZENO_DEV_HOME:-$HOME/.zeno-dev}"
 
 disable_schedules=1
 if [[ "${1:-}" == "--with-schedules" ]]; then
@@ -30,15 +30,15 @@ if [[ ! -x "$app" ]]; then
 fi
 
 mkdir -p "$home"
-if [[ ! -e "$home/config.toml" && -f "$HOME/.muster/config.toml" ]]; then
-  ln -s "$HOME/.muster/config.toml" "$home/config.toml"
+if [[ ! -e "$home/config.toml" && -f "$HOME/.zeno/config.toml" ]]; then
+  ln -s "$HOME/.zeno/config.toml" "$home/config.toml"
 fi
 
 out="$home/run.out"
 env -i \
   HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
   TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  MUSTER_HOME="$home" MUSTER_DISABLE_CONFIG_SCHEDULES="$disable_schedules" \
+  ZENO_HOME="$home" ZENO_DISABLE_CONFIG_SCHEDULES="$disable_schedules" \
   nohup "$app" "$@" >"$out" 2>&1 </dev/null &
 
 echo "pid $! · home $home · output $out"

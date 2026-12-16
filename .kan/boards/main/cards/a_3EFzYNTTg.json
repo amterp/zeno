@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "flaky-muster-daemon",
+  "alias": "flaky-zeno-daemon",
   "alias_explicit": false,
   "area": [
     "testing"
@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_3EICo9Z1S",
-      "body": "Fixed on main (7040ff7dc, 5c7942198): launch::stop now waits for HandshakeError::Unreachable rather than returning early on Stalled, and remote::ensure_running retries out a stopping daemon's .lock on ANOTHER_SERVES within the startup deadline (matching local muster-daemon-launch). Covered by deterministic lock-retry regression test, Codex review (gpt-6.2-sol high), and full ./dev gate (511s).",
+      "body": "Fixed on main (7040ff7dc, 5c7942198): launch::stop now waits for HandshakeError::Unreachable rather than returning early on Stalled, and remote::ensure_running retries out a stopping daemon's .lock on ANOTHER_SERVES within the startup deadline (matching local zeno-daemon-launch). Covered by deterministic lock-retry regression test, Codex review (gpt-6.2-sol high), and full ./dev gate (511s).",
       "author": "Alexander Terp",
       "created_at_millis": 1796821663419
     }
@@ -20,7 +20,7 @@
   "id": "a_3EFzYNTTg",
   "position": "YmX",
   "provenance": "agent-approved",
-  "title": "Flaky muster-daemon-client remote::tests::a_machine_with_nothing_on_it_is_installed_to_and_then_adopted",
+  "title": "Flaky zeno-daemon-client remote::tests::a_machine_with_nothing_on_it_is_installed_to_and_then_adopted",
   "type": "bug",
   "updated_at_millis": 1797172285106,
   "history": [

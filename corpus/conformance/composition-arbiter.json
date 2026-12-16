@@ -1,7 +1,7 @@
 {
   "concept": "composition.outcome",
   "source": "ported",
-  "citation": "Tests/MusterCoreTests/CompositionArbiterTests.swift, and the bug that prompted the type",
+  "citation": "Tests/ZenoCoreTests/CompositionArbiterTests.swift, and the bug that prompted the type",
   "why": "Exactly one thing may reach the pane per key press. This type exists because of a bug that reached a user: every printable key arrived twice, because AppKit's insertText sent the committed text and the key encoder sent the keystroke, and nothing decided between them. Typing `hello` produced `hheelllloo`. The property worth pinning is not any single case below - it is that there is one outcome per press, always.",
   "cases": [
     {

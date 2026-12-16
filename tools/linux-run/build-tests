@@ -22,8 +22,8 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-PACKAGES = ("muster-daemon", "muster-detect", "muster-msg", "muster-ssh")
-DATA = Path("deps/muster-daemon-data")
+PACKAGES = ("zeno-daemon", "zeno-detect", "zeno-msg", "zeno-ssh")
+DATA = Path("deps/zeno-daemon-data")
 
 
 def selector(target: dict) -> str:
@@ -63,7 +63,7 @@ def main() -> int:
         if message["profile"]["test"]:
             package = Path(message["manifest_path"]).parent.relative_to(REPO)
             tests.append((package, executable, f"-p {package.name} {selector(message['target'])}"))
-        elif message["target"]["name"] == "muster-daemon":
+        elif message["target"]["name"] == "zeno-daemon":
             daemon = executable
     # A test binary cargo did not rebuild is still reported, so an empty list is a real fault.
     if not tests:
@@ -72,7 +72,7 @@ def main() -> int:
     if daemon is None:
         # --no-run builds the binary the integration tests name, but reports it only when it
         # is rebuilt; it is where cargo always puts it.
-        daemon = Path("target") / target / "debug" / "muster-daemon"
+        daemon = Path("target") / target / "debug" / "zeno-daemon"
     if not (REPO / daemon).is_file() or not (REPO / DATA).is_dir():
         print(f"build-tests: missing {daemon} or {DATA}; run ./dev -d first", file=sys.stderr)
         return 1
@@ -80,7 +80,7 @@ def main() -> int:
     manifest = REPO / "target" / target / "linux-run-manifest"
     lines = [f"root\t{REPO}"] + ["\t".join(("test", str(package), str(executable), rerun)) for package, executable, rerun in tests]
     manifest.write_text("\n".join(lines) + "\n")
-    with tempfile.TemporaryDirectory(prefix="muster-linux-pack-") as staging, tarfile.open(tarball, "w:gz") as tar:
+    with tempfile.TemporaryDirectory(prefix="zeno-linux-pack-") as staging, tarfile.open(tarball, "w:gz") as tar:
         for path in [DATA, manifest.relative_to(REPO)]:
             tar.add(REPO / path, arcname=str(path))
         stripped = Path(staging) / "executable"

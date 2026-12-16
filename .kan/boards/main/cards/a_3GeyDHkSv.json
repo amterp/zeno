@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_3GeyDlJwr",
-      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails test 2 because current behavior matches `muster-daemon report --help` (wakes intentionally don't end a declared wait). Recommendation: keep the wake itself from ending the wait, but clear it or suppress the 10-minute wait notice once the pane is actively reporting `--state working` on tool calls.",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails test 2 because current behavior matches `zeno-daemon report --help` (wakes intentionally don't end a declared wait). Recommendation: keep the wake itself from ending the wait, but clear it or suppress the 10-minute wait notice once the pane is actively reporting `--state working` on tool calls.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171444857
     }

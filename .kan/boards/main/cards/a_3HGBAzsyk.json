@@ -18,20 +18,20 @@
     },
     {
       "id": "c_3I0ZXl1Ag",
-      "body": "Seen again 2026-12-15 on 0.34.0, in the integrator pane timber (Claude Code) while a backgrounded ./dev ran: four workers' posts (crocus, pine, carrot, lizard) were held about 2+ minutes each with 'a wake for it is held because its prompt is not on its screen', though timber sat at an empty ❯ prompt. pine ran muster pane detect on the pane: it selected the background shell row as composer and put ❯ in last_line_above_composer.",
+      "body": "Seen again 2026-12-15 on 0.34.0, in the integrator pane timber (Claude Code) while a backgrounded ./dev ran: four workers' posts (crocus, pine, carrot, lizard) were held about 2+ minutes each with 'a wake for it is held because its prompt is not on its screen', though timber sat at an empty ❯ prompt. pine ran zeno pane detect on the pane: it selected the background shell row as composer and put ❯ in last_line_above_composer.",
       "author": "Alexander Terp",
       "created_at_millis": 1797370691777
     },
     {
       "id": "c_3I1UfJXmU",
-      "body": "2026-12-15, more instances: every worker post to timber during a backgrounded gate was held 2+ minutes with 'its prompt is not on its screen' (about 20 over the afternoon); muster pane detect chose the running shell row as the composer each time. Running build 0.33.1-dev/0.34.0; whether main's fix holds is not yet checked.",
+      "body": "2026-12-15, more instances: every worker post to timber during a backgrounded gate was held 2+ minutes with 'its prompt is not on its screen' (about 20 over the afternoon); zeno pane detect chose the running shell row as the composer each time. Running build 0.33.1-dev/0.34.0; whether main's fix holds is not yet checked.",
       "author": "Alexander Terp",
       "created_at_millis": 1797372887533
     }
   ],
   "created_at_millis": 1797260124433,
   "creator": "Alexander Terp",
-  "description": "While Claude Code lists running background tasks under its prompt, that list ends in a horizontal line of its own. Detection takes the rows between the last two lines as the composer, so it reads the task list instead of the prompt row. muster pane detect then says 'prompt not read: no rule finds it on this screen', and Muster holds every wake and any queued compaction for that pane, though its prompt is empty. Seen all through 2026-12-14 on an integrator's pane with two long-lived background shells: each worker's report waited for the next scheduled prompt. Fix the composer region in muster-detect, with a cropped recording of such a screen as the test. Check whether a_3Gox7LWYL (the same message on a pane about 24 columns wide) has the same cause.",
+  "description": "While Claude Code lists running background tasks under its prompt, that list ends in a horizontal line of its own. Detection takes the rows between the last two lines as the composer, so it reads the task list instead of the prompt row. zeno pane detect then says 'prompt not read: no rule finds it on this screen', and Zeno holds every wake and any queued compaction for that pane, though its prompt is empty. Seen all through 2026-12-14 on an integrator's pane with two long-lived background shells: each worker's report waited for the next scheduled prompt. Fix the composer region in zeno-detect, with a cropped recording of such a screen as the test. Check whether a_3Gox7LWYL (the same message on a pane about 24 columns wide) has the same cause.",
   "id": "a_3HGBAzsyk",
   "position": "Yzl",
   "provenance": "agent-approved",

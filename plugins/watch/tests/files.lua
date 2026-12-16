@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function state(id)
   return t.run_command("watch show " .. id .. " --json").json.state

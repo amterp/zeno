@@ -1,7 +1,7 @@
 id = "banner-reply-reads"
 question = "What does replying from a message banner do to the banner and to the group's unread messages?"
 tags = ["ui", "banner", "attention", "messaging"]
-paths = ["crates/muster-core/src/banners.rs", "crates/muster-seam/src/session/banners.rs", "Sources/MusterMac/Banners.swift"]
+paths = ["crates/zeno-core/src/banners.rs", "crates/zeno-seam/src/session/banners.rs", "Sources/ZenoMac/Banners.swift"]
 
 [[revisions]]
 id = "wy1buti1"

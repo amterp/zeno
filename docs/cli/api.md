@@ -1,21 +1,21 @@
 # The API, for programs
 
 A program that is not an agent in a pane, such as a dashboard, a phone's server or a notifier,
-reads and acts on Muster through the daemon's API: protobuf over the daemon's Unix socket, with a
-schema and a version of its own (MIP-10). `muster window --json` is written for agents and scripts
+reads and acts on Zeno through the daemon's API: protobuf over the daemon's Unix socket, with a
+schema and a version of its own (MIP-10). `zeno window --json` is written for agents and scripts
 and makes no promise to a program; the API does.
 
-    muster docs api --schema > muster_api.proto
+    zeno docs api --schema > zeno_api.proto
 
-prints the schema this `muster` was built with. Generate bindings from that file alone, in any
+prints the schema this `zeno` was built with. Generate bindings from that file alone, in any
 language: it imports nothing. Its header has every rule a client needs, and this page is the way
-in. `extras/api-client-go/` in Muster's repository is a client generated from it, in Go.
+in. `extras/api-client-go/` in Zeno's repository is a client generated from it, in Go.
 
 ## Connecting
 
-The daemon listens on a socket only its user can open. A program finds it as `muster msg` does:
-`$MUSTER_DAEMON_SOCKET`, which every pane Muster makes has, and otherwise this install's daemon,
-`~/.muster/daemon/release.sock` for the installed app. `muster daemons` lists every daemon on
+The daemon listens on a socket only its user can open. A program finds it as `zeno msg` does:
+`$ZENO_DAEMON_SOCKET`, which every pane Zeno makes has, and otherwise this install's daemon,
+`~/.zeno/daemon/release.sock` for the installed app. `zeno daemons` lists every daemon on
 this machine with its socket.
 
 Every frame either way is a four-byte big-endian length, then one message of at most 16 MiB. The
@@ -33,8 +33,8 @@ refused INVALID with the grammar.
 
 The daemon answers with a `HelloAnswer`: a `Welcome`, or a `Refused` saying why. After a Welcome
 the client sends `Request`s and the daemon sends `DaemonMessage`s, until either end hangs up.
-Nothing starts a daemon for a program that finds none listening: Muster's app starts one, and so
-does a `muster msg` verb.
+Nothing starts a daemon for a program that finds none listening: Zeno's app starts one, and so
+does a `zeno msg` verb.
 
 ## Versions
 
@@ -42,11 +42,11 @@ A version is a major and a minor. The daemon serves a client of its own major no
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
 client then checks that it can read that daemon. A release that changes the schema raises the minor
 once. A daemon that speaks 0.11 serves clients from 0.8 onward.
-Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
+Until Zeno's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
 to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to
 an existing answer or event is covered by an entry in `features.fields`, which can cover several
-fields introduced together. The registry in `proto/muster_api.features.toml` tracks these entries
+fields introduced together. The registry in `proto/zeno_api.features.toml` tracks these entries
 for additions above the oldest minor served.
 
 ## A first session
@@ -83,7 +83,7 @@ for the human and moves nobody's place in any group.
 ### api.read_pane
 
 One page of a pane's text, at most 4 MiB: the newest rows, the rows from a row on, or what its
-agent printed in its last turn, the pages `muster pane read` reads. Rows are numbered from the
+agent printed in its last turn, the pages `zeno pane read` reads. Rows are numbered from the
 start of the pane's history, so a page's `first_row` and `rows` say where the next one starts. A
 pane read is not a pane seen: a finished agent stays DONE.
 
@@ -97,11 +97,11 @@ says so rather than answering nothing.
 
 ### msg.post
 
-Posts as `muster msg post` does: as the human unless `as` names another participant, to the group
+Posts as `zeno msg post` does: as the human unless `as` names another participant, to the group
 it names or, naming none, the group the author and `to` share, made for it when there is none.
 Every post records the client's name from its Hello, shown beside the author as `Alex (@human) via
 lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
-post Muster made for a plugin, by `@muster`, names that plugin in `via_plugin`
+post Zeno made for a plugin, by `@zeno`, names that plugin in `via_plugin`
 (`msg.post.via_plugin` in `features.fields`). Since 0.11, a post an HTML canvas's page made
 has `author_kind` `AUTHOR_KIND_CANVAS` (`msg.post.author_kind` in `features.fields`); on every
 other post it is unset. A post offering
@@ -125,7 +125,7 @@ daemon that serves it lists the option `msg.post.recommended` in its Welcome. On
 the field and posts the question without it, so ask there first. A question kept on another machine
 whose daemon is too old to keep it is refused UNSUPPORTED.
 
-Since 0.5, `no_reply` marks a post that wants nothing back, as `muster msg post --no-reply` does:
+Since 0.5, `no_reply` marks a post that wants nothing back, as `zeno msg post --no-reply` does:
 it wakes whom it is for as any post does, but a helper that reads it and ends its turn without
 posting is not reported to its parent as gone idle without posting. History gives it back on the
 post. A daemon that serves it lists the option `msg.post.no_reply` in its Welcome; one before 0.5
@@ -188,7 +188,7 @@ dismissing a notification read nothing for the human.
 
 ### pane.new
 
-Makes a pane as `muster pane new --run` does: a command in a directory, which must be absolute, in
+Makes a pane as `zeno pane new --run` does: a command in a directory, which must be absolute, in
 a tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
 helpers, quiet unless asked otherwise, and in its parent's directory unless given one. Since 0.11,
 `env` sets variables for the command (`pane.new.env` in `Features.options`), and optional placement
@@ -208,7 +208,7 @@ lost its result. The header's "Operation ids" has the rest.
 
 ### pane.send
 
-Types into a pane as `muster pane send` does: the text, then each key as a keystroke a dialog or
+Types into a pane as `zeno pane send` does: the text, then each key as a keystroke a dialog or
 menu reads, then Return if asked. Text sent to an agent whose prompt already holds a draft is
 refused unless the request asks to append, since the next Return would submit both. A key the
 daemon cannot read, or a send of nothing, is refused INVALID before anything is typed.
@@ -243,7 +243,7 @@ request's correlation id.
 
 ### pane.reopen
 
-Brings back a pane closed within the hour, or the time the person's config gives, as `muster pane
+Brings back a pane closed within the hour, or the time the person's config gives, as `zeno pane
 reopen` does: under its id and callsign, in its directory, where it was in its tab, running its
 agent's session again with the flags it ran with. It names the pane by its id or its callsign as
 it closed, and carries an operation id, as `pane.new` does, so asking again after a lost answer is
@@ -260,10 +260,10 @@ Welcome lists the option `pane.reopen.machine`.
 
 ### pane.compact
 
-Compacts the context of the agent in a pane, as `muster pane compact` does, with an optional focus
+Compacts the context of the agent in a pane, as `zeno pane compact` does, with an optional focus
 and a prompt to carry on with. Each accepts up to 64 KiB. The focus must fit on one line, and
 multiline follow-ups use bracketed paste. The daemon types the compaction once the agent is idle
-at an empty prompt. A pane running no agent, or one whose harness Muster cannot compact, is
+at an empty prompt. A pane running no agent, or one whose harness Zeno cannot compact, is
 refused. A compaction already queued for the pane is replaced and ends `superseded`.
 
 Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
@@ -330,7 +330,7 @@ the default, or `chore`, a line nobody waits on. Takes `guards` as `pane.compact
 
 ### msg.ring
 
-Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `muster.ring`
+Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `zeno.ring`
 does. It takes no guards: a program cannot read a holding. Refused `nothing_held` when the member
 holds nothing, and `woken` when it was already rung for what it holds.
 
@@ -352,7 +352,7 @@ ends `cancelled`. A cancel that finds nothing in flight ends nothing and is answ
 
 ### plugin.list_actions
 
-Since 0.8. The action catalog the omni bar, a keybinding and `muster action list` read: Muster's
+Since 0.8. The action catalog the omni bar, a keybinding and `zeno action list` read: Zeno's
 own `core.<binding>` actions, then each loaded plugin's `<plugin>.<name>`. Each entry has its
 `id`, `title`, `arguments` (name, type, the words an enum may be, whether it is required, and
 help), whether it `takes_pane`, and whether it `needs_window`: only a person at a window can run
@@ -367,10 +367,10 @@ object. `pane` is the pane acted on, which the handler reads as `ctx.pane`, and 
 `ctx.caller_pane`. An action about a pane on a linked machine runs on that machine's daemon; one
 with no pane runs on the daemon asked. The handler's `ctx.caller` is `api`.
 
-A core action runs in a Muster window attached to the daemon asked, as `muster action run` runs
+A core action runs in a Zeno window attached to the daemon asked, as `zeno action run` runs
 it: in the window showing its pane, else the one in front. An action that takes a pane never moves
 the person's keyboard. The focus actions, such as `core.next_pane` and `core.next_tab`, move it
-to another pane or tab while the person may be typing, as `muster pane focus` and `muster tab
+to another pane or tab while the person may be typing, as `zeno pane focus` and `zeno tab
 focus` do. A window on the daemon's own machine runs it before one attached over ssh. The daemon
 waits up to 10 seconds for the window to say what it did: DONE carries what the window noted as
 `stdout`, a window that refuses it answers REFUSED with its reason, and a window that does not
@@ -386,7 +386,7 @@ verbs the handler calls carry their own, and a lost answer cannot be asked for a
 
 ### plugin.run_command
 
-Runs a plugin's CLI command from its `argv`, in `cwd`, as `muster <command>` does, answering as
+Runs a plugin's CLI command from its `argv`, in `cwd`, as `zeno <command>` does, answering as
 `plugin.run_action` does. `pane` is the pane acted on and `caller_pane` the program's own, as for
 `plugin.run_action`; without `pane`, a command that takes a pane argument acts on the one its
 arguments name. A command declared to run on its caller's daemon is refused when `caller_pane` is on
@@ -394,7 +394,7 @@ another machine, with nothing run: ask the daemon that owns `caller_pane`.
 
 ### pane.rename, pane.color, pane.set_quiet, pane.set_seen, pane.set_hidden
 
-Since 0.11, each sets one thing about a pane, as the CLI's `muster pane rename`, `color`, `quiet`,
+Since 0.11, each sets one thing about a pane, as the CLI's `zeno pane rename`, `color`, `quiet`,
 `seen` and `unread`, and `hide` and `show` do:
 
 | Request | Sets |
@@ -414,7 +414,7 @@ One about a pane on a linked machine is carried to the daemon that runs the pane
 ### pane.restart
 
 Ends the agent in a pane and resumes its session at the shell left behind, with the flags it ran
-with, as `muster pane restart` does. The answer names the program ended, whether it had to be
+with, as `zeno pane restart` does. The answer names the program ended, whether it had to be
 killed, and the line typed. An agent whose harness reported no session is refused with nothing
 ended. An agent that was ended but whose session could not be resumed is answered UNKNOWN, since
 REFUSED would say nothing happened: the reason says what was done and gives the line that resumes
@@ -429,7 +429,7 @@ the existing pane's share, strictly between 0 and 1, with half as the default.
 
 The answer gives the pane id and callsign. Repeating the same operation id and request returns
 the original result as ALREADY_SO. An optional `opened_by` pane id lets that pane find its canvas
-with `muster canvas write` and no pane argument. A canvas stays open after its opener closes.
+with `zeno canvas write` and no pane argument. A canvas stays open after its opener closes.
 
 Supply the document kind and up to 4 MiB of body bytes. Markdown and HTML use UTF-8. Images name
 their media type, which must match the bytes. The daemon supports PNG, JPEG, GIF, WebP, and SVG.
@@ -496,7 +496,7 @@ every snapshot, so a client that was away catches up. A client that keeps these 
 by pane, kind and `at_ms` and ignores a repeat; one that missed two sees the later. It is kept across
 a handoff and absent after a restart, and absence removes nothing a client stored.
 
-Only what the agent's harness tells Muster counts, never `context_used` falling:
+Only what the agent's harness tells Zeno counts, never `context_used` falling:
 
 | Harness | Cleared | Compacted |
 |---|---|---|
@@ -547,19 +547,19 @@ Since 0.10, `PaneWait.deadline_ms` is when a wait its agent declared with a dead
 (`report --until-time`) ends, in milliseconds since the epoch. The daemon ends the wait then and
 tells the agent. Such a wait has no `limit_ms`.
 
-Since 0.10, a pane whose agent ended with a signal or a nonzero exit status that Muster did not
+Since 0.10, a pane whose agent ended with a signal or a nonzero exit status that Zeno did not
 cause reads `PANE_STATE_CRASHED`, and `DISPLAY_STATE_CRASHED`, until an agent starts in it or
 somebody types into it. `Pane.crash` is set exactly while it does: `exit_status`, the `signal`'s
 name (`SIGSEGV`, empty for an exit of the agent's own), the `harness` that crashed, whether a
 restart `resumes` its session, and `report_path`, the path to a macOS crash report or a Linux
-systemd core dump. The path stays empty until Muster finds a file. `report_pending` is true
-while Muster is looking. A client older than 0.10 that maps unknown enum values to unspecified
+systemd core dump. The path stays empty until Zeno finds a file. `report_pending` is true
+while Zeno is looking. A client older than 0.10 that maps unknown enum values to unspecified
 reads such a pane as having no state.
 
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than
 being given it by `pane new --name` or a rename. A harness may write such a name itself, as Claude
 Code titles a session from how it began, so a client may prefer not to show it. It survives a
-resume, a restart, a reopen and a handoff, and a rename in Muster ends it, even to the same text. It
+resume, a restart, a reopen and a handoff, and a rename in Zeno ends it, even to the same text. It
 says where the name came from and not who chose it: a person's `/rename` in Claude Code reads the
 same as Claude Code's own title. Only Claude Code's adapter reports a session's name.
 
@@ -584,8 +584,8 @@ up to 1 MiB, so `msg.history` is how a client catches up on a long backlog.
 
 `TOPIC_ATTENTION`: what waits on the human now, as state rather than as a record of
 notifications. Each pane asking for them, blocked or stuck; each group with messages that would
-ring them, with how many and the newest; and their presence at the desk as Muster's app reports
-it, which reads as unknown once the app stops reporting. With Muster's app not running there is no
+ring them, with how many and the newest; and their presence at the desk as Zeno's app reports
+it, which reads as unknown once the app stops reporting. With Zeno's app not running there is no
 presence, and attention still accumulates. An event when any of it changes, and one when the app
 shows the human a banner or posts a notification, which a client may use and nothing depends on.
 A Return or Esc typed at a blocked pane's dialog keeps it asking until its screen shows what the
@@ -636,7 +636,7 @@ including one that has not yet been given that list, answers a subscription with
 `workspace_changed` then. The topic is never served to another machine's daemon, so a workstation
 does not see an SSH machine's workspace through it.
 
-A running Muster keeps this store current: each window it opens, closes, moves or changes tabs in
+A running Zeno keeps this store current: each window it opens, closes, moves or changes tabs in
 is in the next snapshot. `Window.open` says whether the window is on screen; a closed window
 stays listed with its tabs, as it can be reopened onto them. A frame is in logical points from the
 primary display's top left corner, and is the frame recorded for the window, which is not where
@@ -680,7 +680,7 @@ makes a pane twice. A request that machine's daemon does not list in its own fea
 UNSUPPORTED here, and nothing is sent.
 
 A daemon answers for its direct links. A client on the laptop sees the laptop and every linked
-devenv. A client on a devenv sees that devenv and the laptop. A machine whose Muster is older
+devenv. A client on a devenv sees that devenv and the laptop. A machine whose Zeno is older
 than 0.31 keeps its link for messages and appears in the API after it is updated. The daemon's log
 says so as `daemon.api.link_too_old`.
 
@@ -691,9 +691,9 @@ keyed by its configured name and includes the far daemon's source once it has an
 lets a client show a host that has never connected. Authentication and host key failures carry
 SSH's last error line and wait for an explicit config reload. Unreachable connections retry.
 
-A link whose far daemon is from a Muster too old to share its panes and groups with this one reads
+A link whose far daemon is from a Zeno too old to share its panes and groups with this one reads
 `MACHINE_LINK_STATE_TOO_OLD`, and its `detail` says which protocol that daemon speaks. This daemon
-reads nothing from it and asks nothing of it until a newer Muster app attaches to that machine and
+reads nothing from it and asks nothing of it until a newer Zeno app attaches to that machine and
 takes its panes over, which replaces the daemon. A machine never read is not in this daemon's API
 at all. A machine that was read before, and whose daemon was since replaced by one that old, keeps
 its last known panes and groups, each pane `unreachable`, and its source state is
@@ -742,11 +742,11 @@ when the client stopped reading and more than 4096 messages or 32 MiB waited for
 number of the last event it was sent. A client ended for falling behind subscribes again and
 fetches the pages it lacks.
 
-## Streaming pane and plugin events from a shell (`muster events --json`)
+## Streaming pane and plugin events from a shell (`zeno events --json`)
 
 A shell script or tool that wants pane and plugin updates without generating a protobuf
-client can run `muster events --json`. It connects directly to this machine's daemon socket
-(`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
+client can run `zeno events --json`. It connects directly to this machine's daemon socket
+(`$ZENO_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
 - The first line is the snapshot: `{"type":"snapshot","api":"0.11","daemon_api":"0.11","epoch":...,
@@ -755,7 +755,7 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   daemon reported in `Welcome`.
 - Each subsequent line is one API event: `pane_appeared`, `pane_changed`, `pane_closed`,
   `source_changed`, `machine_link_changed`, or `machine_removed`, carrying `epoch`, `number`,
-  `source`, and the event's payload. Each `pane` object carries the full `muster.api.Pane` record,
+  `source`, and the event's payload. Each `pane` object carries the full `zeno.api.Pane` record,
   including linked machines' panes with their `source` identity.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
@@ -773,14 +773,14 @@ above 2^53.
 Delivery of `ended` is best-effort: a consumer that falls behind the daemon's queue budget receives
 `ended` with `"reason": "fell_behind"` and `"resubscribe": true` if it reads within five seconds,
 and is otherwise hung up on without an `ended` line (as also happens if the daemon is killed),
-causing `muster events --json` to exit 3 on EOF. Every change dropped while behind or disconnected
+causing `zeno events --json` to exit 3 on EOF. Every change dropped while behind or disconnected
 is gone and cannot be recovered from the daemon. On any non-zero exit - with or without an `ended`
-line - restart `muster events --json` and reconcile against the fresh snapshot's current pane
+line - restart `zeno events --json` and reconcile against the fresh snapshot's current pane
 records (not the missed intermediate transitions). Closing stdout (such as `| head -n 1`) exits 0
 without waiting for another event.
 
-`muster events --json` follows the daemon API's schema version (reported as `api` on the snapshot
-line), not the looser rule for agent-facing CLI verbs like `muster window --json`: while the API
+`zeno events --json` follows the daemon API's schema version (reported as `api` on the snapshot
+line), not the looser rule for agent-facing CLI verbs like `zeno window --json`: while the API
 is 0.x a minor bump may break shape and says so in the release notes; from 1.0 existing fields keep
 their names and meanings within a major version.
 
@@ -792,5 +792,5 @@ reaches further: remote attention (linked machines' `TOPIC_ATTENTION`, `TOPIC_PL
 `human_place` on followed groups), standalone group administration (there is no standalone create
 request - `msg.post` creates a conversation when needed - and no joining, leaving, deleting,
 pausing or policy change), schedules, and harness, plugin or package management are not served by
-the API. A `muster` verb added later that reads or acts on agents comes to the API in the same
+the API. A `zeno` verb added later that reads or acts on agents comes to the API in the same
 change, or the change says why not.

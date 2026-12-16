@@ -12,7 +12,7 @@
     },
     {
       "id": "c_3Dfddt438",
-      "body": "Seen again on 2026-12-08 in a full Rust suite on a loaded machine, at the 60 s limit; 6 of 6 alone straight after. A likely cause, not checked: macOS checks each new executable at its first start, one at a time for the whole machine, and that morning another worktree had hundreds queued. This test writes a harness's executable afresh each run. Look at syspolicyd's log for the minute it fails in (`log show`), and try linking one checked-in script, as `write_script` in crates/muster-harness does.",
+      "body": "Seen again on 2026-12-08 in a full Rust suite on a loaded machine, at the 60 s limit; 6 of 6 alone straight after. A likely cause, not checked: macOS checks each new executable at its first start, one at a time for the whole machine, and that morning another worktree had hundreds queued. This test writes a harness's executable afresh each run. Look at syspolicyd's log for the minute it fails in (`log show`), and try linking one checked-in script, as `write_script` in crates/zeno-harness does.",
       "author": "Alexander Terp",
       "created_at_millis": 1796729747018
     },
@@ -25,7 +25,7 @@
   ],
   "created_at_millis": 1796670812940,
   "creator": "Alexander Terp",
-  "description": "`adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says` (`crates/muster-cli/tests/cli`) failed once in a full gate on 2026-12-07: timed out after 20 s waiting for pane p1 to show `sprocket\u003e`. It passed alone in 4.9 s straight after, and passed in every other gate that day. Load reached 10.1 during the run. Seen once; if it recurs, the new process-state diagnostic for unpainted fake agents (`descendant_process_states`) is the thing to add to this wait, since the question is the same: where the fake harness sat.",
+  "description": "`adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says` (`crates/zeno-cli/tests/cli`) failed once in a full gate on 2026-12-07: timed out after 20 s waiting for pane p1 to show `sprocket\u003e`. It passed alone in 4.9 s straight after, and passed in every other gate that day. Load reached 10.1 during the run. Seen once; if it recurs, the new process-state diagnostic for unpainted fake agents (`descendant_process_states`) is the thing to add to this wait, since the question is the same: where the fake harness sat.",
   "id": "a_3DGuUngNL",
   "position": "Yo8",
   "provenance": "agent-approved",

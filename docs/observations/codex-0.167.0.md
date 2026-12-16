@@ -1,6 +1,6 @@
 # Codex 0.167.0
 
-What changed since 0.166.0 that Muster acts on, or was first recorded here: the lists Codex opens
+What changed since 0.166.0 that Zeno acts on, or was first recorded here: the lists Codex opens
 from its composer, the footer that tells a question waiting on an answer from the composer, what
 `/compact` does typed at the composer, and where `codex resume` takes its flags.
 
@@ -23,8 +23,8 @@ In a git repository, `/new` with its Return opened a question before any turn ha
       enter select · esc back
 
 Esc left it for the composer. The chosen option starts with the composer's caret, `› `, which
-Muster's composer rule read as a prompt holding the draft "1. Use current Git worktree", so the
-screen read idle. A pane in Muster 0.24.0 on a devenv read `done` at this question and would not
+Zeno's composer rule read as a prompt holding the draft "1. Use current Git worktree", so the
+screen read idle. A pane in Zeno 0.24.0 on a devenv read `done` at this question and would not
 take a posted message, as reported in the tooling feedback; this recording ran no hooks.
 
 ## 2. Pickers a person opens draw the same footer
@@ -36,10 +36,10 @@ startup dialogs 0.160.0 recorded end on footers of the same shape: `enter contin
 section 3). The binary builds each footer from key hints at runtime, so `strings` does not list
 the dialogs that draw one.
 
-## What sections 1 and 2 decide for Muster
+## What sections 1 and 2 decide for Zeno
 
 A footer of Return's hint and Esc's hint at the bottom of the screen reads blocked
-(`selection_dialog` in `crates/muster-detect/manifests/codex.toml`), which covers `/new`'s question
+(`selection_dialog` in `crates/zeno-detect/manifests/codex.toml`), which covers `/new`'s question
 and any list Codex asks with that this recording did not bring up. `/model` and `/permissions` are
 read by their titles as screens to wait out, as Claude Code's `/model` menu is: someone at the
 keyboard opened them, and the state stays what it was.
@@ -47,7 +47,7 @@ keyboard opened them, and the state stays what it was.
 ## 3. `/compact` compacts at once, and takes no focus
 
 Recorded 2026-11-11 with `gpt-6.1-terra` at low effort, logged in, in the same kind of
-pseudo-terminal, with no Muster in between (`corpus/codex-0.167.0/compact-and-resume.txt`).
+pseudo-terminal, with no Zeno in between (`corpus/codex-0.167.0/compact-and-resume.txt`).
 `/compact` and its Return, written in one write at an empty composer after one turn, started a
 compaction at once: `Compacting context` with `esc to interrupt`, the title's spinner, and nine
 seconds later `Context compacted`. No completion list kept the Return.
@@ -73,10 +73,10 @@ effort was the config file's `xhigh`, not the `low` it was started with, because
 not repeat it. A session keeps none of the options it was started with, so a resume has to pass
 them again.
 
-## What sections 3 and 4 decide for Muster
+## What sections 3 and 4 decide for Zeno
 
-Codex's manifest types `/compact`, with no focus, and `muster pane compact --pane <p> <focus>`
+Codex's manifest types `/compact`, with no focus, and `zeno pane compact --pane <p> <focus>`
 refuses a focus for Codex rather than sending it to the model. `extras/codex` answers
 `PostCompact` a second time, reading the count that follows the last compaction in the rollout,
-so the context Muster shows drops with the compaction rather than at the next turn. The resume
+so the context Zeno shows drops with the compaction rather than at the next turn. The resume
 is `codex resume {args} {session}`, which carries the flags the agent was started with.

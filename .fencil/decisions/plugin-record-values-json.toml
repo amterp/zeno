@@ -1,7 +1,7 @@
 id = "plugin-record-values-json"
 question = "How is a plugin-defined record or event value carried on the daemon API?"
 tags = ["lua", "plugins", "api"]
-paths = ["docs/lua-plugins.md", "proto/muster_api.proto"]
+paths = ["docs/lua-plugins.md", "proto/zeno_api.proto"]
 
 [[revisions]]
 id = "zsj7l6xj"
@@ -24,10 +24,10 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "As one JSON value in a field named `value`, typed as a JSON value message the API's schema defines itself, with the source daemon, the plugin's id, a namespace, a key, an optional pane and a time as typed fields beside it on a record, on its removal and on an event."
 why = '''
-A string holding JSON made every reader of `muster events --json` parse twice, and the three
+A string holding JSON made every reader of `zeno events --json` parse twice, and the three
 messages disagreed about which carried a source and a time. The schema defines the value message
 itself because it imports nothing.'''
-change = "The value becomes structured JSON in the schema instead of a string holding JSON, so `muster events --json` prints it as JSON (docs/contracts.md, section 3.6)."
+change = "The value becomes structured JSON in the schema instead of a string holding JSON, so `zeno events --json` prints it as JSON (docs/contracts.md, section 3.6)."
 
 [[revisions]]
 id = "6i42yxqu"
@@ -38,5 +38,5 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = "As one value in a field named `value`, typed as a message the API's schema defines itself: null, bool, integer (signed 64-bit), number (double), string, list or object. The source daemon, the plugin's id, a namespace, a key, an optional pane and a time are typed fields beside it on a record, on its removal and on an event. A plugin's event reaches another plugin with its payload under `value`, not spread over the event."
-why = "A string holding JSON made every reader of `muster events --json` parse twice, and the three messages disagreed about which carried a source and a time. The schema defines the value message itself because it imports nothing, and it has an integer of its own because a value with only a double cannot keep a whole number apart from a float, which the Lua API promises."
+why = "A string holding JSON made every reader of `zeno events --json` parse twice, and the three messages disagreed about which carried a source and a time. The schema defines the value message itself because it imports nothing, and it has an integer of its own because a value with only a double cannot keep a whole number apart from a float, which the Lua API promises."
 change = "After the design review: the value message has a separate integer, and a plugin event's payload no longer shares keys with the event's own fields."

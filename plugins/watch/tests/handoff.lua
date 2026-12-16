@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("pane watches and their deadlines survive a daemon handoff", function()
   local owner = t.pane{ callsign = "owner" }
@@ -58,7 +58,7 @@ t.case("an unread stream wake holds the final handoff notice", function()
   t.advance("500ms")
   local first = t.expect_intent{ intent = "post", to = { owner.id } }
   local entry = t.post{
-    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = first.body,
+    group = inbox.group, author = "@zeno", via_plugin = "watch", to = { "owner" }, body = first.body,
   }
   t.finish(first, "done")
   t.handoff()

@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-open-open-a",
+  "alias": "zeno-open-open-a",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -8,11 +8,11 @@
   "column": "done",
   "created_at_millis": 1796349487858,
   "creator": "Alexander Terp",
-  "description": "Approved by the owner on 2026-12-03.\n\nA program on an SSH machine that wants a browser (OAuth login, docs link, test report) has none. Today a person copies the URL by hand.\n\n## Build (v1)\n\n- muster open \u003curl\u003e in a pane asks the attached Mac window to open the URL in the system browser over the existing daemon link (no second SSH tunnel).\n- Set BROWSER=muster-open in remote panes' environment so tools honoring BROWSER work automatically.\n- v1 scope: allow http and https URLs only, showing a brief Muster notice/toast (and run-log entry) of what opened so background programs cannot silently phish the user. Refuse remote local file paths with a clear message (file transfer belongs to muster cp in a_3B65Mzejy).\n\n## Done when\n\nRunning muster open https://example.com or a tool invoking BROWSER inside a remote SSH pane opens the URL on the Mac with a visible notice, and non-http(s) schemes are refused.",
+  "description": "Approved by the owner on 2026-12-03.\n\nA program on an SSH machine that wants a browser (OAuth login, docs link, test report) has none. Today a person copies the URL by hand.\n\n## Build (v1)\n\n- zeno open \u003curl\u003e in a pane asks the attached Mac window to open the URL in the system browser over the existing daemon link (no second SSH tunnel).\n- Set BROWSER=zeno-open in remote panes' environment so tools honoring BROWSER work automatically.\n- v1 scope: allow http and https URLs only, showing a brief Zeno notice/toast (and run-log entry) of what opened so background programs cannot silently phish the user. Refuse remote local file paths with a clear message (file transfer belongs to zeno cp in a_3B65Mzejy).\n\n## Done when\n\nRunning zeno open https://example.com or a tool invoking BROWSER inside a remote SSH pane opens the URL on the Mac with a visible notice, and non-http(s) schemes are refused.",
   "id": "a_3B65MYo3l",
   "position": "YsX",
   "provenance": "approved",
-  "title": "muster open: open a URL from a remote SSH pane on the Mac (BROWSER=muster-open)",
+  "title": "zeno open: open a URL from a remote SSH pane on the Mac (BROWSER=zeno-open)",
   "type": "feature",
   "updated_at_millis": 1796393817064,
   "history": [

@@ -18,7 +18,7 @@
   ],
   "created_at_millis": 1796782845319,
   "creator": "Alexander Terp",
-  "description": "Measured across 4 zoom toggles on a 2-pane remote TUI split: `pane.zoom` waits on a remote daemon RPC (5.5-28.4 ms), then `muster-bridge` waits ~24 ms on libghostty's TIOCSWINSZ debounce + SSH RTT (~50 ms total stale-sized frame), followed by the TUI's own 134-167 ms redraw.\n\nProposal: (a) bypass libghostty's resize debounce for discrete layout changes like zoom by notifying the daemon/bridge of the target grid directly; (b) consider optimistic local zoom layout; (c) explore holding/deferring paint during a resize burst (or DEC mode 2026). From tooling feedback a_3DnoK12yJ.",
+  "description": "Measured across 4 zoom toggles on a 2-pane remote TUI split: `pane.zoom` waits on a remote daemon RPC (5.5-28.4 ms), then `zeno-bridge` waits ~24 ms on libghostty's TIOCSWINSZ debounce + SSH RTT (~50 ms total stale-sized frame), followed by the TUI's own 134-167 ms redraw.\n\nProposal: (a) bypass libghostty's resize debounce for discrete layout changes like zoom by notifying the daemon/bridge of the target grid directly; (b) consider optimistic local zoom layout; (c) explore holding/deferring paint during a resize burst (or DEC mode 2026). From tooling feedback a_3DnoK12yJ.",
   "id": "a_3E1uyAIqL",
   "labels": [
     "blocked"

@@ -1,7 +1,7 @@
 id = "far-post-repeat-lookup"
 question = "How does a repeat of a program's post that was sent to another machine's group learn whether the first was posted, once its guards fail?"
 tags = ["api", "messaging", "daemon", "operations"]
-paths = ["crates/muster-daemon/src/api/posting.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-msg/src/across.rs"]
+paths = ["crates/zeno-daemon/src/api/posting.rs", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-msg/src/across.rs"]
 
 [[revisions]]
 id = "o7lams2m"

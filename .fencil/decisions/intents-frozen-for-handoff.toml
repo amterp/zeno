@@ -1,7 +1,7 @@
 id = "intents-frozen-for-handoff"
 question = "What happens to a plugin intent submitted while a handoff is exporting plugin state?"
 tags = ["lua", "plugins", "daemon", "handoff"]
-paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-daemon/src/plugins/mod.rs"]
+paths = ["crates/zeno-daemon/src/verbs/mod.rs", "crates/zeno-daemon/src/plugins/mod.rs"]
 
 [[revisions]]
 id = "er23ttqt"

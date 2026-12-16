@@ -1,7 +1,7 @@
 id = "daemon-restart-resumes-agents"
-question = "When muster-daemon restarts or a machine reboots, does it resume recognized agent sessions with their original flags?"
+question = "When zeno-daemon restarts or a machine reboots, does it resume recognized agent sessions with their original flags?"
 tags = ["daemon", "durability", "resume", "harnesses"]
-paths = ["crates/muster-daemon/src/session/restore.rs", "crates/muster-daemon/src/session/resume.rs", "crates/muster-daemon/src/session/settings.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-detect/src/resume.rs", "extras/harnesses/claude/manifest.toml"]
+paths = ["crates/zeno-daemon/src/session/restore.rs", "crates/zeno-daemon/src/session/resume.rs", "crates/zeno-daemon/src/session/settings.rs", "crates/zeno-daemon/src/persist.rs", "crates/zeno-detect/src/resume.rs", "extras/harnesses/claude/manifest.toml"]
 
 [[revisions]]
 id = "4lhf4u2o"
@@ -11,7 +11,7 @@ level = "owner-decided"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-After a daemon restart or reboot, muster-daemon resumes recognized agent sessions using each harness manifest's resume command when a runnable resume record exists and resume is enabled. Resumed agents carry the original startup flags that still apply to the resumed session. Hook-reported session IDs and startup flags are persisted across restarts so resume runs automatically.
+After a daemon restart or reboot, zeno-daemon resumes recognized agent sessions using each harness manifest's resume command when a runnable resume record exists and resume is enabled. Resumed agents carry the original startup flags that still apply to the resumed session. Hook-reported session IDs and startup flags are persisted across restarts so resume runs automatically.
 '''
 why = '''
 Persisting the harness-reported session ID and original flags returns each agent pane to the session and configuration that was running before the restart or reboot. Filtering out session-control flags or flags whose referenced files disappeared keeps resumed commands runnable. Rejected: opening bare shells in agent panes or saving session IDs without relaunching forces users to resume every session by hand.

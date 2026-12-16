@@ -1,7 +1,7 @@
 id = "daemon-stream-flow-control"
-question = "How does muster-daemon stream pane output to bridges and stop a flooding pane or slow link from stalling other panes?"
+question = "How does zeno-daemon stream pane output to bridges and stop a flooding pane or slow link from stalling other panes?"
 tags = ["architecture", "daemon", "data-plane", "performance", "ssh"]
-paths = ["crates/muster-daemon/src/stream.rs", "crates/muster-daemon/src/pane.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon-client/src/stream.rs", "crates/muster-bridge/src/daemon.rs", "Sources/MusterMac/PaneSurfaces.swift"]
+paths = ["crates/zeno-daemon/src/stream.rs", "crates/zeno-daemon/src/pane.rs", "crates/zeno-daemon/src/screen.rs", "crates/zeno-daemon-client/src/stream.rs", "crates/zeno-bridge/src/daemon.rs", "Sources/ZenoMac/PaneSurfaces.swift"]
 
 [[revisions]]
 id = "m72xglsm"
@@ -14,7 +14,7 @@ answer = '''
 Each pane streams output over its own persistent connection on the daemon's Unix socket, including over SSH. Attached panes stay attached across tab switches rather than detaching when off screen. Per-pane byte-credit flow control lets a stalled bridge fall behind and later catch up without blocking its program indefinitely. Separate connections keep one lagging bridge from blocking other pane readers, though remote panes still share their SSH transport bandwidth.
 '''
 why = '''
-Serving streams over the daemon's socket removes an SSH exec per remote pane and keeps each pane's backlog independent. Byte credit paces a flooding program to a responsive bridge while letting a stalled bridge drop output instead of wedging the program. Staying attached across tab switches avoids replay latency on switches (muster-bridge-rust-process). Rejected: a single grace budget per episode dropped output on slower local surfaces, and multiplexing all panes on one stream let one flood block other pane readers.
+Serving streams over the daemon's socket removes an SSH exec per remote pane and keeps each pane's backlog independent. Byte credit paces a flooding program to a responsive bridge while letting a stalled bridge drop output instead of wedging the program. Staying attached across tab switches avoids replay latency on switches (zeno-bridge-rust-process). Rejected: a single grace budget per episode dropped output on slower local surfaces, and multiplexing all panes on one stream let one flood block other pane readers.
 '''
 
   [[revisions.evidence]]

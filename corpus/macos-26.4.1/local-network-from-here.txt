@@ -5,7 +5,7 @@
 #
 # Unlike the four arrangements this records one real process rather than a model of
 # one, so what it says is true of wherever it was run and nowhere else. Run in a
-# Muster pane whose Muster has been relaunched, it is the reported failure itself.
+# Zeno pane whose Zeno has been relaunched, it is the reported failure itself.
 
   16:56:21.134  here         this shell                     pid=61578 ppid=61530 responsible=61578 prompts-say=nothing - no bundle
   16:56:21.155  here         local network                  multicast=REFUSED errno=65 No route to host  unicast-to-gateway=sent

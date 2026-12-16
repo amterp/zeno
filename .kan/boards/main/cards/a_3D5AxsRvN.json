@@ -19,7 +19,7 @@
   ],
   "created_at_millis": 1796642846658,
   "creator": "Alexander Terp",
-  "description": "`docs/contracts.md` 4.2 gives every verb `give_up_after`; `NewPost` in `proto/muster_api.proto` has no such field, so a program's post uses the default deadline. Adding it is a new API field (0.8 is unreleased). Not promotable by an agent: it adds to a public interface. Recommendation: add it before 0.8 ships, since the contract already promises it.",
+  "description": "`docs/contracts.md` 4.2 gives every verb `give_up_after`; `NewPost` in `proto/zeno_api.proto` has no such field, so a program's post uses the default deadline. Adding it is a new API field (0.8 is unreleased). Not promotable by an agent: it adds to a public interface. Recommendation: add it before 0.8 ships, since the contract already promises it.",
   "id": "a_3D5AxsRvN",
   "position": "Yow",
   "provenance": "approved",

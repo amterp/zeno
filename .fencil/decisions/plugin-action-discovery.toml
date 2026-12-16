@@ -1,7 +1,7 @@
 id = "plugin-action-discovery"
 question = "How do the omni bar and CLI discover and run Lua actions?"
 tags = ["lua", "plugins", "ui", "cli"]
-paths = ["proto/muster_daemon.proto", "proto/muster.proto", "docs/lua-plugins.md"]
+paths = ["proto/zeno_daemon.proto", "proto/zeno.proto", "docs/lua-plugins.md"]
 
 [[revisions]]
 id = "c9zbsbod"
@@ -22,6 +22,6 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "Built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) share one catalog in `muster-core`, each entry carrying its owning daemon (empty for core), whether it takes a pane, and whether it `needs_window`. The omni bar, `[keymap]` (using `core.<binding>` and `<plugin>.<id>` directly, with no `action:` prefix), and `muster action list`/`run` all use the same IDs. `muster action list` and `run` ask the window first (reaching core actions and every attached daemon's Lua actions) and fall back to the local daemon when no window is open, refusing `needs_window` actions with `needs_window`. Picking a remote daemon's action in the omni bar keeps the focused pane in the request."
+answer = "Built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) share one catalog in `zeno-core`, each entry carrying its owning daemon (empty for core), whether it takes a pane, and whether it `needs_window`. The omni bar, `[keymap]` (using `core.<binding>` and `<plugin>.<id>` directly, with no `action:` prefix), and `zeno action list`/`run` all use the same IDs. `zeno action list` and `run` ask the window first (reaching core actions and every attached daemon's Lua actions) and fall back to the local daemon when no window is open, refusing `needs_window` actions with `needs_window`. Picking a remote daemon's action in the omni bar keeps the focused pane in the request."
 why = "The picker can keep up with plugin loads, disables and breaker trips without waiting for a linked daemon during a search. The CLI works with no window. Sharing one invocation path keeps an action's pane policy and argument types consistent between the API, CLI and app."
-change = "Unify built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) into one core catalog read by the omni bar, keymap (without `action:`), and `muster action list`/`run` (window-first with daemon fallback, refusing `needs_window` actions when no window can run them)."
+change = "Unify built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) into one core catalog read by the omni bar, keymap (without `action:`), and `zeno action list`/`run` (window-first with daemon fallback, refusing `needs_window` actions when no window can run them)."

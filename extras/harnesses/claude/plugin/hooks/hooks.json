@@ -1,5 +1,5 @@
 {
-  "description": "Tells the Muster daemon that owns this pane what Claude Code is doing: working, waiting on you or idle, how many sub-agents it runs, and the session's id, by which Muster resumes it after a restart.",
+  "description": "Tells the Zeno daemon that owns this pane what Claude Code is doing: working, waiting on you or idle, how many sub-agents it runs, and the session's id, by which Zeno resumes it after a restart.",
   "hooks": {
     "SessionStart": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --clear >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --clear >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --context-cleared >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --context-cleared >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_PANE\" ] || [ -z \"$MUSTER_DAEMON\" ] || echo 'In Muster: to wait for a message or a person, just end your turn. Only when you end a turn to wait on work you started (a build, a background job, a sub-agent), first run \"$MUSTER_DAEMON\" report --waiting \"<what>\". When it is an answer from another pane, add --until-message-from <its callsign>, or several callsigns separated by commas when any one of them may answer: without it the wait outlives the answer. Add --until-time 45m to any wait to be woken if it lasts that long.'"
+            "command": "[ -z \"$ZENO_PANE\" ] || [ -z \"$ZENO_DAEMON\" ] || echo 'In Zeno: to wait for a message or a person, just end your turn. Only when you end a turn to wait on work you started (a build, a background job, a sub-agent), first run \"$ZENO_DAEMON\" report --waiting \"<what>\". When it is an answer from another pane, add --until-message-from <its callsign>, or several callsigns separated by commas when any one of them may answer: without it the wait outlives the answer. Add --until-time 45m to any wait to be woken if it lasts that long.'"
           }
         ]
       },
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from session-id=/session_id >/dev/null || { report_status=$?; printf 'Muster SessionStart session ID report exited %s\\n' \"$report_status\" >&2; }"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --from session-id=/session_id >/dev/null || { report_status=$?; printf 'Zeno SessionStart session ID report exited %s\\n' \"$report_status\" >&2; }"
           }
         ]
       }
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --subagent-started >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --subagent-started >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --subagent-stopped >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --subagent-stopped >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --state working --waiting '' >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --state working --waiting '' >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -70,7 +70,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from submitted-prompt=/prompt --from submitted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --from submitted-prompt=/prompt --from submitted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --from accepted-prompt-id=/prompt_id >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; out=$(\"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
           }
         ]
       }
@@ -100,7 +100,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; out=$(\"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
           }
         ]
       }
@@ -110,7 +110,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --state blocked >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --state blocked >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -121,7 +121,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --state blocked >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --state blocked >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent claude --compacting >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --unless /agent_id --agent claude --compacting >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -143,7 +143,7 @@
           {
             "type": "command",
             "async": true,
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; script=\"${CLAUDE_PLUGIN_ROOT}/hooks/compacted.sh\"; [ -f \"$script\" ] || { echo \"Muster: no $script, so this compaction is not reported. In settings rather than a plugin, CLAUDE_PLUGIN_ROOT is unset: put the path of Muster's extras/harnesses/claude/plugin in its place in this command.\" >&2; exit 0; }; sh \"$script\" >/dev/null 2>&1 || true"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; script=\"${CLAUDE_PLUGIN_ROOT}/hooks/compacted.sh\"; [ -f \"$script\" ] || { echo \"Zeno: no $script, so this compaction is not reported. In settings rather than a plugin, CLAUDE_PLUGIN_ROOT is unset: put the path of Zeno's extras/harnesses/claude/plugin in its place in this command.\" >&2; exit 0; }; sh \"$script\" >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -153,7 +153,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --from session-id=/session_id --from accepted-prompt-id=/prompt_id --state idle >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --from session-id=/session_id --from accepted-prompt-id=/prompt_id --state idle >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -163,7 +163,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent claude --state idle >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --state idle >/dev/null 2>&1 || true"
           }
         ]
       }

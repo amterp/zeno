@@ -1,18 +1,18 @@
 #!/usr/bin/env rad
 ---
-Builds a commit of Muster and puts it in place of this machine's Muster, keeping every agent.
+Builds a commit of Zeno and puts it in place of this machine's Zeno, keeping every agent.
 
-The build carries a version one patch past both the installed Muster and its running daemon,
+The build carries a version one patch past both the installed Zeno and its running daemon,
 so the new app's daemon is handed every pane, and it is built for the installed app's install
-(MUSTER_INSTALL), so it takes over that daemon rather than starting an empty one beside it. It
+(ZENO_INSTALL), so it takes over that daemon rather than starting an empty one beside it. It
 is signed with this keychain's Developer ID when there is one, so macOS permissions survive.
 
-It asks before quitting Muster. The old app is kept beside the new one, named for its version.
-Run from a Muster checkout: tools/install-main, or tools/install-main --dry-run first.
+It asks before quitting Zeno. The old app is kept beside the new one, named for its version.
+Run from a Zeno checkout: tools/install-main, or tools/install-main --dry-run first.
 ---
 args:
     rev str = "main"                      # The commit to build.
-    app str = "/Applications/Muster.app"  # The installed Muster to replace.
+    app str = "/Applications/Zeno.app"  # The installed Zeno to replace.
     bundle str = ""                       # Install this already built bundle instead of building one.
     dry_run n bool                        # Say what would happen, and change nothing.
     yes y bool                            # Replace the app without asking.
@@ -20,26 +20,26 @@ args:
 // A release bundle builds everything twice over, debug and release, plus both Linux daemons.
 FREE_GIB_NEEDED = 25
 
-// Quits the Muster running from the app being replaced, moves that app aside, copies the new one
+// Quits the Zeno running from the app being replaced, moves that app aside, copies the new one
 // in, and opens it if one was quit. Detached from this script, so the swap finishes whatever
-// happens to the terminal running it - which is often a pane of the Muster being quit. The last
+// happens to the terminal running it - which is often a pane of the Zeno being quit. The last
 // line it writes says how it ended, and a failure puts the old app back.
 SWAP = r"""
 set -u
-app=$1 staged=$2 aside=$3 muster_home=$4
+app=$1 staged=$2 aside=$3 zeno_home=$4
 
 # Launch Services must not receive the installing agent's session credentials or job tags.
 open_app() {
   env -i \
     HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
     TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    MUSTER_HOME="$muster_home" \
+    ZENO_HOME="$zeno_home" \
     /usr/bin/open "$app"
 }
 
 quit=0
-for pid in $(pgrep -x muster); do
-  if [ "$(ps -o comm= -p "$pid")" = "$app/Contents/MacOS/muster" ]; then
+for pid in $(pgrep -x zeno); do
+  if [ "$(ps -o comm= -p "$pid")" = "$app/Contents/MacOS/zeno" ]; then
     kill -TERM "$pid"
     quit=1
     for _ in $(seq 60); do
@@ -47,7 +47,7 @@ for pid in $(pgrep -x muster); do
       sleep 0.5
     done
     if kill -0 "$pid" 2>/dev/null; then
-      echo "failed: Muster (pid $pid) did not quit within 30 seconds, so nothing was moved"
+      echo "failed: Zeno (pid $pid) did not quit within 30 seconds, so nothing was moved"
       exit 1
     fi
   fi
@@ -78,7 +78,7 @@ fn step(name):
     print(bold("\n▸ {name}"))
 
 // major.minor.patch as numbers, ignoring anything after a `-` or `+`: the comparison the
-// daemon handover makes (muster-daemon-client/src/handover.rs), so "newer" here means the same
+// daemon handover makes (zeno-daemon-client/src/handover.rs), so "newer" here means the same
 // as "will be handed the panes" there.
 fn numbers(version):
     core = version.split("-")[0].split("+")[0]
@@ -119,10 +119,10 @@ fn plist_version(app):
     return version
 
 // The helper daemon executable inside `app`. When `exact` is false (checking an already-installed
-// app), falls back to the sole `Contents/Library/*.app` helper if `MusterDaemon.app` is absent so
+// app), falls back to the sole `Contents/Library/*.app` helper if `ZenoDaemon.app` is absent so
 // the first swap across a helper rename still identifies the running install.
 fn daemon_binary(app, exact):
-    current = "{app}/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"
+    current = "{app}/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"
     if get_path(current).exists or exact:
         return current
     library = "{app}/Contents/Library"
@@ -131,28 +131,28 @@ fn daemon_binary(app, exact):
     candidates = []
     for entry in helpers:
         if entry.ends_with(".app"):
-            candidate = "{library}/{entry}/Contents/MacOS/muster-daemon"
+            candidate = "{library}/{entry}/Contents/MacOS/zeno-daemon"
             if get_path(candidate).exists:
                 candidates += [candidate]
     return len(candidates) == 1 ? candidates[0] : current
 
-// "muster-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install].
+// "zeno-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install].
 fn daemon_identity(app, exact):
     binary = daemon_binary(app, exact)
     said = quiet $`{binary} --version`.stdout.trim() catch:
         return ["", ""]
     words = said.split(" ")
-    if len(words) != 3 or words[0] != "muster-daemon":
+    if len(words) != 3 or words[0] != "zeno-daemon":
         return ["", ""]
     return [words[1], words[2].trim_prefix("(").trim_suffix(")")]
 
 // What the daemon on `socket` says, asked of the window through `cli`: [version, panes, known].
-// A Muster from before `muster daemons` gave versions answers without one. `relaunched` drops
-// MUSTER_SOCKET, which in a pane names the window that has just quit, so the CLI looks for the
+// A Zeno from before `zeno daemons` gave versions answers without one. `relaunched` drops
+// ZENO_SOCKET, which in a pane names the window that has just quit, so the CLI looks for the
 // one running now.
 fn running_daemon(cli, socket, relaunched):
     if relaunched:
-        stdout, stderr, code = quiet $`env -u MUSTER_SOCKET {cli} daemons --json` catch:
+        stdout, stderr, code = quiet $`env -u ZENO_SOCKET {cli} daemons --json` catch:
             return ["", 0, false]
     else:
         stdout, stderr, code = quiet $`{cli} daemons --json` catch:
@@ -164,7 +164,7 @@ fn running_daemon(cli, socket, relaunched):
     return ["", 0, false]
 
 fn developer_id():
-    chosen = get_env("MUSTER_SIGN_IDENTITY")
+    chosen = get_env("ZENO_SIGN_IDENTITY")
     if chosen != "":
         return chosen
     found = []
@@ -185,7 +185,7 @@ fn installed_now(app):
     if identity[1] == "":
         fail(["{app}'s daemon did not say which install it belongs to.",
               "Impact: a build for the wrong install would start an empty daemon beside the one",
-              "holding every agent. Check that {app} is a Muster bundle."])
+              "holding every agent. Check that {app} is a Zeno bundle."])
     return [true, plist_version(app), identity[1]]
 
 // A bundle that is not newer than the installed app and the running daemon, by the handover's
@@ -207,9 +207,9 @@ fn cargo_version(text):
 // ---------------------------------------------------------------------------------------
 
 step("what is installed")
-home = get_env("MUSTER_HOME")
+home = get_env("ZENO_HOME")
 if home == "":
-    home = "{get_env('HOME')}/.muster"
+    home = "{get_env('HOME')}/.zeno"
 
 now = installed_now(app)
 installed = now[0]
@@ -221,7 +221,7 @@ else:
     print("Nothing is installed at {app}, so this installs it for install {install}.")
 
 socket = "{home}/daemon/{install}.sock"
-cli = installed ? "{app}/Contents/MacOS/muster-cli" : "muster"
+cli = installed ? "{app}/Contents/MacOS/zeno-cli" : "zeno"
 running = running_daemon(cli, socket, false)
 running_version = running[0]
 before_panes = running[1]
@@ -236,26 +236,26 @@ else:
 if bundle == "":
     repo = quiet $`git rev-parse --show-toplevel`.stdout.trim() catch:
         fail(["This is not inside a git checkout, so there is nothing to build.",
-              "Run it from a Muster checkout, or pass --bundle to install one already built."])
+              "Run it from a Zeno checkout, or pass --bundle to install one already built."])
     if not quiet $`test -x {repo}/dev`.ok:
-        fail(["{repo} is not a Muster checkout: it has no ./dev to build with."])
+        fail(["{repo} is not a Zeno checkout: it has no ./dev to build with."])
     sha = quiet $`git -C {repo} rev-parse --verify --quiet {rev}^0`.stdout.trim() catch:
         fail(["{rev} names no commit in {repo}."])
     cargo = quiet $`git -C {repo} show {sha}:Cargo.toml`.stdout
     base_cargo = cargo_version(cargo)
     target = next_dev(highest([base_cargo, installed_version, running_version]))
     identity = developer_id()
-    staging = "{get_env('TMPDIR').trim_suffix('/')}/muster-install"
+    staging = "{get_env('TMPDIR').trim_suffix('/')}/zeno-install"
 
     step("the build")
     print("{rev} ({sha[:10]}) builds as {target}: one patch past the highest of Cargo.toml's")
     print("{base_cargo}, the installed {installed_version or 'nothing'} and the running daemon's {running_version or 'unknown'}.")
-    print("MUSTER_INSTALL={install}, so it takes over {socket}.")
+    print("ZENO_INSTALL={install}, so it takes over {socket}.")
     if identity != "":
         print("Signed with {identity}.")
     else:
         print(yellow("No Developer ID in this keychain, so the build is signed ad hoc: every"))
-        print(yellow("permission granted to Muster is asked for again after the swap."))
+        print(yellow("permission granted to Zeno is asked for again after the swap."))
     gib = free_gib(get_env("TMPDIR"))
     print("Built in a directory of its own under {staging}, where the bundle waits once the")
     print("build's worktree is removed.")
@@ -272,7 +272,7 @@ if bundle == "":
     quiet $`mkdir -p {staging}`
     run = quiet $`mktemp -d {staging}/run-XXXXXX`.stdout.trim()
     build = "{run}/build"
-    staged = "{run}/Muster.app"
+    staged = "{run}/Zeno.app"
     $`git -C {repo} worktree add --detach {build} {sha}`
     // Built in here rather than in the build cache, where nothing would delete the output of a
     // worktree that is gone once the bundle is.
@@ -291,11 +291,11 @@ if bundle == "":
               "The build worktree is left in place."])
     write_file("{build}/Cargo.toml", built_cargo.replace("\nversion = \"{base_cargo}\"\n", "\nversion = \"{target}\"\n"))
 
-    $`cd {build} && MUSTER_INSTALL={install} MUSTER_SIGN_IDENTITY={identity} ./dev --bundle` catch:
+    $`cd {build} && ZENO_INSTALL={install} ZENO_SIGN_IDENTITY={identity} ./dev --bundle` catch:
         fail(["The bundle did not build. Its worktree is left at {build}; remove it with",
               "  git -C {repo} worktree remove --force {build}",
               "Nothing installed was touched."])
-    $`ditto {build}/.build/muster.app {staged}`
+    $`ditto {build}/.build/zeno.app {staged}`
     $`git -C {repo} worktree remove --force {build}`
     print("Built {staged}.")
 else:
@@ -306,16 +306,16 @@ else:
 
 // Checked whether this run built it or was handed it: a bundle of another install starts a
 // daemon of its own, and one that is not newer is not handed the panes.
-cli_says = quiet $`{staged}/Contents/MacOS/muster-cli --version`.stdout.trim() catch:
+cli_says = quiet $`{staged}/Contents/MacOS/zeno-cli --version`.stdout.trim() catch:
     cli_says = ""
 staged_identity = daemon_identity(staged, true)
-if cli_says != "muster {target}" or staged_identity[0] != target:
+if cli_says != "zeno {target}" or staged_identity[0] != target:
     fail(["{staged} disagrees with itself about its version: Info.plist says {target}, its CLI",
           "'{cli_says}', its daemon '{staged_identity[0]}'. Build it again."])
 if staged_identity[1] != install:
     fail(["{staged} is built for install {staged_identity[1]}, and {app} is install {install}.",
           "Impact: it would start an empty daemon beside the one holding every agent.",
-          "Build it with MUSTER_INSTALL={install}, which this script does when it builds."])
+          "Build it with ZENO_INSTALL={install}, which this script does when it builds."])
 refuse_unless_newer(target, [installed_version, running_version])
 
 if dry_run:
@@ -324,7 +324,7 @@ if dry_run:
 
 step("the swap")
 if installed:
-    print("A Muster running from {app} quits, the app moves aside named for its version, and")
+    print("A Zeno running from {app} quits, the app moves aside named for its version, and")
     print("{target} takes its place and opens.")
     print("Every agent keeps running: the new daemon is handed the panes.")
 else:
@@ -353,7 +353,7 @@ installed_version = now[1]
 if installed and now[2] != install:
     fail(["{app} is now install {now[2]}, and {staged} was checked against install {install}.",
           "Something replaced it during this run. Run this again."])
-cli = installed ? "{app}/Contents/MacOS/muster-cli" : "muster"
+cli = installed ? "{app}/Contents/MacOS/zeno-cli" : "zeno"
 running = running_daemon(cli, socket, false)
 running_version = running[0]
 before_panes = running[1]
@@ -392,7 +392,7 @@ if not quit:
     print("Nothing was running from {app}, so nothing was quit or opened.")
 else:
     step("the handover")
-    new_cli = "{app}/Contents/MacOS/muster-cli"
+    new_cli = "{app}/Contents/MacOS/zeno-cli"
     seen = ["", 0, false]
     waited = 0
     while waited < 90 and not (seen[2] and seen[0] == target):
@@ -401,11 +401,11 @@ else:
         seen = running_daemon(new_cli, socket, true)
     if seen[0] != target:
         print_err(yellow("The window does not yet say its daemon is {target} ({seen[0] or 'no answer'})."))
-        print_err("Check with: muster daemons. The handover may still be under way, or the new app")
+        print_err("Check with: zeno daemons. The handover may still be under way, or the new app")
         print_err("may have adopted the old daemon as it is; its roster says which.")
     else if seen[1] < before_panes:
         print_err(yellow("The daemon is {target} and holds {seen[1]} pane(s), where it held {before_panes}."))
-        print_err("Check with: muster window, and the roster's problems.")
+        print_err("Check with: zeno window, and the roster's problems.")
     else:
         print(green("The daemon is {target} and holds all {seen[1]} pane(s)."))
 
@@ -414,10 +414,10 @@ if bundle == "":
 
 print("\n{app} is {target}.")
 if installed:
-    print("The previous app is {aside}; to go back, quit Muster and move it back.")
+    print("The previous app is {aside}; to go back, quit Zeno and move it back.")
 if quit:
     print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
     reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:
-        "See muster docs harnesses for adapter setup."
+        "See zeno docs harnesses for adapter setup."
     if reminders != "":
         print(reminders)

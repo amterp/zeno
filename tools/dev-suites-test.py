@@ -45,7 +45,7 @@ esac
 """
 
 # One copy for every check: macOS scans a new executable before it first runs it, one at a time.
-COMMANDS = tempfile.TemporaryDirectory(prefix="muster-dev-suites-commands-")
+COMMANDS = tempfile.TemporaryDirectory(prefix="zeno-dev-suites-commands-")
 for name in ("cargo", "swift"):
     Path(COMMANDS.name, name).write_text(COMMAND_STUB)
     Path(COMMANDS.name, name).chmod(0o755)
@@ -59,7 +59,7 @@ class Ran:
         phase = source[
             source.index('if test:\n    announce("test")\n') : source.index('if contract:\n    announce(')
         ]
-        with tempfile.TemporaryDirectory(prefix="muster-dev-suites-") as directory:
+        with tempfile.TemporaryDirectory(prefix="zeno-dev-suites-") as directory:
             root = Path(directory)
             (root / "tools").mkdir()
             (root / "tools/test_environment.py").symlink_to(REPO / "tools/test_environment.py")
@@ -174,12 +174,12 @@ ALWAYS = ["launch-time", "corpus-lint", "test-mods", "licenses"]
 
 
 def a_changed_run_runs_the_packages_chosen():
-    ran = Ran(chosen=chosen("muster-cli", "muster-core"))
+    ran = Ran(chosen=chosen("zeno-cli", "zeno-core"))
     expect(ran.code == 0 and ran.went_on, ran)
-    expect(ran.ran == [*ALWAYS, "run-tests --package=muster-cli --package=muster-core"], ran)
-    ran = Ran(chosen=chosen("muster-daemon", modules=["muster-daemon:daemon::waits"]))
-    expect(ran.ran == [*ALWAYS, "run-tests --package=muster-daemon --module=muster-daemon:daemon::waits"], ran)
-    ran = Ran("run-tests", chosen=chosen("muster-cli"))
+    expect(ran.ran == [*ALWAYS, "run-tests --package=zeno-cli --package=zeno-core"], ran)
+    ran = Ran(chosen=chosen("zeno-daemon", modules=["zeno-daemon:daemon::waits"]))
+    expect(ran.ran == [*ALWAYS, "run-tests --package=zeno-daemon --module=zeno-daemon:daemon::waits"], ran)
+    ran = Ran("run-tests", chosen=chosen("zeno-cli"))
     expect(ran.code == 1 and "failed: the Rust suite" in ran.verdict, ran)
 
 
@@ -198,11 +198,11 @@ def a_changed_run_that_chose_no_suite_runs_none():
 
 def a_changed_run_counts_the_skipped_tests_when_they_may_differ():
     count = "cargo test --workspace -- --list --ignored"
-    ran = Ran(chosen=chosen("muster-cli", count_skipped=True))
-    expect(ran.code == 0 and ran.ran == [*ALWAYS, count, "run-tests --package=muster-cli"], ran)
-    ran = Ran("an ignored test", chosen=chosen("muster-cli", count_skipped=True))
+    ran = Ran(chosen=chosen("zeno-cli", count_skipped=True))
+    expect(ran.code == 0 and ran.ran == [*ALWAYS, count, "run-tests --package=zeno-cli"], ran)
+    ran = Ran("an ignored test", chosen=chosen("zeno-cli", count_skipped=True))
     expect(ran.code == 1 and "failed: the check on skipped Rust tests" in ran.verdict, ran)
-    expect("an_ignored_test" in ran.stderr and "run-tests --package=muster-cli" in ran.ran, ran)
+    expect("an_ignored_test" in ran.stderr and "run-tests --package=zeno-cli" in ran.ran, ran)
     ran = Ran(count, chosen=chosen(count_skipped=True))
     expect(ran.code == 1 and "failed: Rust test discovery" in ran.verdict, ran)
 

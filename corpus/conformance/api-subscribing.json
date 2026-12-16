@@ -1,7 +1,7 @@
 {
   "concept": "api-subscribing",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, section 3; proto/muster_api.proto, its header's Subscribing",
+  "citation": "docs/mip/0010-api-for-other-tools.md, section 3; proto/zeno_api.proto, its header's Subscribing",
   "why": "`api.subscribe` answers with a snapshot and then sends every later event, numbered per subscription in an epoch of its own, so a client knows it has missed nothing by the numbers alone. A client's whole model of the daemon rests on these rules, and they hold for every topic, so they are pinned here rather than in each topic's file. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {

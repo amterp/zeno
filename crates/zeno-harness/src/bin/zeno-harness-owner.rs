@@ -1,0 +1,46 @@
+//! Starts test daemons with panes the way a test does, says the pid of every process it started,
+//! and waits to be killed: the process `tests/ending.rs` kills without letting it clean up.
+//!
+//! Usage: zeno-harness-owner <zeno-daemon>
+//!
+//! Prints one `pid <pid>` line per daemon and pane shell, then `ready`.
+
+use std::io::Write;
+
+use zeno_harness::Daemon;
+use zeno_harness::requests::pane_with_pid;
+
+fn main() {
+    let binary = std::env::args().nth(1).expect("usage: zeno-harness-owner <zeno-daemon>");
+    let mut pids = Vec::new();
+
+    let first = Daemon::start(&binary);
+    let mut control = first.connect();
+    pids.push(pane_with_pid(&mut control, "p1", false));
+    pids.push(pane_with_pid(&mut control, "p2", true));
+    pids.push(first.pid().cast_signed());
+
+    // A handoff's successor is started by the daemon, in a session of its own, so it is
+    // neither this process's child nor in its process group.
+    let mut handed_over = Daemon::start(&binary);
+    pids.push(pane_with_pid(&mut handed_over.connect(), "p3", true));
+    let answer = handed_over.replace(None);
+    assert_eq!(
+        answer.outcome(),
+        zeno_daemon_proto::Outcome::Done,
+        "the handoff: {}",
+        answer.reason
+    );
+    pids.push(handed_over.pid().cast_signed());
+
+    let mut out = std::io::stdout().lock();
+    for pid in pids {
+        writeln!(out, "pid {pid}").unwrap();
+    }
+    writeln!(out, "ready").unwrap();
+    out.flush().unwrap();
+    drop(out);
+    loop {
+        std::thread::park();
+    }
+}

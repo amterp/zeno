@@ -14,11 +14,11 @@ related: 1, 3
 
 ## Summary
 
-Agents send each other messages through a service inside `muster-daemon`. An agent posts with
-`muster msg post`; the daemon appends the message to a log, works out which participants it
+Agents send each other messages through a service inside `zeno-daemon`. An agent posts with
+`zeno msg post`; the daemon appends the message to a log, works out which participants it
 should wake, and wakes each one through whatever that agent can be woken by: Claude Code's
 inbox socket, the agent's own hooks, or, as a last resort, one short line typed into its pane.
-The woken agent fetches the text with `muster msg read`. No agent waits inside a blocking call,
+The woken agent fetches the text with `zeno msg read`. No agent waits inside a blocking call,
 which is what stranded the agents of council v1 (`amterp/council`, the tool this replaces), and
 no message body travels through a keyboard, so a message of any length arrives intact.
 
@@ -30,12 +30,12 @@ about how a council should behave, including who directs it and when to stop tal
 skills.
 
 Across machines, each group has one home daemon, which numbers and stores its log; other daemons
-forward posts to it over the ssh socket forwarding Muster already runs. Presence is the agent
-state the daemon already detects. For messages, `muster msg post` replaces `muster pane send`,
+forward posts to it over the ssh socket forwarding Zeno already runs. Presence is the agent
+state the daemon already detects. For messages, `zeno msg post` replaces `zeno pane send`,
 which stays as the way to type into a pane.
 
 The messaging code is a crate with no knowledge of panes, so an agent in a plain terminal, never
-in a pane, joins the same way a pane agent does, and nothing in Muster's core depends on it.
+in a pane, joins the same way a pane agent does, and nothing in Zeno's core depends on it.
 
 ## Decisions for amterp
 
@@ -45,9 +45,9 @@ proposed as decided.
 
 **1. How the human reads and writes messages.**
 
-- (a) A transcript in an ordinary pane (`muster msg log --follow`), posting with `muster msg
+- (a) A transcript in an ordinary pane (`zeno msg log --follow`), posting with `zeno msg
   post`, and a notification through attention routing for every message that wakes the human.
-  The transcript pane has since been replaced by the group's conversation, drawn by Muster
+  The transcript pane has since been replaced by the group's conversation, drawn by Zeno
   (MIP-9).
 - (b) (a), plus a groups section in the sidebar with an unread count per group and a badge for
   messages addressed to the human.
@@ -71,17 +71,17 @@ agents that rely on them.
 
 **3. The verb namespace, and what runs the verbs on Linux.**
 
-- (a) `muster msg <verb>` on both platforms, with the `muster` CLI built for Linux and installed
-  to `~/.muster/bin/muster` by the install that places the daemon. `muster-cli` is already a pure
+- (a) `zeno msg <verb>` on both platforms, with the `zeno` CLI built for Linux and installed
+  to `~/.zeno/bin/zeno` by the install that places the daemon. `zeno-cli` is already a pure
   client (clap, prost and generated types, no libghostty), so a musl build is small.
-- (b) Top-level verbs: `muster post`, `muster read`, `muster who`.
-- (c) Subcommands of the daemon binary, `muster-daemon msg <verb>`, following the `report`
+- (b) Top-level verbs: `zeno post`, `zeno read`, `zeno who`.
+- (c) Subcommands of the daemon binary, `zeno-daemon msg <verb>`, following the `report`
   subcommand an agent already uses to report facts about itself (MIP-3 section 2,
-  `crates/muster-daemon/src/report.rs`).
+  `crates/zeno-daemon/src/report.rs`).
 - (d) A separate binary.
 
 Recommendation: (a). An agent learns one command name on every machine, and `msg` keeps `read` from
-colliding with `pane read`. A Linux `muster` is also one of the two pieces kan `a_29e9be7aQ` needs;
+colliding with `pane read`. A Linux `zeno` is also one of the two pieces kan `a_29e9be7aQ` needs;
 the other is forwarding the window's socket. If (a) is taken, `report`, a subcommand of the daemon
 binary today, would move beside these for the same reason. Close to one-way: skills, hook
 configurations and agents' habits will spell the verbs, and renaming them means a transition period.
@@ -103,9 +103,9 @@ link is a socket path either way, and the daemon-to-daemon protocol is the same.
 
 ## Context / Motivation
 
-### What `muster pane send` cannot do
+### What `zeno pane send` cannot do
 
-`muster pane send` types into a PTY, which is right for a keystroke and wrong for a message. A
+`zeno pane send` types into a PTY, which is right for a keystroke and wrong for a message. A
 Return that arrives mid-paste submits the fragment so far. Claude Code folds a long paste into a
 `[Pasted text #N]` placeholder that waits for a person's Return (measured at 1583 bytes,
 `docs/cli/limits.md`). A pane showing a dialog answers its first option to any Return. Exit 0
@@ -142,35 +142,35 @@ What worked and is kept: one append-only log that agents and the human read alik
 joiners catch up; the guard; text framed for a model, with a start and end marker per message;
 explicit addressing; the human as a light participant whose few posts steered whole sessions; a
 skill carried in `--help`, and errors that name the next command. Every real participant ran in a
-plain terminal, never in a Muster pane, so an agent outside a pane must join as easily as one
+plain terminal, never in a Zeno pane, so an agent outside a pane must join as easily as one
 inside. v1's code is not carried.
 
 ### What MIP-3 changed
 
-Kan `a_2Rtd0Ed0l` assumed the message service would be Muster's first daemon, beside herdr. MIP-3
-replaces herdr with `muster-daemon`, one per machine per install, speaking protobuf over a Unix
-socket, copied from the app bundle onto a devenv, and running inside `MusterSessions.app` on the
+Kan `a_2Rtd0Ed0l` assumed the message service would be Zeno's first daemon, beside herdr. MIP-3
+replaces herdr with `zeno-daemon`, one per machine per install, speaking protobuf over a Unix
+socket, copied from the app bundle onto a devenv, and running inside `ZenoSessions.app` on the
 Mac. Agent detection lives in it, and so do the facts an agent reports about itself (MIP-3 section
-2), with the daemon's executable and socket named in every pane's environment as `MUSTER_DAEMON` and
-`MUSTER_DAEMON_SOCKET`. MIP-3 section 11 already leaves room: requests are namespaced by service,
+2), with the daemon's executable and socket named in every pane's environment as `ZENO_DAEMON` and
+`ZENO_DAEMON_SOCKET`. MIP-3 section 11 already leaves room: requests are namespaced by service,
 and a message service is "one more crate, depending on nothing about panes, hosted by
-`muster-daemon` and never depended on by `muster-core`".
+`zeno-daemon` and never depended on by `zeno-core`".
 
 ## Decision
 
-### 1. The service lives in `muster-daemon`, as a crate that knows nothing of panes
+### 1. The service lives in `zeno-daemon`, as a crate that knows nothing of panes
 
-The message service is a crate, `muster-msg`, hosted by `muster-daemon` and reached on the
+The message service is a crate, `zeno-msg`, hosted by `zeno-daemon` and reached on the
 daemon's socket under the `msg.*` namespace. It holds participants, groups, policy, logs, cursors
 and delivery, and names no pane, tab or window. Everything machine- or harness-shaped reaches it
-through four traits it defines: wake, presence, store, and peer link. `muster-daemon` implements
+through four traits it defines: wake, presence, store, and peer link. `zeno-daemon` implements
 them over its panes, its detection and its disk; the crate's own tests implement them in memory.
 
-`muster-daemon` depends on `muster-msg`, and nothing depends the other way. `muster-core` depends
+`zeno-daemon` depends on `zeno-msg`, and nothing depends the other way. `zeno-core` depends
 on neither, and sees messaging only as `msg.*` events that the seam's daemon client turns into
-attention events and view state. A process that is not in a pane, and is not Muster, joins over
-the same socket: the CLI finds it from `MUSTER_DAEMON_SOCKET` when set, and otherwise at
-`~/.muster/daemon/<install>.sock`, with the install name compiled in (MIP-3 section 1).
+attention events and view state. A process that is not in a pane, and is not Zeno, joins over
+the same socket: the CLI finds it from `ZENO_DAEMON_SOCKET` when set, and otherwise at
+`~/.zeno/daemon/<install>.sock`, with the install name compiled in (MIP-3 section 1).
 
 If no daemon is running, any `msg` verb starts one the way the app does: through Launch Services
 on the Mac, with `setsid` on Linux. A daemon that starts restores its persisted tabs with a shell
@@ -211,9 +211,9 @@ a skill.
 
 ### 3. Joining, and who a caller is
 
-`muster msg join --name critic --group review` registers the caller as participant `critic` and
+`zeno msg join --name critic --group review` registers the caller as participant `critic` and
 adds it to `review`, creating the group if it does not exist. The caller hands over every wake
-address in its own environment: Claude Code's `CLAUDE_CODE_MESSAGING_SOCKET` and `MUSTER_PANE`;
+address in its own environment: Claude Code's `CLAUDE_CODE_MESSAGING_SOCKET` and `ZENO_PANE`;
 Not `CLAUDE_CODE_MESSAGING_TOKEN`: it
 verifies nothing when the daemon sends it (`docs/observations/claude-code-2.1.283.md`), so the
 daemon never holds the secret. The verb runs inside the agent's session and inherits the
@@ -222,7 +222,7 @@ has not joined registers it the same way, under a default name.
 
 **The default name is the last part of the caller's working directory**, with `-2`, `-3` added
 while a live participant holds it, and a gone holder's name taken over as `join` would. Parallel
-agents already sit in distinct worktrees (`muster-1` to `muster-5`), so that is the name a person
+agents already sit in distinct worktrees (`zeno-1` to `zeno-5`), so that is the name a person
 would use for each, and it never refuses. Claude's session name is not in a Bash call's
 environment, and requiring `--name` first would make an agent's first `read` fail. From stage 2 a
 pane's label takes precedence, since a person chose it.
@@ -233,14 +233,14 @@ again. A caller carrying no address, such as a script, moves nothing, so it may 
 
 Every verb identifies its caller by the first of: `--as NAME`; a session address a wake adapter
 recognizes, such as Claude's socket path, which is the same in every Bash call, whereas a variable
-exported in one Bash call is gone in the next; or `MUSTER_PANE`, when detection has found an agent
+exported in one Bash call is gone in the next; or `ZENO_PANE`, when detection has found an agent
 in that pane. A caller carrying none of these is the human (section 10): a person's own shell, in
 a pane or not, has no agent identity. Every verb also refreshes the caller's wake addresses, so a
 participant known only by its pane gains Claude's socket the first time it runs any verb from
 inside Claude.
 
 Names are not authentication. The daemon trusts every process of the user it runs as, the same
-boundary Claude Code draws around its inbox socket and Muster around `MUSTER_SOCKET`.
+boundary Claude Code draws around its inbox socket and Zeno around `ZENO_SOCKET`.
 
 **Coming back.** A resumed agent has new addresses. Joining with the name of a participant that is
 gone takes it over, cursors included. Joining with the name of one that is alive is refused, and
@@ -254,15 +254,15 @@ for one anyway. A pane identifies the caller running a command in it only once a
 there, since a person's shell in a pane is the human. A pane's label does not name the
 participant: labels hold emoji and spaces that names cannot, and the integrator already has the
 pane name in hand.
-That is what lets `msg post` replace `pane send` for an agent started by `muster pane new --run
+That is what lets `msg post` replace `pane send` for an agent started by `zeno pane new --run
 claude`, which has joined nothing (section 14).
 
 ### 4. Posting, reading, and the stale-context guard
 
 ```
-muster msg post --group review "The parser change is in; rebase before touching lexer.rs."
-muster msg post --group review --to builder --file findings.md
-muster msg read
+zeno msg post --group review "The parser change is in; rebase before touching lexer.rs."
+zeno msg post --group review --to builder --file findings.md
+zeno msg read
 ```
 
 `post` answers with the message's number and whom it woke:
@@ -293,12 +293,12 @@ Take the lexer; leave the parser to critic.
 
 Joins, leaves and policy changes appear in `read` as one-line notices and do not count as unread.
 v1's lock counted them, so every join made every pending post stale. As built, neither does a
-message `@muster` addresses to other members (MIP-7): a helper's maker told that the helper is
+message `@zeno` addresses to other members (MIP-7): a helper's maker told that the helper is
 blocked made the helper's next report to it refused, over a message about the helper that the
 helper had no need to read.
 
 **The guard.** `post` to a group is refused while its author has unread messages there, and the
-refusal says how many and to run `muster msg read --group review`. The post carries the author's
+refusal says how many and to run `zeno msg read --group review`. The post carries the author's
 cursor, and the home daemon compares it with the log's head as it appends, so the check holds
 across machines without the agent counting anything. There is no override: an agent that meant to
 post anyway reads first, which costs one call.
@@ -309,7 +309,7 @@ look, or in a banner, which moves nothing, and the daemon cannot see which they 
 Held to the guard, a human answering a banner would be refused for messages they had not opened
 and that need not bear on the reply. Agents keep it.
 
-`muster msg log --group review [--since N] [--follow]` prints the group's log and moves no cursor,
+`zeno msg log --group review [--since N] [--follow]` prints the group's log and moves no cursor,
 for an agent catching up on history from before it joined. The human reads a group in its
 conversation (MIP-9).
 
@@ -342,7 +342,7 @@ a ring already on its way.
 **The wake text is a notice, not the message:**
 
 ```
-[muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
+[zeno] review: 3 new (#40-42), 1 to you, from director, critic. Read: zeno msg read --group review
 ```
 
 It carries the range because Claude Code drops identical repeats arriving within a short window
@@ -363,13 +363,13 @@ between turns names the read plainly, since a model told to read "before you go 
 else to go on to has been seen reading a brief and doing nothing more:
 
 ```
-[muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review
+[zeno] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: zeno msg read --group review
 ```
 
 ### 6. Wake adapters
 
 Three adapters, tried in this order; the first whose address is present and alive delivers. None
-of them is Muster assuming a harness: each is one thing Muster supports, in the sense of kan
+of them is Zeno assuming a harness: each is one thing Zeno supports, in the sense of kan
 `a_2AJS0Xz7I`, and the doorbell works for any harness in a pane whose manifest can read its
 empty prompt, which as built is Claude Code's alone.
 
@@ -382,7 +382,7 @@ remains the adapter for a session outside any pane.
 **Hooks.** For a harness whose hooks can run a command and hand its output to the model. As
 built since 2026-12, the hooks are each harness's plugin hooks in `extras/harnesses/`, in every
 session that has the plugin, not an opt-in snippet. After every tool call the plugin's report,
-`muster-daemon report --read-messages at-work`, reads on the same connection the agent's messages
+`zeno-daemon report --read-messages at-work`, reads on the same connection the agent's messages
 from each group holding one delivered at once (section 8) and prints them, which the hook hands
 the model: Claude Code's exits 2 with them on stderr, Codex's returns them as
 `additionalContext`. A group whose unread posts all wait for idle stays unread for the doorbell.
@@ -406,7 +406,7 @@ agent whose harness has no such hook, and an idle agent fall back to the doorbel
 last read is kept in memory only, so after a daemon restart its next tool call counts again.
 
 Superseded: until 2026-12 the hooks were a snippet a session opted into, `messaging-hooks.json`,
-with a `Stop` hook running `muster msg wait --due` as an `asyncRewake` hook to start the next turn,
+with a `Stop` hook running `zeno msg wait --due` as an `asyncRewake` hook to start the next turn,
 and `join --pull` marking a participant as fetching. Every session reporting with the plugin made
 the per-pane rule above possible, and the doorbell already wakes an idle agent, so `--pull`,
 `--due` and the `Stop` hook went.
@@ -547,7 +547,7 @@ A participant is working, blocked, idle, done, alive, or gone:
   For the doorbell a pane is in one of four states. It **rings** when an agent is there and its
   manifest has a prompt rule. It has **no prompt** when an agent is there without one: the post
   says `its prompt cannot be read`, and the agent counts as not live. An **agent is to come**
-  while the pane has no agent and was opened under 30 seconds ago, so that `muster pane new --run
+  while the pane has no agent and was opened under 30 seconds ago, so that `zeno pane new --run
   claude` followed at once by a post defers the ring (`rung once an agent is found`) rather than
   losing it. Otherwise it has **no agent**: an older pane whose agent never came or has exited,
   or one that has closed (`no agent in its pane`).
@@ -556,7 +556,7 @@ A participant is working, blocked, idle, done, alive, or gone:
 - **With hooks only**: alive while a `wait` is connected or a hook has run in the last few minutes
   (five, as built).
 
-Each daemon computes presence for its own participants, so `muster msg who` and a post's answer
+Each daemon computes presence for its own participants, so `zeno msg who` and a post's answer
 show every member of a group, whichever machine it is on. As built, a daemon asks the other
 machine's for its members when an answer needs them rather than being sent changes: `who` asks,
 and a post's answer carries what each machine's daemon did for its own members when it took the
@@ -587,12 +587,12 @@ paused = false
 
 Under that policy the director's unaddressed post wakes every member but the human, a member's
 wakes only the director, a member may address only the director or the human, the director and
-the human may address anyone, and only those two may add or remove a member, including the member itself: `muster msg leave` is refused with a message naming
+the human may address anyone, and only those two may add or remove a member, including the member itself: `zeno msg leave` is refused with a message naming
 who may dismiss it. `@human` is the reserved name for the human (section 10), so a preset works
 for whoever runs it.
 
-`muster msg group new review --policy directed.toml` convenes a group, `muster msg group set`
-changes a field, and `muster msg pause review` and `resume` set `paused`. The `membership` list
+`zeno msg group new review --policy directed.toml` convenes a group, `zeno msg group set`
+changes a field, and `zeno msg pause review` and `resume` set `paused`. The `membership` list
 also decides who may change the policy, and every change is a notice in the log.
 
 As built in stage 4:
@@ -687,7 +687,7 @@ human, raises a notification naming its author, and choosing it shows the group'
 "concisely summarize what exactly you need input on". Addressing the human, or a ring set that
 includes the human, is now the only thing that interrupts.
 
-The human posts from a conversation's message box or with `muster msg post` from any shell of
+The human posts from a conversation's message box or with `zeno msg post` from any shell of
 their own, which section 3 attributes to the human, including long text with `--file` or stdin.
 With the app closed, messages to the human wait unread and notify at the next launch. Anything
 beyond that is Decision 1.
@@ -710,11 +710,11 @@ As built in stage 3, under Decision 1 (a):
   sidebar, or ⌘⇧A shows the group's conversation in place of the window's panes (MIP-9, section
   1). The conversation in the focused window in front is the human reading the group: the
   window reads it for them, and the banner comes down once the daemon says nothing waits; a
-  message that arrives while it is read raises nothing. `muster msg open --group G`, added
+  message that arrives while it is read raises nothing. `zeno msg open --group G`, added
   after stage 5, sends the window the same request, naming no daemon, which the window reads
   as the one on its own machine: the human's home, where a group kept elsewhere is followed by
   its full name. It is the one msg verb that asks the window, and answers with the window. As
-  built in stage 3 this was the transcript, a pane running `muster msg log --group G --follow`
+  built in stage 3 this was the transcript, a pane running `zeno msg log --group G --follow`
   found by that command or opened in a new tab, which MIP-9 replaced; a pane running it now is
   an ordinary pane and reads nothing for the human.
 - **The sidebar lists the human's groups**, added afterwards as Decision 1 (b). Under the tabs, a
@@ -725,7 +725,7 @@ As built in stage 3, under Decision 1 (a):
   a group joined is told of before anything is posted there. A group kept on another machine is
   listed by its replica's full name once the replica exists here. The core puts the groups in
   one list for the whole app, and the shell draws it. A row's right-click leaves the group or
-  deletes it, asking the daemon that listed it as `muster msg leave` and `group delete` from the
+  deletes it, asking the daemon that listed it as `zeno msg leave` and `group delete` from the
   human's shell would; leaving is what takes a group off the list.
 - **The human's home publishes.** For a group homed elsewhere, the home daemon's replica wakes
   the human the way a local post does (section 11), and a window takes what waits for the human
@@ -874,7 +874,7 @@ A crash during an append leaves a last line with no newline, which was a post ne
 Loading cuts it off, so the next append starts on a line of its own, and a cursor past its log's
 head is brought back to it.
 
-Logs are kept until the group is deleted (`muster msg group delete`). `muster msg groups` lists
+Logs are kept until the group is deleted (`zeno msg group delete`). `zeno msg groups` lists
 the groups this machine is home to or replicates, with size and last activity. As built,
 `groups` lists each group's members and whether it is paused, and `group delete` removes the
 log (section 8).
@@ -885,7 +885,7 @@ rule that keeps what a person types out of it.
 
 ### 13. The verbs, and where they live
 
-All under `muster msg` (Decision 3), each with `--json`:
+All under `zeno msg` (Decision 3), each with `--json`:
 
 | verb | does |
 |---|---|
@@ -907,33 +907,33 @@ All under `muster msg` (Decision 3), each with `--json`:
 ends the older one, so at most one runs. An agent that runs `wait` in the foreground has rebuilt
 v1's `await`, and the skill says so.
 
-The verbs send `msg.*` requests from `muster_daemon.proto`, so the CLI gains a connection to the
+The verbs send `msg.*` requests from `zeno_daemon.proto`, so the CLI gains a connection to the
 daemon beside its connection to the window. The app's view of messages and a post from the window
 send the same requests, so GUI, CLI and agents share one path. That path runs through the daemon
 rather than through the core, because messaging must work with no window open. This departs from
 `CLAUDE.md`'s "every action runs through one shared path" as the core has meant it until now, and
 keeps its purpose, parity by construction.
 
-On Linux the verbs come from a musl build of `muster-cli`, bundled beside the Linux daemons and
-installed to `~/.muster/bin/muster` by the same install that places the daemon. Window verbs there
-exit 3, "no window to ask", until `a_29e9be7aQ` forwards a window's socket. `muster msg --help`
-carries the protocol and `muster docs msg` the reference.
+On Linux the verbs come from a musl build of `zeno-cli`, bundled beside the Linux daemons and
+installed to `~/.zeno/bin/zeno` by the same install that places the daemon. Window verbs there
+exit 3, "no window to ask", until `a_29e9be7aQ` forwards a window's socket. `zeno msg --help`
+carries the protocol and `zeno docs msg` the reference.
 
-### 14. What happens to `muster pane send`
+### 14. What happens to `zeno pane send`
 
 `pane send` stays as the keyboard: how a script answers a prompt or drives a full-screen program.
-For telling an agent something it stops being the recommended path. `muster docs agents` and
-`extras/skill/SKILL.md` point at `muster msg post --to <pane>`, and `docs/cli/limits.md` keeps its
+For telling an agent something it stops being the recommended path. `zeno docs agents` and
+`extras/skill/SKILL.md` point at `zeno msg post --to <pane>`, and `docs/cli/limits.md` keeps its
 account of the keyboard's limits under typing into a pane. The integrator flow becomes:
 
 ```
-muster pane new --down --run claude --name "🤖 A"     # prints p1w3r07bsd
-muster msg post --to p1w3r07bsd --file brief.md
+zeno pane new --down --run claude --name "🤖 A"     # prints p1w3r07bsd
+zeno msg post --to p1w3r07bsd --file brief.md
 ```
 
 The integrator's `post` registers it (section 3). The doorbell rings the new agent once its
 prompt shows, empty. A Claude Code that opens on its trust dialog is not at its prompt, so the
-ring waits for whoever answers the dialog; the doorbell never does. The agent then runs `muster
+ring waits for whoever answers the dialog; the doorbell never does. The agent then runs `zeno
 msg read`, and the brief arrives whole however long it is. Its answer is a message that wakes the integrator, rather than a `pane read` of its screen.
 `./dev --claude-code` runs this flow against the Claude Code installed here, with a 20 KB brief
 and the worker bypassing permission prompts. When its trust dialog shows, the test checks that
@@ -944,12 +944,12 @@ nothing is rung while it is up, then answers it as a person would.
 Policy and delivery are functions of a log, a policy and presence, so they are conformance cases
 in `corpus/conformance/messaging.json`: given members, presence, a policy and a post, the expected
 append, refusal or wakes. Each row of the v1 table that policy or delivery answers is a named case.
-`muster-msg` runs them with in-memory adapters and no daemon. The file's `v1` rows name the case
+`zeno-msg` runs them with in-memory adapters and no daemon. The file's `v1` rows name the case
 for each row of that table, or where a row is answered instead, and a test fails when they and
 the table disagree.
 
 The daemon tier runs the real daemon with its store in the test's scratch directory, so no test
-writes to a real `~/.muster`. Claude Code's inbox socket is an outside behavior, so it gets an
+writes to a real `~/.zeno`. Claude Code's inbox socket is an outside behavior, so it gets an
 observation, `docs/observations/claude-code-<version>.md`, recorded from a real Claude with raw
 transcripts in `corpus/`, and the adapter is tested against a socket that behaves as that
 recording shows. Cross-machine cases join the `--ssh` tier.
@@ -970,7 +970,7 @@ unread in the terminal keeps the ring, and once the agent reads as stuck the rin
 post rings again.
 
 **A group is held up on a member** when, on the member's own daemon, a message by anybody but
-Muster waits unread on an agent in a pane there that is not working, for 2 minutes since the later
+Zeno waits unread on an agent in a pane there that is not working, for 2 minutes since the later
 of the message and the agent last being seen at work. Members outside panes and the human are not
 judged: nothing says whether they are working, and the human is notified already. The daemon then,
 once per stall:
@@ -983,25 +983,25 @@ once per stall:
   not the third wake section 5 rules out: that one is for an agent that was reached and went on
   with something else, and this is for one nothing reached;
 - otherwise, or if that wake does not move it within another 2 minutes, tells whoever posted what
-  waits why it has not answered, in a message in the group from `@muster`.
+  waits why it has not answered, in a message in the group from `@zeno`.
 
 A stall is one unread message. A member that goes to work restarts the 2 minutes but not the
 stall: free again with the same message unread, it is recorded again and may be woken once more,
 and whoever waits is not told twice. Reading that message, and stopping on a later one, is a new
 stall.
 
-`@muster` is reserved like `@human`: it is an author and never a participant, is never addressed,
+`@zeno` is reserved like `@human`: it is an author and never a participant, is never addressed,
 is held to no policy and no guard, and its messages never count toward a stall, so none of this
 rings anybody in a loop. It posts where the group is kept. A replica's stall is judged where the
-member's pane is, and that daemon asks the group's home to post the notice (`PeerCall.muster`,
+member's pane is, and that daemon asks the group's home to post the notice (`PeerCall.zeno`,
 protocol 1.8), written in the home's names; a home that cannot be asked, or speaks a protocol
 before 1.8, leaves the stall recorded and `msg.group.untold` saying nobody was told. A replica
-writes its home's notices as from `@muster@<home>`, and that counts as Muster too, so it never
+writes its home's notices as from `@zeno@<home>`, and that counts as Zeno too, so it never
 holds a member up.
 
 **Members waiting on each other with everything read are not watched.** Every member idle with
 nothing unread is also what a finished group looks like, and an expectation of a reply is not
-something Muster can observe. The lock-ups seen so far reduce to the case above: the member waited
+something Zeno can observe. The lock-ups seen so far reduce to the case above: the member waited
 on had a message unread, or never delivered.
 
 ## Delivery
@@ -1009,26 +1009,26 @@ on had a message unread, or never delivered.
 Each stage lands after MIP-3's cut-over, is sized for a round by two agents, and leaves the suite
 green on its own.
 
-1. **One machine, two agents, no panes.** `muster-msg` with the default policy; the `msg.*`
+1. **One machine, two agents, no panes.** `zeno-msg` with the default policy; the `msg.*`
    requests; participants, groups, the log and its persistence, the cursor and the guard; `join`,
    `leave`, `who`, `post`, `read`, `log`, `wait`; the inbox-socket adapter; the Linux build of
-   `muster-cli`. It opens with the Claude observation, because its answer decides whether a
+   `zeno-cli`. It opens with the Claude observation, because its answer decides whether a
    session that bypasses permission prompts needs `crossSessionInbound` set or the hooks adapter.
    Proves: two Claude sessions in plain terminals, on the Mac and on the devenv, exchange messages
    with nothing polling; the guard refuses a post on unread; a log survives a daemon restart.
 
    As built, the devenv half of the Claude proof is not run: no Linux machine this repository
    reaches has Claude Code with credentials. The `--ssh` tier proves the same exchange there
-   between two callers of the installed `muster`, one of them woken from a blocked `wait`. Left
+   between two callers of the installed `zeno`, one of them woken from a blocked `wait`. Left
    for later: a `msg` verb starting a daemon when none runs, which needed the launch code out of
-   `muster-daemon-client` (built 2026-10-05), and a remote pane's `PATH` reaching
-   `~/.muster/bin`. A daemon adopted
+   `zeno-daemon-client` (built 2026-10-05), and a remote pane's `PATH` reaching
+   `~/.zeno/bin`. A daemon adopted
    rather than installed got the CLI only at its next install, until adopting one whose machine
    has no CLI installed it there.
 
 2. **Presence, panes, and the end of `pane send` for messages.** Presence from detection; pane
    participants addressed by pane name; the doorbell and its guards; the post answer and its exit
-   code for waking nobody; the docs and the muster skill switched. Proves: the integrator flow in
+   code for waking nobody; the docs and the zeno skill switched. Proves: the integrator flow in
    section 14 end to end, a 20 KB brief reaching a freshly started Claude intact, and a blocked
    pane never rung.
 
@@ -1038,7 +1038,7 @@ green on its own.
    not wake the human raises none.
 
    As built, under Decision 1 (a), with the human exempt from the guard (section 4); the proof
-   is `crates/muster-seam/tests/seam/messages_for_the_human.rs`, against a real daemon. Decision
+   is `crates/zeno-seam/tests/seam/messages_for_the_human.rs`, against a real daemon. Decision
    1 (b) was built afterwards, and section 10 describes it. Left for later: the display name of
    section 10.
 
@@ -1062,23 +1062,23 @@ green on its own.
    Proves: a laptop agent and a devenv agent in a plain terminal share one group, the guard holds
    across the link, and local groups keep working while it is cut.
 
-   As built, the `--ssh` tier's proof is `crates/muster-seam/tests/devenv_messages.rs`, with a
+   As built, the `--ssh` tier's proof is `crates/zeno-seam/tests/devenv_messages.rs`, with a
    window attached to both machines, and the gate runs the same exchange between two daemons on
-   one machine (`crates/muster-daemon/tests/daemon/linked.rs`). Later, pair groups and `--to` a
+   one machine (`crates/zeno-daemon/tests/daemon/linked.rs`). Later, pair groups and `--to` a
    pane across machines, a policy naming another machine's member, and the person's requests on
    a far machine carried to the human's home (sections 10 and 11), with the same two proofs.
 
 ## Rationale
 
-**Inside `muster-daemon`, because every part the service needs is already there.** The daemon
-runs on every machine Muster reaches, outlives the app, is installed over ssh, started through
+**Inside `zeno-daemon`, because every part the service needs is already there.** The daemon
+runs on every machine Zeno reaches, outlives the app, is installed over ssh, started through
 Launch Services, handed off without ending its panes, and reached through a forwarded socket.
 Presence is its detection, in the same process, and the doorbell is a write on a queue it owns. A
 separate message daemon would need all of that a second time, plus a subscription back into the
 pane daemon for presence. Kan `a_2Rtd0Ed0l` wanted a separate process so that messaging would not
-depend on Muster; the crate boundary gives that, since `muster-msg` builds and tests with no daemon
+depend on Zeno; the crate boundary gives that, since `zeno-msg` builds and tests with no daemon
 and no panes. Moving it into its own process later would mean implementing the wake and presence
-traits over the daemon's socket, with `muster-msg` unchanged.
+traits over the daemon's socket, with `zeno-msg` unchanged.
 
 **Wakes instead of waits.** Most rows of the v1 table trace to one fact: an agent could receive
 only while blocked in a loop it had to keep choosing to run. A pushed notice removes the loop, and
@@ -1102,18 +1102,18 @@ who hears an unaddressed one.
 Return semantics, paste folding, dialogs, no evidence of receipt. `--confirm` and bracketed paste
 already went as far as a PTY allows.
 
-**Claude Code's `SendMessage`, and nothing of Muster's.** It needs no code, but it serves one
+**Claude Code's `SendMessage`, and nothing of Zeno's.** It needs no code, but it serves one
 harness, has no groups, policy or shared log for the human, and crosses machines only through
 Remote Control, which an organization can disable. Its inbox socket is kept as one adapter.
 
-**A separate message daemon beside `muster-daemon`.** Kan `a_2Rtd0Ed0l`'s shape, from when herdr
+**A separate message daemon beside `zeno-daemon`.** Kan `a_2Rtd0Ed0l`'s shape, from when herdr
 was the only daemon. Rejected under Rationale; the crate boundary keeps it available.
 
 **Council v1's transport, a shared file polled.** Single machine, and it requires the blocking wait
 behind most of v1's failures.
 
 **A relay service, as hcom (a prior-art agent messaging tool) uses MQTT.** An outside service is
-one more thing to trust and reach, and Muster already has a transport to every machine it reaches.
+one more thing to trust and reach, and Zeno already has a transport to every machine it reaches.
 
 **Message bodies in every wake.** Saves the receiver a call. Rejected because the cursor would move
 on text that may have been held or dropped, and a doorbell cannot carry a body.
@@ -1130,7 +1130,7 @@ skill's instruction.
 
 ## Consequences & Trade-offs
 
-**`muster-daemon` holds agents' words.** Logs can contain anything an agent wrote, including
+**`zeno-daemon` holds agents' words.** Logs can contain anything an agent wrote, including
 secrets pasted into a brief. They are readable only by the user, as the daemon's socket is, and stay
 out of the run log. No verb deletes a group yet, so a log stays until its file is removed.
 
@@ -1151,7 +1151,7 @@ warning, as it skips any line it cannot parse, and loses nothing else. If the sk
 log's last, that daemon's next post reuses its number, so going back to an older daemon after
 changing a group's policy can leave two entries with one number.
 
-**The build gains two musl `muster` binaries**, pure clients, and the gate gains a conformance file
+**The build gains two musl `zeno` binaries**, pure clients, and the gate gains a conformance file
 and a Claude observation that needs re-recording when a Claude release changes the inbox socket.
 
 ## What is not yet verified
@@ -1233,7 +1233,7 @@ bind.
 - 2026-09-28 Stage 3 built: windows attend the daemon on their machine, what waits for the
   human is state in events and the snapshot, one banner per group lands on the transcript, and
   the human is exempt from the guard (sections 4 and 10).
-- 2026-09-28 Decision 3 decided: `muster msg <verb>` on both platforms.
+- 2026-09-28 Decision 3 decided: `zeno msg <verb>` on both platforms.
 - 2026-09-28 Stage 4 built: policy enforced, `pause` and `resume`, the hooks adapter with `wait
   --due`, and the council skill (sections 6, 8, 12 and 13); `asyncRewake` checked live.
 - 2026-09-28 Stage 5 built: groups across machines, with names turned on arrival, presence asked
@@ -1252,13 +1252,13 @@ bind.
   and 8). Detection engine 6 reads a working agent's prompt.
 - 2026-10-04 `group delete`: a group and its log go, every member is let go on every machine,
   and a replica that missed it forgets it at its next refetch (sections 8, 12 and 13).
-  `muster msg open` goes to a group's transcript as its notification does (sections 10 and 13).
+  `zeno msg open` goes to a group's transcript as its notification does (sections 10 and 13).
   Messages show the human by the name `human_name` gives, or the login name (section 10).
 - 2026-10-04 An entry setting a policy records the policy it set, so a replica taking several in
   one batch rings each message under the one it was posted under (section 11). Old logs and
   daemons before 1.3 read as before.
 - 2026-10-05 A msg verb that finds no daemon running starts this install's, as section 1
-  promised, through `muster-daemon-launch`, the app's own start moved to a crate the CLI links.
+  promised, through `zeno-daemon-launch`, the app's own start moved to a crate the CLI links.
   Protocol 1.4: `--to` a pane on a linked machine reaches whoever holds it; a name an agent joins
   under takes over its pane's place in every group, written to the log and sent to each group's
   home; a member removed from a group reads what came before its removal; `join` lists the
@@ -1266,7 +1266,7 @@ bind.
   linked machine, carried to its home. A group's row in the sidebar leaves or deletes it.
 - 2026-10-07 Protocol 1.5: an agent whose program has stopped reading is `stuck`, not rung until
   it reads, and a ring it never read ends; a group held up on a member is recorded, the member
-  woken once more or the posters told why by `@muster`, once (section 16).
+  woken once more or the posters told why by `@zeno`, once (section 16).
 - 2026-10-17 A stall is one unread message: a member that works a turn without reading it is not
   told of twice (section 16).
 - 2026-10-24 A post to an agent idle and woken already wakes it again, as a new batch (section
@@ -1281,8 +1281,8 @@ bind.
   reached is handed over when the link returns, and a join that fails after appending still sends
   its entries on.
 - 2026-10-25 Corrected for MIP-9: a group is read in its conversation, which the banner, the
-  sidebar's row, ⌘⇧A and `muster msg open` all show, and the transcript pane is gone (section
-  10). A pane running `muster msg log --follow` reads nothing for the human.
+  sidebar's row, ⌘⇧A and `zeno msg open` all show, and the transcript pane is gone (section
+  10). A pane running `zeno msg log --follow` reads nothing for the human.
 - 2026-12-04 A post reaches its recipients at once unless its group's `delivery` says
   `when-idle`, and `post --now` and `--when-idle` go against it, which the policy's `urgent` says
   who may do; `--urgent` is gone (sections 5, 8 and 13). Each harness's plugin hooks hand an agent
@@ -1290,9 +1290,9 @@ bind.
   last five minutes is not rung while its agent works; `join --pull`, `wait --due` and the
   `Stop` hook are gone (sections 3 and 6). Fencil: `message-delivery-path`,
   `message-urgency-default`.
-- 2026-12-14 Recorded MIP-4's remaining durable decisions in Fencil: `muster-msg-cli-namespace`,
-  `muster-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`,
+- 2026-12-14 Recorded MIP-4's remaining durable decisions in Fencil: `zeno-msg-cli-namespace`,
+  `zeno-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`,
   `messaging-participant-identity-and-panes`, `messaging-push-wakes-and-coalescing`,
   `doorbell-empty-prompt-guard`, `messaging-group-policy-as-data`, `messaging-across-machines`,
   `messaging-human-participant-and-home`, `messaging-log-persistence-and-privacy`, and
-  `messaging-stuck-panes-and-muster-author`.
+  `messaging-stuck-panes-and-zeno-author`.

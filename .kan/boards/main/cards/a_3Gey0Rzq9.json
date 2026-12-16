@@ -23,7 +23,7 @@
   ],
   "created_at_millis": 1797171436707,
   "creator": "Alexander Terp",
-  "description": "Launching an interactive agy pane with `muster pane new --tab --focus --name \u003cname\u003e --run \u003ccmd\u003e --prompt \u003ctext\u003e` focused the pane as soon as agy rendered an empty prompt; the user typed and submitted a first message and got a reply before Muster injected the queued `--prompt` text on the next idle prompt.\n\nFix: drop (and log/warn on) a pending initial `--prompt` if human input lands in the pane first, or hold focus/use harness startup flags so `--prompt` cannot race interactive typing after turn 1. From tooling feedback a_3F5szgdHC.",
+  "description": "Launching an interactive agy pane with `zeno pane new --tab --focus --name \u003cname\u003e --run \u003ccmd\u003e --prompt \u003ctext\u003e` focused the pane as soon as agy rendered an empty prompt; the user typed and submitted a first message and got a reply before Zeno injected the queued `--prompt` text on the next idle prompt.\n\nFix: drop (and log/warn on) a pending initial `--prompt` if human input lands in the pane first, or hold focus/use harness startup flags so `--prompt` cannot race interactive typing after turn 1. From tooling feedback a_3F5szgdHC.",
   "id": "a_3Gey0Rzq9",
   "position": "Zu",
   "provenance": "agent-approved",

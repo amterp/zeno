@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796691826623,
   "creator": "Alexander Terp",
-  "description": "Same work as the doorbell card, for the other files under `crates/muster-daemon/tests/daemon/` and the daemon's unit tests: `session_names.rs`, `linked.rs`, `unread.rs`, `waits.rs` and the long tail. The live-harness files (`claude_code_live.rs`, `codex_live.rs`, `opencode_live.rs`) are out of scope: they run only in their own tiers.\nIncludes a_3DPO9D5Es: the wrapper test's fixed 1.5 s sleep, and both daemons' logs in the failure text of the linked API test.",
+  "description": "Same work as the doorbell card, for the other files under `crates/zeno-daemon/tests/daemon/` and the daemon's unit tests: `session_names.rs`, `linked.rs`, `unread.rs`, `waits.rs` and the long tail. The live-harness files (`claude_code_live.rs`, `codex_live.rs`, `opencode_live.rs`) are out of scope: they run only in their own tiers.\nIncludes a_3DPO9D5Es: the wrapper test's fixed 1.5 s sleep, and both daemons' logs in the failure text of the linked API test.",
   "id": "a_3DPj9qWiE",
   "position": "Yom",
   "provenance": "agent-approved",

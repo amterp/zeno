@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-docs-plugins-links",
+  "alias": "zeno-docs-plugins-links",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -15,18 +15,18 @@
     },
     {
       "id": "c_3E9I78z7a",
-      "body": "Landed on main (e03c51c62..e68ffb721), reviewed by codex gpt-6.2-sol xhigh, full ./dev gate green (518s). Registered docs/configuration.md as muster docs configuration and added a docs test ensuring every muster docs \u003ctopic\u003e link across all docs names an existing topic.",
+      "body": "Landed on main (e03c51c62..e68ffb721), reviewed by codex gpt-6.2-sol xhigh, full ./dev gate green (518s). Registered docs/configuration.md as zeno docs configuration and added a docs test ensuring every zeno docs \u003ctopic\u003e link across all docs names an existing topic.",
       "author": "Alexander Terp",
       "created_at_millis": 1796800417862
     }
   ],
   "created_at_millis": 1796782781978,
   "creator": "Alexander Terp",
-  "description": "`docs/cli/plugins.md` points twice to `muster docs configuration`, which exits 1 with `muster: muster has no \\`configuration\\` documentation.` because `crates/muster-cli/src/docs.rs` does not register `docs/configuration.md`.\n\nFix: register the `configuration` topic in `crates/muster-cli/src/docs.rs` or point `docs/cli/plugins.md` at an available topic. From tooling feedback a_3DoVhfis5.",
+  "description": "`docs/cli/plugins.md` points twice to `zeno docs configuration`, which exits 1 with `zeno: zeno has no \\`configuration\\` documentation.` because `crates/zeno-cli/src/docs.rs` does not register `docs/configuration.md`.\n\nFix: register the `configuration` topic in `crates/zeno-cli/src/docs.rs` or point `docs/cli/plugins.md` at an available topic. From tooling feedback a_3DoVhfis5.",
   "id": "a_3E1tJprNd",
   "position": "Yna",
   "provenance": "agent-approved",
-  "title": "muster docs plugins links to an unavailable configuration topic",
+  "title": "zeno docs plugins links to an unavailable configuration topic",
   "type": "docs",
   "updated_at_millis": 1797172258784,
   "history": [

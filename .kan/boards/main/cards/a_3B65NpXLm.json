@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796349488641,
   "creator": "Alexander Terp",
-  "description": "Approved (backlog-lo) on 2026-12-03 under the one-terminal test for Ghostty/iTerm2 users who rely on a drop-down terminal.\n\n## Build\n\n- One configurable global macOS hotkey slides a quick terminal over whatever app is in front and hides it again.\n- Backed by a dedicated daemon-owned hidden pane slot (so it survives app quits, uses Muster's theme/font/shell, and stays out of the main agent list unless the user opts in).",
+  "description": "Approved (backlog-lo) on 2026-12-03 under the one-terminal test for Ghostty/iTerm2 users who rely on a drop-down terminal.\n\n## Build\n\n- One configurable global macOS hotkey slides a quick terminal over whatever app is in front and hides it again.\n- Backed by a dedicated daemon-owned hidden pane slot (so it survives app quits, uses Zeno's theme/font/shell, and stays out of the main agent list unless the user opts in).",
   "id": "a_3B65NpXLm",
   "position": "ZB",
   "provenance": "approved",

@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_3DgiAQlCu",
-      "body": "Done 2026-12-08. The cause was two things. rustc left up to 256 object files a compile in target/debug/deps on macOS and deleted none (271,808 of one checkout's 273,898 files), and macOS takes longer to check a new program the more files are beside it. It also checks one new program at a time for the whole machine, so a worktree that repeats a test that installs copies of Muster slows every other. Finding the tests takes 35 to 43 s now, against 59 in a clean checkout before and 157 in a crowded one. split-debuginfo is off in the dev profile, which costs line numbers in the backtraces of programs and tests; Cargo.toml says how to get them back.",
+      "body": "Done 2026-12-08. The cause was two things. rustc left up to 256 object files a compile in target/debug/deps on macOS and deleted none (271,808 of one checkout's 273,898 files), and macOS takes longer to check a new program the more files are beside it. It also checks one new program at a time for the whole machine, so a worktree that repeats a test that installs copies of Zeno slows every other. Finding the tests takes 35 to 43 s now, against 59 in a clean checkout before and 157 in a crowded one. split-debuginfo is off in the dev profile, which costs line numbers in the backtraces of programs and tests; Cargo.toml says how to get them back.",
       "author": "Alexander Terp",
       "created_at_millis": 1796732304224
     }

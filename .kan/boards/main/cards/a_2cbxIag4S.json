@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1791253725200,
   "creator": "Alexander Terp",
-  "description": "crates/muster-msg/src/service.rs join: absorb has already appended Left/Joined to local groups; if a later ensure_group/add_member/save returns an error, the taken folded.tell is dropped, so replicas hear nothing until the group's next entry. absorb also removes the pane's participant before its appends, so a store error midway leaves a half-folded group with no rollback. Needs a store error to happen; found in review 2026-10-05.",
+  "description": "crates/zeno-msg/src/service.rs join: absorb has already appended Left/Joined to local groups; if a later ensure_group/add_member/save returns an error, the taken folded.tell is dropped, so replicas hear nothing until the group's next entry. absorb also removes the pane's participant before its appends, so a store error midway leaves a half-folded group with no rollback. Needs a store error to happen; found in review 2026-10-05.",
   "id": "a_2cbxIag4S",
   "position": "Yvh",
   "title": "A join that fails after folding a pane's place loses the notices for other machines",

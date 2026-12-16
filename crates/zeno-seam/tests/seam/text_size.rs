@@ -1,0 +1,159 @@
+//! Sizing one pane's text, against a real daemon.
+//!
+//! The rules are pinned by `composition.json` with no socket in sight, and the round trip
+//! through the file by `composition_saved.rs`. What needs a daemon is the part in between:
+//! that a chord reaches the pane the keyboard is on and no other, that a pane a split makes
+//! opens at the size of the pane it came from, and that the answer arrives on the pane in the
+//! published view rather than on a message a shell would have to join against it.
+//!
+//! One test here so far, and no longer because a second could not be had: the seam's session
+//! is reset between tests and they take their turns through `zeno::testing::fresh_session`,
+//! which is what the first line of each one is asking for.
+
+use std::sync::Mutex;
+
+use prost::Message;
+use zeno::proto::{
+    AdjustFontSize, Event, OpenWindow, Request, Response, SplitPane, Startup, ViewChanged, event,
+    request,
+};
+use zeno::testing::assert_ok;
+use zeno_harness::{Daemon, until};
+
+#[test]
+fn a_chord_sizes_one_pane_and_a_split_inherits_it() {
+    let _turn = zeno::testing::fresh_session();
+    // Nothing here starts a bridge, so every pane is one that never becomes typeable - an
+    // error, which opens the roster and republishes. Harmless to this test and noisy in its
+    // log, so it is switched off rather than waited out.
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+
+    let daemon = Daemon::start_built();
+    let state = daemon.zeno_config().with_file_name("window.toml");
+
+    zeno::ffi::zeno_set_event_callback(Some(note_view));
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        state_path: state.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+
+    until(
+        "the window to open onto a pane",
+        || panes().len() == 1,
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // A neighbour to leave alone. Sized before the split so that what follows is about a pane
+    // that already had a size when the second one appeared.
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        side: "right".to_string(),
+        take_focus: true,
+        ..SplitPane::default()
+    })));
+    until(
+        "the split to settle at two panes",
+        || panes().len() == 2,
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    let sized = keyboard_pane().expect("the split took the keyboard, which is what it asked for");
+
+    for _ in 0..2 {
+        assert_ok(&answer(request::Payload::AdjustFontSize(AdjustFontSize {
+            change: "larger".to_string(),
+        })));
+    }
+
+    // The whole of what this reversed, and the assertion that fails under the old behaviour:
+    // one number for the window would size both of these together.
+    until(
+        "the pane with the keyboard to be two points bigger, and its neighbour untouched",
+        || panes().iter().all(|(pane, offset)| *offset == if *pane == sized { 2 } else { 0 }),
+        || format!("the panes are {:?}", panes()),
+    );
+
+    // Written down for the next launch, and read back through the core's own rules rather than
+    // by looking for a string, since that is the path the next launch takes.
+    let written = std::fs::read_to_string(&state)
+        .unwrap_or_else(|e| panic!("the window wrote nothing to {}: {e}", state.display()));
+    assert!(
+        written.contains("[[pane]]"),
+        "the file records no pane's text size at all:\n{written}"
+    );
+    let saved = zeno_core::composition::saved::from_toml(&written)
+        .expect("the core can read back what it just wrote");
+    let remembered: Vec<i32> = saved.font_sizes.entries().map(|(_, offset)| offset).collect();
+    assert_eq!(
+        remembered,
+        vec![2],
+        "reopening would put the text back at the configured size, so the chord did not \
+         survive the file:\n{written}"
+    );
+
+    // And a pane made from a pane somebody had grown opens where that one is. The alternative
+    // is splitting a pane you can finally read and getting one you cannot.
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        side: "down".to_string(),
+        take_focus: true,
+        ..SplitPane::default()
+    })));
+    until(
+        "the pane the split made to open at the size of the pane it came from",
+        || panes().len() == 3 && panes().iter().filter(|(_, offset)| *offset == 2).count() == 2,
+        || format!("the panes are {:?}", panes()),
+    );
+
+    // Reset is the way back out, and it is one pane's way out. A reset that reached the window
+    // would undo work on panes this person never touched.
+    assert_ok(&answer(request::Payload::AdjustFontSize(AdjustFontSize {
+        change: "reset".to_string(),
+    })));
+    let made = keyboard_pane().expect("the second split took the keyboard too");
+    until(
+        "the keyboard's pane to go back to the configured size, and the first one to stay",
+        || {
+            let panes = panes();
+            panes.iter().any(|(pane, offset)| *pane == made && *offset == 0)
+                && panes.iter().any(|(pane, offset)| *pane == sized && *offset == 2)
+        },
+        || format!("the panes are {:?}", panes()),
+    );
+}
+
+/// Every pane the window is showing, as its name and how far its text is from the configured
+/// size, in the order the tree lays them out.
+fn panes() -> Vec<(String, i32)> {
+    let Some(view) = latest_view() else { return Vec::new() };
+    crate::view::panes(&view)
+        .into_iter()
+        .map(|pane| (pane.pane_id.clone(), pane.font_size_offset))
+        .collect()
+}
+
+/// The pane this window's keyboard feeds, as the published view names it.
+fn keyboard_pane() -> Option<String> {
+    crate::view::keyboard_pane(&latest_view()?)
+}
+
+static VIEW: Mutex<Option<ViewChanged>> = Mutex::new(None);
+
+extern "C" fn note_view(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::ViewChanged(view)) = event.payload {
+        *VIEW.lock().expect("a panicking test poisoned the view") = Some(view);
+    }
+}
+
+fn latest_view() -> Option<ViewChanged> {
+    VIEW.lock().expect("a panicking test poisoned the view").clone()
+}
+
+fn answer(payload: request::Payload) -> Response {
+    let bytes = Request::new(payload).encode_to_vec();
+    let reply = zeno::dispatch(&bytes);
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
+}

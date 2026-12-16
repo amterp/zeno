@@ -45,14 +45,14 @@
     },
     {
       "id": "c_3EGx23lLI",
-      "body": "Completed on main (502219039): migrated the remaining four pockets of per-test temp executables (daemon handoff/subscribing/program_resume scripts, daemon-client launch.rs via muster_harness::write_script, fake_ssh checked-in ssh, and adapter_guide.rs links to cached files) and confirmed the 2026-12-06 AlreadySo race was already fixed in 72be82752. Verified with 3x 41-test macOS runs, Antigravity review (gemini-4-neon medium, zero issues), and full ./dev gate (580s, zero flakes).",
+      "body": "Completed on main (502219039): migrated the remaining four pockets of per-test temp executables (daemon handoff/subscribing/program_resume scripts, daemon-client launch.rs via zeno_harness::write_script, fake_ssh checked-in ssh, and adapter_guide.rs links to cached files) and confirmed the 2026-12-06 AlreadySo race was already fixed in 72be82752. Verified with 3x 41-test macOS runs, Antigravity review (gemini-4-neon medium, zero issues), and full ./dev gate (580s, zero flakes).",
       "author": "Alexander Terp",
       "created_at_millis": 1796818673711
     }
   ],
   "created_at_millis": 1794288492866,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-11-09 ~22:30 in a worker's ./dev -t with the load average at 25-27 on 6 fast cores; each passed when run alone: muster-daemon detection::a_dialog_answered_reads_working..., muster-seam surface_input (three tests), muster-seam unreachable::a_quiet_helper_asks... . Same family as the other under-load cards: find which deadline each waits on and whether it can wait on an event instead.",
+  "description": "Seen 2026-11-09 ~22:30 in a worker's ./dev -t with the load average at 25-27 on 6 fast cores; each passed when run alone: zeno-daemon detection::a_dialog_answered_reads_working..., zeno-seam surface_input (three tests), zeno-seam unreachable::a_quiet_helper_asks... . Same family as the other under-load cards: find which deadline each waits on and whether it can wait on an event instead.",
   "id": "a_2x9JT5cld",
   "position": "Ymg",
   "provenance": "agent-approved",

@@ -3,8 +3,8 @@
 # (.cargo/config.toml), so `cargo test --target <arch>-unknown-linux-musl` runs on Linux.
 #
 # The checkout is mounted at its own path, so the paths cargo compiled into the tests -
-# CARGO_BIN_EXE_muster-daemon, CARGO_MANIFEST_DIR - point at the same files inside. Only
-# RUST_* and MUSTER_WAIT_LOG cross over: this Mac's other variables, a pane's MUSTER_SOCKET
+# CARGO_BIN_EXE_zeno-daemon, CARGO_MANIFEST_DIR - point at the same files inside. Only
+# RUST_* and ZENO_WAIT_LOG cross over: this Mac's other variables, a pane's ZENO_SOCKET
 # among them, mean nothing in the container or something wrong.
 set -eu
 platform=$1
@@ -14,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 # Tagged by the Dockerfile's content, so an edited Dockerfile is a new image rather than a
 # stale one reused.
-tag="muster-linux-run:$(echo "$platform" | tr / -)-$(shasum -a 256 "$here/Dockerfile" | cut -c1-12)"
+tag="zeno-linux-run:$(echo "$platform" | tr / -)-$(shasum -a 256 "$here/Dockerfile" | cut -c1-12)"
 if ! docker image inspect "$tag" >/dev/null 2>&1; then
     # Built from a public base image, which needs no credentials - and asking Docker Desktop's
     # credential helper for them is where a build once sat for 37 minutes at no CPU. So the build
@@ -35,7 +35,7 @@ fi
 # Where the binaries were built, which is this checkout unless they were built elsewhere and
 # brought here (tools/linux-run/ci): the checkout is mounted there, so the paths compiled into
 # them resolve.
-mount=${MUSTER_LINUX_ROOT:-$root}
+mount=${ZENO_LINUX_ROOT:-$root}
 
 set -- "$tag" /bin/sh -c '
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -49,8 +49,8 @@ if [ -L "$root/target" ]; then
     set -- -v "$target:$mount/target" "$@"
 fi
 
-if [ -n "${MUSTER_LINUX_LABEL:-}" ]; then
-    set -- --label "$MUSTER_LINUX_LABEL" "$@"
+if [ -n "${ZENO_LINUX_LABEL:-}" ]; then
+    set -- --label "$ZENO_LINUX_LABEL" "$@"
 fi
 
 # --init puts a reaping init at pid 1, as a real machine has: a daemon that hands its panes
@@ -58,7 +58,7 @@ fi
 # never would.
 set -- --rm --init --platform "$platform" --user "$(id -u):$(id -g)" \
     -v "$root:$mount" -w "$mount${PWD#"$root"}" -e HOME=/tmp "$@"
-for name in $(env | sed -n 's/^\(RUST_[A-Za-z0-9_]*\)=.*/\1/p') MUSTER_WAIT_LOG; do
+for name in $(env | sed -n 's/^\(RUST_[A-Za-z0-9_]*\)=.*/\1/p') ZENO_WAIT_LOG; do
     if [ -n "$(printenv "$name" || true)" ]; then
         set -- -e "$name" "$@"
     fi

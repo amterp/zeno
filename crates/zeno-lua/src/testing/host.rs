@@ -1,0 +1,726 @@
+//! A `Host` that records what plugins ask for and answers as a daemon would, without one.
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use zeno_core::diagnostics::poison;
+use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
+use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
+
+use super::FixtureWorld;
+use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
+use crate::host::{
+    Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
+    PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, World, caps,
+    intent_ended,
+};
+use crate::host::{
+    Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
+    Spawn, WriteFile,
+};
+use crate::plugin::expect_to_json;
+
+type LinkedSettings = BTreeMap<String, JsonMap>;
+
+/// One try of an operation that a plugin's call began.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Submission {
+    /// Unique for good, and what the call's intent and `intent.ended` carry as `submission`.
+    pub id: u64,
+    pub plugin: PluginIdentity,
+    pub operation: String,
+    pub intent: Intent,
+    use_id: UseId,
+    try_number: u32,
+    /// How it ended, once it has.
+    pub ending: Option<Ending>,
+}
+
+impl Submission {
+    /// The intent as a test matches on it: the call's own fields as the plugin wrote them,
+    /// `intent`, `operation` and the try's `submission`.
+    pub fn described(&self) -> JsonMap {
+        let mut fields = self.intent.described();
+        let expect = &self.intent.guards().expect;
+        if !expect.is_empty() {
+            fields.insert("expect".to_string(), expect_to_json(expect));
+        }
+        fields.insert("operation".to_string(), Json::String(self.operation.clone()));
+        fields.insert("submission".to_string(), Json::from(self.id));
+        fields
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    pub plugin: PluginId,
+    pub namespace: String,
+    pub key: String,
+    pub pane: Option<String>,
+    pub value: Json,
+    pub durable: bool,
+    pub set_at_ms: u64,
+    pub visible: bool,
+}
+
+impl Record {
+    fn size_bytes(&self) -> usize {
+        caps::record_bytes(
+            self.plugin.as_str(),
+            &self.namespace,
+            &self.key,
+            self.pane.as_deref(),
+            caps::bytes(&self.value),
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    pub plugin: PluginId,
+    pub pane: String,
+    pub key: String,
+    pub decoration: Decoration,
+}
+
+/// Everything the host knows and has been asked.
+#[derive(Debug)]
+pub struct Recorded {
+    pub world: FixtureWorld,
+    pub linked_settings: BTreeMap<(Option<String>, String), LinkedSettings>,
+    pub holdings: Vec<Holding>,
+    pub unread_plugin_posts: Vec<(String, Holding)>,
+    /// Every try a call began, in order.
+    pub submissions: Vec<Submission>,
+    /// How many calls reached the host, the ones it refused or answered from a binding included.
+    pub calls: u64,
+    /// How many submissions a test has already asserted on.
+    pub asserted: usize,
+    /// The operations a plugin cancelled or forgot while a try of theirs was in flight, in
+    /// order, and how many a test has looked at.
+    pub cancelled: Vec<String>,
+    pub cancels_seen: usize,
+    pub events: Vec<Json>,
+    rates: BTreeMap<PluginId, caps::PublicationRate>,
+    pub records: Vec<Record>,
+    pub decorations: Vec<Drawn>,
+    /// Machines whose link is down.
+    pub down: HashSet<String>,
+    /// Refuses every intent, as `zeno plugin check` wants.
+    pub refuse_all: bool,
+    /// Refuses each call that would begin a try, with this reason.
+    pub refuse_with: Option<Reason>,
+    /// The canvas documents a read finds, by pane id.
+    pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    /// The operations a plugin forgot, in order.
+    pub forgotten: Vec<String>,
+    /// `intent.ended` observations that are ready and not yet delivered.
+    pub completions: VecDeque<Observation>,
+    /// Every answer a test gave to a banner, as a group's home keeps them.
+    pub banner_answers: Vec<(PluginIdentity, crate::host::BannerAnswer)>,
+    /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
+    bindings: Bindings,
+    /// How a try that ended unanswered really ended, by its submission.
+    late: BTreeMap<u64, Ending>,
+    next_use: u64,
+    pub now_ms: u64,
+}
+
+impl Default for Recorded {
+    fn default() -> Recorded {
+        Recorded {
+            canvases: BTreeMap::new(),
+            world: FixtureWorld::default(),
+            linked_settings: BTreeMap::new(),
+            holdings: Vec::new(),
+            unread_plugin_posts: Vec::new(),
+            submissions: Vec::new(),
+            calls: 0,
+            asserted: 0,
+            cancelled: Vec::new(),
+            cancels_seen: 0,
+            events: Vec::new(),
+            rates: BTreeMap::new(),
+            records: Vec::new(),
+            decorations: Vec::new(),
+            down: HashSet::new(),
+            refuse_all: false,
+            refuse_with: None,
+            forgotten: Vec::new(),
+            completions: VecDeque::new(),
+            banner_answers: Vec::new(),
+            bindings: Bindings::new(Rules::DESIGN),
+            late: BTreeMap::new(),
+            next_use: 0,
+            now_ms: 0,
+        }
+    }
+}
+
+impl Recorded {
+    /// The machine whose daemon acts on an intent: its pane's, or this one.
+    fn acting(&self, intent: &Intent) -> String {
+        let pane = intent.pane().and_then(|pane| self.world.pane(pane));
+        pane.map_or_else(|| self.world.machine.daemon.clone(), |pane| pane.machine.clone())
+    }
+
+    fn reachable(&self, machine: &str) -> bool {
+        !self.down.contains(machine)
+    }
+
+    /// Carries out what a change to the bindings asks for. Only an ending is this host's to
+    /// carry: nothing listens for a try or a cancel that is sent.
+    fn carry_out(&mut self, change: Change) {
+        for effect in change.effects {
+            let Effect::Tell { operation, submission, ending, .. } = effect else { continue };
+            let Some(told) = self.submissions.iter_mut().find(|told| told.id == submission) else {
+                continue;
+            };
+            told.ending = Some(ending.clone());
+            let ended = intent_ended(
+                &told.plugin,
+                &operation,
+                submission,
+                &told.intent.described(),
+                &ending,
+                self.now_ms,
+            );
+            self.completions.push_back(ended);
+        }
+    }
+
+    /// Ends a try as the daemon that acts would, and queues its `intent.ended`. The ending of one
+    /// that ended unanswered is only kept, to be read and to answer the next try. A try that was
+    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens.
+    pub fn finish(&mut self, id: u64, ending: Ending) {
+        let Some(submission) = self.submissions.iter().find(|submission| submission.id == id)
+        else {
+            return;
+        };
+        let (use_id, try_number) = (submission.use_id.clone(), submission.try_number);
+        if self.is_unanswered(id) {
+            self.late.insert(id, ending);
+            return;
+        }
+        let change = self.bindings.heard(&use_id, try_number, ending, self.now_ms);
+        self.carry_out(change);
+    }
+
+    /// The try in flight under an operation's name, whichever plugin's it is.
+    pub fn in_flight(&self, operation: &str) -> Option<u64> {
+        let named = self.bindings.iter().filter(|binding| binding.operation == operation);
+        named.filter(|binding| binding.in_flight()).map(|binding| binding.submission).min()
+    }
+
+    /// The last try under an operation's name, if it ended unanswered.
+    pub fn unanswered(&self, operation: &str) -> Option<u64> {
+        let named = self.bindings.iter().filter(|binding| binding.operation == operation);
+        named.map(|binding| binding.submission).find(|id| self.is_unanswered(*id))
+    }
+
+    pub fn is_unanswered(&self, id: u64) -> bool {
+        self.bindings.iter().any(|binding| {
+            binding.submission == id && binding.ending().is_some_and(Ending::is_unanswered)
+        })
+    }
+
+    pub fn is_in_flight(&self, id: u64) -> bool {
+        self.bindings.iter().any(|binding| binding.submission == id && binding.in_flight())
+    }
+
+    /// Whether the daemon that acts was sent this try, and so is the one to end it.
+    pub fn was_sent(&self, id: u64) -> bool {
+        self.bindings
+            .iter()
+            .any(|binding| binding.submission == id && binding.standing != Standing::Unsent)
+    }
+
+    /// Ends each try whose deadline has passed, as the daemon that was asked does by itself.
+    pub fn deadlines(&mut self) {
+        let change = self.bindings.deadlines(self.now_ms);
+        self.carry_out(change);
+    }
+
+    /// When the next try in flight runs out of time.
+    pub fn next_deadline_at_ms(&self) -> Option<u64> {
+        self.bindings.next_deadline_at_ms()
+    }
+
+    /// What a restart or a handoff of this machine's daemon does to what it had queued: each
+    /// try it was sent ends `gave_up` with `restarted`. The bindings are kept, as a daemon's
+    /// are, and so is a try waiting on another machine.
+    pub fn restart_acting(&mut self) {
+        let here = self.world.machine.daemon.clone();
+        let queued: Vec<u64> = self
+            .bindings
+            .iter()
+            .filter(|binding| binding.acting == here && binding.in_flight())
+            .map(|binding| binding.submission)
+            .collect();
+        for id in queued {
+            self.finish(id, Ending::gave_up(Reason::Restarted));
+        }
+    }
+
+    /// Sends what was waiting for a machine whose link just returned.
+    pub fn link_returned(&mut self, machine: &str) {
+        let change = self.bindings.link_returned(machine);
+        self.carry_out(change);
+        self.refuse_what_cannot_be_typed();
+    }
+
+    /// Ends each try the daemon that acts was sent with a line it cannot type at the agent's
+    /// prompt, `refused` with `invalid`, as that daemon does when it comes to act.
+    fn refuse_what_cannot_be_typed(&mut self) {
+        let refused: Vec<u64> = self
+            .submissions
+            .iter()
+            .filter(|told| told.ending.is_none() && cannot_be_typed(&told.intent))
+            .filter(|told| self.runs_an_agent(&told.intent))
+            .map(|told| told.id)
+            .filter(|id| self.was_sent(*id) && self.is_in_flight(*id))
+            .collect();
+        for id in refused {
+            self.finish(id, Ending::refused(Reason::Invalid));
+        }
+    }
+
+    /// Whether a daemon would get as far as an intent's line: its pane is known and runs an
+    /// agent. Before that it refuses `no_pane` or `no_agent`, which a test finishes itself.
+    fn runs_an_agent(&self, intent: &Intent) -> bool {
+        let pane = intent.pane().and_then(|pane| self.world.pane(pane));
+        pane.is_some_and(|pane| pane.harness.is_some())
+    }
+}
+
+/// Whether a compaction or a clear holds a line a daemon would refuse to type.
+fn cannot_be_typed(intent: &Intent) -> bool {
+    match intent {
+        Intent::Compact { focus, then, .. } => {
+            lines::compact_lines(focus.as_deref(), then.as_deref()).is_err()
+        }
+        Intent::Clear { then, .. } => lines::then_prompt(then.as_deref()).is_err(),
+        _ => false,
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RecordingHost {
+    recorded: Arc<Mutex<Recorded>>,
+    clock: Arc<FakeClock>,
+    execs: Arc<Mutex<Execs>>,
+    processes: Arc<Mutex<Processes>>,
+    files: Arc<Mutex<Files>>,
+}
+
+impl RecordingHost {
+    pub fn new() -> RecordingHost {
+        RecordingHost::default()
+    }
+
+    pub fn with_clock(clock: Arc<FakeClock>) -> RecordingHost {
+        RecordingHost { clock, ..RecordingHost::default() }
+    }
+
+    /// A host that refuses every intent with `disabled`.
+    pub fn refusing() -> RecordingHost {
+        let host = RecordingHost::default();
+        host.recorded().refuse_all = true;
+        host
+    }
+
+    pub fn expect_exec(&self, delay: Duration, result: ExecResult) {
+        poison::lock(&self.execs, "plugin.test.exec").answers.push_back((delay, result));
+    }
+
+    pub(super) fn fixture_file(&self, path: &str, content: Option<&[u8]>) -> Result<(), IoFailure> {
+        if let Some(content) = content {
+            self.write_file(
+                path,
+                content,
+                WriteFile { create_parents: true, ..WriteFile::default() },
+            )
+        } else {
+            let home = self.recorded().world.machine.home.clone();
+            poison::lock(&self.files, "plugin.test.fs").remove(path, &home)
+        }
+    }
+
+    pub fn exec_requests(&self) -> Vec<(ExecId, Exec)> {
+        poison::lock(&self.execs, "plugin.test.exec").requests.clone()
+    }
+
+    pub fn next_exec(&self) -> Option<Duration> {
+        poison::lock(&self.execs, "plugin.test.exec")
+            .waiting
+            .iter()
+            .map(|(_, ready, _)| ready.saturating_sub(self.clock.monotonic()))
+            .min()
+    }
+
+    pub fn take_exec(&self) -> Option<(ExecId, ExecResult)> {
+        poison::lock(&self.execs, "plugin.test.exec").take(self.clock.monotonic())
+    }
+
+    pub fn expect_spawn(&self, events: Vec<(Duration, SpawnFixtureEvent)>) {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_fixtures.push_back(events);
+    }
+
+    pub fn spawn_requests(&self) -> Vec<(ProcessId, Spawn)> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_requests.clone()
+    }
+
+    pub fn spawn_stops(&self) -> Vec<(ProcessId, &'static str)> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_stops.clone()
+    }
+
+    pub fn set_max_spawns(&self, max_spawns: u32) {
+        poison::lock(&self.processes, "plugin.test.processes").max_spawns = max_spawns;
+    }
+
+    pub fn fixture_pid(&self, pid: i32, start_time_ns: u64, exit_after: Option<Duration>) {
+        let exit = exit_after.map(|after| self.clock.monotonic().saturating_add(after));
+        poison::lock(&self.processes, "plugin.test.processes")
+            .pids
+            .insert(pid, (start_time_ns, exit));
+    }
+
+    pub fn next_process(&self) -> Option<Duration> {
+        poison::lock(&self.processes, "plugin.test.processes").next(self.clock.monotonic())
+    }
+
+    pub fn take_process(&self) -> Option<ProcessEvent> {
+        poison::lock(&self.processes, "plugin.test.processes").take(self.clock.monotonic())
+    }
+
+    pub fn recorded(&self) -> MutexGuard<'_, Recorded> {
+        poison::lock(&self.recorded, "plugin.test.host")
+    }
+}
+
+impl Host for RecordingHost {
+    fn exec(&self, _: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
+    }
+
+    fn cancel_exec(&self, id: ExecId) {
+        poison::lock(&self.execs, "plugin.test.exec").waiting.retain(|(job, _, _)| *job != id);
+    }
+
+    fn spawn(
+        &self,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        request: Spawn,
+    ) -> Result<(), IoFailure> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn(
+            plugin,
+            id,
+            &request,
+            self.clock.monotonic(),
+        )
+    }
+
+    fn stop_spawn(&self, id: ProcessId, reason: &'static str) {
+        poison::lock(&self.processes, "plugin.test.processes").stop_spawn(id, reason);
+    }
+
+    fn watch_pid(&self, id: ProcessId, request: PidWatch) -> Result<PidInfo, IoFailure> {
+        Ok(poison::lock(&self.processes, "plugin.test.processes").watch_pid(
+            id,
+            request,
+            self.clock.monotonic(),
+        ))
+    }
+
+    fn stop_watching_pid(&self, id: ProcessId) {
+        poison::lock(&self.processes, "plugin.test.processes").stop_watching_pid(id);
+    }
+
+    fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+        poison::lock(&self.files, "plugin.test.fs").read(
+            path,
+            &self.recorded().world.machine.home,
+            max_bytes,
+        )
+    }
+
+    fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
+        let home = self.recorded().world.machine.home.clone();
+        poison::lock(&self.files, "plugin.test.fs").write(
+            path,
+            &home,
+            content,
+            options,
+            self.clock.now_ms(),
+        )
+    }
+
+    fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
+        poison::lock(&self.files, "plugin.test.fs").stat(path, &self.recorded().world.machine.home)
+    }
+
+    fn world(&self) -> World {
+        let recorded = self.recorded();
+        let mut world = recorded.world.project();
+        world.holdings.clone_from(&recorded.holdings);
+        let mut seen = HashSet::new();
+        for (plugin, post) in &recorded.unread_plugin_posts {
+            if seen.insert((plugin, &post.group, &post.member)) {
+                world.plugin_holdings.entry(plugin.clone()).or_default().push(post.clone());
+            }
+        }
+        world
+    }
+
+    fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {
+        let key = (placement.harness.clone(), placement.directory.clone());
+        self.recorded().linked_settings.get(&key).cloned()
+    }
+
+    fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
+        self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
+    }
+
+    fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {
+        let mut recorded = self.recorded();
+        recorded.calls += 1;
+        // No reason says a host takes nothing at all, and a full queue is the nearest: the
+        // call was not taken, and nothing about the work is said.
+        if recorded.refuse_all {
+            return Called::refused(Reason::QueueFull);
+        }
+        let caller = plugin.caller();
+        let in_flight = |binding: &&asked::Binding| binding.caller == caller && binding.in_flight();
+        let begins =
+            recorded.bindings.named(&caller, operation).is_none_or(|bound| !bound.in_flight());
+        if begins && let Some(reason) = recorded.refuse_with {
+            return Called::refused(reason);
+        }
+        if begins
+            && recorded.bindings.iter().filter(in_flight).count()
+                >= caps::INTENTS_WAITING_PER_PLUGIN
+        {
+            return Called::refused(Reason::QueueFull);
+        }
+        recorded.next_use += 1;
+        let acting = recorded.acting(&intent);
+        let call = asked::Call {
+            caller,
+            operation: operation.to_string(),
+            work: intent.work(),
+            acting: acting.clone(),
+            give_up_after_ms: intent.guards().give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
+            fresh: UseId(format!("use-{}", recorded.next_use)),
+        };
+        let now_ms = recorded.now_ms;
+        let before = recorded.bindings.named(&call.caller, operation).map(|bound| bound.submission);
+        let recorded_ending = before.and_then(|id| recorded.late.remove(&id));
+        let (answer, change) = recorded.bindings.call(call, now_ms);
+        recorded.carry_out(change);
+        match answer {
+            asked::Called::Reused => Called::refused(Reason::OperationReused),
+            asked::Called::InFlight { submission, .. } => {
+                Called { submission: Some(submission), ending: None }
+            }
+            asked::Called::Answered { submission, ending, .. } => {
+                Called { submission: Some(submission), ending: Some(ending) }
+            }
+            asked::Called::Began { use_id, submission, try_number, .. } => {
+                recorded.submissions.push(Submission {
+                    id: submission,
+                    plugin: plugin.clone(),
+                    operation: operation.to_string(),
+                    intent,
+                    use_id: use_id.clone(),
+                    try_number,
+                    ending: None,
+                });
+                // A try for a machine whose link is down waits for the link, or its deadline.
+                if recorded.reachable(&acting) {
+                    let change = recorded.bindings.send(&use_id);
+                    recorded.carry_out(change);
+                }
+                // The record answers a try of a use that acted.
+                if let Some(ending) = recorded_ending.filter(|ending| !ending.did_nothing()) {
+                    recorded.finish(submission, ending.again());
+                }
+                recorded.refuse_what_cannot_be_typed();
+                Called { submission: Some(submission), ending: None }
+            }
+        }
+    }
+
+    fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
+        let mut recorded = self.recorded();
+        let caller = plugin.caller();
+        if recorded
+            .bindings
+            .named(&caller, operation)
+            .is_some_and(|binding| binding.in_flight() || binding.owed())
+        {
+            recorded.cancelled.push(operation.to_string());
+        }
+        let now_ms = recorded.now_ms;
+        let change = recorded.bindings.cancel(&caller, operation, now_ms);
+        recorded.carry_out(change);
+    }
+
+    fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {
+        let recorded = self.recorded();
+        let binding = recorded.bindings.named(&plugin.caller(), operation)?;
+        let here = binding.acting == recorded.world.machine.daemon;
+        let late = recorded.late.get(&binding.submission).filter(|_| here);
+        Some(Bound { recorded: late.cloned(), ..Bound::of(binding) })
+    }
+
+    fn adopt(&self, heir: &PluginIdentity) {
+        let mut recorded = self.recorded();
+        let by_name = PluginIdentity::named(heir.name.clone());
+        let change = recorded.bindings.adopt(&by_name.caller(), &heir.caller());
+        recorded.carry_out(change);
+    }
+
+    fn banner_answers(&self, plugin: &PluginIdentity) -> Vec<crate::host::BannerAnswer> {
+        let recorded = self.recorded();
+        let raised = |(raised_by, _): &&(PluginIdentity, _)| raised_by.is_for(plugin);
+        let answers = recorded.banner_answers.iter().filter(raised);
+        answers.map(|(_, answer)| answer.clone()).collect()
+    }
+
+    fn forget(&self, plugin: &PluginIdentity, operation: &str) {
+        let mut recorded = self.recorded();
+        recorded.forgotten.push(operation.to_string());
+        // Forgetting a name whose try is in flight takes that try back, as a cancel does.
+        let caller = plugin.caller();
+        if recorded.bindings.named(&caller, operation).is_some_and(asked::Binding::in_flight) {
+            recorded.cancelled.push(operation.to_string());
+        }
+        let now_ms = recorded.now_ms;
+        let change = recorded.bindings.forget(&caller, operation, now_ms);
+        recorded.carry_out(change);
+    }
+
+    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+        self.publish_with_rate(plugin, publication, true)
+    }
+
+    fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
+        self.publish_with_rate(plugin, record, false)
+    }
+
+    fn remove_plugin_records(&self, plugin: &PluginId) {
+        let mut recorded = self.recorded();
+        recorded.records.retain(|record| record.plugin != *plugin);
+        recorded.rates.remove(plugin);
+    }
+
+    fn pane_records(&self, pane: &str, state: RecordPane) {
+        self.recorded().records.retain_mut(|record| {
+            if record.pane.as_deref() != Some(pane) {
+                return true;
+            }
+            record.visible = state == RecordPane::Open;
+            record.visible || (record.durable && state == RecordPane::Closed)
+        });
+    }
+
+    fn reconcile_records(&self, world: &World) {
+        self.recorded().records.retain_mut(|record| {
+            let Some(pane) = &record.pane else { return true };
+            record.visible = world.panes.iter().any(|open| open.record.pane == *pane);
+            record.visible || (record.durable && world.closed.contains(pane))
+        });
+    }
+}
+
+impl RecordingHost {
+    fn publish_with_rate(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        rate: bool,
+    ) -> Result<(), Refused> {
+        caps::check(&publication)?;
+        let mut recorded = self.recorded();
+        let now = self.clock.monotonic();
+        match publication {
+            Publication::Event { namespace, name, pane, value, at_ms } => {
+                recorded.rates.entry(plugin.clone()).or_default().take(true, now)?;
+                recorded.events.push(serde_json::json!({"namespace": namespace, "name": name,
+                    "pane": pane, "at_ms": at_ms, "value": value}));
+            }
+            Publication::Record { namespace, key, pane, value, durable, set_at_ms } => {
+                if rate {
+                    recorded.rates.entry(plugin.clone()).or_default().take(false, now)?;
+                }
+                let same = |record: &Record| {
+                    record.plugin == *plugin
+                        && record.namespace == namespace
+                        && record.key == key
+                        && record.pane == pane
+                };
+                let Some(value) = value else {
+                    recorded.records.retain(|record| !same(record));
+                    return Ok(());
+                };
+                let own = || {
+                    recorded
+                        .records
+                        .iter()
+                        .filter(|record| record.plugin == *plugin && !same(record))
+                };
+                let held_bytes = own().map(Record::size_bytes).sum::<usize>();
+                let size_bytes = caps::record_bytes(
+                    plugin.as_str(),
+                    &namespace,
+                    &key,
+                    pane.as_deref(),
+                    caps::bytes(&value),
+                );
+                caps::check_record_usage(own().count() + 1, held_bytes + size_bytes)?;
+                let visible =
+                    pane.as_ref().is_none_or(|pane| !recorded.world.closed.contains(pane));
+                recorded.records.retain(|record| !same(record));
+                recorded.records.push(Record {
+                    plugin: plugin.clone(),
+                    namespace,
+                    key,
+                    pane,
+                    value,
+                    durable,
+                    set_at_ms,
+                    visible,
+                });
+            }
+            Publication::Decoration { pane, key, decoration } => {
+                let replaced = recorded.decorations.iter().position(|drawn| {
+                    drawn.plugin == *plugin && drawn.pane == pane && drawn.key == key
+                });
+                let Some(decoration) = decoration else {
+                    if let Some(at) = replaced {
+                        recorded.decorations.remove(at);
+                    }
+                    return Ok(());
+                };
+                if let Some(at) = replaced {
+                    recorded.decorations[at].decoration = decoration;
+                    return Ok(());
+                }
+                if recorded.world.pane(&pane).is_none() {
+                    return Err(Refused::because("no_pane"));
+                }
+                let on_pane = || recorded.decorations.iter().filter(|drawn| drawn.pane == pane);
+                if on_pane().filter(|drawn| drawn.plugin == *plugin).count()
+                    >= caps::DECORATIONS_PER_PLUGIN_PER_PANE
+                    || on_pane().count() >= caps::DECORATIONS_PER_PANE
+                {
+                    return Err(Refused::because("too_many_decorations"));
+                }
+                recorded.decorations.push(Drawn { plugin: plugin.clone(), pane, key, decoration });
+            }
+        }
+        Ok(())
+    }
+}

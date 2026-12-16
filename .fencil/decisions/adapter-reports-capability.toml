@@ -1,6 +1,6 @@
 id = "adapter-reports-capability"
-question = "How does Muster decide whether a harness's adapter can be flagged as '(adapter not reporting)'?"
-paths = ["crates/muster-adapters/src/directory.rs", "crates/muster-daemon/src/session/reports.rs", "crates/muster-daemon/src/session/settings.rs", "extras/harnesses/*/adapter.toml"]
+question = "How does Zeno decide whether a harness's adapter can be flagged as '(adapter not reporting)'?"
+paths = ["crates/zeno-adapters/src/directory.rs", "crates/zeno-daemon/src/session/reports.rs", "crates/zeno-daemon/src/session/settings.rs", "extras/harnesses/*/adapter.toml"]
 
 [[revisions]]
 id = "pf8li1w9"
@@ -10,7 +10,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-`adapter.toml` accepts a top-level boolean `reports` (default `false`). The four shipped adapters (`claude`, `codex`, `opencode`, `agy`) declare `reports = true`. `silence()` in `muster-daemon` returns `Adapter::Silent` only when the harness's adapter declares `reports = true`, so an adapter that declares only `[inbox]` is never flagged as `(adapter not reporting)`.
+`adapter.toml` accepts a top-level boolean `reports` (default `false`). The four shipped adapters (`claude`, `codex`, `opencode`, `agy`) declare `reports = true`. `silence()` in `zeno-daemon` returns `Adapter::Silent` only when the harness's adapter declares `reports = true`, so an adapter that declares only `[inbox]` is never flagged as `(adapter not reporting)`.
 '''
 why = "Distinguishes reporting adapters from inbox-only adapters without guessing from install commands."
 
@@ -23,7 +23,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-`adapter.toml` accepts a top-level boolean `reports` (default `false`). The four shipped adapters (`claude`, `codex`, `opencode`, `agy`) declare `reports = true`. `silence()` in `muster-daemon` returns `Adapter::Silent` only when the harness's adapter declares `reports = true`, so an adapter that declares only `[wake_socket]` is never flagged as `(adapter not reporting)`. `muster-daemon` sets `Adapter::Silent` only after an agent turn ends with no adapter report, never on a timer, and does not count statusline-only facts (context, model, cost, or session name alone) as an adapter report.
+`adapter.toml` accepts a top-level boolean `reports` (default `false`). The four shipped adapters (`claude`, `codex`, `opencode`, `agy`) declare `reports = true`. `silence()` in `zeno-daemon` returns `Adapter::Silent` only when the harness's adapter declares `reports = true`, so an adapter that declares only `[wake_socket]` is never flagged as `(adapter not reporting)`. `zeno-daemon` sets `Adapter::Silent` only after an agent turn ends with no adapter report, never on a timer, and does not count statusline-only facts (context, model, cost, or session name alone) as an adapter report.
 '''
 why = '''
 Distinguishes reporting adapters from wake-socket-only adapters without guessing from install commands. Waiting for a turn to end avoids falsely flagging fresh agents that do not report until their first prompt, and excluding context, model, cost, and session-name-only reports stops a standalone statusline sending only those facts from masking a missing adapter. Rejected: a startup timer falsely marks idle harnesses as silent.

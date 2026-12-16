@@ -1,7 +1,7 @@
 id = "cli-verb-abbreviations"
-question = "When does a Muster CLI verb use an abbreviation rather than the full word?"
+question = "When does a Zeno CLI verb use an abbreviation rather than the full word?"
 tags = ["cli", "naming"]
-paths = ["crates/muster-cli/src/args.rs", "crates/muster-lua/src/command.rs"]
+paths = ["crates/zeno-cli/src/args.rs", "crates/zeno-lua/src/command.rs"]
 
 [[revisions]]
 id = "edz3p267"

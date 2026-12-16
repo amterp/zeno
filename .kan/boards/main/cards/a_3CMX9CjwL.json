@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796536451755,
   "creator": "Alexander Terp",
-  "description": "A `muster plugin disable` waits behind the worker's queue of handlers, and a plugin push waits for the worker. A timed-out disable is now recorded for the next start (9a8cdf9f9), and charged pattern matching means one handler no longer holds the worker past its budget, but a long queue still delays both.\nHandle pushes and disables on a thread that does not run handlers, so both take effect while a handler runs.\nThe owner's card a_3C3IlzYBL asked for the disable to be handled off the worker; this is the part of it left over. Found on 2026-12-05.",
+  "description": "A `zeno plugin disable` waits behind the worker's queue of handlers, and a plugin push waits for the worker. A timed-out disable is now recorded for the next start (9a8cdf9f9), and charged pattern matching means one handler no longer holds the worker past its budget, but a long queue still delays both.\nHandle pushes and disables on a thread that does not run handlers, so both take effect while a handler runs.\nThe owner's card a_3C3IlzYBL asked for the disable to be handled off the worker; this is the part of it left over. Found on 2026-12-05.",
   "id": "a_3CMX9CjwL",
   "position": "YqE",
   "provenance": "agent-approved",

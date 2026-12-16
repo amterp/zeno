@@ -19,7 +19,7 @@
   ],
   "created_at_millis": 1796538994035,
   "creator": "Alexander Terp",
-  "description": "The daemon loads its built-in plugins from its data directory, and only `./dev` copies the repo's `plugins/` there. After a change under `plugins/` or to the Lua API, `cargo test -p muster-daemon` alone runs the old copies: on 2026-12-05 that failed 22 daemon tests with \"`intent.done` is not a kind of event\", with nothing saying the plugins were stale, and cost an integration about twenty minutes.\nMake the staleness impossible or loud: the test harness stages `plugins/` (and `extras/harnesses/`) itself, or `muster-harness` compares the staged copies with the repo's and fails every daemon test at once naming `./dev -b`.\nUpkeep that changes nothing a user sees.",
+  "description": "The daemon loads its built-in plugins from its data directory, and only `./dev` copies the repo's `plugins/` there. After a change under `plugins/` or to the Lua API, `cargo test -p zeno-daemon` alone runs the old copies: on 2026-12-05 that failed 22 daemon tests with \"`intent.done` is not a kind of event\", with nothing saying the plugins were stale, and cost an integration about twenty minutes.\nMake the staleness impossible or loud: the test harness stages `plugins/` (and `extras/harnesses/`) itself, or `zeno-harness` compares the staged copies with the repo's and fails every daemon test at once naming `./dev -b`.\nUpkeep that changes nothing a user sees.",
   "id": "a_3CNbHeRxP",
   "position": "Yqs",
   "provenance": "agent-approved",

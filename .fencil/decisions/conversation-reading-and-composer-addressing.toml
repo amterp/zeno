@@ -1,7 +1,7 @@
 id = "conversation-reading-and-composer-addressing"
 question = "When does a conversation pane mark messages read for the human, and how does its message box address recipients?"
 tags = ["conversation", "messaging", "attention", "ui"]
-paths = ["crates/muster-seam/src/session/conversation.rs", "crates/muster-core/src/conversation/draft.rs", "docs/cli/msg.md"]
+paths = ["crates/zeno-seam/src/session/conversation.rs", "crates/zeno-core/src/conversation/draft.rs", "docs/cli/msg.md"]
 
 [[revisions]]
 id = "ubk9f4wd"

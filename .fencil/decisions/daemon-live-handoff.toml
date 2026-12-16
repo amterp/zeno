@@ -1,7 +1,7 @@
 id = "daemon-live-handoff"
-question = "How is a running muster-daemon upgraded or replaced without ending its panes and running agents?"
+question = "How is a running zeno-daemon upgraded or replaced without ending its panes and running agents?"
 tags = ["architecture", "daemon", "handoff", "durability"]
-paths = ["crates/muster-daemon/src/handoff/mod.rs", "crates/muster-daemon/src/handoff/fds.rs", "crates/muster-daemon/src/replace.rs", "crates/muster-daemon-client/src/handover.rs", "crates/muster-daemon-client/src/follow.rs", "crates/muster-bridge/src/daemon.rs", "crates/muster-seam/src/session/reach.rs"]
+paths = ["crates/zeno-daemon/src/handoff/mod.rs", "crates/zeno-daemon/src/handoff/fds.rs", "crates/zeno-daemon/src/replace.rs", "crates/zeno-daemon-client/src/handover.rs", "crates/zeno-daemon-client/src/follow.rs", "crates/zeno-bridge/src/daemon.rs", "crates/zeno-seam/src/session/reach.rs"]
 
 [[revisions]]
 id = "2b8bpl93"

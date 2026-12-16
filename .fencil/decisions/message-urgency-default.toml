@@ -2,7 +2,7 @@ id = "message-urgency-default"
 question = "What urgency does a message post have by default, and who sets it?"
 needs_owner = true
 tags = ["messaging", "cli", "policy"]
-paths = ["crates/muster-msg"]
+paths = ["crates/zeno-msg"]
 
 [[revisions]]
 id = "hjrj8loi"
@@ -17,7 +17,7 @@ why = "A sender who messages an agent deliberately almost always wants it read n
   [[revisions.evidence]]
   by = "owner"
   date = 2026-11-10
-  quote = "I actually think urgent being opt-in was kind of a mistake. ... I think urgent should actually be the default behavior, and instead, we should actually replace it with some sort of like low-urgency equivalent flag that messages can be opted into. Additionally, maybe if there's a muster group that is defined, perhaps the creator of that group can kind of determine a policy for the urgency of messages ... Let me know if you disagree"
+  quote = "I actually think urgent being opt-in was kind of a mistake. ... I think urgent should actually be the default behavior, and instead, we should actually replace it with some sort of like low-urgency equivalent flag that messages can be opted into. Additionally, maybe if there's a zeno group that is defined, perhaps the creator of that group can kind of determine a policy for the urgency of messages ... Let me know if you disagree"
   note = "Volunteered after the agent proposed that the plugin hook deliver only urgent posts mid-turn, since a normal post today waits for the recipient to be idle."
 
 [[revisions]]

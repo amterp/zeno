@@ -1,14 +1,14 @@
 # A scratch .app (LSUIElement, ad-hoc signed) opened with `env -i /usr/bin/open -n -a`, as
-# crates/muster-daemon-launch opens MusterSessions.app. Its executable ran ssh to the host
-# alias Muster's config names for winbox (`workbox`, a Tailscale name, port 2222).
+# crates/zeno-daemon-launch opens ZenoSessions.app. Its executable ran ssh to the host
+# alias Zeno's config names for winbox (`workbox`, a Tailscale name, port 2222).
 # macOS 26.4.1 arm64, OpenSSH_10.2p1, 2026-12-02. Scratch paths shortened to $SPIKE.
 
 ## run: out-appenv
 # open given --env HOME USER LOGNAME SHELL PATH TMPDIR LANG SSH_AUTH_SOCK, as the app gives its daemon
 ### environment the process received (selected)
-__CFBundleIdentifier=dev.amterp.muster.spike4probe
+__CFBundleIdentifier=dev.amterp.zeno.spike4probe
 HOME=/Users/amterp
-PATH=/Users/amterp/.muster/bin:/usr/bin:/bin:/usr/sbin:/sbin
+PATH=/Users/amterp/.zeno/bin:/usr/bin:/bin:/usr/sbin:/sbin
 SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
 XPC_SERVICE_NAME=0
 ### ppid, comm
@@ -51,7 +51,7 @@ HOME=/Users/amterp
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 SSH_AUTH_SOCK=/var/run/com.apple.launchd.fxqjUCtVoQ/Listeners
 XPC_SERVICE_NAME=0
-__CFBundleIdentifier=dev.amterp.muster.spike4probe
+__CFBundleIdentifier=dev.amterp.zeno.spike4probe
 ### ppid, comm
     1 /bin/sh
 ### ssh-add -l
@@ -86,7 +86,7 @@ amterp@winbox.<tailnet>.ts.net: Permission denied (publickey).
 Linux 6.18.58.1-microsoft-standard-WSL2
 
 # Cases: a = ssh -o BatchMode=yes -S none workbox true; d2 = same with -F /dev/null and the key named;
-# e = strict host key checking against an empty known_hosts; b = a master with Muster's master_arguments
+# e = strict host key checking against an empty known_hosts; b = a master with Zeno's master_arguments
 # (-N -M -S -L local:far, BatchMode, ExitOnForwardFailure, ServerAlive 15/3, ControlPersist=no) forwarding
 # to a far path nothing listens on, then -O check, a command over the master, -O exit (a master told
 # to exit returns 255); f = that master with a key winbox does not hold.

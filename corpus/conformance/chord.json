@@ -1,12 +1,12 @@
 {
-  "concept": "muster.chord.parse",
+  "concept": "zeno.chord.parse",
   "source": "authored",
-  "citation": "Muster's own policy for the config file, so the cases are the whole oracle. The key names it produces are the W3C UI Events codes in crates/muster-core/src/input/key.rs, generated from libghostty; the modifier bits are Modifiers in key_event.rs, whose numbering libghostty-vt's ABI fixes.",
-  "why": "This is the one piece of Muster a person writes by hand, so every failure here is a config that looks right and does something else. Two things make that easy to get wrong. The first is spelling: a Mac user writes `cmd` and `opt`, a config carried over from elsewhere says `super` and `alt`, and reading only one of each pair leaves a file that silently does nothing. The second is that a chord's key is a physical key rather than a character - `cmd+shift+d` is the D key with shift held, not whatever shift+d produces on that layout - so the parse has to keep the modifier and not fold it into the key. Refusals matter as much: they name the piece that could not be read, because a config with one bad chord in twenty is one where `invalid keybinding` is not an answer.",
+  "citation": "Zeno's own policy for the config file, so the cases are the whole oracle. The key names it produces are the W3C UI Events codes in crates/zeno-core/src/input/key.rs, generated from libghostty; the modifier bits are Modifiers in key_event.rs, whose numbering libghostty-vt's ABI fixes.",
+  "why": "This is the one piece of Zeno a person writes by hand, so every failure here is a config that looks right and does something else. Two things make that easy to get wrong. The first is spelling: a Mac user writes `cmd` and `opt`, a config carried over from elsewhere says `super` and `alt`, and reading only one of each pair leaves a file that silently does nothing. The second is that a chord's key is a physical key rather than a character - `cmd+shift+d` is the D key with shift held, not whatever shift+d produces on that layout - so the parse has to keep the modifier and not fold it into the key. Refusals matter as much: they name the piece that could not be read, because a config with one bad chord in twenty is one where `invalid keybinding` is not an answer.",
   "cases": [
     {
       "name": "the ordinary one",
-      "why": "What most of the file looks like. `cmd` is the word on the key somebody is pressing, and Muster's own name for that bit is `super`.",
+      "why": "What most of the file looks like. `cmd` is the word on the key somebody is pressing, and Zeno's own name for that bit is `super`.",
       "given": {
         "chord": "cmd+d"
       },
@@ -179,7 +179,7 @@
     },
     {
       "name": "two keys in one chord",
-      "why": "Sequences are not a thing Muster has, so `cmd+d+e` is somebody expecting something that will not happen.",
+      "why": "Sequences are not a thing Zeno has, so `cmd+d+e` is somebody expecting something that will not happen.",
       "given": {
         "chord": "cmd+d+e"
       },

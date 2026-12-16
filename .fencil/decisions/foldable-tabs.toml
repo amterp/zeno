@@ -1,7 +1,7 @@
 id = "foldable-tabs"
 question = "Can a tab in the agent list be folded?"
 tags = ["ui", "agent-list"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "is8wglk7"

@@ -1,7 +1,7 @@
 {
   "concept": "api-messages",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, sections 4 and 6 (groups and msg.history); proto/muster_api.proto, its header's Subscribing",
+  "citation": "docs/mip/0010-api-for-other-tools.md, sections 4 and 6 (groups and msg.history); proto/zeno_api.proto, its header's Subscribing",
   "why": "TOPIC_MESSAGES holds every group the daemon keeps, without bodies, and sends each change to a group and each entry in its log as an event; `msg.history` pages a group's log, so a client that reconnects asks only for what it lacks. Nothing a client reads moves anybody's place. In each case an agent `a` and the human are in group `g`, where `a` writes to the human. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {

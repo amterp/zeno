@@ -29,6 +29,6 @@ tools/detection-capture.py.
 
 In every case /clear ran as a command. None was sent to the model as a message.
 
-The same through muster-daemon, with no window: `muster pane send --pane p1 /clear --confirm`
-drew the menu with /clear first, and `muster pane send --pane p1 --enter --confirm` ran it - the
+The same through zeno-daemon, with no window: `zeno pane send --pane p1 /clear --confirm`
+drew the menu with /clear first, and `zeno pane send --pane p1 --enter --confirm` ran it - the
 transcript shows ❯ /clear and the box is empty.

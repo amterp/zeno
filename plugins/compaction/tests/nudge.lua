@@ -1,7 +1,7 @@
 -- Telling an agent to compact itself past `nudge_at`. Each case names the Rust unit test it
--- replaced where it replaced one (crates/muster-daemon/src/compaction.rs and
+-- replaced where it replaced one (crates/zeno-daemon/src/compaction.rs and
 -- messages/compact_nudges.rs before the policy moved here).
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function agent(fields)
   local pane = {
@@ -210,7 +210,7 @@ t.case("the nudge gives the command and says when to ignore it", function()
   t.eq(nudges()[1].body,
     "Your context is 62% full, past the 60% this pane is set to be reminded at. If you have not "
       .. "compacted since this was sent, compact yourself at your next clean break: "
-      .. "`muster pane compact <what to keep> --then <prompt to carry on>`.")
+      .. "`zeno pane compact <what to keep> --then <prompt to carry on>`.")
 end)
 
 -- an_agent_whose_compaction_takes_no_focus_is_given_the_command_without_one
@@ -219,16 +219,16 @@ t.case("an agent whose compaction takes no focus is given the command without on
   local otter = agent{ can = { compact = true, compact_focus = false } }
   t.facts(otter, { context_used = 62 })
   local body = nudges()[1].body
-  assert(body:find("`muster pane compact --then <prompt to carry on>`.", 1, true), body)
+  assert(body:find("`zeno pane compact --then <prompt to carry on>`.", 1, true), body)
 end)
 
--- it_names_the_compaction_muster_does_itself_only_when_there_is_one
-t.case("it names the compaction Muster does itself only when there is one", function()
+-- it_names_the_compaction_zeno_does_itself_only_when_there_is_one
+t.case("it names the compaction Zeno does itself only when there is one", function()
   t.config{ compact_at = 85, nudge_at = 60 }
   local otter = agent()
   t.facts(otter, { context_used = 62 })
   local body = nudges()[1].body
-  assert(body:sub(-#" Muster compacts you itself at 85%.") == " Muster compacts you itself at 85%.",
+  assert(body:sub(-#" Zeno compacts you itself at 85%.") == " Zeno compacts you itself at 85%.",
     body)
 end)
 
@@ -239,7 +239,7 @@ t.case("a nudge at a count of tokens says the count", function()
   t.eq(nudges()[1].body,
     "Your context holds 300000 tokens, past the 300000 tokens this pane is set to be reminded "
       .. "at. If you have not compacted since this was sent, compact yourself at your next clean "
-      .. "break: `muster pane compact <what to keep> --then <prompt to carry on>`. Muster "
+      .. "break: `zeno pane compact <what to keep> --then <prompt to carry on>`. Zeno "
       .. "compacts you itself at 85% or 400000 tokens.")
 end)
 

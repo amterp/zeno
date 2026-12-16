@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function helper()
   local parent = t.pane{ id = "parent", callsign = "otter", in_reach = true }
@@ -30,7 +30,7 @@ t.case("a crashed helper is told to its parent once, after the settle", function
   assert(told.body:find("maple (" .. pane.id .. ") crashed 10s ago", 1, true), told.body)
   assert(told.body:find("SIGSEGV ended it (exit status 139)", 1, true), told.body)
   assert(not told.body:find("core dump", 1, true), told.body)
-  assert(told.body:find("`muster pane restart --pane maple` resumes its session", 1, true), told.body)
+  assert(told.body:find("`zeno pane restart --pane maple` resumes its session", 1, true), told.body)
   t.finish(told, "done")
   t.advance("1h")
   t.expect_no_intent()

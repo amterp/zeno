@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function setup(options)
   options = options or { callsign = "otter" }
@@ -31,7 +31,7 @@ t.case("a crashed pane nobody made is told to the person once, after the settle"
   assert(told.body:find("SIGSEGV ended it (exit status 139)", 1, true), told.body)
   assert(not told.body:find("core dump", 1, true), told.body)
   assert(told.expect.state == "crashed", "the notice is guarded by the pane still being crashed")
-  assert(told.body:find("`muster pane restart --pane otter`, resumes its session", 1, true), told.body)
+  assert(told.body:find("`zeno pane restart --pane otter`, resumes its session", 1, true), told.body)
   t.finish(told, "done")
   t.advance("1h")
   t.expect_no_intent()

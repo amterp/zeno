@@ -9,14 +9,14 @@
   "comments": [
     {
       "id": "c_3I9rnqMMK",
-      "body": "2026-12-15 re-triage: approved - owner gave explicit direction on a_3I1j4mh5L (Muster should immediately queue the --then message right after /compact), and this fixes a defect without adding a public interface or persisted format.",
+      "body": "2026-12-15 re-triage: approved - owner gave explicit direction on a_3I1j4mh5L (Zeno should immediately queue the --then message right after /compact), and this fixes a defect without adding a public interface or persisted format.",
       "author": "Alexander Terp",
       "created_at_millis": 1797392843182
     }
   ],
   "created_at_millis": 1797392828974,
   "creator": "Alexander Terp",
-  "description": "Self-compacting an Antigravity CLI (`agy`) pane with `muster pane compact \u003cfocus\u003e --then \u003cfollow-up\u003e` injected the `--then` prompt ~2.5 minutes late: compaction completed at 16:20:16, `agy` ran an automatic post-compaction turn (16:21:16-16:21:42), the user typed a message at 16:21:47 and got a reply at 16:22:47, and only at 16:23:00 did Muster inject `--then`.\n\nOwner direction (from tooling feedback a_3I1j4mh5L): Muster should immediately queue the `--then` message right after `/compact`.\n\nRaised from tooling feedback a_3I1j4mh5L (2026-12-15).",
+  "description": "Self-compacting an Antigravity CLI (`agy`) pane with `zeno pane compact \u003cfocus\u003e --then \u003cfollow-up\u003e` injected the `--then` prompt ~2.5 minutes late: compaction completed at 16:20:16, `agy` ran an automatic post-compaction turn (16:21:16-16:21:42), the user typed a message at 16:21:47 and got a reply at 16:22:47, and only at 16:23:00 did Zeno inject `--then`.\n\nOwner direction (from tooling feedback a_3I1j4mh5L): Zeno should immediately queue the `--then` message right after `/compact`.\n\nRaised from tooling feedback a_3I1j4mh5L (2026-12-15).",
   "id": "a_3I9rQj6PU",
   "position": "Zzl",
   "provenance": "approved",

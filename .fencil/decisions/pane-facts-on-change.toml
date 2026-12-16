@@ -1,7 +1,7 @@
 id = "pane-facts-on-change"
 question = "Does a plugin hear pane.facts for every agent report, or only when the facts change?"
 tags = ["lua", "plugins", "daemon", "compaction"]
-paths = ["crates/muster-daemon/src/plugins/observe.rs", "docs/lua-plugins.md"]
+paths = ["crates/zeno-daemon/src/plugins/observe.rs", "docs/lua-plugins.md"]
 
 [[revisions]]
 id = "j5apkr1c"

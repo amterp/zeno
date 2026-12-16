@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-cli-adapter",
+  "alias": "zeno-cli-adapter",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -20,7 +20,7 @@
   "id": "a_3EkTu0OId",
   "position": "Yyr",
   "provenance": "agent-approved",
-  "title": "muster-cli adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says is flaky under load",
+  "title": "zeno-cli adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says is flaky under load",
   "type": "bug",
   "updated_at_millis": 1797282171490,
   "history": [

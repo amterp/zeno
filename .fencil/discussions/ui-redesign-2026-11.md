@@ -6,10 +6,10 @@ date = 2026-11-08
 
 ## What prompted it
 
-On 2026-11-08 the owner said the agent list and the rest of Muster's UI had grown without anyone
+On 2026-11-08 the owner said the agent list and the rest of Zeno's UI had grown without anyone
 choosing their look, and named what got in his way: the state dot is hard to see, a pane's
 directory is missing, and the chord's first digit is greyed out almost to nothing. He asked for
-mock-ups on a mock-up page, `muster-ui-redesign` (archived after version 3, which holds every
+mock-ups on a mock-up page, `zeno-ui-redesign` (archived after version 3, which holds every
 board).
 
 A screenshot of his window that day showed six problems in the agent list:
@@ -40,6 +40,6 @@ The owner chose A with B's strip, both foldable, and every tab foldable.
 The page also drew pane headers carrying each pane's chord, state and directory, a restyled group
 conversation and banner, and gaps with rounded corners between panes. The owner disliked the space
 the gaps cost; the gaps were a styling choice rather than something headers need, so they were
-dropped. He asked whether the mock-ups' palette meant Muster would take on a theme of its own; the
+dropped. He asked whether the mock-ups' palette meant Zeno would take on a theme of its own; the
 answer recorded here is that it will not, and the new surfaces take their colors from settings
 that already exist.

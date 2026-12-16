@@ -1,7 +1,7 @@
 id = "canvas-scripts-off"
 question = "Do a canvas page's scripts run?"
 tags = ["canvas", "shell", "security"]
-paths = ["crates/muster-core/src/canvas.rs", "Sources/MusterMac/WKCanvasBrowser.swift"]
+paths = ["crates/zeno-core/src/canvas.rs", "Sources/ZenoMac/WKCanvasBrowser.swift"]
 
 [[revisions]]
 id = "nkuwfpu2"
@@ -14,7 +14,7 @@ answer = '''
 No. The core's policy states that scripts are off, and the shell turns page JavaScript off for the page and its frames.
 '''
 why = '''
-Measured on macOS 26.4.1 with scripts on: the content rule list blocked fetch, XHR, WebSocket, EventSource, beacons and workers, and WebRTC still sent UDP to a STUN listener, from the page and from a srcdoc frame. A Content-Security-Policy did not stop it. The one public control that did, WKWebpagePreferences.securityRestrictionMode = .lockdown, starts at macOS 26.4, and Muster supports macOS 14. Turning scripts on would mean a macOS 26.4 floor for that feature or a private API. docs/observations/webkit-21624.1.16.11.4.md has the runs.
+Measured on macOS 26.4.1 with scripts on: the content rule list blocked fetch, XHR, WebSocket, EventSource, beacons and workers, and WebRTC still sent UDP to a STUN listener, from the page and from a srcdoc frame. A Content-Security-Policy did not stop it. The one public control that did, WKWebpagePreferences.securityRestrictionMode = .lockdown, starts at macOS 26.4, and Zeno supports macOS 14. Turning scripts on would mean a macOS 26.4 floor for that feature or a private API. docs/observations/webkit-21624.1.16.11.4.md has the runs.
 '''
 review = "The owner's ruling canvas-web-view left scripts off until a test showed isolation; the test showed it fails, so this keeps them off. Turning them on is his call and has a cost he should see."
 
@@ -27,13 +27,13 @@ level = "owner-decided"
 proposed_by = "owner"
 reversibility = "two-way"
 answer = "Yes, by default. On macOS 26.4+, the shell enables page JavaScript in canvas web views under `WKWebpagePreferences.securityRestrictionMode = .lockdown` alongside content rules and non-persistent data stores, blocking remote resource loads and WebRTC network leaks while allowing interactive scripts. Users may opt out to keep scripts disabled."
-why = "The earlier decision kept scripts off only because WebKit lockdown mode requires macOS 26.4 while Muster targeted macOS 14. Raising the macOS minimum to 26.4 removes that constraint, giving agents and users interactive HTML canvases without opening the WebRTC leak."
-change = "With Muster raising its macOS minimum to 26.4+, canvas page JavaScript is enabled by default under WebKit lockdown mode, with an opt-out."
+why = "The earlier decision kept scripts off only because WebKit lockdown mode requires macOS 26.4 while Zeno targeted macOS 14. Raising the macOS minimum to 26.4 removes that constraint, giving agents and users interactive HTML canvases without opening the WebRTC leak."
+change = "With Zeno raising its macOS minimum to 26.4+, canvas page JavaScript is enabled by default under WebKit lockdown mode, with an opt-out."
 
   [[revisions.evidence]]
   by = "owner"
   date = 2026-12-03
-  quote = "I don't want Muster to target macOS 14 Plus, by the way. I think we can target macOS 26 Plus. ... If it's making a canvas for me, we can probably just allow JavaScript by default. I'll defer the details to you. Opt out, probably potentially an option."
+  quote = "I don't want Zeno to target macOS 14 Plus, by the way. I think we can target macOS 26 Plus. ... If it's making a canvas for me, we can probably just allow JavaScript by default. I'll defer the details to you. Opt out, probably potentially an option."
   note = "Ruling to raise the macOS target to 26+ and enable canvas JavaScript by default (using WebKit lockdown mode on 26.4+) with an optional opt-out."
 
 [[revisions]]
@@ -46,7 +46,7 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "Yes, in an HTML canvas, unless `canvas_scripts = false` in config.toml. A Markdown or image canvas never runs scripts. The macOS shell runs page scripts only under WebKit's Lockdown Mode, with the content rules installed before loading, the canceling navigation delegate and a non-persistent data store, and keeps them off if Lockdown Mode does not take. Every canvas stays offline: remote loads, WebRTC, frames and pop-up windows remain blocked. Letting a canvas reach the network is a separate question, not answered here."
 why = '''
-The content rules left WebRTC open in the November measurement, and Lockdown Mode removes it. With Lockdown Mode set, a page with scripts on reached no loopback listener over TCP or UDP through stylesheets, scripts, images, frames, fetch, XHR, WebSocket, EventSource, beacons, pop-ups, form submission, scripted link clicks, location changes or WebRTC (docs/observations/webkit-21624.1.16.11.4.md, section 6). Whether WebKit looks up a host a page names was not measured, and nothing Muster sets is known to stop that; the owner accepted it, judging a canvas a small risk beside the other ways an agent can run code it has seen. Markdown and image pages are built by Muster and need no scripts.
+The content rules left WebRTC open in the November measurement, and Lockdown Mode removes it. With Lockdown Mode set, a page with scripts on reached no loopback listener over TCP or UDP through stylesheets, scripts, images, frames, fetch, XHR, WebSocket, EventSource, beacons, pop-ups, form submission, scripted link clicks, location changes or WebRTC (docs/observations/webkit-21624.1.16.11.4.md, section 6). Whether WebKit looks up a host a page names was not measured, and nothing Zeno sets is known to stop that; the owner accepted it, judging a canvas a small risk beside the other ways an agent can run code it has seen. Markdown and image pages are built by Zeno and need no scripts.
 
 The shell sets WKWebpagePreferences.isLockdownModeEnabled rather than securityRestrictionMode = .lockdown, because the latter compiles only against the macOS 26.4 SDK and the repository builds with Xcode 26.2. On macOS 26.4.1 the two are one setting, and a Swift test fails if a WebKit splits them.
 '''
@@ -81,10 +81,10 @@ reversibility = "two-way"
 answer = '''
 HTML canvases default to unrestricted (`canvas_policy = "unrestricted"` in `config.toml`, replacing `canvas_scripts`): full JavaScript, full networking (including `localhost` dev servers, CDNs, and WebSockets), no WebKit Lockdown Mode, native web context menu and Web Inspector on the page body, enabled forms (`NSOpenPanel`, `NSAlert`), and a clean header with no extra badge.
 
-Users may opt out per install with `canvas_policy = "offline"` (WebKit Lockdown Mode, offline content-rule allowlist, non-persistent data store, and no `window.muster` bridge) or `canvas_policy = "no-scripts"` (offline with page JavaScript disabled). Markdown and Image canvases are rendered by Muster itself and always remain offline and script-free regardless of `canvas_policy`.
+Users may opt out per install with `canvas_policy = "offline"` (WebKit Lockdown Mode, offline content-rule allowlist, non-persistent data store, and no `window.zeno` bridge) or `canvas_policy = "no-scripts"` (offline with page JavaScript disabled). Markdown and Image canvases are rendered by Zeno itself and always remain offline and script-free regardless of `canvas_policy`.
 '''
 why = '''
-An agent running on the user's machine is already trusted at the OS level, and forcing HTML canvases into offline Lockdown Mode blocks CDNs, local dev servers, WebSockets, WebGL, WASM, web fonts, and normal forms. Defaulting HTML canvases to an unrestricted renderer removes friction while preserving `"offline"` and `"no-scripts"` as one clean opt-out knob and keeping Muster-rendered Markdown and Image documents safe.
+An agent running on the user's machine is already trusted at the OS level, and forcing HTML canvases into offline Lockdown Mode blocks CDNs, local dev servers, WebSockets, WebGL, WASM, web fonts, and normal forms. Defaulting HTML canvases to an unrestricted renderer removes friction while preserving `"offline"` and `"no-scripts"` as one clean opt-out knob and keeping Zeno-rendered Markdown and Image documents safe.
 '''
 change = "Supersedes r2 and waiting r3: make HTML canvases unrestricted by default via `canvas_policy = \"unrestricted\"` (replacing `canvas_scripts`), with `\"offline\"` and `\"no-scripts\"` opt-outs, keeping Markdown and Image canvases offline and script-free."
 

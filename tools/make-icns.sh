@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Renders packaging/Muster.icns and packaging/readme-icon.png from packaging/icon.svg.
+# Renders packaging/Zeno.icns and packaging/readme-icon.png from packaging/icon.svg.
 #
 # Run this when the drawing changes, and commit what it produces. The .icns is
 # checked in for the same reason licenses/herdr/LICENSE is: assembling a bundle
@@ -16,13 +16,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 svg=packaging/icon.svg
 small=packaging/icon-16.svg
-out=packaging/Muster.icns
-set=$(mktemp -d)/Muster.iconset
+out=packaging/Zeno.icns
+set=$(mktemp -d)/Zeno.iconset
 trap 'rm -rf "$(dirname "$set")"' EXIT
 
 if ! command -v magick >/dev/null; then
   echo "make-icns.sh needs ImageMagick, and there is none on this PATH." >&2
-  echo "Impact: packaging/Muster.icns cannot be regenerated, so a change to" >&2
+  echo "Impact: packaging/Zeno.icns cannot be regenerated, so a change to" >&2
   echo "packaging/icon.svg will not reach the app bundle - which reads the" >&2
   echo ".icns and never the SVG. Install it with: brew install imagemagick" >&2
   exit 1

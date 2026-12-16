@@ -1,6 +1,6 @@
 # Lua plugins: the runtime and its primitives
 
-A plugin is standard Lua 5.4 code that runs inside `muster-daemon` and decides what Muster does
+A plugin is standard Lua 5.4 code that runs inside `zeno-daemon` and decides what Zeno does
 across panes: when to compact an agent, when to tell a parent its helper is stuck, when to wake a
 pane. This document is the design the runtime that loads plugins was built from: its crates and
 threads, sandbox, store, timers, scope across machines, code distribution, configuration and
@@ -9,7 +9,7 @@ tests. It was written before any of it was built, and each section says what was
 **The Lua API, its events and intents, the UI slots, actions, commands and what plugins publish
 are no longer described here.** [`contracts.md`](contracts.md) is their design, and the sections
 that held them (6, 10.3, 11.1 to 11.6, 12, 14, 16 and 17.2) now only point there, so that a
-section number cited from the code still resolves. `muster docs plugins` is the reference for
+section number cited from the code still resolves. `zeno docs plugins` is the reference for
 what a release does.
 
 Five Fencil rulings fix the architecture, and this document specifies what they decided without
@@ -17,7 +17,7 @@ reopening it:
 
 | Ruling | What it settles |
 |---|---|
-| `lua-agent-plugins` | Muster's own agent automations are rebuilt as shipped Lua plugins on user-facing primitives. Rust keeps per-byte work, readiness-gated typing, delivery, attribution and durability. A port never weakens tests. |
+| `lua-agent-plugins` | Zeno's own agent automations are rebuilt as shipped Lua plugins on user-facing primitives. Rust keeps per-byte work, readiness-gated typing, delivery, attribution and durability. A port never weakens tests. |
 | `lua-runtime-placement-and-scope` | Lua runs in each pane's owning daemon. Listeners are `scope = "local"` unless they ask for `"all"`. Built-in plugins ship in the daemon data archive, user code is pushed over the daemon protocol and cached. State sits behind a `PluginStore` trait over atomic JSON files. Timers run on the daemon's clock. |
 | `lua-ui-and-cli-surfaces` | Three UI slots (omni bar prompts, the banner, keyed pane decorations), custom API records and events, named actions, and plugin-declared CLI subcommands. Core CLI verbs stay in Rust and win. |
 | `config-toml-and-init-lua` | Settings stay in `config.toml`, including `[plugins.<name>]`. `init.lua` holds code. Lua reads settings and never writes them. |
@@ -27,7 +27,7 @@ A sixth, `osc-7501-and-7577-adoption`, settles that every status event carries i
 the sources rank: hook report, then screen manifest, then OSC 7501.
 
 Code is cited by file and identifier, not by line, so that a citation survives the edits around it.
-Paths under `crates/muster-daemon/src/` are written from `daemon/`.
+Paths under `crates/zeno-daemon/src/` are written from `daemon/`.
 
 ## 1. What has to be rebuilt
 
@@ -44,15 +44,15 @@ Three facts hold for all four, and each one constrains the design:
 - **They read the daemon's clock**, `now` and `now_ms` in `daemon/clock.rs`, which a test can hold
   and advance (`docs/testing.md`). Their unit tests pass explicit times to pure `judge` functions,
   and an integration test that does not hold the clock shrinks the timings through
-  `MUSTER_DAEMON_*_MS` environment variables that only a debug build reads.
-- **They all read one status type.** `muster_msg::Activity` (`Working`, `Blocked`, `Idle`,
+  `ZENO_DAEMON_*_MS` environment variables that only a debug build reads.
+- **They all read one status type.** `zeno_msg::Activity` (`Working`, `Blocked`, `Idle`,
   `Waiting`, `Stuck`) comes from `presence::activity`, which merges the pane's agent state, its
   declared wait and its unread input. None of the four looks at where the state came from, though
   the pane record has it as one boolean, `state_reported`.
 
 ### 1.1 Compaction
 
-`daemon/compaction.rs` holds the per-pane state, `muster-core/src/compaction.rs` resolves
+`daemon/compaction.rs` holds the per-pane state, `zeno-core/src/compaction.rs` resolves
 thresholds, `daemon/messages/compacts.rs` types the line through `daemon/messages/typist.rs`, and
 `daemon/messages/compact_nudges.rs` posts the nudge.
 
@@ -62,7 +62,7 @@ thresholds, `daemon/messages/compacts.rs` types the line through `daemon/message
 | **Triggered by** | An agent's report (`Session::report`). A change of agent or directory. A person or agent asking (`PaneRequest.Compact`, `.Clear`). New rules from the config, a per-pane override, a manifest reload. The agent leaving the pane. A handoff arriving. Every doorbell pass, for typing and for posting the nudge. |
 | **Times** | Nothing of its own: a threshold is crossed when a report says so. Typing reuses the doorbell's `QUIET` (3 s), `STILL` (500 ms), `MOVING` (5 s), `SETTLE` (1 s), `ANSWER` (5 s), `LOOK_AGAIN` (5 s) and `PRESSES` (6). |
 | **Remembers** | `Compaction`: the line wanted and who wanted it (`Asked` or `Threshold`), a follow-up prompt, `crossed`, the last `used`, a nudge owed, `nudged`, `nudge_refused`. All in memory. Only `nudged` crosses a handoff. The typist's own bookkeeping is local to the doorbell thread. |
-| **Does** | Types the compact line as `Input::Chore`, and the follow-up as `Input::Ring`. Presses Return again while the prompt holds only that line. Publishes `pending_compaction` on the pane record. Posts the nudge as `@muster` in the agent's own group (`tell_alone_as_muster`). Writes `daemon.compact.*` to the run log. |
+| **Does** | Types the compact line as `Input::Chore`, and the follow-up as `Input::Ring`. Presses Return again while the prompt holds only that line. Publishes `pending_compaction` on the pane record. Posts the nudge as `@zeno` in the agent's own group (`tell_alone_as_zeno`). Writes `daemon.compact.*` to the run log. |
 | **Safe because** | A threshold fires once per crossing (`crossed`). An ask outranks a threshold: `crossed()` does nothing while something is wanted. No nudge while a compaction waits, none at or above `compact_at`, none to a harness that cannot compact. Typing needs the agent idle or waiting, no input for `QUIET`, a still screen, and a prompt that reads `AtPrompt::Empty`. A second look ends the attempt if anyone typed since. Wakes for the pane are held while it compacts. |
 
 One gap the port has to close: `pane.compact` takes no expected session, has no guard against work
@@ -80,7 +80,7 @@ hit this race more often than a person does. Section 6.2 gives the request its c
 | **Triggered by** | Every doorbell pass. A parent's pane closing (`Session::orphan`, or `PaneRequest.MakerClosed` from another machine). A parent reopening. A handoff arriving. |
 | **Times** | `SETTLE` 10 s before a need is told. `ESCALATE_AFTER_SETTLES` 180, so the person hears after 30 min. `waiting_limit` 10 min for a declared wait. `ASK_AGAIN` 1 min for a parent not found. `ASK_BUSY_AGAIN` 5 s and `ANSWER_STANDS` 10 s for busy answers. `NOTHING_DUE` 1 min as the longest sleep. |
 | **Remembers** | `Parents` and a `Watch` per helper: since when it has worked, the `Need` it has and since when, what was told and for which stretch, what was escalated, what is held because the parent is busy, when to retry. In memory. `parent_told`, `block` and `wait_noticed` cross a handoff on the pane; nothing is on disk. |
-| **Does** | Posts to the parent as `@muster` (`tell_maker`), routed to the group's home machine when that is elsewhere. Posts to the person (`tell_escalations`, and the orphan notice). Closes an orphaned helper once it is at rest (`Session::close_with_parent`). Reopens helpers with their parent. Asks other machines whether a parent is busy and who it is. Writes `msg.helper.*`. |
+| **Does** | Posts to the parent as `@zeno` (`tell_maker`), routed to the group's home machine when that is elsewhere. Posts to the person (`tell_escalations`, and the orphan notice). Closes an orphaned helper once it is at rest (`Session::close_with_parent`). Reopens helpers with their parent. Asks other machines whether a parent is busy and who it is. Writes `msg.helper.*`. |
 | **Safe because** | A need must hold for a settle before it is told. It is told once per stretch of work, per wait and per block. A busy parent is not told; the notice is held. A turn typed by a chore is not work. Escalation needs the person in reach. Closing rechecks "at rest" under the session lock. Nothing is looked at during a handoff. |
 
 ### 1.3 Stall notices
@@ -88,7 +88,7 @@ hit this race more often than a person does. Section 6.2 gives the request its c
 The built-in `stalls` plugin judges unread groups, and long dialogs, long waits and crashed agents
 in panes nobody made. Group watches run on each group's home, and the long-dialog, long-wait and
 crash watches run on each pane's owner (section 9). Rust supplies wake,
-activity and read facts, records pane closes, guards the actions and answers `muster msg who`.
+activity and read facts, records pane closes, guards the actions and answers `zeno msg who`.
 The plugin keeps each member's episode under its first unread message and logs
 `plugin.stalls.stalled`, `.moving` and `.untold_settled`.
 
@@ -131,7 +131,7 @@ monitoring, S stall notices. The doorbell needs none, because it stays in Rust (
 | A delay, a repeating tick, and a timer that survives a restart | timer | C H S |
 | State per pane and per plugin that survives a restart and a handoff | store | C H S |
 | Compact or clear a pane's agent, on conditions, with a follow-up | action | C |
-| Post a message as `@muster` to a participant or a group | action | C H S |
+| Post a message as `@zeno` to a participant or a group | action | C H S |
 | Tell the person, with answers to pick from | action | H S |
 | Wake a member again | action | S |
 | Close an orphaned helper once it is at rest | action | H |
@@ -196,17 +196,17 @@ stalls and need no primitive this document does not already have.
 
 ### 4.1 Two places for the code
 
-**`crates/muster-lua`** is a new crate. It owns the `mlua` dependency, the sandbox, the Lua API,
-the timer queue, the plugin loader, and the test runner. It depends on `muster-core` for the run
+**`crates/zeno-lua`** is a new crate. It owns the `mlua` dependency, the sandbox, the Lua API,
+the timer queue, the plugin loader, and the test runner. It depends on `zeno-core` for the run
 log and on nothing of the daemon's. It sees the daemon only through three traits it defines:
 `Host`, `Clock` and `PluginStore`.
 
-**`crates/muster-daemon/src/plugins/`** is a new module. It implements `Host` over `Shared`, owns
+**`crates/zeno-daemon/src/plugins/`** is a new module. It implements `Host` over `Shared`, owns
 the worker thread, turns daemon events into observations, carries out intents, and holds the files.
 
-We split it this way because `muster plugin check` and `muster plugin test` must run the real VM
+We split it this way because `zeno plugin check` and `zeno plugin test` must run the real VM
 with no daemon (section 15), and a crate the CLI can link without linking the daemon is what makes
-that possible. It also keeps `mlua` out of `muster-core`, which the Swift shell links.
+that possible. It also keeps `mlua` out of `zeno-core`, which the Swift shell links.
 
 `mlua` is used with its `lua54` and `vendored` features, so Lua is compiled from source into the
 binary and no machine needs a Lua installed. The first step of building the runtime is proving
@@ -218,7 +218,7 @@ changes, but the runtime card stops there until it is solved.
 ### 4.2 The traits
 
 ```rust
-// crates/muster-lua/src/host.rs
+// crates/zeno-lua/src/host.rs
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 pub trait Host: Send {
@@ -255,12 +255,12 @@ pub trait PluginStore: Send {
 }
 ```
 
-`SystemClock` and `FakeClock` both live in `muster-lua`. `FakeClock::advance(Duration)` moves both
+`SystemClock` and `FakeClock` both live in `zeno-lua`. `FakeClock::advance(Duration)` moves both
 readings together. In a daemon the runtime is given the daemon's own clock (`daemon/clock.rs`), so
 a plugin's timers and the daemon's are read off one.
 
 ```rust
-// crates/muster-lua/src/runtime.rs
+// crates/zeno-lua/src/runtime.rs
 
 pub struct Runtime { /* one Lua state per loaded plugin, the timer queue, the breakers */ }
 
@@ -317,7 +317,7 @@ that up: a handler that reaches its budget delays the others by at most the budg
 The daemon has no async runtime, and this adds none. The worker is a loop over a channel:
 
 ```rust
-// crates/muster-daemon/src/plugins/worker.rs
+// crates/zeno-daemon/src/plugins/worker.rs
 
 enum ToWorker {
     Observed(Observation),
@@ -398,7 +398,7 @@ linked machine can close with `reason` and `by` absent.
 
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
-no longer holds a pane the feed remembered. Use `muster.pane.lifecycle(id)` after a resync or
+no longer holds a pane the feed remembered. Use `zeno.pane.lifecycle(id)` after a resync or
 handoff. It returns `open`, `closed` while the pane is reopenable, and `unknown` when the
 snapshot holds neither. A disconnected machine's panes reflect the last state its daemon sent.
 
@@ -415,8 +415,8 @@ Before delivering `resync`, the runtime drops store entries, timers and records 
 are neither open nor reopenable, which is what a missed `pane.forgotten` would have done.
 
 A `resync` repairs what a snapshot holds: each pane's state, facts and context generation
-(`muster.panes()`), each group and its members (`muster.groups()`), and what members hold unread
-(`muster.holding()`). It cannot give back a dropped `msg.posted`, whose body no snapshot keeps: a
+(`zeno.panes()`), each group and its members (`zeno.groups()`), and what members hold unread
+(`zeno.holding()`). It cannot give back a dropped `msg.posted`, whose body no snapshot keeps: a
 plugin that acts on what a message says misses that message.
 
 `intent.ended` and a prompt's answer cannot be rebuilt from a snapshot. They do not use that queue:
@@ -438,7 +438,7 @@ observed where the doorbell sets it.
 
 A handler's call only binds an intent to its operation and queues it. A second thread, `verbs`,
 carries intents out, so Lua never waits on a lock, on the typist or on another machine, and a slow
-intent delays no listener and no timer (`crates/muster-daemon/src/verbs/`).
+intent delays no listener and no timer (`crates/zeno-daemon/src/verbs/`).
 
 | Intent | Carried out through | Lock |
 |---|---|---|
@@ -491,7 +491,7 @@ compaction/
   plugin.toml      what it is, read without running any code
   init.lua         runs once at load; registers listeners, timers, actions, commands
   lib/*.lua        optional; reached with require("lib.name")
-  tests/*.lua      optional; run by `muster plugin test`
+  tests/*.lua      optional; run by `zeno plugin test`
 ```
 
 ```toml
@@ -506,15 +506,15 @@ compact_at = { type = "percent", optional = true }
 nudge_at = { type = "percent", optional = true }
 ```
 
-`plugin.toml` is data, like a harness directory's `manifest.toml`: `muster plugin list`, the version
+`plugin.toml` is data, like a harness directory's `manifest.toml`: `zeno plugin list`, the version
 check and the settings check all read it without starting a VM. `[settings]` is what lets
 `config.toml` keep refusing unknown keys inside `[plugins.<name>]` (section 13). A setting read only
-from `muster.config` rather than `pane:config()` may declare `scope = "root"` (the default is
-`"pane"`), and Muster refuses it per harness, per `[[directory]]`, and via `muster plugin set --pane`
+from `zeno.config` rather than `pane:config()` may declare `scope = "root"` (the default is
+`"pane"`), and Zeno refuses it per harness, per `[[directory]]`, and via `zeno plugin set --pane`
 with a message naming `[plugins.<name>] <key>`.
 
 The directory is called by the plugin's name, since the app pushes each plugin under its
-directory's name (section 10.2). A daemon, `muster plugin check` and a package's check all refuse
+directory's name (section 10.2). A daemon, `zeno plugin check` and a package's check all refuse
 `model-compaction/` holding `name = "model_compaction"`, with the one function
 `plugin_manifest::check_directory_name`.
 
@@ -528,19 +528,19 @@ name, whole:
 
 1. `builtin`: `plugins/<name>/` inside the daemon's data directory (`Data::locate`).
 2. `package`: `plugins/<name>/` in an installed package (`package-fetching-and-pinning`).
-3. `local`: `~/.muster/plugins/<name>/` on the machine the app runs on.
+3. `local`: `~/.zeno/plugins/<name>/` on the machine the app runs on.
 4. `user`: `init.lua`. It cannot share a name with another plugin, so it replaces nothing.
 
 A `package` plugin replaces a `builtin` one only when the package's `replaces` in `config.toml`
-lists its name; otherwise it is not loaded, the built-in plugin runs, and `muster plugin list`
+lists its name; otherwise it is not loaded, the built-in plugin runs, and `zeno plugin list`
 says what to add. The same holds for a command: a package plugin's command takes a name a built-in
 plugin's command has only when `replaces` lists that name. A `local` plugin, the person's own,
 replaces either without being listed.
 
-Handlers run in this order too. `muster plugin list` says which source each plugin came from and
+Handlers run in this order too. `zeno plugin list` says which source each plugin came from and
 which one it shadows.
 
-A fifth source, `ephemeral`, is code a daemon is given while it runs: `muster lua --watch` loads a
+A fifth source, `ephemeral`, is code a daemon is given while it runs: `zeno lua --watch` loads a
 chunk as a plugin kept in memory only (section 5.3). It replaces nothing and nothing replaces it.
 A load is refused when a plugin of any source has its name, and a push that brings a plugin of
 that name stops the ephemeral one. Its handlers run last.
@@ -557,13 +557,13 @@ plugins.compaction.enabled = false
 ```
 
 ```lua
--- ~/.muster/init.lua: this model, idle 55 minutes, over 400k tokens: compact.
-muster.every("1m", function()
-  for _, pane in ipairs(muster.panes{ directory = "~/src/big-repo" }) do
+-- ~/.zeno/init.lua: this model, idle 55 minutes, over 400k tokens: compact.
+zeno.every("1m", function()
+  for _, pane in ipairs(zeno.panes{ directory = "~/src/big-repo" }) do
     local f = pane.facts
     if pane.state == "idle" and f.model == "opus" and (f.context_tokens or 0) > 400000
        and pane.state_since_ms
-       and muster.now_ms() - pane.state_since_ms > 55 * 60 * 1000 then
+       and zeno.now_ms() - pane.state_since_ms > 55 * 60 * 1000 then
       pane:compact{ expect = pane:expect("session"), unless = { "pending" } }
     end
   end
@@ -574,42 +574,42 @@ end)
 
 **Load.** The runtime reads `plugin.toml`, refuses a plugin whose `api` is above the daemon's
 (section 10.3), creates the state, restores the plugin's store, and runs `init.lua` under the load
-budget. Registration (`muster.on`, `muster.action`, `muster.command`, `muster.every`) is allowed
-during load and refused afterwards with an error, except `muster.after` and `muster.schedule`,
+budget. Registration (`zeno.on`, `zeno.action`, `zeno.command`, `zeno.every`) is allowed
+during load and refused afterwards with an error, except `zeno.after` and `zeno.schedule`,
 which handlers call. A plugin whose `init.lua` raises is not loaded, and its previous version, if
 one was running, is gone too: we do not keep old code running under a new file.
 
-**Reload.** A changed file, a changed setting, or `muster plugin reload` unloads the plugin and
+**Reload.** A changed file, a changed setting, or `zeno plugin reload` unloads the plugin and
 loads it again. The store survives. In-memory timers, decorations and non-persisted records do not;
 `init.lua` declares them again. Durable timers survive.
 
-**Disable.** `[plugins.<name>] enabled = false` at the root, `muster plugin disable <name>` until
+**Disable.** `[plugins.<name>] enabled = false` at the root, `zeno plugin disable <name>` until
 the daemon restarts, or the circuit breaker.
 
-**`--no-scripts`.** `muster-daemon --no-scripts`, or `MUSTER_NO_SCRIPTS=1` in the daemon's
+**`--no-scripts`.** `zeno-daemon --no-scripts`, or `ZENO_NO_SCRIPTS=1` in the daemon's
 environment, loads `builtin` plugins only. It is for a broken `init.lua`: the shipped behavior
 keeps working while the user's code is out of the way. A running daemon gets the same effect from
-`muster plugin disable --all-user`.
+`zeno plugin disable --all-user`.
 
-**Ephemeral.** `muster lua --watch` loads a chunk as an `ephemeral` plugin: the chunk is its
+**Ephemeral.** `zeno lua --watch` loads a chunk as an `ephemeral` plugin: the chunk is its
 `init.lua`, so it registers listeners, timers, watches, actions and commands under the limits
 every plugin has. Nothing about it is written to disk: it has no store file, its durable timers end
 with it, and a handoff does not carry it, so the daemon that takes over starts without it. A push,
-`muster plugin disable` of another plugin and a reload leave it running. It ends when
-`muster plugin stop <name>` or `muster plugin disable --all-user` names it, when the pane it is
+`zeno plugin disable` of another plugin and a reload leave it running. It ends when
+`zeno plugin stop <name>` or `zeno plugin disable --all-user` names it, when the pane it is
 tied to is closed for good (or closed at all, if an older far daemon does not report forgetting),
 when its time to live passes, or with its daemon. `disable`, `enable`
 and `forget` refuse its name and say to stop it. A daemon runs at most 16.
 
-`muster lua` decides what ends a watcher from where it runs. Run in
+`zeno lua` decides what ends a watcher from where it runs. Run in
 a pane without `--detached`, the watcher is tied to that pane and has no time to live unless
 `--ttl` gives one. `--until-pane-closed <pane>` ties it to another pane. Detached or outside any
 pane, the command is refused until `--ttl <time>`, `--until-pane-closed <pane>` or `--no-ttl` says
 how long it runs.
 
-**Run once.** `muster lua` without `--watch` runs a chunk once and answers with what it printed
+**Run once.** `zeno lua` without `--watch` runs a chunk once and answers with what it printed
 and its first return value, as JSON. The chunk runs as an action's handler does: registration
-raises, and a verb called with `await = true` and a `muster.exec` with no `on_exit` suspend it
+raises, and a verb called with `await = true` and a `zeno.exec` with no `on_exit` suspend it
 until they end. It gets a handler's CPU and memory budgets, 1 MiB of printed text, and a wall-clock
 timeout of 30 seconds unless `--timeout` gives another, 300 seconds at most. At the timeout, or
 when the caller's connection closes, the daemon ends the chunk and the process it waits on. It
@@ -638,29 +638,29 @@ test's fake clock governs them.
 
 `require` is ours. It resolves a dotted name to a `.lua` file inside the plugin's own directory and
 refuses anything else, including `..`, an absolute path and a symlink that leaves the directory.
-`require("muster.test")` resolves to the test library, and only under `muster plugin test`.
+`require("zeno.test")` resolves to the test library, and only under `zeno plugin test`.
 
-`muster watch` is the CLI condition-monitoring plugin, `muster.watch` and `muster.watch_panes`
-react to changes inside a Lua plugin, and `muster lua --watch` runs an ephemeral Lua script.
-Use `muster pane wait` to block a command until a pane matches, or `muster watch add --pane` to
+`zeno watch` is the CLI condition-monitoring plugin, `zeno.watch` and `zeno.watch_panes`
+react to changes inside a Lua plugin, and `zeno lua --watch` runs an ephemeral Lua script.
+Use `zeno pane wait` to block a command until a pane matches, or `zeno watch add --pane` to
 return and wake a pane by message later.
 
-Plugins can run programs with `muster.exec` and `muster.spawn`, watch a local process with
-`muster.proc.watch_pid`, and read, write or inspect local files with `muster.fs`. These calls go
+Plugins can run programs with `zeno.exec` and `zeno.spawn`, watch a local process with
+`zeno.proc.watch_pid`, and read, write or inspect local files with `zeno.fs`. These calls go
 through the daemon that runs the plugin. Lua's standard libraries keep
-blocking process calls off the thread that runs every plugin. Muster loads only Lua source text.
+blocking process calls off the thread that runs every plugin. Zeno loads only Lua source text.
 Each plugin gets a separate state and resource limits for daemon stability and offline testing.
 
 #### Running a program
 
-`muster.exec(argv, opts?)` takes a nonempty list of strings. Each element becomes one argument.
+`zeno.exec(argv, opts?)` takes a nonempty list of strings. Each element becomes one argument.
 For shell syntax, pass a shell explicitly. The daemon uses its login-shell environment and lays
 `opts.env` over it. It reads that environment once at startup and again when it reloads pushed
 plugins. A probe that fails or takes more than two seconds falls back to the inherited environment.
 
 ```lua
-muster.action("revision", { title = "Show Git revision" }, function()
-  local ran = muster.exec({ "git", "rev-parse", "HEAD" }, { cwd = "/path/to/checkout" })
+zeno.action("revision", { title = "Show Git revision" }, function()
+  local ran = zeno.exec({ "git", "rev-parse", "HEAD" }, { cwd = "/path/to/checkout" })
   if ran.ok then return ran.stdout end
   return { exit = 1, stderr = ran.error or ran.reason or ran.stderr }
 end)
@@ -675,7 +675,7 @@ Use an absolute path or a daemon-relative path for `cwd`. The following options 
 | `stdin` | Bytes to write to the program's stdin, up to 1 MiB. The daemon closes stdin after writing. |
 | `timeout_ms` | Deadline in milliseconds from admission. Defaults to 30,000 and accepts 1 through 300,000. |
 | `max_output_bytes` | Bytes retained per stream. Defaults to 1 MiB and accepts 0 through 4 MiB. |
-| `match` | Rust byte regex applied to stdout lines, including lines past the output capture limit. As with `muster.spawn`, a line is matched on its retained prefix, up to 16 KiB here. An invalid pattern is refused before launch. |
+| `match` | Rust byte regex applied to stdout lines, including lines past the output capture limit. As with `zeno.spawn`, a line is matched on its retained prefix, up to 16 KiB here. An invalid pattern is refused before launch. |
 | `on_exit` | Function called with the result once an admitted process finishes. |
 
 An action or command that omits `on_exit` suspends its handler until the result arrives. Its
@@ -700,9 +700,9 @@ fails a waiting caller with `cancelled` or `handoff`. A handoff uses exit 75.
 
 #### Inspecting plugin activity
 
-`muster plugin status` reports handler steps, errors, breaker trips, CPU time, peak memory, exec
+`zeno plugin status` reports handler steps, errors, breaker trips, CPU time, peak memory, exec
 activity and intent calls for each daemon's current plugin load. Each coroutine resume counts as a
-step. CPU time measures time spent running on the plugin thread. Muster samples Lua memory while
+step. CPU time measures time spent running on the plugin thread. Zeno samples Lua memory while
 the state runs, so short-lived allocations between samples may be missed.
 
 A step is slow when it spends more than 25 ms of CPU time. To change the threshold, declare
@@ -723,8 +723,8 @@ code or restarting the daemon resets the counters and history. A handoff starts 
 
 #### Streaming a program's output
 
-`muster.spawn(argv, opts?)` starts a process and normally returns a handle on admission. It uses the same
-argument vector and daemon login-shell environment as `muster.exec`. The built-in watch plugin's
+`zeno.spawn(argv, opts?)` starts a process and normally returns a handle on admission. It uses the same
+argument vector and daemon login-shell environment as `zeno.exec`. The built-in watch plugin's
 `--cmd` uses this environment too. To pass variables set only in the calling shell, supply them
 in `env`.
 
@@ -732,7 +732,7 @@ in `env`.
 |---|---|
 | `cwd` | Working directory. Defaults to the local pane's directory when the handler is for a pane, or the daemon's home otherwise. |
 | `await` | With `true`, suspend the action or command until the OS starts the child. A launch failure returns `nil, err` and skips callbacks. Listeners and timers must omit this option or pass `false`. |
-| `env` | Environment overrides. A spawn for a pane also gets `MUSTER_PANE`, which `env` can override. |
+| `env` | Environment overrides. A spawn for a pane also gets `ZENO_PANE`, which `env` can override. |
 | `streams` | `"stdout"` by default. Use `"stderr"` or `"both"` to select other streams. |
 | `match` | Rust byte regex applied by the reader before it wakes Lua. It matches the retained part of each line. |
 | `coalesce_ms` | Time from the first matching line to delivery. Defaults to 500 ms, up to 10,000 ms. Zero delivers one line per callback. |
@@ -758,13 +758,13 @@ An ordinary settings edit keeps a plugin's process callbacks alive. Use a `confi
 listener to update values captured at load, such as a timer's interval. If a handoff fails and
 the old daemon resumes, it calls the stopped spawns' exit handlers with `reason = "handoff"`.
 
-`muster plugin status` shows active and total spawns and counts of delivered and dropped lines.
+`zeno plugin status` shows active and total spawns and counts of delivered and dropped lines.
 Totals belong to the current plugin load. The daemon logs spawn start, stop and exit by job ID.
 
 #### Watching a PID
 
 Pass a positive process ID and an `on_exit` function to
-`muster.proc.watch_pid(pid, { expected_start_time_ns = stamp, on_exit = fn })`. The call returns a
+`zeno.proc.watch_pid(pid, { expected_start_time_ns = stamp, on_exit = fn })`. The call returns a
 handle and `{ pid, start_time_ns }`. Keep the timestamp to check that a later registration still
 refers to the same process. Omit `expected_start_time_ns` to watch whichever process has the PID now.
 
@@ -785,9 +785,9 @@ return synchronously.
 
 | Call | Result |
 |---|---|
-| `muster.fs.read(path, opts?)` | `{ ok, content, bytes }`. Reads a regular file as bytes. `max_bytes` can lower the 4 MiB limit. |
-| `muster.fs.write(path, content, opts?)` | `{ ok, bytes }`. Writes at most 4 MiB per call. Defaults to a same-directory temporary file and rename. Set `atomic = false` to write in place, `append = true` to append in place, or `create_parents = true` to make missing parent directories. |
-| `muster.fs.stat(path)` | `{ ok, exists, kind, size_bytes, modified_at_ms }`. Kinds include `file`, `directory` and `symlink`. The latter three fields apply when the entry exists. The timestamp is Unix milliseconds when available. |
+| `zeno.fs.read(path, opts?)` | `{ ok, content, bytes }`. Reads a regular file as bytes. `max_bytes` can lower the 4 MiB limit. |
+| `zeno.fs.write(path, content, opts?)` | `{ ok, bytes }`. Writes at most 4 MiB per call. Defaults to a same-directory temporary file and rename. Set `atomic = false` to write in place, `append = true` to append in place, or `create_parents = true` to make missing parent directories. |
+| `zeno.fs.stat(path)` | `{ ok, exists, kind, size_bytes, modified_at_ms }`. Kinds include `file`, `directory` and `symlink`. The latter three fields apply when the entry exists. The timestamp is Unix milliseconds when available. |
 
 Reads can follow symlinks to regular files. Writes accept regular files or a new path. An atomic
 write syncs the temporary file before the rename. After a crash, the directory can still name
@@ -802,7 +802,7 @@ byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
 | CPU time per handler | 250 ms | The CPU time of the worker thread, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
-| CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after a prompt, an awaited verb or `muster.exec`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
+| CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after a prompt, an awaited verb or `zeno.exec`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
 | CPU time for `init.lua` | 2 s | Measured the same way. The load fails. |
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
 
@@ -812,14 +812,14 @@ another thread to act (section 4.5). File calls bound the bytes they move. They 
 local filesystem.
 Lua's own pattern matcher is native code the hook cannot interrupt, and a pattern that backtracks
 over a long subject would run for minutes. So `string.find`, `match`, `gmatch` and `gsub` in a
-plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges what it
+plugin are Zeno's port of Lua 5.4's matcher, which answers as Lua's does and charges what it
 examines, a byte at a time, to the handler's instruction budget, checking the CPU time as it
 goes; `gsub`'s result counts against the memory cap as it grows. The rest of the standard
 library's native code does work in proportion to what it is given, which the memory cap bounds.
 
 All plugins on a daemon share one worker thread. A daemon notes on disk which plugin it is
 loading, and one that finds a plugin noted at start, because the daemon before it stopped during
-that load, starts the plugin turned off until `muster plugin enable` or the start after. A `muster plugin disable`
+that load, starts the plugin turned off until `zeno plugin enable` or the start after. A `zeno plugin disable`
 the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
 that plugin turned off. A disable takes effect while a handler runs, and so does a push for each
 plugin whose code it changes or takes away: the thread the request arrives on marks those plugins,
@@ -839,7 +839,7 @@ nothing submits its intent last.
 
 When a plugin stops, for memory, a failed reload or `disable`, the host drops everything it held
 for it: listeners, timers, decorations, records that are not persisted, an open prompt, and a
-handler waiting on an intent it called with `await` or on `muster.exec`. The caller gets a failure.
+handler waiting on an intent it called with `await` or on `zeno.exec`. The caller gets a failure.
 Operations in flight finish and may deliver their ending to a newer load of the same plugin.
 Exec completion belongs to the load that submitted it.
 
@@ -854,23 +854,23 @@ failure is a Lua error or a budget reached. A refused intent is not a failure.
 
 A handler is disabled after 5 failures in a row, or 10 within 10 minutes. The plugin keeps running
 without it, is reported as `degraded`, and the person is told once per plugin per load, in a
-message from Muster that their window shows as a notice:
+message from Zeno that their window shows as a notice:
 
 > **Plugin `stalls`: a listener stopped.** `on("msg.holding")` at `init.lua:41` failed 5 times.
 > Last error: `attempt to index a nil value (field 'pane')`. Stall notices from this machine are
 > off until it is reloaded.
 >
-> `muster plugin enable stalls` loads it again once it is fixed, and `muster plugin disable stalls`
+> `zeno plugin enable stalls` loads it again once it is fixed, and `zeno plugin disable stalls`
 > turns it off.
 
 The sentence before the commands is the plugin's `impact` line from `plugin.toml` (`impact =
 "Stall notices from this machine are off"`), so the notice says what the person lost. A built-in
-plugin's notice adds that it ships with Muster, so this is likely a bug in Muster. A plugin stopped
+plugin's notice adds that it ships with Zeno, so this is likely a bug in Zeno. A plugin stopped
 for memory, or one that failed to load, sends the same notice with its own first line. One load
 error is told once in ten minutes per plugin, however many pushes repeat it and whatever was fixed
 or broken in between, so saving a broken `init.lua` ten times raises one notice. A plugin refused
 at the push, before any of it loads, is told the same way. An `ephemeral` plugin's failures are
-not told: whoever loaded it reads them in the command's answer and in `muster plugin status`. Each
+not told: whoever loaded it reads them in the command's answer and in `zeno plugin status`. Each
 attached daemon tells its own copy of a pushed plugin's error, so a window on two machines can
 show two notices for one mistake. The notice is sent by the daemon that runs the
 plugin, and reaches the person on the machine their messages are kept on; while the two are not
@@ -885,8 +885,8 @@ times on the same input fails a sixth time.
 A pane's state, its header and its row are computed in Rust from detection and reports, and no
 plugin sits between them and the screen. With every plugin failed, disabled or absent, panes show
 their agent state exactly as before. What is lost is what the plugins did: no threshold
-compaction, no helper or stall notices, no decorations. `muster pane compact`, messaging and the
-doorbell are Rust and keep working. `muster window` adds one line under each daemon for every
+compaction, no helper or stall notices, no decorations. `zeno pane compact`, messaging and the
+doorbell are Rust and keep working. `zeno window` adds one line under each daemon for every
 plugin it reports failed, stopped or degraded, naming it and what stopped, in a warning's color for
 a built-in plugin.
 
@@ -897,10 +897,10 @@ a built-in plugin.
 Each plugin has one store with two scopes: its own, and one per pane.
 
 ```lua
-muster.store:get(key)            -- any JSON value, or nil
-muster.store:set(key, value)     -- value: nil, boolean, number, string, array, or string-keyed table
-muster.store:delete(key)
-muster.store:keys()
+zeno.store:get(key)            -- any JSON value, or nil
+zeno.store:set(key, value)     -- value: nil, boolean, number, string, array, or string-keyed table
+zeno.store:delete(key)
+zeno.store:keys()
 
 local s = pane:store()           -- the same four methods, scoped to this pane
 ```
@@ -911,7 +911,7 @@ second after the first write since the last save, the way `Persister` delays the
 second of `set` calls, and a plugin for which that matters uses a durable timer, which is saved
 sooner (section 8.3).
 
-The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json`, written with
+The file is `~/.zeno/daemon/<install>.plugins/state/<plugin>.<source>.json`, written with
 `persist::replace` (temporary file, `sync_data`, rename). `<source>` is where the plugin came from:
 `builtin`, `local`, `user`, or `package-` and the first 16 hex digits of the SHA-256 of `package:`
 and the package's repository, followed by `#` and the package's directory for a package in a
@@ -936,9 +936,9 @@ directory of its repository.
 |---|---|
 | Size | 256 KiB per plugin, measured on the file as it would be written, so keys, durable timers and persisted records all count, and checked at every call that adds to it. 4 MiB for all plugins on one daemon. The call that would pass either returns `nil, "store_full"`. A key is at most 128 bytes. Two parts of the file do not count, because the runtime writes them and the plugin cannot delete from them: the remembered operations, and `banner_answers`, which holds at most 2048 marks. Past that the oldest mark goes, `plugin.banner.mark_dropped` is logged at warn, and the plugin may hear that answer again. |
 | A pane closes | Its entry moves from `panes` to `closed_panes`, so a pane reopened within the hour gets its state back. `pane.forgotten` deletes it. |
-| A plugin is removed | Its file stays. `muster plugin forget <name>` deletes it, and the file of every other plugin of that name the daemon does not have, keeping those of the copies it has. A plugin that comes back finds its state. |
+| A plugin is removed | Its file stays. `zeno plugin forget <name>` deletes it, and the file of every other plugin of that name the daemon does not have, keeping those of the copies it has. A plugin that comes back finds its state. |
 | A file does not parse | It is renamed `<plugin>.<source>.json.corrupt-<seconds>`, as `persist::move_aside` does, the plugin starts empty, and `plugin.store.corrupt` is logged at warn. |
-| A file named `<plugin>.json` | Muster 0.31 wrote it, before a file's name held the source. At the next load the plugin of that name in the highest layer takes it, and its durable timers and operations, whether or not that plugin is turned off. A file of that plugin's own is older, and is renamed `<plugin>.<source>.json.replaced-<seconds>`. A package plugin whose repository the daemon has not been told keeps using `<plugin>.json` until it is. A taking that fails, as on a read-only disk, is tried again at the next load. Until one succeeds, the plugin runs on `<plugin>.json` and saves to it with its own source, so that only it takes the file: a plugin that replaces it meanwhile runs on a store of its own. `muster plugin forget` keeps the file while a plugin that may take it is installed. |
+| A file named `<plugin>.json` | Zeno 0.31 wrote it, before a file's name held the source. At the next load the plugin of that name in the highest layer takes it, and its durable timers and operations, whether or not that plugin is turned off. A file of that plugin's own is older, and is renamed `<plugin>.<source>.json.replaced-<seconds>`. A package plugin whose repository the daemon has not been told keeps using `<plugin>.json` until it is. A taking that fails, as on a read-only disk, is tried again at the next load. Until one succeeds, the plugin runs on `<plugin>.json` and saves to it with its own source, so that only it takes the file: a plugin that replaces it meanwhile runs on a store of its own. `zeno plugin forget` keeps the file while a plugin that may take it is installed. |
 | A newer `version` | The plugin is not loaded, and the file is left alone. An older daemon must not rewrite a newer daemon's state. |
 | A save fails | Logged as `plugin.store.write_failed` and retried at the next write. The plugin keeps running on memory. |
 
@@ -962,7 +962,7 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
    timer runs until `Resume`. What arrives after that is kept. The worker answers with every
    plugin's state serialized from memory, which is the truth even when a save has failed, and
    then tries to save. While the handoff waits, due timers wait too, between one handler and the
-   next, so a burst of them does not hold the worker past the deadline; a `muster.after` timer is
+   next, so a burst of them does not hold the worker past the deadline; a `zeno.after` timer is
    in memory, and one the handoff leaves unrun is not carried. If no answer comes in 5 s the
    handoff fails as it does when a pane cannot be captured, saying which plugin's handler was
    running or that plugins were loading, and the old daemon carries on.
@@ -1021,17 +1021,17 @@ worker returns.
 ### 8.3 Timers
 
 ```lua
-muster.after("10s", fn)          -- once; returns a handle with :cancel()
-muster.every("1m", fn)           -- repeating; registered in init.lua only; returns a handle too
-muster.at(1796400000000, fn)     -- once, at a time; returns a handle; not durable
-muster.schedule{ key = "wake:1", after = "20m", pane = pane.pane, data = { prompt = "..." } }
-muster.schedule{ key = "wake:2", at_ms = 1796400000000 }
-muster.unschedule("wake:1")
-muster.scheduled()               -- the plugin's durable timers
+zeno.after("10s", fn)          -- once; returns a handle with :cancel()
+zeno.every("1m", fn)           -- repeating; registered in init.lua only; returns a handle too
+zeno.at(1796400000000, fn)     -- once, at a time; returns a handle; not durable
+zeno.schedule{ key = "wake:1", after = "20m", pane = pane.pane, data = { prompt = "..." } }
+zeno.schedule{ key = "wake:2", at_ms = 1796400000000 }
+zeno.unschedule("wake:1")
+zeno.scheduled()               -- the plugin's durable timers
 ```
 
 A duration is a string with a unit: `"500ms"`, `"10s"`, `"2m"`, `"1h"`. A bare number is an error,
-because nobody can tell from `muster.after(30, fn)` whether it means seconds.
+because nobody can tell from `zeno.after(30, fn)` whether it means seconds.
 
 `after` and `every` hold a Lua function, so they live in memory and end with the plugin's state.
 They run on the monotonic clock. A plugin rebuilds them in `init.lua`, from its store when it needs
@@ -1073,8 +1073,8 @@ plugin's code is pushed to every daemon the window is attached to, so the same l
 each. Scope decides which daemon's copy hears an observation.
 
 ```lua
-muster.on("pane.state", fn)                      -- scope = "local"
-muster.on("pane.state", { scope = "all" }, fn)
+zeno.on("pane.state", fn)                      -- scope = "local"
+zeno.on("pane.state", { scope = "all" }, fn)
 ```
 
 - **`local`**, the default, hears pane events from the daemon that holds their PTYs and group events
@@ -1097,7 +1097,7 @@ settings turn the plugin back on.
 Timers, actions and commands run on the daemon they were registered or invoked on, and have no
 scope.
 
-Reading is not scoped. `muster.panes()` returns mirrored panes too, each with `owned` and
+Reading is not scoped. `zeno.panes()` returns mirrored panes too, each with `owned` and
 `machine`, so a `local` listener on a group can read its members wherever they run. A mirrored
 pane whose link is down has `state == "unreachable"`.
 
@@ -1126,7 +1126,7 @@ whether its prompt is covered, whether its parent will hear of a block, and whet
 and who closed it (`stalls::members`). The mirror carries pane records, group records and the
 message log, and none of these. So the member's daemon works them out, in Rust as it does today,
 for each (member, group), and sends them to the group's home over the link as `MemberHolding`
-(section 17.1) on every change. The home's `muster.holding()` returns them beside its own
+(section 17.1) on every change. The home's `zeno.holding()` returns them beside its own
 members'.
 
 When a link comes up, the member's daemon sends every entry it has, followed by
@@ -1144,7 +1144,7 @@ One pair of versions is left without a stall judge: a member on a daemon that ha
 plugin, in a group whose home daemon is older than `GROUP_HOME_STALLS` (1.20). The old home judges only its own
 members, and the new daemon no longer judges for another's group. We accept the gap. An app
 upgrades every daemon it attaches to by handoff, so the pair lasts only where a handoff was
-refused, and `muster window` already says which machine's daemon is older.
+refused, and `zeno window` already says which machine's daemon is older.
 
 `WakeAgain` for a member elsewhere is carried to the member's daemon with `expect = { holding = h
 }`, the holding the home judged, whose `first` is the sequence number of the message the home
@@ -1165,10 +1165,10 @@ block once.
 ### 10.1 Built-in plugins
 
 `assemble_daemon_data` in `./dev` copies the repo's `plugins/` directory into the data directory
-as `muster-daemon-data/plugins/`. It travels with the daemon everywhere the daemon goes: in the
+as `zeno-daemon-data/plugins/`. It travels with the daemon everywhere the daemon goes: in the
 bundle, in the archive sent to an SSH machine, beside a SwiftPM build. `Data::locate` already finds
 the directory. `plugins/` is not added to `REQUIRED`: a daemon whose data has no plugins starts and
-says so in `muster plugin status`.
+says so in `zeno plugin status`.
 
 A built-in plugin and the daemon are the same build, so no version check applies between them. The
 daemon reads the built-in plugins once, at its first load, and runs that copy until it ends: an
@@ -1177,9 +1177,9 @@ version's plugins can need a Lua API it lacks.
 
 ### 10.2 Pushed plugins
 
-The app reads `init.lua`, `~/.muster/plugins/` and installed packages on the machine it runs on,
+The app reads `init.lua`, `~/.zeno/plugins/` and installed packages on the machine it runs on,
 and pushes them to every daemon it is attached to, in the same pass that sends settings
-(`send_settings` in `muster-daemon-client/src/follow.rs`). A daemon reads no config file, and it
+(`send_settings` in `zeno-daemon-client/src/follow.rs`). A daemon reads no config file, and it
 reads no plugin file outside its own directories either.
 
 The request is `SetPlugins` (section 17.1). It is a whole replacement: the sources, every file's
@@ -1192,11 +1192,11 @@ bytes, and the resolved `[plugins]` settings. The daemon:
    a path that is not relative or holds `..` or an empty part, two paths equal when case is ignored,
    a file whose bytes do not match its declared SHA-256, or a `plugin.toml` that does not read. A
    rejected plugin is not written with the generation and shadows nothing, so a built-in plugin of
-   its name runs, and `muster plugin list` reports it as failed with its problem until the next
+   its name runs, and `zeno plugin list` reports it as failed with its problem until the next
    push. The app reads a `plugin.toml` with the same parser, and passes on unchecked the settings of
    a plugin whose manifest does not read, so one broken plugin never holds back the rest of
    `config.toml`.
-2. Writes it as a generation: `~/.muster/daemon/<install>.plugins/code/<generation>/`, where the
+2. Writes it as a generation: `~/.zeno/daemon/<install>.plugins/code/<generation>/`, where the
    generation's name is the first 16 hex digits of the SHA-256 of its `manifest.json`. The layout
    inside is `<source>/<name>/...` with `manifest.json` listing every file's SHA-256, the settings,
    and which app pushed it. It is written to `code/.staging-<random>/` first, every file and
@@ -1210,7 +1210,7 @@ bytes, and the resolved `[plugins]` settings. The daemon:
    be renamed over one that holds files, and a file can.
 4. Tells the worker to load. Plugins whose files and settings did not change are left running.
 5. Answers with a report per plugin and removes every generation but the current one and the one
-   before it. `muster plugin reload --from-disk`, and `muster reload` with no window, print each
+   before it. `zeno plugin reload --from-disk`, and `zeno reload` with no window, print each
    plugin that did not load as `<file>:<line>: <message>` and exit 1.
 
 Steps 1 to 3 run on the thread the request arrives on, so a push is written, or refused, whatever
@@ -1225,12 +1225,12 @@ built-in plugins and then the generation `code/current` names, with the settings
 That is how a remote daemon keeps compacting with the laptop closed.
 
 When two apps are attached to one daemon, the last push wins. `manifest.json` records which, and
-`muster plugin status` says so. We do not merge two users' plugins.
+`zeno plugin status` says so. We do not merge two users' plugins.
 
-The app pushes on config load, on `muster reload`, and when a watched plugin file changes. The
-Swift `ConfigWatcher` gains `init.lua` and `~/.muster/plugins/`. It pushes nothing to a daemon
+The app pushes on config load, on `zeno reload`, and when a watched plugin file changes. The
+Swift `ConfigWatcher` gains `init.lua` and `~/.zeno/plugins/`. It pushes nothing to a daemon
 older than itself: that daemon may lack the Lua API the config's plugins are written for, and
-Muster asks it to hand over to the app's own daemon, which is pushed to once it serves. A plugin a
+Zeno asks it to hand over to the app's own daemon, which is pushed to once it serves. A plugin a
 daemon will not load for its `api` is listed as `needs_api`, and the person is told why.
 
 ### 10.3 Version checks
@@ -1249,11 +1249,11 @@ The pane and group records come from the API projection. A linked pane uses the 
 by its own daemon, including its facts, pending commands, episodes and capabilities. Agent keys
 outside the named facts live in `facts.other`. The pane adds `owned` and its methods.
 
-`muster.panes` can filter on `owned`, `harness`, `state`, `kind`, `parent`, `helper` and the
-directory prefix. `muster.pane` also takes a participant name. Every read in one handler uses the
-same snapshot, including `muster.holding{ group, member, pane }` and `muster.machines()`.
+`zeno.panes` can filter on `owned`, `harness`, `state`, `kind`, `parent`, `helper` and the
+directory prefix. `zeno.pane` also takes a participant name. Every read in one handler uses the
+same snapshot, including `zeno.holding{ group, member, pane }` and `zeno.machines()`.
 
-`muster.holding{ pane, own = true }` also counts unread posts that Muster made for the calling
+`zeno.holding{ pane, own = true }` also counts unread posts that Zeno made for the calling
 plugin and addressed to the pane. Its daemon supplies the view, including when the pane is linked.
 The plugin's own posts count until the recipient reads them. When those posts contribute to a
 holding, the view has no guard revision. A holding for one of those posts alone carries the
@@ -1261,7 +1261,7 @@ recipient, group, sequence number, time and author. After a plugin uses this fil
 `scope = "all"` listeners also get `msg.holding` changes for those posts on linked panes.
 
 The holding's delivery facts are on the holding itself. Read the member's state and unread input
-with `muster.pane(holding.pane)`. Pass the holding or its opaque `revision` to a guard with the
+with `zeno.pane(holding.pane)`. Pass the holding or its opaque `revision` to a guard with the
 group, member and first unread post it identifies. A restart of the member's daemon or a new link
 changes the revision even if the same messages are still unread.
 
@@ -1285,7 +1285,7 @@ Replaced by [`contracts.md`](contracts.md), section 8.1.
 
 ### 11.7 The wake plugin's delivery contract
 
-Removed with the `wake` plugin. `muster schedule` runs a command at a set time, and waking a
+Removed with the `wake` plugin. `zeno schedule` runs a command at a set time, and waking a
 pane's agent is one use of it ([`cli/schedule.md`](cli/schedule.md)).
 
 ### 11.8 Policies for new conversations
@@ -1294,10 +1294,10 @@ A plugin declares the policy new groups start with in `init.lua`, and may declar
 `config.changed` listener, so a changed setting reaches the next group without a reload. Each call
 replaces the plugin's earlier one. Calling it from any other handler is an error. Both `default`
 and `named` are optional. A named rule applies when `group new` or `join` creates a group with that
-name, ignoring ASCII case. A group an addressed post or a Muster notice creates uses the default.
+name, ignoring ASCII case. A group an addressed post or a Zeno notice creates uses the default.
 
 ```lua
-muster.group_defaults{
+zeno.group_defaults{
   default = { delivery = "when_idle" },
   named = { review = { may_override = { "director", "@human" } } },
 }
@@ -1311,7 +1311,7 @@ duplicate group name in a declaration fails the call.
 A new group's policy is built in layers: the daemon's own fallback (every member rings and may
 address everyone and the person, anyone manages the group, delivery is `now`), then every running
 plugin's `default` laid over it field by field, then the named rule for the group's name laid over
-that. Plugins are merged built-in first, then from packages, `~/.muster/plugins/` and `init.lua`,
+that. Plugins are merged built-in first, then from packages, `~/.zeno/plugins/` and `init.lua`,
 and in name order within a layer, a later one's field replacing an earlier one's. So a rule that
 gives only `may_override` keeps the default's `delivery`. The built-in `conversation` plugin
 declares nothing unless `[plugins.conversation]` sets `delivery`, so a group made before any plugin
@@ -1369,7 +1369,7 @@ path = "~/src/big-repo"
 plugins.compaction.nudge_at = 60
 ```
 
-**Checking.** `muster-core`'s `config::parse` keeps refusing unknown keys. For `[plugins.<name>]`
+**Checking.** `zeno-core`'s `config::parse` keeps refusing unknown keys. For `[plugins.<name>]`
 it needs to know which keys `<name>` declares, so `parse` takes the set of `plugin.toml`
 `[settings]` tables the app has read. A key a plugin did not declare is refused. A table for a
 plugin that is not installed is refused. `enabled` is accepted for every plugin. The `user` plugin
@@ -1380,24 +1380,24 @@ there is no `plugin.toml` to check it against.
 `[[directory]]` holding the pane's directory (longest path first), then `[harness.<name>]`, then
 `[plugins.<name>]`, then the default in `plugin.toml`. This is `Placed` in the daemon's
 `plugins/settings.rs`, and it stays in Rust: it is the rule `compaction-thresholds-scoping`
-records, applied to every plugin. `pane:config()` returns the result, and `muster.config` the root
+records, applied to every plugin. `pane:config()` returns the result, and `zeno.config` the root
 table.
 
-**A pane's own value.** `muster plugin set --pane otter compaction.compact_at 90` sets it, and
+**A pane's own value.** `zeno plugin set --pane otter compaction.compact_at 90` sets it, and
 `--unset` removes it. The daemon checks it against the plugin's `plugin.toml` and keeps it on the
 pane's record (`Pane.plugin_settings`) for as long as the pane lasts.
 
 **Compaction's existing keys.** `compact_at` and `compact_nudge_at` at the root, in
 `[harness.<name>]` and in `[[directory]]` are replaced by `plugins.compaction.compact_at` and
-`plugins.compaction.nudge_at` in the same three places. Muster is before 1.0 and keeps no alias.
-`muster pane compaction` stays as a core verb and is a short form of `muster plugin set`. This
+`plugins.compaction.nudge_at` in the same three places. Zeno is before 1.0 and keeps no alias.
+`zeno pane compaction` stays as a core verb and is a short form of `zeno plugin set`. This
 revises `compaction-thresholds-scoping` (level `none`). The daemon still publishes what each
-pane's two thresholds come to and where each was set (`Pane.compaction`), which `muster window`
-and `muster pane compaction` show; it reads them from the plugin's resolved settings.
+pane's two thresholds come to and where each was set (`Pane.compaction`), which `zeno window`
+and `zeno pane compaction` show; it reads them from the plugin's resolved settings.
 
 **The timing constants.** Each port turns its feature's constants into settings with today's values
 as defaults: `plugins.helpers.settle = "10s"`, `plugins.stalls.after = "2m"`, and so on. The
-`MUSTER_DAEMON_*_MS` environment variables for those features go, and the integration tests push
+`ZENO_DAEMON_*_MS` environment variables for those features go, and the integration tests push
 settings instead (section 15.3).
 
 **Read-only.** Lua gets settings as plain tables that raise on assignment. Nothing a plugin does
@@ -1420,19 +1420,19 @@ Replaced by [`contracts.md`](contracts.md), sections 3.6 and 6.2.
 
 ## 15. Testing
 
-### 15.1 `muster plugin check`
+### 15.1 `zeno plugin check`
 
-`muster plugin check <dir>` reads `plugin.toml`, compiles every `.lua` file, runs `init.lua` in a
+`zeno plugin check <dir>` reads `plugin.toml`, compiles every `.lua` file, runs `init.lua` in a
 real state against a `Host` that refuses every intent, and reports what it registered: listeners,
 timers, actions, commands, with any error. It needs no daemon. `./dev` runs it over `plugins/`.
 
-It also warns when a direct `muster.exec` call inside an inline `muster.on` listener visibly
+It also warns when a direct `zeno.exec` call inside an inline `zeno.on` listener visibly
 omits `on_exit`. It reports the call's file and line. The runtime checks calls through helpers
 and options supplied at runtime when the listener runs.
 
-### 15.2 `muster plugin test`
+### 15.2 `zeno plugin test`
 
-`muster plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
+`zeno plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
 in-memory `PluginStore`, and a `Host` that records. Nothing sleeps and nothing touches the network
 or the disk while plugin handlers run. The host keeps plugin files in memory and refuses
 subprocesses without a fixture. The Rust harness can supply exec results on its fake clock.
@@ -1440,15 +1440,15 @@ Script the next spawn with `t.spawn_fixture(events)`. An event
 has `stdout`, `stderr` or `exit_code`, and can specify `at` as a duration after launch. Declare a
 process with `t.pid_fixture(pid, start_time_ns, exit_after?)`, then use `t.advance()` to deliver
 its exit. A PID with no fixture is already gone.
-`muster plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
+`zeno plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
 directories named, in their place.
 
-Both commands take the user plugin too, as `~/.muster/init.lua` or the directory holding it, and
+Both commands take the user plugin too, as `~/.zeno/init.lua` or the directory holding it, and
 read it as the app pushes it (section 10.2): `init.lua` and the `.lua` files directly beside it.
-Its tests are the `tests/*.lua` beside it, and nothing else in Muster's home is read.
+Its tests are the `tests/*.lua` beside it, and nothing else in Zeno's home is read.
 
 ```lua
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("compacts once per crossing", function()
   t.config{ compact_at = 80 }
@@ -1473,7 +1473,7 @@ end)
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, parent)` | Change a pane. |
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
 | `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
-| `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.post` with a Muster author and `via_plugin` adds that plugin's unread post. `t.read` part way moves a member's first unread message. |
+| `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.post` with a Zeno author and `via_plugin` adds that plugin's unread post. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
 | `t.emit(name, value)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |
 | `t.drop_observations(n)` | Lose the next `n` observations and deliver `resync`, as a full queue does. |
@@ -1497,7 +1497,7 @@ events out of step, except through `t.drop_observations`. Each `t.case` runs in 
 with an empty store and the clock at a fixed start.
 
 The command prints one line per case, exits 1 on a failure, and takes `--json`. The same runner is
-a library, `muster_lua::testing`, so a Rust test in `crates/muster-lua` runs every built-in
+a library, `zeno_lua::testing`, so a Rust test in `crates/zeno-lua` runs every built-in
 plugin's `tests/` in the gate.
 
 ### 15.3 How a port keeps its feature's tests
@@ -1508,7 +1508,7 @@ a home after the port:
 | Today | After the port |
 |---|---|
 | Unit tests that call a pure `judge` with explicit times: `parents.rs`, `stalls.rs`, `compaction.rs`. | The same cases as `tests/*.lua` for the plugin, driving the fake clock. Each Rust case that is removed names the Lua case that replaced it in the port's commit. |
-| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy parent elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `MUSTER_DAEMON_*_MS` are pushed as plugin settings: `muster_harness::Daemon` gains `start_with_plugin_settings`. |
+| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy parent elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `ZENO_DAEMON_*_MS` are pushed as plugin settings: `zeno_harness::Daemon` gains `start_with_plugin_settings`. |
 | The `--claude-code` and `--codex` tiers compacting through the daemon. | Unchanged. |
 
 The offline runner covers the decisions a plugin makes. It does not replace a test whose subject
@@ -1528,7 +1528,7 @@ breaker and the pane's state still reads), and a contract that a daemon started 
 
 ## 16. Reference documentation
 
-`muster docs plugins` prints the Lua reference from `crates/muster-lua/src/reference.rs`.
+`zeno docs plugins` prints the Lua reference from `crates/zeno-lua/src/reference.rs`.
 Each release keeps that output in `corpus/lua-baseline/reference.md`. The gate checks the
 catalog against what the runtime registers, the API schema and the previous release.
 
@@ -1549,7 +1549,7 @@ message SetPlugins {
   repeated PluginSource sources = 1;
   // The [plugins] and [lua] tables, and every scoped plugins.* table, as one JSON object.
   string settings_json = 2;
-  // Who pushed: the app's machine name, for `muster plugin status`.
+  // Who pushed: the app's machine name, for `zeno plugin status`.
   string pushed_by = 3;
 }
 message PluginSource {
@@ -1682,11 +1682,11 @@ VerbCancel verb_cancel = <n>;   // use_id, try_number, deadline_at_ms, left_ms
 VerbAdmitted verb_admitted = <n>;   // use_id, try_number, standing, already
 VerbEnded verb_ended = <n>;     // use_id, try_number, outcome, reason, guard, step, already
 
-// PeerCall.Muster: a plugin's post, under its use's id (section 6.2)
+// PeerCall.Zeno: a plugin's post, under its use's id (section 6.2)
 optional MsgRequest.Operation operation = <n>;
 ```
 
-`version.rs` in `muster-daemon-proto` gains `pub const PLUGINS: u32`, and the client refuses each of
+`version.rs` in `zeno-daemon-proto` gains `pub const PLUGINS: u32`, and the client refuses each of
 these locally against an older daemon through `too_old`. An action or a command for a pane
 elsewhere travels as an API request over `ApiFrame`. `MemberHolding` and `MemberHoldingsEnd` are
 new peer frames, sent only to a peer at `PLUGINS` or later, and the three verb frames only to one
@@ -1704,7 +1704,7 @@ refuses all three.
 
 Replaced by [`contracts.md`](contracts.md), section 6.
 
-### 17.3 The shell seam (`proto/muster.proto`)
+### 17.3 The shell seam (`proto/zeno.proto`)
 
 `RosterPane` and `PaneStateChanged` gain `repeated Decoration decorations`. `Banner` gains `string
 via_plugin`, the plugin named in the message's `PluginBanner`. Two messages carry a prompt to the
@@ -1713,7 +1713,7 @@ gives each the window that sent the invocation. A request carries `RunAction { a
 pane }` from the omni bar or a keybinding, and the core fills in `caller`, `interactive` and
 `invocation`.
 
-`RunLua` carries `muster lua` from a pane on an SSH machine, which can dial its own daemon and
+`RunLua` carries `zeno lua` from a pane on an SSH machine, which can dial its own daemon and
 no other: the window asks the daemon named, or the first on its own machine, and answers `LuaRan`
 or, for `--watch`, `LuaWatched`.
 
@@ -1722,11 +1722,11 @@ or, for `--watch`, `LuaWatched`.
 | Path | Holds |
 |---|---|
 | `<data>/plugins/<name>/` | Built-in plugins, in the daemon's data directory. |
-| `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json` | Each plugin's store (section 8.1). |
-| `~/.muster/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
-| `~/.muster/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
-| `~/.muster/init.lua` | The `user` plugin. |
-| `~/.muster/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
+| `~/.zeno/daemon/<install>.plugins/state/<plugin>.<source>.json` | Each plugin's store (section 8.1). |
+| `~/.zeno/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
+| `~/.zeno/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
+| `~/.zeno/init.lua` | The `user` plugin. |
+| `~/.zeno/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
 
 ## 18. The run log
 
@@ -1774,36 +1774,36 @@ input or output.
 The daemon logs each handler's first slow step per plugin load. Status counts every slow step.
 
 A command's arguments and an action's `args` are not logged: a prompt given to a plugin's command
-is the kind of text the run log promises not to hold. Neither is the code `muster lua` was given.
+is the kind of text the run log promises not to hold. Neither is the code `zeno lua` was given.
 An ephemeral plugin lost to a handoff logs nothing: the daemon being replaced cannot know the
 handoff will succeed. `plugin.handler.*` is logged for the first failure
 and each one that changes the breaker's state, not for every failure of a handler on a 1-second
 timer.
 
-`muster plugin logs` reads these back by their `plugin` field. A daemon keeps only its last
+`zeno plugin logs` reads these back by their `plugin` field. A daemon keeps only its last
 thousand records in memory for a follower, a few minutes on a busy one, so the history comes from
 its log file and the one rotated before it, read by the daemon itself (`ReadPluginLog`, protocol
 1.21), which also reaches a daemon on another machine. `--follow` then follows the log as
 `FollowLog` does, leaving out what the history already printed.
 
-## 19. `muster plugin`
+## 19. `zeno plugin`
 
 `plugin` is a core verb.
 
 | Command | |
 |---|---|
-| `muster plugin list` | Every plugin on every attached daemon: name, version, source, health, what it shadows. |
-| `muster plugin status [name]` | Health and the problem sentence, counts of handlers, memory, who pushed, disabled handlers with their last error. `--json`. |
-| `muster plugin reload` | What `muster reload` does. |
-| `muster plugin reload --from-disk [name] [--all]` | Read the plugins from this machine's disk and push them, and no schedules. Prints each plugin that did not load, or only `name`, as `<file>:<line>: <message>` and exits 1. |
-| `muster plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. |
-| `muster plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
-| `muster plugin set [--pane P] <plugin>.<key> <value>`, `--unset` | A pane's own setting. |
-| `muster plugin forget <name>` | Delete a removed plugin's store file. |
-| `muster plugin logs [name]` | Section 18's records of one plugin or all, from each attached daemon's log file, newest last. `--follow`, `--level`, `--daemon`, `--lines`, `--json`. |
-| `muster plugin check <dir>`, `muster plugin test <dir> [TEST]...` | Section 15. No daemon. |
+| `zeno plugin list` | Every plugin on every attached daemon: name, version, source, health, what it shadows. |
+| `zeno plugin status [name]` | Health and the problem sentence, counts of handlers, memory, who pushed, disabled handlers with their last error. `--json`. |
+| `zeno plugin reload` | What `zeno reload` does. |
+| `zeno plugin reload --from-disk [name] [--all]` | Read the plugins from this machine's disk and push them, and no schedules. Prints each plugin that did not load, or only `name`, as `<file>:<line>: <message>` and exits 1. |
+| `zeno plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. |
+| `zeno plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
+| `zeno plugin set [--pane P] <plugin>.<key> <value>`, `--unset` | A pane's own setting. |
+| `zeno plugin forget <name>` | Delete a removed plugin's store file. |
+| `zeno plugin logs [name]` | Section 18's records of one plugin or all, from each attached daemon's log file, newest last. `--follow`, `--level`, `--daemon`, `--lines`, `--json`. |
+| `zeno plugin check <dir>`, `zeno plugin test <dir> [TEST]...` | Section 15. No daemon. |
 
-`muster lua` is a core verb beside it (section 5.3): `muster lua [-e CODE | FILE | -]` runs code
+`zeno lua` is a core verb beside it (section 5.3): `zeno lua [-e CODE | FILE | -]` runs code
 once, and `--watch` loads it as an ephemeral plugin. Both go to the workstation's daemon from any
 pane; `--here` names the daemon of the pane's own machine and `--daemon <id>` any other.
 
@@ -1813,25 +1813,25 @@ pane; `--here` names the daemon of the pane's own machine and `--daemon <id>` an
 
 Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest exist or are named.
 
-1. **`muster-lua` on its own.** The `mlua` cross-build proof, the sandbox, budgets, the breaker,
-   `Clock`, `PluginStore` in memory, the loader, `muster.on`, timers, the store API, the test
-   library, `muster plugin check` and `test`. No daemon change. Ends with a toy plugin's tests
+1. **`zeno-lua` on its own.** The `mlua` cross-build proof, the sandbox, budgets, the breaker,
+   `Clock`, `PluginStore` in memory, the loader, `zeno.on`, timers, the store API, the test
+   library, `zeno plugin check` and `test`. No daemon change. Ends with a toy plugin's tests
    passing in the gate.
-   **Built**, as `crates/muster-lua`, with the toy plugin in its `tests/plugins/toy`. It differs
+   **Built**, as `crates/zeno-lua`, with the toy plugin in its `tests/plugins/toy`. It differs
    from the signatures of section 4.2 in these ways, each of which step 2 builds on: `Clock` has
    `utc_offset_s`, for `os.date` and a command's `time` argument; `Observation` has `to`, naming the one plugin it is for, and `name`, the full name of
    a `plugin.<id>.<namespace>.<name>` event; `World` lists the closed panes that can still be reopened, and
    its machine has a `home`; a handler's snapshot is taken at its first read; and an event from
-   `muster.emit` reaches the other plugins inside the runtime, with a chain cut off at 256. A
+   `zeno.emit` reaches the other plugins inside the runtime, with a chain cut off at 256. A
    tripped breaker shows in `status()` and the log, and its banner waits for step 9. `./dev` does
    not run `check` over `plugins/` yet, because no built-in plugin exists until step 2.
 2. **The daemon hosts it.** The worker, observations from `Session::emit` and messaging, the pane
    and messaging facts, `state_source`, the file-backed store and its handoff, built-in plugins in
-   the data directory, `muster plugin list`, `status`, `disable`, the run log events. Protocol 1.21.
-   **Built**, in `crates/muster-daemon/src/plugins/`, on protocol 1.20, which has not shipped. It
+   the data directory, `zeno plugin list`, `status`, `disable`, the run log events. Protocol 1.21.
+   **Built**, in `crates/zeno-daemon/src/plugins/`, on protocol 1.20, which has not shipped. It
    differs from the sections above in these ways. The requests are `ListPlugins`,
    `PluginStatus`, `DisablePlugin`, `EnablePlugin` and `ForgetPlugin`, each its own field, in
-   place of `ControlPlugins`; `muster plugin enable` and `forget` exist already. Observations are
+   place of `ControlPlugins`; `zeno plugin enable` and `forget` exist already. Observations are
    worked out by comparing each pane's record with the one last told, so `pane.facts` comes on
    a change of facts rather than on every report, and only `pane.opened`, `.closed`,
    `.forgotten`, `.state`, `.facts`, `.agent`, `.session`, `.unread`, `.moved`, `msg.posted`,
@@ -1869,13 +1869,13 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `busy` stays unknown, and `TellPerson`'s `key` is only logged until banners
    (step 9).
 4. **Settings and pushed code.** `[plugins]`, `[lua]`, scoped resolution, `SetPlugins`, the cache,
-   `init.lua`, reload, `muster plugin set`, the version checks.
+   `init.lua`, reload, `zeno plugin set`, the version checks.
    **Built** in part, after step 5, on protocol 1.20, which has not shipped. `SetPlugins` is
    answered with `Plugins`, as `ListPlugins` is, rather than `PluginsLoaded`, and its plugins are
    `PushedPlugin`s. A plugin whose files a push leaves the same goes on running and is given its
    settings; only the others load. `settings_json` holds the settings placed as `config.toml`
    places them - `plugins`, `harness`, `directory` and `lua` - and the daemon resolves each key
-   for each pane: the pane's own value, which `muster plugin set` gives it and its record keeps
+   for each pane: the pane's own value, which `zeno plugin set` gives it and its record keeps
    (`Pane.plugin_settings`), then the longest directory, then the harness, then the root
    (`plugins/settings.rs`). The app checks each key and its value against the `plugin.toml` of the
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
@@ -1884,8 +1884,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    the other `.lua` files beside it, the `plugins/` beside `config.toml` and the settings when it
    reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets of section 7.2,
    and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
-   nothing, and `muster window` and `muster reload` say so. `muster plugin status` names who
-   pushed what runs. `--no-scripts` and `MUSTER_NO_SCRIPTS=1` turn off every plugin that is not
+   nothing, and `zeno window` and `zeno reload` say so. `zeno plugin status` names who
+   pushed what runs. `--no-scripts` and `ZENO_NO_SCRIPTS=1` turn off every plugin that is not
    built in, as `disable --all-user` does.
 5. **The compaction port** (`a_3B7OSXCYB`). Needs 1 to 4 and the pane facts card.
    **Built** before step 4, as `plugins/compaction/`, which `./dev` copies into the data directory
@@ -1899,9 +1899,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    section 8.1 of [the contracts](contracts.md). It remembers completed operations across a
    handoff. A restart raises every pane's context generation, so a pane past `nudge_at` is nudged
    once more after the agent reports its context. The gate checks every plugin in `plugins/` through a Rust
-   test in `crates/muster-lua` rather than with `muster plugin check`, so a shipped plugin with
+   test in `crates/zeno-lua` rather than with `zeno plugin check`, so a shipped plugin with
    no tests of its own fails it.
-6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `muster action`.
+6. **Records, events and actions on the API** (`a_3B7OTP69P`), with `zeno action`.
    **Built** on daemon 1.20 and API 0.8. The control snapshot and its ordered events carry the
    runnable action list for the omni bar. All entry points use the daemon's Lua worker.
 7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
@@ -1915,10 +1915,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    shown. The window that ran the action shows it. An action carried to a linked machine cannot
    ask, so `ui.pick` and `ui.input` raise there (`docs/contracts.md`, section 5.9); a window never
    carries one, since it runs an action on the daemon that runs the pane.
-   `muster plugin test` drives both with
+   `zeno plugin test` drives both with
    `t.run_action(name, args, { interactive = true })`, `t.answer_prompt` and `t.dismiss_prompt`.
 10. **Generated reference docs.**
-11. **The wake plugin** (`a_3B65QbqKN`), since removed for `muster schedule`.
+11. **The wake plugin** (`a_3B65QbqKN`), since removed for `zeno schedule`.
 12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
     The `helpers` plugin judges helper notices and orphan timing on the helper's daemon.
     Rust supplies current facts and checks each action before it runs. A disabled or broken

@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1790619584799,
   "creator": "Alexander Terp",
-  "description": "Policies and muster msg group add refuse name@machine, so a directed council cannot name a devenv agent (as director or member), and a group whose membership is not '*' cannot be joined from another machine at all. @human already means the human on any machine.",
+  "description": "Policies and zeno msg group add refuse name@machine, so a directed council cannot name a devenv agent (as director or member), and a group whose membership is not '*' cannot be joined from another machine at all. @human already means the human on any machine.",
   "id": "a_2YJsPVYNr",
   "parent": "a_2Y3ODvuwa",
   "position": "Yza",

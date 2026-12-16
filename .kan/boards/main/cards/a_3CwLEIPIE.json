@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1796621791720,
   "creator": "Alexander Terp",
-  "description": "`crates/muster-seam/tests/seam/daemon_still_starting.rs` starts a stand-in `silent-daemon` shell script which it says lives a few seconds. On 2026-12-06 one was found with parent pid 1, ten hours old, at 94% of a core (458 minutes of CPU), slowing every build on the machine. Make the stand-in end on its own (a bounded sleep loop that exits when its parent or socket directory is gone, not a busy loop), and have the test end it on drop.\n\nRaised on 2026-12-06; the process was ended by hand.",
+  "description": "`crates/zeno-seam/tests/seam/daemon_still_starting.rs` starts a stand-in `silent-daemon` shell script which it says lives a few seconds. On 2026-12-06 one was found with parent pid 1, ten hours old, at 94% of a core (458 minutes of CPU), slowing every build on the machine. Make the stand-in end on its own (a bounded sleep loop that exits when its parent or socket directory is gone, not a busy loop), and have the test end it on drop.\n\nRaised on 2026-12-06; the process was ended by hand.",
   "id": "a_3CwLEIPIE",
   "position": "Yp3",
   "provenance": "agent-approved",

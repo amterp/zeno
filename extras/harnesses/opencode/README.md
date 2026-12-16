@@ -1,26 +1,26 @@
-# OpenCode, telling Muster about itself
+# OpenCode, telling Zeno about itself
 
-An OpenCode plugin that reports what a session is doing to the Muster daemon that owns its pane:
+An OpenCode plugin that reports what a session is doing to the Zeno daemon that owns its pane:
 whether it is working, waiting on you or idle, its model, how full its context is and what it has
 cost, and the session's id. The daemon keeps it on the pane's record, so it outlasts the app and
 arrives from a devenv the same as from this machine.
 
-The plugin mints a delegated attachment token (`MUSTER_PANE_TOKEN`) with
-`"$MUSTER_DAEMON" delegate mint`, passes it in the environment to `"$MUSTER_DAEMON" report` and
+The plugin mints a delegated attachment token (`ZENO_PANE_TOKEN`) with
+`"$ZENO_DAEMON" delegate mint`, passes it in the environment to `"$ZENO_DAEMON" report` and
 OpenCode's `shell.env` hook, and rotates it when switching top-level sessions. If
-`MUSTER_PANE_TOKEN` is already set in the environment (for example, by an `opencode attach`
-wrapper), the plugin uses that token as-is. Outside a Muster pane `$MUSTER_DAEMON` is not set, and
+`ZENO_PANE_TOKEN` is already set in the environment (for example, by an `opencode attach`
+wrapper), the plugin uses that token as-is. Outside a Zeno pane `$ZENO_DAEMON` is not set, and
 the plugin does nothing.
 
 ## Installing
 
-Copy or link `plugin/muster.js` into OpenCode's plugin folder, for every project. `muster
-harness install opencode` prints these lines with the path of the plugin the running Muster
+Copy or link `plugin/zeno.js` into OpenCode's plugin folder, for every project. `zeno
+harness install opencode` prints these lines with the path of the plugin the running Zeno
 carries, and runs nothing: OpenCode's own `plugin` command installs npm modules, not a file.
 
 ```sh
 mkdir -p ~/.config/opencode/plugin
-ln -s /path/to/muster/extras/harnesses/opencode/plugin/muster.js ~/.config/opencode/plugin/muster.js
+ln -s /path/to/zeno/extras/harnesses/opencode/plugin/zeno.js ~/.config/opencode/plugin/zeno.js
 ```
 
 or into one project's `.opencode/plugin/`. OpenCode loads every file in that folder as it starts.
@@ -31,8 +31,8 @@ nothing older was checked (`docs/observations/opencode-1.18.34.md`).
 
 ## What it reports
 
-Each report says the state its event means, and that state outranks what Muster reads off
-OpenCode's screen, so an OpenCode update that changes its screen does not change what Muster
+Each report says the state its event means, and that state outranks what Zeno reads off
+OpenCode's screen, so an OpenCode update that changes its screen does not change what Zeno
 shows:
 
 | Event | State |
@@ -57,7 +57,7 @@ model's window, which OpenCode's own provider list gives, and what the session h
 free model costs nothing.
 
 For a short message typed into an idle prompt, the plugin reports the text and ID of the saved
-user prompt when OpenCode prepares it for the model. Muster marks the carried message read when
+user prompt when OpenCode prepares it for the model. Zeno marks the carried message read when
 that prompt contains the wake it typed.
 
 After each completed tool call in the top-level session (`tool.execute.after`), the plugin passes
@@ -72,18 +72,18 @@ consume the main session's messages.
   that way was not measured.
 - **Sub-agents counted.** The sessions are seen, and left out, but not counted.
 
-Because the plugin exports `MUSTER_PANE_TOKEN` through `shell.env`, any nested agent started from
+Because the plugin exports `ZENO_PANE_TOKEN` through `shell.env`, any nested agent started from
 OpenCode's shell (such as `opencode run`, `claude -p`, or `codex exec`) inherits that token, skips
-Muster's process-group walk, and can act as the OpenCode pane for `muster msg` and matching-agent
+Zeno's process-group walk, and can act as the OpenCode pane for `zeno msg` and matching-agent
 or unnamed reports. Start nested agents as
-`env -u MUSTER_DAEMON -u MUSTER_PANE -u MUSTER_PANE_TOKEN ...` when they should be sessions of
+`env -u ZENO_DAEMON -u ZENO_PANE -u ZENO_PANE_TOKEN ...` when they should be sessions of
 their own.
 
 ## What was checked
 
-`crates/muster-daemon/tests/daemon/harness_hooks.rs` runs the plugin under `node` on the events
+`crates/zeno-daemon/tests/daemon/harness_hooks.rs` runs the plugin under `node` on the events
 OpenCode 1.18.34 was recorded publishing - a turn, a refused permission, a turn ended with Esc,
 and a sub-agent's session - pins every report it makes, and verifies `tool.execute.after` message
-delivery (including against a real `muster-daemon`). `crates/muster-daemon/tests/daemon/opencode_live.rs`
+delivery (including against a real `zeno-daemon`). `crates/zeno-daemon/tests/daemon/opencode_live.rs`
 (`./dev --opencode`) checks the live plugin on OpenCode 1.19.6, including delivering a `--now`
 message to a working pane at its next tool call.

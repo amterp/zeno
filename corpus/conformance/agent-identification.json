@@ -1,8 +1,8 @@
 {
   "concept": "detection.identify",
   "source": "ported",
-  "citation": "herdr v0.8.0 src/detect/mod.rs (identification tests) and src/pane.rs (probe order and hint tests); each case names the test it came from. Windows-only cases (cmd, PowerShell) are not ported: Muster runs daemons on macOS and Linux.",
-  "why": "Most agents are not the process the kernel names - they are node or python running a script, a Nix wrapper, a thread-named binary, or a shell script - so which agent a pane runs is a search, and each of these cases is a way it has gone wrong before. `given` is the foreground group as the kernel reports it: each process's pid, comm name, argv and, where macOS reports it, argv[0]; `hints` are MUSTER_AGENT values by pid; `shell` is the pane's own pid. `expect` is the agent's id, the name it was recognised by, and whether the pane's shell is in the foreground; an empty expect is no agent.",
+  "citation": "herdr v0.8.0 src/detect/mod.rs (identification tests) and src/pane.rs (probe order and hint tests); each case names the test it came from. Windows-only cases (cmd, PowerShell) are not ported: Zeno runs daemons on macOS and Linux.",
+  "why": "Most agents are not the process the kernel names - they are node or python running a script, a Nix wrapper, a thread-named binary, or a shell script - so which agent a pane runs is a search, and each of these cases is a way it has gone wrong before. `given` is the foreground group as the kernel reports it: each process's pid, comm name, argv and, where macOS reports it, argv[0]; `hints` are ZENO_AGENT values by pid; `shell` is the pane's own pid. `expect` is the agent's id, the name it was recognised by, and whether the pane's shell is in the foreground; an empty expect is no agent.",
   "cases": [
     {
       "name": "a runtime is unwrapped to the script it runs",
@@ -395,7 +395,7 @@
     },
     {
       "name": "a hint on the leader wins over its name",
-      "why": "MUSTER_AGENT is how a person or a wrapper says what a process is when its name does not; a hint on the leader beats the leader's own name. The name reported is the agent's id. (src/pane.rs, foreground_agent_hint_wins_over_process_name_detection)",
+      "why": "ZENO_AGENT is how a person or a wrapper says what a process is when its name does not; a hint on the leader beats the leader's own name. The name reported is the agent's id. (src/pane.rs, foreground_agent_hint_wins_over_process_name_detection)",
       "given": {
         "group": 99,
         "processes": [
@@ -415,7 +415,7 @@
     },
     {
       "name": "a hint on the pane's shell counts",
-      "why": "A pane started with MUSTER_AGENT in its shell's environment is that agent while the shell leads the foreground. (src/pane.rs, foreground_agent_hint_accepts_pane_shell_environment)",
+      "why": "A pane started with ZENO_AGENT in its shell's environment is that agent while the shell leads the foreground. (src/pane.rs, foreground_agent_hint_accepts_pane_shell_environment)",
       "given": {
         "group": 42,
         "processes": [
@@ -529,7 +529,7 @@
     },
     {
       "name": "a hint naming no agent is no hint",
-      "why": "An unknown name in MUSTER_AGENT identifies nothing, and does not stop the process's own name from counting. (src/platform/mod.rs, parse_agent_env_hint)",
+      "why": "An unknown name in ZENO_AGENT identifies nothing, and does not stop the process's own name from counting. (src/platform/mod.rs, parse_agent_env_hint)",
       "given": {
         "group": 99,
         "processes": [
@@ -591,7 +591,7 @@
     },
     {
       "name": "an agent only its hint names, exec'd in place of the pane's shell, is not the shell in the foreground",
-      "why": "Nothing but MUSTER_AGENT says this process is an agent, and it has the pid the pane's shell had. Its name is no shell's, so it is the agent: read as a shell, nothing would ever be typed at its prompt.",
+      "why": "Nothing but ZENO_AGENT says this process is an agent, and it has the pid the pane's shell had. Its name is no shell's, so it is the agent: read as a shell, nothing would ever be typed at its prompt.",
       "given": {
         "group": 42,
         "processes": [

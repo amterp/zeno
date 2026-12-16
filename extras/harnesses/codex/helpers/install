@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Installs Muster's Codex plugin from this directory and turns off Codex's shared app-server,
-first removing a `muster` marketplace an earlier Muster install left. With --dry-run, prints the
+"""Installs Zeno's Codex plugin from this directory and turns off Codex's shared app-server,
+first removing a `zeno` marketplace an earlier Zeno install left. With --dry-run, prints the
 commands instead and runs none (Fencil harness-adapter-helpers)."""
 
 import sys
 
-# A cache written beside this file would change the directory Muster fingerprints.
+# A cache written beside this file would change the directory Zeno fingerprints.
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    StepFailed, Steps, Trouble, is_ours, muster_marketplace, plugin_commands,
+    StepFailed, Steps, Trouble, is_ours, zeno_marketplace, plugin_commands,
     say_stopped, shell_line,
 )
 
-# Two minutes a command, within the five Muster gives an install helper.
+# Two minutes a command, within the five Zeno gives an install helper.
 STEPS = Steps(step_seconds=120, helper_seconds=300)
 FEATURE = ["codex", "features", "disable", "daemon_auto_start"]
 UNKNOWN_FEATURE = "Unknown feature flag"
 
 
 def other_registration():
-    """Whether Codex has a `muster` marketplace registered at a different path. A listing that
+    """Whether Codex has a `zeno` marketplace registered at a different path. A listing that
     cannot be had or read replaces nothing: adding then fails, and says so."""
     try:
-        root = muster_marketplace(STEPS)
+        root = zeno_marketplace(STEPS)
     except StepFailed:
         return False
     return root is not None and not is_ours(root)
@@ -34,8 +34,8 @@ if sys.argv[1:] == ["--dry-run"]:
         print(shell_line(words))
     print(
         "# No Codex command was run to check its marketplace. An install removes an earlier "
-        "Muster's marketplace first when needed; if running this plan reports a different "
-        "source, run `codex plugin marketplace remove muster` before adding it again."
+        "Zeno's marketplace first when needed; if running this plan reports a different "
+        "source, run `codex plugin marketplace remove zeno` before adding it again."
     )
     sys.exit(0)
 

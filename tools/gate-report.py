@@ -87,7 +87,7 @@ def report_flaky(failures, path):
     print(emphasized(f"\nFLAKY: {counted(failures)} failed, then passed twice alone.", 33))
     for failure in failures:
         print(f"  {failure['binary']}  {failure['test']}")
-    print("A flaky test is a bug, in the test or in Muster: file a card and fix it today. Running it")
+    print("A flaky test is a bug, in the test or in Zeno: file a card and fix it today. Running it")
     print("alone only says which kind of failure this is, so this run is not red for it. To run it:")
     for command in commands(failures):
         print(f"  {command}")

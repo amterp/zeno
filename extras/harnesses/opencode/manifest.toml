@@ -1,5 +1,5 @@
-# Changed by Muster from herdr v0.8.0: the alias `opencode2`, a name herdr's code knew the
-# agent by, since Muster identifies an agent only by the names its manifest gives; and
+# Changed by Zeno from herdr v0.8.0: the alias `opencode2`, a name herdr's code knew the
+# agent by, since Zeno identifies an agent only by the names its manifest gives; and
 # `prompt_box`, reading OpenCode's prompt for the doorbell.
 id = "opencode"
 version = "2026.12.14.1"

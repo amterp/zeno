@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796732303268,
   "creator": "Alexander Terp",
-  "description": "When a newer Muster takes over a daemon's panes, the old daemon refuses messages from the moment it is asked (crates/muster-daemon/src/control.rs, about line 1040). Only then does `handoff::hand_over` run the new program's `--version`, which may take a minute on a busy machine, though its own comment says nothing is refused until panes move. A plugin's post then ends `refused: cannot` for good, even when the handoff fails and the old daemon goes on. Refuse from when panes start to move, or hold the post. Read from the code on 2026-12-08, beside 6a7a94107.",
+  "description": "When a newer Zeno takes over a daemon's panes, the old daemon refuses messages from the moment it is asked (crates/zeno-daemon/src/control.rs, about line 1040). Only then does `handoff::hand_over` run the new program's `--version`, which may take a minute on a busy machine, though its own comment says nothing is refused until panes move. A plugin's post then ends `refused: cannot` for good, even when the handoff fails and the old daemon goes on. Refuse from when panes start to move, or hold the post. Read from the code on 2026-12-08, beside 6a7a94107.",
   "id": "a_3Dgi8jN0N",
   "position": "Yo4",
   "provenance": "agent-approved",

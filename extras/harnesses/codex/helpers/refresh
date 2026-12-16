@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Adds Muster's Codex plugin again over the copy Codex keeps. Muster runs this only once `differs` says the copy differs, and checks it afterwards
+"""Adds Zeno's Codex plugin again over the copy Codex keeps. Zeno runs this only once `differs` says the copy differs, and checks it afterwards
 (Fencil harness-adapter-helpers). Exit 0 when refreshed, 3 when nothing is installed, 4 when the
 copy was left alone on purpose."""
 
 import fcntl
 import sys
 
-# A cache written beside this file would change the directory Muster fingerprints.
+# A cache written beside this file would change the directory Zeno fingerprints.
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
     StepFailed, Steps, Trouble, codex_home, copy_now, differs, is_ours,
-    muster_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
+    zeno_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
 )
 
-# Ten seconds a command, as many as fit in the minute Muster gives a refresh helper.
+# Ten seconds a command, as many as fit in the minute Zeno gives a refresh helper.
 STEPS = Steps(step_seconds=10, helper_seconds=60)
 
 
@@ -30,28 +30,28 @@ if copy is None:
     sys.exit(3)
 try:
     (home / "plugins").mkdir(parents=True, exist_ok=True)
-    lock = open(home / "plugins/.muster-refresh.lock", "a")
+    lock = open(home / "plugins/.zeno-refresh.lock", "a")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        left_alone("Another Muster is already refreshing Codex's plugin.")
+        left_alone("Another Zeno is already refreshing Codex's plugin.")
     copy = copy_now(home)
     if copy is None:
         print("Codex plugin not installed; nothing to refresh.")
         sys.exit(3)
     if not differs(copy):
-        print("Codex plugin matches this Muster; another launch refreshed it.")
+        print("Codex plugin matches this Zeno; another launch refreshed it.")
         sys.exit(0)
     try:
-        root = muster_marketplace(STEPS)
+        root = zeno_marketplace(STEPS)
     except StepFailed as failed:
         raise unlistable(failed)
     if root is None:
-        left_alone("Codex's muster marketplace is not registered; nothing was installed.")
+        left_alone("Codex's zeno marketplace is not registered; nothing was installed.")
     if not is_ours(root):
         left_alone(
-            "Codex's muster marketplace uses another source; it was left alone. "
-            "Run `muster harness install codex` to register this directory instead."
+            "Codex's zeno marketplace uses another source; it was left alone. "
+            "Run `zeno harness install codex` to register this directory instead."
         )
     *registration, add_plugin = plugin_commands(False)
     # The marketplace first, which leaves the plugin's own setting as it was: once Codex can list
@@ -59,7 +59,7 @@ try:
     for words in registration:
         STEPS.require(words)
     # Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
-    # Muster does not edit a harness's config.
+    # Zeno does not edit a harness's config.
     enabled = plugin_enabled(STEPS)
     if enabled is not True:
         why = (
@@ -67,12 +67,12 @@ try:
             else "may be turned off: Codex could not say"
         )
         left_alone(
-            f"Codex's Muster plugin {why}, so its copy was left alone. Turn it on and run "
-            "`muster harness refresh codex`, or run `muster harness install codex`, which turns "
+            f"Codex's Zeno plugin {why}, so its copy was left alone. Turn it on and run "
+            "`zeno harness refresh codex`, or run `zeno harness install codex`, which turns "
             "it on."
         )
     STEPS.require(add_plugin)
     print("Codex plugin refreshed; restart Codex and review changed hooks in /hooks.")
-# Muster says what a failure leaves and what to run, around the reason given here.
+# Zeno says what a failure leaves and what to run, around the reason given here.
 except (OSError, Trouble) as trouble:
     say_stopped(trouble)

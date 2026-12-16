@@ -6,16 +6,16 @@ and `gpt-6.1-terra` at low effort, without changing the user's configuration or 
 
 ## 1. Plugin overrides need an inline table
 
-`corpus/codex-0.167.2/plugin-overrides.txt` records an installed local `muster-codex` plugin whose
+`corpus/codex-0.167.2/plugin-overrides.txt` records an installed local `zeno-codex` plugin whose
 SessionStart hook writes a marker. The user configuration enables it. A project hook also records
 its events, and the local provider finishes one short turn.
 
 With no override, the plugin writes its marker. The dotted override
-`-c 'plugins."muster-codex@muster".enabled=false'` still lets the plugin run on this version.
-The inline-table override `-c 'plugins={"muster-codex@muster"={enabled=false}}'` suppresses the
+`-c 'plugins."zeno-codex@zeno".enabled=false'` still lets the plugin run on this version.
+The inline-table override `-c 'plugins={"zeno-codex@zeno"={enabled=false}}'` suppresses the
 plugin while the project's hooks continue to run. Neither command changes the stored setting.
 
-The live tier therefore disables the installed Muster plugin with the inline table for each
+The live tier therefore disables the installed Zeno plugin with the inline table for each
 pane whose project hooks it selects. Its hookless pane reads state only from the screen, while
 its hooked pane runs this checkout's project hooks. It keeps the user's HOME for the login.
 
@@ -32,7 +32,7 @@ line appears afterward. A bracketed paste of `/clear`, followed by a separate Re
 its spinner and another `/clear` clears the conversation. The refusal remains in history until
 that clear, even though Codex is already ready for commands.
 
-Muster's adapter reports idle at the beginning of Stop. That report previously outranked the
+Zeno's adapter reports idle at the beginning of Stop. That report previously outranked the
 working screen, so a pane could read done while a later Stop hook still prevented commands.
 The Codex manifest now opts into `defer_idle_while_working`: the detector keeps the report but
 sets it aside while an explicit working signal remains. Once the signal ends, the same report
@@ -58,7 +58,7 @@ signal before the new prompt, beyond the hook signals measured here.
 
 ## 4. Reconstructed wheel bursts did not freeze this version
 
-`corpus/codex-0.167.2/wheel-bursts.txt` records a bare 100x60 PTY with no Muster daemon or
+`corpus/codex-0.167.2/wheel-bursts.txt` records a bare 100x60 PTY with no Zeno daemon or
 adapter. A local Responses provider returns 160 numbered lines to give Codex scrollback. With
 that transcript idle, the probe writes 220 identical `ESC[<64;40;50M` wheel-up reports at cell
 40,50, then repeats with 2,200 reports. Each write finishes, Ctrl-End returns to the bottom, and
@@ -125,15 +125,15 @@ All four recorded screens are conformance cases. No new manifest key or engine v
 `corpus/codex-0.167.2/nested-exec.txt` and `nested-exec-hooks.jsonl` record an interactive
 session and `codex exec` launched from its shell mode. Both use a scratch home with SessionStart
 registered in `config.toml`, and a local provider answers both turns. Both hooks receive
-`source: startup`, their own session and transcript IDs, and the same inherited `MUSTER_PANE`.
+`source: startup`, their own session and transcript IDs, and the same inherited `ZENO_PANE`.
 The permission modes differ in this run, which reflects the invocations rather than identifying
 interactive versus exec mode.
 
-The hook calls the shipped SessionStart report flags. Muster accepts the interactive report
+The hook calls the shipped SessionStart report flags. Zeno accepts the interactive report
 and refuses the nested report because its nearest Codex is outside the pane agent's process
 group. Window snapshots before and after the child retain the interactive session ID and resume
 command. The nested ID never becomes the pane's resume target. No hook-input filter or new
-production guard is needed: process attribution already handles this case once Muster has
+production guard is needed: process attribution already handles this case once Zeno has
 identified the pane's agent and group. This measurement does not cover a report that arrives
 before that identification.
 
@@ -186,9 +186,9 @@ to six minutes on this version. Each case runs in an isolated daemon and scratch
 this checkout's adapter plus recording hooks. The model provider is explicitly custom and
 local; no real model or user account is contacted. A closed port is checked before the run.
 The companion JSONL files contain the hook inputs, relevant native rollout events, and sampled
-Muster states. State sampling is about once per second, rather than an exact transition clock.
+Zeno states. State sampling is about once per second, rather than an exact transition clock.
 
-| Case | Observed initial-turn outcome | Hooks before intervention | Muster state |
+| Case | Observed initial-turn outcome | Hooks before intervention | Zeno state |
 | --- | --- | --- | --- |
 | Closed port, default retry settings | Still reconnecting at 361.2 s | SessionStart, UserPromptSubmit | Working/reported, no declared wait |
 | Closed port, both provider retry settings zero | Still reconnecting at 360.6 s | SessionStart, UserPromptSubmit | Working/reported, no declared wait |
@@ -205,7 +205,7 @@ the composer. Those interventions are separated from the initial turn in the rec
 The HTTP controls are different experiments. A local server returns the specified status; both
 request and stream retry settings are zero. The initial task completes with an error and no
 assistant message, but neither Stop nor Interrupt fires during more than thirty seconds of
-observation. Muster initially keeps the working report, then uses its screen rules once the
+observation. Zeno initially keeps the working report, then uses its screen rules once the
 report expires after ten seconds without output (`detector/reporting.rs`, `QUIET`). It correctly
 returns to done/unreported. These controls establish HTTP-error termination, not natural
 termination after a refused connection.

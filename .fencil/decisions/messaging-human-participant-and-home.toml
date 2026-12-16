@@ -1,7 +1,7 @@
 id = "messaging-human-participant-and-home"
 question = "How is the human modeled in messaging, how do notifications avoid chatter, and how do remote daemons handle the person?"
 tags = ["messaging", "human", "attention"]
-paths = ["crates/muster-msg/src/across.rs", "crates/muster-msg/src/names.rs", "crates/muster-daemon/src/messages/peer.rs", "crates/muster-daemon/src/messages/carry.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-daemon/src/machine_links.rs", "crates/muster-seam/src/session/banners.rs"]
+paths = ["crates/zeno-msg/src/across.rs", "crates/zeno-msg/src/names.rs", "crates/zeno-daemon/src/messages/peer.rs", "crates/zeno-daemon/src/messages/carry.rs", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-daemon/src/machine_links.rs", "crates/zeno-seam/src/session/banners.rs"]
 
 [[revisions]]
 id = "3kr3goty"

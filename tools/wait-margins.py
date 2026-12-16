@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """What every wait in a test run actually cost, per site.
 
-Reads the lines `muster_harness::until` writes when `MUSTER_WAIT_LOG` is set, and prints one row
+Reads the lines `zeno_harness::until` writes when `ZENO_WAIT_LOG` is set, and prints one row
 per wait site. Anything else on the stream is ignored, so a whole `cargo test` transcript can be
 piped in without filtering it first:
 
-    MUSTER_WAIT_LOG=1 cargo test -p muster-seam --test seam -- respawn:: --nocapture 2>&1 \
+    ZENO_WAIT_LOG=1 cargo test -p zeno-seam --test seam -- respawn:: --nocapture 2>&1 \
       | python3 tools/wait-margins.py
 
 The column that answers the question is `margin`, the gap between the slowest observed wait and
@@ -53,7 +53,7 @@ def main():
         allowances[what] = allowance
 
     if not waits:
-        print("no waits recorded - was MUSTER_WAIT_LOG set, and did the run reach a wait?")
+        print("no waits recorded - was ZENO_WAIT_LOG set, and did the run reach a wait?")
         return 1
 
     rows = []

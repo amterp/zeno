@@ -1,6 +1,6 @@
 -- Compacting past `compact_at`. Each case names the daemon's Rust unit test it replaced where it
--- replaced one (crates/muster-daemon/src/compaction.rs before the policy moved here).
-local t = require("muster.test")
+-- replaced one (crates/zeno-daemon/src/compaction.rs before the policy moved here).
+local t = require("zeno.test")
 
 local function agent(fields)
   local pane = {

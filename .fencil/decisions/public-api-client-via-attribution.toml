@@ -1,7 +1,7 @@
 id = "public-api-client-via-attribution"
-question = "How does Muster display a message posted for the human by an external program through the public API?"
+question = "How does Zeno display a message posted for the human by an external program through the public API?"
 tags = ["api", "messaging", "attribution"]
-paths = ["crates/muster-daemon/src/api/posting.rs", "crates/muster-core/src/posting.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+paths = ["crates/zeno-daemon/src/api/posting.rs", "crates/zeno-core/src/posting.rs", "proto/zeno_api.proto", "docs/cli/api.md"]
 
 [[revisions]]
 id = "bntcfczb"
@@ -14,7 +14,7 @@ answer = '''
 A message an external program posts for the human through the public API records the client name and displays it beside the author with a `via` label rather than as a plain post by the human.
 '''
 why = '''
-Recording `via` attribution from the client's handshake lets agents and the human see which external program posted the message (`posting::with_via`, `api/posting.rs`, `verbs/program.rs`, and `muster-msg/src/service.rs`; the implementation applies this label to every API post, including posts made as another participant). On the local user socket the client name is attribution rather than authentication, and API posts are excluded from the person-only doorbell preview under `human-posts-from-agent-panes`. Rejected: displaying API posts identically to window-typed posts hides which tool acted in the human's name.
+Recording `via` attribution from the client's handshake lets agents and the human see which external program posted the message (`posting::with_via`, `api/posting.rs`, `verbs/program.rs`, and `zeno-msg/src/service.rs`; the implementation applies this label to every API post, including posts made as another participant). On the local user socket the client name is attribution rather than authentication, and API posts are excluded from the person-only doorbell preview under `human-posts-from-agent-panes`. Rejected: displaying API posts identically to window-typed posts hides which tool acted in the human's name.
 '''
 
   [[revisions.evidence]]

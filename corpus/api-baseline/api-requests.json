@@ -1,7 +1,7 @@
 {
   "concept": "api-requests",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, sections 2 and 5; proto/muster_api.proto, its header's Requests and answers",
+  "citation": "docs/mip/0010-api-for-other-tools.md, sections 2 and 5; proto/zeno_api.proto, its header's Requests and answers",
   "why": "Every request carries a correlation id the client chooses and its answer repeats, and a request the daemon does not know is refused with a code rather than ending the connection. That is what lets a client written for a later minor talk to an earlier daemon, so it holds for every request and is pinned here once. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {

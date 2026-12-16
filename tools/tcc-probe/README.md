@@ -15,14 +15,14 @@ quits and every part has to still be alive on the far side of that. The transcri
 
 ## What it builds
 
-Four arrangements of Muster's shape, and nothing of Muster's. One binary plays every part - an
-app, a daemon that outlives it, and a pane's program under the daemon - which is Muster's
-arrangement with none of Muster's code in it. A probe that drove the real app would be measuring
-three dependencies at once, and re-signing Muster is itself one of the things being explained.
+Four arrangements of Zeno's shape, and nothing of Zeno's. One binary plays every part - an
+app, a daemon that outlives it, and a pane's program under the daemon - which is Zeno's
+arrangement with none of Zeno's code in it. A probe that drove the real app would be measuring
+three dependencies at once, and re-signing Zeno is itself one of the things being explained.
 
 | arrangement | the daemon is | started by |
 |---|---|---|
-| `child` | a bare binary | the app, with `posix_spawn` - what Muster does today |
+| `child` | a bare binary | the app, with `posix_spawn` - what Zeno does today |
 | `bundled` | an app bundle's executable | the app, the same way |
 | `opened` | the same bundle | Launch Services, `open -n -a` |
 | `launchagent` | a bare binary | a per-user launchd job in `gui/<uid>` |
@@ -55,7 +55,7 @@ Asks the same two questions of whatever shell you run it in, and records
 `corpus/macos-26.4.1/local-network-from-here.txt`. One real process rather than a model of one,
 so it is true of where it was run and nowhere else.
 
-It is the diagnostic the local-network finding wished existed: run in a Muster pane whose Muster
+It is the diagnostic the local-network finding wished existed: run in a Zeno pane whose Zeno
 has been relaunched, it *is* the reported failure, with the control beside it.
 
 ## What the local-network line means, and what it does not
@@ -90,7 +90,7 @@ network.
 `responsibility_get_pid_responsible_for_pid` is what TCC itself consults, and unentitled it
 answers questions about *other* processes by handing the pid straight back. That is
 indistinguishable from "this process is its own responsible process", so an early version of
-this measurement concluded exactly the wrong thing about a real running Muster. Every line
+this measurement concluded exactly the wrong thing about a real running Zeno. Every line
 here is a process asking about itself, which is the case that always answers truthfully.
 
 The `prompts-say` column is derived rather than measured: it is the responsible process's own

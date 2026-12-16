@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function helper(at_rest)
   local now_ms = t.now_ms()

@@ -1,0 +1,24 @@
+id = "zeno-msg-in-daemon-crate"
+question = "Where does the agent messaging service live, how does it decouple from panes, and how do callers reach it without a window?"
+tags = ["architecture", "messaging", "daemon"]
+paths = ["crates/zeno-msg/src/lib.rs", "crates/zeno-daemon/src/messages/mod.rs", "crates/zeno-cli/src/messaging.rs", "crates/zeno-cli/src/args.rs", "crates/zeno-cli/src/daemon.rs", "crates/zeno-daemon-launch/src/lib.rs", "proto/zeno_daemon.proto"]
+
+[[revisions]]
+id = "cetdn1ia"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Agent messaging runs inside zeno-daemon under the msg.* protocol namespace rather than in a separate daemon. Its logic lives in a standalone zeno-msg crate with no dependency on panes, tabs, or windows. zeno-core does not depend on zeno-msg or zeno-daemon. zeno msg verbs that operate on messaging state talk directly to the local daemon (starting it if none is running) so agents outside panes or without a window participate identically, while msg open and msg close route to the window.
+'''
+why = '''
+zeno-daemon already runs on every machine Zeno reaches, owns pane detection and PTY writers, and outlives the app. Keeping zeno-msg pane-agnostic lets policy and delivery rules test headlessly and preserves the option to extract a separate process later. Rejected: a separate message daemon duplicates install, launch, handoff, and SSH plumbing beside zeno-daemon.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 sections 1 and 13 place the pane-agnostic zeno-msg crate inside zeno-daemon with direct daemon-speaking CLI verbs for messaging state."

@@ -12,7 +12,7 @@ three of the screens are in `corpus/conformance/agent-detection-agy.json`.
 `"/scratch/a.png"` attached the PNG and left the composer empty. So did paths holding a space or an apostrophe.
 
 Antigravity does not undo a backslash inside the quotes. A path with `\$` or `` \` `` stayed in the composer as text,
-though the file existed, and so did the path of a missing file. Muster writes a backslash before `\`, `"`, `$` and
+though the file existed, and so did the path of a missing file. Zeno writes a backslash before `\`, `"`, `$` and
 `` ` ``. It names the image files itself, so this matters only when the directory of the daemon's socket holds one of
 those characters.
 
@@ -31,12 +31,12 @@ A row starting with `⎿` introduced the tasks, with checked, active and pending
 the stock cancel hint off screen. Scrubbed and derived screens are in
 `corpus/conformance/agent-detection-agy.json`.
 
-## What this decides for Muster
+## What this decides for Zeno
 
-Antigravity's manifest takes image pastes. It also reads an attachment as what the prompt holds. Otherwise Muster
+Antigravity's manifest takes image pastes. It also reads an attachment as what the prompt holds. Otherwise Zeno
 would see an empty prompt, type a message's wake there, and send the person's image along with it.
 
-Muster reads the spinner and its task list together, up to the composer's top border. The spinner must
+Zeno reads the spinner and its task list together, up to the composer's top border. The spinner must
 start at the left edge, since Antigravity indents the model's reply.
 
 ## 4. At-work hook delivery, sub-agent IDs, and step size limits
@@ -60,15 +60,15 @@ scratch daemon pane using a workspace-local `.agents/hooks.json`.
   by Antigravity at about 48 KiB (48,907 bytes kept, `<truncated 24360 bytes>` appended). The model
   read the start codeword and never saw the end codeword.
 
-### What this decides for Muster
+### What this decides for Zeno
 
 - `extras/harnesses/agy/plugin/report.py` ignores any hook whose `rootConversationId` is a
   non-empty string differing from `conversationId`, keeping sub-agent hooks from consuming parent
   messages or clobbering session state while remaining compatible with 1.5.14 payloads that omit
   `rootConversationId`.
-- `PreInvocation` calls `muster-daemon report --read-messages at-work` and emits non-empty stdout
+- `PreInvocation` calls `zeno-daemon report --read-messages at-work` and emits non-empty stdout
   through `injectSteps` `systemMessage` (with `PreInvocation`'s hook timeout raised from 5 s to
   10 s in `hooks.json` so `report.py`'s 6 s subprocess timeout nests cleanly inside it).
 - Because `report` counts printed messages read, `report.py` caps injected `systemMessage` text at
-  40,000 UTF-8 bytes and appends a `muster msg log --group <group> --since <N>` footer parsed from
+  40,000 UTF-8 bytes and appends a `zeno msg log --group <group> --since <N>` footer parsed from
   the unescaped `--- <group> #<seq> | ` headers so the model always sees the recovery command.

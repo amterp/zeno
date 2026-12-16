@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3DPk4kwfQ",
-      "body": "Evidence from the 0.31.0 build: the Linux, SSH and real-window tiers ran once, at hour 37 of 46, and found six never-run tests failing and two product defects (MUSTER_HOME not carried into a launched daemon; an exec'd agent read as a shell). Run on a second machine every few hours they would have found those the same evening. Recommendation: yes, start with ./dev --linux on the Windows box's WSL docker, since that tier needs only the cross-built test executables and a container. Still the owner's call.",
+      "body": "Evidence from the 0.31.0 build: the Linux, SSH and real-window tiers ran once, at hour 37 of 46, and found six never-run tests failing and two product defects (ZENO_HOME not carried into a launched daemon; an exec'd agent read as a shell). Run on a second machine every few hours they would have found those the same evening. Recommendation: yes, start with ./dev --linux on the Windows box's WSL docker, since that tier needs only the cross-built test executables and a container. Still the owner's call.",
       "author": "Alexander Terp",
       "created_at_millis": 1796691861820
     },

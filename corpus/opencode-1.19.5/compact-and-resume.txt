@@ -1,12 +1,12 @@
-What OpenCode 1.19.5 does with `/compact` written as Muster types a line, with and without words
+What OpenCode 1.19.5 does with `/compact` written as Zeno types a line, with and without words
 after it, and what `opencode --session` runs with when given other flags than the session
 started with.
 
 Recorded 2026-11-11 on macOS 26.4.1 / arm64, opencode 1.19.5 installed by npm into a scratch
 folder, running `opencode/big-pickle` with no credential in the environment and its data, config,
 state and cache folders in the capture folder, in a 100x30 pseudo-terminal driven by scratch
-scripts built on tools/detection-capture.py's Capture, with no Muster in between. Each line was
-written as Muster's writer types one: a bracketed paste and its Return in the same write. What
+scripts built on tools/detection-capture.py's Capture, with no Zeno in between. Each line was
+written as Zeno's writer types one: a bracketed paste and its Return in the same write. What
 was sent and when was read from OpenCode's own database (the `part` table) beside the screen,
 since the free model sometimes sat queued for minutes. Screens are cut to the lines that matter;
 the capture folder's path is left out.

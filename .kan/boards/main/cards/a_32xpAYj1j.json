@@ -15,19 +15,19 @@
     },
     {
       "id": "c_32ycmeiy0",
-      "body": "Factory run muster-1119-iris: handed to a Codex helper (gpt-6.2-sol, xhigh), branch factory/muster-1119-iris-1.",
+      "body": "Factory run zeno-1119-iris: handed to a Codex helper (gpt-6.2-sol, xhigh), branch factory/zeno-1119-iris-1.",
       "author": "Alexander Terp",
       "created_at_millis": 1795149599364
     },
     {
       "id": "c_32zKTyC9w",
-      "body": "Built on factory/muster-1119-iris (918df413, e92dfebf, eced1f27). A messaging request whose MUSTER_PANE names a closed or unknown pane, and that carries no --as and no inbox of its own, is refused with pane_closed instead of being taken as the person's; the error names --as. The lead chose refusing over keeping the closed pane's identity (smaller, no new state). Reviewed by Claude Opus; its finding (the refusal also blocked --as senders) is fixed in eced1f27. Gate green.",
+      "body": "Built on factory/zeno-1119-iris (918df413, e92dfebf, eced1f27). A messaging request whose ZENO_PANE names a closed or unknown pane, and that carries no --as and no inbox of its own, is refused with pane_closed instead of being taken as the person's; the error names --as. The lead chose refusing over keeping the closed pane's identity (smaller, no new state). Reviewed by Claude Opus; its finding (the refusal also blocked --as senders) is fixed in eced1f27. Gate green.",
       "author": "Alexander Terp",
       "created_at_millis": 1795151279140
     },
     {
       "id": "c_32zKUFIrs",
-      "body": "Built in factory run muster-1119-iris. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1119-iris. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795151279319
     },
@@ -40,7 +40,7 @@
   ],
   "created_at_millis": 1795147692251,
   "creator": "Alexander Terp",
-  "description": "A launcher's exit handler ran `muster msg post --to pollen` after its helper pane (jigsaw) had been closed with `pane close`. The message arrived in `@human+pollen` from `@human`, not in `jigsaw+pollen` from the helper. Posting as the person when the pane named by `MUSTER_PANE` is gone puts words in the owner's mouth.\n\nRefuse posts whose `MUSTER_PANE` names a closed pane, or keep the closed pane's identity. From tooling feedback a_30ZbKPQ6t.",
+  "description": "A launcher's exit handler ran `zeno msg post --to pollen` after its helper pane (jigsaw) had been closed with `pane close`. The message arrived in `@human+pollen` from `@human`, not in `jigsaw+pollen` from the helper. Posting as the person when the pane named by `ZENO_PANE` is gone puts words in the owner's mouth.\n\nRefuse posts whose `ZENO_PANE` names a closed pane, or keep the closed pane's identity. From tooling feedback a_30ZbKPQ6t.",
   "id": "a_32xpAYj1j",
   "position": "Yrm",
   "provenance": "agent-approved",

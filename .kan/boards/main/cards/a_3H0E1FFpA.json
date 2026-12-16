@@ -5,7 +5,7 @@
   "column": "review",
   "created_at_millis": 1797222101141,
   "creator": "Alexander Terp",
-  "description": "A linked daemon was never told when a far pane is forgotten, so M1.4 ends a far-tied muster lua --watch at the pane's close, and it does not come back if the pane is reopened. The watch plugin work (a_3GoaTzZMT) adds pane.forgotten over the link; once that lands, end the watcher at forgotten as for a local pane. Defect in landed work.",
+  "description": "A linked daemon was never told when a far pane is forgotten, so M1.4 ends a far-tied zeno lua --watch at the pane's close, and it does not come back if the pane is reopened. The watch plugin work (a_3GoaTzZMT) adds pane.forgotten over the link; once that lands, end the watcher at forgotten as for a local pane. Defect in landed work.",
   "id": "a_3H0E1FFpA",
   "position": "YzJ",
   "provenance": "agent-approved",

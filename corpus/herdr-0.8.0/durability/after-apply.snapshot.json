@@ -159,9 +159,9 @@
     },
     {
       "agent_status": "unknown",
-      "cwd": "/Users/amterp/src/muster-4",
+      "cwd": "/Users/amterp/src/zeno-4",
       "focused": false,
-      "foreground_cwd": "/Users/amterp/src/muster-4",
+      "foreground_cwd": "/Users/amterp/src/zeno-4",
       "pane_id": "w1:p3",
       "revision": 0,
       "scroll": {

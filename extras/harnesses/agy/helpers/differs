@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Says whether Antigravity's copy of Muster's plugin differs from this directory's: exit 0 when
+"""Says whether Antigravity's copy of Zeno's plugin differs from this directory's: exit 0 when
 it matches, 10 when it differs, 3 when Antigravity has no copy (Fencil harness-adapter-helpers)."""
 
 import sys
 
-# A cache written beside this file would change the directory Muster fingerprints.
+# A cache written beside this file would change the directory Zeno fingerprints.
 sys.dont_write_bytecode = True
 
 from antigravity_copy import Trouble, copy_now, differs, fail, plugins_root

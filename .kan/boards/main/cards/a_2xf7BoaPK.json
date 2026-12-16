@@ -9,14 +9,14 @@
   "comments": [
     {
       "id": "c_2xjMtNhj0",
-      "body": "2026-11-10: fixed on main (22f3f21b). Codex 0.167.0's lists are read as blocked by their 'enter \u003cx\u003e · esc \u003cy\u003e' footer; /model and /permissions draw the same footer and are screens to wait out. Recorded in corpus/codex-0.167.0/pickers.txt. Not yet seen in a live Muster pane.",
+      "body": "2026-11-10: fixed on main (22f3f21b). Codex 0.167.0's lists are read as blocked by their 'enter \u003cx\u003e · esc \u003cy\u003e' footer; /model and /permissions draw the same footer and are screens to wait out. Recorded in corpus/codex-0.167.0/pickers.txt. Not yet seen in a live Zeno pane.",
       "author": "Alexander Terp",
       "created_at_millis": 1794374422492
     }
   ],
   "created_at_millis": 1794364285820,
   "creator": "Alexander Terp",
-  "description": "From the tooling feedback hub (a_2x15qRGGf), codex-cli 0.167.0 on a devenv, Muster 0.24.0.\n\n`muster pane send --pane \u003cit\u003e \"/new\" --enter --confirm` opened a dialog mid-session: \"Where should the new conversation run? 1. Use current Git worktree 2. Create new Git worktree ... enter select · esc back\". `muster pane wait --until idle` returned at once with `done`, and `muster window` showed the pane done, though Codex was waiting on the dialog and would not take a posted message. Only `muster pane read` showed it. 0.15.0 made Codex's pre-session screens read blocked (a_2die6kvWY); this dialog comes after the session started.\n\nWanted: recognize Codex's in-session selection dialogs (this one's \"enter select · esc back\" footer) as blocked, so `--until idle,blocked` and helper notices report it.",
+  "description": "From the tooling feedback hub (a_2x15qRGGf), codex-cli 0.167.0 on a devenv, Zeno 0.24.0.\n\n`zeno pane send --pane \u003cit\u003e \"/new\" --enter --confirm` opened a dialog mid-session: \"Where should the new conversation run? 1. Use current Git worktree 2. Create new Git worktree ... enter select · esc back\". `zeno pane wait --until idle` returned at once with `done`, and `zeno window` showed the pane done, though Codex was waiting on the dialog and would not take a posted message. Only `zeno pane read` showed it. 0.15.0 made Codex's pre-session screens read blocked (a_2die6kvWY); this dialog comes after the session started.\n\nWanted: recognize Codex's in-session selection dialogs (this one's \"enter select · esc back\" footer) as blocked, so `--until idle,blocked` and helper notices report it.",
   "id": "a_2xf7BoaPK",
   "position": "YuJ",
   "related": [

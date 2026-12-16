@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1796418202147,
   "creator": "Alexander Terp",
-  "description": "The package manager provides `muster_core::packages::plugin_sources(home)`, and the daemon's `PluginReport.package` field exists, but the app's plugin push (`follow.rs`) does not call it yet and `plugins/worker.rs` sets `package` to an empty string. Whichever of the package manager and the plugin settings push landed second was to wire them; the push lands next. Done when a package's plugin loads on a daemon through the push and `muster plugin list` names its package and commit.\n\nagent-approved: finishes something the owner asked for (a_3B7OUC94F, Fencil package-fetching-and-pinning).",
+  "description": "The package manager provides `zeno_core::packages::plugin_sources(home)`, and the daemon's `PluginReport.package` field exists, but the app's plugin push (`follow.rs`) does not call it yet and `plugins/worker.rs` sets `package` to an empty string. Whichever of the package manager and the plugin settings push landed second was to wire them; the push lands next. Done when a package's plugin loads on a daemon through the push and `zeno plugin list` names its package and commit.\n\nagent-approved: finishes something the owner asked for (a_3B7OUC94F, Fencil package-fetching-and-pinning).",
   "id": "a_3BYuw3A30",
   "position": "Ys1",
   "provenance": "agent-approved",

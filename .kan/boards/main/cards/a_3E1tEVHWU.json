@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3E41j5jD7",
-      "body": "Built on main (47055470e) and full ./dev gate green. extras/harnesses/agy/plugin/report.py detects completed CHECKPOINT compaction records from agy's transcript, reports --context-compacted, and withholds stale context_used until it changes. Note: run 'muster harness refresh agy' and restart agy, then re-enable AGY_TTL_ENABLED in ~/.gemini/muster/init.lua.",
+      "body": "Built on main (47055470e) and full ./dev gate green. extras/harnesses/agy/plugin/report.py detects completed CHECKPOINT compaction records from agy's transcript, reports --context-compacted, and withholds stale context_used until it changes. Note: run 'zeno harness refresh agy' and restart agy, then re-enable AGY_TTL_ENABLED in ~/.gemini/zeno/init.lua.",
       "author": "Alexander Terp",
       "created_at_millis": 1796787871513
     }
   ],
   "created_at_millis": 1796782778578,
   "creator": "Alexander Terp",
-  "description": "After `/compact` runs in an Antigravity (`agy`) pane, `agy`'s statusline keeps reporting the stale pre-compact `used_percentage` until the next model turn, and `extras/harnesses/agy/plugin/report.py` does not report a compaction/clear to bump `context_generation`. A subsequent idle compaction check sees the stale percentage and fires `/compact` a second time on an already-compacted pane.\n\nFix: detect `/compact` in `extras/harnesses/agy/plugin/report.py` (e.g. `Stop` with `lastUserInput == \"/compact\"`) and report `--compacted` (or clear stale `context_used` / bump `context_generation`) to `muster-daemon`. From tooling feedback a_3Dm6C6zsT.",
+  "description": "After `/compact` runs in an Antigravity (`agy`) pane, `agy`'s statusline keeps reporting the stale pre-compact `used_percentage` until the next model turn, and `extras/harnesses/agy/plugin/report.py` does not report a compaction/clear to bump `context_generation`. A subsequent idle compaction check sees the stale percentage and fires `/compact` a second time on an already-compacted pane.\n\nFix: detect `/compact` in `extras/harnesses/agy/plugin/report.py` (e.g. `Stop` with `lastUserInput == \"/compact\"`) and report `--compacted` (or clear stale `context_used` / bump `context_generation`) to `zeno-daemon`. From tooling feedback a_3Dm6C6zsT.",
   "id": "a_3E1tEVHWU",
   "position": "Ynr",
   "provenance": "agent-approved",

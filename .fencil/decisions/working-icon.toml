@@ -1,7 +1,7 @@
 id = "working-icon"
 question = "How is the working state's icon drawn?"
 tags = ["ui", "agent-list", "states"]
-paths = ["Sources/MusterMac/StateIcon.swift"]
+paths = ["Sources/ZenoMac/StateIcon.swift"]
 
 [[revisions]]
 id = "ir2ebemc"
@@ -31,4 +31,4 @@ speed himself with two controls on the page.'''
   by = "owner"
   date = 2026-11-09
   quote = "lets do this"
-  note = "Sent with a screenshot of the mock-up page muster-sidebar-entries showing candidate C, the turning ring, with its two controls set to a 20% gap and 4 seconds per turn. He was answering which working icon to build, after turning down the still ring and the play triangle and asking for a gap control on C."
+  note = "Sent with a screenshot of the mock-up page zeno-sidebar-entries showing candidate C, the turning ring, with its two controls set to a 20% gap and 4 seconds per turn. He was answering which working icon to build, after turning down the still ring and the play triangle and asking for a gap control on C."

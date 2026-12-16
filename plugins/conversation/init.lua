@@ -1,7 +1,7 @@
 local function declare()
-  local delivery = muster.config.delivery
-  muster.group_defaults{ default = { delivery = delivery } }
+  local delivery = zeno.config.delivery
+  zeno.group_defaults{ default = { delivery = delivery } }
 end
 
 declare()
-muster.on("config.changed", declare)
+zeno.on("config.changed", declare)

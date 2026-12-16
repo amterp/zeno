@@ -1,14 +1,14 @@
 How Claude Code 2.1.302 draws the box its feedback tool leaves once it has drafted a bug report.
 
 Captured 2026-10-16 at about 21:05 local time on macOS, from a Claude Code 2.1.302 pane sitting
-idle in Muster 0.16.0, by `muster pane read --pane <its pane> --rows 60`, while the pane's title
-read "✳ MUSTER". Not recorded by `tools/detection-capture.py`: this is the pane's text as a read
+idle in Zeno 0.16.0, by `zeno pane read --pane <its pane> --rows 60`, while the pane's title
+read "✳ ZENO". Not recorded by `tools/detection-capture.py`: this is the pane's text as a read
 returned it, not the bytes Claude Code wrote, and the pane's size was not noted. The rendered
 screen is the "claude 2.1.302" case in corpus/conformance/agent-detection-recorded.json.
 
 After a turn in which the session drafted a bug report with Claude Code's feedback tool, a box
 stayed above the prompt, ending in "1 to review · 2 to send · 0 to dismiss", until somebody
-answered it. While it was drawn, Muster's doorbell held two wakes for the pane for 30 minutes,
+answered it. While it was drawn, Zeno's doorbell held two wakes for the pane for 30 minutes,
 reading its screen as not its prompt.
 
 The read ends at the prompt's caret: no bottom rule and no footer under it. Whether Claude Code
@@ -40,5 +40,5 @@ The screen, as the read returned it, the conversation above the box kept as it w
     ╰──────────────────────────────────────────────────────────────────────────────╯
 
 
-    ─────────────────────────────────────────────────────────────────────── MUSTER ─
+    ─────────────────────────────────────────────────────────────────────── ZENO ─
     ❯

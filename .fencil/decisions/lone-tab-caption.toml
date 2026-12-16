@@ -1,7 +1,7 @@
 id = "lone-tab-caption"
 question = "Does a window with one tab draw that tab's caption in the agent list?"
 tags = ["ui", "agent-list"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "w5vtvbdi"

@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1790310737259,
   "creator": "Alexander Terp",
-  "description": "Since a tab belongs to one window (a_2Mhi0EZlv, 2026-09-24), dragging a tab's caption row into another window moves it there. A window holding a single tab draws no caption row, so its only tab has nothing to drag. muster tab move and the Move Tab to Window submenu still work. Either draw the caption when a second window is open, or make the whole pane list draggable as its tab.",
+  "description": "Since a tab belongs to one window (a_2Mhi0EZlv, 2026-09-24), dragging a tab's caption row into another window moves it there. A window holding a single tab draws no caption row, so its only tab has nothing to drag. zeno tab move and the Move Tab to Window submenu still work. Either draw the caption when a second window is open, or make the whole pane list draggable as its tab.",
   "id": "a_2WEHsAdQb",
   "position": "Yz5",
   "title": "🪟 A window's only tab has no caption row, so it cannot be dragged to another window",

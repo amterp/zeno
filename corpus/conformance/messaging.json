@@ -13,8 +13,8 @@
       {"failure": "Leave cascades within 60 s of the first \"signing off\", in almost every session; one agent left on the turn it was told not to", "case": "a member of a directed council may not leave, and is told who may dismiss it"},
       {"failure": "Joined agents asleep, with no way to tell (\"Hello\", \"Test\", no reply)", "case": "a participant whose wake socket is gone is not woken"},
       {"failure": "The human could not keep up and typed \"wait\"", "case": "a paused group's posts wake nobody, and resuming wakes each member once"},
-      {"failure": "The human spoke through agents' terminals", "elsewhere": "the group's conversation, drawn in the human's window (MIP-9, section 1), which is not the message service's to decide: muster-seam's a_message_for_the_human_notifies_once_and_lands_on_its_conversation"},
-      {"failure": "Multi-page pasted reviews", "elsewhere": "a body never travels through a PTY (MIP-4, section 4): muster-cli's a_body_comes_whole_from_a_file_or_stdin, and claude_code_doorbell's brief read whole"},
+      {"failure": "The human spoke through agents' terminals", "elsewhere": "the group's conversation, drawn in the human's window (MIP-9, section 1), which is not the message service's to decide: zeno-seam's a_message_for_the_human_notifies_once_and_lands_on_its_conversation"},
+      {"failure": "Multi-page pasted reviews", "elsewhere": "a body never travels through a PTY (MIP-4, section 4): zeno-cli's a_body_comes_whole_from_a_file_or_stdin, and claude_code_doorbell's brief read whole"},
       {"failure": "Hand-counted `--after N` on every post", "case": "a newcomer's reading starts when it joins, and the log still holds what came before"},
       {"failure": "Turns spent only on passing the turn: \"Standing by\", \"Passing to Moderator\"", "case": "in a directed council a member's unaddressed post wakes only the director"},
       {"failure": "An \"orchestrated mode\" that existed only as a sentence in the skill", "case": "a member of a directed council may address only the director and the human"},
@@ -246,18 +246,18 @@
       "name": "a caller that never named itself is named after its directory",
       "why": "Parallel sessions sit in worktrees of their own, so the directory is the name a person would use; a second session there gets a suffix, and a new session takes over a name whose session is gone (MIP-4, Open Questions, answered in stage 1).",
       "given": { "steps": [
-        {"session": "s1", "do": "read", "directory": "/src/muster-5"},
-        {"session": "s2", "do": "read", "directory": "/src/muster-5"},
+        {"session": "s1", "do": "read", "directory": "/src/zeno-5"},
+        {"session": "s2", "do": "read", "directory": "/src/zeno-5"},
         {"session": "s1", "do": "dies"},
-        {"session": "s3", "do": "read", "directory": "/src/muster-5"},
+        {"session": "s3", "do": "read", "directory": "/src/zeno-5"},
         {"do": "who"}
       ] },
       "expect": { "said": [
-        "muster-5 read nothing",
-        "muster-5-2 read nothing",
+        "zeno-5 read nothing",
+        "zeno-5-2 read nothing",
         "died",
-        "muster-5 read nothing",
-        "muster-5 alive, muster-5-2 alive"
+        "zeno-5 read nothing",
+        "zeno-5 alive, zeno-5-2 alive"
       ] }
     },
     {
@@ -788,14 +788,14 @@
       "name": "joining under a default name that a gone session held says it took over",
       "why": "A resumed session in the same directory comes back under its old name, cursors included, and is told so as it would be with --name (MIP-4, section 3).",
       "given": { "steps": [
-        {"session": "s1", "do": "read", "directory": "/src/muster-5"},
+        {"session": "s1", "do": "read", "directory": "/src/zeno-5"},
         {"session": "s1", "do": "dies"},
-        {"session": "s2", "do": "join", "directory": "/src/muster-5"}
+        {"session": "s2", "do": "join", "directory": "/src/zeno-5"}
       ] },
       "expect": { "said": [
-        "muster-5 read nothing",
+        "zeno-5 read nothing",
         "died",
-        "muster-5 registered (took over)"
+        "zeno-5 registered (took over)"
       ] }
     },
     {
@@ -914,7 +914,7 @@
     },
     {
       "name": "an agent in a pane is addressed by its pane before it has run any command",
-      "why": "An agent started by `muster pane new --run claude` has joined nothing, and a brief to it is the first message; a post to its pane makes it a participant, named after the pane, and it is rung there. When it runs a command from that pane it is that participant (MIP-4, sections 3 and 14).",
+      "why": "An agent started by `zeno pane new --run claude` has joined nothing, and a brief to it is the first message; a post to its pane makes it a participant, named after the pane, and it is rung there. When it runs a command from that pane it is that participant (MIP-4, sections 3 and 14).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"session": "i", "do": "join", "name": "integrator"},
@@ -1152,7 +1152,7 @@
     },
     {
       "name": "a pane just made is rung once its agent is found, and an old one with none is not",
-      "why": "A post right after `muster pane new --run` comes before detection has found the agent, and waits for it; a pane that has had its shell for a while has no agent coming, and nothing waits (MIP-4, section 14).",
+      "why": "A post right after `zeno pane new --run` comes before detection has found the agent, and waits for it; a pane that has had its shell for a while has no agent coming, and nothing waits (MIP-4, section 14).",
       "given": { "steps": [
         {"do": "pane", "pane": "p1", "state": "new"},
         {"session": "a", "do": "join", "name": "a"},
@@ -2061,16 +2061,16 @@
       "why": "Naming a pane names the agent in it here too, with no `join --name`: an agent in a pane that runs a command before anything addressed it is the pane's participant, shown by what the pane is called, rather than one named after its directory, which every agent in a worktree shares.",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "idle", "called": "builder"},
-        {"session": "s1", "do": "read", "pane": "p1", "directory": "/src/muster-5"},
-        {"session": "s2", "do": "read", "directory": "/src/muster-5"},
+        {"session": "s1", "do": "read", "pane": "p1", "directory": "/src/zeno-5"},
+        {"session": "s2", "do": "read", "directory": "/src/zeno-5"},
         {"do": "who"},
         {"do": "called"}
       ] },
       "expect": { "said": [
         "p1 idle",
         "p1 read nothing",
-        "muster-5 read nothing",
-        "muster-5 alive, p1 alive (idle)",
+        "zeno-5 read nothing",
+        "p1 alive (idle), zeno-5 alive",
         "called p1=builder"
       ] }
     },
@@ -2112,7 +2112,7 @@
     },
     {
       "name": "a pane's id means that pane before any pane's name does",
-      "why": "A pane may be renamed to anything, another pane's id included, and an id is what still reaches a pane whatever it is called. So a post reads what it is given as an id first, as `muster pane send` does, and a name only after.",
+      "why": "A pane may be renamed to anything, another pane's id included, and an id is what still reaches a pane whatever it is called. So a post reads what it is given as an id first, as `zeno pane send` does, and a name only after.",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "idle", "called": "otter"},
         {"do": "agent", "pane": "p2", "state": "idle", "called": "p1"},
@@ -2153,11 +2153,11 @@
     {"name": "a name a pane and a participant in another pane answer to is refused naming each pane's id", "why": "Seen with a council: a member added by its pane's id joined as `review`, and a pane outside the group was called `review` too. The refusal offered `review` itself as one way to say which. Each agent is now named by the id of its pane, which reaches it alone, as the post that worked did.", "given": {"steps": [{"do": "agent", "pane": "p3", "state": "idle"}, {"session": "r", "do": "join", "name": "review", "pane": "p3"}, {"do": "agent", "pane": "p1", "state": "idle", "called": "review"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["review"], "body": "brief"}, {"session": "i", "do": "post", "to": ["p3"], "body": "brief"}]}, "expect": {"said": ["p3 idle", "review registered", "p1 idle", "integrator registered", "refused which_participant review p1,p3", "integrator posted #4 to integrator+review; woke review [integrator+review #4-4 x1 to-you:1 from integrator] rung p3"]}},
     {"name": "with a group named, a name several agents answer to means the one in that group", "why": "The council's director named its group, and a post to a group reaches only its members, so the pane outside it was never a meaning the post could have. The same name can mean another agent in another group, which is the cost: a post without a group, and `group add`, whose names are not members yet, still refuse.", "given": {"steps": [{"do": "agent", "pane": "p3", "state": "idle"}, {"session": "r", "do": "join", "name": "review", "pane": "p3", "group": "council"}, {"session": "i", "do": "join", "name": "director", "group": "council"}, {"do": "agent", "pane": "p1", "state": "idle", "called": "review"}, {"session": "i", "do": "post", "group": "council", "to": ["review"], "body": "brief"}, {"session": "i", "do": "post", "to": ["review"], "body": "brief"}, {"session": "c", "do": "join", "name": "heron", "group": "council"}, {"do": "agent", "pane": "p2", "state": "idle", "called": "heron"}, {"session": "i", "do": "post", "group": "council", "to": ["heron"], "body": "brief"}]}, "expect": {"said": ["p3 idle", "review joined council (created)", "director joined council", "p1 idle", "director posted #4 to council; woke review [council #4-4 x1 to-you:1 from director] rung p3", "refused which_participant review p1,p3", "heron joined council", "p2 idle", "director posted #6 to council; woke heron [council #6-6 x1 to-you:1 from director]"]}},
     {"name": "with a group named, a name none of its members answer to is still refused", "why": "Preferring the group's member decides only between agents one of which is in it. With none in it, the post could reach nobody it names, so it is refused naming each, as without a group.", "given": {"steps": [{"do": "agent", "pane": "p3", "state": "idle"}, {"session": "r", "do": "join", "name": "review", "pane": "p3"}, {"session": "i", "do": "join", "name": "director", "group": "council"}, {"do": "agent", "pane": "p1", "state": "idle", "called": "review"}, {"session": "i", "do": "post", "group": "council", "to": ["review"], "body": "brief"}]}, "expect": {"said": ["p3 idle", "review registered", "director joined council (created)", "p1 idle", "refused which_participant review p1,p3"]}},
-    {"name": "a name a pane went by before it was renamed says what the pane is called now", "why": "`$MUSTER_PANE_NAME` keeps the name a pane was made with, so an agent addressing itself or a peer by it after a rename was told nobody had the name. The refusal names the pane as it is now, by its name, callsign and id, as the pane verbs do. It does not follow the old name to the pane: a name a rename freed is free for another pane to take. `group add` reads the name the same way.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "🤖 A", "callsign": "otter", "formerly": ["kelp"]}, {"session": "i", "do": "join", "name": "integrator", "group": "crew"}, {"session": "i", "do": "post", "to": ["kelp"], "body": "brief"}, {"do": "members", "group": "crew", "add": ["kelp"]}, {"session": "i", "do": "post", "to": ["otter"], "body": "brief"}]}, "expect": {"said": ["p1 idle", "integrator joined crew (created)", "refused renamed kelp \"🤖 A\" (otter, p1)", "refused renamed kelp \"🤖 A\" (otter, p1)", "integrator posted #4 to integrator+otter; woke p1 [integrator+otter #4-4 x1 to-you:1 from integrator] rung p1"]}},
+    {"name": "a name a pane went by before it was renamed says what the pane is called now", "why": "`$ZENO_PANE_NAME` keeps the name a pane was made with, so an agent addressing itself or a peer by it after a rename was told nobody had the name. The refusal names the pane as it is now, by its name, callsign and id, as the pane verbs do. It does not follow the old name to the pane: a name a rename freed is free for another pane to take. `group add` reads the name the same way.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "🤖 A", "callsign": "otter", "formerly": ["kelp"]}, {"session": "i", "do": "join", "name": "integrator", "group": "crew"}, {"session": "i", "do": "post", "to": ["kelp"], "body": "brief"}, {"do": "members", "group": "crew", "add": ["kelp"]}, {"session": "i", "do": "post", "to": ["otter"], "body": "brief"}]}, "expect": {"said": ["p1 idle", "integrator joined crew (created)", "refused renamed kelp \"🤖 A\" (otter, p1)", "refused renamed kelp \"🤖 A\" (otter, p1)", "integrator posted #4 to integrator+otter; woke p1 [integrator+otter #4-4 x1 to-you:1 from integrator] rung p1"]}},
     {"name": "a name a pane went by before means whoever goes by it now", "why": "A rename frees the name, and a pane given it since is what it means: the pointer to the renamed pane is only for a name nothing answers to.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "🤖 A", "callsign": "otter", "formerly": ["kelp"]}, {"do": "agent", "pane": "p2", "state": "idle", "called": "kelp", "callsign": "heron"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["kelp"], "body": "brief"}]}, "expect": {"said": ["p1 idle", "p2 idle", "integrator registered", "integrator posted #4 to heron+integrator; woke p2 [heron+integrator #4-4 x1 to-you:1 from integrator] rung p2"]}},
     {"name": "a former name that cannot be a participant's still says what the pane is called now", "why": "A pane's name may hold what no participant's can, such as `🤖 kelp`. That a name is no participant's is not the most useful thing to say about one a pane here went by.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "🤖 A", "callsign": "otter", "formerly": ["🤖 kelp"]}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["🤖 kelp"], "body": "brief"}]}, "expect": {"said": ["p1 idle", "integrator registered", "refused renamed 🤖 kelp \"🤖 A\" (otter, p1)"]}},
     {"name": "a name a gone session joined by means the pane that goes by it now", "why": "A session that joined as `heron` in a pane since closed can never read a post again while another pane goes by `heron`, since joining by a name another pane goes by is refused. So it no longer makes the name mean two agents, and the post reaches the pane rather than being refused over a dead letter. Seen with an integrator whose pane was named after a participant a session from the week before had joined by.", "given": {"steps": [{"do": "agent", "pane": "p9", "state": "idle"}, {"session": "c", "do": "join", "name": "heron", "pane": "p9"}, {"do": "pane", "pane": "p9", "state": "closed"}, {"do": "agent", "pane": "p1", "state": "idle", "called": "heron"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["heron"], "body": "brief"}]}, "expect": {"said": ["p9 idle","heron registered","p9 closed","p1 idle","integrator registered","integrator posted #4 to heron+integrator; woke p1 [heron+integrator #4-4 x1 to-you:1 from integrator] rung p1"]}},
-    {"name": "a --to that is only a pane's title is refused, naming the pane", "why": "`muster window` shows what a pane's program writes to its title bar as the row's second line, and an agent copying it into `--to` meant that pane. A title is not an address: a harness rewrites it as its agent works, and leads it with a status symbol, as Claude Code's `✳` is here. So nothing is posted, and the refusal names the pane by the id a post can use, rather than saying only that the words cannot be a name.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "arch", "title": "✳ BUILD LEAD"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["BUILD LEAD"], "body": "report"}]}, "expect": {"said": ["p1 idle", "integrator registered", "refused titled BUILD LEAD p1"]}},
+    {"name": "a --to that is only a pane's title is refused, naming the pane", "why": "`zeno window` shows what a pane's program writes to its title bar as the row's second line, and an agent copying it into `--to` meant that pane. A title is not an address: a harness rewrites it as its agent works, and leads it with a status symbol, as Claude Code's `✳` is here. So nothing is posted, and the refusal names the pane by the id a post can use, rather than saying only that the words cannot be a name.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "called": "arch", "title": "✳ BUILD LEAD"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["BUILD LEAD"], "body": "report"}]}, "expect": {"said": ["p1 idle", "integrator registered", "refused titled BUILD LEAD p1"]}},
     {"name": "a title several panes show is refused naming each", "why": "Two agents may be titled alike. The refusal names both rather than guessing, as a name two panes share is refused.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "title": "✳ BUILD LEAD"}, {"do": "agent", "pane": "p2", "state": "idle", "title": "BUILD LEAD"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["BUILD LEAD"], "body": "report"}]}, "expect": {"said": ["p1 idle", "p2 idle", "integrator registered", "refused titled BUILD LEAD p1,p2"]}},
     {"name": "words no pane goes by and no title says are refused as no name", "why": "With no pane to point at, the refusal says what a name may hold, as before.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "title": "✳ something else"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["BUILD LEAD"], "body": "report"}]}, "expect": {"said": ["p1 idle", "integrator registered", "refused bad_name BUILD LEAD"]}},
     {"name": "a title is never read for what could be a name", "why": "Titles are looked at only for words that cannot be anybody's name, so a pane's title never takes a post from a participant who goes by the same word, or from one who will.", "given": {"steps": [{"do": "agent", "pane": "p1", "state": "idle", "title": "✳ lead"}, {"session": "i", "do": "join", "name": "integrator"}, {"session": "i", "do": "post", "to": ["lead"], "body": "report"}]}, "expect": {"said": ["p1 idle", "integrator registered", "refused no_such_participant lead"]}},

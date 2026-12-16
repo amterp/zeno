@@ -20,7 +20,7 @@ default_column = "backlog-lo"
 [[columns]]
   name = "backlog-hi"
   color = "#3b82f6"
-  description = "Committed work on the path to a daily-drivable muster. Not scheduled yet, but not optional either."
+  description = "Committed work on the path to a daily-drivable zeno. Not scheduled yet, but not optional either."
   limit = 0
   category = "open"
 
@@ -58,7 +58,7 @@ default_column = "backlog-lo"
 [custom_fields]
   [custom_fields.area]
     type = "enum-set"
-    description = "Which part of muster the card touches"
+    description = "Which part of zeno the card touches"
 
     [[custom_fields.area.options]]
       value = "shell"
@@ -151,7 +151,7 @@ default_column = "backlog-lo"
     [[custom_fields.type.options]]
       value = "feature"
       color = "#16a34a"
-      description = "New capability muster does not have yet"
+      description = "New capability zeno does not have yet"
 
     [[custom_fields.type.options]]
       value = "enhancement"

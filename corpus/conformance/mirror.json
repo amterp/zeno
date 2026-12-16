@@ -271,7 +271,7 @@
             "kind": "paneChanged",
             "id": "p1",
             "agentState": "working",
-            "cwd": "/src/muster"
+            "cwd": "/src/zeno"
           }
         ]
       },
@@ -2233,7 +2233,7 @@
     },
     {
       "name": "a restart that stopped no agent and kept its panes needs nobody",
-      "why": "Shells that started again lost the programs they ran, which nothing can give back, so there is nothing for a warning to ask of anybody. The restart is still kept for muster window.",
+      "why": "Shells that started again lost the programs they ran, which nothing can give back, so there is nothing for a warning to ask of anybody. The restart is still kept for zeno window.",
       "given": {
         "snapshot": {
           "tabs": [
@@ -2661,7 +2661,7 @@
     },
     {
       "name": "a compaction queued for an agent describes it until it is typed",
-      "why": "A compaction the daemon holds for an agent's next idle, empty prompt, and the prompt it was asked to carry on with once it has run, are on the pane's record so that `muster window` can say what is queued and what it waits for. Neither moves the agent's state: a compaction queued for an agent at work leaves it working. Each change describes the agent again, so a window's row and a watch hear it.",
+      "why": "A compaction the daemon holds for an agent's next idle, empty prompt, and the prompt it was asked to carry on with once it has run, are on the pane's record so that `zeno window` can say what is queued and what it waits for. Neither moves the agent's state: a compaction queued for an agent at work leaves it working. Each change describes the agent again, so a window's row and a watch hear it.",
       "given": {
         "snapshot": {
           "tabs": [

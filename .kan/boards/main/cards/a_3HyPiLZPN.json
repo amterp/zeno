@@ -28,7 +28,7 @@
   ],
   "created_at_millis": 1797365547481,
   "creator": "Alexander Terp",
-  "description": "Each `MusterWindow` makes its own `CanvasView` and `WKWebView` (`makeCanvas` in `Sources/MusterMac/MusterWindow.swift`). Moving a canvas pane to another window destroys the old web view and builds a new one from the daemon's document, so a heavy URL canvas goes blank for seconds and an HTML canvas loses any state its page held in the DOM. Hand the live `CanvasView` to the new window instead.\n\nRaised from tooling feedback a_3HtKdbxA0 (2026-12-15).",
+  "description": "Each `ZenoWindow` makes its own `CanvasView` and `WKWebView` (`makeCanvas` in `Sources/ZenoMac/ZenoWindow.swift`). Moving a canvas pane to another window destroys the old web view and builds a new one from the daemon's document, so a heavy URL canvas goes blank for seconds and an HTML canvas loses any state its page held in the DOM. Hand the live `CanvasView` to the new window instead.\n\nRaised from tooling feedback a_3HtKdbxA0 (2026-12-15).",
   "id": "a_3HyPiLZPN",
   "position": "Yy6",
   "provenance": "agent-approved",

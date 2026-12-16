@@ -1,7 +1,7 @@
 id = "sidebar-default-width"
 question = "How wide is the agent list by default?"
 tags = ["ui", "agent-list"]
-paths = ["Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "vb2lgq31"
@@ -46,4 +46,4 @@ change = "Back to 200 pt, now that the Edge entry reads at that width."
   by = "owner"
   date = 2026-11-09
   quote = "Yes"
-  note = "Asked on its own, on the mock-up page muster-sidebar-entries: should the default width drop from 280 pt to 200 pt with this change, or stay at 280 and leave narrowing to you? He was told the yes was taken as dropping to 200 pt and did not correct it."
+  note = "Asked on its own, on the mock-up page zeno-sidebar-entries: should the default width drop from 280 pt to 200 pt with this change, or stay at 280 and leave narrowing to you? He was told the yes was taken as dropping to 200 pt and did not correct it."

@@ -1,5 +1,5 @@
 {
-  "description": "Tells the Muster daemon that owns this pane what Codex is doing: working, waiting on you or idle, how many sub-agents it runs, its model and how full its context is, and the session's id for resuming it after a restart.",
+  "description": "Tells the Zeno daemon that owns this pane what Codex is doing: working, waiting on you or idle, how many sub-agents it runs, its model and how full its context is, and the session's id for resuming it after a restart.",
   "hooks": {
     "SessionStart": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --clear >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent codex --clear >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_PANE\" ] || [ -z \"$MUSTER_DAEMON\" ] || echo 'In Muster: to wait for a message or a person, just end your turn. Only when you end a turn to wait on work you started (a build, a background job, a sub-agent), first run \"$MUSTER_DAEMON\" report --waiting \"<what>\". When it is an answer from another pane, add --until-message-from <its callsign>, or several callsigns separated by commas when any one of them may answer: without it the wait outlives the answer. Add --until-time 45m to any wait to be woken if it lasts that long. Nothing wakes you when a job you started in the background ends, so for one add --until-exits <its pid> (the $! after starting it with &): Muster then messages you when it exits. A wait without it ends after 10 minutes.'"
+            "command": "[ -z \"$ZENO_PANE\" ] || [ -z \"$ZENO_DAEMON\" ] || echo 'In Zeno: to wait for a message or a person, just end your turn. Only when you end a turn to wait on work you started (a build, a background job, a sub-agent), first run \"$ZENO_DAEMON\" report --waiting \"<what>\". When it is an answer from another pane, add --until-message-from <its callsign>, or several callsigns separated by commas when any one of them may answer: without it the wait outlives the answer. Add --until-time 45m to any wait to be woken if it lasts that long. Nothing wakes you when a job you started in the background ends, so for one add --until-exits <its pid> (the $! after starting it with &): Zeno then messages you when it exits. A wait without it ends after 10 minutes.'"
           }
         ]
       },
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"session_id\"'*) ;; *) exit 0 ;; esac; change=; case \"$input\" in *'\"source\":\"startup\"'*|*'\"source\": \"startup\"'*) change=--session-started ;; *'\"source\":\"clear\"'*|*'\"source\": \"clear\"'*) change=--context-cleared ;; esac; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id $change >/dev/null 2>&1 || printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --agent codex --from session-id=/session_id >/dev/null 2>&1; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; input=$(cat); case \"$input\" in *'\"session_id\"'*) ;; *) exit 0 ;; esac; change=; case \"$input\" in *'\"source\":\"startup\"'*|*'\"source\": \"startup\"'*) change=--session-started ;; *'\"source\":\"clear\"'*|*'\"source\": \"clear\"'*) change=--context-cleared ;; esac; printf '%s' \"$input\" | \"$ZENO_DAEMON\" report --agent codex --from session-id=/session_id $change >/dev/null 2>&1 || printf '%s' \"$input\" | \"$ZENO_DAEMON\" report --agent codex --from session-id=/session_id >/dev/null 2>&1; exit 0"
           }
         ]
       }
@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --subagent-started >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent codex --subagent-started >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --subagent-stopped >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent codex --subagent-stopped >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; \"$MUSTER_DAEMON\" report --agent codex --state working --waiting '' --read-messages all --print-as context:UserPromptSubmit 2>/dev/null; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; \"$ZENO_DAEMON\" report --agent codex --state working --waiting '' --read-messages all --print-as context:UserPromptSubmit 2>/dev/null; exit 0"
           }
         ]
       },
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from submitted-prompt=/prompt --from submitted-prompt-id=/turn_id >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --from submitted-prompt=/prompt --from submitted-prompt-id=/turn_id >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -71,7 +71,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -81,11 +81,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --state working --read-messages at-work --print-as context:PostToolUse 2>/dev/null; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --state working --read-messages at-work --print-as context:PostToolUse 2>/dev/null; exit 0"
           },
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); model=$(printf '%s' \"$input\" | jq -r '.model // empty' 2>/dev/null); tc=; window=; tokens=; [ -f \"$transcript\" ] && tc=$(tail -c 65536 \"$transcript\" | grep '\"type\":\"token_count\"' | tail -n 1); [ -n \"$tc\" ] && window=$(printf '%s' \"$tc\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); [ -n \"$tc\" ] && tokens=$(printf '%s' \"$tc\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ -n \"$model\" ] && set -- \"$@\" --model \"$model\"; [ $# -gt 0 ] || exit 0; \"$MUSTER_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); model=$(printf '%s' \"$input\" | jq -r '.model // empty' 2>/dev/null); tc=; window=; tokens=; [ -f \"$transcript\" ] && tc=$(tail -c 65536 \"$transcript\" | grep '\"type\":\"token_count\"' | tail -n 1); [ -n \"$tc\" ] && window=$(printf '%s' \"$tc\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); [ -n \"$tc\" ] && tokens=$(printf '%s' \"$tc\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ -n \"$model\" ] && set -- \"$@\" --model \"$model\"; [ $# -gt 0 ] || exit 0; \"$ZENO_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
           }
         ]
       }
@@ -95,7 +95,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --state blocked >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent codex --state blocked >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -106,7 +106,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --compacting >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --compacting >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -116,7 +116,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); set --; if [ -n \"$input\" ] && printf '%s' \"$input\" | jq -e '.trigger == \"manual\" and (.turn_id | type == \"string\" and length > 0)' >/dev/null 2>&1; then set -- --fact compacting=false --from context-change-id=/turn_id; fi; printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --context-compacted \"$@\" >/dev/null 2>&1 || true"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; input=$(cat); set --; if [ -n \"$input\" ] && printf '%s' \"$input\" | jq -e '.trigger == \"manual\" and (.turn_id | type == \"string\" and length > 0)' >/dev/null 2>&1; then set -- --fact compacting=false --from context-change-id=/turn_id; fi; printf '%s' \"$input\" | \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --context-compacted \"$@\" >/dev/null 2>&1 || true"
           }
         ]
       },
@@ -124,7 +124,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); printf '%s' \"$input\" | jq -e '.agent_id != null' >/dev/null 2>&1 && exit 0; transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); [ -f \"$transcript\" ] || exit 0; tries=0; while :; do line=$(awk '/\"type\":\"compacted\"/ { compacted = NR; first = 0 } /\"type\":\"token_count\"/ { counted = NR; if (compacted && !first) { first = NR; line = $0 } } END { if (first && first == counted) print line }' \"$transcript\"); [ -n \"$line\" ] || [ $tries -ge 20 ] && break; tries=$((tries + 1)); sleep 0.25; done; window=$(printf '%s' \"$line\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); tokens=$(printf '%s' \"$line\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ $# -gt 0 ] && \"$MUSTER_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); printf '%s' \"$input\" | jq -e '.agent_id != null' >/dev/null 2>&1 && exit 0; transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); [ -f \"$transcript\" ] || exit 0; tries=0; while :; do line=$(awk '/\"type\":\"compacted\"/ { compacted = NR; first = 0 } /\"type\":\"token_count\"/ { counted = NR; if (compacted && !first) { first = NR; line = $0 } } END { if (first && first == counted) print line }' \"$transcript\"); [ -n \"$line\" ] || [ $tries -ge 20 ] && break; tries=$((tries + 1)); sleep 0.25; done; window=$(printf '%s' \"$line\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); tokens=$(printf '%s' \"$line\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ $# -gt 0 ] && \"$ZENO_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
           }
         ]
       }
@@ -134,11 +134,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id --state idle >/dev/null 2>&1 || \"$MUSTER_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; input=$(cat); printf '%s' \"$input\" | \"$ZENO_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id --state idle >/dev/null 2>&1 || \"$ZENO_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
           },
           {
             "type": "command",
-            "command": "[ -n \"$MUSTER_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); model=$(printf '%s' \"$input\" | jq -r '.model // empty' 2>/dev/null); tc=; window=; tokens=; [ -f \"$transcript\" ] && tc=$(tail -c 65536 \"$transcript\" | grep '\"type\":\"token_count\"' | tail -n 1); [ -n \"$tc\" ] && window=$(printf '%s' \"$tc\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); [ -n \"$tc\" ] && tokens=$(printf '%s' \"$tc\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); effort=; [ -f \"$transcript\" ] && effort=$(grep -F '\"type\":\"turn_context\"' \"$transcript\" | tail -n 1 | jq -r '.payload.effort // empty' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ -n \"$model\" ] && set -- \"$@\" --model \"$model\"; [ -n \"$effort\" ] && set -- \"$@\" --effort \"$effort\"; [ $# -gt 0 ] || exit 0; \"$MUSTER_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] && command -v jq >/dev/null 2>&1 || exit 0; input=$(cat); transcript=$(printf '%s' \"$input\" | jq -r '.transcript_path // empty' 2>/dev/null); model=$(printf '%s' \"$input\" | jq -r '.model // empty' 2>/dev/null); tc=; window=; tokens=; [ -f \"$transcript\" ] && tc=$(tail -c 65536 \"$transcript\" | grep '\"type\":\"token_count\"' | tail -n 1); [ -n \"$tc\" ] && window=$(printf '%s' \"$tc\" | jq -r '.payload.info.model_context_window // empty | select(type == \"number\" and . > 0) | floor' 2>/dev/null); [ -n \"$tc\" ] && tokens=$(printf '%s' \"$tc\" | jq -r '.payload.info.last_token_usage.total_tokens // empty | select(type == \"number\" and . >= 0) | floor' 2>/dev/null); effort=; [ -f \"$transcript\" ] && effort=$(grep -F '\"type\":\"turn_context\"' \"$transcript\" | tail -n 1 | jq -r '.payload.effort // empty' 2>/dev/null); set --; [ -n \"$window\" ] && set -- --context-window-tokens \"$window\"; [ -n \"$tokens\" ] && set -- \"$@\" --context-tokens \"$tokens\"; [ -n \"$model\" ] && set -- \"$@\" --model \"$model\"; [ -n \"$effort\" ] && set -- \"$@\" --effort \"$effort\"; [ $# -gt 0 ] || exit 0; \"$ZENO_DAEMON\" report --agent codex \"$@\" </dev/null >/dev/null 2>&1; exit 0"
           }
         ]
       }
@@ -148,7 +148,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
           }
         ]
       }

@@ -11,7 +11,7 @@
   "description": "--layout lists a closed window's tabs but draws none, because how its machines' parts sit side by side is that window's record. Once one process holds every window (MIP-6), that record is in memory and the drawing is possible. Also: windowless --layout JSON has frame: null; exposing the core's place arithmetic for a bare tree would fill it.",
   "id": "a_2bBEg3G62",
   "position": "Yyu",
-  "title": "Draw a closed window's tabs in muster window --layout",
+  "title": "Draw a closed window's tabs in zeno window --layout",
   "type": "enhancement",
   "updated_at_millis": 1791096163542,
   "history": [

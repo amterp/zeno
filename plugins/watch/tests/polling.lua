@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("polling validates the interval, command and regex before keeping a watch", function()
   local owner = t.pane{ callsign = "owner" }

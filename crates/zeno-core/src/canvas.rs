@@ -1,0 +1,662 @@
+//! Build the page a shell draws in a canvas and state the rules it must enforce.
+
+use std::fmt;
+use std::ops::Range;
+use std::str::{Utf8Error, from_utf8};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
+
+use crate::mirror::PaneId;
+use crate::open_url;
+
+pub const MAX_BODY: usize = 4 << 20;
+const MAX_TITLE: usize = 256;
+
+pub fn terminal_refusal(name: &str) -> String {
+    format!("pane {name} is a canvas")
+}
+
+pub fn validate_title(title: &str) -> Result<(), &'static str> {
+    if title.len() > MAX_TITLE || title.chars().any(char::is_control) {
+        Err("a canvas title is at most 256 bytes and contains no control characters")
+    } else {
+        Ok(())
+    }
+}
+
+mod highlight;
+mod image;
+
+const MARKDOWN_STYLE: &str = include_str!("canvas/markdown.css");
+const IMAGE_STYLE: &str = include_str!("canvas/image.css");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanvasKind {
+    Unknown,
+    Markdown,
+    Html,
+    Image,
+    Url,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasInfo {
+    pub revision: u64,
+    pub kind: CanvasKind,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasMetadata {
+    pub info: CanvasInfo,
+    pub bytes: u64,
+    pub opened_by: Option<PaneId>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CanvasDocument {
+    pub kind: CanvasDocumentKind,
+    pub bytes: Vec<u8>,
+    pub title: String,
+}
+
+impl CanvasDocument {
+    pub fn from_parts(
+        kind: CanvasKind,
+        bytes: Vec<u8>,
+        title: String,
+        media_type: &str,
+    ) -> Result<Self, String> {
+        let kind = match kind {
+            CanvasKind::Markdown if media_type.is_empty() => CanvasDocumentKind::Markdown,
+            CanvasKind::Html if media_type.is_empty() => CanvasDocumentKind::Html,
+            CanvasKind::Url if media_type.is_empty() => {
+                validate_url(&bytes)?;
+                CanvasDocumentKind::Url
+            }
+            CanvasKind::Markdown | CanvasKind::Html | CanvasKind::Url => {
+                return Err("a Markdown, HTML or URL canvas has no image type".to_string());
+            }
+            CanvasKind::Image => CanvasDocumentKind::Image(
+                CanvasImageType::from_media_type(media_type)
+                    .ok_or("a canvas image needs a supported media type")?,
+            ),
+            CanvasKind::Unknown => return Err("a canvas document needs a kind".to_string()),
+        };
+        Ok(Self { kind, bytes, title })
+    }
+}
+
+/// The URL a URL canvas's body holds, or why the body is not one a canvas loads. The refusal
+/// never repeats the body: a URL can carry a token.
+pub fn validate_url(body: &[u8]) -> Result<open_url::ValidUrl, String> {
+    let refused = |why: &str| format!("a URL canvas takes an http:// or https:// URL: {why}");
+    let text = from_utf8(body).map_err(|_| refused("its body is not UTF-8"))?;
+    open_url::validate_for(open_url::Opener::Unnamed, text).map_err(|why| refused(&why))
+}
+
+pub fn opened_by<T>(
+    from: &str,
+    candidates: impl IntoIterator<Item = (T, String, Option<String>)>,
+) -> Result<T, String> {
+    let mut matches = Vec::new();
+    let mut others = Vec::new();
+    for (pane, name, opened_by) in candidates {
+        if !from.is_empty() && opened_by.as_deref() == Some(from) {
+            matches.push((pane, name));
+        } else {
+            others.push(name);
+        }
+    }
+    if matches.len() == 1 {
+        return Ok(matches.pop().expect("the only match").0);
+    }
+    let reason = if from.is_empty() {
+        "this command has no opening pane".to_string()
+    } else if matches.is_empty() {
+        format!("pane {from} has no open canvas")
+    } else {
+        format!("pane {from} opened multiple canvases")
+    };
+    let mut names = if matches.is_empty() {
+        others
+    } else {
+        matches.into_iter().map(|(_, name)| name).collect()
+    };
+    names.sort_unstable();
+    if names.is_empty() {
+        Err(format!("{reason}. Use --pane to name a canvas"))
+    } else {
+        Err(format!("{reason}. Use --pane with one of: {}", names.join(", ")))
+    }
+}
+
+impl fmt::Debug for CanvasDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CanvasDocument")
+            .field("kind", &self.kind)
+            .field("byte_count", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasRead {
+    pub revision: u64,
+    pub document: CanvasDocument,
+    /// What a window said of this revision's page. `None` when none has reported on it.
+    pub script_errors: Option<ScriptErrors>,
+}
+
+/// What went wrong in the scripts of an HTML canvas's page, oldest first.
+///
+/// Every string here was chosen by the page, a document a model wrote: it is drawn as plain
+/// text and nothing acts on it. [`ScriptErrors::held`] is the bound on how much of it is kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptErrors {
+    pub errors: Vec<ScriptError>,
+    /// The page had more errors than `errors` holds.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptError {
+    pub kind: ScriptErrorKind,
+    pub message: String,
+    /// Where in `source`, counted from 1, or 0 when the web view did not say.
+    pub line: u32,
+    pub column: u32,
+    /// The script's URL, or empty for the canvas's own document.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptErrorKind {
+    /// A script that did not parse, and so never ran.
+    Parse,
+    /// An exception no script caught.
+    Exception,
+    /// A rejected Promise nothing handled.
+    Rejection,
+}
+
+impl ScriptErrors {
+    pub const MOST_ERRORS: usize = 20;
+    pub const MOST_MESSAGE_BYTES: usize = 1024;
+    pub const MOST_SOURCE_BYTES: usize = 2048;
+
+    /// The same errors within what is kept of a page's: each string cut to its limit, an error
+    /// that repeats an earlier one dropped, and the first [`Self::MOST_ERRORS`] of what is left.
+    #[must_use]
+    pub fn held(self) -> Self {
+        let mut truncated = self.truncated;
+        let mut errors: Vec<ScriptError> = Vec::new();
+        for mut error in self.errors {
+            cut(&mut error.message, Self::MOST_MESSAGE_BYTES);
+            cut(&mut error.source, Self::MOST_SOURCE_BYTES);
+            if errors.contains(&error) {
+                continue;
+            }
+            if errors.len() == Self::MOST_ERRORS {
+                truncated = true;
+                break;
+            }
+            errors.push(error);
+        }
+        Self { errors, truncated }
+    }
+}
+
+/// Shortens `text` to at most `most_bytes`, at a character's edge.
+fn cut(text: &mut String, most_bytes: usize) {
+    if text.len() > most_bytes {
+        let end = (0..=most_bytes).rev().find(|&at| text.is_char_boundary(at)).unwrap_or(0);
+        text.truncate(end);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanvasDocumentKind {
+    Markdown,
+    Html,
+    Image(CanvasImageType),
+    /// The body is the URL of a page on the web, which the shell loads itself.
+    Url,
+}
+
+impl From<CanvasDocumentKind> for CanvasKind {
+    fn from(kind: CanvasDocumentKind) -> Self {
+        match kind {
+            CanvasDocumentKind::Markdown => Self::Markdown,
+            CanvasDocumentKind::Html => Self::Html,
+            CanvasDocumentKind::Image(_) => Self::Image,
+            CanvasDocumentKind::Url => Self::Url,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanvasImageType {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Svg,
+}
+
+impl CanvasImageType {
+    pub fn from_media_type(media_type: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.media_type() == media_type)
+    }
+
+    const ALL: [Self; 5] = [Self::Png, Self::Jpeg, Self::Gif, Self::Webp, Self::Svg];
+
+    pub fn detect(bytes: &[u8]) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.matches(bytes))
+    }
+
+    pub fn matches(self, bytes: &[u8]) -> bool {
+        image::matches(self, bytes)
+    }
+
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
+            Self::Webp => "image/webp",
+            Self::Svg => "image/svg+xml",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasPage {
+    /// The page to draw. Empty when `url` names the page instead.
+    pub html: String,
+    /// For a URL canvas allowed to load: where the shell's web view goes.
+    pub url: Option<String>,
+    pub policy: CanvasPolicy,
+}
+
+/// What a shell must enforce on the page it draws. Each field is a permission, and a shell that
+/// cannot enforce one that is false refuses to show the page.
+///
+/// Popups stay off under every policy, and a link opens externally only when the person
+/// clicks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent permissions, one each")]
+pub struct CanvasPolicy {
+    /// The URL schemes the page may load from while `allow_network` is false. Install the
+    /// rules before showing the page and refuse to load it if that fails.
+    pub load_schemes: &'static [&'static str],
+    pub scripts_enabled: bool,
+    pub external_link_schemes: &'static [&'static str],
+    /// Whether the page may load from and connect to anything. While false, only
+    /// `load_schemes` load, and forms, dropped files and JavaScript dialogs stay disabled.
+    pub allow_network: bool,
+    /// Run the page only under the platform's strictest web content mode (WebKit's Lockdown
+    /// Mode), and keep its scripts off if that mode cannot be set: the load rules do not
+    /// cover WebRTC, and that mode removes it.
+    pub lockdown_mode: bool,
+    /// Whether the page is given `window.zeno`.
+    pub bridge_enabled: bool,
+    /// Whether the page may replace itself by navigating its main frame.
+    pub allow_navigation: bool,
+    /// Whether what the page stores outlives the page.
+    pub persistent_store: bool,
+}
+
+impl CanvasPolicy {
+    /// An HTML document gets what `mode` allows. A Markdown or image page is one Zeno
+    /// builds, often from a file nobody vetted, and gets nothing under any mode. A URL is a
+    /// page from the web: it loads only under `Unrestricted`, where it navigates and keeps
+    /// what it stores, and under any other mode Zeno draws a refusal in its place, which
+    /// gets nothing.
+    pub const fn for_document(kind: CanvasDocumentKind, mode: CanvasPolicyMode) -> Self {
+        let html = matches!(kind, CanvasDocumentKind::Html);
+        let unrestricted = matches!(mode, CanvasPolicyMode::Unrestricted);
+        let web = matches!(kind, CanvasDocumentKind::Url) && unrestricted;
+        let offline = html && matches!(mode, CanvasPolicyMode::Offline);
+        Self {
+            // `zeno-canvas` is the scheme a shell serves the page itself from.
+            load_schemes: &["zeno-canvas", "data", "blob", "about"],
+            scripts_enabled: (html && unrestricted) || offline || web,
+            external_link_schemes: &["http", "https", "mailto"],
+            allow_network: (html && unrestricted) || web,
+            lockdown_mode: offline,
+            // Off under `Offline`: a page that can post to a pane can send out what it holds.
+            // Never for a page from the web, which nobody here wrote.
+            bridge_enabled: html && unrestricted,
+            allow_navigation: web,
+            persistent_store: web,
+        }
+    }
+}
+
+/// `canvas_policy`: what an HTML canvas may do. A Markdown or image canvas is a page Zeno
+/// builds, and it is held to the same rules under every value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CanvasPolicyMode {
+    #[default]
+    Unrestricted,
+    Offline,
+    NoScripts,
+}
+
+impl CanvasPolicyMode {
+    pub const ALL: [Self; 3] = [Self::Unrestricted, Self::Offline, Self::NoScripts];
+
+    /// The value as `config.toml` spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unrestricted => "unrestricted",
+            Self::Offline => "offline",
+            Self::NoScripts => "no-scripts",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+}
+
+/// Render the document as HTML. The daemon validates the image bytes before they get here.
+pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<CanvasPage, Utf8Error> {
+    let policy = CanvasPolicy::for_document(document.kind, mode);
+    let mut url = None;
+    let html = match document.kind {
+        CanvasDocumentKind::Markdown => {
+            let source = from_utf8(&document.bytes)?;
+            let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+            let mut page = page_start(&document.title, MARKDOWN_STYLE);
+            html::push_html(&mut page, highlighted(Parser::new_ext(source, options)));
+            finish_page(page)
+        }
+        CanvasDocumentKind::Html => {
+            let source = from_utf8(&document.bytes)?;
+            if is_html_document(source) {
+                source.to_owned()
+            } else {
+                let mut page = page_start(&document.title, "");
+                page.push_str(source);
+                finish_page(page)
+            }
+        }
+        CanvasDocumentKind::Image(image_type) => {
+            let mut page = page_start(&document.title, IMAGE_STYLE);
+            page.push_str(concat!(
+                r#"<input type="checkbox" id="actual-size" aria-label="Show image at actual size">"#,
+                r#"<label for="actual-size"><img alt="Canvas image" src="data:"#,
+            ));
+            page.push_str(image_type.media_type());
+            page.push_str(";base64,");
+            STANDARD.encode_string(&document.bytes, &mut page);
+            page.push_str(r#""></label>"#);
+            finish_page(page)
+        }
+        CanvasDocumentKind::Url if policy.allow_navigation => {
+            url = Some(from_utf8(&document.bytes)?.to_owned());
+            String::new()
+        }
+        CanvasDocumentKind::Url => url_refusal_page(&document.title, mode),
+    };
+    Ok(CanvasPage { html, url, policy })
+}
+
+/// Why `mode` keeps a URL canvas from loading, for whoever asked to open or write one.
+pub fn url_refusal(mode: CanvasPolicyMode) -> Option<String> {
+    (mode != CanvasPolicyMode::Unrestricted)
+        .then(|| format!("canvas_policy = \"{}\" in config.toml allows no URL canvas", mode.name()))
+}
+
+/// What a URL canvas shows while `mode` keeps it off the network. It leaves the URL out: the
+/// page is drawn where anyone at the screen reads it, and `zeno canvas read` prints it.
+fn url_refusal_page(title: &str, mode: CanvasPolicyMode) -> String {
+    let mut page = page_start(title, MARKDOWN_STYLE);
+    page.push_str("<p>This canvas holds a web page, which <code>canvas_policy = \"");
+    page.push_str(mode.name());
+    page.push_str(concat!(
+        "\"</code> in <code>config.toml</code> keeps Zeno from loading. Set it to ",
+        "<code>\"unrestricted\"</code> to load the page here. ",
+        "<code>zeno canvas read</code> prints its URL.</p>",
+    ));
+    finish_page(page)
+}
+
+/// What to tell the author of an HTML document that links scripts or stylesheets from the
+/// network when `mode` keeps the page off it, so the page they see is not blank without a
+/// reason. Nothing for a page that may load them.
+pub fn remote_resources_note(document: &CanvasDocument, mode: CanvasPolicyMode) -> Option<String> {
+    if document.kind != CanvasDocumentKind::Html
+        || CanvasPolicy::for_document(document.kind, mode).allow_network
+    {
+        return None;
+    }
+    let remote = remote_page_resources(from_utf8(&document.bytes).ok()?);
+    let (first, rest) = remote.split_first()?;
+    let others = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
+    // The URL is the document's text, so escaping keeps its control characters off a terminal.
+    let first = first.escape_debug();
+    Some(format!(
+        "this page loads {first}{others} from the network, which `canvas_policy = \"{}\"` \
+         blocks; put its scripts and stylesheets in the document instead",
+        mode.name()
+    ))
+}
+
+/// The URLs of the scripts and stylesheets an HTML document links from the network: each `<script src>` and `<link rel="stylesheet" href>` whose URL is
+/// `http:`, `https:` or protocol-relative. It reads tags rather than parsing the document, so a
+/// tag a script writes is missed: it is for telling the author, never for deciding what loads.
+pub fn remote_page_resources(html: &str) -> Vec<&str> {
+    // ASCII lowercasing keeps every byte offset, so a range found in `lower` slices `html` too.
+    let lower = html.to_ascii_lowercase();
+    let mut remote = Vec::new();
+    let mut at = 0;
+    while let Some(open) = lower[at..].find('<') {
+        at += open + 1;
+        if lower[at..].starts_with("!--") {
+            at = lower[at..].find("-->").map_or(lower.len(), |end| at + end + 3);
+            continue;
+        }
+        // Checked before the name is read, so text full of stray `<` is still read once.
+        if !lower[at..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        let name_end = lower[at..].find(ends_tag_name).map_or(lower.len(), |end| at + end);
+        let name = &lower[at..name_end];
+        let tag = StartTag::read(&lower, name_end);
+        at = tag.end;
+        let url = match name {
+            "script" => tag.value(&lower, "src"),
+            "link"
+                if tag.value(&lower, "rel").is_some_and(|rel| {
+                    lower[rel].split(is_html_whitespace).any(|token| token == "stylesheet")
+                }) =>
+            {
+                tag.value(&lower, "href")
+            }
+            _ => None,
+        };
+        if let Some(url) = url.map(|range| html[range].trim_matches(is_html_whitespace))
+            && is_network_url(url)
+        {
+            remote.push(url);
+        }
+        // These elements hold text rather than markup, up to their closing tag.
+        if TEXT_ELEMENTS.contains(&name) {
+            at = closing_tag(&lower, at, name);
+        }
+    }
+    remote
+}
+
+/// Where the closing tag of the text element `name` starts, searching from `at`: `</name`
+/// followed by what ends a tag name, so `</textarea-example>` is still the textarea's text.
+fn closing_tag(lower: &str, mut at: usize, name: &str) -> usize {
+    let close = format!("</{name}");
+    while let Some(found) = lower[at..].find(&close) {
+        let after = at + found + close.len();
+        if after == lower.len() || lower[after..].starts_with(ends_tag_name) {
+            return at + found;
+        }
+        at = after;
+    }
+    lower.len()
+}
+
+fn ends_tag_name(c: char) -> bool {
+    is_html_whitespace(c) || matches!(c, '/' | '>')
+}
+
+const TEXT_ELEMENTS: [&str; 8] =
+    ["iframe", "noembed", "noframes", "script", "style", "textarea", "title", "xmp"];
+
+/// A start tag's attributes, each a byte range of its name and of its value, and the offset just
+/// past the tag's `>`.
+struct StartTag {
+    attributes: Vec<(Range<usize>, Range<usize>)>,
+    end: usize,
+}
+
+impl StartTag {
+    /// Read the attributes that follow a tag's name at `at` in a lowercased document.
+    fn read(lower: &str, mut at: usize) -> Self {
+        let bytes = lower.as_bytes();
+        let is_space = |at: usize| bytes.get(at).is_some_and(|&b| is_html_whitespace(b.into()));
+        let mut attributes = Vec::new();
+        loop {
+            while is_space(at) || bytes.get(at) == Some(&b'/') {
+                at += 1;
+            }
+            match bytes.get(at) {
+                None => return Self { attributes, end: at },
+                Some(b'>') => return Self { attributes, end: at + 1 },
+                Some(_) => {}
+            }
+            let name_start = at;
+            at += 1;
+            while bytes.get(at).is_some_and(|&b| !matches!(b, b'/' | b'>' | b'=')) && !is_space(at)
+            {
+                at += 1;
+            }
+            let name = name_start..at;
+            while is_space(at) {
+                at += 1;
+            }
+            if bytes.get(at) != Some(&b'=') {
+                attributes.push((name, at..at));
+                continue;
+            }
+            at += 1;
+            while is_space(at) {
+                at += 1;
+            }
+            let value = if let Some(&quote @ (b'"' | b'\'')) = bytes.get(at) {
+                let start = at + 1;
+                let end =
+                    lower[start..].find(char::from(quote)).map_or(lower.len(), |end| start + end);
+                at = (end + 1).min(lower.len());
+                start..end
+            } else {
+                let start = at;
+                while bytes.get(at).is_some_and(|&b| b != b'>') && !is_space(at) {
+                    at += 1;
+                }
+                start..at
+            };
+            attributes.push((name, value));
+        }
+    }
+
+    fn value(&self, lower: &str, name: &str) -> Option<Range<usize>> {
+        self.attributes
+            .iter()
+            .find(|(found, _)| lower[found.clone()] == *name)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+fn is_network_url(url: &str) -> bool {
+    url.starts_with("//")
+        || ["http:", "https:"].iter().any(|scheme| {
+            url.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        })
+}
+
+/// The parser's events with each fenced block in a known language carrying its code as
+/// highlighted HTML. pulldown-cmark still writes the block's `<pre><code class="language-...">`
+/// and its close, so a block in a language not known here comes out exactly as it did before.
+fn highlighted<'a>(events: impl Iterator<Item = Event<'a>>) -> impl Iterator<Item = Event<'a>> {
+    let mut events = events.peekable();
+    let mut language: Option<String> = None;
+    std::iter::from_fn(move || {
+        let event = events.next()?;
+        match &event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                language = info.split(' ').next().map(str::to_owned);
+            }
+            Event::Text(_) if language.is_some() => {
+                let mut code = String::new();
+                if let Event::Text(text) = &event {
+                    code.push_str(text);
+                }
+                while let Some(Event::Text(text)) = events.peek() {
+                    code.push_str(text);
+                    events.next();
+                }
+                let language = language.as_deref().unwrap_or_default();
+                if let Some(html) = highlight::highlight(language, &code) {
+                    return Some(Event::Html(html.into()));
+                }
+                return Some(Event::Text(code.into()));
+            }
+            Event::End(TagEnd::CodeBlock) => language = None,
+            _ => {}
+        }
+        Some(event)
+    })
+}
+
+fn is_html_document(source: &str) -> bool {
+    let mut start =
+        source.strip_prefix('\u{feff}').unwrap_or(source).trim_start_matches(is_html_whitespace);
+    while let Some((_, rest)) = start.strip_prefix("<!--").and_then(|head| head.split_once("-->")) {
+        start = rest.trim_start_matches(is_html_whitespace);
+    }
+    let Some((name, _)) = start
+        .strip_prefix('<')
+        .and_then(|tag| tag.split_once(|c| is_html_whitespace(c) || matches!(c, '>' | '/')))
+    else {
+        return false;
+    };
+    ["!doctype", "html", "head", "body"].iter().any(|tag| name.eq_ignore_ascii_case(tag))
+}
+
+fn is_html_whitespace(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ')
+}
+
+fn page_start(title: &str, style: &str) -> String {
+    let mut page = String::from(concat!(
+        r#"<!doctype html><html><head><meta charset="utf-8">"#,
+        r#"<meta name="viewport" content="width=device-width, initial-scale=1"><title>"#,
+    ));
+    html::push_html(&mut page, std::iter::once(Event::Text(title.into())));
+    page.push_str("</title>");
+    if !style.is_empty() {
+        page.push_str("<style>");
+        page.push_str(style);
+        page.push_str("</style>");
+    }
+    page.push_str("</head><body>");
+    page
+}
+
+fn finish_page(mut page: String) -> String {
+    page.push_str("</body></html>");
+    page
+}

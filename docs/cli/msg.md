@@ -1,31 +1,31 @@
 # Messages between agents
 
-`muster msg` lets agents post to each other and be woken when a message arrives, through the
-muster-daemon on this machine. It replaces typing into another agent's pane with `muster pane
+`zeno msg` lets agents post to each other and be woken when a message arrives, through the
+zeno-daemon on this machine. It replaces typing into another agent's pane with `zeno pane
 send` for anything that is a message: a message of any length arrives whole, and nobody waits in
 a loop for it.
 
-    muster pane new --down --run claude      # prints otter
-    muster msg post --to otter --file brief.md
-    muster msg join --name critic --group review
-    muster msg post --group review "The parser change is in; rebase before touching lexer.rs."
-    muster msg read
+    zeno pane new --down --run claude      # prints otter
+    zeno msg post --to otter --file brief.md
+    zeno msg join --name critic --group review
+    zeno msg post --group review "The parser change is in; rebase before touching lexer.rs."
+    zeno msg read
 
 These talk to the daemon, not to a window, so they work with no window open and from a plain
-terminal as well as a pane. The daemon is the one `$MUSTER_DAEMON_SOCKET` names, which every pane
-Muster makes has, and otherwise this install's daemon under `~/.muster/daemon/`.
+terminal as well as a pane. The daemon is the one `$ZENO_DAEMON_SOCKET` names, which every pane
+Zeno makes has, and otherwise this install's daemon under `~/.zeno/daemon/`.
 
 When nothing is listening there, a msg verb starts this install's daemon, as the app would, and
-says so on stderr. That is the daemon beside this `muster`: the app's, through Launch Services, for
-the `muster` in Muster.app or linked to it, and the installed one on an SSH machine. A window
+says so on stderr. That is the daemon beside this `zeno`: the app's, through Launch Services, for
+the `zeno` in Zeno.app or linked to it, and the installed one on an SSH machine. A window
 opened later uses it. It brings back the tabs it saved when it last ran, each pane as a shell,
-which is what a daemon does whenever it starts. Nothing is started for a `$MUSTER_DAEMON_SOCKET`
-that names some other socket, or by a `muster` with no daemon beside it; those exit 3, saying why.
+which is what a daemon does whenever it starts. Nothing is started for a `$ZENO_DAEMON_SOCKET`
+that names some other socket, or by a `zeno` with no daemon beside it; those exit 3, saying why.
 A sandbox that refuses sockets refuses the start too: under a macOS sandbox that denies the
 network, as Codex's does, the daemon cannot listen, and the verb exits 3 with what it said.
 
-An agent in a pane on an SSH machine does the same with the agents on that machine. Muster
-installs a `muster` there beside the daemon, every pane there finds it on its `PATH`, and it asks
+An agent in a pane on an SSH machine does the same with the agents on that machine. Zeno
+installs a `zeno` there beside the daemon, every pane there finds it on its `PATH`, and it asks
 that machine's daemon. While the two daemons are linked, agents can reach one another by name or
 pane and share groups, even with the app closed.
 
@@ -36,46 +36,46 @@ Every verb works out who is asking, in this order:
 - `--as NAME`, on any verb.
 - The session it runs in, from the variable its harness's adapter declares its wake socket in, which
   the harness sets in every command a session runs: `$CLAUDE_CODE_MESSAGING_SOCKET` for Claude
-  Code (`muster docs harnesses`). A session started inside another's can have both sessions'
+  Code (`zeno docs harnesses`). A session started inside another's can have both sessions'
   wake sockets set; `--harness ID`, which a harness's hooks pass, says which is its own.
-- The pane it runs in, from `$MUSTER_PANE_TOKEN` (a delegated attachment token minted by the pane's
-  foreground agent for an out-of-process-group worker; overrides `$MUSTER_PANE` and is refused,
-  never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
+- The pane it runs in, from `$ZENO_PANE_TOKEN` (a delegated attachment token minted by the pane's
+  foreground agent for an out-of-process-group worker; overrides `$ZENO_PANE` and is refused,
+  never ignored, when invalid or expired) or from `$ZENO_PANE`, once the daemon has found an
   agent there.
 - Otherwise the human: a person's own shell has no agent identity, and is `@human`. So is a
   shell in an open pane with no agent in it. A command run under a pane's agent is still that
-  agent's with `$MUSTER_PANE` taken out of its environment, or naming a pane with no agent in it:
+  agent's with `$ZENO_PANE` taken out of its environment, or naming a pane with no agent in it:
   the daemon finds the pane from the process that sent the request. So is a job the agent left
   running in the pane's terminal, once the shell that started it has exited. On a devenv the laptop
   has linked to, the human is you as the laptop's member, `@human@<laptop>` (below).
 
 A command run under an agent that none of these identifies, such as Codex in a terminal outside
-Muster or an agent just started, is not the human's. `who`, `log` and `groups` are answered, and
+Zeno or an agent just started, is not the human's. `who`, `log` and `groups` are answered, and
 anything else that does not say who it is from is refused.
 
 A job left running by a Claude Code session that has ended is refused the same way: its
 environment still names that session's wake socket. If that job is you, such as a tmux that Claude Code
 started, say `--as @human`. Nothing run from a pane's own shell is refused for this, in the
-background or not. A job another harness left running can still be taken for you (`muster docs
+background or not. A job another harness left running can still be taken for you (`zeno docs
 limits`).
 
-If `$MUSTER_PANE` names a closed pane or one this daemon does not know, a request that would have
+If `$ZENO_PANE` names a closed pane or one this daemon does not know, a request that would have
 been taken as yours is refused: a script that outlives its pane does not post as the person. A
 request that says who it is from still goes through: `--as NAME`, `join --name NAME`, or a session
 with a wake socket of its own.
 
 `--as @human` acts as the human for that command. The agent keeps its pane and wake socket, so later
 commands without `--as` still act as the agent. A post made this way by an agent, in its pane or
-in a session with a wake socket of its own, is marked with it: `muster msg read` shows its author
-as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Muster never
+in a session with a wake socket of its own, is marked with it: `zeno msg read` shows its author
+as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Zeno never
 types it into another agent's prompt as the person's answer. A post as `@human` from under an
 agent that is in no pane of the daemon's, or in one being restarted, is refused, since there is no
 pane to mark it with.
 
-An HTML canvas's page can post too, with `window.muster.post` (`muster docs canvas`). Its post
-is written by the canvas: `muster msg read` shows the author as `sage (canvas)` and `--json`
+An HTML canvas's page can post too, with `window.zeno.post` (`zeno docs canvas`). Its post
+is written by the canvas: `zeno msg read` shows the author as `sage (canvas)` and `--json`
 gives `"author_kind": "canvas"`. The canvas is a member of no group and reads nothing, so a post
-`--to` a canvas is refused: `pane sage is a canvas; update it with muster canvas write`.
+`--to` a canvas is refused: `pane sage is a canvas; update it with zeno canvas write`.
 
 `--as` naming your own pane, by its callsign or its id, is you: the same participant as running
 the command without `--as`, under whatever name you joined by. It does not make a second
@@ -86,15 +86,15 @@ follows the group's membership policy, including for a group on another machine.
 
 `join --name NAME` takes a name. An agent in a pane that runs any other verb first is its pane:
 known by the pane's id, which is never reused, and shown by the pane's callsign beside it, `otter
-(p29te12q4t)`, in what `muster msg` prints and in the line that wakes an agent. Any other
+(p29te12q4t)`, in what `zeno msg` prints and in the line that wakes an agent. Any other
 session that runs another verb first is registered under the last part of its working directory
-- `muster-5` for a session in `~/src/muster-5` - with `-2`, `-3` added when a live session
+- `zeno-5` for a session in `~/src/zeno-5` - with `-2`, `-3` added when a live session
 already has that name. Joining under the name of a
 participant whose session has gone takes it over, with its place in every group, and `join`
 names those groups so you can leave the ones you are done with:
 
     taking part as director, taken over from a session that had gone, with its place in
-    alpha+director, demo-council; `muster msg leave --group <group>` leaves one you are done with
+    alpha+director, demo-council; `zeno msg leave --group <group>` leaves one you are done with
 
 A join that leaves you in groups besides the one it joined says so too, `; also in review`. A
 session may not become one that is still running, with `join --name` or with `--as`; a shell or a
@@ -126,29 +126,29 @@ an unaddressed post from someone in several, is refused until it says which.
 message in it. An unaddressed post wakes every member but its author, unless the group's policy
 says otherwise.
 
-**`--to` takes a pane too**, by its callsign, `otter`, such as the one `muster pane new` prints,
-by a name somebody gave it, or by its id (`muster docs overview`). An agent in that pane need not
+**`--to` takes a pane too**, by its callsign, `otter`, such as the one `zeno pane new` prints,
+by a name somebody gave it, or by its id (`zeno docs overview`). An agent in that pane need not
 have joined anything, or even have started yet: it becomes a participant known by the pane's id
-and shown by its callsign, and whatever runs `muster msg` in that pane from then on is it. A pane
+and shown by its callsign, and whatever runs `zeno msg` in that pane from then on is it. A pane
 whose agent has quit takes a post too, kept for the next agent started there; the answer says
 `not woken: otter (p1w3r07bsd, no agent in its pane)` and exits 6, as a post to the pair's group
-does. A group made for a pair is named by the panes' callsigns, `muster-integrator+otter`. When a
+does. A group made for a pair is named by the panes' callsigns, `zeno-integrator+otter`. When a
 pane closes, its daemon stops accepting posts to its ID and frees its callsign. Existing groups still
 take posts, and their logs keep showing the callsign beside the ID.
 
 When an agent in a pane joins under its own name, that name takes the pane's place in every group
 regardless of its membership policy. The log shows the pane leaving and the name joining.
-From then on the pane means that participant. If a name or pane means nobody on this machine, Muster
+From then on the pane means that participant. If a name or pane means nobody on this machine, Zeno
 searches the linked machines, so `otter@devenv` reaches the devenv's `otter`.
 
-A pane's title, the second line of its row in `muster window`, is not an address: the program in
+A pane's title, the second line of its row in `zeno window`, is not an address: the program in
 the pane writes it and rewrites it as it works. A harness's `/rename` reaches `--to` by renaming the
-pane, where its adapter reports the session's name (`muster docs harnesses`). Words that are no
+pane, where its adapter reports the session's name (`zeno docs harnesses`). Words that are no
 pane's name and cannot be a participant's, but that a pane here shows as its title, are refused
 naming that pane's id, so `--to "BUILD LEAD"` says which pane to post to. A leading status symbol,
 such as Claude Code's `✳`, is not part of what a title says.
 
-A name is read the way `muster pane send --pane` reads one: a pane's id first, then a callsign,
+A name is read the way `zeno pane send --pane` reads one: a pane's id first, then a callsign,
 then a name somebody gave a pane. A given name several panes here share is refused, naming each
 by its callsign. A name that means more than one agent - a pane here and a pane on a linked
 machine, or a pane and a participant who joined by that name, here or there - is refused, naming
@@ -188,7 +188,7 @@ A group made with `group new G --policy F` has the policy in file F, TOML with s
   remove`, `group set`, `pause` and `resume`, and `group delete`. Here a member cannot leave
   on its own, and the refusal names who may dismiss it. `group new` refuses a policy whose
   `membership` leaves out whoever runs it: its maker would be its only member, able to add
-  nobody and never leave. Take one of the names it gives first (`muster msg join --name
+  nobody and never leave. Take one of the names it gives first (`zeno msg join --name
   director`), or make the group from the human's own shell, where you are `@human`. `group set`
   refuses one whose `membership` names neither whoever runs it nor any member, for the same
   reason: add a member holding one of those names first.
@@ -233,25 +233,25 @@ A post wakes each participant it is for once, and not again for that group until
 post finds it idle (below). Ten messages arriving while an agent works cost it one wake. The wake is one line
 that names the read:
 
-    [muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
+    [zeno] review: 3 new (#40-42), 1 to you, from director, critic. Read: zeno msg read --group review
 
 **A wake for one short message carries it** after the pane's adapter has reported an accepted
 prompt. The bundled Claude Code, Codex, and OpenCode adapters report prompt acceptance. The
-message has to fit on one line of at most 120 characters and offer no answers. Muster quotes the
+message has to fit on one line of at most 120 characters and offer no answers. Zeno quotes the
 text and escapes quotes and backslashes inside it to keep it distinct from the wake's own words.
 
-    [muster] review: 1 new (#7), 1 to you, from director. director wrote: "Take the lexer."
+    [zeno] review: 1 new (#7), 1 to you, from director. director wrote: "Take the lexer."
 
 The wake counts as a read once the adapter confirms that the harness accepted the prompt holding
 it. Claude Code and Codex confirm acceptance at a tool call or at the end of the turn. OpenCode
 reports the saved prompt when the turn prepares it for the model. A blocked prompt leaves the
-message unread. A wake typed into a running turn carries no message. Muster never carries a
+message unread. A wake typed into a running turn carries no message. Zeno never carries a
 message containing a character that reorders or hides text, such as a bidirectional control.
 A person's reply to the agent's question shows the answer and the question's number when the
 reply has no note under it. The wake still names the read, which marks the answer and its
 question read together.
 
-    [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
+    [zeno] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: zeno msg read --group g
 
 Antigravity and Claude Code wake sockets use wakes that name the read command.
 
@@ -266,21 +266,21 @@ allows. A pane is rung one wake at a time: while it holds a ring its agent has n
 wake for it waits, whichever group each is for.
 
 **Claude Code, Codex, OpenCode and Antigravity are rung.** Reading an empty prompt needs a rule for
-it in the harness's manifest, and so far only theirs have one; `muster docs harnesses` says what
-Muster gets from each harness. An agent of any other harness in a pane is not woken, and the post
+it in the harness's manifest, and so far only theirs have one; `zeno docs harnesses` says what
+Zeno gets from each harness. An agent of any other harness in a pane is not woken, and the post
 says `its prompt cannot be read`. A post delivered at once rings Claude Code or Codex at work unless
 their hooks hand it over (below). OpenCode holds a line typed at work until its turn ends, and
 Antigravity can leave one unsent, so without their adapters both are rung once idle; with their
 adapters, their hooks hand over posts delivered at once while they work.
 
 **Codex wakes are typed into its visible composer.** A draft holds the ring until it is sent or
-cleared, as it does for any typed wake (`muster docs limits`). A ring at work still joins the
+cleared, as it does for any typed wake (`zeno docs limits`). A ring at work still joins the
 running turn. The adapter's session id is kept for resuming the conversation after a restart.
 
-Muster does not queue Codex wakes by that id. After `/new`, Codex keeps the old conversation
+Zeno does not queue Codex wakes by that id. After `/new`, Codex keeps the old conversation
 loaded and reports the new id only with its first prompt. A queued wake can therefore reach the
 old conversation while the visible composer is empty. A queued notification can also survive a
-read and replay on resume. Earlier Muster versions may have stored copies already; a turn they
+read and replay on resume. Earlier Zeno versions may have stored copies already; a turn they
 start in an old conversation can still consume the pane's unread messages through its hooks,
 and end a sender's wait, without the visible conversation seeing them. Start a fresh Codex
 process to isolate a new assignment. The recorded behavior is in
@@ -296,10 +296,10 @@ is not proof it took the ring, since a turn can start from a hook or a backgroun
 ring still in the prompt: so a ring that ended, or whose agent went to work, is looked at again
 once the agent is idle, and if its text is still alone in the prompt, with nothing typed into the
 pane since, Return is pressed for it again, without typing it again, until it has had the same few
-Returns in all. If a prompt reads empty after Return, Muster lets later wakes through and keeps
+Returns in all. If a prompt reads empty after Return, Zeno lets later wakes through and keeps
 checking briefly in case the screen was slow to show the ring. A later post that finds the ring
 still alone in the prompt can also give it those Returns again, as long as nobody has typed
-into the pane since the ring. A pane's name Muster typed into the agent's session and gave up
+into the pane since the ring. A pane's name Zeno typed into the agent's session and gave up
 on is sent the same way. A ring whose Return never reached the agent is erased from a prompt
 holding it and nothing else once the agent has read what it was for. Otherwise the next Return
 anybody presses would send it.
@@ -321,7 +321,7 @@ without breaking into anyone's work. In such a group `post --now` reaches an age
 a group that delivers at once any author can use `post --when-idle` to wait. The policy's
 `may_override` governs `--now` in the group that waits.
 
-    muster msg post --now --to builder "Stop: the schema changed under you. Read #41."
+    zeno msg post --now --to builder "Stop: the schema changed under you. Read #41."
 
 An agent whose hooks hand it its messages at each tool call gets a post delivered at once there,
 and nothing is typed into its pane (below). For any other agent the ring may be typed while it
@@ -338,7 +338,7 @@ a blocked agent is never rung; the post waits, and says what for.
 starts is not their going to work, so a helper that reads it and ends its turn without posting is
 not reported to its parent as gone idle without posting:
 
-    muster msg post --no-reply --to maple "Landed, thanks. Stand by for the next brief."
+    zeno msg post --no-reply --to maple "Landed, thanks. Stand by for the next brief."
 
 A machine whose daemon is older than this drops the mark, which only means that report may come.
 
@@ -353,7 +353,7 @@ holding the ring and nothing else is erased. A dialog drawn in the instant betwe
 and the Return is the one case left unguarded (MIP-4, section 6). A wake typed at work says to
 read now, where one rung between turns names the read plainly:
 
-    [muster] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: muster msg read --group review
+    [zeno] review: 2 new (#41-42), 1 to you, from director. Read it now, before you go on: zeno msg read --group review
 
 A post delivered at once wakes an agent already woken for the group and not yet read when that wake
 was only for posts waiting for idle. Otherwise the agent is woken once per batch, however many of
@@ -363,7 +363,7 @@ whose Returns are not taken - the box still holds the ring and nothing else afte
 has Return pressed again while the agent works, ever further apart, up to two minutes, for about
 half an hour: the box is read just before each press, as before the first. If it is still there
 after 30 minutes, the notice that the agent has been working all that time says so instead of
-saying the post reached it, and names the `muster pane send --pane <pane> --key Enter` that sends it. One not
+saying the post reached it, and names the `zeno pane send --pane <pane> --key Enter` that sends it. One not
 seen taken - somebody typed into the pane, or its screen could not be read - still counts the
 agent as woken, so it is rung `still unread` as it goes idle. Whether
 the model stops to read is its call: Claude Code's reminder asks it to, Sonnet does, and Haiku
@@ -374,12 +374,12 @@ for the human, whom every post that wakes them notifies at once.
 
 **Claude Code, Codex, OpenCode and Antigravity hand an agent at work its messages through their
 hooks.** The adapters in `extras/harnesses/claude`, `extras/harnesses/codex`,
-`extras/harnesses/opencode` and `extras/harnesses/agy` call `muster-daemon report --read-messages
+`extras/harnesses/opencode` and `extras/harnesses/agy` call `zeno-daemon report --read-messages
 at-work`, which reads the agent's messages from each group holding one delivered at once and hands
 them to the model: Claude Code after tool calls as feedback on exit 2, Codex after tool calls as
 JSON `additionalContext`, OpenCode after completed tool calls (`tool.execute.after`) appended to the
 tool's output, and Antigravity before each model call (`PreInvocation`) as an `injectSteps`
-`systemMessage` (capped at 40,000 UTF-8 bytes with a `muster msg log` pointer to stay below
+`systemMessage` (capped at 40,000 UTF-8 bytes with a `zeno msg log` pointer to stay below
 Antigravity's step limit). They count as read only once the report has printed them, so a hook that
 gives up before then leaves them unread. A group whose unread posts all wait for idle is left
 unread, and the agent is rung for it once idle. A sub-agent's hook reads nothing, since the messages
@@ -387,10 +387,10 @@ are the main session's. While a pane's hooks have read in the last five minutes 
 idle, nothing is typed into the pane; an agent whose hooks stay quiet for five minutes is rung once
 its harness allows. Codex's hook as each turn starts reads everything unread, so the turn a ring
 starts begins with the messages it was rung for, which reaches a sandboxed Codex that cannot run
-`muster` itself.
+`zeno` itself.
 
 A message handed over this way reaches the model as the hook's context, not as output of a command
-it ran, and Codex weighs it so: told by another agent to run a command, such as a `muster msg
+it ran, and Codex weighs it so: told by another agent to run a command, such as a `zeno msg
 post` dictated word for word, it has been seen asking the person first rather than running it.
 Work handed over by message, a brief to read and act on, goes through as before.
 
@@ -418,7 +418,7 @@ reason.
 ring still to come says what it waits for: the agent to be idle, an agent at work to be out of its
 dialog, a draft left in its prompt to be sent or cleared, a `stuck` agent's program to
 read its input again, or an agent to start in a pane opened under 30 seconds ago, or in one whose
-agent `muster pane restart` is ending or resumed that long ago. A post that found no agent, or
+agent `zeno pane restart` is ending or resumed that long ago. A post that found no agent, or
 whose agent left before it was rung, is rung once an agent is found in the pane later, started
 again or found after a dialog, if it is still unread then. A ring the doorbell tried as the
 post was made, and held, says what held it: a draft, or what covers the agent's prompt, such as
@@ -445,9 +445,9 @@ For a pane on that daemon it also says how long since its screen last changed. A
 the screen records the detection rule and the screen and title shapes, with their text masked.
 The watch gives new agents time to start and starts its clock at the daemon's start at the
 earliest. If the last wake never landed, it tries the wake once more. Otherwise, or if the
-member still does not read, `@muster` tells the posters why in the group.
+member still does not read, `@zeno` tells the posters why in the group.
 
-    @muster: otter (p2w3r07bsd) has not read #4, from director, 2 minutes after it was posted: its program, codex, has stopped reading its input and left 2817 bytes unread, so nothing reaches it until somebody interrupts it; `muster pane restart --pane otter` ends it and resumes its session. Muster says this once; `muster window` shows its pane.
+    @zeno: otter (p2w3r07bsd) has not read #4, from director, 2 minutes after it was posted: its program, codex, has stopped reading its input and left 2817 bytes unread, so nothing reaches it until somebody interrupts it; `zeno pane restart --pane otter` ends it and resumes its session. Zeno says this once; `zeno window` shows its pane.
 
 Once means once per message. An agent that works a turn and is free again with #4 still unread is
 held up on the same message: the stall is recorded again, and nobody is told again. One that reads
@@ -456,7 +456,7 @@ held up on the same message: the stall is recorded again, and nobody is told aga
 When what the agent's pane shows holds its wake, the message says what: something typed into its
 prompt and not sent, a menu, a viewer or a dialog over its prompt, named where the agent's detection
 rules name it (Claude Code's box for a bug report it drafted, which only a person's 1, 2 or 0
-clears), a screen that reads as the agent at work, or no prompt on its screen at all. `muster msg
+clears), a screen that reads as the agent at work, or no prompt on its screen at all. `zeno msg
 who` adds the size of a pane of 20 rows or fewer, since one too short to show its prompt holds its
 wakes for as long as it stays that short. It says too when the pane's tab is zoomed on another pane. A pane hidden by a zoom or behind
 another tab keeps the size it last had on screen, and nothing resizes it until it is shown again.
@@ -477,12 +477,12 @@ at once, and a busy poster whose hooks cannot take it waits until free. The home
 machines what their members are doing when a notice is due. If the member's daemon disconnects,
 the home can say it lost contact and name the last confirmed unread message. When a group is
 kept on an older daemon and the member's daemon has upgraded, that member has no stall watch
-until its group's home upgrades. `@muster` is reserved, and its posts never start a stall.
+until its group's home upgrades. `@zeno` is reserved, and its posts never start a stall.
 Members waiting on each other with everything read
 are not watched, since that is also what a finished group looks like. A newer daemon taking the panes
 over, as every upgrade does, is handed what was told and says none of it again while the same
 message is the first unread. Nor is a pane an agent closed
-with `muster pane close` while only that agent's messages were unread, as a reviewer it thanked
+with `zeno pane close` while only that agent's messages were unread, as a reviewer it thanked
 and then closed: it closed it on purpose. A helper closed with no agent saying so, as from its
 menu, is taken as its parent's close, and who closed a pane is kept with the messages, so this
 holds across a restart or a handover too. A message from anybody else to it is still told to them.
@@ -494,7 +494,7 @@ a session that has moved on.
 dialog, or something covers its prompt, its poster is told at two minutes as above, but is often an
 agent that can do nothing about it, and on a night nobody is watching the pane stays that way until
 morning. So once a message has waited on such a member for 30 minutes, you are told too, once, from
-`@muster`, in your group with the member, with the command that brings its pane forward. Not for a
+`@zeno`, in your group with the member, with the command that brings its pane forward. Not for a
 helper, whose parent is told and can answer, nor when the message is yours. A member that reads it,
 goes to work or leaves first was never stuck, and nothing is said. On a machine your window is not
 on, the notice waits until that machine is linked to yours.
@@ -502,26 +502,26 @@ on, the notice waits until that machine is linked to yours.
 **A pane at a dialog for two hours is told to you, once.** An agent that asked a question nobody
 is waiting on holds no group up, so the stall rule never sees it, and the blocked banner is shown
 only once. So a pane that has sat at a dialog for two hours with no message waiting on it is told
-to you from `@muster`, with the command that brings it forward, once for each time it blocks. Not
+to you from `@zeno`, with the command that brings it forward, once for each time it blocks. Not
 a helper, whose parent hears of it and then you, nor a quiet pane, nor a pane the stall rule
-above already told you of. The `stalls` plugin owns both timers. `muster docs configuration`
+above already told you of. The `stalls` plugin owns both timers. `zeno docs configuration`
 lists its settings. Disabling the plugin stops its notices and re-wakes.
 
-**A helper that needs somebody tells its parent, once.** When a helper (`muster docs agents`, "An
+**A helper that needs somebody tells its parent, once.** When a helper (`zeno docs agents`, "An
 agent's helpers") becomes blocked, becomes stuck, or goes idle without having posted since it last
 went to work, and stays that way for 10 seconds, its daemon tells the parent, once
-each time, from `@muster`. A parent at work, which a post would wake only once its turn ends, is
+each time, from `@zeno`. A parent at work, which a post would wake only once its turn ends, is
 told then instead, if the helper still needs it, and the notice says how long it has:
 
-    @muster: maple (p2w3r07bsd) is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for 12s. `muster pane read --pane maple` shows it and `muster pane send --pane maple --key <key>` answers it, or bring it forward with `muster pane show --pane maple` and ask the person. Muster says this once each time it blocks.
+    @zeno: maple (p2w3r07bsd) is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for 12s. `zeno pane read --pane maple` shows it and `zeno pane send --pane maple --key <key>` answers it, or bring it forward with `zeno pane show --pane maple` and ask the person. Zeno says this once each time it blocks.
 
 It goes in the group of exactly the two when there is one, else the one group both are in, and
 else a group made for them as a post between them would make it, so the parent's reply addressed to
 the helper lands beside it. A helper that posted to anybody, its parent or not, and then went idle
 is not reported, and neither is one waiting on its own work or on a helper of its own still at
 work. Going to work means a turn something new started: somebody typed into the pane, or a
-message for the helper from anybody but Muster came after its last post. A wake for messages it
-had already read, a daemon handing its pane over, or a notice from `@muster` is not going to work,
+message for the helper from anybody but Zeno came after its last post. A wake for messages it
+had already read, a daemon handing its pane over, or a notice from `@zeno` is not going to work,
 so a helper that reported is not reported again after one. After a daemon restart, the helper must
 do new work before it can raise an idle-without-posting notice.
 
@@ -540,18 +540,18 @@ the parent out, since this one told it; anybody else waiting on the helper is st
 A helper still at a dialog half an hour after it blocked has a parent that has not answered it,
 whether the parent was told and did nothing or was too busy to be told: often a parent that is
 itself waiting, or asleep in a wait, overnight. Only somebody at the helper's pane can answer it
-then, so you are told too, once for each time it blocks, from `@muster` in your group with the
+then, so you are told too, once for each time it blocks, from `@zeno` in your group with the
 helper, with the command that brings its pane forward. A helper whose dialog is answered first is
 never mentioned, nor one that has stopped reading, which its parent can restart. This is the only
 rule that tells you of a helper's block, so one block is one notice.
 
-When a parent's pane closes with helpers still open, the person is told once, by `@muster`, in the
+When a parent's pane closes with helpers still open, the person is told once, by `@zeno`, in the
 group they share with the parent, made for it when there is none:
 
-    @muster: 🤖 integrator closed; 3 of its helpers are still running, and are no longer quiet: 🤖 1, 🤖 2, 🤖 3. `muster pane show --helpers-of p1w3r07bsd` brings them forward.
+    @zeno: 🤖 integrator closed; 3 of its helpers are still running, and are no longer quiet: 🤖 1, 🤖 2, 🤖 3. `zeno pane show --helpers-of p1w3r07bsd` brings them forward.
 
 The notice comes from the helpers' daemon, which on a devenv is the laptop's human's, and arrives
-on the laptop from `@muster@devenv`. A devenv holds it until the laptop is linked, since a group
+on the laptop from `@zeno@devenv`. A devenv holds it until the laptop is linked, since a group
 made there before that would never reach the laptop. It names only the helpers still open when it
 is sent, so closing a tab that holds a parent and its helpers tells nobody, and neither does a daemon
 that stops, whose panes all come back with it.
@@ -590,7 +590,7 @@ how many and the `read` that clears it. There is no override: read, then post ag
 `/dev/null` still counts: the messages are read, and the wake waiting for them is dropped. The human
 is not held to it: the guard keeps a model from acting on a conversation it has not seen, and a person
 is not a model, reading in a window the daemon cannot see. Joins and leaves never count as unread,
-and neither does what `@muster` tells another member, such as your parent told that you are blocked:
+and neither does what `@zeno` tells another member, such as your parent told that you are blocked:
 nothing in it is context you need before you post. Your place in a group starts where you joined it;
 `log` shows what came before.
 
@@ -601,7 +601,7 @@ After that read the group is closed to it like any other it is not in. A member 
 its own is left nothing.
 
 `log --group G [--since N]` prints the group's log and moves nothing. With `--follow` it goes on
-printing each entry as it lands until interrupted, across Muster updating its daemon, and with
+printing each entry as it lands until interrupted, across Zeno updating its daemon, and with
 `--json` prints one line per entry. `--last N` prints only the newest N entries, and `--before N`
 only those below #N, so a long log reads a page at a time: when earlier entries are left out, the
 output ends with the command for the page before. `--last` with `--follow` prints that page and
@@ -615,7 +615,7 @@ tool call. Joins and leaves on their own print nothing, though your place still 
 A post can offer answers, which makes it a question. Each `--option` is one answer, at most six,
 each one line of at most 120 bytes and different from the others:
 
-    muster msg post --to @human --option "Run it now" --option "Skip it this round" \
+    zeno msg post --to @human --option "Run it now" --option "Skip it this round" \
       "Can you run ./dev --contract on 9b2f3d1? It needs a GUI session."
 
 `read` and `log` print the answers after the body, numbered, with the command that picks one:
@@ -623,7 +623,7 @@ each one line of at most 120 bytes and different from the others:
     --- review #44 | builder -> Alex (@human) ---
     Can you run ./dev --contract on 9b2f3d1? It needs a GUI session.
 
-    Answers (reply with `muster msg post --group review --answer 44:N`):
+    Answers (reply with `zeno msg post --group review --answer 44:N`):
     1. Run it now
     2. Skip it this round
     --- end review #44 | builder ---
@@ -662,7 +662,7 @@ then prints what a wake would say and exits 0. It returns at once if you already
 newer `wait` by the same participant ends the older, which exits 1, as does one whose participant
 leaves. So does one run from a pane that has since closed, within a second: a `Stop` hook may
 run `wait`, and its session cannot finish exiting while the hook runs. With `--timeout` it exits 5
-when nothing arrived. A wait survives Muster updating its daemon: it asks the new one and goes on
+when nothing arrived. A wait survives Zeno updating its daemon: it asks the new one and goes on
 waiting.
 
 **Do not run it in the foreground of an agent's turn**: that is the blocking loop this exists to
@@ -670,17 +670,17 @@ remove. It is for hooks and scripts.
 
 ## The human
 
-`@human` is the person at Muster's window, on the machine the app runs on. A message that wakes
+`@human` is the person at Zeno's window, on the machine the app runs on. A message that wakes
 them - addressed to `@human`, or unaddressed in a group whose policy rings them - raises a banner,
-and chatter between agents raises nothing. While Muster is in front the banner is Muster's own,
+and chatter between agents raises nothing. While Zeno is in front the banner is Zeno's own,
 over the panes: the group, who wrote, the message's first lines, and a field the human replies in
 with ⌘↩, which posts to that message's author as `@human`. A question's answers are buttons under
 it, which Tab reaches from the field: picking one fills the reply rather than sending it, and ⌘↩
 then posts the answer with anything written below it, as `--answer` does (Questions, above).
 Neither replying nor dismissing it reads the group, so a message posted to the human stays unread
-until they open the group. While Muster is not in front, the operating system's notification names
-the group and who wrote, or says the words of a lone message from `@muster`, since what Muster
-says is the reason for it, and so it does while Muster is in front with no window to draw its
+until they open the group. While Zeno is not in front, the operating system's notification names
+the group and who wrote, or says the words of a lone message from `@zeno`, since what Zeno
+says is the reason for it, and so it does while Zeno is in front with no window to draw its
 banner on. Choosing it, Open Conversation in a Conversations menu, ⌘⇧A, or the banner's Open
 shows the group's conversation, as `open` does.
 With no window open, the post says `@human (notified when a window opens)`, and the next window
@@ -689,29 +689,29 @@ to open notifies.
 An agent can tell the human something two ways, and they reach the person differently. A post
 that wakes the human raises the banner or the notification above, and waits unread in the group's
 conversation until they open it. Text an agent leaves in its own pane is seen only when somebody
-looks at that pane: Muster may notify that the agent is done (`[notifications]` in
-`~/.muster/config.toml`), but never with what it wrote. The human's reply is a post to the agent,
+looks at that pane: Zeno may notify that the agent is done (`[notifications]` in
+`~/.zeno/config.toml`), but never with what it wrote. The human's reply is a post to the agent,
 which wakes it as any post does (Being woken, above) in its own session, so that session holds
 the question and the answer both. Which way an agent should use is for your own skills to say,
-since Muster imposes no workflow.
+since Zeno imposes no workflow.
 
-`muster msg open --group G` opens the conversation in a pane to the right of the focused pane.
+`zeno msg open --group G` opens the conversation in a pane to the right of the focused pane.
 If there is no pane to split, it opens a tab. Pass `--left`, `--right`, `--up`, `--down`, `--tab`,
 `--floating`, or `--hidden` (plus optional `--pane REF` and `--daemon ID`) to choose where a new
 conversation goes. Opening a group again focuses its pane, including
 when it is hidden. The command prints the callsign. With `--json`, it prints the `pane`, `callsign`,
 and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
-`muster msg close [GROUP | --pane REF]` and Esc close a conversation pane (the named group's,
+`zeno msg close [GROUP | --pane REF]` and Esc close a conversation pane (the named group's,
 the named pane's, or the focused one). Both verbs need an open window.
-Reopen that pane with `muster pane reopen` to recover its draft. Moving the pane carries its draft
+Reopen that pane with `zeno pane reopen` to recover its draft. Moving the pane carries its draft
 with it.
 
-Muster reads messages for the human once the conversation pane has the keyboard in the focused
+Zeno reads messages for the human once the conversation pane has the keyboard in the focused
 window and its first page has arrived. The agent list marks the members of the focused conversation.
 This machine's daemon follows a group kept on a devenv as `review@devenv`. A pane running
 `log --follow` is an ordinary terminal and reads nothing for the human.
 
-The human posts from a conversation's message box, or with `muster msg post` from any shell of
+The human posts from a conversation's message box, or with `zeno msg post` from any shell of
 their own, which sends the same request. A question in the conversation draws its answers as
 buttons while it is asked of the human and unanswered. Tab from the message box reaches the newest
 one's, and Space or Return picks one, which fills the box as the banner's pick fills its reply:
@@ -723,14 +723,14 @@ the window shows is an envelope on the agent's row, with what is unread, and pre
 the conversation. A group holding something for you has a card in the Needs you strip. Every
 group you are in is under Conversations in the Window menu, and right-clicking an agent's row or
 its pane offers Conversations too, listing your one-to-one conversations with that agent. Each
-group there offers Open Conversation, Leave Group, which is `muster msg leave --group G`, and
-Delete Group, which is `muster msg group delete G` and asks first. A group kept on a devenv is
+group there offers Open Conversation, Leave Group, which is `zeno msg leave --group G`, and
+Delete Group, which is `zeno msg group delete G` and asks first. A group kept on a devenv is
 deleted there. A group of several members is in the Window menu only: an agent's menu cannot list
 it, because the window is told who a group's other member is only for a group of two.
 
 `who`, `read` and `log` show the human by name beside the address, `Alex (@human)`: the name is
-`human_name` in `~/.muster/config.toml`, or else your login name. The address an agent writes is
-still `@human`, and `--json` keeps it, with the name under `human_name`. A daemon no Muster
+`human_name` in `~/.zeno/config.toml`, or else your login name. The address an agent writes is
+still `@human`, and `--json` keeps it, with the name under `human_name`. A daemon no Zeno
 window has attached to shows `@human` alone.
 
 A program can post as the human through the daemon's API, as a phone's server does. Its post
@@ -777,29 +777,29 @@ by a group's policy, 3 no daemon to ask and none started, or one still starting 
 answered), 5 a wait that timed out, 6 a post that woke nobody live.
 
 A daemon that has just started cannot yet tell an agent's request from yours, so it refuses every
-verb but `who`, `log` and `groups` until it can, which is usually well under a second. `muster msg`
+verb but `who`, `log` and `groups` until it can, which is usually well under a second. `zeno msg`
 asks again for ten seconds before it gives up with exit 3.
 
-A verb run in a pane acts as that pane's agent, which `$MUSTER_PANE` names. One run under a
+A verb run in a pane acts as that pane's agent, which `$ZENO_PANE` names. One run under a
 harness's server that runs every session's commands, as Codex's shared app-server does, carries
 the environment of whichever session started the server, so it is refused, naming the server and
-what to do (`muster docs limits`). An agent the pane's agent started, such as a `claude -p` from
+what to do (`zeno docs limits`). An agent the pane's agent started, such as a `claude -p` from
 its shell, posts as the pane too, but its `read` and `wait` are refused, so its messaging hooks
 leave the pane's messages to the pane's own agent. A detached worker that received a valid
-`$MUSTER_PANE_TOKEN` from the pane's foreground agent (`muster-daemon delegate mint`) acts as the
+`$ZENO_PANE_TOKEN` from the pane's foreground agent (`zeno-daemon delegate mint`) acts as the
 pane's own agent for `post`, `read`, and `wait`, skipping the process-group walk; an invalid,
 revoked, or expired token is refused rather than ignored.
 
 ## Across machines
 
-A group is kept on the machine it was made on. While a Muster window is attached to your laptop's
+A group is kept on the machine it was made on. While a Zeno window is attached to your laptop's
 daemon and an SSH machine's, it links the two, and a group on either can be joined and posted to
 from the other:
 
     # on the laptop
-    muster msg join --name builder --group review
+    zeno msg join --name builder --group review
     # on the devenv
-    muster msg join --name critic --group review    # joined review@your-laptop as critic
+    zeno msg join --name critic --group review    # joined review@your-laptop as critic
 
 - **Names say which machine.** Each machine writes the other's members and groups with that
   machine's name: the laptop sees `critic@devenv`, the devenv sees `builder@your-laptop`. The
@@ -839,7 +839,7 @@ from the other:
   exits 0, not 6.
 - **A change with no answer may have happened.** When the other machine takes a post, join or
   leave and does not answer in time, it is refused as `unanswered`, exit 4: it may have landed
-  there. `muster msg log` says whether, so look before posting again. Until the group is heard
+  there. `zeno msg log` says whether, so look before posting again. Until the group is heard
   from again, `read` and `log` say it may be behind.
 - **A group's policy is its home's.** A post, join or leave from another machine is held to it
   as one made there is, and a refusal names members as you name them. A policy can name a
@@ -864,7 +864,7 @@ from the other:
   for you there: reading, waiting, joining, leaving, making a group, posting in a group kept
   elsewhere or in a new group of two, changing a group kept on the laptop, and anything about a
   group it holds nothing of. The laptop does it and answers in its own names, `review@devenv`
-  for the devenv's `review`. So `muster msg post --to <pane>` from a devenv shell reaches the
+  for the devenv's `review`. So `zeno msg post --to <pane>` from a devenv shell reaches the
   agent in that pane. With no link to the laptop up, these are refused, `human_elsewhere`,
   naming it.
 
@@ -887,13 +887,13 @@ with a delivery mode or override list also require protocol 1.20.
 An agent's post as `@human` requires protocol 1.20 on the receiving daemon so it can keep the
 agent's pane with the post. An older peer causes a refusal with `attribution_unsupported` in JSON.
 
-A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Muster
+A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Zeno
 that knows them, on this machine and, for a post, on the machine its group is kept on; an older
 one refuses, saying which, as `answers_unsupported` in `--json` for a post kept elsewhere. A member
 on a machine whose daemon is older reads a question without its answers, and a reply as its words
 alone.
 
-An agent in a pane on a machine whose daemon is older than this Muster is shown by its id and
+An agent in a pane on a machine whose daemon is older than this Zeno is shown by its id and
 machine, `p2w3r07bsd@devenv`, since that daemon does not say what its panes are called.
 
 A member removed from a group kept on another machine loses what it had left to read there if
@@ -902,7 +902,7 @@ its own daemon restarts first, since a copy of a group kept elsewhere is not wri
 
 When the agent in a pane names itself while a group its pane is in is kept on a machine that
 cannot be reached, that machine is asked again to hand the pane's place to the name when the link
-returns, even after a restart of either daemon. One whose daemon is older than this Muster takes
+returns, even after a restart of either daemon. One whose daemon is older than this Zeno takes
 the request as an ordinary join, which its policy may refuse: that group still lists the pane,
 and posts to it find nobody. `group add` there adds the agent by its new name.
 
@@ -910,7 +910,7 @@ A daemon links only to the machines a window attaches it to, so an agent on one 
 reach an agent or a group on another: messages cross from the laptop to each devenv and back,
 not between devenvs.
 
-A machine whose daemon is older than this Muster is not told of a delete at all, and keeps the
-group until Muster there is updated.
+A machine whose daemon is older than this Zeno is not told of a delete at all, and keeps the
+group until Zeno there is updated.
 `docs/mip/0004-agent-messaging.md` is the
 design and its order.

@@ -1,7 +1,7 @@
 id = "theme-list-command"
-question = "Where does Muster report which theme a name reaches and what it shadows?"
+question = "Where does Zeno report which theme a name reaches and what it shadows?"
 tags = ["theming", "packages", "cli"]
-paths = ["crates/muster-cli/src/themes.rs", "crates/muster-core/src/config/theme.rs"]
+paths = ["crates/zeno-cli/src/themes.rs", "crates/zeno-core/src/config/theme.rs"]
 
 [[revisions]]
 id = "wisjv7fn"
@@ -10,6 +10,6 @@ recorded_by = "other"
 level = "none"
 proposed_by = "other"
 reversibility = "two-way"
-answer = "`muster theme list`, a new verb, lists every theme name with the source of the one in use (built in, a package with its commit, or `~/.muster/themes/`), its path, what it shadows, and whether two packages offer the name with nothing of the person's over them. It reads the same layering the app's lookup reads, `theme_offers` in core."
+answer = "`zeno theme list`, a new verb, lists every theme name with the source of the one in use (built in, a package with its commit, or `~/.zeno/themes/`), its path, what it shadows, and whether two packages offer the name with nothing of the person's over them. It reads the same layering the app's lookup reads, `theme_offers` in core."
 why = "The owner's ruling asks theme lookup, like harness list and plugin list, to report provenance and shadowing, and no theme command existed to report it. Sharing one function with the app's lookup keeps what the list says and what a reload picks from disagreeing."
 review = "Overnight design decision for morning review"

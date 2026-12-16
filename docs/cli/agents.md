@@ -1,78 +1,78 @@
 # Running agents from a pane
 
-An agent in a Muster pane can make panes, start agents in them, and tell them what to do. It
-needs nothing but `$MUSTER_PANE`, `$MUSTER_SOCKET` and `$MUSTER_DAEMON_SOCKET`, which Muster
+An agent in a Zeno pane can make panes, start agents in them, and tell them what to do. It
+needs nothing but `$ZENO_PANE`, `$ZENO_SOCKET` and `$ZENO_DAEMON_SOCKET`, which Zeno
 already set.
 
 ## Before you start or message an agent
 
 Agents break these rules most often. The rest of this page covers waiting, reading, compacting,
-restarting and helpers in full, and `muster docs msg` covers messages.
+restarting and helpers in full, and `zeno docs msg` covers messages.
 
-- **Read `muster window` before you act.** The person may have closed, renamed or moved a pane
+- **Read `zeno window` before you act.** The person may have closed, renamed or moved a pane
   since you made it. If a machine reads `stale`, what the answer says of its panes is old.
-- **Call a pane by its callsign**, such as `otter`: the word that starts its line in `muster window`
+- **Call a pane by its callsign**, such as `otter`: the word that starts its line in `zeno window`
   and that the person sees in the agent list. When the person names a pane with one unfamiliar
-  word, it is almost always a callsign. Yours is `$MUSTER_CALLSIGN`.
-- **Tell an agent something with `muster msg post --to otter`, not `muster pane send`**, on this
+  word, it is almost always a callsign. Yours is `$ZENO_CALLSIGN`.
+- **Tell an agent something with `zeno msg post --to otter`, not `zeno pane send`**, on this
   machine or another. `pane send` types at the keyboard, and is for a prompt or dialog the agent is
   blocked on.
-- **Ask the person with `muster msg post --to @human`.** It notifies them, on the laptop when you
+- **Ask the person with `zeno msg post --to @human`.** It notifies them, on the laptop when you
   are on a devenv, and their answer wakes you.
 - **After posting, end your turn.** An answer wakes you. Exit 6 means no live agent heard the post,
-  so no answer is coming. Run the `muster msg read` a wake names before you post to that group
-  again. A wake that quotes the message and names no read is already read. `muster msg who` says
+  so no answer is coming. Run the `zeno msg read` a wake names before you post to that group
+  again. A wake that quotes the message and names no read is already read. `zeno msg who` says
   why an answer has not come.
-- **Do not poll or sleep in a loop.** Wait on an agent with `muster pane wait`, and for a helper's
-  message with `report --waiting`. To come back to something later, schedule it (`muster docs
+- **Do not poll or sleep in a loop.** Wait on an agent with `zeno pane wait`, and for a helper's
+  message with `report --waiting`. To come back to something later, schedule it (`zeno docs
   schedule`):
 
-      muster schedule add --in 20m --pane "$MUSTER_PANE" -- \
-        muster msg post --to "$MUSTER_PANE" 'Check the deploy now.'
+      zeno schedule add --in 20m --pane "$ZENO_PANE" -- \
+        zeno msg post --to "$ZENO_PANE" 'Check the deploy now.'
 
 - **Do not retry on exit 4.** What you asked for may already have happened, and sending it again
-  can give an agent your instruction twice. Look first, with `muster pane read` or `muster canvas
+  can give an agent your instruction twice. Look first, with `zeno pane read` or `zeno canvas
   read`. Only exit 3 proves that nothing happened.
 - **Make the agents you start for your own work with `--helper`, and `--name` each for its task**:
-  `muster pane new --helper --name "review the parser" --run claude`. A pane with no name takes the
+  `zeno pane new --helper --name "review the parser" --run claude`. A pane with no name takes the
   title its harness writes, which is often about the first message that woke it. Close a helper
   when its work is done.
-- **Fix a layout with `muster pane move`**, never by closing a working agent.
-- **Pass `--tab` when you rename a tab.** Without it, `muster tab rename` renames the tab the
-  person's keyboard is in. Yours is the `tab` on your own row of `muster window --json`.
+- **Fix a layout with `zeno pane move`**, never by closing a working agent.
+- **Pass `--tab` when you rename a tab.** Without it, `zeno tab rename` renames the tab the
+  person's keyboard is in. Yours is the `tab` on your own row of `zeno window --json`.
 - **Check that your own adapter reports** before relying on what it gives: your state, your context
   for compaction, and your session coming back after a restart.
 
-      muster window --json | jq -r '.panes[] | select(.pane == env.MUSTER_PANE) | .adapter'
+      zeno window --json | jq -r '.panes[] | select(.pane == env.ZENO_PANE) | .adapter'
 
-  For `silent`, ask the person to run `muster harness install <harness>`, which takes effect when
+  For `silent`, ask the person to run `zeno harness install <harness>`, which takes effect when
   your session restarts. `null` is normal until your first turn has ended, and `none` means your
   harness has no adapter.
 - **Show the person a plan, diff summary, diagram or table in a canvas**, and keep working while
-  they read it (`muster docs canvas`).
+  they read it (`zeno docs canvas`).
 - **Several agents working one question together is a council.** The `council` skill, which ships
-  beside Muster's own, covers taking part in one, directing it and convening it.
+  beside Zeno's own, covers taking part in one, directing it and convening it.
 
 ## Making a pane
 
 Make a pane below this one, running an agent:
 
-    A=$(muster pane new --down --run claude)
+    A=$(zeno pane new --down --run claude)
 
 `pane new` prints the callsign of the pane it made - `otter` - once the window has heard of it,
 which is what makes the next line possible, and what to tell another agent or the person to call
 it. `--json` adds its id, `{"pane": "p1w3r0ab2n", "callsign": "otter"}`, which a script that
 holds on to the pane after it closes should keep:
 
-    B=$(muster pane new --down --run claude)
-    muster msg post --to "$A" --file parser-brief.md
-    muster msg post --to "$B" 'read AGENTS.md, then write the tests'
+    B=$(zeno pane new --down --run claude)
+    zeno msg post --to "$A" --file parser-brief.md
+    zeno msg post --to "$B" 'read AGENTS.md, then write the tests'
 
 A message to a pane reaches the agent in it however long it is, and whenever the agent is ready:
-it is rung once it is idle at an empty prompt, reads the message whole with `muster msg read`,
+it is rung once it is idle at an empty prompt, reads the message whole with `zeno msg read`,
 and can answer with a message of its own that wakes you. Claude Code, Codex, OpenCode and
-Antigravity are rung, and never while a dialog is open (`muster docs limits`); `muster docs
-harnesses` says what Muster gets from each harness. `muster docs msg` is all of it. `pane send`, below, is the keyboard: for
+Antigravity are rung, and never while a dialog is open (`zeno docs limits`); `zeno docs
+harnesses` says what Zeno gets from each harness. `zeno docs msg` is all of it. `pane send`, below, is the keyboard: for
 answering a prompt, not for telling an agent something.
 
 Neither split moved the keyboard. Making a pane is not the same act as looking at one, and an
@@ -86,7 +86,7 @@ command exits, the pane drops to a shell.
 
 `--prompt` gives the agent a first prompt without anybody waiting for it to start:
 
-    A=$(muster pane new --down --run claude --prompt-file brief.md)
+    A=$(zeno pane new --down --run claude --prompt-file brief.md)
 
 The pane's daemon holds the prompt and types it into the agent's prompt, then presses Return,
 once the agent is idle at an empty prompt. That is after it has started, and after any dialog it
@@ -95,13 +95,13 @@ prints the callsign at once. The text goes in verbatim, several lines included, 
 `--prompt-file` reads the file, or stdin for `-`, on the machine the command runs on, less its
 trailing newlines, so a brief that exists only on the Mac reaches an agent made on a devenv. Both
 need `--run`, and only one of them may be given. A prompt not typed within 10 minutes is dropped,
-as is one whose pane closes first or whose program is not an agent Muster recognizes, and the
+as is one whose pane closes first or whose program is not an agent Zeno recognizes, and the
 daemon's log says which with a `pane.prompt.dropped` record. Typing your own text into the agent
-before Muster queues its first prompt also drops the held prompt, and so does a command that exits
+before Zeno queues its first prompt also drops the held prompt, and so does a command that exits
 before any agent starts in the pane.
 
 `--cwd` says where the new pane starts, and a relative path means what it means everywhere else:
-relative to the directory `muster` is running in. `muster pane new --cwd ../other-worktree` from
+relative to the directory `zeno` is running in. `zeno pane new --cwd ../other-worktree` from
 one worktree opens a pane in its sibling. With no `--cwd` the pane starts where the pane being
 split is, which is what the chord does, and `tab new` does the same with the pane it is made
 beside. A directory taken that way that has since been removed starts the pane at home instead,
@@ -110,11 +110,11 @@ for.
 
 ## Watching what they do
 
-    muster window --json | jq -r '.panes[] | select(.state == "blocked") | "\(.pane) \(.label)"'
+    zeno window --json | jq -r '.panes[] | select(.state == "blocked") | "\(.pane) \(.label)"'
 
 That is one look. To find out when an agent finishes, wait on it rather than looking again:
 
-    muster pane wait --pane p1w3r0ab2n --until idle,blocked --timeout 600
+    zeno pane wait --pane p1w3r0ab2n --until idle,blocked --timeout 600
 
 It blocks until the pane's agent is idle or blocked, prints the pane and its state -
 `p1w3r0ab2n  done` - and exits 0. `idle` is also met by `done`, which is an idle nobody has looked
@@ -123,19 +123,19 @@ finished, so the wait goes on until it has. A Claude Code whose turn ended with 
 still running is waiting on them, since a shell that ends starts its next turn, but for 10 minutes
 at most: the line saying so stays for as long as a shell lives, so after that the pane reads idle,
 its turn finished, which is what a dev server left running comes to. A wait the agent declared
-outlasts a turn Muster typed, a wake for a message or a compaction, since that turn is not its
+outlasts a turn Zeno typed, a wake for a message or a compaction, since that turn is not its
 work waking it. Where nothing is known to end it, from a harness whose own finished jobs do not
 wake it or once carried through such a turn, it lasts 10 minutes at most, and the pane then
 reads idle, its turn finished. One declared with `report --waiting "<what>" --until-exits <pid>`
 ends when that process exits instead, whatever turns come meanwhile, and the agent is then told so
-in a message from `@muster`, which wakes it: what a harness nothing else wakes when its work ends,
+in a message from `@zeno`, which wakes it: what a harness nothing else wakes when its work ends,
 Codex, declares. A process that has exited counts even while nobody has reaped it, and so does
 one whose pid another process has taken since, told apart by when each started. When waiting on a reviewer or helper, declare the sender instead:
 
-    "$MUSTER_DAEMON" report --waiting "review from otter" --until-message-from otter
+    "$ZENO_DAEMON" report --waiting "review from otter" --until-message-from otter
 
-That wait ends when Muster delivers a message from that pane, including one its hooks read, or
-when that pane closes. If a helper's launch command exits before an agent starts, Muster tells
+That wait ends when Zeno delivers a message from that pane, including one its hooks read, or
+when that pane closes. If a helper's launch command exits before an agent starts, Zeno tells
 the parent and removes the helper from waits on the same daemon. To wait on whichever of several
 helpers answers first, name them all, separated by commas or by giving the flag again
 (`--until-message-from otter,heron`). A message from any of them ends the wait. A helper that
@@ -153,10 +153,10 @@ condition.
 Add `--until-time` to any wait to give it a deadline, as a whole number and a unit (`30s`, `45m`,
 `2h`):
 
-    "$MUSTER_DAEMON" report --waiting "the two subagents" --until-time 45m
+    "$ZENO_DAEMON" report --waiting "the two subagents" --until-time 45m
 
-If you still hold the wait when that long has passed, Muster ends it and tells you in a message
-from `@muster`, which wakes you, so work that hangs does not leave you waiting for good. The
+If you still hold the wait when that long has passed, Zeno ends it and tells you in a message
+from `@zeno`, which wakes you, so work that hangs does not leave you waiting for good. The
 message says what had not happened: the process still running, or no message arrived. A wait with
 a deadline has no 10 minute limit. With `--until-exits` or `--until-message-from` the deadline
 lasts as long as that wait does; alone, it ends with the wait at your next turn, and nothing wakes
@@ -169,31 +169,31 @@ several agents.
 
 On a pane running no recognized agent, `pane wait` follows the displayed state (`working`,
 `blocked`, `idle`, `done`, or `error`), which comes from an OSC 7501 report or from the command
-the shell is running (`muster docs window`, Program status). So `cargo test` can be waited on with
+the shell is running (`zeno docs window`, Program status). So `cargo test` can be waited on with
 `--until done,error` whether or not it reports anything, once it runs past `[shell]
 command_done_after_seconds`. When neither says anything, `pane wait` sees `unknown`, as it does
 after a quicker command. On a pane running a recognized agent, `pane wait` always follows
 detector state (`hook > screen > process`), even when the harness manifest sets
 `trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait. When an
-agent pane's displayed OSC 7501 state differs from its detector state, `muster window` prints
-`(detector: <state>)` beside the row and `muster window --json` carries both `display_state` and
+agent pane's displayed OSC 7501 state differs from its detector state, `zeno window` prints
+`(detector: <state>)` beside the row and `zeno window --json` carries both `display_state` and
 `state`.
 
-An agent that has just started reads `unknown` for about three seconds, until Muster has read its
+An agent that has just started reads `unknown` for about three seconds, until Zeno has read its
 screen - and, when its manifest has an idle rule, until a rule first recognizes that screen, however
-long the launch takes (`muster docs window`) - so a wait started straight after `pane new --run`
-answers with what the agent opened on: `blocked` at Claude Code's folder-trust dialog, which `muster
+long the launch takes (`zeno docs window`) - so a wait started straight after `pane new --run`
+answers with what the agent opened on: `blocked` at Claude Code's folder-trust dialog, which `zeno
 pane send <pane> --key down --enter` answers, or `working` for an agent started with a first prompt, never
 an `idle` from before its screen counted.
 
 A wait also ends when the daemon holding its pane stops answering - a devenv over a dropped VPN -
 because nothing the agent does reaches the window until the daemon is back. It exits 4 at once
 rather than sitting out `--timeout`, since 5 would say the agent is still working and nobody can
-tell. Waiting changes nothing, so run it again once `muster window` shows that daemon `connected`.
+tell. Waiting changes nothing, so run it again once `zeno window` shows that daemon `connected`.
 
 A wait on a pane that is or goes `stuck` ends refused, with exit 1, saying which program stopped
 reading its input and how much it left unread: it gets nowhere until the program reads again, and
-nothing a wait does can make it. `muster pane restart`, below, ends it and resumes its session. That is true of a wait started on a pane already stuck.
+nothing a wait does can make it. `zeno pane restart`, below, ends it and resumes its session. That is true of a wait started on a pane already stuck.
 `--until reading` waits for it to read again instead: it is no state, and any state but `stuck`
 meets it, so a pane that is not stuck answers it at once. `--until stuck` waits for a pane to get
 stuck, and is answered by it.
@@ -201,30 +201,30 @@ stuck, and is answered by it.
 `--until` is a condition rather than an event, so a pane already there answers at once. After
 handing an idle agent work, wait for it to start before waiting for it to stop:
 
-    muster msg post --to p1w3r0ab2n --file brief.md
-    muster pane wait --pane p1w3r0ab2n --until working --timeout 60 &&
-      muster pane wait --pane p1w3r0ab2n --until idle,blocked
+    zeno msg post --to p1w3r0ab2n --file brief.md
+    zeno pane wait --pane p1w3r0ab2n --until working --timeout 60 &&
+      zeno pane wait --pane p1w3r0ab2n --until idle,blocked
 
 A Return or Esc sent to a blocked pane makes it read `working` at once, until its screen shows what
 came of the key. A dialog that ignores the key reads `blocked` again five seconds later, as it is,
-and a wait for `blocked` is answered by it. It keeps the time it first blocked at, so `muster
+and a wait for `blocked` is answered by it. It keeps the time it first blocked at, so `zeno
 window` counts from then, and neither its parent nor a window is told of it a second time.
 
 A wait can also end on how full an agent's context is, which is when an orchestrator wants to
 compact a worker rather than let it run out:
 
-    muster pane wait --pane p1w3r0ab2n --until idle --context 80
+    zeno pane wait --pane p1w3r0ab2n --until idle --context 80
 
 It ends once the agent says its context is at least 80% full, or once it is idle, whichever comes
 first. A wait given `--context` prints the context the agent last said beside the state, whichever
-ended it - `p1w3r0ab2n  working  83% context` - and `--json` adds it as `context_used`. Only a harness whose adapter reports its context can meet `--context` (`muster docs
+ended it - `p1w3r0ab2n  working  83% context` - and `--json` adds it as `context_used`. Only a harness whose adapter reports its context can meet `--context` (`zeno docs
 harnesses`), and a fresh session may not have said it yet, so a wait on a pane that has not says so
 on stderr as it begins and goes on waiting for the rest of what it was asked.
 
 To follow several agents at once, watch the window instead:
 
-    $ muster window --watch
-    p1w3r07bsd  unknown  ~/src/muster
+    $ zeno window --watch
+    p1w3r07bsd  unknown  ~/src/zeno
     p1w3r0ab2n  working  🤖 A
     p1w3r0cd4x  working  🤖 B
     p1w3r0ab2n  blocked  🤖 A
@@ -232,7 +232,7 @@ To follow several agents at once, watch the window instead:
 A line for every pane as it stands, then a line each time any of them changes state or closes,
 until you stop it. Each line is written when the change happens, so a `while read` loop or a
 `grep --line-buffered` acts on it straight away, and nothing that happens between two looks is
-missed. `--json` makes each line an object carrying `since`; `muster docs window` has the shape.
+missed. `--json` makes each line an object carrying `since`; `zeno docs window` has the shape.
 
 A daemon that stops answering gets a line of its own, `devenv  stale`, and another,
 `devenv  connected`, when it is back. Nothing about its panes arrives in between, so their last
@@ -240,16 +240,16 @@ lines are the last the window heard.
 
 `blocked` is an agent waiting on somebody. Answer it by name:
 
-    muster pane send --pane p1w3r0ab2n 'yes, go ahead' --enter
+    zeno pane send --pane p1w3r0ab2n 'yes, go ahead' --enter
 
-The pane can also come first, as `pane read` and `pane wait` take it: `muster pane send p1w3r0ab2n
+The pane can also come first, as `pane read` and `pane wait` take it: `zeno pane send p1w3r0ab2n
 'yes, go ahead' --enter` is the same send. With `--pane`, every word after the command is text. A
 send that names no pane is refused, so a pane's name written where the text goes is never typed into
 your own prompt instead; `--self` sends to the pane the command runs in, or outside a pane to the
 one the keyboard is on.
 
 `--enter` presses Return. Without it the text sits on the pane's prompt, which is what you want
-when a person should read it before it runs. On its own, `muster pane send --pane p1w3r0ab2n
+when a person should read it before it runs. On its own, `zeno pane send --pane p1w3r0ab2n
 --enter` presses Return and nothing else, which takes whatever a dialog has highlighted.
 
 Text is refused when the agent's prompt already holds something, a person's draft or a line left
@@ -263,23 +263,23 @@ shell.
 `--when-idle` holds the text until the agent is idle at an empty prompt, and then types it there
 and presses Return, the way `pane new --prompt` types a first prompt:
 
-    muster pane send --pane p1w3r0ab2n --when-idle --file next-step.md
+    zeno pane send --pane p1w3r0ab2n --when-idle --file next-step.md
 
 It exits 0 as soon as the pane's daemon holds the text, so a script or a schedule that runs it
-does not wait out the agent's turn. The text is typed verbatim, with no `[muster]` line around it
-and no conversation made for it; a message (`muster docs msg`) is what to use when the agent
+does not wait out the agent's turn. The text is typed verbatim, with no `[zeno]` line around it
+and no conversation made for it; a message (`zeno docs msg`) is what to use when the agent
 should be able to answer. The daemon gives the text up after 30 minutes and logs a
 `pane.prompt.dropped` record saying why. A pane holds one such text at a time, so a second
 `--when-idle` send is refused while the first waits, and for a moment after it is typed, until
-the daemon has seen the agent take it. A pane running no agent Muster recognizes is
+the daemon has seen the agent take it. A pane running no agent Zeno recognizes is
 refused at once. `--key`, `--append` and `--confirm` cannot be given with it, and `--enter`
 changes nothing, since Return is always pressed.
 
 A dialog or a menu - a folder-trust question, a plan to approve, an approval prompt - reads keys
 and ignores text, so a `2` or an arrow sent as text changes nothing there. `--key` presses one:
 
-    muster pane send --pane p1w3r0ab2n --key down --enter
-    muster pane send --pane p1w3r0ab2n --key esc
+    zeno pane send --pane p1w3r0ab2n --key down --enter
+    zeno pane send --pane p1w3r0ab2n --key esc
 
 A key is spelled as a keybinding in the config file is: `up`, `down`, `left`, `right`, `enter`,
 `esc`, `tab`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `f1` to `f12`,
@@ -294,9 +294,9 @@ are the harness's, and a list can wrap from its last option to its first.
 A key reaches a program outside a dialog too, encoded as a terminal encodes it for that program's
 modes. `--key shift+tab` is how one agent cycles another Claude Code's permission mode:
 
-    muster pane send --pane p1w3r0ab2n --key shift+tab
+    zeno pane send --pane p1w3r0ab2n --key shift+tab
 
-After a send with `--key`, Muster allows time for the gaps between keys. It then waits for a
+After a send with `--key`, Zeno allows time for the gaps between keys. It then waits for a
 visible text change followed by 100 ms of quiet. If no change appears, it returns after 300 ms.
 Continuous changes have a one-second limit after the key gaps. The wait watches the pane's
 visible text and cannot tell which key a change answers: in a send of several keys, a late redraw
@@ -307,25 +307,25 @@ Read the pane after moving a selection to check where it landed.
 Whether Return submits is the receiving harness's to decide, and exit 0 says the daemon took the
 text and the keys rather than that the agent heard them. Where that matters, ask:
 
-    muster pane send --pane p1w3r0ab2n 'yes, go ahead' --enter --confirm
+    zeno pane send --pane p1w3r0ab2n 'yes, go ahead' --enter --confirm
 
 `--confirm` reads the pane just before the send and again after it, and exits non-zero unless
 the text shows on the pane more times than it did before, or the pane changed and still shows
 it - so text the pane already showed does not confirm a send to a pane that did not change. A
 send of keys or Return alone has no text to find, and is confirmed once the pane changes at all. It costs a round trip and it proves arrival rather than submission;
-`muster docs limits` is what it does and does not catch. Exit 1 says the pane shows the text was
+`zeno docs limits` is what it does and does not catch. Exit 1 says the pane shows the text was
 not taken. Exit 4 says the pane changed without showing it, as it does after an agent takes a slash
 command, so read the pane before sending it again.
 
 Multi-line text is one send. It reaches the harness as a single paste rather than as a
 submission per line - though a harness may fold a long paste into a placeholder that waits for a
-person, which is one reason a brief goes by `muster msg post` instead.
+person, which is one reason a brief goes by `zeno msg post` instead.
 
 Text with quotes in it does not have to be quoted at all. `--file` sends what a file holds, and
 `-` sends what arrives on stdin:
 
-    muster pane send --pane p1w3r0ab2n --file brief.md --enter
-    muster pane send --pane p1w3r0ab2n - --enter <<'EOF'
+    zeno pane send --pane p1w3r0ab2n --file brief.md --enter
+    zeno pane send --pane p1w3r0ab2n - --enter <<'EOF'
     it's slot 3's turn: read brief.md and say "ready" when you have
     EOF
 
@@ -336,10 +336,10 @@ to a shell on another machine.
 
 ## Reading what they printed
 
-`muster window` says what state an agent is in and what it says it is working on. Neither of those
+`zeno window` says what state an agent is in and what it says it is working on. Neither of those
 is its output, and an agent that has stopped tells you it stopped rather than why:
 
-    muster pane read --pane p1w3r0ab2n
+    zeno pane read --pane p1w3r0ab2n
 
 The pane's text, newest row last, as far back as the window will go. `--rows 40` asks for the last
 forty rows it printed, which is what checking on somebody wants. It is a count and not a ceiling:
@@ -352,28 +352,28 @@ limit is gone for every read, and does not count.
 To collect what an agent reported when its turn ended, read the turn instead of guessing a
 count:
 
-    muster pane read --pane p1w3r0ab2n --turn
+    zeno pane read --pane p1w3r0ab2n --turn
 
 That is what the agent printed since it last went to work: from the first row that no longer reads
 as the screen did at that moment, to the last row with anything on it. The turn before it is left
 out, and so is the brief you sent, which the harness echoed before it started. A turn runs until
 the agent is idle again, so a dialog it stopped at along the way does not start another, and nor
-does a line Muster types into the agent for its own sake, such as the pane's name for the
+does a line Zeno types into the agent for its own sake, such as the pane's name for the
 session: the read still finds the agent's last answer. A wake for a message does start one, since
 what the agent does about the message is its answer. A pane whose agent has not gone to work
 since its daemon began watching it has no turn to read, and the read is refused saying so;
 `--rows` still answers. `--turn` and `--rows` are one or the other.
 
 How far back the window goes is the daemon's limit rather than a promise made here; see
-`muster docs limits`.
+`zeno docs limits`.
 
 To see why a pane reads the state it does, ask detection rather than its output:
 
-    muster pane detect --pane p1w3r0ab2n
+    zeno pane detect --pane p1w3r0ab2n
 
 That names the agent found in the pane and the manifest that read its screen, shows each rule
 that matched and the one that decided, and says what the pane publishes and where that came from.
-`muster pane capture` saves the screen to a file to judge later. `muster docs adapters` covers
+`zeno pane capture` saves the screen to a file to judge later. `zeno docs adapters` covers
 both, and writing a manifest with them.
 
 ## Compacting an agent
@@ -381,12 +381,12 @@ both, and writing a manifest with them.
 An agent near the end of its context can be compacted before it runs out, with what its summary
 should keep:
 
-    muster pane compact --pane p1w3r0ab2n keep the parser notes and the failing test
+    zeno pane compact --pane p1w3r0ab2n keep the parser notes and the failing test
 
 The daemon types the harness's own compact command at the agent's prompt - `/compact keep the
 parser notes and the failing test` for Claude Code - once the agent is idle and its prompt is
 empty, under the rules a message's ring is typed by, and never while it works. So an agent can
-compact itself: `muster pane compact` from inside its own pane, with no `--pane`, runs once its
+compact itself: `zeno pane compact` from inside its own pane, with no `--pane`, runs once its
 turn ends. Exit 0 says the daemon will type it, not that it has. A second compaction asked for
 before the first is typed replaces it.
 
@@ -399,10 +399,10 @@ A compaction stops the agent: nothing starts its next turn. `--then` gives it on
 at its next idle, empty prompt once the compaction has run, so an agent compacts and carries on in
 one command:
 
-    muster pane compact "keep the plan and the failing test" --then "carry on with step 3 of the plan"
+    zeno pane compact "keep the plan and the failing test" --then "carry on with step 3 of the plan"
 
 The focus and the follow-up prompt each accept up to 64 KiB after trimming surrounding whitespace.
-Keep the focus on one line. The follow-up can include line feeds, which Muster sends as a single
+Keep the focus on one line. The follow-up can include line feeds, which Zeno sends as a single
 bracketed paste followed by Return. The agent must enable bracketed paste to receive a multiline
 prompt. Both fields refuse other control characters.
 
@@ -417,7 +417,7 @@ an agent at rest, a wake for a message - an urgent one included - is held until 
 carry on with has been typed, so the agent reads its message after it has picked its work back up
 rather than in place of it.
 
-While a compaction or its prompt waits, `muster window` says so on the agent's row and what it
+While a compaction or its prompt waits, `zeno window` says so on the agent's row and what it
 waits for: `(compaction queued, waiting for its 1 sub-agent and its turn to end)`. `pane compact`
 says the same when the agent is not at its prompt. Claude Code's "Waiting for 1 background agent
 to finish" screen has a ready parent prompt at 2.1.318, so the child alone does not hold the
@@ -425,7 +425,7 @@ compaction. A parent still in its turn, a draft or a covering notice does.
 
 What follows the command is a focus, one line, for a harness that takes one. A harness that gives
 no way to compact it from its prompt, or takes no focus when given one, is refused with the reason
-(`muster docs harnesses` has which), and so is a pane running no agent.
+(`zeno docs harnesses` has which), and so is a pane running no agent.
 
 The window asks the same, with no focus: Compact Agent in the Pane menu, in a pane's and an agent
 row's right-click menu, and on the `compact_pane` action, which ships with no chord.
@@ -435,11 +435,11 @@ row's right-click menu, and on the `compact_pane` action, which ships with no ch
 A script deciding to compact an agent decides on what it read a moment ago, so a compaction can
 say what must still hold:
 
-    muster pane compact --pane otter --expect-session s-1 --unless-pending --operation full
+    zeno pane compact --pane otter --expect-session s-1 --unless-pending --operation full
 
-`--expect-session` names the session `muster window --json` gave the pane, and `--expect-no-session`
+`--expect-session` names the session `zeno window --json` gave the pane, and `--expect-no-session`
 asks for none. `--expect-context` names the pane's context generation, a number that rises each
-time its agent starts a new context, which the API gives as `Pane.context` (`muster docs api`).
+time its agent starts a new context, which the API gives as `Pane.context` (`zeno docs api`).
 `--unless-pending` refuses when a compaction, a clear or the prompt after one already waits. Each
 is checked when the daemon takes the request and again just before it types it: a request
 refused says which guard failed, as `guard session`, `guard context_generation` or
@@ -450,75 +450,75 @@ and after it was typed says so and types nothing again.
 `pane clear` takes the same flags. A request with any of them is refused, saying so, on a daemon
 too old to check them, rather than typed regardless.
 
-With `compact_at = 80` in the config file's `[plugins.compaction]`, Muster also compacts an agent
+With `compact_at = 80` in the config file's `[plugins.compaction]`, Zeno also compacts an agent
 once it reports its context 80% full, once each time it crosses that line. It is off unless the file
 says so (`docs/configuration.md`). `pane wait --context`, above, is the way to choose the moment
 yourself.
 
 ### Being told to compact, and setting it for one pane
 
-With `nudge_at = 60` in `[plugins.compaction]`, Muster posts the agent a message from `@muster`
+With `nudge_at = 60` in `[plugins.compaction]`, Zeno posts the agent a message from `@zeno`
 once its context is 60% full, once per crossing:
 
     Your context is 62% full, past the 60% this pane is set to be reminded at. If you have not
-    compacted since this was sent, compact yourself at your next clean break: `muster pane
-    compact <what to keep> --then <prompt to carry on>`. Muster compacts you itself at 85%.
+    compacted since this was sent, compact yourself at your next clean break: `zeno pane
+    compact <what to keep> --then <prompt to carry on>`. Zeno compacts you itself at 85%.
 
-A Codex agent is given `muster pane compact --then <prompt to carry on>`, since its compaction
+A Codex agent is given `zeno pane compact --then <prompt to carry on>`, since its compaction
 takes nothing to keep. It arrives as any message does, at the agent's next idle, empty prompt or
 when it next reads, and its last sentence is there only when a `compact_at` applies to the pane.
 The config file sets both thresholds for every agent, by harness and by directory
 (`docs/configuration.md`). A pane's own setting beats all of those, and anybody can set it, for
 their own pane or another:
 
-    muster pane compaction --nudge-at 55                 # this pane
-    muster pane compaction --pane otter --nudge-at 40 --compact-at 70
-    muster pane compaction --pane otter --compact-at-tokens 400000
-    muster pane compaction --pane otter --no-compact     # never compact otter unasked
-    muster pane compaction --pane otter --clear          # back to what the config says
+    zeno pane compaction --nudge-at 55                 # this pane
+    zeno pane compaction --pane otter --nudge-at 40 --compact-at 70
+    zeno pane compaction --pane otter --compact-at-tokens 400000
+    zeno pane compaction --pane otter --no-compact     # never compact otter unasked
+    zeno pane compaction --pane otter --clear          # back to what the config says
 
 So an agent that knows its task needs an early compaction sets its own line, and one that starts
 helpers sets theirs. Each flag changes one key and leaves the others as they were;
 `--compact-at-tokens` and `--nudge-at-tokens` set a threshold as a count of tokens, which fires
 beside the percent on whichever the context reaches first. `--no-nudge` and `--no-compact` turn a
 threshold off for the pane in both units whatever the config says, and `--clear` forgets all four
-of the pane's own settings. They are the `compaction` plugin's settings for that pane, so `muster
-plugin set --pane otter compaction.nudge_at 40` does the same (`muster docs plugins`). They last
-as long as the pane does: through a daemon restart, a newer Muster taking the pane over, and
-Reopen Pane. An older Muster taking the pane over drops them.
+of the pane's own settings. They are the `compaction` plugin's settings for that pane, so `zeno
+plugin set --pane otter compaction.nudge_at 40` does the same (`zeno docs plugins`). They last
+as long as the pane does: through a daemon restart, a newer Zeno taking the pane over, and
+Reopen Pane. An older Zeno taking the pane over drops them.
 
 With no flag it changes nothing and says what applies to the pane and where each came from:
 
-    $ muster pane compaction --pane otter
+    $ zeno pane compaction --pane otter
     compact at 85%, from the config file's [plugins.compaction]
-    nudge at 50%, from the config file's [[directory]] ~/src/muster
+    nudge at 50%, from the config file's [[directory]] ~/src/zeno
 
 `off` stands where a threshold is `"none"` or nothing sets it, and a line in tokens follows for
 each `_tokens` key anything sets. A nudge that will never be sent says why: its thresholds are not
-below the pane's compaction in the same unit, or the agent's harness gives Muster no way to compact
-it, which is OpenCode today. `--json` gives the same objects `muster window --json` carries on each
+below the pane's compaction in the same unit, or the agent's harness gives Zeno no way to compact
+it, which is OpenCode today. `--json` gives the same objects `zeno window --json` carries on each
 pane, `compact_at`, `nudge_at`, `compact_at_tokens` and `nudge_at_tokens`. A pane
-on a daemon from before Muster 0.25 has neither, and setting a pane's own is refused on a daemon
-from before Muster 0.31, which runs no plugin.
+on a daemon from before Zeno 0.25 has neither, and setting a pane's own is refused on a daemon
+from before Zeno 0.31, which runs no plugin.
 
 ## Clearing an agent
 
 An agent whose context holds nothing worth keeping can be cleared instead, which begins a new
 session in its harness:
 
-    muster pane clear otter --then "read brief-2.md and start"
+    zeno pane clear otter --then "read brief-2.md and start"
 
 The daemon types the harness's clear command, `/clear` for Claude Code and for Codex, the way it
 types a compaction: once the agent is idle at an empty prompt, never while it works, and with
 `--then` typed as its next prompt once the clear has run. The two share one place to wait, so a
-clear asked for while a compaction waits replaces it, and the other way round, and `muster window`
+clear asked for while a compaction waits replaces it, and the other way round, and `zeno window`
 shows a waiting clear as `compaction queued`. A harness that gives no way to clear it from its
-prompt is refused with the reason (`muster docs harnesses`), and so is a pane running no agent.
+prompt is refused with the reason (`zeno docs harnesses`), and so is a pane running no agent.
 
 The window asks the same, with no prompt to follow: Clear Context in a pane's and an agent row's
 right-click menu and in the Pane menu, greyed where the pane's daemon says its agent cannot be
 cleared, and on the `clear_pane` action, which ships with no chord since a clear throws the
-context away. `muster window --json` gives that answer as each agent's `clearable`.
+context away. `zeno window --json` gives that answer as each agent's `clearable`.
 
 Codex reports its new session only at the first prompt after a clear, so until that prompt the
 pane's `resume` still names the conversation the clear left, and a restart or a daemon restart in
@@ -529,7 +529,7 @@ that window brings the old one back. `--then` closes the window at once.
 An agent you glanced at when it finished reads `idle` from then on. To have it keep asking until
 you come back to it, as an email marked unread does, mark it:
 
-    muster pane unread otter
+    zeno pane unread otter
 
 It reads `done` again, in every window, and is among what the chord to the pane asking for you
 goes to, with no banner raised. The first look at it clears that, as it clears any finish: on a
@@ -537,27 +537,27 @@ pane you are looking at when you mark it, the first look after it has been off s
 window has lost the keyboard. Only an agent that reads `idle` can be marked; a busy one asks for
 you on its own when it next finishes or blocks. Choose Mark as Unread from the right-click menu
 of a pane or its agent row. The omni bar and the optional `core.mark_unread` keybinding act on
-the focused pane. In `muster window --json`, `markable_unread` says whether the agent can be
+the focused pane. In `zeno window --json`, `markable_unread` says whether the agent can be
 marked.
 
-`muster pane seen otter` does what the first look does, without anybody looking: the agent reads
+`zeno pane seen otter` does what the first look does, without anybody looking: the agent reads
 `idle` again in every window. On a pane with no finish to see it changes nothing.
 
 ## Restarting an agent
 
-    muster pane restart --pane p1w3r0ab2n
-    muster pane restart --pane p1w3r0ab2n --env HTTPS_PROXY=http://proxy:3128
+    zeno pane restart --pane p1w3r0ab2n
+    zeno pane restart --pane p1w3r0ab2n --env HTTPS_PROXY=http://proxy:3128
 
 This ends the agent in the pane and brings its session back in the same pane, by running what a
-daemon restart would: the `resume` on its row of `muster window --json`, which is its harness's
-resume with the flags the agent was started with (`muster docs harnesses`). It is the way out for
+daemon restart would: the `resume` on its row of `zeno window --json`, which is its harness's
+resume with the flags the agent was started with (`zeno docs harnesses`). It is the way out for
 an agent that is `stuck`, and it works on any agent whose session can be resumed, so a dozen
 agents can pick up a changed proxy without losing their conversations. `--env` sets a variable
 for the resumed agent alone, and can be given more than once. The pane keeps the variables with
 its resume while that agent runs, so a daemon restart or a reopen brings it back with them too;
 the next restart replaces them with its own `--env`, or none. Their values are kept in the
-daemon's state file, `~/.muster/daemon/<install>.state.json`, which only you can read, and never
-in `muster window`, the API or the run log.
+daemon's state file, `~/.zeno/daemon/<install>.state.json`, which only you can read, and never
+in `zeno window`, the API or the run log.
 
 The daemon first throws away what waits for the agent to read, in its own queue and in the
 terminal, since a stuck agent leaves kilobytes of it and its shell would run whatever is left as
@@ -568,7 +568,7 @@ seconds later, saying what it typed:
 
     p1w3r0ab2n  ended claude and typed: 'claude' '--model' 'opus' '--resume' 'b1c2d3'
 
-Then wait for the agent as for any you have just started, with `muster pane wait --until idle`.
+Then wait for the agent as for any you have just started, with `zeno pane wait --until idle`.
 A message waiting for the agent, or posted to it while it restarts, waits for the resumed one and
 rings it once it is idle. A compaction queued for it does not: `pane compact` asks again.
 The pane goes on showing the session and resume it was restarted with, so it can be restarted
@@ -580,7 +580,7 @@ session until it reports its own. A pane closed meanwhile reopens in the session
 A pane that reads `crashed` restarts too. Its agent is gone, so nothing is ended: the daemon
 types the resume the agent left at the pane's shell prompt, and the pane stops reading `crashed`
 as the restart is accepted. A crashed agent that had reported no session is refused, saying it
-crashed and left no session. `muster pane wait --until crashed` waits for a pane to crash.
+crashed and left no session. `zeno pane wait --until crashed` waits for a pane to crash.
 
 A pane whose agent has reported no session is refused with nothing ended, because there is
 nothing to resume; a harness's adapter is what reports the session. So is an agent whose harness
@@ -601,7 +601,7 @@ already decided.
 Three `pane new --down` in a row give a column of four, which is rarely what somebody asking for a
 grid meant. Moving fixes it without ending anything:
 
-    muster pane move --pane p1w3r0ab2n --onto p1w3r07bsd
+    zeno pane move --pane p1w3r0ab2n --onto p1w3r07bsd
 
 One verb, two outcomes, and which one you get depends on where the two panes already are. In the
 same tab they trade places. In different tabs the pane joins the other's tab, immediately after it.
@@ -610,7 +610,7 @@ where it wants an agent does not also have to know how it got there.
 
 To say exactly where, name a side of the other pane:
 
-    muster pane move --pane p1w3r0ab2n --onto p1w3r07bsd --down
+    zeno pane move --pane p1w3r0ab2n --onto p1w3r07bsd --down
 
 `--left`, `--right`, `--up` and `--down` put the pane on that side of the `--onto` pane, the two
 sharing the space it had, half each, in whichever tab it is in. That is how a side by side pair
@@ -618,8 +618,8 @@ becomes one above the other, and it is what dropping a pane on another pane's ed
 
 The two panes may be on different machines. A pane is a PTY its daemon owns, so it never changes
 machine; what a move changes is where it sits, and a tab is one tree over every machine it spans,
-so a devenv pane can go below a laptop pane. A machine running a muster-daemon older than this
-Muster cannot keep such a tree, and a move beside another machine's pane is refused there, saying
+so a devenv pane can go below a laptop pane. A machine running a zeno-daemon older than this
+Zeno cannot keep such a tree, and a move beside another machine's pane is refused there, saying
 which.
 
 `--pane` is the pane the command is running in when you leave it out, like everywhere else, so an
@@ -627,7 +627,7 @@ agent can ask to be put beside another one without looking up its own name.
 
 The second destination is a tab, named rather than pointed at through one of its panes:
 
-    muster pane move --pane p1w3r0ab2n --tab t1w3r07bsd
+    zeno pane move --pane p1w3r0ab2n --tab t1w3r07bsd
 
 The pane stays on its machine and changes which tab it is in. Where in the tab it lands is not
 said: in a tab spanning machines, or one the pane's machine has no panes in yet, it goes in as a
@@ -636,7 +636,7 @@ tab's last pane. `--onto` with a side is the flag that says exactly where.
 
 The third is a tab of its own, which is what pulling one busy agent out of a four-way split means:
 
-    muster pane move --pane p1w3r0ab2n --new-tab --name "the build"
+    zeno pane move --pane p1w3r0ab2n --new-tab --name "the build"
 
 One request, and nothing is created and destroyed on the way. The three destinations exclude each
 other, and `--name` only goes with `--new-tab`; the tab is unnamed without it and the window
@@ -646,7 +646,7 @@ arranging the window rather than going somewhere.
 Panes are not the only unit. A tab is the other way to make one, and the way to put work somewhere
 that does not belong in this tab at all:
 
-    C=$(muster tab new --run claude)
+    C=$(zeno tab new --run claude)
 
 It prints the pane it made, not the tab, because the pane is what the next line needs. The tab is
 made behind the one on screen, listed in the agent list, and the keyboard stays
@@ -654,7 +654,7 @@ where it was; `--focus` brings it on screen with the keyboard in it, as `cmd+t` 
 
 To change how much room a pane gets:
 
-    muster pane resize --pane p1w3r07bsd --right --by 0.2
+    zeno pane resize --pane p1w3r07bsd --right --by 0.2
 
 Saying nothing but the direction takes the same step a held-down chord takes. `--by` places the
 divider outright, as a share of what it divides, which is what a script wants: it cannot look at
@@ -662,7 +662,7 @@ the result and press again.
 
 To stop working shares out at all:
 
-    muster pane resize --pane p1w3r07bsd --equalize
+    zeno pane resize --pane p1w3r07bsd --equalize
 
 Every pane in the tab comes out the same size, however deeply the splits are nested, in one
 command. `--row` narrows it to the panes beside that one and `--column` to the panes above and
@@ -670,37 +670,37 @@ below it. None of the three takes a number, which is the point of them: the tab 
 many panes hang off each divider, and turning that into ratios is the part an agent cannot do by
 looking.
 
-`muster window --json` says whether it landed. Every pane on screen carries a `rect` with its
-share of the window, and `tabs[].layout` says how the tab splits - `muster docs window` has
+`zeno window --json` says whether it landed. Every pane on screen carries a `rect` with its
+share of the window, and `tabs[].layout` says how the tab splits - `zeno docs window` has
 both.
 
 ## Floating panes
 
-Open a shell over the current tab with `muster pane new --floating`. Add `--pane otter` to choose
-its tab. `muster pane float otter` lifts an existing terminal, canvas, or conversation out of the
-splits while keeping its contents and callsign. `muster pane tile otter` returns it to its former
+Open a shell over the current tab with `zeno pane new --floating`. Add `--pane otter` to choose
+its tab. `zeno pane float otter` lifts an existing terminal, canvas, or conversation out of the
+splits while keeping its contents and callsign. `zeno pane tile otter` returns it to its former
 split when the neighbors are still there, or adds a column at the right.
 
-    muster pane float otter --bounds 0.125 0.25 0.75 0.5
-    muster pane float otter --minimize
-    muster pane float otter --restore
-    muster pane float otter --raise
-    muster pane float otter --lower
+    zeno pane float otter --bounds 0.125 0.25 0.75 0.5
+    zeno pane float otter --minimize
+    zeno pane float otter --restore
+    zeno pane float otter --raise
+    zeno pane float otter --lower
 
 Bounds are fractions of the tab's content area, in x, y, width, height order, from the top left.
 
 A pane can also float over its window, where it stays on screen whichever tab the window shows.
-Create one directly with `muster pane new --floating --scope window` (optionally with
+Create one directly with `zeno pane new --floating --scope window` (optionally with
 `--rect X Y W H` and `--minimized`), or float an existing pane with
-`muster pane float otter --scope window` or `muster pane move otter --floating --scope window`.
+`zeno pane float otter --scope window` or `zeno pane move otter --floating --scope window`.
 Each floats over the window of the pane you name, or of the pane you run it in, unless `--window`
 says another.
-`muster pane float otter` refuses a pane that already floats over its window; add `--scope tab` to
+`zeno pane float otter` refuses a pane that already floats over its window; add `--scope tab` to
 float it over a tab instead.
-Change its rectangle with `muster pane set-rect otter --x X --y Y --width W --height H`, minimize
-or restore it with `muster pane move otter --minimized` / `--restore` (or `muster pane float`), and
-tile it back with `muster pane tile otter` or `muster pane move otter --tiled`. Bounds are
-fractions of the window's content area, and `muster window` lists window-scoped floats under
+Change its rectangle with `zeno pane set-rect otter --x X --y Y --width W --height H`, minimize
+or restore it with `zeno pane move otter --minimized` / `--restore` (or `zeno pane float`), and
+tile it back with `zeno pane tile otter` or `zeno pane move otter --tiled`. Bounds are
+fractions of the window's content area, and `zeno window` lists window-scoped floats under
 "floating over the window".
 Moving or resizing a float leaves the splits and their zoom intact. A minimized float keeps its
 tab and position in the stack. Focusing it restores it and brings it to the front. Use `pane hide`
@@ -709,14 +709,14 @@ to take the pane out of every window. With no window open, `pane new --floating`
 
 ## Out of sight
 
-An agent that runs helpers it talks to over `muster msg` can keep them out of the window, and out
+An agent that runs helpers it talks to over `zeno msg` can keep them out of the window, and out
 of the notifications:
 
-    W=$(muster pane new --hidden --quiet --run claude)
+    W=$(zeno pane new --hidden --quiet --run claude)
 
 `--hidden` makes the pane in a tab of its own that no window shows, on the machine of the pane it
 was split from. Nothing draws it, and its agent runs as any other does: `pane send`, `pane read`,
-`pane wait`, `pane compact` and `muster msg` reach it by name. `muster window` lists it after the
+`pane wait`, `pane compact` and `zeno msg` reach it by name. `zeno window` lists it after the
 window's own tabs, under `hidden`, and the agent list has it under a Hidden caption, which a click
 folds down to a count and the most urgent state among its panes. With the sidebar closed, Window >
 Hidden Panes lists the same panes with their states, and picking one brings it into the window
@@ -726,8 +726,8 @@ too, so a hidden agent's own helpers are hidden with it.
 
 A pane already open is hidden and brought back by name:
 
-    muster pane hide --pane p1w3r0ab2n
-    muster pane show --pane p1w3r0ab2n --focus
+    zeno pane hide --pane p1w3r0ab2n
+    zeno pane show --pane p1w3r0ab2n --focus
 
 `pane hide` with no `--pane` hides the pane it runs in. If that was the last pane of its tab the
 tab closes, and its name with it; the pane keeps its own. `pane show` puts a pane you hid back where
@@ -737,16 +737,16 @@ spanning machines, or with more panes in its hidden tab than the one you hid, it
 hidden tab holding the pane, whole, into this window, as it does a helper's. `pane move` takes it
 anywhere from there. Where it was is its daemon's to remember, so it survives the daemon
 restarting. The keyboard goes to it only with `--focus`. Going to a hidden pane any other way - its row, a notification, the chord to
-whatever is asking, `muster focus` - brings it back first. Hiding a hidden pane changes nothing
+whatever is asking, `zeno focus` - brings it back first. Hiding a hidden pane changes nothing
 and exits 0, and so does showing one that is not hidden, which with `--focus` goes to it.
 
 A whole tab is hidden the same way, from its right-click menu or by name:
 
-    muster tab hide --tab t1w3r07bsd
+    zeno tab hide --tab t1w3r07bsd
 
 `tab hide` with no `--tab` hides the tab the window's keyboard is in, as the menu item does, which
 need not be the tab it runs in: an agent putting its own tab away reads that tab's name from
-`muster window` and passes `--tab`. The tab is not taken apart: each machine holding part of it
+`zeno window` and passes `--tab`. The tab is not taken apart: each machine holding part of it
 keeps that part hidden, splits and name included, and its panes are listed with the other hidden
 ones. Showing any of them brings the whole tab back, after the window's
 other tabs. Hiding a hidden tab changes nothing and exits 0.
@@ -757,12 +757,12 @@ window attached to that devenv.
 
 `--quiet`, or later
 
-    muster pane quiet --pane p1w3r0ab2n
-    muster pane quiet --pane p1w3r0ab2n --off
+    zeno pane quiet --pane p1w3r0ab2n
+    zeno pane quiet --pane p1w3r0ab2n --off
 
 makes a pane raise nothing for you: no notification when it blocks or finishes or its program asks,
 and nothing for the chord to whatever is asking to land on. Its state still shows on its border,
-its row and in `muster window`, which marks it `(quiet)`. A message its agent addresses to you
+its row and in `zeno window`, which marks it `(quiet)`. A message its agent addresses to you
 still notifies, because addressing you was the agent's choice. Quiet and hidden are independent: a
 hidden pane that is not quiet still notifies, and going to it brings it back.
 
@@ -774,17 +774,17 @@ pane's row offers Show Pane.
 
 An agent that starts agents for its own work makes each one its helper:
 
-    W=$(muster pane new --helper --run claude)
+    W=$(zeno pane new --helper --run claude)
 
 `--helper` makes the new pane a helper of the pane the command runs in, its parent, and the pane's
 daemon keeps that on its record beside hidden and quiet, until `pane adopt` hands the helper to
 another pane. A helper is made hidden and quiet, in its parent's directory, and a parent's hidden
 helpers share one hidden tab: made with the first of them, each next one added as a column as wide
-as the rest, and named for the parent as it was called then, `🤖 integrator's helpers`. `muster
+as the rest, and named for the parent as it was called then, `🤖 integrator's helpers`. `zeno
 window` lists each helper under its parent rather than under `hidden`, and `--json` gives every
 pane a `parent`, so an agent finds its own helpers with
 
-    muster window --json | jq -r '.panes[] | select(.parent == env.MUSTER_PANE) | .pane'
+    zeno window --json | jq -r '.panes[] | select(.parent == env.ZENO_PANE) | .pane'
 
 `--shown` splits a helper beside its parent instead, as `pane new` does any pane, and it is still a
 helper. `--notify` lets it notify you as any pane does instead of making it quiet. A hidden helper
@@ -794,14 +794,14 @@ Outside every pane `--helper` is refused, since there is no pane for it to mean.
 
 A parent's helpers come forward together and go back together:
 
-    muster pane show --helpers-of integrator
-    muster pane hide --helpers-of integrator
+    zeno pane show --helpers-of integrator
+    zeno pane hide --helpers-of integrator
 
 `--helpers-of` takes the parent by name or id. `pane show` brings every hidden tab holding one of
 its helpers into this window, just after the tab holding the parent, or after the others when the
 parent's tab is not in this window, with the helpers arranged as they were, and the
 keyboard goes to the first of them only with `--focus`; a helper made while they are on screen
-joins them there. A helpers' tab that only Muster has named is named again then, for the parent as
+joins them there. A helpers' tab that only Zeno has named is named again then, for the parent as
 it is called now; a tab you renamed keeps your name. `pane hide` sends back every tab on screen
 that holds nothing but the parent's helpers, so a helper you moved into a tab beside other panes
 stays there, and `pane hide --pane` hides it alone. Showing
@@ -826,8 +826,8 @@ shown and under Hidden when hidden.
 
 A helper is quiet because its parent hears from it instead of you. When a helper becomes blocked or
 stuck, or goes idle without having posted since it last went to work, and stays so
-for 10 seconds, its daemon tells the parent once, in a message from `@muster` that says why and
-what answers it (`muster docs msg`), whether or not the helper is quiet. While the parent is at
+for 10 seconds, its daemon tells the parent once, in a message from `@zeno` that says why and
+what answers it (`zeno docs msg`), whether or not the helper is quiet. While the parent is at
 work it is told once its turn ends, and only if the helper still needs it: a parent approving its
 helpers' plans one after another is not told about dialogs it has already answered. A helper
 that posts its report and then goes idle is not reported. Nor is one waiting on its own work:
@@ -840,17 +840,17 @@ plain waits a harness's jobs are expected to end. An unrelated wake or compactio
 restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
 expire earlier and use the expiry notice below.
 
-A helper whose agent crashed (`muster docs window`) is told to its parent once, 10 seconds after
+A helper whose agent crashed (`zeno docs window`) is told to its parent once, 10 seconds after
 the crash. The notice gives the exit status and signal, the path to a macOS crash report or a systemd
-core dump if Muster found one, and `muster pane restart --pane <callsign>` if the agent reported a
-session to resume. Muster restarts nothing itself. `notify_crash = false` under `[plugins.helpers]`
+core dump if Zeno found one, and `zeno pane restart --pane <callsign>` if the agent reported a
+session to resume. Zeno restarts nothing itself. `notify_crash = false` under `[plugins.helpers]`
 turns the notice off.
 
 The helper's daemon checks whether a parent on another machine can hear it and holds the notice
 while the parent is busy. A long-wait notice gives the observation time in UTC. The helper may
 have finished by the time its parent reads the notice.
 
-Muster does not report a helper that goes idle after a compaction or a rename Muster typed, or
+Zeno does not report a helper that goes idle after a compaction or a rename Zeno typed, or
 after a compaction its harness started by itself while idle, as Claude Code does before its
 prompt cache expires: none of these counts as going to work. A helper whose declared wait ran
 out with nothing ending it is reported as that,
@@ -867,14 +867,14 @@ The relation is to the parent's pane, so an agent resumed in the same pane keeps
 the parent's pane closes, its helpers close with it: each one once it has spent 10 seconds with its
 agent idle or done, or with no agent in it. A helper that is working, waiting, blocked or stuck
 runs on until it is idle, and stops being quiet meanwhile, since nobody else is left to hear from
-it. You are told once, in a message from `@muster`, of the helpers
+it. You are told once, in a message from `@zeno`, of the helpers
 still running 10 seconds after their parent closed, and of none that closed with it. A helper's own
 helpers follow it the same way. Each closes as `pane close` closes a pane, so `pane reopen` brings
 it back in its session.
 
 The built-in `helpers` plugin sends these notices and requests orphan closure. If the plugin
 is disabled or fails to run, orphaned helpers stay open and can ask for you like other panes.
-`muster plugin status helpers` says what the plugin is doing.
+`zeno plugin status helpers` says what the plugin is doing.
 
 A helper you take over stays open until you close it. Bringing it forward does that, with `pane
 show --pane`, or `pane show --helpers-of` with the closed parent's id, which the notice names; so
@@ -885,8 +885,8 @@ when one opens and finds the parent on no machine.
 An agent that takes over another's work takes its helpers too, so that what they need reaches the
 agent that can act on it:
 
-    muster pane adopt otter
-    muster pane adopt --helpers-of integrator --parent heron
+    zeno pane adopt otter
+    zeno pane adopt --helpers-of integrator --parent heron
 
 `pane adopt` makes a helper, by name or id, a helper of the pane the command runs in, or of the pane
 `--parent` names, and prints a line saying whose helper each one is now. `--helpers-of` hands over
@@ -900,17 +900,17 @@ would have. Only a helper can be adopted, and its new parent cannot be the helpe
 its own helpers at any depth; each of these is refused before any helper is handed over.
 
 A helper is a pane started for its parent's own work. An agent you ask to start a peer, one that
-takes part of the work at its own level and answers to you, starts it with plain `muster pane
-new`. Muster never infers the relation, so a pane made from inside another pane is nobody's
+takes part of the work at its own level and answers to you, starts it with plain `zeno pane
+new`. Zeno never infers the relation, so a pane made from inside another pane is nobody's
 helper unless `--helper` said so.
 
 ## Bringing back a closed pane
 
 A pane closed by mistake can be brought back for an hour after it closed:
 
-    muster pane reopen --pane otter
-    muster pane reopen
-    muster pane reopen --list
+    zeno pane reopen --pane otter
+    zeno pane reopen
+    zeno pane reopen --list
 
 `--pane` takes the callsign or id the pane had when it closed; with no `--pane`, the pane closed
 most recently in this window comes back, or failing that the one closed most recently on any
@@ -919,7 +919,7 @@ can be reopened, so the parent comes back rather than a helper that closed just 
 back under its id, its callsign and its name, in the directory it was
 in, and where it was in its tab: exactly there when the tab has not changed, else beside a pane it
 was beside, else at the tab's end. A pane whose tab closed with it comes back in a new tab
-with the old tab's name. An agent whose harness reported its session (`muster docs harnesses`) is
+with the old tab's name. An agent whose harness reported its session (`zeno docs harnesses`) is
 started again in that session with the flags it ran with, as a daemon restart brings it back, and
 messages reach it again, since it is the same pane. What was on its screen is not kept. A pane that
 ran no agent, or whose agent reported no session, comes back as a shell.
@@ -943,22 +943,22 @@ again. It also takes back a helper there that is still running, or that you reop
 
 The window has it as Reopen Closed Pane in the Pane menu, on `cmd+shift+t`, with Recently Closed
 beside it listing each pane that can be reopened. A program reopens a pane with the API's
-`pane.reopen` (`muster docs api`).
+`pane.reopen` (`zeno docs api`).
 
 ## A pane that has gone dark
 
-A pane draws what a bridge feeds it, and a bridge dies with the connection carrying it. Muster
+A pane draws what a bridge feeds it, and a bridge dies with the connection carrying it. Zeno
 starts another one, and starts another after that if nothing dials - but it stops after a run of
-bridges that each die on sight, because at that point something outside Muster is in the way and
+bridges that each die on sight, because at that point something outside Zeno is in the way and
 spawning processes at it does not help. What is left is a pane that shows what it last painted
 and has an agent running behind it perfectly happily. What you type still reaches that agent; you
 just cannot see what it does with it:
 
-    muster pane reattach --pane p1w3r07bsd
+    zeno pane reattach --pane p1w3r07bsd
 
-That asks for a bridge, and it keeps the agent. `muster pane close` also gets the pane a fresh
+That asks for a bridge, and it keeps the agent. `zeno pane close` also gets the pane a fresh
 start, by ending what is running in it, which is rarely what somebody staring at a stuck agent
-wants. Quitting Muster ends no agent - Quit and Close Sessions is the one quit that does - and the
+wants. Quitting Zeno ends no agent - Quit and Close Sessions is the one quit that does - and the
 window that opens next gives every pane a bridge again, so quitting and reopening is a reattach of
 every pane at once.
 
@@ -972,18 +972,18 @@ fresh surface and the pane repaints.
 
 ## Moving around without a name
 
-    muster focus --next
-    muster focus --next-in-roster
-    muster focus --left
-    muster focus --place 3
-    muster focus --asking
-    muster focus --back
+    zeno focus --next
+    zeno focus --next-in-roster
+    zeno focus --left
+    zeno focus --place 3
+    zeno focus --asking
+    zeno focus --back
 
 `--next` and `--previous` walk every pane the window is showing and wrap, so between them they
 reach all of it. `--next-in-roster` and `--previous-in-roster` walk the agent list instead, a row
 at a time across tabs, as `cmd+ctrl+down` and `cmd+ctrl+up` do: a folded tab, hidden panes and
 helpers shown as pills have no row there, and are stepped over. The four directions are geometric and do not wrap. `--place` takes the number
-`muster window` prints beside each pane and goes to that pane, bringing its tab on screen. It is
+`zeno window` prints beside each pane and goes to that pane, bringing its tab on screen. It is
 not a press of `cmd+1` to `cmd+9`, whose meaning depends on the press before it.
 
 `--asking` goes to what most urgently asks for somebody, which is what `cmd+shift+a` does:
@@ -994,7 +994,7 @@ A recognized agent's own notifications are its state asking twice, so they do no
 
 It reaches a pane in any window: one in another open window brings that window forward, and one
 in a closed window's tab opens that window again onto it, as clicking the pane's notification
-does. Going to a pane counts as looking at it only while Muster is in front, so run it again for
+does. Going to a pane counts as looking at it only while Zeno is in front, so run it again for
 the next one there; with another app in front, it goes back to the same pane.
 
 `--back` goes to the pane the keyboard was on before and `--forward` goes again, through the same
@@ -1003,12 +1003,12 @@ keyboard lands on is in it, however it got there, so a step back can change tabs
 a pane that has closed is stepped over. Like `--asking`, it prints the pane it went to, and nothing
 at either end of the history, which still exits 0.
 
-Tabs step too, on their own axis - `muster tab focus --next` reaches the tabs behind whatever is on
+Tabs step too, on their own axis - `zeno tab focus --next` reaches the tabs behind whatever is on
 screen.
 
 ## Asking to be looked at
 
-    muster focus
+    zeno focus
 
 With no argument this focuses the pane the command is running in: its tab comes on screen and
 the keyboard lands there. It is the one thing in this vocabulary that reaches for a person's
@@ -1016,6 +1016,6 @@ attention rather than for a pane.
 
 ## No workflow is implied
 
-The commands above are an example of what these primitives allow, not a way of working Muster
-expects. Muster provides panes, states, names and this surface, and has no opinion about how you
+The commands above are an example of what these primitives allow, not a way of working Zeno
+expects. Zeno provides panes, states, names and this surface, and has no opinion about how you
 run your agents.

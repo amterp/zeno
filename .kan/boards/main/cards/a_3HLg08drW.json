@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797273225778,
   "creator": "Alexander Terp",
-  "description": "A Codex agent waiting with `report --waiting ... --until-exits \u003cpid\u003e --until-time 45m` received the notice that the process had exited twice, in consecutive turns, with the same group, number and body. `muster msg log` held one entry with that number, so it was one post delivered twice.\n\nLook at whether the post is handed over once as the end of the wait and again as an unread message, before the accepted prompt moves the read cursor. a_3B5soO3xa (an urgent post ringing a working Codex pane twice) may have the same cause.",
+  "description": "A Codex agent waiting with `report --waiting ... --until-exits \u003cpid\u003e --until-time 45m` received the notice that the process had exited twice, in consecutive turns, with the same group, number and body. `zeno msg log` held one entry with that number, so it was one post delivered twice.\n\nLook at whether the post is handed over once as the end of the wait and again as an unread message, before the accepted prompt moves the read cursor. a_3B5soO3xa (an urgent post ringing a working Codex pane twice) may have the same cause.",
   "id": "a_3HLg08drW",
   "position": "YzD",
   "provenance": "agent-approved",

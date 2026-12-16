@@ -2,7 +2,7 @@
 # Asks macOS who it holds responsible for a pane's program, and whether that pane may then
 # reach the local network. Records both.
 #
-# Builds four arrangements of Muster's shape around probe.swift, runs them at once, and writes
+# Builds four arrangements of Zeno's shape around probe.swift, runs them at once, and writes
 # the transcript to corpus/macos-<version>/. Findings read off it live in the observation file
 # of the same version, docs/observations/macos-<version>.md.
 #
@@ -19,7 +19,7 @@ build="$here/.build"
 # instead of over it - what changed between two versions is the thing worth seeing.
 version=$(sw_vers -productVersion)
 out="$repo/corpus/macos-$version"
-agent="dev.muster.tccprobe.agent"
+agent="dev.zeno.tccprobe.agent"
 plist="$HOME/Library/LaunchAgents/$agent.plist"
 
 # The one arm that leaves something behind on this machine, so it comes out however this exits.
@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 # Asking the same two questions of whatever shell this is, which is the case somebody hits
 # rather than a model of it: who macOS charges for this process, and whether it may reach the
-# local network. Run inside a Muster pane it answers "why does my agent get No route to host",
+# local network. Run inside a Zeno pane it answers "why does my agent get No route to host",
 # which is the question that produced this arm - and it needs no app, no bundle and no job.
 if [ "$mode" = "--here" ]; then
   gateway=$(route -n get default 2>/dev/null | awk '/gateway/{print $2}' || true)
@@ -50,7 +50,7 @@ if [ "$mode" = "--here" ]; then
     echo "#"
     echo "# Unlike the four arrangements this records one real process rather than a model of"
     echo "# one, so what it says is true of wherever it was run and nowhere else. Run in a"
-    echo "# Muster pane whose Muster has been relaunched, it is the reported failure itself."
+    echo "# Zeno pane whose Zeno has been relaunched, it is the reported failure itself."
     echo
     grep -v "^$" "$scratch/transcript.raw" | sed 's/^/  /'
   } > "$transcript"
@@ -70,7 +70,7 @@ swiftc -O "$here/probe.swift" -o "$build/probe-bare"
 # share a TCC subject, and a permission answered once for either would decide the other's
 # result - which is the whole of what the local-network half measures.
 #
-# NSLocalNetworkUsageDescription is here because Muster's own Info.plist carries it: macOS reads
+# NSLocalNetworkUsageDescription is here because Zeno's own Info.plist carries it: macOS reads
 # a usage string from the *responsible* process's bundle, so a bundle that declares none is not
 # the arrangement being proposed. LSBackgroundOnly, so nothing appears on screen or takes the
 # keyboard while this runs.
@@ -87,21 +87,21 @@ bundle() {
   <key>CFBundleIdentifier</key><string>$identifier</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSBackgroundOnly</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>A program running in a Muster pane wants to reach devices on your local network.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>A program running in a Zeno pane wants to reach devices on your local network.</string>
 </dict></plist>
 PLIST
   codesign -f -s - "$app" >/dev/null 2>&1
 }
 
-# Nothing of Muster's is signed or touched. Re-signing Muster is what revokes Muster's own
+# Nothing of Zeno's is signed or touched. Re-signing Zeno is what revokes Zeno's own
 # permissions, which is half of what this probe exists to explain.
-bundle Probe        dev.muster.tccprobe
-bundle ProbeSpawned dev.muster.tccprobe.spawned
-bundle ProbeOpened  dev.muster.tccprobe.opened
+bundle Probe        dev.zeno.tccprobe
+bundle ProbeSpawned dev.zeno.tccprobe.spawned
+bundle ProbeOpened  dev.zeno.tccprobe.opened
 
 # The card's own option: a bare binary started by a per-user launchd job rather than by the app.
 # `gui/<uid>` rather than a LaunchDaemon, because that is the domain a permission prompt can
-# appear in at all - and because an orphan reparented to launchd, which is what Muster leaves
+# appear in at all - and because an orphan reparented to launchd, which is what Zeno leaves
 # behind today, is not the same thing as a job launchd started.
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -139,7 +139,7 @@ transcript="$out/responsible-process.txt"
   echo "# by tools/tcc-probe/probe; read in docs/observations/macos-$version.md"
   echo "#"
   echo "# Four arrangements of one shape, differing only in what the daemon is and who starts"
-  echo "# it. 'child' is what Muster does today; the other three are the candidates on kan"
+  echo "# it. 'child' is what Zeno does today; the other three are the candidates on kan"
   echo "# a_29i4bxafd. The app exits about five seconds in, which is what 'app gone' names -"
   echo "# the launchagent arm never had it in its chain and is timed against the same moment."
   echo "#"

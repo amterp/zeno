@@ -5,11 +5,11 @@
   "column": "backlog-lo",
   "created_at_millis": 1797272981691,
   "creator": "Alexander Terp",
-  "description": "The bundle links the daemon app's former name to MusterDaemon.app, so that macOS still knows panes started under the old name. Once no pane started by Muster 0.33.0 or older can still be running, on any machine that updates from one, the link does nothing. Remove FORMER_DAEMON_BUNDLE, its link and its check from dev, the contract test the_bundle_links_the_daemons_former_name_to_its_application, and the paragraph in docs/architecture.md. Retire the Fencil decision former-daemon-app-link.",
+  "description": "The bundle links the daemon app's former name to ZenoDaemon.app, so that macOS still knows panes started under the old name. Once no pane started by Zeno 0.33.0 or older can still be running, on any machine that updates from one, the link does nothing. Remove FORMER_DAEMON_BUNDLE, its link and its check from dev, the contract test the_bundle_links_the_daemons_former_name_to_its_application, and the paragraph in docs/architecture.md. Retire the Fencil decision former-daemon-app-link.",
   "id": "a_3HLZefHIf",
   "position": "b6f",
   "provenance": "agent-approved",
-  "title": "Remove the MusterSessions.app link from the bundle",
+  "title": "Remove the ZenoSessions.app link from the bundle",
   "type": "chore",
   "updated_at_millis": 1797272981691,
   "history": [

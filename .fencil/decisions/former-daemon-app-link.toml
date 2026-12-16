@@ -11,12 +11,12 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-A relative link, Contents/Library/MusterSessions.app, to MusterDaemon.app. It is temporary: remove it
-once no pane started by Muster 0.33.0 or older can still be running.'''
+A relative link, Contents/Library/ZenoSessions.app, to ZenoDaemon.app. It is temporary: remove it
+once no pane started by Zeno 0.33.0 or older can still be running.'''
 why = '''
 Panes keep the app they were started under, and macOS refuses external drives and protected folders
-to those started under MusterSessions.app while nothing is at that name. In the measurement
-(docs/observations/macos-27.2.1.md), a link there made macOS judge panes already running as Muster
+to those started under ZenoSessions.app while nothing is at that name. In the measurement
+(docs/observations/macos-27.2.1.md), a link there made macOS judge panes already running as Zeno
 again. Nothing else tried reaches a running pane: without the link, each has to be closed and
 reopened, which ends what it runs.'''
 
@@ -29,12 +29,12 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-A relative link, Contents/Library/MusterSessions.app, to MusterDaemon.app. It is temporary: remove it
-once no pane started by Muster 0.33.0 or older can still be running.'''
+A relative link, Contents/Library/ZenoSessions.app, to ZenoDaemon.app. It is temporary: remove it
+once no pane started by Zeno 0.33.0 or older can still be running.'''
 why = '''
-Panes keep the app they were started under. While nothing is at MusterSessions.app, macOS judges each
+Panes keep the app they were started under. While nothing is at ZenoSessions.app, macOS judges each
 program in the panes started under it by its own path, and may refuse it external drives and protected
 folders. In the measurement (docs/observations/macos-27.2.1.md), a link there made macOS judge panes
-already running as Muster again. Nothing else tried reaches a running pane: without the link, each has
+already running as Zeno again. Nothing else tried reaches a running pane: without the link, each has
 to be closed and reopened, which ends what it runs.'''
 change = "Corrects the why: macOS may refuse these panes, and does not refuse every program in them. The answer is the same."

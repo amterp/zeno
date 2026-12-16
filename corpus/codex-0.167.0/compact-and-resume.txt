@@ -1,11 +1,11 @@
-What Codex 0.167.0 does with `/compact` typed as Muster types a line, with and without words
+What Codex 0.167.0 does with `/compact` typed as Zeno types a line, with and without words
 after it, and what `codex resume` runs with when given other flags than the session started with.
 
 Recorded 2026-11-11 on macOS 26.4.1 / arm64, codex-cli 0.167.0 from the Homebrew cask, logged in
 to a ChatGPT account, in a 100x30 pseudo-terminal driven by a scratch script built on
-tools/detection-capture.py's Capture, with no Muster in between. The folder was a fresh git
+tools/detection-capture.py's Capture, with no Zeno in between. The folder was a fresh git
 repository, trusted for the run with `-c projects=...`, written /tmp/capture here. Each line was
-written as Muster's writer types one: a bracketed paste and its Return in the same write. The
+written as Zeno's writer types one: a bracketed paste and its Return in the same write. The
 screens are cut to the lines that changed; the full ones, rendered, are the "codex 0.167.0
 compact" cases in corpus/conformance/agent-detection-recorded.json. rollout-compacted.jsonl is
 the session's rollout around the first compaction, its replacement history and rate limits cut.

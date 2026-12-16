@@ -1,5 +1,5 @@
 {
-  "concept": "muster.presentation.frame.fitted",
+  "concept": "zeno.presentation.frame.fitted",
   "source": "authored",
   "citation": "docs/architecture.md, durability: what can be written down is written down. A window's frame is written down the way its composition is, and both come back as a wish rather than a fact - a saved region may name a tab nobody holds, and a saved rectangle may name a display nobody has. kan a_28aKNgpuy raised it and settled that the shell reports the screens because only it can ask the platform, and the core decides because that is where a decision can be tested.",
   "why": "A rectangle saved on a desk monitor and reopened on a laptop alone is the case this exists for: the window lands mostly past the edge, or entirely off it, and a window whose title bar is off-screen cannot be dragged back by the person looking at it. The rule is a trade between two ways of being wrong. Refitting too eagerly moves a window somebody deliberately put half off a screen, every single launch. Refitting too rarely opens a window nobody can reach, which is worse and is silent - it looks exactly like a window that failed to open. So the test is whether the title bar can still be grabbed, and everything else follows from it.",

@@ -1,7 +1,7 @@
 id = "sidebar-machine-footer"
 question = "How does the agent list represent attached machines now that tabs are listed flat instead of grouped by machine?"
 tags = ["ui", "agent-list", "remote", "machines"]
-paths = ["Sources/MusterMac/Sidebar.swift", "Sources/MusterMac/MusterWindow.swift", "crates/muster-core/src/roster.rs", "crates/muster-seam/src/session/lifecycle.rs"]
+paths = ["Sources/ZenoMac/Sidebar.swift", "Sources/ZenoMac/ZenoWindow.swift", "crates/zeno-core/src/roster.rs", "crates/zeno-seam/src/session/lifecycle.rs"]
 
 [[revisions]]
 id = "ytqqlun7"
@@ -20,5 +20,5 @@ A single tab can hold panes from several machines, so per-machine section headin
   [[revisions.evidence]]
   by = "other"
   date = 2026-09-03
-  source = "docs/mip/0002-muster-tabs.md"
+  source = "docs/mip/0002-zeno-tabs.md"
   note = "MIP-2 Open Question 3 and kan a_2I6h18OU6 were settled during stages 3-4 with no owner quote."

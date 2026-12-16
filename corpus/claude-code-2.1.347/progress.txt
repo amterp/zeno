@@ -2,7 +2,7 @@ What Claude Code 2.1.347 reports as its OSC 9;4 progress, and what it draws just
 a turn runs, ends, is interrupted, and goes on in the background.
 
 Captured 2026-12-14 on macOS from one Claude Code session on Haiku 5.5 at low effort, in a 140-column,
-70-row Muster pane, by `muster pane capture` four times a second. That saves the screen a pane holds
+70-row Zeno pane, by `zeno pane capture` four times a second. That saves the screen a pane holds
 and not the bytes Claude Code wrote. `slow.py` sleeps for 25 seconds and prints one word, and
 `slower.py` sleeps for 60.
 

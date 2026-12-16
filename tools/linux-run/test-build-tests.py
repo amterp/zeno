@@ -13,21 +13,21 @@ TARGET = "aarch64-unknown-linux-musl"
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="muster-linux-pack-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="zeno-linux-pack-") as scratch:
         root = Path(scratch).resolve()
         tools = root / "tools"
         packer = tools / "linux-run" / "build-tests"
         packer.parent.mkdir(parents=True)
         shutil.copy2(REPO / "tools/linux-run/build-tests", packer)
         (root / "rust-toolchain.toml").symlink_to(REPO / "rust-toolchain.toml")
-        data = root / "deps/muster-daemon-data"
+        data = root / "deps/zeno-daemon-data"
         data.mkdir(parents=True)
         (data / "fixture").write_bytes(b"daemon data")
 
         debug = root / "target" / TARGET / "debug"
         debug.mkdir(parents=True)
         test = debug / "test-executable"
-        daemon = debug / "muster-daemon"
+        daemon = debug / "zeno-daemon"
         source = root / "fixture.c"
         source.write_text("int archive_fixture_function(void) { return 42; }\n")
         subprocess.run([str(REPO / "tools/zig"), "cc", "-target", "aarch64-linux-musl",
@@ -42,7 +42,7 @@ def main() -> None:
             "reason": "compiler-artifact",
             "executable": str(test),
             "profile": {"test": True},
-            "manifest_path": str(root / "crates/muster-daemon/Cargo.toml"),
+            "manifest_path": str(root / "crates/zeno-daemon/Cargo.toml"),
             "target": {"kind": ["test"], "name": "archive-fixture"},
         }
         cargo.write_text(f"#!/usr/bin/env python3\nprint({json.dumps(artifact)!r})\n")
@@ -59,10 +59,10 @@ def main() -> None:
                 assert b"archive_fixture_function\0" in payload, name
                 assert packed.getmember(name).mode == 0o751, name
                 assert executable.read_bytes() == original, name
-            assert packed.extractfile("deps/muster-daemon-data/fixture").read() == b"daemon data"
+            assert packed.extractfile("deps/zeno-daemon-data/fixture").read() == b"daemon data"
             manifest = packed.extractfile(f"target/{TARGET}/linux-run-manifest").read().decode()
             assert f"root\t{root}\n" in manifest
-            assert f"\t{test.relative_to(root)}\t-p muster-daemon --test archive-fixture\n" in manifest
+            assert f"\t{test.relative_to(root)}\t-p zeno-daemon --test archive-fixture\n" in manifest
     print("linux-run build-tests: archives drop debug info and keep symbols, modes, data and paths")
 
 

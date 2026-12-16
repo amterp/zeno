@@ -1,0 +1,701 @@
+import Foundation
+import Testing
+
+@testable import ZenoMac
+
+/// What somebody does in a window while a daemon is slow to answer the request before it.
+///
+/// Each test holds one request inside the core, as a stalled daemon would, and then acts as a
+/// person would in the meantime. The hold fails the test if it is ever reached on the main
+/// thread.
+@Suite("a window's actions while a daemon is slow", .ownsTheSeam)
+@MainActor
+struct WindowLaneTests {
+  private let a = PaneKey(daemon: "local", pane: "pane-a")
+  private let b = PaneKey(daemon: "local", pane: "pane-b")
+
+  @Test("Close Pane closes the pane the keyboard was on, whatever is clicked before it is sent")
+  func closePaneKeepsItsPane() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.closePane()
+    core.keyboard = (b, "tab-1")
+    Core.focus(shownPane: b.pane, daemonID: b.daemon)
+    core.release()
+
+    await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+    let close = core.sent.first { $0.payload.isClosePane }?.closePane
+    #expect(close?.paneID == a.pane)
+    #expect(close?.daemonID == a.daemon)
+  }
+
+  @Test("Close Tab closes the tab the keyboard was in, whatever tab is shown before it is sent")
+  func closeTabKeepsItsTab() async {
+    let core = HeldCore(keyboard: a, tab: "tab-a", holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.closeTab()
+    core.keyboard = (b, "tab-b")
+    Core.focus(tab: "tab-b")
+    core.release()
+
+    await until("the close being sent") { core.sent.contains { $0.payload.isCloseTab } }
+    #expect(core.sent.first { $0.payload.isCloseTab }?.closeTab.tabID == "tab-a")
+  }
+
+  @Test("an action waiting on a new pane is dropped once the keyboard is moved by hand")
+  func aWaitingActionIsDroppedAfterAClick() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+
+    var answered = false
+    var why: String?
+    Core.closePane {
+      why = $0
+      answered = true
+    }
+    core.keyboard = (b, "tab-1")
+    Core.focus(shownPane: b.pane, daemonID: b.daemon)
+    core.release()
+
+    await until("the close being answered") { answered }
+    #expect(why?.contains("Close Pane was not carried out") == true)
+    #expect(!core.sent.contains { $0.payload.isClosePane })
+    #expect(core.logged.contains { $0.event == "action.dropped" })
+  }
+
+  @Test("Close Pane straight after a split closes the pane the split made")
+  func anActionFollowsTheSplitBeforeIt() async {
+    let made = PaneKey(daemon: "local", pane: "pane-made")
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+
+    Core.closePane()
+    #expect(!core.sent.contains { $0.payload.isClosePane })
+    core.keyboard = (made, "tab-1")
+    core.release()
+
+    await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+    #expect(core.sent.first { $0.payload.isClosePane }?.closePane.paneID == made.pane)
+  }
+
+  @Test(
+    "an action for the keyboard's pane or tab never leaves naming none", arguments: Relative.all)
+  func relativeActionsAreSentNamed(action: Relative) async {
+    let core = HeldCore(keyboard: a, tab: "tab-a")
+    seam(core)
+    action.act()
+    await until("\(action.name) being sent") { !core.sent.isEmpty }
+    #expect(core.sent.count == 1)
+    #expect(core.sent.first.map(action.target) == action.expected)
+  }
+
+  @Test(
+    "an action for the keyboard's pane is not sent when no pane has it", arguments: Relative.all)
+  func relativeActionsNeedAKeyboard(action: Relative) async {
+    let core = HeldCore(keyboard: nil)
+    seam(core)
+    action.act()
+    await settled()
+    #expect(core.sent.isEmpty)
+    #expect(core.logged.contains { $0.event == "action.dropped" })
+  }
+
+  @Test(
+    "a pane brought on screen takes the keyboard only if it was not moved meanwhile",
+    arguments: Revealing.allCases, [false, true])
+  func aLateAnswerDoesNotTakeTheKeyboardBack(revealing: Revealing, clicked: Bool) async {
+    let shown = PaneKey(daemon: "remote", pane: "pane-shown")
+    let core = HeldCore(
+      keyboard: a, hidden: [shown.pane], holding: { revealing.isFirstRequest($0) },
+      answering: { request in
+        guard case .reopenPane = request.payload else { return nil }
+        var reopened = Zeno_Reopened()
+        reopened.daemonID = shown.daemon
+        reopened.paneID = shown.pane
+        return .reopened(reopened)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.speaking(for: "origin") { revealing.act(shown) }
+    await until("the slow request reaching the core") { core.sent.count == 1 }
+    #expect(core.sent.first.map(revealing.takesFocus) == false)
+
+    // Not as the window that asked: a click on a pane is counted whichever window sent it,
+    // since the core focuses a pane in the window holding it.
+    if clicked { Core.focus(shownPane: b.pane, daemonID: b.daemon) }
+    let before = core.sent.count
+    core.release()
+    await until("the slow request returning") { core.answered >= 1 }
+    await settled()
+
+    let after = core.sent.dropFirst(before)
+    if clicked {
+      #expect(after.isEmpty, "a late answer took the keyboard off the pane clicked")
+    } else {
+      #expect(after.count == 1)
+      #expect(after.first.map(revealing.focuses(shown)) == true)
+      #expect(after.first?.window == "origin")
+    }
+  }
+
+  @Test("a numbered press and the input around it reach the core in the order they were made")
+  func numberedPressesStayInOrder() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.pressNumberedChord(2)
+    Core.send(text: "x")
+    Core.pressNumberedChord(3)
+    Core.perform(.clearScreen, key: nil)
+    Core.pressNumberedChord(4)
+
+    #expect(
+      core.sent.dropFirst().map(\.payload.kind) == [
+        "press 2", "text", "press 3", "perform", "press 4",
+      ])
+  }
+
+  @Test("an action that waits its turn ends the numbered chord before it, at once")
+  func aQueuedActionEndsTheChord() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.quietPane(daemonID: a.daemon, paneID: a.pane)
+    #expect(core.sent.count == 1, "no press was made, so there was no chord to end")
+
+    Core.pressNumberedChord(2)
+    Core.quietPane(daemonID: a.daemon, paneID: a.pane)
+    Core.pressNumberedChord(3)
+    #expect(core.sent.dropFirst().map(\.payload.kind) == ["press 2", "end chord", "press 3"])
+  }
+
+  @Test("Restart Agent starts in turn and holds nothing behind it")
+  func restartDoesNotHoldTheLane() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact || $0.payload.isRestart })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+    Core.restartAgent(daemonID: a.daemon, paneID: a.pane, window: "") { _ in }
+    Core.quietPane(daemonID: b.daemon, paneID: b.pane)
+    #expect(core.sent.count == 1, "the restart passed the action before it")
+
+    core.release()
+    await until("the action after the restart being answered") { core.answered == 2 }
+    // The restart and the action after it leave on threads of their own, so which of the two the
+    // core hears first is not the lane's to say.
+    #expect(core.sent.first?.payload.kind == "compact")
+    #expect(Set(core.sent.dropFirst().map(\.payload.kind)) == ["restart", "quiet"])
+  }
+
+  @Test(
+    "Reconnect SSH holds nothing behind it, from the menu or a warning's button",
+    arguments: [false, true])
+  func reconnectingDoesNotHoldTheLane(fromWarning: Bool) async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isReconnect })
+    seam(core)
+    defer { core.releaseAll() }
+    if fromWarning {
+      var request = Zeno_Request()
+      request.reconnectSsh.daemonID = "remote"
+      let remedy = Problem.Remedy(title: "Reconnect SSH", request: request)
+      Core.remedy(
+        of: Problem(key: "ssh-slow:remote", severity: .warning, detail: "slow", remedy: remedy))
+    } else {
+      Core.reconnectSSH { _ in }
+    }
+    await until("the reconnect reaching the core") { core.sent.count == 1 }
+
+    // Close Pane follows the keyboard, so it also waits for anything that may move it.
+    Core.closePane()
+    await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+  }
+
+  @Test("a reopen holds only what would act on the pane it brings back")
+  func reopenHoldsOnlyWhatFollowsTheKeyboard() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isReopen })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.reopenPane(pane: "", window: "") { _ in }
+    await until("the reopen reaching the core") { core.sent.count == 1 }
+
+    Core.quietPane(daemonID: b.daemon, paneID: b.pane)
+    await until("the action that names its pane") { core.sent.count == 2 }
+    Core.closePane()
+    // Nothing to wait for: the lane is holding the close, and sending it is the failure.
+    try? await Task.sleep(nanoseconds: 20_000_000)
+    #expect(core.sent.count == 2, "Close Pane waits for the pane the reopen brings back")
+
+    core.release()
+    await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+  }
+
+  @Test("a reopen answered late leaves the keyboard on the pane a later split made")
+  func aLateReopenDoesNotTakeTheKeyboardFromASplit() async {
+    let core = HeldCore(
+      keyboard: a, holding: { $0.payload.isReopen },
+      answering: { request in
+        guard case .reopenPane = request.payload else { return nil }
+        var reopened = Zeno_Reopened()
+        reopened.daemonID = "local"
+        reopened.paneID = "pane-back"
+        return .reopened(reopened)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.reopenPane(pane: "", window: "") { _ in }
+    await until("the reopen reaching the core") { core.sent.count == 1 }
+    Core.split(side: "right")
+    await until("the split being answered") { core.answered == 1 }
+
+    core.release()
+    await settled()
+    #expect(!core.sent.contains { $0.payload.takesKeyboard })
+  }
+
+  @Test("a pane shown after a reopen takes the keyboard, though the reopen answers first")
+  func aLaterShowTakesTheKeyboardFromAnEarlierReopen() async {
+    let shown = PaneKey(daemon: "remote", pane: "pane-shown")
+    let core = HeldCore(
+      keyboard: a, hidden: [shown.pane], holding: { $0.payload.isShowPane },
+      answering: { request in
+        guard case .reopenPane = request.payload else { return nil }
+        var reopened = Zeno_Reopened()
+        reopened.daemonID = "local"
+        reopened.paneID = "pane-back"
+        return .reopened(reopened)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.reopenPane(pane: "", window: "") { _ in }
+    Core.showPane(daemonID: shown.daemon, paneID: shown.pane)
+    await until("the reopened pane taking the keyboard") {
+      core.sent.contains { $0.focusPane.paneID == "pane-back" }
+    }
+
+    core.release()
+    await settled()
+    #expect(core.sent.last?.focusPane.paneID == shown.pane)
+  }
+
+  @Test("what a located Close Pane sends keeps its turn ahead of what was asked after it")
+  func aLocatedCloseKeepsItsTurn() async {
+    let made = PaneKey(daemon: "local", pane: "pane-made")
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+
+    Core.keyboardPlace(for: "Close Pane") { place, _ in
+      if let place { Core.closePane(daemonID: place.pane.daemon, paneID: place.pane.pane) }
+    }
+    Core.quietPane(daemonID: b.daemon, paneID: b.pane)
+    core.keyboard = (made, "tab-1")
+    core.release()
+    await settled()
+    #expect(core.sent.map(\.payload.kind) == ["split", "close pane", "quiet"])
+    #expect(core.sent.first { $0.payload.isClosePane }?.closePane.paneID == made.pane)
+  }
+
+  @Test("the window's own Close Pane asks where the keyboard is in its turn")
+  func theKeyboardIsLocatedInTurn() async {
+    let made = PaneKey(daemon: "local", pane: "pane-made")
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+
+    var places: [WindowLane.KeyboardPlace?] = []
+    var refusals: [String] = []
+    let note: @MainActor @Sendable (WindowLane.KeyboardPlace?, String?) -> Void = { place, why in
+      places.append(place)
+      if let why { refusals.append(why) }
+    }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    #expect(places.map { $0?.pane } == [a], "nothing ahead of it, so it is answered at the press")
+
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    #expect(places.count == 1, "the pane a split is making is not known yet")
+    core.keyboard = (made, "tab-1")
+    core.release()
+    await settled()
+    #expect(places.last??.pane == made)
+
+    Core.split(side: "right")
+    await until("the second split reaching the core") { core.sent.count == 2 }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    Core.focus(shownPane: b.pane, daemonID: b.daemon)
+    core.release()
+    await settled()
+    #expect(places.count == 3 && places.last! == nil)
+    #expect(refusals.count == 1)
+    #expect(!core.sent.contains { $0.payload.isClosePane })
+  }
+
+  @Test("a closed window's waiting actions are not carried out")
+  func aClosedWindowForgetsItsActions() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.speaking(for: "origin") {
+      Core.compactPane(daemonID: "remote", paneID: "slow")
+      Core.closePane(daemonID: a.daemon, paneID: a.pane)
+    }
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.forgetLane(of: "origin")
+    core.release()
+    await until("the compact being answered") { core.answered == 1 }
+    try? await Task.sleep(nanoseconds: 20_000_000)
+    #expect(!core.sent.contains { $0.payload.isClosePane })
+  }
+
+  @Test(
+    "every daemon-waiting action returns at once and answers on the main actor",
+    arguments: Waiting.all)
+  func actionsLeaveTheMainThread(action: Waiting) async {
+    // The keyboard a shown pane takes afterwards is asked for on the main actor, and waits on no
+    // daemon in the core.
+    let core = HeldCore(keyboard: a, holding: { !$0.payload.isRead && !$0.payload.takesKeyboard })
+    seam(core)
+    defer { core.releaseAll() }
+    var answered = false
+    Core.speaking(for: "origin") {
+      action.act {
+        MainActor.preconditionIsolated()
+        answered = true
+      }
+    }
+    await until("\(action.name) reaching the core") { core.sent.count == 1 }
+    #expect(!answered)
+    #expect(core.sent.first?.window == "origin")
+    core.releaseAll()
+    await until("\(action.name) being answered") { answered }
+  }
+}
+
+// MARK: - what the tests do
+
+/// An action sent for "the keyboard's" pane or tab, and where the request names it.
+struct Relative: Sendable, CustomTestStringConvertible {
+  let name: String
+  let act: @MainActor @Sendable () -> Void
+  let target: @Sendable (Zeno_Request) -> String
+  let expected: String
+
+  var testDescription: String { name }
+
+  private static func pane(
+    _ name: String, _ act: @escaping @MainActor @Sendable () -> Void,
+    _ target: @escaping @Sendable (Zeno_Request) -> (String, String)
+  ) -> Relative {
+    Relative(
+      name: name, act: act,
+      target: {
+        let (daemon, pane) = target($0)
+        return "\(daemon)/\(pane)"
+      }, expected: "local/pane-a")
+  }
+
+  private static func tab(
+    _ name: String, _ act: @escaping @MainActor @Sendable () -> Void,
+    _ target: @escaping @Sendable (Zeno_Request) -> String
+  ) -> Relative {
+    Relative(name: name, act: act, target: target, expected: "tab-a")
+  }
+
+  static let all: [Relative] = [
+    pane("Close Pane", { Core.closePane() }, { ($0.closePane.daemonID, $0.closePane.paneID) }),
+    pane("Hide Pane", { Core.hidePane() }, { ($0.hidePane.daemonID, $0.hidePane.paneID) }),
+    pane(
+      "Compact Agent", { Core.compactPane() },
+      { ($0.compactPane.daemonID, $0.compactPane.paneID) }),
+    pane(
+      "Clear Context", { Core.clearAgent() },
+      { ($0.clearAgent_p.daemonID, $0.clearAgent_p.paneID) }),
+    pane("Quiet Pane", { Core.quietPane() }, { ($0.quietPane.daemonID, $0.quietPane.paneID) }),
+    pane("Zoom", { Core.zoom() }, { ($0.zoomPane.daemonID, $0.zoomPane.paneID) }),
+    pane(
+      "Equalize Panes", { Core.equalizePanes() },
+      { ($0.equalizePanes.daemonID, $0.equalizePanes.paneID) }),
+    pane(
+      "Resize Pane", { Core.resize(direction: "left") },
+      { ($0.resizePane.daemonID, $0.resizePane.paneID) }),
+    pane(
+      "Rename Pane", { Core.renamePane(name: "n") },
+      { ($0.renamePane.daemonID, $0.renamePane.paneID) }),
+    pane(
+      "Move Pane to New Tab", { Core.movePaneToNewTab() },
+      { ($0.arrangePane.daemonID, $0.arrangePane.paneID) }),
+    tab("Close Tab", { Core.closeTab() }, { $0.closeTab.tabID }),
+    tab("Hide Tab", { Core.hideTab() }, { $0.hideTab.tabID }),
+    tab("Rename Tab", { Core.renameTab(name: "n") }, { $0.renameTab.tabID }),
+    tab("Move Tab", { Core.moveTab(to: "window-2") }, { $0.moveTab.tabID }),
+  ]
+}
+
+/// A way of bringing a pane on screen with the keyboard on it.
+enum Revealing: CaseIterable, Sendable {
+  case showPane, showHelpers, reopen, goToHiddenPane, restoreFloat
+
+  @MainActor func act(_ pane: PaneKey) {
+    switch self {
+    case .showPane: Core.showPane(daemonID: pane.daemon, paneID: pane.pane)
+    case .showHelpers: Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane)
+    case .reopen: Core.reopenPane(pane: pane.pane, window: "") { _ in }
+    case .goToHiddenPane: Core.focus(daemonID: pane.daemon, paneID: pane.pane)
+    case .restoreFloat: Core.changeFloating(.restore, pane: pane) { _ in }
+    }
+  }
+
+  func isFirstRequest(_ request: Zeno_Request) -> Bool {
+    switch (self, request.payload) {
+    case (.showPane, .showPane), (.goToHiddenPane, .showPane), (.reopen, .reopenPane),
+      (.restoreFloat, .setFloatingPane):
+      true
+    case (.showHelpers, .showHelpers(let show)): !show.takeFocus
+    default: false
+    }
+  }
+
+  func takesFocus(_ request: Zeno_Request) -> Bool {
+    switch request.payload {
+    case .showPane(let show): show.takeFocus
+    case .showHelpers(let show): show.takeFocus
+    case .reopenPane(let reopen): reopen.takeFocus
+    case .setFloatingPane: false
+    default: true
+    }
+  }
+
+  /// Whether a request is the one that puts the keyboard on the pane brought back.
+  func focuses(_ pane: PaneKey) -> @Sendable (Zeno_Request) -> Bool {
+    { request in
+      switch (self, request.payload) {
+      case (.showHelpers, .showHelpers(let show)): show.takeFocus && show.paneID == pane.pane
+      case (.showHelpers, _): false
+      case (_, .focusPane(let focus)): focus.paneID == pane.pane && focus.daemonID == pane.daemon
+      default: false
+      }
+    }
+  }
+}
+
+/// An action whose answer can wait on a daemon.
+struct Waiting: Sendable, CustomTestStringConvertible {
+  let name: String
+  let act: @MainActor @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void
+
+  var testDescription: String { name }
+
+  private static let pane = PaneKey(daemon: "remote", pane: "pane-r")
+
+  static let all: [Waiting] = [
+    Waiting(name: "Resize") { done in
+      Core.resize(direction: "left", daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Zoom") { done in
+      Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Equalize") { done in Core.equalizePanes { _ in done() } },
+    Waiting(name: "Rename Pane") { done in
+      Core.renamePane(name: "n", daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Compact") { done in
+      Core.compactPane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Clear Context") { done in
+      Core.clearAgent(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Mark Unread") { done in
+      Core.markUnread(pane: pane) { _ in done() }
+    },
+    Waiting(name: "Hide Pane") { done in
+      Core.hidePane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Show Pane") { done in
+      Core.showPane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Show Helpers") { done in
+      Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Hide Helpers") { done in
+      Core.hideHelpers(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Quiet") { done in
+      Core.quietPane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Close Pane") { done in
+      Core.closePane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Remove from Tab") { done in
+      Core.removeFromTab(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+    },
+    Waiting(name: "Pane Color") { done in
+      Core.setPaneColor("blue", pane: pane, window: "") { _ in done() }
+    },
+    Waiting(name: "Rename Tab") { done in
+      Core.renameTab(name: "n", tabID: "tab-r") { _ in done() }
+    },
+    Waiting(name: "Close Tab") { done in Core.closeTab(tabID: "tab-r") { _ in done() } },
+    Waiting(name: "Hide Tab") { done in Core.hideTab(tabID: "tab-r") { _ in done() } },
+    Waiting(name: "Move Tab") { done in
+      Core.moveTab("tab-r", to: "window-2") { _ in done() }
+    },
+    Waiting(name: "Tab Color") { done in
+      Core.setTabColor("blue", tabID: "tab-r", window: "") { _ in done() }
+    },
+    Waiting(name: "Arrange onto a pane") { done in
+      Core.arrange(pane: pane, onto: PaneKey(daemon: "remote", pane: "other")) { _ in done() }
+    },
+    Waiting(name: "Arrange into a tab") { done in
+      Core.arrange(pane: pane, intoTab: "tab-r") { _ in done() }
+    },
+    Waiting(name: "Move Pane to New Tab") { done in
+      Core.movePaneToNewTab(pane) { _ in done() }
+    },
+    Waiting(name: "Upgrade") { done in Core.upgradeZeno { _ in done() } },
+    Waiting(name: "Restart Agent") { done in
+      Core.restartAgent(daemonID: pane.daemon, paneID: pane.pane, window: "") { _ in done() }
+    },
+    Waiting(name: "Reopen Pane") { done in
+      Core.reopenPane(pane: pane.pane, window: "") { _ in done() }
+    },
+  ]
+}
+
+// MARK: - the core they act on
+
+/// A core that records what it is asked, says where the keyboard is, and holds the requests a
+/// test names until the test lets each go.
+private final class HeldCore: Dispatcher, @unchecked Sendable {
+  private let lock = NSLock()
+  private var recorded: [Zeno_Request] = []
+  private var returned = 0
+  private var place: (PaneKey, String)?
+  private let hidden: [String]
+  private let gate = DispatchSemaphore(value: 0)
+  private let holding: @Sendable (Zeno_Request) -> Bool
+  private let answering: @Sendable (Zeno_Request) -> Zeno_Response.OneOf_Payload?
+
+  init(
+    keyboard: PaneKey?, tab: String = "tab-1", hidden: [String] = [],
+    holding: @escaping @Sendable (Zeno_Request) -> Bool = { _ in false },
+    answering: @escaping @Sendable (Zeno_Request) -> Zeno_Response.OneOf_Payload? = { _ in nil }
+  ) {
+    place = keyboard.map { ($0, tab) }
+    self.hidden = hidden
+    self.holding = holding
+    self.answering = answering
+  }
+
+  var keyboard: (PaneKey, String)? {
+    get { lock.withLock { place } }
+    set { lock.withLock { place = newValue } }
+  }
+
+  /// Everything asked that is neither a log record nor a read.
+  var sent: [Zeno_Request] {
+    lock.withLock { recorded }.filter { !$0.payload.isRead && !$0.payload.isLog }
+  }
+
+  var logged: [Zeno_LogRecord] {
+    lock.withLock { recorded }.compactMap {
+      if case .logRecord(let record) = $0.payload { record } else { nil }
+    }
+  }
+
+  /// How many of the requests `sent` counts have been answered.
+  var answered: Int { lock.withLock { returned } }
+
+  func dispatch(_ bytes: [UInt8]) -> [UInt8] {
+    var response = Zeno_Response()
+    response.ok = Zeno_Ok()
+    guard let request = try? Zeno_Request(serializedBytes: bytes) else { return [] }
+    lock.withLock { recorded.append(request) }
+    if case .readWindow = request.payload {
+      if let (pane, tab) = keyboard {
+        response.payload = windowShowing(keyboard: pane, tab: tab, hidden: hidden)
+      } else {
+        response.window = Zeno_Window()
+      }
+      return (try? response.serializedBytes()) ?? []
+    }
+    if holding(request) {
+      if Thread.isMainThread {
+        Issue.record("a daemon wait reached the main thread: \(request.payload.kind)")
+      } else {
+        gate.wait()
+      }
+    }
+    if let payload = answering(request) { response.payload = payload }
+    if !request.payload.isLog { lock.withLock { returned += 1 } }
+    return (try? response.serializedBytes()) ?? []
+  }
+
+  func release() { gate.signal() }
+
+  func releaseAll() {
+    for _ in 0..<64 { gate.signal() }
+  }
+}
+
+extension Zeno_Request.OneOf_Payload? {
+  fileprivate var kind: String {
+    switch self {
+    case .pressNumberedChord(let chord): "press \(chord.press)"
+    case .endNumberedChord: "end chord"
+    case .sendText: "text"
+    case .performOnPane: "perform"
+    case .compactPane: "compact"
+    case .restartAgent: "restart"
+    case .quietPane: "quiet"
+    case .closePane: "close pane"
+    case .splitPane: "split"
+    case .readWindow: "read window"
+    case .logRecord: "log"
+    default: "other"
+    }
+  }
+
+  fileprivate var isRead: Bool { kind == "read window" }
+  fileprivate var isLog: Bool { kind == "log" }
+  fileprivate var isCompact: Bool { kind == "compact" }
+  fileprivate var isRestart: Bool { kind == "restart" }
+  fileprivate var isQuiet: Bool { kind == "quiet" }
+  fileprivate var isClosePane: Bool { kind == "close pane" }
+  fileprivate var isCloseTab: Bool { if case .closeTab = self { true } else { false } }
+  fileprivate var isSplit: Bool { if case .splitPane = self { true } else { false } }
+  fileprivate var isReopen: Bool { if case .reopenPane = self { true } else { false } }
+  fileprivate var isReconnect: Bool { if case .reconnectSsh = self { true } else { false } }
+  fileprivate var isShowPane: Bool { if case .showPane = self { true } else { false } }
+  fileprivate var takesKeyboard: Bool {
+    switch self {
+    case .focusPane: true
+    case .showHelpers(let show): show.takeFocus
+    default: false
+    }
+  }
+}

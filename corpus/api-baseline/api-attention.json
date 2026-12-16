@@ -2,11 +2,11 @@
   "concept": "api-attention",
   "source": "authored",
   "citation": "docs/mip/0010-api-for-other-tools.md, section 4 (attention and presence)",
-  "why": "TOPIC_ATTENTION is what waits on the human now, as state rather than as a record of notifications: each pane asking for them, each unread message that would ring them, and their presence at the desk as Muster's app reports it. A client that restarts finds everything still waiting, with or without the app. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
+  "why": "TOPIC_ATTENTION is what waits on the human now, as state rather than as a record of notifications: each pane asking for them, each unread message that would ring them, and their presence at the desk as Zeno's app reports it. A client that restarts finds everything still waiting, with or without the app. Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {
       "name": "with no app, a blocked agent and a message for the human wait in the snapshot",
-      "why": "Attention accumulates with Muster's app not running, so a program on its own can show what waits on the owner: the pane asking and why, and each group's unread count with the messages waiting. With no app there is no presence, which reads as nothing known (MIP-10, section 4).",
+      "why": "Attention accumulates with Zeno's app not running, so a program on its own can show what waits on the owner: the pane asking and why, and each group's unread count with the messages waiting. With no app there is no presence, which reads as nothing known (MIP-10, section 4).",
       "given": {"daemon": {"detecting": true}},
       "expect": {
         "conversation": [

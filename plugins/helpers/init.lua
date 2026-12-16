@@ -25,20 +25,20 @@ local function note(pane, need, now_ms, called)
   if kind == "waiting" then
     local deadline = ""
     if pane.wait.deadline_ms and pane.wait.deadline_ms > now_ms then
-      deadline = " Muster ends the wait and wakes it in "
+      deadline = " Zeno ends the wait and wakes it in "
         .. span(pane.wait.deadline_ms - now_ms) .. ", at the deadline it gave."
     end
     return string.format(
       "%s had been waiting on %s for %s at %s.%s "
-        .. "`muster pane read --pane %s --turn` shows its last turn. Check whether it still needs help. "
-        .. "Muster says this once for each declared wait.",
+        .. "`zeno pane read --pane %s --turn` shows its last turn. Check whether it still needs help. "
+        .. "Zeno says this once for each declared wait.",
       named, pane.wait.reason, held, os.date("!%Y-%m-%dT%H:%M:%SZ", now_ms // 1000), deadline, at)
   elseif kind == "blocked" then
     return string.format(
       "%s is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for %s. "
-        .. "`muster pane read --pane %s` shows it and `muster pane send --pane %s --key <key>` answers it, "
-        .. "or bring it forward with `muster pane show --pane %s` and ask the person. "
-        .. "Muster says this once each time it blocks.",
+        .. "`zeno pane read --pane %s` shows it and `zeno pane send --pane %s --key <key>` answers it, "
+        .. "or bring it forward with `zeno pane show --pane %s` and ask the person. "
+        .. "Zeno says this once each time it blocks.",
       named, held, at, at, at)
   elseif kind == "crashed" then
     local crash = pane.crash
@@ -53,21 +53,21 @@ local function note(pane, need, now_ms, called)
     end
     local next = crash.resumes
       and string.format(
-        "`muster pane restart --pane %s` resumes its session; nothing restarts it unasked.", at)
+        "`zeno pane restart --pane %s` resumes its session; nothing restarts it unasked.", at)
       or "It had reported no session, so nothing can resume it: start an agent in its pane, "
         .. "or close it."
     return string.format(
       "%s crashed %s ago: its agent (%s) is gone, and %s.%s "
-        .. "`muster pane read --pane %s` shows what it left on its screen. %s "
-        .. "Muster says this once for each crash.",
+        .. "`zeno pane read --pane %s` shows what it left on its screen. %s "
+        .. "Zeno says this once for each crash.",
       named, held, crash.harness, how, report, at, next)
   elseif kind == "stuck" then
     local reason = pane.unread_input
       and string.format("%s left %d bytes unread", pane.unread_input.program, pane.unread_input.bytes)
       or "nothing reaches it until somebody interrupts it"
     return string.format(
-      "%s has stopped reading its input: %s. `muster pane restart --pane %s` ends it and "
-        .. "resumes its session. Muster says this once each time it stops.", named, reason, at)
+      "%s has stopped reading its input: %s. `zeno pane restart --pane %s` ends it and "
+        .. "resumes its session. Zeno says this once each time it stops.", named, reason, at)
   end
   local waited = pane.wait and pane.wait.ran_out and pane.wait
   local why
@@ -84,11 +84,11 @@ local function note(pane, need, now_ms, called)
     why = "its turn may have ended on an error, or it stopped without saying so"
   end
   local no_reply = waited and "" or " If you told it to stand by or that nothing further is needed, "
-    .. "post that with `muster msg post --no-reply` and Muster will not say this."
+    .. "post that with `zeno msg post --no-reply` and Zeno will not say this."
   return string.format(
     "%s went idle without posting since it went to work %s ago: %s. "
-      .. "`muster pane read --pane %s --turn` shows what it printed.%s "
-      .. "Muster says this once each time it goes idle.", named, held, why, at, no_reply)
+      .. "`zeno pane read --pane %s --turn` shows what it printed.%s "
+      .. "Zeno says this once each time it goes idle.", named, held, why, at, no_reply)
 end
 
 local function parent_body(pane, need, now_ms)
@@ -110,12 +110,12 @@ local function orphans_body(orphan, running)
   if #running == 1 then
     return string.format(
       "%s closed; its helper %s is still running, and closes once it is idle. "
-        .. "`muster pane show --helpers-of %s` brings it forward, and it then stays open until you close it.",
+        .. "`zeno pane show --helpers-of %s` brings it forward, and it then stays open until you close it.",
       called, running[1], orphan.parent)
   else
     return string.format(
       "%s closed; %d of its helpers are still running, and each closes once it is idle: %s. "
-        .. "`muster pane show --helpers-of %s` brings them forward, and they then stay open until you close them.",
+        .. "`zeno pane show --helpers-of %s` brings them forward, and they then stay open until you close them.",
       called, #running, table.concat(running, ", "), orphan.parent)
   end
 end
@@ -148,10 +148,10 @@ local function after_subagents(pane, now_ms)
   if hold and hold.work ~= work then hold = nil end
   local running = subagents(pane)
   if running > 0 then
-    local limit_ms = rest_ms + muster.duration_ms(pane:config().wait_after)
+    local limit_ms = rest_ms + zeno.duration_ms(pane:config().wait_after)
     if now_ms >= limit_ms then return rest_ms, running end
     held[pane.pane] = { work = work }
-    muster.again{ at_ms = limit_ms }
+    zeno.again{ at_ms = limit_ms }
     return nil
   end
   if not hold then
@@ -172,7 +172,7 @@ local function need(pane, now_ms)
   if crash then
     if not pane:config().notify_crash then return end
     -- The notice names the crash report, which macOS writes some seconds after the crash.
-    if crash.report_pending then return muster.again{ after = "3s" } end
+    if crash.report_pending then return zeno.again{ after = "3s" } end
     return { kind = "crashed", episode = crash.number, guard = { "state" },
              since_ms = crash.since_ms, from_ms = crash.since_ms }
   elseif unread then
@@ -184,7 +184,7 @@ local function need(pane, now_ms)
   elseif pane.state == "waiting" and wait then
     -- As today: a declared wait, unless nothing but its own limit ends it.
     if wait.source == "declared" and (wait.ends_on or not wait.limit_ms) then
-      -- Muster is ending the wait at its deadline, and tells the helper itself.
+      -- Zeno is ending the wait at its deadline, and tells the helper itself.
       if wait.deadline_ms and wait.deadline_ms <= now_ms then return end
       return { kind = "waiting", episode = wait.number, guard = { "wait" },
                since_ms = wait.since_ms, from_ms = wait.since_ms }
@@ -194,11 +194,11 @@ local function need(pane, now_ms)
     if wait and wait.ran_out and told(pane, "waiting", wait.number) then return end
     -- A helper whose own helpers are still at it has not finished. Look again when one of
     -- them changes, and when it gains or loses one.
-    muster.again{ panes = { parent = pane.pane } }
+    zeno.again{ panes = { parent = pane.pane } }
     -- Before the helpers, so a sub-agent that ends while one of them works still starts the settle.
-    local from_ms, running = after_subagents(pane, muster.now_ms())
+    local from_ms, running = after_subagents(pane, zeno.now_ms())
     if not from_ms then return end
-    for _, helper in ipairs(muster.panes{ parent = pane.pane }) do
+    for _, helper in ipairs(zeno.panes{ parent = pane.pane }) do
       if not helper.rest then return end
     end
     return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
@@ -209,19 +209,19 @@ end
 local function watch_helper(pane, now_ms)
   local cfg, needs = pane:config(), need(pane, now_ms)
   if not needs then return end
-  local wait_ms = muster.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
-  local parent = muster.pane(pane.parent)
+  local wait_ms = zeno.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
+  local parent = zeno.pane(pane.parent)
 
   if now_ms < needs.from_ms + wait_ms then
-    muster.again{ at_ms = needs.from_ms + wait_ms }
+    zeno.again{ at_ms = needs.from_ms + wait_ms }
   elseif parent and not parent.in_reach then
-    muster.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
-    muster.again{ pane = pane.parent }
+    zeno.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
+    zeno.again{ pane = pane.parent }
   else
     local operation = to_parent(pane, needs.kind, needs.episode)
     local known = pane:intent(operation)
     local body = known and known.data and known.data.body or parent_body(pane, needs, now_ms)
-    muster.post{
+    zeno.post{
       to = pane.parent, between = { pane.pane, pane.parent }, about = pane.pane,
       operation = operation,
       expect = pane:expect("parent", table.unpack(needs.guard)), unless = { "out_of_reach" },
@@ -232,17 +232,17 @@ local function watch_helper(pane, now_ms)
   end
 
   if needs.kind == "blocked" then
-    local at_ms = needs.since_ms + muster.duration_ms(cfg.escalate_after)
+    local at_ms = needs.since_ms + zeno.duration_ms(cfg.escalate_after)
     if now_ms < at_ms then
-      muster.again{ at_ms = at_ms }
-    elseif muster.person.in_reach then
+      zeno.again{ at_ms = at_ms }
+    elseif zeno.person.in_reach then
       ui.banner{
         about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
         expect = pane:expect("block"),
         body = string.format(
           "%s, a helper of %s, has been at a dialog for %s, and its parent has not answered it. "
-            .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
-            .. "`muster pane show --pane %s` brings it forward.",
+            .. "Only somebody at its pane can answer it now, so Zeno tells you, once. "
+            .. "`zeno pane show --pane %s` brings it forward.",
           shown(pane), parent and shown(parent) or pane.parent,
           span(now_ms - needs.since_ms), address(pane)),
         data = { log = "escalated", fields = { helper = pane.pane } },
@@ -255,7 +255,7 @@ end
 local function close_at_ms(pane)
   if not pane.rest then return nil end
   return math.max(pane.rest.since_ms, pane.orphan.since_ms)
-    + muster.duration_ms(pane:config().settle)
+    + zeno.duration_ms(pane:config().settle)
 end
 
 local function watch_orphan(pane, now_ms)
@@ -267,16 +267,16 @@ local function watch_orphan(pane, now_ms)
       data = { log = "orphans_closed", fields = { parent = orphan.parent } },
     }
   elseif closes_at_ms then
-    muster.again{ at_ms = closes_at_ms }
+    zeno.again{ at_ms = closes_at_ms }
   end
 
   -- One notice for each closing of a parent, naming its orphans on this daemon that are not
   -- about to close.
-  local notice_at_ms = orphan.since_ms + muster.duration_ms(muster.config.settle)
-  if now_ms < notice_at_ms then return muster.again{ at_ms = notice_at_ms } end
-  if not muster.person.in_reach then return end
+  local notice_at_ms = orphan.since_ms + zeno.duration_ms(zeno.config.settle)
+  if now_ms < notice_at_ms then return zeno.again{ at_ms = notice_at_ms } end
+  if not zeno.person.in_reach then return end
   local running = {}
-  for _, other in ipairs(muster.panes{ owned = true, parent = orphan.parent }) do
+  for _, other in ipairs(zeno.panes{ owned = true, parent = orphan.parent }) do
     if other.orphan and not other.orphan.kept and other:config().enabled ~= false then
       local at_ms = close_at_ms(other)
       if not at_ms or now_ms < at_ms then table.insert(running, name(other)) end
@@ -295,19 +295,19 @@ local function watch_orphan(pane, now_ms)
   }
 end
 
-muster.watch_panes(
+zeno.watch_panes(
   { "pane.state", "pane.turn", "pane.unread_input", "pane.parent", "pane.facts", "person.reach" },
   { owned = true, helper = true },
   function(pane)
-    local now_ms = muster.now_ms()
+    local now_ms = zeno.now_ms()
     if not pane.orphan then return watch_helper(pane, now_ms) end
     -- An orphan a person took over is theirs: it is neither closed nor reported on.
     if not pane.orphan.kept then return watch_orphan(pane, now_ms) end
   end)
 
 -- Today's log lines, each written when the thing it names has happened.
-muster.on("intent.ended", function(ev)
+zeno.on("intent.ended", function(ev)
   if ev.outcome == "done" and not ev.already and ev.data then
-    muster.log.info(ev.data.log, ev.data.fields)
+    zeno.log.info(ev.data.log, ev.data.fields)
   end
 end)

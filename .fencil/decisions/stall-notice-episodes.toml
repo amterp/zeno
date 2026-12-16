@@ -1,7 +1,7 @@
 id = "stall-notice-episodes"
 question = "Which episode does a stall notice belong to?"
 tags = ["lua", "plugins", "messaging", "durability"]
-paths = ["plugins/stalls/**", "crates/muster-daemon/src/messages/plugin_posts.rs"]
+paths = ["plugins/stalls/**", "crates/zeno-daemon/src/messages/plugin_posts.rs"]
 
 [[revisions]]
 id = "76tkymcj"

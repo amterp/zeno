@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797244609638,
   "creator": "Alexander Terp",
-  "description": "The Mac shell shortens every pane's directory against macOS `NSHomeDirectory()`, so a Linux SSH pane in `/home/\u003cuser\u003e` displays `\u003cuser\u003e` instead of `~` and full paths in tooltips, the omni bar, and the Reopen Closed Pane menu. Report each daemon's home directory over the protocol and abbreviate each pane's path against its own machine's home. From the remote pane parity spike (a_3E2PJ4jwf, gap card 4; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Adds one field to the unreleased daemon protocol.",
+  "description": "The Mac shell shortens every pane's directory against macOS `NSHomeDirectory()`, so a Linux SSH pane in `/home/\u003cuser\u003e` displays `\u003cuser\u003e` instead of `~` and full paths in tooltips, the omni bar, and the Reopen Closed Pane menu. Report each daemon's home directory over the protocol and abbreviate each pane's path against its own machine's home. From the remote pane parity spike (a_3E2PJ4jwf, gap card 4; /Users/amterp/Documents/zeno-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Adds one field to the unreleased daemon protocol.",
   "id": "a_3H9fZFAEY",
   "position": "Yzn",
   "provenance": "agent-approved",

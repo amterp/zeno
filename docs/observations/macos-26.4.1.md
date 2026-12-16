@@ -1,32 +1,32 @@
 # macOS permissions at 26.4.1
 
 Who macOS holds responsible for a pane's program, and what that does to a permission somebody
-grants Muster.
+grants Zeno.
 
 Measured 2026-08-17 and again on 2026-08-30, on macOS 26.4.1 / arm64, by `tools/tcc-probe/probe`
-- which builds four arrangements of Muster's process shape and records what each part is charged
+- which builds four arrangements of Zeno's process shape and records what each part is charged
 to. The transcripts are `corpus/macos-26.4.1/responsible-process.txt` and
 `local-network-from-here.txt`, and every claim below reads off one of them. Raised by kan
-`a_28Tme94w3`, which reported prompts attributed to Muster.app that did not stay granted, and
+`a_28Tme94w3`, which reported prompts attributed to Zeno.app that did not stay granted, and
 settled by `a_29i4bxafd`, which asked what should start the daemon.
 
 ## 1. The responsible process, and where it goes
 
 macOS charges a protected request - a folder, the camera, AppleScript, the local network - not to
-the process making it but to the *responsible* process. Muster's arrangement is three deep: the
+the process making it but to the *responsible* process. Zeno's arrangement is three deep: the
 app starts the daemon, the daemon owns every pane's program.
 
 What decides the answer is how the daemon was started. Four arrangements, measured together:
 
 | the daemon is | started by | daemon is charged to | every pane is charged to | a prompt is headed |
 |---|---|---|---|---|
-| a bare binary | the app | the app, then itself | the app, then itself | Muster, then nothing |
-| a bundle's executable | the app | the app, then itself | the app, then itself | Muster, then nothing |
+| a bare binary | the app | the app, then itself | the app, then itself | Zeno, then nothing |
+| a bundle's executable | the app | the app, then itself | the app, then itself | Zeno, then nothing |
 | the same bundle | Launch Services | **itself, throughout** | **the daemon, throughout** | **the daemon, always** |
 | a bare binary | a launchd job | itself, throughout | the daemon, throughout | nothing, always |
 
-The first row is what Muster does today, and its first half is the arrangement working: while the
-Muster that started the daemon is alive, every pane in the window is charged to Muster.app, so
+The first row is what Zeno does today, and its first half is the arrangement working: while the
+Zeno that started the daemon is alive, every pane in the window is charged to Zeno.app, so
 granting once covers all of it. It is what every other terminal does - anything run inside
 Ghostty or Terminal prompts as Ghostty or Terminal.
 
@@ -36,7 +36,7 @@ responsible process. A pane the daemon makes afterwards is its own too, because 
 is.
 
 **Being a bundle does not by itself change anything, and that is the second row.** A bundled
-daemon spawned the way Muster spawns one today is charged to the app exactly as a bare binary is.
+daemon spawned the way Zeno spawns one today is charged to the app exactly as a bare binary is.
 After the app exits the daemon becomes its own responsible process *and keeps its bundle name*,
 which is a real difference for the daemon and none at all for a pane: the panes under it are
 still charged to themselves, still nameless. Responsibility is inherited from the spawning
@@ -49,17 +49,17 @@ panes made long afterwards. One subject, permanently, and a subject with a bundl
 
 The fourth row does the same and has nothing to put a name to, which is section 8.
 
-## 2. What that costs Muster specifically
+## 2. What that costs Zeno specifically
 
 Sessions outliving the app is the point of this project, so the second half of the first row is
-the ordinary case rather than a corner one. Quit Muster, reopen it, and the panes come back - but
+the ordinary case rather than a corner one. Quit Zeno, reopen it, and the panes come back - but
 they are now charged to themselves.
 
-- **A prompt from a pane names the program, not Muster.** After a relaunch, a request from an
+- **A prompt from a pane names the program, not Zeno.** After a relaunch, a request from an
   agent is attributed to `node`, `claude`, or whatever binary the pane is running.
-- **A grant given to Muster.app does not cover it.** The subject is different, so the answer
+- **A grant given to Zeno.app does not cover it.** The subject is different, so the answer
   somebody already gave is not consulted.
-- **A later Muster cannot take it back.** Responsibility is fixed when a process is spawned,
+- **A later Zeno cannot take it back.** Responsibility is fixed when a process is spawned,
   and there is no call to adopt another process's. `posix_spawnattr` can only *disclaim* -
   hand responsibility down - so nothing lets an app claim a daemon it did not start. Attaching
   to a surviving daemon changes nothing about the daemon's own attribution, and therefore
@@ -104,7 +104,7 @@ succeeded by the third. What a subject has already been granted moves between ru
 arrangement does not, so section 1 is where the finding is and this section is about recognizing
 the symptom.
 
-**Muster already words this prompt and it already cannot be read.** `dev`'s
+**Zeno already words this prompt and it already cannot be read.** `dev`'s
 `usage_descriptions()` declares `NSLocalNetworkUsageDescription` among nineteen strings, and
 macOS reads a usage string from the *responsible process's* bundle. In the post-relaunch case
 that process is a bare `python` with no bundle, so there is no Info.plist to read any of them
@@ -112,17 +112,17 @@ from. The wording work is intact and simply not consulted.
 
 ## 4. It also explains the screen-recording incident
 
-While a Muster is running, `screencapture` from inside one of its panes is charged to
-Muster.app. Re-signing the app - which `./dev --bundle` does, ad-hoc, on every build - changes
+While a Zeno is running, `screencapture` from inside one of its panes is charged to
+Zeno.app. Re-signing the app - which `./dev --bundle` does, ad-hoc, on every build - changes
 its code identity, so the grant no longer matches and screen recording stops working for
-*everything in every pane*, not just for Muster. That was reported as a whole terminal losing
+*everything in every pane*, not just for Zeno. That was reported as a whole terminal losing
 its permission for no visible reason, and this is the mechanism.
 
 ## 5. Every worktree that builds is the same app, as far as TCC is concerned
 
 Follows from section 4 rather than being separately measured, and worth stating because this
 repo is developed in several worktrees at once. `BUNDLE_ID` is one constant, so every checkout
-that runs `./dev --bundle` produces an app claiming `dev.amterp.muster` with a code identity of
+that runs `./dev --bundle` produces an app claiming `dev.amterp.zeno` with a code identity of
 its own. TCC has one entry for that identifier, and whichever build it was recorded against is
 the only one it matches.
 
@@ -135,7 +135,7 @@ preceding hour and three quarters. No write is what a code-identity mismatch loo
 stored row is untouched and simply stops matching - so that is consistent with the mismatch and
 does not on its own prove which build caused it.
 
-`tccutil reset ScreenCapture dev.amterp.muster` clears the entry so the next request prompts
+`tccutil reset ScreenCapture dev.amterp.zeno` clears the entry so the next request prompts
 again, which is the way back.
 
 ## 6. What a stable signing identity does and does not buy
@@ -143,10 +143,10 @@ again, which is the way back.
 Necessary rather than sufficient. `codesign -dv` on an unsigned build reports `Signature=adhoc`
 and `TeamIdentifier=not set`; TCC keys such a grant to the cdhash, which changes on every build,
 so every rebuild is a new app and every permission is asked for again. A Developer ID fixes
-exactly that, and `MUSTER_SIGN_IDENTITY` is how a release gets one.
+exactly that, and `ZENO_SIGN_IDENTITY` is how a release gets one.
 
-What it does not fix is section 2. Panes whose Muster has quit are charged to themselves whatever
-Muster is signed with, so a stable identity makes the good case stay good and leaves the common
+What it does not fix is section 2. Panes whose Zeno has quit are charged to themselves whatever
+Zeno is signed with, so a stable identity makes the good case stay good and leaves the common
 case untouched. Section 8 is what fixes that half.
 
 **Notifications are the one thing an ad-hoc signature cannot ask for at all.** Everywhere else
@@ -154,7 +154,7 @@ ad-hoc costs you a re-prompt per build; here `UNUserNotificationCenter.requestAu
 answers `UNErrorDomain` code 1, "Notifications are not allowed for this application", and no
 prompt is ever shown. Measured 2026-09-02 on two bundles that differed only in their identifier -
 `corpus/macos-26.4.1/notification-authorization.txt` - which is what rules out a collision with
-the Developer ID build already registered under `dev.amterp.muster` and leaves the signature as
+the Developer ID build already registered under `dev.amterp.zeno` and leaves the signature as
 the difference. The positive half is not measured here: a machine with a Developer ID and
 somebody to answer the prompt is what that needs.
 
@@ -168,7 +168,7 @@ that is already on.
 `responsibility_get_pid_responsible_for_pid` is the call TCC consults, and unentitled it
 answers questions about *other* processes by returning the pid it was given. That is
 indistinguishable from a truthful "this process is its own responsible process", and it read
-as a finding: asked about a real running Muster and its daemon, every answer was "itself",
+as a finding: asked about a real running Zeno and its daemon, every answer was "itself",
 which would have said the card's premise was wrong. Every line in the transcript is a process
 asking about *itself*, which is the case that always answers truthfully.
 
@@ -184,12 +184,12 @@ responsible process and has no bundle is one nothing can put a name to.
 
 ## 8. What starts the daemon, decided
 
-**Launch Services starts it, from a helper bundle Muster ships inside its own.** That is row
+**Launch Services starts it, from a helper bundle Zeno ships inside its own.** That is row
 three of section 1: the daemon is its own responsible process from its first instant, every pane
-it ever makes is charged to that one subject whether or not a Muster is running, and the subject
+it ever makes is charged to that one subject whether or not a Zeno is running, and the subject
 is a bundle - so macOS has a name for the prompt heading and a usage string to read out of its
-Info.plist. Muster still starts the daemon, from the binary it shipped, on the socket it owns, so
-`architecture.md`'s "Muster ships its daemon and runs it, and talks to no other" is untouched and
+Info.plist. Zeno still starts the daemon, from the binary it shipped, on the socket it owns, so
+`architecture.md`'s "Zeno ships its daemon and runs it, and talks to no other" is untouched and
 there is nothing for anybody to install.
 
 **launchd was the proposal and it loses on the name.** A launchd job makes attribution just as
@@ -212,21 +212,21 @@ the pane ids and each cwd, and loses every terminal id, all scrollback, and ever
 
 Two costs come with the answer rather than being arguments against it. `open` takes an
 environment as repeated `--env` flags rather than replacing it, so the daemon starts from
-launchd's GUI environment with Muster's allowlist laid over the top instead of from `env_clear`;
-that is the same environment a Dock-launched Muster gets, and it is what `daemon::carried`
+launchd's GUI environment with Zeno's allowlist laid over the top instead of from `env_clear`;
+that is the same environment a Dock-launched Zeno gets, and it is what `daemon::carried`
 already assumes. And `open` returns before the daemon does, so a daemon that dies at startup no
-longer reports its exit status - `--stderr` to a file Muster names in the run log is what
+longer reports its exit status - `--stderr` to a file Zeno names in the run log is what
 replaces it.
 
 **Confirmed on the real app rather than only on the probe.** A bundle built from this change,
 launched into a scratch home, started its daemon from
-`Muster.app/Contents/Library/MusterSessions.app` with `ppid=1`, and a program run in one of its
+`Zeno.app/Contents/Library/ZenoSessions.app` with `ppid=1`, and a program run in one of its
 panes reported `responsible=` that daemon's pid. The daemon's own environment held fifteen
 variables, none of them the launching agent session's.
 
 That last part is a trap worth naming, because the first attempt fell into it. `open` hands the
 app its own environment and applies `--env` on top, so unlike the spawn's `env_clear` it carries
-whatever launched Muster: measured, ninety-seven variables including the launching agent's
+whatever launched Zeno: measured, ninety-seven variables including the launching agent's
 `CLAUDECODE` and a `HERDR_SOCKET_PATH` pointing at somebody else's daemon, which herdr obeys over
 everything else. That is the bug `a_28YgGqYq7` fixed arriving again through a different door, and
 it is invisible - the window opens and works. Clearing the environment of `open` itself is what
@@ -235,18 +235,18 @@ stops it, and it leaves exactly what launchd gives any GUI process.
 The SSH case is untouched. A remote daemon has no TCC subject on this machine, and `remote::start`
 keeps starting it with `nohup`.
 
-## 9. After a handoff, panes are still charged to Muster Sessions
+## 9. After a handoff, panes are still charged to Zeno Sessions
 
 Measured 2026-09-28 on a bundle from `./dev --bundle`, whose daemon Launch Services started, by
-handing its panes to a successor with `muster-daemon replace`. The transcript is
+handing its panes to a successor with `zeno-daemon replace`. The transcript is
 `corpus/macos-26.4.1/handoff-responsibility.txt`. A handoff runs the successor as a child of the
 old daemon, and not through Launch Services, so the question was whether section 8's arrangement
 survives it. Every update runs one once the app asks an older daemon to hand over (MIP-3,
 section 10).
 
 **tccd charges them to the same identity as before.** Before the handoff, a protected read from
-the pane was charged to `dev.amterp.muster.sessions`, pid 76909, the daemon, and judged against
-the subject `dev.amterp.muster`. After it, with that daemon gone, requests from the pane that lived
+the pane was charged to `dev.amterp.zeno.sessions`, pid 76909, the daemon, and judged against
+the subject `dev.amterp.zeno`. After it, with that daemon gone, requests from the pane that lived
 through the handoff and from a pane the successor made were charged to the same identifier and
 judged against the same subject.
 
@@ -270,6 +270,6 @@ this suggests re-measuring it with tccd's log beside the probe.
 - **A grant being honored after the handoff.** Nothing held a grant, and every answer was a
   denial.
 
-Settling both needs a person: grant Muster Sessions a folder, then read that folder from a pane
+Settling both needs a person: grant Zeno Sessions a folder, then read that folder from a pane
 that lived through a handoff. Nothing here raised a prompt, deliberately, because a prompt lands
 on the screen of whoever is at the machine.

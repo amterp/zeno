@@ -8,7 +8,7 @@ CLAUDE.md
 
 # Dependency builds and downloads. The pins are what we track; ./dev reproduces
 # everything else from them - libghostty built from source. rad.pin is the exception
-# ./dev cannot act on, since ./dev is written in it; CI reads that one. The patches are Muster's own changes to libghostty,
+# ./dev cannot act on, since ./dev is written in it; CI reads that one. The patches are Zeno's own changes to libghostty,
 # applied on top of its pin.
 deps/*
 !deps/ghostty.pin
@@ -27,7 +27,7 @@ devenv/.docker/
 # Rust
 target
 
-# Protobuf, generated on both sides from proto/muster.proto and committed on neither, so
+# Protobuf, generated on both sides from proto/zeno.proto and committed on neither, so
 # a shell and a core that disagree is not a state this repo can be in. Rust generates into
 # target/ on every cargo build; ./dev regenerates this one when the schema's hash changes.
-Sources/MusterMac/Generated/
+Sources/ZenoMac/Generated/

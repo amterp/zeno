@@ -13,12 +13,12 @@ Section numbers match the old file where a section carries over.
 Zig 0.17.1. `build.zig.zon` asks for at least 0.17.0, and `src/build/zig.zig` accepts only
 that major and minor, so 0.16 cannot build the tag and 0.17 cannot build the old pin.
 Homebrew has no versioned 0.17 formula, so `deps/zig.pin` names the build and `tools/zig`
-fetches it into `~/.cache/muster-zig/<version>/` (AGENTS.md, "Building").
+fetches it into `~/.cache/zeno-zig/<version>/` (AGENTS.md, "Building").
 
 Release builds stopped stripping libghostty-vt by default: only ReleaseSmall strips now,
 where the old pin stripped ReleaseFast. `./dev` passes `-Dstrip=true` on both lib-vt
 builds to keep the old result. `ghostty-vt.xcframework` is no longer built by default, and
-Muster never read it.
+Zeno never read it.
 
 | Output | At 9f9b8d1d | At 0fa3d577 |
 |---|---|---|
@@ -38,7 +38,7 @@ targets - took 306 s on a machine whose fast cores were already committed (load 
 read clipboard, write clipboard, close surface. `ghostty_action_tag_e` has 71 tags, up
 from 68; `SET_WINDOW_TITLE` is inserted mid-enum and renumbers the tags after it, which
 does not matter because GhosttyKit links statically and Swift compiles against the same
-header. Muster declines all three new tags.
+header. Zeno declines all three new tags.
 
 What changed is the signatures. `include/ghostty.h` now wraps itself in
 `#pragma clang assume_nonnull`, so pointer parameters and fields not marked
@@ -46,15 +46,15 @@ What changed is the signatures. `include/ghostty.h` now wraps itself in
 OPEN_URL's and MOUSE_OVER_LINK's `url`, a diagnostic's `message`. The read clipboard
 callback returns `ghostty_clipboard_read_result_e`, whose zero is
 `GHOSTTY_CLIPBOARD_READ_STARTED`: a callback that still returned `false` would tell
-libghostty a read had started, and the request would stay open. Muster returns
+libghostty a read had started, and the request would stay open. Zeno returns
 `GHOSTTY_CLIPBOARD_READ_UNSUPPORTED` by name.
 
-## 8. Muster links libghostty-vt statically, and the two archives still collide
+## 8. Zeno links libghostty-vt statically, and the two archives still collide
 
 The dylib's install name is now `@rpath/libghostty-vt.1.dylib` (`otool -D`), where it was
-`@rpath/libghostty-vt.dylib`. That stopped mattering once Muster linked
+`@rpath/libghostty-vt.dylib`. That stopped mattering once Zeno linked
 `zig-out/lib/libghostty-vt.a` into everything that uses it, on macOS as on Linux. Nothing
-Muster ships loads the dylib, so the bundle carries none and a remote Mac's install is the
+Zeno ships loads the dylib, so the bundle carries none and a remote Mac's install is the
 daemon, the CLI and the data directory, the same files as a Linux machine's.
 
 The two archives cannot share an image. `nm -gUm`, with weak definitions dropped, finds 815
@@ -67,19 +67,19 @@ strong external symbols defined both in GhosttyKit's `libghostty-internal.a` and
 The old pin's 35 came from a link attempt, not from `nm`, so the two numbers are not
 comparable. The link itself was not retried here.
 
-Muster never puts both in one image. GhosttyKit links into the app, and libghostty-vt into
-`libmuster.dylib`, a cdylib whose only exports are `include/muster.h`'s three functions
-(`nm -gU`: `_muster_dispatch`, `_muster_free`, `_muster_set_event_callback`). libmuster and
+Zeno never puts both in one image. GhosttyKit links into the app, and libghostty-vt into
+`libzeno.dylib`, a cdylib whose only exports are `include/zeno.h`'s three functions
+(`nm -gU`: `_zeno_dispatch`, `_zeno_free`, `_zeno_set_event_callback`). libzeno and
 the daemon each depend on nothing but libSystem and libiconv.
 
-The cost is a copy per binary. In a release build, `muster-daemon` grows from 10.1 MB to
-11.6 MB and libmuster by 26 KB, since the linker keeps only what the core calls. The
+The cost is a copy per binary. In a release build, `zeno-daemon` grows from 10.1 MB to
+11.6 MB and libzeno by 26 KB, since the linker keeps only what the core calls. The
 1.9 MB dylib leaves the bundle.
 
 ## 11. What the archives bring in
 
 Measured by `tools/ghostty-embeds.py` against the linked app binary: the same ten
-libraries link into `Contents/MacOS/muster` as at the old pin, with symbol counts within a
+libraries link into `Contents/MacOS/zeno` as at the old pin, with symbol counts within a
 few percent. The package manifest moved from `build.zig.zon.json` to `deps/packages.json`.
 
 libghostty-vt is not free of third-party code, as the old file and NOTICE said. Upstream's
@@ -87,14 +87,14 @@ libghostty-vt is not free of third-party code, as the old file and NOTICE said. 
 Wuffs 0.4.0-alpha.10 and translate-c 2.0.0 as linked into it. Highway and simdutf were
 already in the old pin's build. `licenses/GHOSTTY-EMBEDDED.md` now carries all five.
 
-## 14. The formatter, and what Muster still carries for it
+## 14. The formatter, and what Zeno still carries for it
 
 Upstream absorbed most of what patch 0001 added to the formatter: hyperlinks in VT output
 (#14711), blanks written as cursor moves rather than spaces and rows painted only with a
 background kept (#14725), and the blank rows below the last row with text kept for VT
 output with trimming off (#14766). Patch 0001 no longer touches `formatter.zig`.
 
-Three needs remain, and `src/terminal/c/muster.zig` meets them from the formatter's public
+Three needs remain, and `src/terminal/c/zeno.zig` meets them from the formatter's public
 Zig types:
 
 - formatting a screen that is not the active one, since the C formatter formats only the
@@ -102,12 +102,12 @@ Zig types:
 - formatting a screen's history alone, which is how the catch-up test's oracle reads it;
 - formatting terminal state with no content and the cursor placed for origin mode and the
   right margin. `TerminalFormatter` sets `cursor_origin` and `wrap_column` on the screen
-  formatter it builds only when it also writes the modes, and Muster writes modes itself.
+  formatter it builds only when it also writes the modes, and Zeno writes modes itself.
 
-A new formatter defaults its extras to palette, style and hyperlink, so every Muster
+A new formatter defaults its extras to palette, style and hyperlink, so every Zeno
 formatter sets its extras explicitly; a replay that restated the palette would pin the
 surface to the daemon's colors. Upstream's cursor extra now keeps a pending wrap over a
-blank cell (#14670, #14918), which Muster's own cursor restore lost.
+blank cell (#14670, #14918), which Zeno's own cursor restore lost.
 
 ## 15. Freeing a surface can still wait on the main thread forever
 
@@ -143,7 +143,7 @@ fallback (`termio/mailbox.zig:95`) and the renderer's `.forever` push to the app
 - Mode 5522, kitty's paste events, is a new mode, so the replay states it.
 - A program's RIS no longer clears the kitty image limits and allowed mediums (#13951);
   `tests/vt/effects.rs` checks that a file-path image stays refused after `ESC c`.
-- `copy-on-select` became a compatibility key in `Config.zig`. Muster's clipboard write
+- `copy-on-select` became a compatibility key in `Config.zig`. Zeno's clipboard write
   callback does nothing, so this has no effect.
 
 Not measured here: throughput (`perf/baseline.json` was not re-recorded), and anything

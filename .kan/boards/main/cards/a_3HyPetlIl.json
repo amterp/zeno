@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797365545510,
   "creator": "Alexander Terp",
-  "description": "When the devenv daemon was upgraded to 0.34.0, it woke a dormant parent pane (`quartz`) with \"\u003chelper\u003e went idle without posting since it went to work 10s ago\" about a Codex helper (`hippo`) that had posted its final reply and sat idle for six days. The notice's suggested `muster pane read --pane hippo --turn` then failed: \"no turn has started in this pane since this daemon began watching it\". `muster window` showed the helper as `done (adapter not reporting) (quiet)`.\n\nThe daemon appears to treat its first reading of a pane after a restart as a working-to-idle transition. A pane with no turn started since the daemon began watching it should not raise this notice.\n\nRaised from tooling feedback a_3HptzKNa9 (2026-12-15).",
+  "description": "When the devenv daemon was upgraded to 0.34.0, it woke a dormant parent pane (`quartz`) with \"\u003chelper\u003e went idle without posting since it went to work 10s ago\" about a Codex helper (`hippo`) that had posted its final reply and sat idle for six days. The notice's suggested `zeno pane read --pane hippo --turn` then failed: \"no turn has started in this pane since this daemon began watching it\". `zeno window` showed the helper as `done (adapter not reporting) (quiet)`.\n\nThe daemon appears to treat its first reading of a pane after a restart as a working-to-idle transition. A pane with no turn started since the daemon began watching it should not raise this notice.\n\nRaised from tooling feedback a_3HptzKNa9 (2026-12-15).",
   "id": "a_3HyPetlIl",
   "position": "YyA",
   "provenance": "agent-approved",

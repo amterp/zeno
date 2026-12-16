@@ -86,7 +86,7 @@
     },
     {
       "name": "two machines with the same name are told apart by the machine",
-      "why": "Each daemon draws its own words, so a laptop and a devenv can both have an otter; the machine is the name `muster window` prints beside the pane.",
+      "why": "Each daemon draws its own words, so a laptop and a devenv can both have an otter; the machine is the name `zeno window` prints beside the pane.",
       "given": {
         "typed": "otter@devenv",
         "panes": [
@@ -107,7 +107,7 @@
         ]
       },
       "expect": {
-        "refused": "2 panes are called \"otter\": otter@local (p1w3r07bsd), otter@devenv (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `muster window` lists them"
+        "refused": "2 panes are called \"otter\": otter@local (p1w3r07bsd), otter@devenv (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `zeno window` lists them"
       }
     },
     {
@@ -133,7 +133,7 @@
         ]
       },
       "expect": {
-        "refused": "2 panes are called \"otter\": otter@local (p1w3r07bsd), otter@devenv (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `muster window` lists them"
+        "refused": "2 panes are called \"otter\": otter@local (p1w3r07bsd), otter@devenv (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `zeno window` lists them"
       }
     },
     {
@@ -172,7 +172,7 @@
     },
     {
       "name": "a name a pane had before a rename is refused, saying what it is called now",
-      "why": "An agent addressing itself by $MUSTER_PANE_NAME, which keeps the name it was started with, was told its pane had closed or came from an older window (kan a_2izzZ0Sag). It is pointed at the pane instead, and not taken there: the old name is free for another pane to take.",
+      "why": "An agent addressing itself by $ZENO_PANE_NAME, which keeps the name it was started with, was told its pane had closed or came from an older window (kan a_2izzZ0Sag). It is pointed at the pane instead, and not taken there: the old name is free for another pane to take.",
       "given": {
         "typed": "kelp",
         "panes": [
@@ -180,7 +180,7 @@
         ]
       },
       "expect": {
-        "renamed": "nothing is called \"kelp\" now: the pane called that before is now called \"🤖 A\" (otter@local, p1w3r07bsd). Say what it is called now, its callsign or its id; $MUSTER_PANE holds a pane's id, which no rename changes"
+        "renamed": "nothing is called \"kelp\" now: the pane called that before is now called \"🤖 A\" (otter@local, p1w3r07bsd). Say what it is called now, its callsign or its id; $ZENO_PANE holds a pane's id, which no rename changes"
       }
     },
     {
@@ -206,7 +206,7 @@
         ]
       },
       "expect": {
-        "renamed": "nothing is called \"kelp\" now: the panes called that before are now called \"🤖 A\" (otter@local, p1w3r07bsd) and \"🤖 B\" (maple@devenv, p2w3r07bsd). Say what it is called now, its callsign or its id; $MUSTER_PANE holds a pane's id, which no rename changes"
+        "renamed": "nothing is called \"kelp\" now: the panes called that before are now called \"🤖 A\" (otter@local, p1w3r07bsd) and \"🤖 B\" (maple@devenv, p2w3r07bsd). Say what it is called now, its callsign or its id; $ZENO_PANE holds a pane's id, which no rename changes"
       }
     },
     {
@@ -220,7 +220,7 @@
         ]
       },
       "expect": {
-        "renamed": "nothing is called \"kelp@devenv\" now: the pane called that before is now called \"🤖 B\" (maple@devenv, p2w3r07bsd). Say what it is called now, its callsign or its id; $MUSTER_PANE holds a pane's id, which no rename changes"
+        "renamed": "nothing is called \"kelp@devenv\" now: the pane called that before is now called \"🤖 B\" (maple@devenv, p2w3r07bsd). Say what it is called now, its callsign or its id; $ZENO_PANE holds a pane's id, which no rename changes"
       }
     },
     {
@@ -234,7 +234,7 @@
         ]
       },
       "expect": {
-        "refused": "2 panes are called \"builder\": otter@local (p1w3r07bsd), maple@local (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `muster window` lists them"
+        "refused": "2 panes are called \"builder\": otter@local (p1w3r07bsd), maple@local (p2w3r07bsd). Say which by its callsign, with the machine when two machines share it, or by its id; `zeno window` lists them"
       }
     }
   ]

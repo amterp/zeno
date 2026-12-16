@@ -97,7 +97,7 @@ class Ran:
     """One run of the runner, in a directory of its own that is gone once it is read."""
 
     def __init__(self, plan, *arguments, times=None, runner=RUNNER):
-        with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+        with tempfile.TemporaryDirectory(prefix="zeno-run-tests-") as directory:
             root = Path(directory)
             (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
             (root / "plan.json").write_text(json.dumps(plan))
@@ -125,9 +125,9 @@ class Ran:
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "PYTHONPATH": str(TOOLS),
                     "PYTHONDONTWRITEBYTECODE": "1",
-                    "MUSTER_HOME": str(live_home),
-                    "MUSTER_CONFIG": str(live_home / "config.toml"),
-                    "MUSTER_DAEMON_SOCKET": str(live_home / "live.sock"),
+                    "ZENO_HOME": str(live_home),
+                    "ZENO_CONFIG": str(live_home / "config.toml"),
+                    "ZENO_DAEMON_SOCKET": str(live_home / "live.sock"),
                 },
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -177,7 +177,7 @@ def a_green_run_leaves_no_record():
     expect(ran.ran == {"suite.a": 1, "healthy.b": 1}, ran)
 
 
-def a_job_cannot_reach_the_callers_muster_home():
+def a_job_cannot_reach_the_callers_zeno_home():
     ran = Ran({"suite": {"home": ["probe home"]}}, *SPLIT)
     expect(ran.code == 0 and not ran.live_home_touched and ran.ran == {"suite.home": 1}, ran)
 
@@ -250,7 +250,7 @@ def a_child_the_first_kill_missed_is_killed_too():
 
 
 def a_job_starting_as_the_runner_is_stopped_is_stopped_with_it():
-    with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-run-tests-") as directory:
         root = Path(directory)
         (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
         (root / "plan.json").write_text(json.dumps({"suite": {"a": ["hang"]}}))
@@ -332,7 +332,7 @@ def the_waits_closest_to_timing_out_are_the_ones_reported():
     waits = [wait(f"t{number}", 31_000 + number) for number in range(11)]
     # Less time than the others, and more of what it was allowed.
     waits += [wait("looked once", 1, 0), wait("short", 900, 1_000), wait("t5", 59_000), wait("t5", 32_000)]
-    with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-run-tests-") as directory:
         record = Path(directory) / "slow-waits.jsonl"
         record.write_text("".join(json.dumps(wait) + "\n" for wait in waits))
         said = report(Path(directory) / "none.jsonl", record)
@@ -361,7 +361,7 @@ def only_a_module_asked_for_runs_of_its_binary():
 
 CHECKS = [
     a_green_run_leaves_no_record,
-    a_job_cannot_reach_the_callers_muster_home,
+    a_job_cannot_reach_the_callers_zeno_home,
     a_test_that_passes_alone_twice_is_flaky,
     a_test_that_fails_again_is_a_failure,
     a_rerun_that_matches_no_test_is_a_failure,

@@ -1,7 +1,7 @@
 id = "person-color-in-window"
 question = "Where do a tab's and a pane's colors appear outside the agent list?"
 tags = ["ui", "panes", "theming"]
-paths = ["Sources/MusterMac/PaneHeader.swift", "Sources/MusterMac/Sidebar.swift"]
+paths = ["Sources/ZenoMac/PaneHeader.swift", "Sources/ZenoMac/Sidebar.swift"]
 
 [[revisions]]
 id = "w1o3w0ff"

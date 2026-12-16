@@ -1,7 +1,7 @@
 id = "conversations-menus"
 question = "How does the person open a group's conversation when it has nothing unread?"
 tags = ["ui", "messages", "menus"]
-paths = ["Sources/MusterMac/ConversationsMenu.swift"]
+paths = ["Sources/ZenoMac/ConversationsMenu.swift"]
 
 [[revisions]]
 id = "ej3sngz1"

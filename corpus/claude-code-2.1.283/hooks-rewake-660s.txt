@@ -1,7 +1,7 @@
 An asyncRewake Stop hook, timeout 86400, exiting 2 after the session had been idle 660 s; then 30 s; then exiting 1.
 
 Recorded 2026-09-28 on macOS 26.4.1 / arm64, Claude Code 2.1.283 running Haiku 4.5 in
-bypassPermissions mode, by crates/muster-daemon/tests/daemon/claude_code_hooks.rs. Times are UTC.
+bypassPermissions mode, by crates/zeno-daemon/tests/daemon/claude_code_hooks.rs. Times are UTC.
 
 What the test said:
     claude-code: the Stop hook: {"asyncRewake":true,"command":"<daemon>/marks/stop-hook","timeout":86400,"type":"command"}; waking after 660s

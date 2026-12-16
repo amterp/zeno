@@ -23,7 +23,7 @@
   ],
   "created_at_millis": 1797171466886,
   "creator": "Alexander Terp",
-  "description": "Lua plugins can only register actions in the omni bar/keymap (not pane/row/tab right-click menus) and only have six orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`). Because Lua is sandboxed from shelling out, daemon-owned workspace primitives (unread/attention state, quiet, hide/show, rename, color, custom badges, canvas open/write, restart, split) are unreachable from user plugins.\n\nExplore extending `muster.action` with declarative menu placement and visibility filters (pane/row/tab right-click menus, evaluated synchronously from mirrored state), and exposing daemon-owned workspace/attention primitives as Lua verbs. From tooling feedback a_3FfeHWjkN.",
+  "description": "Lua plugins can only register actions in the omni bar/keymap (not pane/row/tab right-click menus) and only have six orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`). Because Lua is sandboxed from shelling out, daemon-owned workspace primitives (unread/attention state, quiet, hide/show, rename, color, custom badges, canvas open/write, restart, split) are unreachable from user plugins.\n\nExplore extending `zeno.action` with declarative menu placement and visibility filters (pane/row/tab right-click menus, evaluated synchronously from mirrored state), and exposing daemon-owned workspace/attention primitives as Lua verbs. From tooling feedback a_3FfeHWjkN.",
   "id": "a_3Geyn6iew",
   "position": "YzT",
   "provenance": "approved",

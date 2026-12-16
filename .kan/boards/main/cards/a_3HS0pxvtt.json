@@ -13,11 +13,11 @@
   ],
   "created_at_millis": 1797288326262,
   "creator": "Alexander Terp",
-  "description": "Minor. When an agent runs under a wrapper, detection asks each process in the job for its `MUSTER_AGENT` hint (`probe` in `crates/muster-detect/src/identify.rs`). A child inherits that variable, so one that then runs a program of its own can still be taken for the agent. A child that has run nothing yet is already handled. Found by reading, not seen happening. Show it with a test before changing anything.",
+  "description": "Minor. When an agent runs under a wrapper, detection asks each process in the job for its `ZENO_AGENT` hint (`probe` in `crates/zeno-detect/src/identify.rs`). A child inherits that variable, so one that then runs a program of its own can still be taken for the agent. A child that has run nothing yet is already handled. Found by reading, not seen happening. Show it with a test before changing anything.",
   "id": "a_3HS0pxvtt",
   "position": "Yyc",
   "provenance": "agent-approved",
-  "title": "A child that inherits MUSTER_AGENT can be taken for the agent under a wrapper",
+  "title": "A child that inherits ZENO_AGENT can be taken for the agent under a wrapper",
   "type": "bug",
   "updated_at_millis": 1797292084749,
   "history": [

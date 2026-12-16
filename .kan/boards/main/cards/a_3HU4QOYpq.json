@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797293230835,
   "creator": "Alexander Terp",
-  "description": "`workspace::a_forwarded_workspace_move_keeps_the_pane_on_its_daemon` (crates/muster-daemon/tests/daemon/workspace.rs:1133) expected Done and got Refused, \"the workstation link is down\", once in a run of the daemon's tests on 8 threads in a Linux container held to 4 CPUs. It passed twice alone. Blocks raising the Linux shards' threads (a_3DnKTFPT9), which cut a shard's time by 47%.\n\nFind what the test waits on before the move: the link may not be up yet when the move is sent. No longer wait, no retry, no sleep.\n\nAgent-approved: it fixes a defect in a test and changes nothing a user sees.",
+  "description": "`workspace::a_forwarded_workspace_move_keeps_the_pane_on_its_daemon` (crates/zeno-daemon/tests/daemon/workspace.rs:1133) expected Done and got Refused, \"the workstation link is down\", once in a run of the daemon's tests on 8 threads in a Linux container held to 4 CPUs. It passed twice alone. Blocks raising the Linux shards' threads (a_3DnKTFPT9), which cut a shard's time by 47%.\n\nFind what the test waits on before the move: the link may not be up yet when the move is sent. No longer wait, no retry, no sleep.\n\nAgent-approved: it fixes a defect in a test and changes nothing a user sees.",
   "id": "a_3HU4QOYpq",
   "position": "YyS",
   "provenance": "agent-approved",

@@ -1,7 +1,7 @@
 {
   "concept": "composition.saved.late",
   "source": "authored",
-  "citation": "docs/architecture.md, durability: a window reopens as it was left. The rules for a daemon that answers after the window has opened are Muster's own; there is no oracle above them.",
+  "citation": "docs/architecture.md, durability: a window reopens as it was left. The rules for a daemon that answers after the window has opened are Zeno's own; there is no oracle above them.",
   "why": "A window no longer waits for every daemon it names before opening, so a devenv slow to answer arrives in a window that has already restored the rest and already saved. Two things have to hold for it. The file keeps what it had for a daemon still on its way, or the first save after a slow launch erases that daemon's part of the arrangement. And when the daemon does arrive, its tabs and its halves of shared tabs go back where they were, with their widths, among whatever the window holds by then.\n\n`kept` is what the window writes while the late daemons are still on their way. `arrived` is the window once they have answered, with their regions opened and put in place.",
   "cases": [
     {

@@ -48,7 +48,7 @@ Both projects also write down their principles. herdr's contributor guide: state
 pure, platform code isolated, and "multiplicative performance paths" - budget work by frequency times cardinality
 (per byte, per render, across panes and clients) and profile at 1 and 15 panes. cmux's stated zen: composable
 primitives, no imposed workflow; its founding complaint - context-free notifications across too many panes - named
-the attention-routing problem. Muster's desiderata adopt the performance discipline, attention routing, one shared
+the attention-routing problem. Zeno's desiderata adopt the performance discipline, attention routing, one shared
 action path behind every entrypoint (cmux's shared-behavior policy), and the no-workflow stance.
 
 ## The insight
@@ -86,10 +86,10 @@ Build it ourselves. No fork of ghostty: embed libghostty and budget for API chur
 cautionary tale. No fork of herdr: daemon-side gaps become upstream PRs to an Apache-2.0 project that releases weekly.
 
 The fallback property that makes this safe to attempt: the herdr TUI keeps working against the same daemons, so a
-rough Muster never blocks a workday. Worst case is Ghostty + herdr, having lost nothing.
+rough Zeno never blocks a workday. Worst case is Ghostty + herdr, having lost nothing.
 
 Keeping the herdr exit real costs little, because the view-model's vocabulary is already smaller than herdr's API:
-the core speaks Muster's own terms (pane tree, pane byte streams, agent states, intents), everything herdr-shaped
+the core speaks Zeno's own terms (pane tree, pane byte streams, agent states, intents), everything herdr-shaped
 lives in one adapter, and the contract corpus is the executable definition of what any backend must provide. Three
 exit lanes, cheapest first: fork herdr (Apache-2.0 makes this routine - the daemon stays, its stewardship changes),
 replace it wholesale (the corpus is the spec), or adapt a different backend (tmux control mode could drive panes and

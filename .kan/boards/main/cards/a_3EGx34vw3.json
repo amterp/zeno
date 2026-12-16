@@ -8,7 +8,7 @@
   "column": "done",
   "created_at_millis": 1796818674448,
   "creator": "Alexander Terp",
-  "description": "plugins/stalls/init.lua compares held.first_at_ms (the group's home clock for a group homed elsewhere) and linked holdings' closed.at_ms against local now_ms. A skewed remote clock can report a stall early or late. Fixing it requires recording a local receive timestamp in muster-msg.",
+  "description": "plugins/stalls/init.lua compares held.first_at_ms (the group's home clock for a group homed elsewhere) and linked holdings' closed.at_ms against local now_ms. A skewed remote clock can report a stall early or late. Fixing it requires recording a local receive timestamp in zeno-msg.",
   "id": "a_3EGx34vw3",
   "position": "YmH",
   "provenance": "agent-approved",

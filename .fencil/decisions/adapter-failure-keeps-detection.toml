@@ -1,6 +1,6 @@
 id = "adapter-failure-keeps-detection"
 question = "What happens when a harness directory's adapter.toml fails to load, and which paths does adapter.toml validate?"
-paths = ["crates/muster-adapters/src/directory.rs", "crates/muster-detect/src/manifests.rs", "crates/muster-cli/src/harness/listing.rs"]
+paths = ["crates/zeno-adapters/src/directory.rs", "crates/zeno-detect/src/manifests.rs", "crates/zeno-cli/src/harness/listing.rs"]
 
 [[revisions]]
 id = "kdokeybe"
@@ -10,7 +10,7 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-A harness directory loads `manifest.toml` on its own. When `adapter.toml` fails to load (for example, an unknown contract version or an unsupported inbox transport), Muster drops only the adapter, keeps the harness's detection manifest in use, and records a `loaded: true` warning surfaced under "Loaded, with warnings" in `muster harness list` (distinct from "Ignored").
+A harness directory loads `manifest.toml` on its own. When `adapter.toml` fails to load (for example, an unknown contract version or an unsupported inbox transport), Zeno drops only the adapter, keeps the harness's detection manifest in use, and records a `loaded: true` warning surfaced under "Loaded, with warnings" in `zeno harness list` (distinct from "Ignored").
 
 `check_paths` validates `{dir}/...` paths in `install.run` commands and `[helpers]` executables, and does not require `{dir}/...` paths mentioned only in printed lines (`install.then` and `install.on_failure`) to exist on disk.
 '''

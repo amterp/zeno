@@ -39,10 +39,10 @@ def outcome(test):
 
 
 def probe_home():
-    home = Path(os.environ["MUSTER_HOME"])
+    home = Path(os.environ["ZENO_HOME"])
     saw_live_home = (home / "config.toml").exists()
     (home / "written").touch()
-    if saw_live_home or "MUSTER_CONFIG" in os.environ or "MUSTER_DAEMON_SOCKET" in os.environ:
+    if saw_live_home or "ZENO_CONFIG" in os.environ or "ZENO_DAEMON_SOCKET" in os.environ:
         return "fail"
     return "pass"
 
@@ -73,7 +73,7 @@ else:
         if ended == "probe home":
             ended = probe_home()
         if ended == "slow pass":
-            with open(os.environ["MUSTER_SLOW_WAITS"], "a") as waits:
+            with open(os.environ["ZENO_SLOW_WAITS"], "a") as waits:
                 waits.write(json.dumps({"binary": name, "test": test, "waited_for": "it",
                                         "waited_ms": 31000, "allowance_ms": 60000}) + "\n")
         if ended in ("pass", "slow pass"):

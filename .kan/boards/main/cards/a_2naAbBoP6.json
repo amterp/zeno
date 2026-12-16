@@ -12,14 +12,14 @@
   "comments": [
     {
       "id": "c_2noIOU66w",
-      "body": "Done 2026-10-25 (6da98a4c): docs/cli/msg.md's section on the human says how a post (Muster's banner, or the system's notification as a pointer, and the conversation) and a pane's own text each reach the human, and that which an agent uses is the user's skills' call.",
+      "body": "Done 2026-10-25 (6da98a4c): docs/cli/msg.md's section on the human says how a post (Zeno's banner, or the system's notification as a pointer, and the conversation) and a pane's own text each reach the human, and that which an agent uses is the user's skills' call.",
       "author": "Alexander Terp",
       "created_at_millis": 1792908532382
     }
   ],
   "created_at_millis": 1792874866856,
   "creator": "Alexander Terp",
-  "description": "An agent can tell the human something two ways: by posting to @human, or by leaving it as text in its own pane. They reach the person differently, and agents mix them up. Settled in the mock-up page muster-group-conversation (2026-10-24): which one an agent should use is for the user's skills to say, since Muster imposes no workflow, but muster docs msg should state the mechanics plainly so a skill author can write that rule. A post to @human raises a banner and waits in the group's conversation; text left in a pane is seen only when somebody opens that pane. A reply from the human reaches the agent inside its own session, so the agent's session holds both.",
+  "description": "An agent can tell the human something two ways: by posting to @human, or by leaving it as text in its own pane. They reach the person differently, and agents mix them up. Settled in the mock-up page zeno-group-conversation (2026-10-24): which one an agent should use is for the user's skills to say, since Zeno imposes no workflow, but zeno docs msg should state the mechanics plainly so a skill author can write that rule. A post to @human raises a banner and waits in the group's conversation; text left in a pane is seen only when somebody opens that pane. A reply from the human reaches the agent inside its own session, so the agent's session holds both.",
   "id": "a_2naAbBoP6",
   "labels": [
     "ai-hi"

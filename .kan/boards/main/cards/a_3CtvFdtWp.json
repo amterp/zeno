@@ -1,15 +1,15 @@
 {
   "_v": 4,
-  "alias": "muster-s-helper",
+  "alias": "zeno-s-helper",
   "alias_explicit": false,
   "column": "done",
   "created_at_millis": 1796616026548,
   "creator": "Alexander Terp",
-  "description": "The notice Muster posts when a helper has waited ten minutes says `muster pane read --pane \u003cname\u003e --turn`. For a pane whose session has a title, it printed the title unquoted (`muster pane read --pane Muster cherry+laurel message --turn`), which is not a command. Use the pane's callsign there, as every other suggestion does. Seen by a worker on 2026-12-06.",
+  "description": "The notice Zeno posts when a helper has waited ten minutes says `zeno pane read --pane \u003cname\u003e --turn`. For a pane whose session has a title, it printed the title unquoted (`zeno pane read --pane Zeno cherry+laurel message --turn`), which is not a command. Use the pane's callsign there, as every other suggestion does. Seen by a worker on 2026-12-06.",
   "id": "a_3CtvFdtWp",
   "position": "YpK",
   "provenance": "agent-approved",
-  "title": "Muster's helper notice suggests a pane read command that cannot run",
+  "title": "Zeno's helper notice suggests a pane read command that cannot run",
   "type": "bug",
   "updated_at_millis": 1797172216315,
   "history": [

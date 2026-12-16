@@ -1,8 +1,8 @@
 {
   "concept": "api-posting",
   "source": "authored",
-  "citation": "docs/mip/0010-api-for-other-tools.md, sections 5 and 7; proto/muster_api.proto, its NewPost, Ack and Posted, and its header's Operation ids",
-  "why": "`msg.post` posts as the human, as `muster msg post` does, with the client's name from its Hello shown beside the author, and `msg.ack` acknowledges the human's messages only as far as the one a client showed them. A post carries an operation id the client chooses, so a client that lost an answer asks again and never posts twice. In each case the human and an agent `a` are in group `g`: entries 1 to 3 are its making and the two joins, and the human's place is 2. A post across machines, NOT_SENT and UNKNOWN when its reply is lost, UNSUPPORTED where the human is homed on another machine, and UNAVAILABLE while a handoff holds the messages, take two daemons or a held handoff, and are the daemon's Rust tests (api_posting.rs, linked.rs). Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
+  "citation": "docs/mip/0010-api-for-other-tools.md, sections 5 and 7; proto/zeno_api.proto, its NewPost, Ack and Posted, and its header's Operation ids",
+  "why": "`msg.post` posts as the human, as `zeno msg post` does, with the client's name from its Hello shown beside the author, and `msg.ack` acknowledges the human's messages only as far as the one a client showed them. A post carries an operation id the client chooses, so a client that lost an answer asks again and never posts twice. In each case the human and an agent `a` are in group `g`: entries 1 to 3 are its making and the two joins, and the human's place is 2. A post across machines, NOT_SENT and UNKNOWN when its reply is lost, UNSUPPORTED where the human is homed on another machine, and UNAVAILABLE while a handoff holds the messages, take two daemons or a held handoff, and are the daemon's Rust tests (api_posting.rs, linked.rs). Each case is a conversation in protobuf's canonical JSON; docs/testing.md has the steps and tokens.",
   "cases": [
     {
       "name": "a post as the human is logged with the program's name, and its event carries the request's correlation id",
@@ -373,7 +373,7 @@
     },
     {
       "name": "a program's answer is composed as the CLI's and goes to whoever asked",
-      "why": "An answer reads the same whichever way it was given, the answer first so its asker reads it with no parsing (MIP-9, section 6). A program sends the answer it picks and any note, and the daemon composes the body as `muster msg post --answer` does: `Answer: Yes`, then a blank line and the note. With no `to`, it is for whoever asked the question (the schema, NewPost).",
+      "why": "An answer reads the same whichever way it was given, the answer first so its asker reads it with no parsing (MIP-9, section 6). A program sends the answer it picks and any note, and the daemon composes the body as `zeno msg post --answer` does: `Answer: Yes`, then a blank line and the note. With no `to`, it is for whoever asked the question (the schema, NewPost).",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [

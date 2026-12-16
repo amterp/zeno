@@ -1,7 +1,7 @@
 id = "agent-declared-waiting"
-question = "How does an agent explicitly tell Muster it is waiting on background work, and when does that wait clear?"
+question = "How does an agent explicitly tell Zeno it is waiting on background work, and when does that wait clear?"
 tags = ["daemon", "detection", "reports", "waiting"]
-paths = ["crates/muster-daemon/src/report.rs", "crates/muster-daemon/src/facts.rs", "crates/muster-daemon/src/session/reports.rs", "crates/muster-daemon/src/messages/waits.rs", "crates/muster-daemon/src/pane.rs"]
+paths = ["crates/zeno-daemon/src/report.rs", "crates/zeno-daemon/src/facts.rs", "crates/zeno-daemon/src/session/reports.rs", "crates/zeno-daemon/src/messages/waits.rs", "crates/zeno-daemon/src/pane.rs"]
 
 [[revisions]]
 id = "g8c9weze"
@@ -11,10 +11,10 @@ level = "none"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-An agent explicitly declares that it is waiting on background work through muster-daemon report --waiting rather than Muster inferring waits from child processes. While a declared wait holds, done (finished_unseen) is withheld so the agent is not reported as finished. Plain waits clear when a real agent turn ends without re-declaring them, while surviving turns started by Muster such as message wakes or compaction. An intermediate turn leaves an unmet process or sender condition in place until the condition fires, a configured deadline expires, or a waited-on human replies directly.
+An agent explicitly declares that it is waiting on background work through zeno-daemon report --waiting rather than Zeno inferring waits from child processes. While a declared wait holds, done (finished_unseen) is withheld so the agent is not reported as finished. Plain waits clear when a real agent turn ends without re-declaring them, while surviving turns started by Zeno such as message wakes or compaction. An intermediate turn leaves an unmet process or sender condition in place until the condition fires, a configured deadline expires, or a waited-on human replies directly.
 '''
 why = '''
-A background dev server and a build the agent is waiting on look identical in the process table, so only the agent knows whether it expects to be woken. Withholding done prevents premature notifications while background work is running. Distinguishing plain waits from process or sender waits lets intermediate turns run without dropping an unmet condition, while preserving plain waits across Muster-typed wakes prevents helper messages from clearing them. Rejected: inferring waiting from child processes marks idle agents running background servers as perpetually waiting.
+A background dev server and a build the agent is waiting on look identical in the process table, so only the agent knows whether it expects to be woken. Withholding done prevents premature notifications while background work is running. Distinguishing plain waits from process or sender waits lets intermediate turns run without dropping an unmet condition, while preserving plain waits across Zeno-typed wakes prevents helper messages from clearing them. Rejected: inferring waiting from child processes marks idle agents running background servers as perpetually waiting.
 '''
 
   [[revisions.evidence]]

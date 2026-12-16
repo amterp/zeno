@@ -9,7 +9,7 @@ A crate's suite is chosen when
     includes or a directory its tests read;
   - a crate it is built from was chosen for more than its tests.
 
-When all that changed of muster-daemon is test modules with nothing `pub` in them, only their tests are
+When all that changed of zeno-daemon is test modules with nothing `pub` in them, only their tests are
 chosen from its longest test binary, since no other module can use them.
 
 Swift's is chosen the same way, for a file of its own or one it names. The rest is the tables below: what neither cargo nor a crate's source says.
@@ -37,7 +37,7 @@ GATE_TESTS = importlib.import_module("gate-tests").TESTS
 EVERYTHING = (
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/", "deps/", "tools/zig", "tools/zig-cc/",
 )
-SWIFT = ("Sources/", "Tests/", "Package.swift", "Package.resolved", "include/", "proto/muster.proto")
+SWIFT = ("Sources/", "Tests/", "Package.swift", "Package.resolved", "include/", "proto/zeno.proto")
 GATE = ("dev", "tools/")
 # No suite reads these. Some are checked by a tier or a step that is not a suite.
 NO_SUITE = (
@@ -46,22 +46,22 @@ NO_SUITE = (
     "licenses/", "packaging/", "perf/", "rustfmt.toml",
 )
 # Read through the named crate, at a path its source puts together, or where ./dev copies it.
-READ_THROUGH = {"corpus/": "conformance", "packaging/muster-daemon-data/": "muster-harness"}
+READ_THROUGH = {"corpus/": "conformance", "packaging/zeno-daemon-data/": "zeno-harness"}
 # Runs the other's binary, which cargo does not count as depending on it.
-RUNS = {"muster-harness": {"muster-daemon"}}
+RUNS = {"zeno-harness": {"zeno-daemon"}}
 # Reads every crate's source, manifest and compiled-in files: its names_no_harness test.
-READS_ALL_SOURCE = "muster-adapters"
+READS_ALL_SOURCE = "zeno-adapters"
 # Named in a crate's source and not read by it.
 NOT_READ = {("conformance", "docs/testing.md")}
 # The one test binary long enough to be worth running in part, and where its modules are.
-IN_PART = "muster-daemon:daemon"
-IN_PART_MODULES = "crates/muster-daemon/tests/daemon/"
+IN_PART = "zeno-daemon:daemon"
+IN_PART_MODULES = "crates/zeno-daemon/tests/daemon/"
 # The module that reads the others' source, for the tests corpus/herdr-0.8.0/MIGRATION.json names.
 READS_MODULES = "migration"
 # Stands for a crate wherever Swift is the one naming a file.
 SWIFT_SUITE = "Swift"
 # The shell is a Swift program around this crate's library.
-SHELL_LINKS = "muster-seam"
+SHELL_LINKS = "zeno-seam"
 # What has `cargo test` skip a test: an attribute, outside a comment and perhaps under a condition
 # that rustfmt broke over lines, or a doc example marked `ignore`.
 SKIPS_A_TEST = re.compile(

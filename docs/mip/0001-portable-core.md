@@ -14,9 +14,9 @@ related:
 
 ## Summary
 
-Muster's headless core moves from Swift to Rust. The shell stays native and per-OS -
+Zeno's headless core moves from Swift to Rust. The shell stays native and per-OS -
 Swift and AppKit on macOS, something else on Linux and Windows. They meet at one C ABI
-symbol carrying protobuf-encoded messages in Muster's own vocabulary, and that schema is
+symbol carrying protobuf-encoded messages in Zeno's own vocabulary, and that schema is
 also the CLI and agent-facing API.
 
 The data plane is unaffected: pane frames go from adapter to surface without passing
@@ -38,7 +38,7 @@ thing everything else hangs off.
 
 **A Swift core does not avoid the FFI boundary, it relocates it.** Swift on Linux is real
 for servers; its GUI bindings are not something to bet a product on, and Windows is
-thinner still. So a Linux Muster's shell is Rust or C++ whatever we do here:
+thinner still. So a Linux Zeno's shell is Rust or C++ whatever we do here:
 
 | | macOS | Linux / Windows |
 |---|---|---|
@@ -64,12 +64,12 @@ and renders what the core says.
 **They meet at one symbol.**
 
 ```
-muster_dispatch(request_bytes, len) -> response_bytes
+zeno_dispatch(request_bytes, len) -> response_bytes
 ```
 
 Every intent in and every view state out is one protobuf schema, regenerated on both
 sides when types change, so the hand-written binding surface stays near zero. The `.proto`
-becomes the executable definition of Muster's vocabulary, which `architecture.md` already
+becomes the executable definition of Zeno's vocabulary, which `architecture.md` already
 wants and currently has only as prose.
 
 **The push direction is a registered callback.** The core must wake the shell without
@@ -130,7 +130,7 @@ two-language edit done by hand.
 
 **Core as a separate process, IPC over a local socket.** Cleaner isolation, and a crash in
 one does not take the other. Rejected for now as a bigger change than the problem needs:
-it adds process lifetime, startup ordering and a second failure mode, and Muster already
+it adds process lifetime, startup ordering and a second failure mode, and Zeno already
 has enough processes. The protobuf schema means this stays available later - a socket
 transport is a different carrier for the same messages.
 
@@ -161,7 +161,7 @@ call.
 
 ## Open Questions
 
-- ~~Whether `muster-bridge` stays a Swift executable or moves to Rust.~~ **Answered: Rust,
+- ~~Whether `zeno-bridge` stays a Swift executable or moves to Rust.~~ **Answered: Rust,
   and first.** Its only decidable part - frame decoding - belongs to the core, and being a
   separate process it needs no seam at all. That made it the one place Rust could run in
   production at zero FFI risk, so it crossed before the boundary existed rather than after.
@@ -192,4 +192,4 @@ call.
   co-linking worry did not materialize: the core is a dylib exporting three symbols, so
   its libghostty-vt dependency is its own and never meets the surface xcframework's.
 - 2026-12-14 Decisions migrated to Fencil: `shell-core-language-split`, `shell-core-seam`,
-  `protobuf-schema-split`, `muster-bridge-rust-process`, and `seam-callback-coalescing`.
+  `protobuf-schema-split`, `zeno-bridge-rust-process`, and `seam-callback-coalescing`.

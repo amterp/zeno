@@ -19,7 +19,7 @@
   ],
   "created_at_millis": 1797275054545,
   "creator": "Alexander Terp",
-  "description": "`pushed_plugins::a_disable_stops_a_plugin_at_work` failed once and then passed twice alone, at main `922b78c52`, with a load of 15 on 10 cores, so the machine was not starved:\n\n    this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown\n\nThe test keeps a plugin busy and then disables it, which must interrupt it. A wait of 30 s says the interrupt never reached the plugin rather than that it was slow. If it can happen in the test, a person can meet it: `muster plugin disable` would hang on a busy plugin and every other plugin of that daemon would wait behind it. Find out which before changing the test.",
+  "description": "`pushed_plugins::a_disable_stops_a_plugin_at_work` failed once and then passed twice alone, at main `922b78c52`, with a load of 15 on 10 cores, so the machine was not starved:\n\n    this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown\n\nThe test keeps a plugin busy and then disables it, which must interrupt it. A wait of 30 s says the interrupt never reached the plugin rather than that it was slow. If it can happen in the test, a person can meet it: `zeno plugin disable` would hang on a busy plugin and every other plugin of that daemon would wait behind it. Find out which before changing the test.",
   "id": "a_3HMRZyy9Z",
   "position": "Yz1",
   "provenance": "agent-approved",

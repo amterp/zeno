@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1797365548618,
   "creator": "Alexander Terp",
-  "description": "Under `onedark-pro`, a zoomed terminal pane has a vertical band along its left edge, right of the sidebar, shading from dark grey to lighter grey. Check the split view's divider, the pane chrome's padding and the zoom outline layers (`Sources/MusterMac/PaneChrome.swift`, `MusterWindow.swift`).\n\nRaised from tooling feedback a_3HwmTpdXv (2026-12-15), Muster 0.34.0.",
+  "description": "Under `onedark-pro`, a zoomed terminal pane has a vertical band along its left edge, right of the sidebar, shading from dark grey to lighter grey. Check the split view's divider, the pane chrome's padding and the zoom outline layers (`Sources/ZenoMac/PaneChrome.swift`, `ZenoWindow.swift`).\n\nRaised from tooling feedback a_3HwmTpdXv (2026-12-15), Zeno 0.34.0.",
   "id": "a_3HyPkBVSH",
   "position": "ZzzzV",
   "provenance": "agent-approved",

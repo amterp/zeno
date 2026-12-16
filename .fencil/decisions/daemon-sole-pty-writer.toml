@@ -1,7 +1,7 @@
 id = "daemon-sole-pty-writer"
 question = "Which side encodes input and answers terminal queries when both the daemon and the surface parse a pane's byte stream?"
 tags = ["architecture", "daemon", "input", "libghostty"]
-paths = ["crates/muster-daemon/src/input.rs", "crates/muster-daemon/src/writer.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon-client/src/input.rs", "crates/muster-core/src/input/pane_input.rs", "crates/muster-bridge/src/daemon.rs", "Sources/MusterMac/SurfaceView.swift", "Sources/MusterRenderer/Appearance.swift", "Sources/MusterRenderer/SurfaceKeys.swift"]
+paths = ["crates/zeno-daemon/src/input.rs", "crates/zeno-daemon/src/writer.rs", "crates/zeno-daemon/src/screen.rs", "crates/zeno-daemon-client/src/input.rs", "crates/zeno-core/src/input/pane_input.rs", "crates/zeno-bridge/src/daemon.rs", "Sources/ZenoMac/SurfaceView.swift", "Sources/ZenoRenderer/Appearance.swift", "Sources/ZenoRenderer/SurfaceKeys.swift"]
 
 [[revisions]]
 id = "c226uc4n"
@@ -11,10 +11,10 @@ level = "owner-nodded"
 proposed_by = "other"
 reversibility = "two-way"
 answer = '''
-The daemon is the sole writer to every pane's PTY. Unbound keystrokes, mouse events, pastes, and muster pane send travel to the daemon and are encoded against the pane's real terminal modes. The daemon alone answers a program's terminal queries, whether or not a window is open. The surface still receives keystroke and scroll events for local Ghostty side effects, while its bridge discards everything the surface writes back.
+The daemon is the sole writer to every pane's PTY. Unbound keystrokes, mouse events, pastes, and zeno pane send travel to the daemon and are encoded against the pane's real terminal modes. The daemon alone answers a program's terminal queries, whether or not a window is open. The surface still receives keystroke and scroll events for local Ghostty side effects, while its bridge discards everything the surface writes back.
 '''
 why = '''
-Because both the daemon and the surface parse every byte, letting the surface write back would send duplicate query answers or drop answers when a surface detaches. Keeping encoding in the daemon keeps it in headlessly testable Rust and makes typing and muster pane send share one code path. Feeding events to the surface while discarding its output preserves Ghostty's local scroll-to-bottom and selection-clearing behavior. Rejected: surface-native input encoding deletes encoding code but mixes keystrokes and terminal query answers on the same stream.
+Because both the daemon and the surface parse every byte, letting the surface write back would send duplicate query answers or drop answers when a surface detaches. Keeping encoding in the daemon keeps it in headlessly testable Rust and makes typing and zeno pane send share one code path. Feeding events to the surface while discarding its output preserves Ghostty's local scroll-to-bottom and selection-clearing behavior. Rejected: surface-native input encoding deletes encoding code but mixes keystrokes and terminal query answers on the same stream.
 '''
 
   [[revisions.evidence]]

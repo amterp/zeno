@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1796691825221,
   "creator": "Alexander Terp",
-  "description": "Several tests that flaked in the 0.31.0 build were already close to their limit when quiet: a doorbell test took 18 to 25 s alone against a 20 s wait (a_3CtXWjml2), and the banner replay test the same (a_3Coi5q8Ac). Nothing reported that until they timed out.\nWanted: `muster_harness::until` and its siblings record any wait that used more than half its allowance (test name, what it waited for, time used, allowance). The gate collects the records and prints the worst ten after a run, green or red. The Swift tests' waits do the same if they share a helper.\nThis is a report, not a failure: its purpose is to turn tomorrow's flake into today's line of output.",
+  "description": "Several tests that flaked in the 0.31.0 build were already close to their limit when quiet: a doorbell test took 18 to 25 s alone against a 20 s wait (a_3CtXWjml2), and the banner replay test the same (a_3Coi5q8Ac). Nothing reported that until they timed out.\nWanted: `zeno_harness::until` and its siblings record any wait that used more than half its allowance (test name, what it waited for, time used, allowance). The gate collects the records and prints the worst ten after a run, green or red. The Swift tests' waits do the same if they share a helper.\nThis is a report, not a failure: its purpose is to turn tomorrow's flake into today's line of output.",
   "id": "a_3DPj7a9ZW",
   "position": "Yoq",
   "provenance": "agent-approved",

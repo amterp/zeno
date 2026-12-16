@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797171479080,
   "creator": "Alexander Terp",
-  "description": "Because `daemon.request.answered` (`debug`) and `daemon.connection.opened`/`closed` (`info`) log on every IPC call, the 4 MB `release.log.1` on an active devenv rotated in 43 minutes (17:05 - 17:48 UTC), leaving at most a couple hours of daemon log history when investigating incidents.\n\nFix: increase the daemon log rotation budget (larger file size or more rotated files) and/or reduce per-request/per-connection chatter at the default log level. Where: crates/muster-daemon/src/daemon_log.rs:26. From tooling feedback a_3Fhc0I8XY.",
+  "description": "Because `daemon.request.answered` (`debug`) and `daemon.connection.opened`/`closed` (`info`) log on every IPC call, the 4 MB `release.log.1` on an active devenv rotated in 43 minutes (17:05 - 17:48 UTC), leaving at most a couple hours of daemon log history when investigating incidents.\n\nFix: increase the daemon log rotation budget (larger file size or more rotated files) and/or reduce per-request/per-connection chatter at the default log level. Where: crates/zeno-daemon/src/daemon_log.rs:26. From tooling feedback a_3Fhc0I8XY.",
   "id": "a_3Gez6nvJZ",
   "position": "Zk",
   "provenance": "agent-approved",

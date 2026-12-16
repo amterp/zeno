@@ -1,8 +1,8 @@
 {
   "concept": "problems",
   "source": "authored",
-  "citation": "README.md (a file that will not parse changes nothing at all and says so) and crates/muster-core/src/problems.rs. There is no oracle above these: what a window owes the person who just broke their config is Muster's call, and these cases are where it is written down.",
-  "why": "A problem is a condition rather than a message, and almost every rule worth having follows from that one decision. Raising the same condition twice is one problem, so a file saved ten times with one typo cannot stack ten boxes or reopen a roster ten times. Clearing is what a success path does whether or not anything was wrong, so the common call changes nothing. And nothing here is ever read or acknowledged, so the list cannot come to disagree with what is actually true.\n\nEvery case answers with `changed` per step as well as the state at the end, because whether a step was news is the half that stops Muster from nagging: it decides whether anything is published and whether a closed roster is opened. A rule that only checked the final list would pass while the window flashed on every keystroke of somebody editing their config.",
+  "citation": "README.md (a file that will not parse changes nothing at all and says so) and crates/zeno-core/src/problems.rs. There is no oracle above these: what a window owes the person who just broke their config is Zeno's call, and these cases are where it is written down.",
+  "why": "A problem is a condition rather than a message, and almost every rule worth having follows from that one decision. Raising the same condition twice is one problem, so a file saved ten times with one typo cannot stack ten boxes or reopen a roster ten times. Clearing is what a success path does whether or not anything was wrong, so the common call changes nothing. And nothing here is ever read or acknowledged, so the list cannot come to disagree with what is actually true.\n\nEvery case answers with `changed` per step as well as the state at the end, because whether a step was news is the half that stops Zeno from nagging: it decides whether anything is published and whether a closed roster is opened. A rule that only checked the final list would pass while the window flashed on every keystroke of somebody editing their config.",
   "cases": [
     {
       "name": "the first time something is wrong, that is news",
@@ -149,7 +149,7 @@
     },
     {
       "name": "a window with only warnings has no error",
-      "why": "What decides whether Muster opens a roster somebody closed. A stale daemon is worth listing and is not worth reflowing every pane to announce, and this is the answer that draws that line.",
+      "why": "What decides whether Zeno opens a roster somebody closed. A stale daemon is worth listing and is not worth reflowing every pane to announce, and this is the answer that draws that line.",
       "given": {
         "steps": [
           { "raise": "daemon", "severity": "warning", "detail": "devenv has gone stale" },
@@ -183,7 +183,7 @@
     },
     {
       "name": "an error clearing while a warning stands stops being an error",
-      "why": "The condition Muster reads to decide whether it may put a borrowed roster away. It has to be about what is outstanding now rather than about what has ever been raised, or a window that met one error would keep the roster open for the rest of its life.",
+      "why": "The condition Zeno reads to decide whether it may put a borrowed roster away. It has to be about what is outstanding now rather than about what has ever been raised, or a window that met one error would keep the roster open for the rest of its life.",
       "given": {
         "steps": [
           { "raise": "config", "severity": "error", "detail": "resize_step needs a unit" },

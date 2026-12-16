@@ -15,14 +15,14 @@
     },
     {
       "id": "c_3EEmtVJEe",
-      "body": "Landed on main in a445c5aa8. CanvasView paints its theme background, keeps the WKWebView hidden until the first committed load, and sets underPageBackgroundColor at install (no private API). Verified with failing-first CanvasTests and full ./dev gate (516.0s, green). Owner visual check: open a new image canvas (muster canvas open \u003cimg.png\u003e) and confirm no initial black flash.",
+      "body": "Landed on main in a445c5aa8. CanvasView paints its theme background, keeps the WKWebView hidden until the first committed load, and sets underPageBackgroundColor at install (no private API). Verified with failing-first CanvasTests and full ./dev gate (516.0s, green). Owner visual check: open a new image canvas (zeno canvas open \u003cimg.png\u003e) and confirm no initial black flash.",
       "author": "Alexander Terp",
       "created_at_millis": 1796813517451
     }
   ],
   "created_at_millis": 1795147693412,
   "creator": "Alexander Terp",
-  "description": "On 0.28.0, `muster canvas open red.png --pane \u003cpane\u003e` splits at once (the CLI returns in 0.02 s), but the pane stays black for a noticeable moment before the image draws, from a shell as well. Likely the web view starting or loading after the pane is placed; drawing the pane's background in the canvas theme, or placing the pane once the document is ready, would hide it. From tooling feedback a_32HZ2rDHg.",
+  "description": "On 0.28.0, `zeno canvas open red.png --pane \u003cpane\u003e` splits at once (the CLI returns in 0.02 s), but the pane stays black for a noticeable moment before the image draws, from a shell as well. Likely the web view starting or loading after the pane is placed; drawing the pane's background in the canvas theme, or placing the pane once the document is ready, would hide it. From tooling feedback a_32HZ2rDHg.",
   "id": "a_32xpCRW5D",
   "position": "Ymy",
   "provenance": "agent-approved",

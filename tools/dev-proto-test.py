@@ -62,16 +62,16 @@ def make_fixture(root: Path) -> tuple[Path, Path, Path]:
     (tools / "pre-commit").write_text(PRE_COMMIT_STUB)
 
     (checkout / "proto").mkdir()
-    (checkout / "proto" / "muster.proto").write_text('syntax = "proto3";\n')
+    (checkout / "proto" / "zeno.proto").write_text('syntax = "proto3";\n')
 
     # Files needed when --proto is combined with -b (deps + keycodes + staging).
     pin = "0123456789abcdef0123456789abcdef01234567"
     (checkout / "deps").mkdir()
     (checkout / "deps" / "ghostty.pin").write_text(pin + "\n")
     for rel in (
-        "crates/muster-core/src/input/key.rs",
-        "crates/muster-vt/src/key_mapping.rs",
-        "Sources/MusterMac/KeyNames.generated.swift",
+        "crates/zeno-core/src/input/key.rs",
+        "crates/zeno-vt/src/key_mapping.rs",
+        "Sources/ZenoMac/KeyNames.generated.swift",
     ):
         path = checkout / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,18 +90,18 @@ def make_fixture(root: Path) -> tuple[Path, Path, Path]:
     (checkout / "deps" / "ghostty" / "LICENSE").write_text("MIT")
     (checkout / "licenses").mkdir()
     (checkout / "licenses" / "GPL-3.0.txt").write_text("GPL")
-    pkg_bin = checkout / "packaging" / "muster-daemon-data" / "bin"
+    pkg_bin = checkout / "packaging" / "zeno-daemon-data" / "bin"
     pkg_bin.mkdir(parents=True)
-    for name in ("ghostty", "muster", "muster-open"):
+    for name in ("ghostty", "zeno", "zeno-open"):
         (pkg_bin / name).write_text("#!/bin/sh\n")
-    (checkout / "packaging" / "muster-daemon-data" / "README.md").write_text("readme")
+    (checkout / "packaging" / "zeno-daemon-data" / "README.md").write_text("readme")
     (checkout / "plugins").mkdir()
     (checkout / "plugins" / "stub.lua").write_text("")
     (checkout / "extras").mkdir()
     (checkout / "extras" / "stub.txt").write_text("")
     debug = checkout / "target" / "debug"
     debug.mkdir(parents=True)
-    for name in ("muster-bridge", "muster", "muster-daemon"):
+    for name in ("zeno-bridge", "zeno", "zeno-daemon"):
         (debug / name).write_text("bin")
 
     return checkout, bin_dir, ran_file
@@ -131,7 +131,7 @@ def expect(holds: bool, res: subprocess.CompletedProcess, ran: list[str], msg: s
 
 
 def proto_alone_fetches_libghostty_and_regenerates_only() -> None:
-    with tempfile.TemporaryDirectory(prefix="muster-dev-proto-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-proto-") as directory:
         checkout, bin_dir, ran_file = make_fixture(Path(directory))
         res, ran = run_dev(checkout, bin_dir, ran_file, "--proto")
         expect(res.returncode == 0, res, ran, "--proto should succeed")
@@ -143,11 +143,11 @@ def proto_alone_fetches_libghostty_and_regenerates_only() -> None:
             "swift build --product protoc",
             "swift build --product protoc-gen-swift",
             f"protoc --plugin=protoc-gen-swift={bin_dir}/protoc-gen-swift "
-            "--swift_out=Sources/MusterMac/Generated --proto_path=proto proto/muster.proto",
+            "--swift_out=Sources/ZenoMac/Generated --proto_path=proto proto/zeno.proto",
         ]
         expect(ran == expected, res, ran, f"expected only proto steps:\n  want={expected}\n  got ={ran}")
-        expect(not (checkout / "deps" / "muster-daemon-data").exists(), res, ran, "--proto should not assemble daemon data")
-        stamp = checkout / "Sources" / "MusterMac" / "Generated" / ".proto.sha256"
+        expect(not (checkout / "deps" / "zeno-daemon-data").exists(), res, ran, "--proto should not assemble daemon data")
+        stamp = checkout / "Sources" / "ZenoMac" / "Generated" / ".proto.sha256"
         expect(stamp.exists() and len(stamp.read_text().strip()) == 64, res, ran, "proto stamp should be written")
 
         # Running --proto again with a current stamp still regenerates.
@@ -157,7 +157,7 @@ def proto_alone_fetches_libghostty_and_regenerates_only() -> None:
 
 
 def proto_with_build_regenerates_once_and_skips_test_and_lint() -> None:
-    with tempfile.TemporaryDirectory(prefix="muster-dev-proto-build-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-proto-build-") as directory:
         checkout, bin_dir, ran_file = make_fixture(Path(directory))
         res, ran = run_dev(checkout, bin_dir, ran_file, "--proto", "-b", "--host-only")
         expect(res.returncode == 0, res, ran, "--proto -b --host-only should succeed")

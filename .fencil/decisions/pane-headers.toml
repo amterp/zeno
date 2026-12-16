@@ -1,7 +1,7 @@
 id = "pane-headers"
 question = "How does a pane show which agent it holds and what state that agent is in?"
 tags = ["ui", "panes"]
-paths = ["Sources/MusterMac/PaneChrome.swift", "docs/architecture.md"]
+paths = ["Sources/ZenoMac/PaneChrome.swift", "docs/architecture.md"]
 
 [[revisions]]
 id = "cf2f5et7"

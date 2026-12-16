@@ -1,5 +1,5 @@
 {
-  "concept": "muster.personal-colors",
+  "concept": "zeno.personal-colors",
   "source": "authored",
   "citation": "Fencil person-color-values and the pinned Ghostty ANSI Name enum in deps/ghostty/src/terminal/color.zig.",
   "why": "The core stores a palette name and the shell looks up its ANSI slot. The same cases hold the core to the supported names and the shell to their slot order and stored spelling.",

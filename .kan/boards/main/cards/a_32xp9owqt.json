@@ -15,19 +15,19 @@
     },
     {
       "id": "c_32yze7r08",
-      "body": "Factory run muster-1119-iris: handed to a Codex helper (gpt-6.2-sol).",
+      "body": "Factory run zeno-1119-iris: handed to a Codex helper (gpt-6.2-sol).",
       "author": "Alexander Terp",
       "created_at_millis": 1795150478192
     },
     {
       "id": "c_330FduPJW",
-      "body": "Built on factory/muster-1119-iris (ac608ad7, e961e167, 5dd79ee1). A pane send with keys now returns once the pane has redrawn and been quiet for 100 ms, or 300 ms after the last key when nothing changes, bounded at about a second while output keeps changing; it reuses --confirm's read-back in the window, the windowless CLI and the daemon API, with no new flag or wire change, and text sends are unchanged. Reviewed by Claude Opus; its findings (the last key of a multi-key send got too short a wait, the new CLI tests leaned on tight wall-clock margins, one stale API doc sentence) are fixed in 5dd79ee1, with unit tests on a scripted clock. Gate green. Not done, raised as cards: the unsent startup paste (a_32zuXGTez) and a pick-option-N verb (a_32zuXpbg0).",
+      "body": "Built on factory/zeno-1119-iris (ac608ad7, e961e167, 5dd79ee1). A pane send with keys now returns once the pane has redrawn and been quiet for 100 ms, or 300 ms after the last key when nothing changes, bounded at about a second while output keeps changing; it reuses --confirm's read-back in the window, the windowless CLI and the daemon API, with no new flag or wire change, and text sends are unchanged. Reviewed by Claude Opus; its findings (the last key of a multi-key send got too short a wait, the new CLI tests leaned on tight wall-clock margins, one stale API doc sentence) are fixed in 5dd79ee1, with unit tests on a scripted clock. Gate green. Not done, raised as cards: the unsent startup paste (a_32zuXGTez) and a pick-option-N verb (a_32zuXpbg0).",
       "author": "Alexander Terp",
       "created_at_millis": 1795153476389
     },
     {
       "id": "c_330FeBJ6e",
-      "body": "Built in factory run muster-1119-iris. Waiting for owner sign-off.",
+      "body": "Built in factory run zeno-1119-iris. Waiting for owner sign-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1795153476556
     }

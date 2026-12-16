@@ -1,7 +1,7 @@
 id = "local-daemon-workspace-state"
 question = "Where do window composition, tab order, focus, display metadata, and window-scoped floating panes live, and how do OS shells interact with them?"
 tags = ["workspace", "daemon", "shell", "lua", "api", "cross-platform"]
-paths = ["crates/muster-daemon/src/**", "crates/muster-core/src/composition/**", "proto/muster_daemon.proto", "proto/muster_api.proto", "docs/architecture.md"]
+paths = ["crates/zeno-daemon/src/**", "crates/zeno-core/src/composition/**", "proto/zeno_daemon.proto", "proto/zeno_api.proto", "docs/architecture.md"]
 
 [[revisions]]
 id = "59msy41d"

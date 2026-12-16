@@ -25,7 +25,7 @@
     },
     {
       "id": "c_3EfbAeRBa",
-      "body": "Landed on main (efe3c4a22): raised DEFAULT_SCROLLBACK_BYTES to 50 MB in muster-core and passed scrollback_bytes through Appearance to Ghostty surfaces (scrollback-limit-bytes). Reviewed by Antigravity gemini-4-neon high.",
+      "body": "Landed on main (efe3c4a22): raised DEFAULT_SCROLLBACK_BYTES to 50 MB in zeno-core and passed scrollback_bytes through Appearance to Ghostty surfaces (scrollback-limit-bytes). Reviewed by Antigravity gemini-4-neon high.",
       "author": "Alexander Terp",
       "created_at_millis": 1796877415361
     }

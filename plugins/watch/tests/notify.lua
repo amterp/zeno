@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 t.case("notify replaces the default pane wake and works outside a pane", function()
   local owner = t.pane{ callsign = "owner" }

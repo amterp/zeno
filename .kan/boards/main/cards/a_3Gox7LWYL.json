@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3GpFzWdwb",
-      "body": "Same pane, same hour: muster pane compact answered exit 0 and then sat at 'compaction queued, waiting for an empty prompt' for 5 minutes with the empty prompt drawn. /compact typed with pane send ran at once. The queued one stayed pending afterwards ('waiting for its turn to end') and pane compact has no way to cancel it, so it can fire mid-assignment the next time the agent idles at an empty prompt.",
+      "body": "Same pane, same hour: zeno pane compact answered exit 0 and then sat at 'compaction queued, waiting for an empty prompt' for 5 minutes with the empty prompt drawn. /compact typed with pane send ran at once. The queued one stayed pending afterwards ('waiting for its turn to end') and pane compact has no way to cancel it, so it can fire mid-assignment the next time the agent idles at an empty prompt.",
       "author": "Alexander Terp",
       "created_at_millis": 1797195960747
     },

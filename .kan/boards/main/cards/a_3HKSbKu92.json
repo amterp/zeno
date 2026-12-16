@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3HLZfA5Dn",
-      "body": "2026-12-14: not reproduced on Claude Code 2.1.346 with Haiku 5.5 and Muster 0.33.1-dev, in a hidden pane whose status line repainted a clock every second. A typed /compact, one queued behind a reply, one on an empty conversation and one canceled after PreCompact all left the pane settled. PreCompact and PostCompact carried trigger=manual, SessionStart source=compact, all on one session id. The turn before each had run Stop, so no working report was left standing, which the stuck case would need. No code changed. Keep open for a sighting; save the pane's capture and the daemon's log around it.",
+      "body": "2026-12-14: not reproduced on Claude Code 2.1.346 with Haiku 5.5 and Zeno 0.33.1-dev, in a hidden pane whose status line repainted a clock every second. A typed /compact, one queued behind a reply, one on an empty conversation and one canceled after PreCompact all left the pane settled. PreCompact and PostCompact carried trigger=manual, SessionStart source=compact, all on one session id. The turn before each had run Stop, so no working report was left standing, which the stuck case would need. No code changed. Keep open for a sighting; save the pane's capture and the daemon's log around it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797272981882
     },

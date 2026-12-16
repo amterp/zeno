@@ -12,7 +12,7 @@
     },
     {
       "id": "c_2izzeuhlm",
-      "body": "From tooling feedback, 2026-10-15, devenv: after a daemon restart, the Claude Code panes came back resumed and a Codex reviewer pane came back at a bare shell, as this card says it would. `muster msg post --to reviewer` then exited 6, \"no agent in its pane\". Typing `codex resume --last`, through the wrapper that had launched it, with `pane send` brought the session back with its context.",
+      "body": "From tooling feedback, 2026-10-15, devenv: after a daemon restart, the Claude Code panes came back resumed and a Codex reviewer pane came back at a bare shell, as this card says it would. `zeno msg post --to reviewer` then exited 6, \"no agent in its pane\". Typing `codex resume --last`, through the wrapper that had launched it, with `pane send` brought the session back with its context.",
       "author": "Alexander Terp",
       "created_at_millis": 1792197594760
     },
@@ -36,7 +36,7 @@
     },
     {
       "id": "c_2xmDwNETc",
-      "body": "2026-11-11: done on main (84213b9e, ffbc092d). Codex resumes as codex resume {args} {session} with its flags, and a Codex that Muster already resumed no longer loses them on the next restart. OpenCode resumes as opencode {args} --session {session}. Both recorded; a real daemon restart of either pane has not been run against this build.",
+      "body": "2026-11-11: done on main (84213b9e, ffbc092d). Codex resumes as codex resume {args} {session} with its flags, and a Codex that Zeno already resumed no longer loses them on the next restart. OpenCode resumes as opencode {args} --session {session}. Both recorded; a real daemon restart of either pane has not been run against this build.",
       "author": "Alexander Terp",
       "created_at_millis": 1794381228233
     }

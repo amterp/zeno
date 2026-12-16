@@ -6,7 +6,7 @@
   "comments": [
     {
       "id": "c_3EHLl9Iiu",
-      "body": "Verified already fixed on main by effects.rs nudge and 0572efdb3 hooks_live delay; added two real-time doorbell regression tests with debug-only MUSTER_DAEMON_HOOKS_LIVE_MS knob (f20a09e62, a5ee717a8), failing first with scheduling removed and checking that lapse tests reject early rings. Reviewed by Codex (gpt-6.2-sol high) and verified in full ./dev gate.",
+      "body": "Verified already fixed on main by effects.rs nudge and 0572efdb3 hooks_live delay; added two real-time doorbell regression tests with debug-only ZENO_DAEMON_HOOKS_LIVE_MS knob (f20a09e62, a5ee717a8), failing first with scheduling removed and checking that lapse tests reject early rings. Reviewed by Codex (gpt-6.2-sol high) and verified in full ./dev gate.",
       "author": "Alexander Terp",
       "created_at_millis": 1796819624236
     }

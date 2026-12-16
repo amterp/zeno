@@ -99,18 +99,18 @@ def setup_repo(root: Path, symlink_target: bool = False) -> tuple[Path, dict[str
     else:
         (repo / "target" / "debug" / "deps").mkdir(parents=True)
 
-    data = repo / "deps" / "muster-daemon-data"
+    data = repo / "deps" / "zeno-daemon-data"
     (data / "plugins").mkdir(parents=True)
     (data / "terminfo").mkdir(parents=True)
     (data / "plugins" / "compaction.lua").write_text("-- plugin\n")
     (data / "terminfo" / "ghostty.terminfo").write_text("xterm-ghostty\n")
 
-    bins = ["muster-daemon", "muster-bridge", "muster", "muster-harness-owner"]
+    bins = ["zeno-daemon", "zeno-bridge", "zeno", "zeno-harness-owner"]
     for b in bins:
         p = repo / "target" / "debug" / b
         p.write_text("#!/bin/sh\nexit 0\n")
         p.chmod(0o755)
-    (repo / "target" / "debug" / "libmuster.dylib").write_bytes(b"dylib")
+    (repo / "target" / "debug" / "libzeno.dylib").write_bytes(b"dylib")
     (repo / "target" / "gate").mkdir(parents=True, exist_ok=True)
     (repo / "target" / "gate" / "test-times.json").write_text(json.dumps({"pkg-a:splitbin::t0": 1.2}))
 
@@ -151,7 +151,7 @@ def setup_repo(root: Path, symlink_target: bool = False) -> tuple[Path, dict[str
 
 
 def test_pack_and_verify() -> None:
-    with tempfile.TemporaryDirectory(prefix="muster-pack-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="zeno-pack-test-") as tmp:
         root = Path(tmp).resolve()
         repo, env, expected_tests = setup_repo(root, symlink_target=True)
 
@@ -179,13 +179,13 @@ def test_pack_and_verify() -> None:
             "target/debug/deps/splitbin-111",
             "target/debug/deps/wholebin-222",
             "target/debug/deps/allignored-333",
-            "target/debug/muster-daemon",
-            "target/debug/muster-bridge",
-            "target/debug/muster",
-            "target/debug/muster-harness-owner",
-            "target/debug/libmuster.dylib",
-            "deps/muster-daemon-data/plugins/compaction.lua",
-            "deps/muster-daemon-data/terminfo/ghostty.terminfo",
+            "target/debug/zeno-daemon",
+            "target/debug/zeno-bridge",
+            "target/debug/zeno",
+            "target/debug/zeno-harness-owner",
+            "target/debug/libzeno.dylib",
+            "deps/zeno-daemon-data/plugins/compaction.lua",
+            "deps/zeno-daemon-data/terminfo/ghostty.terminfo",
             "target/gate/macos-test-manifest.json",
             "target/gate/test-times.json",
         ):
@@ -210,7 +210,7 @@ def test_pack_and_verify() -> None:
             zstd_proc.stdout.close()
             assert tar_proc.wait() == 0 and zstd_proc.wait() == 0
             assert (unpacked / "target/gate/macos-test-manifest.json").is_file()
-            assert (unpacked / "deps/muster-daemon-data/plugins/compaction.lua").is_file()
+            assert (unpacked / "deps/zeno-daemon-data/plugins/compaction.lua").is_file()
 
         # Test verify-ci-shards.py across valid and invalid scenarios.
         counts = root / "counts"
@@ -297,7 +297,7 @@ def test_pack_and_verify() -> None:
 
 
 def test_run_tests_manifest_and_shard() -> None:
-    with tempfile.TemporaryDirectory(prefix="muster-run-shard-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="zeno-run-shard-test-") as tmp:
         root = Path(tmp).resolve()
         repo, env, expected_tests = setup_repo(root, symlink_target=False)
 

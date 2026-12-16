@@ -22,7 +22,7 @@
   ],
   "created_at_millis": 1797171477349,
   "creator": "Alexander Terp",
-  "description": "`msg.ring.ended` fired 106 times in Dec 9 - 11 (7 times in 4.7h on v0.33.0, plus 26 in a laptop daemon's current log) with `presses: \"0\"` and `why: \"its screen reads as its agent at work\"` while `impact` says `\"the agent was rung and has neither gone to work nor read\"` and calls `unwake()`. Either this is a false-positive warning when the agent actually went to work, or a race where a typed wake is abandoned unsent before Return is pressed.\n\nFix: handle `Unseen::AtWork` in `crates/muster-daemon/src/messages/doorbell.rs:1654` distinctly from a failed ring (verify whether the wake was submitted vs sitting unsent before calling `ended()`/`unwake()`). From tooling feedback a_3Fhc01RoM.",
+  "description": "`msg.ring.ended` fired 106 times in Dec 9 - 11 (7 times in 4.7h on v0.33.0, plus 26 in a laptop daemon's current log) with `presses: \"0\"` and `why: \"its screen reads as its agent at work\"` while `impact` says `\"the agent was rung and has neither gone to work nor read\"` and calls `unwake()`. Either this is a false-positive warning when the agent actually went to work, or a race where a typed wake is abandoned unsent before Return is pressed.\n\nFix: handle `Unseen::AtWork` in `crates/zeno-daemon/src/messages/doorbell.rs:1654` distinctly from a failed ring (verify whether the wake was submitted vs sitting unsent before calling `ended()`/`unwake()`). From tooling feedback a_3Fhc01RoM.",
   "id": "a_3Gez3zPJw",
   "position": "Zo",
   "provenance": "agent-approved",

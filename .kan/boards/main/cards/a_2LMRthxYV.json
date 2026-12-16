@@ -9,14 +9,14 @@
   "comments": [
     {
       "id": "c_2Y3Ky2tHE",
-      "body": "Moot: herdr left Muster with the MIP-3 cut-over; muster-daemon replaces it. Closed without action.",
+      "body": "Moot: herdr left Zeno with the MIP-3 cut-over; zeno-daemon replaces it. Closed without action.",
       "author": "Alexander Terp",
       "created_at_millis": 1790580166744
     }
   ],
   "created_at_millis": 1788704791796,
   "creator": "Alexander Terp",
-  "description": "herdr refuses any client frame over 2 MiB (`MAX_FRAME_SIZE`) and skips it with a WARN, so an attached client receives nothing for that render pass and the pane freezes (`a_2KHGYMpnK`).\n\nherdr already degrades oversized *graphics* frames - \"dropping graphics from oversized frame\". Text has no fallback, though a text frame that will not fit could be sent as a partial or a damaged region rather than dropped whole.\n\nMuster's side is now a ceiling that stops a pane reaching that size (`a_2KHGYMpnK`), which is prevention rather than a fix. The daemon dropping a frame and telling nobody is herdr's to answer.",
+  "description": "herdr refuses any client frame over 2 MiB (`MAX_FRAME_SIZE`) and skips it with a WARN, so an attached client receives nothing for that render pass and the pane freezes (`a_2KHGYMpnK`).\n\nherdr already degrades oversized *graphics* frames - \"dropping graphics from oversized frame\". Text has no fallback, though a text frame that will not fit could be sent as a partial or a damaged region rather than dropped whole.\n\nZeno's side is now a ceiling that stops a pane reaching that size (`a_2KHGYMpnK`), which is prevention rather than a fix. The daemon dropping a frame and telling nobody is herdr's to answer.",
   "id": "a_2LMRthxYV",
   "position": "Z3",
   "title": "⬆️ Upstream herdr: a text frame over the cap could degrade rather than be skipped",

@@ -1,7 +1,7 @@
 id = "close-off-screen-tabs-and-panes"
 question = "Can a close that names a tab or pane reach one that is not currently on screen?"
 tags = ["cli", "tab", "pane", "safety"]
-paths = ["crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session/intents.rs", "crates/muster-seam/src/session/mod.rs"]
+paths = ["crates/zeno-seam/src/handler.rs", "crates/zeno-seam/src/session/intents.rs", "crates/zeno-seam/src/session/mod.rs"]
 
 [[revisions]]
 id = "cj1b11zm"
@@ -26,5 +26,5 @@ Once a window shows one tab at a time, almost every other tab is off screen. Req
   [[revisions.evidence]]
   by = "other"
   date = 2026-09-03
-  source = "docs/mip/0002-muster-tabs.md"
+  source = "docs/mip/0002-zeno-tabs.md"
   note = "MIP-2 History records relaxing named tab and pane closes from on-screen regions to any tab or pane held by an attached daemon."

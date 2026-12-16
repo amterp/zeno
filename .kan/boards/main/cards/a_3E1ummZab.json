@@ -21,14 +21,14 @@
     },
     {
       "id": "c_3EAtyE2i6",
-      "body": "Landed on main in 1f91ff6ea and d91f37b38. Added offline table-driven syntax highlighter in crates/muster-core/src/canvas/highlight.rs for diff (hunk-counted) plus Rust, Swift, Python, JS/TS, Go, JSON, TOML, SQL, and shell, styled via six contrast-checked --muster-\u003chue\u003e CSS variables from ChromePalette.codeColors(), with 1 MB linear-time guard and conformance/unit tests. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (534.4s, green). Owner visual check: Markdown canvas with diff/rust/bash/json/toml fences in dark and light themes.",
+      "body": "Landed on main in 1f91ff6ea and d91f37b38. Added offline table-driven syntax highlighter in crates/zeno-core/src/canvas/highlight.rs for diff (hunk-counted) plus Rust, Swift, Python, JS/TS, Go, JSON, TOML, SQL, and shell, styled via six contrast-checked --zeno-\u003chue\u003e CSS variables from ChromePalette.codeColors(), with 1 MB linear-time guard and conformance/unit tests. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (534.4s, green). Owner visual check: Markdown canvas with diff/rust/bash/json/toml fences in dark and light themes.",
       "author": "Alexander Terp",
       "created_at_millis": 1796804256344
     }
   ],
   "created_at_millis": 1796782838263,
   "creator": "Alexander Terp",
-  "description": "Markdown canvases render fenced `diff` (and other) code blocks uncolored, and `muster docs canvas` does not note that Markdown code blocks lack syntax highlighting (requiring `--kind html` for colored diffs).\n\nProposal: add syntax highlighting for fenced code blocks (at minimum `diff`) in Markdown canvases, or document the limitation in `muster docs canvas`. From tooling feedback a_3DOoLc9Ev.",
+  "description": "Markdown canvases render fenced `diff` (and other) code blocks uncolored, and `zeno docs canvas` does not note that Markdown code blocks lack syntax highlighting (requiring `--kind html` for colored diffs).\n\nProposal: add syntax highlighting for fenced code blocks (at minimum `diff`) in Markdown canvases, or document the limitation in `zeno docs canvas`. From tooling feedback a_3DOoLc9Ev.",
   "id": "a_3E1ummZab",
   "position": "YnK",
   "provenance": "approved",

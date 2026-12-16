@@ -1,17 +1,17 @@
 # Scheduled commands
 
-`muster schedule` has a daemon run a command later: once, or at every time a cron expression
+`zeno schedule` has a daemon run a command later: once, or at every time a cron expression
 names. The daemon keeps its schedules on disk, so they survive quitting the app, a daemon restart,
 an upgrade and a reboot. No window has to be open, when a schedule is added or when it runs.
 
 ```sh
-muster schedule add --in 20m -- muster msg post --to otter 'Check the deploy now.'
-muster schedule add --at 17:15 --id standup -- say 'standup'
-muster schedule add --cron '0 3 * * *' --id nightly --catch-up 6h -- make -C ~/src/site backup
-muster schedule list
-muster schedule show nightly
-muster schedule run nightly
-muster schedule cancel nightly
+zeno schedule add --in 20m -- zeno msg post --to otter 'Check the deploy now.'
+zeno schedule add --at 17:15 --id standup -- say 'standup'
+zeno schedule add --cron '0 3 * * *' --id nightly --catch-up 6h -- make -C ~/src/site backup
+zeno schedule list
+zeno schedule show nightly
+zeno schedule run nightly
+zeno schedule cancel nightly
 ```
 
 ## Adding one
@@ -37,7 +37,7 @@ change repeats runs once, at its first occurrence.
 
 `--cwd DIR` is the directory the command runs in. It defaults to the directory `add` was run in.
 
-`--id NAME` names the schedule; otherwise Muster makes an id such as `s_k3f9a2`. A name is up to
+`--id NAME` names the schedule; otherwise Zeno makes an id such as `s_k3f9a2`. A name is up to
 64 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. `add` refuses a
 name that a pending schedule already has, unless `--replace` is given, which puts the new schedule
 in its place. A schedule that has ended does not hold its name.
@@ -50,7 +50,7 @@ The default is `0s`: a run more than 30 seconds late does not happen.
 
 A cron schedule that misses a time counts the miss, which `show` reports, and waits for its next
 time. With a catch-up window it runs once for the latest time it missed, not once for each. A
-one-time schedule that misses its time ends as `missed`, and Muster tells you in a banner.
+one-time schedule that misses its time ends as `missed`, and Zeno tells you in a banner.
 
 A cron time that arrives while the schedule's previous run is still going is skipped and counted.
 
@@ -64,7 +64,7 @@ be reopened, and is cancelled when the pane is gone for good.
 This wakes the agent in a pane at a set time, and goes away with the pane:
 
 ```sh
-muster schedule add --in 20m --pane otter -- muster msg post --to otter 'Check the deploy now.'
+zeno schedule add --in 20m --pane otter -- zeno msg post --to otter 'Check the deploy now.'
 ```
 
 ## What a run is given
@@ -72,14 +72,14 @@ muster schedule add --in 20m --pane otter -- muster msg post --to otter 'Check t
 A run starts in the schedule's directory with no terminal: stdin and stdout are `/dev/null`. Its
 environment is the daemon's own, with these set:
 
-- `PATH` starts with `~/.muster/bin` and the daemon's own `bin`, so `muster` is found.
-- `MUSTER_DAEMON` and `MUSTER_DAEMON_SOCKET` name the daemon running it.
-- `MUSTER_SOCKET` names the window `add` was run in, when it was run in a pane.
-- `MUSTER_SCHEDULE_PANE` and `MUSTER_SCHEDULE_CALLSIGN` name the pane a schedule belongs to.
+- `PATH` starts with `~/.zeno/bin` and the daemon's own `bin`, so `zeno` is found.
+- `ZENO_DAEMON` and `ZENO_DAEMON_SOCKET` name the daemon running it.
+- `ZENO_SOCKET` names the window `add` was run in, when it was run in a pane.
+- `ZENO_SCHEDULE_PANE` and `ZENO_SCHEDULE_CALLSIGN` name the pane a schedule belongs to.
 
-`MUSTER_PANE` is never set, because it says which pane a program is. A run is in no pane, so
-`muster msg post` from one posts as you, and a command that acts on a pane names it:
-`-- muster pane send --pane otter ...`.
+`ZENO_PANE` is never set, because it says which pane a program is. A run is in no pane, so
+`zeno msg post` from one posts as you, and a command that acts on a pane names it:
+`-- zeno pane send --pane otter ...`.
 
 ## How a run ended
 
@@ -109,7 +109,7 @@ included file that supplies it.
 
 `show`, `run` and `cancel` find the schedule on whichever attached daemon keeps it. When two
 daemons keep schedules with the same id, name one with `--daemon ID`, using an id from
-`muster window`. `add --daemon ID` keeps a new schedule on that daemon. Reaching a daemon on
+`zeno window`. `add --daemon ID` keeps a new schedule on that daemon. Reaching a daemon on
 another machine needs an open window; with none, only this machine's daemon is asked. A schedule
 added to a daemon on another machine runs in that machine's home directory unless `--cwd` names a
 directory there.
@@ -140,21 +140,21 @@ to run a copy on each. A config schedule runs directly with each element of `com
 argument. Its `cwd` defaults to the target daemon's home directory. A leading `~/` in `cwd`
 expands on that machine. `catch_up` defaults to `"0s"` and `enabled` to true.
 
-`muster schedule run` works on config schedules. If a runtime job with the same ID is pending
-or running, Muster keeps it and warns that it skipped the declaration. A finished one-time job
+`zeno schedule run` works on config schedules. If a runtime job with the same ID is pending
+or running, Zeno keeps it and warns that it skipped the declaration. A finished one-time job
 keeps its history in the list, and the bare ID selects the config schedule. `add --replace`
 also refuses an ID already held by a config schedule. If two installs declare the same ID on one
 daemon, `list` shows each as `ID (source_install)`. Pass the displayed value in quotes to
 `show` or `run` to select one.
 
-Muster sends config schedules on connect and reload. A daemon keeps the declarations it received
-and runs them even if Muster is closed. With no window, `muster reload` reads the local config
-file and pushes to the local daemon. `muster reload --all` also pushes to reachable configured
+Zeno sends config schedules on connect and reload. A daemon keeps the declarations it received
+and runs them even if Zeno is closed. With no window, `zeno reload` reads the local config
+file and pushes to the local daemon. `zeno reload --all` also pushes to reachable configured
 SSH daemons.
 
 ## Limits
 
 A daemon keeps at most 512 pending schedules, and a command of at most 64 KiB. Lua plugin
-timers are described in `muster docs plugins`.
+timers are described in `zeno docs plugins`.
 
 Runtime schedules require daemon protocol 1.22 or later. Config schedules require 1.23 or later.

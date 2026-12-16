@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1792635016707,
   "creator": "Alexander Terp",
-  "description": "Seen 2026-10-21 on the Mac mini while running cargo test -p muster-daemon --test daemon messaging:: in a worktree, with the machine loaded (four agent workers building, swap in use). It failed once, then passed alone and in six more parallel runs. The panic message was not captured. Next time: keep the output, and check whether the test waits on wall-clock time that load can stretch.",
+  "description": "Seen 2026-10-21 on the Mac mini while running cargo test -p zeno-daemon --test daemon messaging:: in a worktree, with the machine loaded (four agent workers building, swap in use). It failed once, then passed alone and in six more parallel runs. The panic message was not captured. Next time: keep the output, and check whether the test waits on wall-clock time that load can stretch.",
   "id": "a_2lxX06neV",
   "position": "Yyu",
   "provenance": "agent-approved",

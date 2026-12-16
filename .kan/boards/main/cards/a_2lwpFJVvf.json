@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1792633334776,
   "creator": "Alexander Terp",
-  "description": "Ghostty's view turns C-/ into C-_ in performKeyEquivalent, because macOS beeps on C-/ and never delivers it. Muster's SurfaceView ports only Ghostty's ctrl+return case (73a1352b), so C-/ likely beeps in a Muster pane. Nobody has reported it; noticed while porting ctrl+return on 2026-10-21. Check by hand in a pane (cat -v, then C-/), and port the case if it beeps.",
+  "description": "Ghostty's view turns C-/ into C-_ in performKeyEquivalent, because macOS beeps on C-/ and never delivers it. Zeno's SurfaceView ports only Ghostty's ctrl+return case (73a1352b), so C-/ likely beeps in a Zeno pane. Nobody has reported it; noticed while porting ctrl+return on 2026-10-21. Check by hand in a pane (cat -v, then C-/), and port the case if it beeps.",
   "id": "a_2lwpFJVvf",
   "position": "Yvv",
   "title": "Ctrl+/ beeps rather than reaching the pane, where Ghostty turns it into Ctrl+_",

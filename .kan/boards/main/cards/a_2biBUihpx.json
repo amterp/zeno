@@ -5,7 +5,7 @@
   "column": "done",
   "created_at_millis": 1791120807199,
   "creator": "Alexander Terp",
-  "description": "crates/muster-daemon/src/messages/renames.rs and compacts.rs share their type-then-second-look logic (about 60 lines copied, deliberately, while renames.rs was being changed by another stream). Fold them into one module; both take the busy set of panes whose wake command is running.",
+  "description": "crates/zeno-daemon/src/messages/renames.rs and compacts.rs share their type-then-second-look logic (about 60 lines copied, deliberately, while renames.rs was being changed by another stream). Fold them into one module; both take the busy set of panes whose wake command is running.",
   "id": "a_2biBUihpx",
   "position": "Yy5",
   "title": "One typist for lines typed at an idle prompt",

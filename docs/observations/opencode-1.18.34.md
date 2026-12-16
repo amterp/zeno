@@ -1,6 +1,6 @@
 # OpenCode 1.18.34
 
-What OpenCode does that Muster acts on: which model it answers on with no login, what its screen
+What OpenCode does that Zeno acts on: which model it answers on with no login, what its screen
 shows at its prompt and at work, what it does with a pasted line and its Return, and what its
 plugins are told. MIP-5 cites it for OpenCode's adapter.
 
@@ -75,7 +75,7 @@ The plugin's context includes a shell, `$`, to run commands with. The `permissio
 not called. Whether a plugin can put text before the model mid-turn, as Codex's hooks do, was not
 measured.
 
-## What this decides for Muster
+## What this decides for Zeno
 
 `opencode.toml` reads the prompt box with detection engine 9: the `bar_prompt` region, the bar
 cut from each line as the prompt's margin, and the suggestion named as a placeholder that reads

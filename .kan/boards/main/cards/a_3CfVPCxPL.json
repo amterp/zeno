@@ -13,11 +13,11 @@
   ],
   "created_at_millis": 1796581667177,
   "creator": "Alexander Terp",
-  "description": "A `@muster` message that offers options is now a question to the person, with buttons and a typed reply. `muster-core`'s banner model covers it only through one daemon test's path. Add cases to `corpus/conformance/` for the replyable rule, and check the buttons and the typed reply in a running window (`./dev --contract` or a Swift test with a real surface).",
+  "description": "A `@zeno` message that offers options is now a question to the person, with buttons and a typed reply. `zeno-core`'s banner model covers it only through one daemon test's path. Add cases to `corpus/conformance/` for the replyable rule, and check the buttons and the typed reply in a running window (`./dev --contract` or a Swift test with a real surface).",
   "id": "a_3CfVPCxPL",
   "position": "Ypi",
   "provenance": "agent-approved",
-  "title": "ui.banner has no conformance case for a replyable @muster question",
+  "title": "ui.banner has no conformance case for a replyable @zeno question",
   "type": "bug",
   "updated_at_millis": 1797172206497,
   "history": [

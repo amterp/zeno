@@ -16,7 +16,7 @@
   ],
   "created_at_millis": 1797365546364,
   "creator": "Alexander Terp",
-  "description": "A second post to an idle Codex 0.177.4 helper waited with \"its prompt holds something typed and not sent\" while the screen showed an empty \"› Ask Codex to do anything\". `muster pane send --enter` refused, quoting the timestamp, cwd, branch, model and context meter from the row below the prompt as the typed text. The first wake to the same helper had worked; the second came after its turn completed and Codex drew its multi-line status display.\n\nAdd a detection case for this screen and make the prompt rule ignore the status rows below the composer. a_3E1t7Mw0E fixed the same failure for Codex 0.174's status line.\n\nRaised from tooling feedback a_3Hx6Cchqs (2026-12-15), devenv, hidden helper.",
+  "description": "A second post to an idle Codex 0.177.4 helper waited with \"its prompt holds something typed and not sent\" while the screen showed an empty \"› Ask Codex to do anything\". `zeno pane send --enter` refused, quoting the timestamp, cwd, branch, model and context meter from the row below the prompt as the typed text. The first wake to the same helper had worked; the second came after its turn completed and Codex drew its multi-line status display.\n\nAdd a detection case for this screen and make the prompt rule ignore the status rows below the composer. a_3E1t7Mw0E fixed the same failure for Codex 0.174's status line.\n\nRaised from tooling feedback a_3Hx6Cchqs (2026-12-15), devenv, hidden helper.",
   "id": "a_3HyPgXMS6",
   "position": "YyC",
   "provenance": "agent-approved",

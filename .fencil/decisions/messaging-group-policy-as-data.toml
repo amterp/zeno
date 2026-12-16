@@ -1,7 +1,7 @@
 id = "messaging-group-policy-as-data"
 question = "What group rules does the daemon enforce as data versus leaving to skills, and how do pausing and deleting groups behave?"
 tags = ["messaging", "groups", "policy"]
-paths = ["crates/muster-msg/src/policy.rs", "crates/muster-msg/src/service.rs", "crates/muster-msg/src/store.rs", "crates/muster-daemon/src/messages/store.rs"]
+paths = ["crates/zeno-msg/src/policy.rs", "crates/zeno-msg/src/service.rs", "crates/zeno-msg/src/store.rs", "crates/zeno-daemon/src/messages/store.rs"]
 
 [[revisions]]
 id = "msbucmi8"
@@ -14,7 +14,7 @@ answer = '''
 The daemon enforces structural group policy as data (membership, addressing, ring sets, pause state, and delivery under message-delivery-names) while workflow rules such as roles and turn limits live in skills. In a ring list, * excludes @human so an unaddressed post wakes the person only when @human is named explicitly. Pausing a group holds agent wakes while still appending posts and waking @human, and resuming wakes each member with unread waking messages once. Deleting a group removes its log and members while retaining its last sequence number so a recreated group under the same name never reuses message numbers.
 '''
 why = '''
-Structural rules fail when left only to prompts that fade over long conversations, whereas workflow rules belong in skills so Muster imposes no workflow. Excluding @human from * keeps agent chatter from interrupting the person unless configured. Retaining the last sequence number prevents replicas and references from confusing two messages with the same number. Rejected: hardcoding council roles or turn limits in the daemon bakes one workflow into Muster.
+Structural rules fail when left only to prompts that fade over long conversations, whereas workflow rules belong in skills so Zeno imposes no workflow. Excluding @human from * keeps agent chatter from interrupting the person unless configured. Retaining the last sequence number prevents replicas and references from confusing two messages with the same number. Rejected: hardcoding council roles or turn limits in the daemon bakes one workflow into Zeno.
 '''
 
   [[revisions.evidence]]

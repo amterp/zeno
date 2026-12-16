@@ -6,14 +6,14 @@
   "comments": [
     {
       "id": "c_2bZyMPzL9",
-      "body": "2026-10-04: cargo tree -p muster-daemon-client -e normal shows no muster-vt/libghostty today, so the stated blocker may be stale. Remaining: the CLI finding the daemon binary and data dir (bundle helper on macOS, ~/.muster/daemon/\u003cversion\u003e/ on a devenv), the Launch Services start, and whether muster-ssh/sha2/tar in the musl CLI is acceptable.",
+      "body": "2026-10-04: cargo tree -p zeno-daemon-client -e normal shows no zeno-vt/libghostty today, so the stated blocker may be stale. Remaining: the CLI finding the daemon binary and data dir (bundle helper on macOS, ~/.zeno/daemon/\u003cversion\u003e/ on a devenv), the Launch Services start, and whether zeno-ssh/sha2/tar in the musl CLI is acceptable.",
       "author": "Alexander Terp",
       "created_at_millis": 1791101236058
     }
   ],
   "created_at_millis": 1790596529148,
   "creator": "Alexander Terp",
-  "description": "MIP-4 section 1 says any msg verb starts a daemon the way the app does (Launch Services on the Mac, setsid on Linux) when none is running. Stage 1 deferred it: the launch code lives in muster-daemon-client, which links libghostty-vt, and the CLI must not. It needs the launch code moved into a pure crate. Today a msg verb with no daemon exits 3 and says how to start one.",
+  "description": "MIP-4 section 1 says any msg verb starts a daemon the way the app does (Launch Services on the Mac, setsid on Linux) when none is running. Stage 1 deferred it: the launch code lives in zeno-daemon-client, which links libghostty-vt, and the CLI must not. It needs the launch code moved into a pure crate. Today a msg verb with no daemon exits 3 and says how to start one.",
   "id": "a_2YACcy3xg",
   "parent": "a_2Y3ODvuwa",
   "position": "YxX",

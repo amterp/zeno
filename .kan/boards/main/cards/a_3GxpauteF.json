@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797216395706,
   "creator": "Alexander Terp",
-  "description": "A page that takes an untouched document.open from a new frame loses Muster's click handling: no connection results, but a person's click on a link afterwards is refused instead of opening the browser. Minor defect in C1 (a_3GonKH4fD), recorded in docs/observations/webkit-22625.2.8.11.9.md.",
+  "description": "A page that takes an untouched document.open from a new frame loses Zeno's click handling: no connection results, but a person's click on a link afterwards is refused instead of opening the browser. Minor defect in C1 (a_3GonKH4fD), recorded in docs/observations/webkit-22625.2.8.11.9.md.",
   "id": "a_3GxpauteF",
   "position": "Z8",
   "provenance": "agent-approved",

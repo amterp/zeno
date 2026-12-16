@@ -6,14 +6,14 @@
   "comments": [
     {
       "id": "c_2j1JZMS73",
-      "body": "Done. MIP-4's five stages are built and shipped: muster msg, groups, cross-machine messaging, the human's messages, and the doorbell. Open follow-ups are their own cards.",
+      "body": "Done. MIP-4's five stages are built and shipped: zeno msg, groups, cross-machine messaging, the human's messages, and the doorbell. Open follow-ups are their own cards.",
       "author": "Alexander Terp",
       "created_at_millis": 1792200743406
     }
   ],
   "created_at_millis": 1790580291940,
   "creator": "Alexander Terp",
-  "description": "Parent card for `docs/mip/0004-agent-messaging.md`. The MIP is the design; the child cards are its five delivery stages, each sized for a round.\n\nWhy: `muster pane send` types into a pty, which is wrong for a message (a Return mid-paste submits a fragment, long text folds into a placeholder, a pane at a dialog answers its first option), and council v1 stranded agents inside a blocking await. amterp wants council working and polished before the next minor release (2026-09-27).\n\nDecisions: 1 (a) transcript pane first; 2 (a) no private messages; 4 (a) the app holds cross-machine links; all per the MIP's recommendations. 3 (a) `muster msg \u003cverb\u003e` with a Linux `muster` CLI is being built as recommended, pending amterp's yes; the verbs are spelled in one place so a rename before release is cheap.",
+  "description": "Parent card for `docs/mip/0004-agent-messaging.md`. The MIP is the design; the child cards are its five delivery stages, each sized for a round.\n\nWhy: `zeno pane send` types into a pty, which is wrong for a message (a Return mid-paste submits a fragment, long text folds into a placeholder, a pane at a dialog answers its first option), and council v1 stranded agents inside a blocking await. amterp wants council working and polished before the next minor release (2026-09-27).\n\nDecisions: 1 (a) transcript pane first; 2 (a) no private messages; 4 (a) the app holds cross-machine links; all per the MIP's recommendations. 3 (a) `zeno msg \u003cverb\u003e` with a Linux `zeno` CLI is being built as recommended, pending amterp's yes; the verbs are spelled in one place so a rename before release is cheap.",
   "id": "a_2Y3ODvuwa",
   "position": "Yx1",
   "title": "📜 MIP-4: agents message each other through the daemon",

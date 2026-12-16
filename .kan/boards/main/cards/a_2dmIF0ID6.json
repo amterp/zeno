@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "muster-cannot-tell",
+  "alias": "zeno-cannot-tell",
   "alias_explicit": false,
   "area": [
     "backend"
@@ -9,17 +9,17 @@
   "comments": [
     {
       "id": "c_2nSw6TIpF",
-      "body": "2026-10-24: on main in 2e6454be. A stall in a group kept on another machine is posted there through the group's home with the new PeerCall.muster (protocol 1.8); the home checks the group and every addressee, then posts as @muster and replicates. A home older than 1.8 is not asked; the stall stays in the log. Also fixed: a replica's @muster@\u003chome\u003e notice counted as a member's unread message.",
+      "body": "2026-10-24: on main in 2e6454be. A stall in a group kept on another machine is posted there through the group's home with the new PeerCall.zeno (protocol 1.8); the home checks the group and every addressee, then posts as @zeno and replicates. A home older than 1.8 is not asked; the stall stays in the log. Also fixed: a replica's @zeno@\u003chome\u003e notice counted as a member's unread message.",
       "author": "Alexander Terp",
       "created_at_millis": 1792857626655
     }
   ],
   "created_at_millis": 1791426126395,
   "creator": "Alexander Terp",
-  "description": "Raised 2026-10-07 with group-stall detection. When a member's group stalls, the daemon holding that member posts as @muster to whoever is waiting - but only in a group kept on this machine. A post forwarded to a group kept on another machine would have to pass that machine's name check, policy and unread guard, so for those groups the stall is only logged (msg.group.stalled, msg.group.untold). Laptop and devenv groups are the common case for councils, so this is the part of the unlock that matters most across machines.",
+  "description": "Raised 2026-10-07 with group-stall detection. When a member's group stalls, the daemon holding that member posts as @zeno to whoever is waiting - but only in a group kept on this machine. A post forwarded to a group kept on another machine would have to pass that machine's name check, policy and unread guard, so for those groups the stall is only logged (msg.group.stalled, msg.group.untold). Laptop and devenv groups are the common case for councils, so this is the part of the unlock that matters most across machines.",
   "id": "a_2dmIF0ID6",
   "position": "Yvj",
-  "title": "@muster cannot tell posters in a group kept on another machine",
+  "title": "@zeno cannot tell posters in a group kept on another machine",
   "type": "enhancement",
   "updated_at_millis": 1792857626792,
   "history": [

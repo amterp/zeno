@@ -8,7 +8,7 @@
   "column": "ideas",
   "created_at_millis": 1797365553947,
   "creator": "Alexander Terp",
-  "description": "An HTML canvas can run a plugin's action through `window.muster.action`, and `muster canvas write` can replace its whole document, but a plugin has no way to send an open page an event. A live log tail built this way polls an action every second, and each poll writes five log lines (`plugin.exec.started`, `plugin.exec.ended`, `plugin.action`, `daemon.answered`, `daemon.request.answered`). A push channel, such as `window.muster.on(...)` or a streaming action, would avoid both the polling and the rewrites.\n\nRaised from tooling feedback a_3Hx442dbf (2026-12-15).",
+  "description": "An HTML canvas can run a plugin's action through `window.zeno.action`, and `zeno canvas write` can replace its whole document, but a plugin has no way to send an open page an event. A live log tail built this way polls an action every second, and each poll writes five log lines (`plugin.exec.started`, `plugin.exec.ended`, `plugin.action`, `daemon.answered`, `daemon.request.answered`). A push channel, such as `window.zeno.on(...)` or a streaming action, would avoid both the polling and the rewrites.\n\nRaised from tooling feedback a_3Hx442dbf (2026-12-15).",
   "id": "a_3HyPsmY6d",
   "position": "b14",
   "provenance": "ai-proposed",

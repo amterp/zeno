@@ -13,7 +13,7 @@
   ],
   "created_at_millis": 1797224581858,
   "creator": "Alexander Terp",
-  "description": "The window.muster bridge (C1, a_3GonKH4fD) refuses when the opening pane is not on the canvas's own daemon: it reads as closed. A window normally places a canvas on its opener's daemon, so this is the rare case; reaching another daemon needs the carried-post path. Follows from work the owner asked for.",
+  "description": "The window.zeno bridge (C1, a_3GonKH4fD) refuses when the opening pane is not on the canvas's own daemon: it reads as closed. A window normally places a canvas on its opener's daemon, so this is the rare case; reaching another daemon needs the carried-post path. Follows from work the owner asked for.",
   "id": "a_3H1GYQZHZ",
   "position": "Yzs",
   "provenance": "agent-approved",

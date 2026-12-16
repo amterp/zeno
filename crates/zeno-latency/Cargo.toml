@@ -1,0 +1,22 @@
+[package]
+name = "zeno-latency"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zeno-latency"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+zeno-daemon-proto.workspace = true
+zeno-frame.workspace = true
+zeno-harness.workspace = true
+zeno-seam.workspace = true
+zeno-vt.workspace = true
+prost.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

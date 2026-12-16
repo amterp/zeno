@@ -1,4 +1,4 @@
-local t = require("muster.test")
+local t = require("zeno.test")
 
 local function agent(harness, facts)
   local pane = t.pane{ callsign = "otter", harness = harness, session = "s1", state = "idle" }
