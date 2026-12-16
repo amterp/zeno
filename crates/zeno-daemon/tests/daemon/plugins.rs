@@ -1188,10 +1188,8 @@ end)
 #[test]
 fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
     let files: &[(&str, &str)] = &[("plugin.toml", HOLDINGS_MANIFEST), ("init.lua", HOLDINGS_INIT)];
-    let daemon = Daemon::start_detecting_with_plugins(
-        env!("CARGO_BIN_EXE_zeno-daemon"),
-        &[("holdings", files)],
-    );
+    let daemon =
+        Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("holdings", files)]);
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
@@ -1211,7 +1209,20 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
         said_by("a", proto::msg_request::Request::Join(join)),
         proto::Outcome::Done,
     );
-    tell_asker(&mut control, "for the agent at work");
+    // Once typing is quiet, only the post's delivery mode should hold the wake.
+    daemon.advance(std::time::Duration::from_secs(3));
+    let post = proto::msg_request::Post {
+        body: "for the agent at work".into(),
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    };
+    expect(
+        &mut control,
+        said_by("a", proto::msg_request::Request::Post(post)),
+        proto::Outcome::Done,
+    );
+    let save_delay = std::time::Duration::from_secs(1);
+    daemon.advance(save_delay);
 
     let list = |saved: &Value, key: &str| -> Vec<String> {
         serde_json::from_value(saved["global"][key].clone()).unwrap_or_default()
@@ -1225,6 +1236,7 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
 
     let read = proto::msg_request::Read { group: Some("g".into()), ..Default::default() };
     expect(&mut control, in_p1(proto::msg_request::Request::Read(read)), proto::Outcome::Done);
+    daemon.advance(save_delay);
     let saved = saved_when(&daemon, "holdings", "the read to end the holding", |saved| {
         list(saved, "heard").last().is_some_and(|last| last.ends_with(":nothing"))
     });
