@@ -11,25 +11,26 @@ import Testing
 private let epoch = Date(timeIntervalSince1970: 1_000_000)
 
 @MainActor
-@Test("the Needs You heading repaints when the macOS appearance changes")
-func headingFollowsAppearance() throws {
-  defer { PaneAppearance.adopt(chrome: .none) }
-  PaneAppearance.adopt(chrome: .none)
-  let header = NeedsYouHeader()
-  header.appearance = NSAppearance(named: .aqua)
+@Test("the Needs You heading repaints when the sidebar theme reloads")
+func headingFollowsTheme() throws {
+  defer { adoptChrome(Core.read(Zeno_Appearance())) }
+  var theme = Zeno_Appearance()
+  theme.sidebarColors.background = "#16161e"
+  theme.sidebarColors.dimText = "#dddddd"
+  adoptChrome(Core.read(theme))
+  let strip = NeedsYouStripView(frame: .zero)
   let card = NeedsYouModel.Card(
     subject: .group(daemon: "local", group: "inbox"), alert: "message", state: "",
     title: "Inbox", word: "Unread", detail: "", keys: [], isTimed: false)
-  header.show(cards: [card], folded: true)
+  strip.show(cards: [card], folded: true)
+  let header = try #require(strip.subviews.compactMap { $0 as? NeedsYouHeader }.first)
   let title = try #require(header.subviews.compactMap { $0 as? NSTextField }.first)
-  let light = try #require(title.textColor)
+  #expect(title.textColor.map { RGB($0).hex } == "#dddddd")
 
-  let dark = try #require(NSAppearance(named: .darkAqua))
-  header.appearance = dark
-  header.viewDidChangeEffectiveAppearance()
-  let actual = try #require(title.textColor)
-  #expect(RGB(actual).hex == ChromePalette.current(for: dark).list.dimText.hex)
-  #expect(RGB(actual) != RGB(light))
+  theme.sidebarColors.dimText = "#aaaacc"
+  adoptChrome(Core.read(theme))
+  strip.recolor()
+  #expect(title.textColor.map { RGB($0).hex } == "#aaaacc")
 }
 
 @MainActor
