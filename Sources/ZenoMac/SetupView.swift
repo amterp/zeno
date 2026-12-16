@@ -194,7 +194,8 @@ struct SetupView: View {
   private var appearance: some View {
     VStack(alignment: .leading, spacing: 10) {
       heading(
-        "Choose a theme", "Click a theme to preview it. Change it later in ~/.zeno/config.toml.")
+        "Choose a theme",
+        "Click a theme to preview it. Change it later in \(model.configDisplayPath).")
       if let themes = model.themes {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
         LazyVGrid(columns: columns, spacing: 10) {
@@ -259,7 +260,7 @@ struct SetupView: View {
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 7) {
           Text(agent.name).font(.callout.weight(.semibold)).lineLimit(1)
-          if agent.found { badge("Installed", positive: true) }
+          if agent.found { badge("Found", positive: true) }
           badge(agent.status.label, positive: agent.status == .installed)
         }
         Text("zeno harness install \(agent.id)")

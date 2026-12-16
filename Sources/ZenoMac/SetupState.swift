@@ -15,11 +15,6 @@ public enum SetupLaunch {
       || environment["ZENO_DAEMON_ENDS_WITH"] != nil || environment["ZENO_CONTRACT_ROOT"] != nil
   }
 
-  public static func didDismiss(in state: URL?) -> Bool {
-    guard let state else { return false }
-    return FileManager.default.fileExists(atPath: state.appendingPathComponent(completed).path)
-  }
-
   public static func shouldOpen(
     arguments: [String], environment: [String: String], bundled: Bool, state: URL?,
     files: FileManager = .default

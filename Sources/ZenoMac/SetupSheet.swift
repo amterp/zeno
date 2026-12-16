@@ -78,7 +78,7 @@ final class SetupModel {
   init(
     bindings: [Core.Binding], bundleURL: URL = Bundle.main.bundleURL,
     reload: @escaping @MainActor () -> Void = {
-      Core.reloadConfig()
+      Core.reloadConfig(automatic: true)
     }
   ) {
     self.bindings = bindings
@@ -89,6 +89,13 @@ final class SetupModel {
   struct Feedback {
     let title: String
     var details: String? = nil
+  }
+
+  var configDisplayPath: String {
+    let path = configPath() ?? configuredPath()
+    return path.map {
+      $0.replacingOccurrences(of: NSHomeDirectory() + "/", with: "~/", options: .anchored)
+    } ?? "~/.zeno/config.toml"
   }
 
   func go(to next: SetupStep) {
