@@ -637,6 +637,34 @@ fn stop_window(home: &Path) -> Finally<'static> {
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_devenv_pane_answers_with_the_configured_background() {
+    let _turn = zeno::testing::fresh_session();
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell_with_config(
+        &home,
+        &host,
+        &options,
+        "palette.jsonl",
+        "[colors]\nbackground = \"#123456\"",
+    );
+
+    // OSC 11 asks the remote terminal for its background. Read the reply with echo off,
+    // then strip its escape bytes so the pane displays the reply as text.
+    let background = remote_cli::checked_shell(
+        &socket,
+        &pane,
+        "TERMINAL_BACKGROUND",
+        concat!(
+            r#"(saved=$(stty -g) && trap 'stty "$saved"' EXIT && stty -icanon -echo min 0 time 20 && "#,
+            r"printf '\033]11;?\033\\' && head -c 25 | tr -d '\033\\')",
+        ),
+    );
+    assert_eq!(background, "]11;rgb:1212/3434/5656");
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
     use std::os::unix::fs::PermissionsExt;
 

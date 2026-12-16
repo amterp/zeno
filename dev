@@ -677,7 +677,7 @@ SKIPPED_SUITES = [
     { "language": "Rust", "suite": "zeno-seam's remote handover", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
     { "language": "Rust", "suite": "zeno-seam's devenv window tests",
-      "skipped": 8, "note": "need the devenv container; ./dev --ssh runs them" },
+      "skipped": 9, "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "zeno-seam's laptop and devenv agents sharing a group",
       "skipped": 1, "note": "needs the devenv container; ./dev --ssh runs it" },
     { "language": "Rust", "suite": "zeno-seam's laptop program driving a devenv pane through the API",
