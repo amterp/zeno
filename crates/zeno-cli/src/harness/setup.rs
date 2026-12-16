@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 use zeno_adapters::directory::Helper;
@@ -74,13 +74,13 @@ fn inspect(adapter: &Installable, environment: &BTreeMap<String, String>) -> Opt
     let id = adapter.id.as_str();
     let directory = &adapter.found.directory;
     if matches!(adapter.found.source, Source::Shipped(_)) {
-        if let Some(checked) = helpers::check(id, &adapter.found, environment, copies::By::Launch) {
-            return checked.ok();
-        }
-        match id {
-            "claude" => return claude_copy(environment),
-            "opencode" => return opencode_copy(environment, directory),
-            _ => {}
+        // Shipped adapters can inspect plugin registration even when the harness keeps no copy.
+        let helper = adapter.helper(Helper::Differs).or_else(|| {
+            let status = directory.join("helpers/status");
+            status.is_file().then_some(status)
+        });
+        if let Some(helper) = helper {
+            return helpers::probe_copy(id, &adapter.found, &helper, environment).ok();
         }
     }
     let saved = copies::read(Path::new(&zeno_home(environment)?), id)?;
@@ -88,42 +88,4 @@ fn inspect(adapter: &Installable, environment: &BTreeMap<String, String>) -> Opt
         && zeno_adapters::directory::revision(directory)
             .is_ok_and(|current| current == saved.fingerprint))
     .then_some(saved.copy)
-}
-
-fn claude_copy(environment: &BTreeMap<String, String>) -> Option<copies::Copy> {
-    let base = environment
-        .get("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| environment.get("HOME").map(|home| Path::new(home).join(".claude")))?;
-    let plugins = base.join("plugins/installed_plugins.json");
-    let text = match std::fs::read_to_string(&plugins) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Some(copies::Copy::None);
-        }
-        Err(_) => return None,
-    };
-    let data: Value = serde_json::from_str(&text).ok()?;
-    let plugins = data.get("plugins")?.as_object()?;
-    Some(if plugins.contains_key("zeno@zeno") { copies::Copy::Matches } else { copies::Copy::None })
-}
-
-fn opencode_copy(environment: &BTreeMap<String, String>, directory: &Path) -> Option<copies::Copy> {
-    let config = environment
-        .get("OPENCODE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            environment
-                .get("XDG_CONFIG_HOME")
-                .filter(|dir| !dir.is_empty())
-                .map(|xdg| Path::new(xdg).join("opencode"))
-        })
-        .or_else(|| environment.get("HOME").map(|home| Path::new(home).join(".config/opencode")))?;
-    let source = directory.join("plugin/zeno.js").canonicalize().ok()?;
-    let installed = ["plugin", "plugins"].iter().any(|folder| {
-        config.join(folder).join("zeno.js").canonicalize().is_ok_and(|path| path == source)
-    });
-    Some(if installed { copies::Copy::Matches } else { copies::Copy::None })
 }

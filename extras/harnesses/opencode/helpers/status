@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+import os
+from pathlib import Path
+
+home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+config = Path(os.environ.get("OPENCODE_CONFIG_DIR") or home / "opencode")
+source = (Path(os.environ["ZENO_HARNESS_DIR"]) / "plugin/zeno.js").resolve(strict=True)
+for folder in ("plugin", "plugins"):
+    link = config / folder / "zeno.js"
+    if link.resolve() == source:
+        raise SystemExit(0)
+raise SystemExit(3)

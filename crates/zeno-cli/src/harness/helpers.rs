@@ -149,9 +149,20 @@ pub(super) fn check(
     by: By,
 ) -> Option<Result<Copy, String>> {
     let helper = found.adapter.helper(&found.directory, Helper::Differs)?;
+    Some(probe_copy(id, found, &helper, environment).inspect(|copy| {
+        write_down(id, found, *copy, false, environment, by);
+    }))
+}
+
+pub(super) fn probe_copy(
+    id: &str,
+    found: &DirectoryAdapter,
+    helper: &Path,
+    environment: &BTreeMap<String, String>,
+) -> Result<Copy, String> {
     let display = &found.adapter.name;
     let line = shell_word(&helper.display().to_string());
-    let copy = match run(environment, id, &found.directory, &helper, &[], DIFFERS_LIMIT) {
+    match run(environment, id, &found.directory, helper, &[], DIFFERS_LIMIT) {
         Err(error) => Err(format!("{display}'s differs helper {line} could not be run ({error})")),
         Ok(None) => Err(format!(
             "{display}'s differs helper {line} had not finished after {}s and was stopped",
@@ -167,8 +178,7 @@ pub(super) fn check(
                 String::from_utf8_lossy(&ran.stderr).trim()
             )),
         },
-    };
-    Some(copy.inspect(|copy| write_down(id, found, *copy, false, environment, by)))
+    }
 }
 
 fn write_down(
