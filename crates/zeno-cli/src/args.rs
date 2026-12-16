@@ -782,6 +782,9 @@ enum WithPlugin {
         /// Every ephemeral plugin
         #[arg(long)]
         all_ephemeral: bool,
+        /// Ask only this daemon, as zeno window names it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
     },
     /// What plugins logged, read from the log of each daemon the window is attached to
     Logs {
@@ -961,6 +964,7 @@ pub enum PluginTask {
     Stop {
         name: Option<String>,
         all_ephemeral: bool,
+        daemon: Option<String>,
     },
     /// `zeno plugin reload --from-disk`.
     Reload {
@@ -1004,9 +1008,11 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         }
         WithPlugin::Enable { name } => PluginTask::Enable(name.clone()),
         WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
-        WithPlugin::Stop { name, all_ephemeral } => {
-            PluginTask::Stop { name: name.clone(), all_ephemeral: *all_ephemeral }
-        }
+        WithPlugin::Stop { name, all_ephemeral, daemon } => PluginTask::Stop {
+            name: name.clone(),
+            all_ephemeral: *all_ephemeral,
+            daemon: daemon.clone(),
+        },
         WithPlugin::Logs { name, follow, level, daemon, lines } => PluginTask::Logs(PluginLogs {
             name: name.clone(),
             follow: *follow,

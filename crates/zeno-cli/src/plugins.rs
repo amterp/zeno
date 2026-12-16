@@ -324,7 +324,7 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
         }),
         PluginTask::Enable(name) => S::EnablePlugin(asked::EnablePlugin { name: name.clone() }),
         PluginTask::Forget(name) => S::ForgetPlugin(asked::ForgetPlugin { name: name.clone() }),
-        PluginTask::Stop { name, all_ephemeral } => S::StopPlugin(asked::StopPlugin {
+        PluginTask::Stop { name, all_ephemeral, .. } => S::StopPlugin(asked::StopPlugin {
             name: name.clone().unwrap_or_default(),
             all_ephemeral: *all_ephemeral,
         }),
@@ -353,8 +353,12 @@ fn of_daemons(
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
     let request = request_of(task);
+    let selected = match task {
+        PluginTask::Stop { daemon, .. } => daemon.as_deref(),
+        _ => None,
+    };
     let mut enable_failed = false;
-    let answers: Vec<Answered> = targets(environment)?
+    let mut answers: Vec<_> = selected_targets(selected, environment)?
         .into_iter()
         .map(|target| {
             let answer = match task {
@@ -378,9 +382,15 @@ fn of_daemons(
                 .is_ok_and(|answer| answer.outcome() == daemon_proto::Outcome::NotThere);
             let reports = answer.and_then(|answer| reports_in(task, answer));
             enable_failed |= matches!(task, PluginTask::Enable(_)) && reports.is_err() && !absent;
-            Answered { target, reports, pushed_by }
+            (Answered { target, reports, pushed_by }, absent)
         })
         .collect();
+    if matches!(task, PluginTask::Stop { name: Some(_), daemon: None, .. })
+        && answers.iter().any(|(answer, _)| answer.reports.is_ok())
+    {
+        answers.retain(|(_, absent)| !absent);
+    }
+    let answers: Vec<_> = answers.into_iter().map(|(answer, _)| answer).collect();
     // A plugin named is on some daemons and not others; nowhere at all is the failure.
     if enable_failed || answers.iter().all(|answered| answered.reports.is_err()) {
         return Err(all_failed(answers));

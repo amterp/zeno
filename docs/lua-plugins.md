@@ -1798,7 +1798,7 @@ Run `zeno plugin check <path>` after editing a plugin, then reload and inspect i
 | `zeno plugin show <name> [--daemon <id>]` | Manifest, registrations and Lua files from the daemon running the plugin. `--json`. |
 | `zeno plugin reload` | Reload the window's configuration, wait for plugin loads and exit 1 if any fails. |
 | `zeno plugin reload --from-disk [name] [--all]` | Read the plugins from this machine's disk and push them, and no schedules. Prints each plugin that did not load, or only `name`, as `<file>:<line>: <message>` and exits 1. |
-| `zeno plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. |
+| `zeno plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. `--daemon <id>` selects one daemon. |
 | `zeno plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
 | `zeno plugin set [--pane P] <plugin>.<key> <value>`, `--unset` | A pane's own setting. |
 | `zeno plugin forget <name>` | Delete a removed plugin's store file. |

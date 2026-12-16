@@ -369,6 +369,55 @@ fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
 }
 
 #[test]
+fn stop_can_target_one_daemon_and_an_untargeted_stop_omits_absent_plugins() {
+    use zeno_harness::{Daemon, built_daemon};
+    let laptop = Daemon::start_with_plugins(built_daemon(), &[]);
+    let devenv = Daemon::start_with_plugins(built_daemon(), &[]);
+    let app = window_over(&laptop, &devenv);
+    let zeno = |daemon: &Daemon, window: bool, args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_zeno"));
+        command
+            .args(args)
+            .env_clear()
+            .env("HOME", daemon.root().join("home"))
+            .env("ZENO_DAEMON_SOCKET", daemon.socket_path());
+        if window {
+            command.env("ZENO_SOCKET", &app);
+        }
+        command.output().unwrap()
+    };
+    let start = |daemon| {
+        let started = zeno(
+            daemon,
+            false,
+            &["lua", "--watch", "--detached", "--no-ttl", "--name", "fixture", "-e", "return"],
+        );
+        assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    };
+    start(&laptop);
+    start(&devenv);
+
+    let stopped = zeno(&laptop, true, &["plugin", "stop", "fixture", "--daemon", "devenv"]);
+    assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stderr));
+    let miss = zeno(&laptop, true, &["plugin", "stop", "fixture", "--daemon", "devenv"]);
+    assert_eq!(miss.status.code(), Some(1));
+
+    let stopped = zeno(&laptop, true, &["--json", "plugin", "stop", "fixture"]);
+    assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stderr));
+    let output: serde_json::Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    assert_eq!(output["failed"], serde_json::json!([]));
+    assert!(!String::from_utf8_lossy(&stopped.stdout).contains("devenv"));
+    let none = zeno(&laptop, true, &["plugin", "stop", "fixture"]);
+    assert_eq!(none.status.code(), Some(1));
+
+    start(&devenv);
+    let stopped = zeno(&laptop, true, &["plugin", "stop", "fixture"]);
+    assert!(stopped.status.success());
+    assert!(!String::from_utf8_lossy(&stopped.stdout).contains("no plugin"));
+    assert!(stopped.stderr.is_empty());
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "one SSH link serves both plugin and window assertions")]
 fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
     use prost::Message;

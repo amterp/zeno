@@ -57,7 +57,7 @@ not answer.
 | `zeno plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `zeno plugin enable <name>` brings that copy back over it. |
 | `zeno plugin enable <name>` | Turns a disabled plugin back on, or reloads a degraded or stopped plugin. Exits 1 with the load error if the plugin fails to load. |
 | `zeno plugin forget <name>` | Deletes the store of each plugin of that name the daemon no longer has, such as a package's copy that was removed, and keeps the store of each copy it has, running or not. Refused when it has a copy and nothing else of that name left a store. |
-| `zeno plugin stop <name>` | Ends an ephemeral plugin, one `zeno lua --watch` loaded. `--all-ephemeral` ends every one. `disable`, `enable` and `forget` refuse an ephemeral plugin's name. |
+| `zeno plugin stop <name> [--daemon <id>]` | Ends an ephemeral plugin loaded by `zeno lua --watch`. `stop --all-ephemeral` ends every one and also accepts `--daemon`. |
 | `zeno plugin logs [name]` | What the plugin logged, or every plugin with no name, from each daemon's own log. See below. |
 
 Status shows CPU, memory, handler errors and breaker trips, exec activity, and intent calls and
@@ -68,6 +68,9 @@ handing the daemon over starts fresh.
 Use `zeno plugin show <name> --daemon <id> --json` to inspect a plugin on an attached daemon,
 including plugins pushed to SSH daemons. Each entry in `plugins` gives the machine, plugin report,
 manifest text, registrations, link rules, and a `files` object keyed by relative Lua path.
+
+A named stop without `--daemon` asks all attached daemons. If one stops the plugin, daemons
+that did not have it are omitted from the output.
 
 Use `zeno plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
 are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use zeno_daemon_proto::{self as daemon_proto, connection};
 
-use super::{Target, resolve_daemon, targets};
+use super::{Target, selected_targets};
 use crate::args::PluginLogs;
 use crate::{Trouble, daemon};
 
@@ -35,11 +35,7 @@ pub(super) fn run(
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let targets = match &asked.daemon {
-        Some(named) => resolve_daemon(Some(named), None, false, environment).map(|one| vec![one]),
-        None => targets(environment),
-    };
-    let targets = match targets {
+    let targets = match selected_targets(asked.daemon.as_deref(), environment) {
         Ok(targets) => targets,
         Err(trouble) => return crate::report(&trouble, json, errors),
     };
