@@ -17,6 +17,9 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 25 };
 /// The first minor that confirms input written to the PTY.
 pub const INPUT_WRITTEN: u32 = 25;
 
+/// The first minor whose daemon enforces `open_urls` on its public API.
+pub const OPEN_URLS_POLICY: u32 = 25;
+
 /// The first minor that preserves the workstation generation on a disk reload.
 pub const KEEP_LINK_RULES_GENERATION: u32 = 24;
 

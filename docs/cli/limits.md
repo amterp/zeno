@@ -30,8 +30,8 @@ A URL canvas shows a web page and navigates like one, with a strip of Back, Forw
 the address, and it keeps cookies between runs. It is not a browser: no bookmarks, history list,
 password manager, extensions, tabs or downloads. Its page has no `window.zeno`. On an SSH
 machine, Zeno forwards the page's own `localhost` port, and not a second port the page fetches
-from. `open_urls = "deny"` refuses a URL given to `zeno canvas open` and `write`, and does not
-cover a URL canvas a program makes through the daemon's API. The pane's row in the agent list
+from. `open_urls = "deny"` refuses URLs given to `zeno canvas open` and `write` and to the public
+API on daemons speaking protocol 1.25 or later. The pane's row in the agent list
 shows the title the canvas was given, not the page's own. The strip, the forwarding line and a
 person's clicks in a page were not run in a real window by the suite: its tests load pages in a
 web view with no window, against a listener on 127.0.0.1.

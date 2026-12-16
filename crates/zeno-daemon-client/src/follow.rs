@@ -982,6 +982,11 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
+    if minor >= proto::version::OPEN_URLS_POLICY
+        && previous.is_none_or(|previous| previous.open_urls != settings.open_urls)
+    {
+        sent.push(control.set_open_urls(settings.open_urls.allowed()));
+    }
     if (reload_plugins
         || previous.is_none_or(|previous| {
             previous.plugin_settings != settings.plugin_settings

@@ -65,7 +65,7 @@ resize_step = "20c"            # per resize chord: cells (c) or points (px). Omi
 scroll_multiplier = 1.5        # scales what the trackpad or wheel reported
 hide_pointer_while_typing = true  # until the mouse moves; off by default, as in Ghostty
 clipboard_write = "deny"       # allow (the default) | deny: may a program set the clipboard
-open_urls = "deny"             # allow (the default) | deny: may zeno open launch URLs
+open_urls = "deny"             # allow (the default) | deny: may programs open URLs
 canvas_policy = "offline"      # unrestricted (the default) | offline | no-scripts: an HTML canvas
 name_sessions = false          # the default true: naming a pane names its agent's session
 resume_agents = false          # the default true: a restart brings an agent back in its session
@@ -527,12 +527,16 @@ that asked for the wheel is sent, so a notch moves `less` as far as it moves the
 is what fits the most rows into a window of fifteen agents. `clipboard_write` decides whether
 a program may set your clipboard, which is how `tmux`, `vim` and an agent over ssh copy (OSC
 52); `deny` drops those writes. Reading the clipboard is never offered to a program, since
-that would hand any process in a pane whatever you copied last. `open_urls` decides whether
-`zeno open` (including from an attached SSH machine) may open `http://` or `https://` URLs in
-your browser; it defaults to `"allow"`, and `"deny"` refuses those requests, along with a URL
-given to `zeno canvas open` or `write`. A cmd-click on a custom URL rule also obeys
-`open_urls` because the rule builds its destination from a template. Clicking a URL printed in
-the terminal opens the address you clicked regardless of this setting. `canvas_policy`
+that would hand any process in a pane whatever you copied last.
+
+`open_urls` defaults to `"allow"`. Setting it to `"deny"` refuses `zeno open` requests, including
+from attached SSH machines, and new URL documents from `zeno canvas open` or `write`. Zeno sends the
+setting to attached daemons speaking protocol 1.25 or later, which enforce it on their public API.
+A cmd-click on a custom URL rule obeys the setting because the rule builds its destination from a
+template. Clicking a URL printed in the terminal opens the address you clicked. Existing URL
+canvases follow `canvas_policy` when loading pages.
+
+`canvas_policy`
 decides what an HTML canvas may do. `"unrestricted"`, the default, runs the document's scripts and
 lets the page use the network like a page in a browser. `"offline"` runs its scripts under WebKit's
 Lockdown Mode and blocks every load from the network. `"no-scripts"` blocks the network and the

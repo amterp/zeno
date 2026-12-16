@@ -13,6 +13,11 @@ use crate::session::Shared;
 
 const UNCERTAIN_CREATE: &str = "a request with this operation id was in progress when the daemon stopped. Its result is \
      unknown. Asking with this id returns the same outcome while the daemon remembers it";
+const URL_REFUSAL: &str = "open_urls is set to deny in config.toml";
+
+fn url_refused(session: &crate::session::Session, document: Option<&api::CanvasDocument>) -> bool {
+    !session.open_urls_allowed() && document.is_some_and(|doc| doc.kind() == api::CanvasKind::Url)
+}
 
 pub(in crate::api) fn new(
     shared: &Shared,
@@ -47,7 +52,14 @@ fn made(
         cause: Cause { connection: caller.connection, correlation },
     };
     operation.check_id("a new canvas", "nothing was made")?;
-    begun(&mut shared.lock(), &operation, fingerprint, "nothing was made", UNCERTAIN_CREATE)?;
+    {
+        let mut session = shared.lock();
+        begun(&mut session, &operation, fingerprint, "nothing was made", UNCERTAIN_CREATE)?;
+        if url_refused(&session, document.as_ref()) {
+            operation.forget(&mut session);
+            return Err(Box::new(operation.refused(api::Refusal::Policy, URL_REFUSAL.into())));
+        }
+    }
 
     let mut drawn = Minter::new(Mint::Drawn);
     let pane = drawn.pane().to_string();
@@ -120,6 +132,12 @@ pub(in crate::api) fn write(
     correlation: String,
     asked: api::WriteCanvas,
 ) {
+    if url_refused(&shared.lock(), asked.document.as_ref()) {
+        shared
+            .api
+            .answer(caller.connection, refused(correlation, api::Refusal::Policy, URL_REFUSAL));
+        return;
+    }
     let write = proto::pane_request::WriteCanvas {
         pane: asked.pane,
         document: asked.document.map(internal_document),

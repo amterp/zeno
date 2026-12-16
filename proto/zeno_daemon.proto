@@ -270,6 +270,8 @@ message SessionRequest {
     ReopenAt reopen_at = 260;
     // Since 1.24. Read the source and registrations of a loaded plugin.
     ShowPlugin show_plugin = 261;
+    // Since 1.25. Sets whether the public API accepts new URL documents for canvases.
+    SetOpenUrls set_open_urls = 262;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1302,6 +1304,11 @@ message SetResumeAgents {
 // Since 1.22.
 message SetPersistScrollback {
   bool persist = 1;
+}
+
+// Since 1.25.
+message SetOpenUrls {
+  bool allowed = 1;
 }
 
 // Whether this daemon, and the `zeno` commands run on its machine, record which of Zeno's
@@ -4356,6 +4363,8 @@ message Settings {
   optional bool persist_scrollback = 13;
   // Since 1.23. Absent: no app has said yet, and nothing is recorded until one does.
   optional SetTelemetry telemetry = 14;
+  // Since 1.25. Absent: allowed.
+  optional bool open_urls = 15;
 }
 
 // ---------------------------------------------------------------------------------------------

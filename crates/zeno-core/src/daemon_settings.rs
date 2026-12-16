@@ -9,7 +9,7 @@
 //! Pure, so the one rule here that is a decision rather than a copy - what palette a config
 //! that named only some colours stands for - is answerable to a test.
 
-use crate::config::{ClipboardWrite, Config, ConfigSchedule, Cursor, Rgb, Shell};
+use crate::config::{ClipboardWrite, Config, ConfigSchedule, Cursor, OpenUrls, Rgb, Shell};
 use crate::plugin_code::PluginCode;
 use crate::telemetry::TelemetrySettings;
 
@@ -36,6 +36,7 @@ pub struct DaemonSettings {
     /// Whether programs may set the clipboard. The window applies a write; the daemon is told
     /// so that a program asking what the terminal supports gets the truth.
     pub clipboard_write: ClipboardWrite,
+    pub open_urls: OpenUrls,
     /// How far a wheel turn scrolls a program, which the daemon applies after rounding a notch
     /// up to one, as the surface applies it to its own scrolling.
     pub scroll_multiplier: f64,
@@ -115,6 +116,7 @@ impl DaemonSettings {
             palette,
             cursor: config.appearance.cursor,
             clipboard_write: config.panes.clipboard_write,
+            open_urls: config.open_urls,
             scroll_multiplier: config.feel.scroll_multiplier,
             name_sessions: config.panes.name_sessions,
             resume_agents: config.panes.resume_agents,

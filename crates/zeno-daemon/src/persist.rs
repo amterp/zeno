@@ -1847,7 +1847,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 23] = [
+    const FIXTURES: [(&str, &[&str]); 24] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1883,6 +1883,7 @@ mod tests {
         ("state-v7-multi-pane-zoom.json", &[]),
         ("state-v8-quick-terminal.json", &[]),
         ("state-v9-window-float.json", &[]),
+        ("state-v9-open-urls.json", &["open_urls"]),
     ];
 
     #[test]

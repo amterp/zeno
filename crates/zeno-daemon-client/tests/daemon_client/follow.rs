@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use zeno_core::config::{ClipboardWrite, Cursor, CursorStyle, Shell, ShellMode};
+use zeno_core::config::{ClipboardWrite, Cursor, CursorStyle, OpenUrls, Shell, ShellMode};
 use zeno_core::daemon_settings::DaemonSettings;
 use zeno_core::input::NotSent;
 use zeno_core::intent::{
@@ -308,6 +308,7 @@ fn settings_reach_the_daemon() {
         scrollback_bytes: Some(1 << 20),
         cursor: Cursor { style: Some(CursorStyle::Bar), blink: Some(false) },
         clipboard_write: ClipboardWrite::Deny,
+        open_urls: OpenUrls::Deny,
         name_sessions: false,
         persist_scrollback: false,
         telemetry: TelemetrySettings { enabled: false, retain_days: 30, max_disk_mb: 16 },
@@ -330,6 +331,7 @@ fn settings_reach_the_daemon() {
         let arrived = settings.scrollback_bytes == Some(1 << 20)
             && settings.cursor.is_some()
             && settings.clipboard_write.is_some()
+            && settings.open_urls.is_some()
             && settings.name_sessions.is_some()
             && settings.human_name.is_some()
             && settings.persist_scrollback.is_some()
@@ -340,6 +342,7 @@ fn settings_reach_the_daemon() {
     let cursor = held.cursor.expect("the cursor was sent");
     assert_eq!((cursor.style(), cursor.blink), (proto::CursorStyle::Bar, Some(false)));
     assert_eq!(held.clipboard_write, Some(false), "a program is told it may not copy");
+    assert_eq!(held.open_urls, Some(false), "the API must refuse new canvas URLs");
     assert_eq!(held.name_sessions, Some(false), "a pane's name is kept out of its agent's session");
     assert_eq!(held.human_name.as_deref(), Some("Alex"), "messages call the human by its name");
     assert_eq!(held.persist_scrollback, Some(false), "no pane's scrollback is saved to disk");
@@ -376,6 +379,25 @@ fn a_daemon_from_before_telemetry_is_not_sent_its_settings() {
     });
     assert_eq!(held.persist_scrollback, Some(false), "what it does know was sent");
     assert_eq!(held.telemetry, None);
+}
+
+#[test]
+fn a_daemon_that_speaks_1_24_is_not_sent_open_urls() {
+    let daemon = Daemon::start_built();
+    let before = SayingMinor(proto::version::OPEN_URLS_POLICY - 1);
+    let relay = Relay::start(daemon.root(), daemon.socket_path(), Arc::new(before));
+    let followed = follow_at(relay.socket_path(), false);
+    followed.follower.configure(&DaemonSettings {
+        open_urls: OpenUrls::Deny,
+        human_name: Some("Alex".to_string()),
+        ..DaemonSettings::default()
+    });
+    let mut control = daemon.connect();
+    let held = until_some("the other settings to arrive", || {
+        let settings = snapshot(&mut control).settings.unwrap_or_default();
+        (settings.human_name.as_deref() == Some("Alex")).then_some(settings)
+    });
+    assert_eq!(held.open_urls, None);
 }
 
 /// Stands in for a daemon that speaks an older minor of the protocol.

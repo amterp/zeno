@@ -877,6 +877,7 @@ impl Session {
                 S::SetResumeAgents(set) => self.set_resume_agents(set.resume),
                 S::SetReopenClosed(set) => self.set_reopen_closed(set.minutes),
                 S::SetPersistScrollback(set) => self.set_persist_scrollback(set.persist),
+                S::SetOpenUrls(set) => self.set_open_urls(set.allowed),
                 S::SetTelemetry(set) => self.set_telemetry(set),
                 S::SetHumanName(set) => self.set_human_name(set.name),
                 S::SetCallsignsElsewhere(set) => self.set_callsigns_elsewhere(set.callsigns),

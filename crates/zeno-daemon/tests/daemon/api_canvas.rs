@@ -382,6 +382,43 @@ fn the_api_reads_only_the_current_html_revisions_script_errors() {
 }
 
 #[test]
+fn the_api_refuses_new_canvas_urls_when_open_urls_is_denied() {
+    let daemon = daemon();
+    let mut client = daemon.api();
+    let mut control = daemon.connect();
+    let set = |allowed| {
+        session(proto::session_request::Request::SetOpenUrls(proto::SetOpenUrls { allowed }))
+    };
+    let url = api::CanvasDocument {
+        kind: api::CanvasKind::Url.into(),
+        ..document("Docs", "https://example.com/docs")
+    };
+    let open_url = |id| new_canvas(api::NewCanvas { document: Some(url.clone()), ..opening(id) });
+    let opened = client.ask(open_url("opened"));
+    let web = made(&opened.answer, Outcome::Done).pane.clone();
+
+    expect(&mut control, set(false), proto::Outcome::Done);
+    for asked in [client.ask(open_url("denied")), client.ask(write_canvas(&web, Some(url.clone())))]
+    {
+        assert_eq!(asked.answer.reason, "open_urls is set to deny in config.toml");
+        refusal(asked, Refusal::Policy);
+    }
+    let replay = client.ask(open_url("opened"));
+    assert_eq!(made(&replay.answer, Outcome::AlreadySo).pane, web);
+    assert_eq!(read(&mut client, &web).revision, 1);
+    let note = client.ask(new_canvas(opening("note")));
+    assert_eq!(note.outcome(), Outcome::Done, "{:?}", note.answer);
+    let written = client.ask(write_canvas(&web, Some(document("Next", "new"))));
+    assert_eq!(written.outcome(), Outcome::Done, "{:?}", written.answer);
+
+    expect(&mut control, set(true), proto::Outcome::Done);
+    let retried = client.ask(open_url("denied"));
+    assert_eq!(retried.outcome(), Outcome::Done, "{:?}", retried.answer);
+    let written = client.ask(write_canvas(&web, Some(url)));
+    assert_eq!(written.outcome(), Outcome::Done, "{:?}", written.answer);
+}
+
+#[test]
 fn the_api_round_trips_a_body_at_the_canvas_limit() {
     let daemon = daemon();
     let mut client = daemon.api();

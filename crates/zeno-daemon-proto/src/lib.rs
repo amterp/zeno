@@ -209,6 +209,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
                 "session.set_persist_scrollback"
             }
             Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
+            Some(session_request::Request::SetOpenUrls(_)) => "session.set_open_urls",
             Some(session_request::Request::PullTelemetry(_)) => "session.pull_telemetry",
             Some(session_request::Request::PostFromCanvas(_)) => "session.post_from_canvas",
             Some(session_request::Request::ReopenAt(_)) => "session.reopen_at",

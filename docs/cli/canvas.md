@@ -213,12 +213,11 @@ URL canvas's header and of its row in the agent list, removes all of it for ever
 reloads the open URL canvases. Deleting that directory while Zeno is not running does the
 same.
 
-**Settings.** A URL canvas loads only under `canvas_policy = "unrestricted"`. Under `"offline"`
-or `"no-scripts"`, `open` and `write` refuse a URL, and a URL canvas already open shows a page
-saying which setting refused it until the setting changes back. `open_urls = "deny"` refuses a
-URL from `open` and `write`, as it refuses `zeno open`. It does not cover a program that makes
-a URL canvas through the daemon's API (`zeno docs api`), which never passes through the
-window that holds the setting.
+**Settings.** A URL canvas loads only under `canvas_policy = "unrestricted"`. Under `"offline"` or
+`"no-scripts"`, `open` and `write` refuse a URL, and a URL canvas already open shows a page saying
+which setting refused it. `open_urls = "deny"` refuses new URL documents from `open` and `write` and
+from the public API on daemons speaking protocol 1.25 or later. Existing URL canvases can still
+navigate under `canvas_policy = "unrestricted"`.
 
 **A page on an SSH machine.** For a URL canvas whose pane is on an SSH machine, `localhost`,
 `127.0.0.1` and `[::1]` mean that machine. Zeno forwards the port to the Mac and loads the

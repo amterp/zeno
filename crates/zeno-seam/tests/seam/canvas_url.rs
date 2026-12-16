@@ -12,6 +12,7 @@ use zeno::proto::{
     response,
 };
 use zeno_harness::Daemon;
+use zeno_harness::requests::snapshot;
 use zeno_harness::{until, until_some};
 
 use crate::canvas::{answer, document, keyboard, made, open, page, permissions, read, start};
@@ -111,8 +112,11 @@ fn open_urls_deny_refuses_a_url_canvas_asked_for_over_the_command_socket() {
     let base = std::fs::read_to_string(&config).unwrap();
     let opener = start(&config);
     let web = made(from_socket(open_url(&opener, DOCS, false), &opener)).pane_id;
+    let mut control = daemon.connect();
+    let mut policy = || snapshot(&mut control).settings.and_then(|settings| settings.open_urls);
 
     reload(&config, format!("open_urls = \"deny\"\n{base}"));
+    until("open_urls = deny to reach the daemon", || policy() == Some(false), String::new);
     let denied = "open_urls is set to deny in config.toml";
     assert_eq!(refusal(from_socket(open_url(&opener, DOCS, false), &opener)), denied);
     assert_eq!(refusal(from_socket(write_url(&web, b"https://example.org/"), &opener)), denied);
@@ -127,6 +131,7 @@ fn open_urls_deny_refuses_a_url_canvas_asked_for_over_the_command_socket() {
     ));
 
     reload(&config, base);
+    until("open_urls = allow to reach the daemon", || policy() == Some(true), String::new);
     assert!(matches!(
         from_socket(write_url(&web, DOCS), &opener),
         response::Payload::CanvasWritten(_)

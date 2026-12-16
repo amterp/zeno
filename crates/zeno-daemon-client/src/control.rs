@@ -412,6 +412,10 @@ impl Control {
         )))
     }
 
+    pub fn set_open_urls(&self, allowed: bool) -> Pending {
+        self.ask(session(session_request::Request::SetOpenUrls(proto::SetOpenUrls { allowed })))
+    }
+
     pub fn set_telemetry(&self, telemetry: TelemetrySettings) -> Pending {
         self.ask(session(session_request::Request::SetTelemetry(proto::SetTelemetry {
             enabled: telemetry.enabled,

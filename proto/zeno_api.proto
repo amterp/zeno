@@ -1016,8 +1016,9 @@ enum CanvasKind {
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
   // Since 0.11. A page on the web: `body` is its URL, which a window loads in the canvas. The
-  // daemon does not read `open_urls` or `canvas_policy` from config.toml, so a client decides
-  // for itself whether to make one.
+  // window pushes `open_urls` to the daemon, which refuses new URL creates and writes with
+  // POLICY when `open_urls = "deny"`; the daemon does not read `canvas_policy` from config.toml,
+  // which each window enforces when loading the page.
   CANVAS_KIND_URL = 4;
 }
 

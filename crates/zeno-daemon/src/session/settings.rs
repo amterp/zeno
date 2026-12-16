@@ -177,6 +177,18 @@ impl Session {
         self.settings_changed()
     }
 
+    pub(super) fn set_open_urls(&mut self, allowed: bool) -> Reply {
+        if self.open_urls_allowed() == allowed {
+            return Reply::already();
+        }
+        self.settings.open_urls = Some(allowed);
+        self.settings_changed()
+    }
+
+    pub(crate) fn open_urls_allowed(&self) -> bool {
+        self.settings.open_urls.unwrap_or(true)
+    }
+
     pub(super) fn set_telemetry(&mut self, set: proto::SetTelemetry) -> Reply {
         if set.retain_days == 0 || set.max_disk_mb == 0 {
             return Reply::refused(
