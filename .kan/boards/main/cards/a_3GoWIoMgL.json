@@ -153,6 +153,12 @@
       "body": "2026-12-15: landed 7f9007f0f, a76ad4814, dd4a3d4b0. program_resume: an echoing reporter let the second typed fragment land inside the split report, reproducing the 60 s state-file timeout; the fixture now execs the reporter and requires stty -echo before readiness. compactions: not reproduced in 60 stress runs at load 22-48; the timeout now prints the agent's input, screen text and process states. Card stays open for captured failures.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378484164
+    },
+    {
+      "id": "c_3I4IHNBBG",
+      "body": "2026-12-15: landed 4b420fca0, a857c7bec for the two workspace window-2 flakes. Cause: two_windows waits for the local tab and quiet can return before the workspace worker's async PutWindow reaches the daemon; holding PutWindow at the relay reproduced the exact NotThere in both. Both tests now wait for the daemon's workspace to hold window-2 with its tab. 60/60 each under stress. Next: the same audit for local_focus_supersedes_an_unacknowledged_workspace_raise and other quiet-then-daemon callers.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797379561259
     }
   ],
   "created_at_millis": 1797194204754,
@@ -163,7 +169,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797378484164,
+  "updated_at_millis": 1797379561260,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},
