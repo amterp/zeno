@@ -686,25 +686,34 @@ fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
 fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
     let mut p1 = Pane::with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
-    p1.reports(62.0);
+
+    // Use the pane's hook so the report comes from the right process group even when an outer
+    // agent runs the test. Check the nested report before handoff, while the group is known.
+    let report = |daemon: &Daemon, line: &str, count, expected| {
+        daemon.type_into("p1", line);
+        assert_eq!(crate::attribution::until_reported(daemon, count)[count - 1], expected);
+    };
+    report(&p1.daemon, "hook --context-used 62", 1, "hook 0");
+    report(&p1.daemon, "nested --agent claude --context-used 30", 2, "nested 1");
+    assert_eq!(p1.record().facts.unwrap().context_used, Some(62.0));
+    p1.until_painted();
+    p1.daemon.advance(QUIET);
     p1.until_nudged(1);
     p1.until_painted();
 
     let answer = p1.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     p1.control = p1.daemon.connect();
-    // A change of threshold has the plugin judge the pane again on the 62% it last heard. A
-    // report would do as well, but the successor refuses one from a test that itself runs
-    // under an agent, as coming from outside the pane's own agent.
-    p1.rules(Rules { root: thresholds(at(85), at(59)), ..Default::default() });
+
+    report(&p1.daemon, "hook --context-used 63", 3, "hook 0");
+    assert_eq!(p1.record().facts.unwrap().context_used, Some(63.0));
     p1.settled();
     p1.daemon.advance(NUDGE_RETRIED);
     assert_eq!(p1.nudges_posted(), 1, "nudged again after the handoff");
 
-    // Raised past the context and lowered again: a crossing of its own, nudged.
-    p1.rules(Rules { root: thresholds(at(85), at(70)), ..Default::default() });
+    report(&p1.daemon, "hook --context-used 30", 4, "hook 0");
     p1.settled();
-    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
+    report(&p1.daemon, "hook --context-used 64", 5, "hook 0");
     p1.until_posted(2);
 }
 
