@@ -2454,17 +2454,17 @@ impl Reader {
         publish_agent(&self.reports, self.io.serial, published, &mut self.unread_unsent);
     }
 
-    /// The program in the process group `group` that the pane is said to be waiting on, and its
-    /// pid: the agent detection found in the pane, when that group is the one it was found in,
-    /// so the label names what the pane says its agent is, rather than a wrapper script that
-    /// leads the group. Otherwise the group's leader.
+    /// Detection can retain an agent across a probe that misses it. Check the job again so an
+    /// agent that has exited under a wrapper does not get blamed for the wrapper's unread input.
     fn stopped_program(&self, group: i32) -> Option<(String, i32)> {
-        if let Some((agent, agent_group, pid)) = self.detection.agent_found()
-            && i32::try_from(agent_group).ok() == Some(group)
-        {
-            return Some((agent.id().to_string(), i32::try_from(pid).ok()?));
-        }
-        leader(group)
+        let agent = || {
+            let shell = self.process.and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
+            let manifests = self.detecting.manifests()?;
+            let group = u32::try_from(group).ok()?;
+            let found = zeno_detect::probe(shell, Some(group), &zeno_detect::System, &manifests);
+            Some((found.agent?.id().to_string(), i32::try_from(found.pid?).ok()?))
+        };
+        agent().or_else(|| leader(group))
     }
 
     /// Publishes the directory the pane's program is in: the kernel's word for a shell that
