@@ -2,7 +2,7 @@
 // zeno_api.proto to. A copy, never edited by hand; zeno_api.proto's header says when it is
 // replaced.
 //
-// Version: 0.11
+// Version: 0.12
 //
 // Zeno's API for other programs, served by zeno-daemon (MIP-10).
 //
@@ -948,6 +948,8 @@ message NewPane {
   optional string scope = 14;
   WorkspaceSnapshot.Bounds rect = 15;
   optional bool minimized = 16;
+  // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 17;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.
@@ -983,6 +985,8 @@ message NewCanvas {
     SIDE_UP = 3;
     SIDE_DOWN = 4;
   }
+  // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 7;
 }
 
 // Replaces the whole document. Each successful write advances the revision. A missing pane
@@ -1820,6 +1824,8 @@ message Pane {
   // `state` is `PANE_STATE_CRASHED`. Absent once an agent starts in the pane or somebody types
   // into it.
   PaneCrash crash = 45;
+  // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 46;
 }
 
 // Since 0.10. An agent that ended abnormally, as its shell reported it: with an exit status

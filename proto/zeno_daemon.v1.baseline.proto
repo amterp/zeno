@@ -2,7 +2,7 @@
 // zeno-daemon-proto holds zeno_daemon.proto to. A copy, never edited by hand;
 // zeno_daemon.proto's header says when it is replaced.
 //
-// Version: 1.23
+// Version: 1.24
 //
 // What Zeno says to zeno-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -274,6 +274,8 @@ message SessionRequest {
     WindowFloatRequest window_float = 215;
     // Since 1.23. Reopen into an agreed spanning tree. Answered with Reopened.
     ReopenAt reopen_at = 260;
+    // Since 1.24. Read the source and registrations of a loaded plugin.
+    ShowPlugin show_plugin = 261;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -289,6 +291,11 @@ message SessionRequest {
 
   // Answered with PluginReport, or NOT_THERE when the daemon has no plugin of that name.
   message PluginStatus {
+    string name = 1;
+  }
+
+  // Since 1.24.
+  message ShowPlugin {
     string name = 1;
   }
 
@@ -382,6 +389,8 @@ message SessionRequest {
     // Since 1.23. Only the app's workstation attachment sends a generation. An SSH
     // attachment leaves this empty even when it pushes the same plugin code.
     string link_rules_generation = 4;
+    // Since 1.24. A local disk reload inherits the generation of the push it replaces.
+    bool keep_link_rules_generation = 5;
   }
 
   message PushedPlugin {
@@ -699,6 +708,8 @@ message PaneRequest {
     optional string opened_by = 6;
     // As Create's: the callsigns the asker's other machines hold.
     repeated string callsigns_elsewhere = 7;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 8;
   }
 
   // Replaces a canvas's document whole. DONE, with CanvasWritten, once the document is on disk
@@ -928,6 +939,8 @@ message PaneRequest {
     // `Send.when_idle` types one. Given up if not typed within 10 minutes. Refused without
     // `command`, and empty or blank.
     optional string prompt = 12;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 13;
   }
 
   // Hangs the pane up: SIGHUP to its process groups, then the PTY closed. Since 1.10 the
@@ -2379,6 +2392,8 @@ message Answer {
     // for its base_rev.
     WorkspaceSnapshot workspace = 85;
     QuickTerminalPane quick_terminal = 120;
+    // Since 1.24.
+    PluginDescription plugin_description = 121;
   }
 }
 
@@ -2509,6 +2524,32 @@ message PluginReport {
   // For an EPHEMERAL plugin, when it ends, in milliseconds since the Unix epoch on the daemon's
   // clock; absent for one with no such time. Since 1.23.
   optional uint64 expires_at_ms = 46;
+  // Since 1.24. The plugin's declared summary, when it has one.
+  string summary = 65;
+}
+
+// Since 1.24.
+message PluginDescription {
+  PluginReport report = 1;
+  optional string manifest_toml = 2;
+  string api = 3;
+  string repository = 4;
+  repeated PluginRegistration registrations = 5;
+  repeated PluginLinkRule link_rules = 6;
+  repeated PluginSourceFile files = 7;
+}
+
+// Since 1.24.
+message PluginRegistration {
+  string kind = 1;
+  string name = 2;
+  string at = 3;
+}
+
+// Since 1.24.
+message PluginSourceFile {
+  string path = 1;
+  string source = 2;
 }
 
 // Since 1.23.
@@ -3768,6 +3809,8 @@ message Pane {
   // `WindowFloat.rev` counts them. Kept while it floats over none, so that a request made
   // against an older decision is refused. Zero for a pane that never has.
   uint64 window_float_rev = 61;
+  // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 62;
 }
 
 // Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in
@@ -5540,6 +5583,8 @@ message VerbTry {
     optional bool minimized = 14;
     // Since 1.23. Target machine when forwarded to the workstation for placement.
     optional string machine = 15;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 16;
   }
   // A canvas document as a verb carries one: text, in the verbs' own words.
   message Document {
@@ -5558,6 +5603,8 @@ message VerbTry {
     optional string side = 4;
     // The share of the split `beside` keeps afterwards, in percent. Unset is half.
     optional uint32 ratio_percent = 5;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 6;
   }
   // Replaces the document of a canvas the receiving daemon holds.
   message CanvasWrite {

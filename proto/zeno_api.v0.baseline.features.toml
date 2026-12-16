@@ -132,3 +132,18 @@ entry = "workspace.verbs"
 field = "zeno.api.Answer.made_window"
 minor = 11
 entry = "workspace.verbs"
+
+[[options]]
+field = "zeno.api.NewPane.show_in_sidebar"
+minor = 12
+entry = "pane.new.show_in_sidebar"
+
+[[options]]
+field = "zeno.api.NewCanvas.show_in_sidebar"
+minor = 12
+entry = "pane.new_canvas.show_in_sidebar"
+
+[[fields]]
+field = "zeno.api.Pane.show_in_sidebar"
+minor = 12
+entry = "pane.show_in_sidebar"

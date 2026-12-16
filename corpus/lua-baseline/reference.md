@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.5. Oldest supported version 0.3.
+Lua API 0.6. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -65,8 +65,8 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.pane.hide(pane, [opts])` | 0.5 | Hide a pane from every window, in a tab of its own, with its agent running. |
 | `zeno.pane.show(pane, [opts])` | 0.5 | Show the hidden tab that holds a pane. |
 | `zeno.pane.restart(pane, [opts])` | 0.5 | End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`. |
-| `zeno.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. The intent that ended `done` has the new pane's `pane` and `callsign`. |
-| `zeno.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio] }` | 0.5 | Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
+| `zeno.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`. |
+| `zeno.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio], [show_in_sidebar] }` | 0.5 | Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. Since 0.6, `show_in_sidebar = false` leaves the canvas out of the sidebar. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
 | `zeno.canvas.write(pane, { kind, body, [title] })` | 0.5 | Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became. |
 | `zeno.canvas.read(pane)` | 0.5 | Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when the machine's daemon is too old to serve it. |
 | `zeno.groups()` | 0.2 | Read groups this daemon knows. |
@@ -393,6 +393,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `can` | PaneCan | 0.2 |
 | `reopened_after` | uint64 | 0.2 |
 | `crash` | PaneCrash | 0.4 |
+| `show_in_sidebar` | bool | 0.2 |
 | `kind` | selected arm's name | 0.2 |
 | `owned` | boolean (Lua) | 0.2 |
 | `floating` | PaneFloat (Lua) | 0.5 |
