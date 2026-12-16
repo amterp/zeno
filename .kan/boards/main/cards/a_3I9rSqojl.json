@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "lightweight-native",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "renderer"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3I9rq8Wcu",
+      "body": "2026-12-15 re-triage: stays ai-proposed in ideas - fails tests 1 and 3 (adds a new native UI and Lua link_rule surface). Recommendation: weigh alongside sidebar-excluded floating canvases (a_3HyPr0Gm7) before committing to a dedicated native popover surface.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797392844602
+    }
+  ],
+  "created_at_millis": 1797392830286,
+  "creator": "Alexander Terp",
+  "description": "A Lua `muster.link_rule` plugin that explains domain tokens on hover or click inside terminal panes currently has only two surfaces: a single-line plain-text hover preview at the bottom left of the pane, or a full floating HTML canvas pane (with pane header, WebKit view, sidebar roster entry, and manual positioning).\n\nExplore a lightweight native tooltip or popover surface for link rules - for example, a multi-line hover tooltip or an anchored click popover near the matched token that auto-dismisses on click-away or Escape and creates no pane or sidebar row.\n\nRaised from tooling feedback a_3I2F5CSyo (2026-12-15).",
+  "id": "a_3I9rSqojl",
+  "position": "b15",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3HyPr0Gm7",
+    "a_3GnablVJG"
+  ],
+  "title": "Lightweight native tooltip or popover for link rule hover and click",
+  "type": "feature",
+  "updated_at_millis": 1797392844891,
+  "history": [
+    {"field":"column","value":"ideas","at":1797392830286}
+  ]
+}
