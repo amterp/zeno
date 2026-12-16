@@ -65,6 +65,10 @@ pub enum Notice {
     },
     /// Connected again after a connection had ended.
     Reconnected,
+    InputWritten {
+        pane: PaneId,
+        sent_at_ns: u64,
+    },
     /// How long the daemon took to answer a request that changes nothing, or none when it had not
     /// within [`Measuring::within`]. Only from a daemon on another machine.
     RoundTrip(Option<Duration>),
@@ -254,7 +258,11 @@ impl Connection {
 }
 
 /// Opens an input connection that tells `connection` when the daemon closes it.
-fn open_input(following: &Following, connection: &Arc<Connection>) -> Result<Input, String> {
+fn open_input(
+    following: &Following,
+    connection: &Arc<Connection>,
+    notify: &Notify,
+) -> Result<Input, String> {
     let generation = connection.generation.load(Ordering::Relaxed);
     let told = Arc::downgrade(connection);
     let on_closed = Box::new(move || {
@@ -262,15 +270,26 @@ fn open_input(following: &Following, connection: &Arc<Connection>) -> Result<Inp
             connection.input_was_closed(generation);
         }
     });
-    Input::open(&following.socket, &following.client, on_closed)
+    let notify = Arc::clone(notify);
+    let on_written = Box::new(move |written: proto::InputWritten| {
+        notify(Notice::InputWritten {
+            pane: PaneId::new(written.pane),
+            sent_at_ns: written.sent_at_ns,
+        });
+    });
+    Input::open_watched(&following.socket, &following.client, on_closed, on_written)
         .map_err(|error| format!("could not open an input connection: {error}"))
 }
 
 /// Opens an input connection in place of one the daemon closed, unless the daemon has restarted.
 /// Input from before a restart has to be canceled before any can be sent, which takes connecting
 /// again in full.
-fn reopen_input(following: &Following, connection: &Arc<Connection>) -> Result<Input, String> {
-    let input = open_input(following, connection)?;
+fn reopen_input(
+    following: &Following,
+    connection: &Arc<Connection>,
+    notify: &Notify,
+) -> Result<Input, String> {
+    let input = open_input(following, connection, notify)?;
     let followed = connection.control().map(|control| control.welcome().instance);
     if followed == Some(input.instance()) || took_over(following, connection, input.instance()) {
         Ok(input)
@@ -620,7 +639,7 @@ fn connect(
         return Err(detail);
     }
     // Ready before the snapshot publishes, but not usable until old process input is canceled.
-    *lock(&connection.connecting_input) = Some(open_input(following, connection)?);
+    *lock(&connection.connecting_input) = Some(open_input(following, connection, notify)?);
     *lock(&connection.connecting) = Some(Arc::clone(&control));
     if connection.stopping.load(Ordering::Relaxed) {
         return Err("this window stopped following the daemon".to_string());
@@ -801,7 +820,7 @@ fn hold(following: &Following, connection: &Arc<Connection>, notify: &Notify) ->
         match wait_for_end(connection, next.saturating_duration_since(now)) {
             Woke::Ended(why) => return why,
             Woke::Elapsed => {}
-            Woke::InputClosed => match reopen_input(following, connection) {
+            Woke::InputClosed => match reopen_input(following, connection, notify) {
                 Ok(input) => {
                     *lock(&connection.input) = Some(input);
                     log::info(
@@ -1173,6 +1192,7 @@ mod tests {
 
         lock(&connection.input).as_ref().unwrap().break_underneath();
         let typed = |text: &str| proto::InputEvent {
+            sent_at_ns: None,
             pane: "p1".into(),
             input: Some(proto::input_event::Input::Send(proto::input_event::Send {
                 text: text.into(),

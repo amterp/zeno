@@ -1,7 +1,7 @@
 //! The input connection: keystrokes, clicks, pastes and sends for every pane on one daemon.
 //!
-//! Never answered, and never allowed to hold up its caller (MIP-3, section 9; Fencil:
-//! daemon-protocol-and-versioning). Events queue for
+//! Events never hold up their caller (MIP-3, section 9; Fencil:
+//! daemon-protocol-and-versioning). They queue for
 //! a writer thread, and when the queue is full an event is dropped rather than waited for: the
 //! daemon drains this connection into each pane's own queue, so a full one here means the daemon
 //! itself is stalled, and a window that froze with it would be worse than lost keystrokes.
@@ -32,9 +32,9 @@ const QUEUED_BYTES: usize = 4 << 20;
 /// Called once, from the writer's thread, when a write fails on a connection nobody closed:
 /// the daemon's rule is that a client whose input it could not read opens a new one.
 pub type OnClosed = Box<dyn FnOnce() + Send>;
+pub(crate) type OnWritten = Box<dyn Fn(proto::InputWritten) + Send>;
 
 /// An open input connection. Dropping it hangs up at once, dropping whatever is still queued.
-#[derive(Debug)]
 pub struct Input {
     events: SyncSender<proto::InputEvent>,
     /// Set while events are being dropped, so a stall is reported once rather than per event.
@@ -46,14 +46,57 @@ pub struct Input {
     /// Shut down on drop, so a writer blocked on a daemon that stopped reading ends too.
     socket: UnixStream,
     instance: u64,
+    legacy_receipts: Option<OnWritten>,
+}
+
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input").field("instance", &self.instance).finish_non_exhaustive()
+    }
 }
 
 impl Input {
     /// Dials `socket` and opens an input connection. `client` says who is asking.
     pub fn open(socket: &Path, client: &str, on_closed: OnClosed) -> Result<Input, HandshakeError> {
+        Self::connect(socket, client, on_closed, None)
+    }
+
+    pub(crate) fn open_watched(
+        socket: &Path,
+        client: &str,
+        on_closed: OnClosed,
+        on_written: OnWritten,
+    ) -> Result<Input, HandshakeError> {
+        Self::connect(socket, client, on_closed, Some(on_written))
+    }
+
+    fn connect(
+        socket: &Path,
+        client: &str,
+        on_closed: OnClosed,
+        on_written: Option<OnWritten>,
+    ) -> Result<Input, HandshakeError> {
         let (stream, welcome) = crate::dial(socket, ConnectionKind::Input, client)?;
-        Input::over(stream, welcome.instance, on_closed)
-            .map_err(|error| HandshakeError::Unreachable(error.to_string()))
+        let connect = || {
+            let mut input = Input::over(stream, welcome.instance, on_closed)?;
+            if let Some(on_written) = on_written {
+                if welcome.protocol.unwrap_or_default().minor >= proto::version::INPUT_WRITTEN {
+                    let mut stream = input.socket.try_clone()?;
+                    std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(
+                        move || {
+                            while let Ok(Some(written)) = connection::receive(&mut stream) {
+                                on_written(written);
+                            }
+                            let _ = stream.shutdown(Shutdown::Both);
+                        },
+                    )?;
+                } else {
+                    input.legacy_receipts = Some(on_written);
+                }
+            }
+            Ok(input)
+        };
+        connect().map_err(|error: std::io::Error| HandshakeError::Unreachable(error.to_string()))
     }
 
     fn over(stream: UnixStream, instance: u64, on_closed: OnClosed) -> std::io::Result<Input> {
@@ -65,7 +108,15 @@ impl Input {
         std::thread::Builder::new()
             .name("zeno-daemon-input-writer".into())
             .spawn(move || writer.write(stream, &waiting))?;
-        Ok(Input { events, dropping: AtomicBool::new(false), open, queued, socket, instance })
+        Ok(Input {
+            events,
+            dropping: AtomicBool::new(false),
+            open,
+            queued,
+            socket,
+            instance,
+            legacy_receipts: None,
+        })
     }
 
     /// The daemon run this is open to.
@@ -75,7 +126,13 @@ impl Input {
 
     /// Queues `event` for the daemon. Never blocks: an event that finds the queue full, or the
     /// connection gone, is dropped, and so is one the daemon could not read in one message.
-    pub fn send(&self, event: proto::InputEvent) -> Result<(), NotSent> {
+    pub fn send(&self, mut event: proto::InputEvent) -> Result<(), NotSent> {
+        let queued_for_legacy_daemon = self.legacy_receipts.as_ref().and_then(|_| {
+            event
+                .sent_at_ns
+                .take()
+                .map(|sent_at_ns| proto::InputWritten { pane: event.pane.clone(), sent_at_ns })
+        });
         let size = event.encoded_len();
         let limit = LARGEST_MESSAGE as usize;
         if size > limit {
@@ -93,6 +150,11 @@ impl Input {
         match sent {
             Ok(()) => {
                 self.dropping.store(false, Ordering::Relaxed);
+                if let (Some(notify), Some(queued)) =
+                    (&self.legacy_receipts, queued_for_legacy_daemon)
+                {
+                    notify(queued);
+                }
                 Ok(())
             }
             Err(TrySendError::Full(event)) => {
@@ -181,6 +243,7 @@ mod tests {
 
     fn typed(text: &str) -> proto::InputEvent {
         proto::InputEvent {
+            sent_at_ns: None,
             pane: "p1".into(),
             input: Some(proto::input_event::Input::Send(proto::input_event::Send {
                 text: text.into(),
@@ -188,6 +251,23 @@ mod tests {
                 ..Default::default()
             })),
         }
+    }
+
+    #[test]
+    fn an_older_daemon_keeps_the_queue_based_watchdog() {
+        let (ours, mut daemon) = UnixStream::pair().unwrap();
+        daemon.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let (queued, watching) = mpsc::channel();
+        let mut input = Input::over(ours, 1, Box::new(|| {})).unwrap();
+        input.legacy_receipts = Some(Box::new(move |event| queued.send(event).unwrap()));
+
+        let event = proto::InputEvent { sent_at_ns: Some(42), ..typed("x") };
+        input.send(event).unwrap();
+        assert_eq!(watching.try_recv().unwrap().sent_at_ns, 42);
+        assert_eq!(
+            connection::receive::<proto::InputEvent>(&mut daemon).unwrap(),
+            Some(typed("x"))
+        );
     }
 
     /// A daemon that stopped reading fills the socket and then the queue, and the caller goes

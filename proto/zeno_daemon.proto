@@ -13,8 +13,8 @@
 // the daemon answers with a HelloAnswer before anything else. There are five kinds:
 //
 // - control, one per app per daemon: Request in, ControlMessage (answers and events) out;
-// - input, one per app per daemon: InputEvent in, nothing out. Never acknowledged, and never
-//   queued behind a large answer on the control connection;
+// - input, one per app per daemon: InputEvent in, optional InputWritten out. The client sends
+//   without waiting, and receipts travel independently of control answers;
 // - stream, one per bridge: StreamRequest in, StreamMessage out, for one pane's bytes;
 // - peer, one per pair of linked daemons on different machines: PeerFrame both ways, so that
 //   either can call the other over a connection only one of them could dial;
@@ -4359,7 +4359,7 @@ message Settings {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Input: client to daemon, never answered
+// Input
 
 // A keystroke, click or paste for one pane. The daemon encodes it against the pane's own
 // terminal modes and is the only writer to the pane's PTY.
@@ -4374,6 +4374,9 @@ message InputEvent {
     Focus focus = 7;
     Perform perform = 8;
   }
+  // Since 1.25. Request a receipt carrying this client monotonic timestamp. The daemon echoes
+  // it after the first successful PTY write, or after performing a terminal reset.
+  optional uint64 sent_at_ns = 9;
 
   // The event libghostty carries for a key.
   message Key {
@@ -4469,6 +4472,12 @@ enum OptionAsAlt {
   OPTION_AS_ALT_ALWAYS = 2;
   OPTION_AS_ALT_LEFT = 3;
   OPTION_AS_ALT_RIGHT = 4;
+}
+
+// Since 1.25. Sent on the same input connection that requested the receipt.
+message InputWritten {
+  string pane = 1;
+  uint64 sent_at_ns = 2;
 }
 
 enum KeyAction {

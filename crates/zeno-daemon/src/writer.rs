@@ -30,6 +30,7 @@ use zeno_vt::{
 
 use crate::clock;
 use crate::effects::{Reported, Reports};
+use crate::input::Receipt;
 use crate::pane::{PaneIo, TypedBy};
 use crate::pty::Grid;
 use crate::screen::Cleared;
@@ -391,17 +392,18 @@ pub(crate) fn queue() -> (SyncSender<Stamped>, Receiver<Stamped>) {
 pub(crate) struct Stamped {
     seq: u64,
     input: Input,
+    receipt: Option<Receipt>,
     /// Dropped as it arrived, and queued only for the writer to count the buttons it presses.
     counted_only: bool,
 }
 
 impl Stamped {
-    pub(crate) fn new(seq: u64, input: Input) -> Stamped {
-        Stamped { seq, input, counted_only: false }
+    pub(crate) fn new(seq: u64, input: Input, receipt: Option<Receipt>) -> Stamped {
+        Stamped { seq, input, receipt, counted_only: false }
     }
 
     pub(crate) fn counted_only(seq: u64, input: Input) -> Stamped {
-        Stamped { seq, input, counted_only: true }
+        Stamped { seq, input, receipt: None, counted_only: true }
     }
 }
 
@@ -579,7 +581,7 @@ impl Writer {
     /// Writes everything queued for a pane until the pane lets go of its queue, or of its PTY.
     pub(crate) fn write(mut self, queued: &Receiver<Stamped>, master: &OwnedFd, wake: &OwnedFd) {
         let mut held = VecDeque::new();
-        while let Some(Stamped { seq, input, counted_only }) =
+        while let Some(Stamped { seq, input, mut receipt, counted_only }) =
             held.pop_front().or_else(|| queued.recv().ok())
         {
             let _taken = self.unwritten.taking();
@@ -591,20 +593,18 @@ impl Writer {
                 }
                 continue;
             }
-            // Encoded after it is performed rather than before, since the program may have
-            // changed its keyboard modes along with its screen.
             let input = match input {
-                Input::Reset | Input::ClearScreen { .. } => match self.perform(input) {
-                    Some(sent) => sent,
-                    None => continue,
-                },
+                Input::Reset | Input::ClearScreen { .. } => {
+                    let Some(input) = self.perform(input, receipt.take()) else { continue };
+                    input
+                }
                 input => input,
             };
             for (input, paced) in input.writes() {
                 if paced && !self.pace(queued, &mut held, master, wake) {
                     return;
                 }
-                if !self.write_one(seq, input, master, wake) {
+                if !self.write_one(seq, input, receipt.take(), master, wake) {
                     return;
                 }
             }
@@ -650,7 +650,7 @@ impl Writer {
                 continue;
             }
             let _taken = self.unwritten.taking();
-            if !self.write_one(stamped.seq, stamped.input, master, wake) {
+            if !self.write_one(stamped.seq, stamped.input, None, master, wake) {
                 return false;
             }
         }
@@ -674,7 +674,14 @@ impl Writer {
     }
 
     /// Encodes one input and writes it. False once the pane can take no more.
-    fn write_one(&mut self, seq: u64, input: Input, master: &OwnedFd, wake: &OwnedFd) -> bool {
+    fn write_one(
+        &mut self,
+        seq: u64,
+        input: Input,
+        receipt: Option<Receipt>,
+        master: &OwnedFd,
+        wake: &OwnedFd,
+    ) -> bool {
         if self.skip_wake_key(&input) {
             return true;
         }
@@ -751,7 +758,14 @@ impl Writer {
             }
             Ok(took)
         };
-        if let Err(error) = write_all(master, wake, &bytes, write, wrote_input, abandoned) {
+        let receipt = Cell::new(receipt);
+        let took_input = || {
+            if let Some(receipt) = receipt.take() {
+                receipt.written(&self.pane);
+            }
+            wrote_input();
+        };
+        if let Err(error) = write_all(master, wake, &bytes, write, took_input, abandoned) {
             if error.kind() != io::ErrorKind::BrokenPipe {
                 log::warn(
                     "daemon.pane.write_failed",
@@ -913,7 +927,7 @@ impl Writer {
                 if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }
             }
             Input::Reset | Input::ClearScreen { .. } => {
-                unreachable!("a reset or a clear is performed before anything is encoded")
+                unreachable!("writer handles these inputs before encoding")
             }
         }
     }
@@ -926,13 +940,15 @@ impl Writer {
         bytes
     }
 
-    /// What is done to the pane itself rather than encoded for its program, with whatever the
-    /// program is to be sent after it ([`Input::after_clear`]).
-    fn perform(&self, input: Input) -> Option<Input> {
+    /// What is done to the pane itself, with whatever the program is to be sent afterwards.
+    fn perform(&self, input: Input, receipt: Option<Receipt>) -> Option<Input> {
         let io = self.io.upgrade()?;
         match input {
             Input::Reset => {
                 io.reset();
+                if let Some(receipt) = receipt {
+                    receipt.written(&self.pane);
+                }
                 None
             }
             Input::ClearScreen { key } => Input::after_clear(io.clear_screen(key.as_ref()), key),
@@ -1230,7 +1246,7 @@ mod tests {
         fn send(&self, input: Input) -> Admitted {
             let admitted = self.discards.admit(&input);
             let stamped = match admitted {
-                Admitted::Stamped(seq) => Stamped::new(seq, input),
+                Admitted::Stamped(seq) => Stamped::new(seq, input, None),
                 Admitted::Counted(seq) => Stamped::counted_only(seq, input),
                 Admitted::Dropped | Admitted::Refused => return admitted,
             };

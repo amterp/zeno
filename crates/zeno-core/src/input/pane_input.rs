@@ -8,9 +8,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use super::{
-    InputEvent, InputSink, KeyAction, KeyEvent, Keymap, NotSent, PaneInputSettings, Resolution,
-};
+use super::{InputEvent, InputSink, KeyEvent, Keymap, NotSent, PaneInputSettings, Resolution};
 use crate::diagnostics::log;
 use crate::fields;
 use crate::mirror::backend::PaneId;
@@ -20,9 +18,6 @@ pub struct PaneInput {
     pane: PaneId,
     sink: Arc<dyn InputSink>,
     typing: RwLock<Typing>,
-    /// Told whenever something reaches the pane, so that a pane asked for something and
-    /// painting nothing can be noticed (`crate::painting`).
-    delivered: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 struct Typing {
@@ -45,14 +40,7 @@ impl PaneInput {
             pane,
             sink,
             typing: RwLock::new(Typing { keymap: settings.keymap(), settings: settings.clone() }),
-            delivered: None,
         }
-    }
-
-    #[must_use]
-    pub fn delivering_to(mut self, watcher: Arc<dyn Fn() + Send + Sync>) -> PaneInput {
-        self.delivered = Some(watcher);
-        self
     }
 
     /// Takes a reloaded config's settings for keystrokes from now on.
@@ -83,7 +71,7 @@ impl PaneInput {
                         "bytes" => bytes.len(),
                     },
                 );
-                self.deliver(InputEvent::Bytes(bytes));
+                self.send_event(InputEvent::Bytes(bytes));
                 true
             }
             Resolution::Action(_) => {
@@ -98,7 +86,6 @@ impl PaneInput {
             }
             Resolution::Unbound => {
                 let key = as_alt.unwrap_or_else(|| key.clone());
-                let is_release = key.action == KeyAction::Release;
                 log::debug(
                     "input.key",
                     fields! {
@@ -107,14 +94,7 @@ impl PaneInput {
                         "action" => key.action.as_str(),
                     },
                 );
-                let event = InputEvent::Key { key, option_as_alt };
-                // The daemon writes a release only to a program that asked for them, so a
-                // release owes the pane no frame.
-                if is_release {
-                    self.send_uncounted(event);
-                } else {
-                    self.deliver(event);
-                }
+                self.send_event(InputEvent::Key { key, option_as_alt });
                 true
             }
         }
@@ -131,7 +111,7 @@ impl PaneInput {
                 "text" => if log::includes_input() { format!("{text:?}") } else { String::new() },
             },
         );
-        self.deliver(InputEvent::Bytes(text.as_bytes().to_vec()));
+        self.send_event(InputEvent::Bytes(text.as_bytes().to_vec()));
     }
 
     /// A paste, which the daemon holds for confirmation when writing it would run several
@@ -148,21 +128,15 @@ impl PaneInput {
                 "text" => if log::includes_input() { format!("{text:?}") } else { String::new() },
             },
         );
-        self.deliver(InputEvent::Paste { text: text.to_string(), confirmed });
+        self.send_event(InputEvent::Paste { text: text.to_string(), confirmed });
     }
 
     /// A wheel turn or the mouse over the pane, for a program that may have asked for it.
-    ///
-    /// Not counted as something reaching the pane: most programs draw nothing for a wheel or a
-    /// click, and a pane that stays still after one is not frozen.
     pub fn pointer(&self, event: InputEvent) {
-        self.send_uncounted(event);
+        self.send_event(event);
     }
 
     /// Ghostty's clear_screen, with the key whose binding asked for it if one did.
-    ///
-    /// Not counted: on the alternate screen nothing is cleared, and a program handed the key
-    /// may draw nothing for it.
     pub fn clear_screen(&self, key: Option<&KeyEvent>) {
         let (key, option_as_alt) = {
             let typing = self.typing.read().expect("a panicking sender poisoned the settings");
@@ -170,37 +144,23 @@ impl PaneInput {
             (key, typing.settings.option_as_alt)
         };
         log::info("input.clear_screen", fields! { "pane" => self.pane.to_string() });
-        self.send_uncounted(InputEvent::ClearScreen { key, option_as_alt });
+        self.send_event(InputEvent::ClearScreen { key, option_as_alt });
     }
 
-    /// Ghostty's reset, which repaints the pane from a blank terminal, so it is counted.
+    /// Ghostty's reset, which repaints the pane from a blank terminal.
     pub fn reset(&self) {
         log::info("input.reset", fields! { "pane" => self.pane.to_string() });
-        self.deliver(InputEvent::Reset);
+        self.send_event(InputEvent::Reset);
     }
 
-    /// The pane gained or lost the keyboard of a focused window, for a program that asked to
-    /// hear it. Not counted either: a program that never asked draws nothing for it.
+    /// The pane gained or lost the keyboard of a focused window, for a program that asked.
     pub fn focus(&self, focused: bool) {
-        self.send_uncounted(InputEvent::Focus(focused));
+        self.send_event(InputEvent::Focus(focused));
     }
 
-    fn send_uncounted(&self, event: InputEvent) {
-        if let Err(not_sent) = self.sink.send(&self.pane, event) {
-            log::debug(
-                "input.not_sent",
-                fields! { "pane" => self.pane.to_string(), "why" => not_sent.to_string() },
-            );
-        }
-    }
-
-    fn deliver(&self, event: InputEvent) {
+    fn send_event(&self, event: InputEvent) {
         match self.sink.send(&self.pane, event) {
-            Ok(()) => {
-                if let Some(delivered) = self.delivered.as_ref() {
-                    delivered();
-                }
-            }
+            Ok(()) => {}
             // Only a paste can be this large, and nothing else says it was dropped.
             Err(not_sent @ NotSent::TooLarge { .. }) => log::warn(
                 "input.not_sent",

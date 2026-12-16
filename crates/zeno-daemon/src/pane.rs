@@ -30,6 +30,7 @@ use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
 use crate::hold::{Hold, Leaving};
+use crate::input::Receipt;
 use crate::kill::{group_in_session, kill_groups, kill_unowned_group};
 use crate::messages::Block;
 use crate::persist::Persister;
@@ -920,6 +921,10 @@ impl PaneIo {
     /// that is worth saying. Pointer input for a program that has stopped reading is taken and
     /// dropped ([`Discards::went_stuck`]).
     pub(crate) fn queue(&self, input: Input) -> bool {
+        self.queue_with_receipt(input, None)
+    }
+
+    pub(crate) fn queue_with_receipt(&self, input: Input, receipt: Option<Receipt>) -> bool {
         if matches!(input, Input::Reply(_) | Input::Focus(_))
             && self.discards.is_restarting()
             && self.shell().is_some_and(|shell| self.foreground_group() == Some(shell))
@@ -927,7 +932,7 @@ impl PaneIo {
             return true;
         }
         match self.discards.admit(&input) {
-            Admitted::Stamped(seq) => self.send(Stamped::new(seq, input)),
+            Admitted::Stamped(seq) => self.send(Stamped::new(seq, input, receipt)),
             Admitted::Counted(seq) => {
                 self.send(Stamped::counted_only(seq, input));
                 true
@@ -949,7 +954,7 @@ impl PaneIo {
 
     /// Queues the line a restart types, while the pane refuses everybody else's.
     pub(crate) fn queue_restart_line(&self, input: Input) -> bool {
-        self.send(Stamped::new(self.discards.stamp(), input))
+        self.send(Stamped::new(self.discards.stamp(), input, None))
     }
 
     pub(crate) fn resume_typed(&self) {

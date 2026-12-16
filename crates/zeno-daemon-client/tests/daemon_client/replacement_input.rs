@@ -139,6 +139,7 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     assert_eq!(
         connection.send_input(proto::InputEvent {
             pane: "p1".into(),
+            sent_at_ns: None,
             input: Some(proto::input_event::Input::Focus(proto::input_event::Focus {
                 focused: true
             })),
@@ -253,6 +254,7 @@ impl Relayed {
             || {
                 let _ = connection.send_input(proto::InputEvent {
                     pane: "p1".into(),
+                    sent_at_ns: None,
                     input: Some(proto::input_event::Input::Focus(proto::input_event::Focus {
                         focused: true,
                     })),
@@ -323,6 +325,7 @@ fn input_opened_again_to_a_daemon_that_took_over_is_used_without_a_reconnect() {
         connection
             .send_input(proto::InputEvent {
                 pane: "p1".into(),
+                sent_at_ns: None,
                 input: Some(proto::input_event::Input::Send(proto::input_event::Send {
                     text: key.clone(),
                     ..Default::default()

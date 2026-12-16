@@ -919,7 +919,6 @@ impl Session {
         let attached = PaneKey::new(daemon, pane);
         let stopped = attached.clone();
         let painting = attached.clone();
-        let asked = attached.clone();
         let link = PaneLink::bind(
             path,
             Reports {
@@ -938,11 +937,7 @@ impl Session {
         self.panes.entry(daemon.clone()).or_default().insert(
             pane.clone(),
             Arc::new(AttachedPane {
-                input: PaneInput::new(pane.clone(), sink, &pane_input())
-                    // Hung on the input path rather than on its call sites: something reached
-                    // this pane, so output is owed and the window can tell a pane that stopped
-                    // painting from one whose agent has nothing to say (kan a_2LMRCug0P).
-                    .delivering_to(Arc::new(move || watchdog::typed(&asked))),
+                input: PaneInput::new(pane.clone(), sink, &pane_input()),
                 link: Arc::new(link),
             }),
         );

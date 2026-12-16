@@ -1530,6 +1530,7 @@ pub(crate) mod tests {
             connection::send(
                 &mut input,
                 &proto::InputEvent {
+                    sent_at_ns: None,
                     pane: pane.into(),
                     input: Some(input_event::Input::Send(input_event::Send {
                         text: text.into(),

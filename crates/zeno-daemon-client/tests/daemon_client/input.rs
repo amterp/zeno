@@ -1,5 +1,16 @@
 //! The input connection the app's keystrokes will travel, against the real daemon.
 
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use zeno_core::composition::{DaemonId, PaneKey};
+use zeno_core::diagnostics::monotonic_now;
+use zeno_core::input::{Key, KeyAction, KeyEvent, Modifiers, PaneInput, PaneInputSettings};
+use zeno_core::mirror::Mirror;
+use zeno_core::mirror::backend::PaneId;
+use zeno_core::painting::{self, Painting};
+use zeno_daemon_client::backend::DaemonInput;
+use zeno_daemon_client::follow::{Follower, Notice};
 use zeno_daemon_client::input::Input;
 use zeno_daemon_proto::{self as proto, input_event};
 use zeno_harness::requests::*;
@@ -9,7 +20,7 @@ use zeno_harness::{Daemon, until};
 const KEY_A: u32 = 20;
 
 fn event(pane: &str, input: input_event::Input) -> proto::InputEvent {
-    proto::InputEvent { pane: pane.to_string(), input: Some(input) }
+    proto::InputEvent { pane: pane.to_string(), input: Some(input), sent_at_ns: None }
 }
 
 fn sent(text: &str, enter: bool) -> input_event::Input {
@@ -56,6 +67,92 @@ fn a_send_and_a_key_reach_the_program() {
 }
 
 #[test]
+fn only_written_input_arms_the_painting_watchdog() {
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    let (written, receipts) = mpsc::channel();
+    let follower = Follower::start(
+        crate::following(daemon.socket_path()),
+        Arc::new(Mutex::new(Mirror::new())),
+        Arc::new(move |notice| {
+            if let Notice::InputWritten { pane, sent_at_ns } = notice {
+                let _ = written.send((pane, sent_at_ns));
+            }
+        }),
+    )
+    .unwrap();
+    let connection = follower.connection();
+    connection.wait_for_snapshot(zeno_harness::PATIENCE).unwrap();
+    let sink = Arc::new(DaemonInput::new(connection, zeno_vt::key_code, "test daemon".into()));
+    let daemon_id = DaemonId::new("local");
+    let mut painting = Painting::new();
+
+    let plain = PaneId::new("plain");
+    let kitty = PaneId::new("kitty");
+    for (name, modes) in [(&plain, ""), (&kitty, r"\033[>3u")] {
+        let command = format!(
+            "{}; printf '{}ready\\n'; cat >/dev/null",
+            zeno_harness::stty("raw -echo"),
+            modes
+        );
+        make(&mut control, running(name.as_str(), &command));
+        until_text(&mut control, name.as_str(), "ready");
+        painting.opened(&PaneKey::new(&daemon_id, name), monotonic_now());
+    }
+
+    let settings = PaneInputSettings::default();
+    let terminal = PaneInput::new(plain.clone(), sink.clone(), &settings);
+    let comma = KeyEvent {
+        modifiers: Modifiers::SUPER,
+        text: ",".into(),
+        unshifted_codepoint: Some(','),
+        ..KeyEvent::press(Key::Comma)
+    };
+
+    // Ghostty's legacy encoder ignores Super on macOS.
+    #[cfg(target_os = "macos")]
+    assert!(terminal.send(&comma));
+    assert!(terminal.send(&KeyEvent::press(Key::ShiftLeft)));
+    terminal.send_text("");
+    terminal.paste("unconfirmed\nmultiline", false);
+
+    let deadline_ns = u64::try_from(Duration::from_secs(10).as_nanos()).unwrap();
+    let expect_write = |pane: &PaneId, after_ns| {
+        let (received, sent_at_ns) = receipts.recv_timeout(zeno_harness::PATIENCE).unwrap();
+        assert_eq!(&received, pane);
+        assert!(sent_at_ns >= after_ns, "a previous input unexpectedly produced a receipt");
+        sent_at_ns
+    };
+    let before_key_ns = monotonic_now();
+    assert!(terminal.send(&KeyEvent { text: "a".into(), ..KeyEvent::press(Key::KeyA) }));
+    let sent_at_ns = expect_write(&plain, before_key_ns);
+    let confirmed_at_ns = monotonic_now();
+    let plain_key = PaneKey::new(&daemon_id, &plain);
+    assert!(painting.input_written(&plain_key, sent_at_ns, confirmed_at_ns));
+    assert!(painting.reconcile(confirmed_at_ns + deadline_ns - 1, deadline_ns).raise.is_empty());
+    let raised = painting.reconcile(confirmed_at_ns + deadline_ns, deadline_ns).raise;
+    assert_eq!(raised[0].0, painting::key(&plain_key));
+
+    let before_text_ns = monotonic_now();
+    terminal.send_text("typed");
+    expect_write(&plain, before_text_ns);
+    let before_paste_ns = monotonic_now();
+    terminal.paste("confirmed\nmultiline", true);
+    expect_write(&plain, before_paste_ns);
+
+    let terminal = PaneInput::new(kitty.clone(), sink, &settings);
+    assert!(terminal.send(&KeyEvent { action: KeyAction::Release, ..comma.clone() }));
+    let before_kitty_ns = monotonic_now();
+    assert!(terminal.send(&comma));
+    let sent_at_ns = expect_write(&kitty, before_kitty_ns);
+    let confirmed_at_ns = monotonic_now();
+    let kitty_key = PaneKey::new(&daemon_id, &kitty);
+    assert!(painting.input_written(&kitty_key, sent_at_ns, confirmed_at_ns));
+    let raised = painting.reconcile(confirmed_at_ns + deadline_ns, deadline_ns).raise;
+    assert_eq!(raised[0].0, painting::key(&kitty_key));
+}
+
+#[test]
 fn events_arrive_in_the_order_they_were_sent() {
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
@@ -93,5 +190,5 @@ fn a_send_to_a_daemon_that_has_gone_returns_at_once() {
     for _ in 0..10_000 {
         let _ = input.send(event("p1", sent("lost", false)));
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
 }

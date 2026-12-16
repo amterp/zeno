@@ -9,10 +9,9 @@
 //! **Absolute silence is not the condition.** An idle agent paints nothing all afternoon and is
 //! perfectly healthy, so a watch on quiet alone would accuse most of a window most of the time.
 //! What makes silence wrong is that something was asked of the pane: an intent that actually
-//! reached it - a keystroke, a paste, a scroll - and nothing painted afterwards. The app is the
-//! only thing that knows the first half, because it is the sender, and the bridge is the only
-//! thing that knows the second, because output goes from its stdout into a surface and never past
-//! the app. Both arrive here as facts and the rule is here.
+//! reached it - a keystroke or a paste - and nothing painted afterwards. The daemon confirms
+//! that it wrote input and the bridge reports when it forwarded output to the surface. Either
+//! report can arrive first.
 //!
 //! Two guards, each because the sentence would be false without it.
 //!
@@ -89,6 +88,9 @@ pub enum Cleared {
     /// Another window's bridge took the pane over, so its output is painted there.
     DrawnElsewhere,
 
+    /// The program read again after the daemon reported it stuck.
+    ReadingAgain,
+
     /// The watch was switched off, so nothing it said stands.
     Off,
 }
@@ -102,6 +104,7 @@ impl Cleared {
             Cleared::Hidden => "hidden",
             Cleared::DaemonAway => "daemon_away",
             Cleared::DrawnElsewhere => "drawn_elsewhere",
+            Cleared::ReadingAgain => "reading_again",
             Cleared::Off => "off",
         }
     }
@@ -118,6 +121,12 @@ pub struct Reader {
     pub resumes: bool,
 }
 
+#[derive(Debug)]
+struct ReadStall {
+    reader: Reader,
+    reported_at_ns: u64,
+}
+
 /// Every pane that owes output, and everything that decides whether owing it is worth saying.
 #[derive(Debug, Default)]
 pub struct Painting {
@@ -127,6 +136,9 @@ pub struct Painting {
     /// timestamp would not. Somebody who types into a pane that has frozen goes on typing, and a
     /// clock restarted by each keystroke is a deadline nobody ever reaches.
     asked: BTreeMap<PaneKey, u64>,
+
+    /// The last paint, or when this pane's bridge socket was opened.
+    observed_at_ns: BTreeMap<PaneKey, u64>,
 
     /// Which panes have already been reported, so that clearing knows what to take back, and
     /// the program each was reported as having stopped reading, if it was.
@@ -138,7 +150,7 @@ pub struct Painting {
     reported: BTreeMap<PaneKey, Option<Reader>>,
 
     /// Panes whose daemon says their program has stopped reading its input.
-    not_reading: BTreeMap<PaneKey, Reader>,
+    not_reading: BTreeMap<PaneKey, ReadStall>,
 
     /// Why a reported pane stopped owing output since the last reading, for the clear that
     /// takes its problem back. Written wherever `asked` loses a pane, because that is the one
@@ -163,6 +175,7 @@ impl Painting {
     pub const fn new() -> Painting {
         Painting {
             asked: BTreeMap::new(),
+            observed_at_ns: BTreeMap::new(),
             reported: BTreeMap::new(),
             not_reading: BTreeMap::new(),
             settled: BTreeMap::new(),
@@ -188,17 +201,31 @@ impl Painting {
         true
     }
 
+    pub fn opened(&mut self, pane: &PaneKey, at_ns: u64) {
+        self.observed_at_ns.insert(pane.clone(), at_ns);
+    }
+
+    /// A paint can reach the app before the receipt for the input that produced it.
+    pub fn input_written(&mut self, pane: &PaneKey, sent_at_ns: u64, confirmed_at_ns: u64) -> bool {
+        self.counts(pane)
+            && self.observed_at_ns.get(pane).is_some_and(|&at_ns| at_ns <= sent_at_ns)
+            && self.typed(pane, confirmed_at_ns)
+    }
+
     /// The pane painted, so it owes nothing.
-    ///
-    /// No timestamp, because there is nothing to compare one against: output arriving is the
-    /// answer to whatever was outstanding, and the two facts reach this in the order they
-    /// happened.
-    pub fn painted(&mut self, pane: &PaneKey) -> bool {
-        let owed = self.asked.remove(pane).is_some();
+    pub fn painted(&mut self, pane: &PaneKey, at_ns: u64) -> bool {
+        if let Some(observed_at_ns) = self.observed_at_ns.get_mut(pane) {
+            *observed_at_ns = (*observed_at_ns).max(at_ns);
+        }
+        let owed = self.asked.get(pane).is_some_and(|&asked_at_ns| asked_at_ns <= at_ns);
         if owed {
+            self.asked.remove(pane);
+        }
+        let warned = self.reported.contains_key(pane);
+        if owed || warned {
             self.settle(pane, Cleared::Painted);
         }
-        owed
+        owed || warned
     }
 
     /// Which panes the window is drawing, as the view answered it.
@@ -227,8 +254,13 @@ impl Painting {
     pub fn daemon_away(&mut self, daemon: &DaemonId, away: bool) {
         if away {
             self.away.insert(daemon.clone());
-            let stranded: Vec<PaneKey> =
-                self.asked.keys().filter(|pane| pane.daemon == *daemon).cloned().collect();
+            let stranded: BTreeSet<PaneKey> = self
+                .asked
+                .keys()
+                .chain(self.reported.keys())
+                .filter(|pane| pane.daemon == *daemon)
+                .cloned()
+                .collect();
             for pane in &stranded {
                 self.asked.remove(pane);
                 self.settle(pane, Cleared::DaemonAway);
@@ -241,14 +273,21 @@ impl Painting {
     /// Whether the pane's program has stopped reading its input, as its daemon says: the reader
     /// that stopped, or `None` once it reads again or its daemon cannot say.
     ///
-    /// Answers whether a reported pane's warning now owes different words, so a caller holding a
-    /// clock knows to wake for it.
-    pub fn stopped_reading(&mut self, pane: &PaneKey, reader: Option<Reader>) -> bool {
-        let before = match reader {
-            Some(reader) => self.not_reading.insert(pane.clone(), reader),
-            None => self.not_reading.remove(pane),
-        };
-        self.reported.contains_key(pane) && before.as_ref() != self.not_reading.get(pane)
+    /// A full PTY may never accept a new key. The unread bytes already in it establish that
+    /// input reached the pane, even if its most recent paint cleared the earlier write's watch.
+    pub fn stopped_reading(&mut self, pane: &PaneKey, reader: Option<Reader>, at_ns: u64) -> bool {
+        if self.reader(pane) == reader.as_ref() {
+            return false;
+        }
+        if let Some(reader) = reader {
+            let reported_at_ns =
+                self.not_reading.get(pane).map_or(at_ns, |stall| stall.reported_at_ns);
+            self.not_reading.insert(pane.clone(), ReadStall { reader, reported_at_ns });
+        } else {
+            self.not_reading.remove(pane);
+            self.settle(pane, Cleared::ReadingAgain);
+        }
+        true
     }
 
     /// Another window's bridge took the pane over, so this window paints nothing of it until one
@@ -256,6 +295,7 @@ impl Painting {
     /// back. Answers whether that changed what the clock owes.
     pub fn drawn_elsewhere(&mut self, pane: &PaneKey) -> bool {
         self.elsewhere.insert(pane.clone());
+        self.observed_at_ns.remove(pane);
         let owed = self.asked.remove(pane).is_some();
         self.settle(pane, Cleared::DrawnElsewhere);
         owed || self.reported.contains_key(pane)
@@ -263,8 +303,9 @@ impl Painting {
 
     /// A bridge of this window's dialed the pane, so it paints here again and owes output for
     /// what reaches it from now on.
-    pub fn dialed(&mut self, pane: &PaneKey) {
+    pub fn dialed(&mut self, pane: &PaneKey, at_ns: u64) {
         self.elsewhere.remove(pane);
+        self.observed_at_ns.entry(pane.clone()).or_insert(at_ns);
     }
 
     /// The pane is gone, so nothing is owed about it.
@@ -275,6 +316,7 @@ impl Painting {
     /// which is what lets a caller hold this while holding whatever it was already holding.
     pub fn closed(&mut self, pane: &PaneKey) {
         self.asked.remove(pane);
+        self.observed_at_ns.remove(pane);
         self.not_reading.remove(pane);
         self.elsewhere.remove(pane);
         self.settle(pane, Cleared::Closed);
@@ -287,9 +329,10 @@ impl Painting {
     /// that has nothing to reattach. Answers whether that changed anything, so a caller told on
     /// every reconcile wakes the clock only when it did.
     pub fn hidden(&mut self, pane: &PaneKey) -> bool {
+        self.observed_at_ns.remove(pane);
         let owed = self.asked.remove(pane).is_some();
         self.settle(pane, Cleared::Hidden);
-        owed
+        owed || self.reported.contains_key(pane)
     }
 
     /// Compares the unanswered panes against the clock and says what the problem list owes.
@@ -297,24 +340,17 @@ impl Painting {
     /// `deadline` is how long a pane may owe output, in the caller's own units. Zero switches
     /// this off, which is the honest answer for a run with no output to wait for.
     pub fn reconcile(&mut self, now: u64, deadline: u64) -> Reported {
-        let overdue: BTreeSet<PaneKey> = if deadline == 0 {
+        let overdue: BTreeSet<&PaneKey> = if deadline == 0 {
             BTreeSet::new()
         } else {
-            self.asked
-                .iter()
-                .filter(|(pane, _)| self.counts(pane))
-                .filter(|(_, asked)| now.saturating_sub(**asked) >= deadline)
-                .map(|(pane, _)| pane.clone())
+            self.waits()
+                .filter(|(_, asked_at_ns)| now.saturating_sub(*asked_at_ns) >= deadline)
+                .map(|(pane, _)| pane)
                 .collect()
         };
 
-        let causes: BTreeMap<PaneKey, Option<Reader>> = overdue
-            .into_iter()
-            .map(|pane| {
-                let cause = self.not_reading.get(&pane).cloned();
-                (pane, cause)
-            })
-            .collect();
+        let causes: BTreeMap<PaneKey, Option<Reader>> =
+            overdue.into_iter().map(|pane| (pane.clone(), self.reader(pane).cloned())).collect();
         let reported = Reported {
             raise: causes
                 .iter()
@@ -367,21 +403,34 @@ impl Painting {
         if deadline == 0 {
             return None;
         }
-        self.asked
-            .iter()
-            .filter(|(pane, _)| self.counts(pane))
+        self.waits()
             .filter_map(|(pane, asked)| {
-                let waited = now.saturating_sub(*asked);
+                let waited = now.saturating_sub(asked);
                 if waited < deadline {
                     Some(deadline - waited)
                 } else {
                     let said = self.reported.get(pane);
                     // Owed a reading too when its warning's cause has changed since it was said.
-                    (said.is_none_or(|cause| cause.as_ref() != self.not_reading.get(pane)))
-                        .then_some(0)
+                    (said.is_none_or(|cause| cause.as_ref() != self.reader(pane))).then_some(0)
                 }
             })
             .min()
+    }
+
+    fn waits(&self) -> impl Iterator<Item = (&PaneKey, u64)> {
+        let unread = self.not_reading.iter().filter_map(|(pane, stall)| {
+            let painted_at_ns = self.observed_at_ns.get(pane)?;
+            Some((pane, stall.reported_at_ns.max(*painted_at_ns)))
+        });
+        self.asked
+            .iter()
+            .map(|(pane, &asked_at_ns)| (pane, asked_at_ns))
+            .chain(unread)
+            .filter(|(pane, _)| self.counts(pane))
+    }
+
+    fn reader(&self, pane: &PaneKey) -> Option<&Reader> {
+        self.not_reading.get(pane).map(|stall| &stall.reader)
     }
 
     /// Records why a reported pane stopped owing output. A pane nobody was told about has
@@ -395,7 +444,9 @@ impl Painting {
     /// Whether this pane's silence would be worth saying anything about.
     fn counts(&self, pane: &PaneKey) -> bool {
         let drawn = self.visible.as_ref().is_none_or(|visible| visible.contains(pane));
-        (drawn || self.reported.contains_key(pane)) && !self.away.contains(&pane.daemon)
+        (drawn || self.reported.contains_key(pane))
+            && !self.away.contains(&pane.daemon)
+            && !self.elsewhere.contains(pane)
     }
 }
 

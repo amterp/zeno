@@ -116,6 +116,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return;
         }
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
+        Notice::InputWritten { pane, sent_at_ns } => {
+            return watchdog::input_written(&PaneKey::new(daemon, &pane), sent_at_ns);
+        }
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);

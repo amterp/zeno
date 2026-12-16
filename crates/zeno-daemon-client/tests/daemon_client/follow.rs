@@ -643,6 +643,7 @@ fn a_reaction_to_a_notice_can_ask_the_same_daemon() {
 
 fn typed(pane: &PaneId, text: &str) -> proto::InputEvent {
     proto::InputEvent {
+        sent_at_ns: None,
         pane: pane.to_string(),
         input: Some(proto::input_event::Input::Send(proto::input_event::Send {
             text: text.into(),
@@ -670,6 +671,7 @@ fn a_paste_too_large_to_send_leaves_typing_working() {
     until_text(&mut control, pane.as_str(), "$");
 
     let paste = proto::InputEvent {
+        sent_at_ns: None,
         pane: pane.to_string(),
         input: Some(proto::input_event::Input::Paste(proto::input_event::Paste {
             text: "x".repeat(17 << 20),
@@ -738,7 +740,8 @@ fn input_can_be_sent_as_soon_as_the_snapshot_arrives() {
         let connection =
             until_some("the follower to be started", || reached.lock().unwrap().clone());
         let focus = proto::input_event::Input::Focus(proto::input_event::Focus { focused: true });
-        let event = proto::InputEvent { pane: "p1".to_string(), input: Some(focus) };
+        let event =
+            proto::InputEvent { pane: "p1".to_string(), input: Some(focus), sent_at_ns: None };
         *told.lock().unwrap() = Some(connection.send_input(event));
     });
     let follower = Follower::start(

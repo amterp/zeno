@@ -631,6 +631,14 @@ pub fn input(
     event: InputEvent,
     key_code: fn(zeno_core::Key) -> u32,
 ) -> proto::InputEvent {
+    let watched = match &event {
+        InputEvent::Key { key, .. } => key.action != KeyAction::Release,
+        InputEvent::Bytes(bytes) => !bytes.is_empty(),
+        InputEvent::Paste { text, .. } => !text.is_empty(),
+        InputEvent::Reset => true,
+        _ => false,
+    };
+    let sent_at_ns = watched.then(zeno_core::diagnostics::monotonic_now);
     let input = match event {
         InputEvent::Key { key, option_as_alt } => {
             input_event::Input::Key(key_event(key, option_as_alt, key_code))
@@ -686,7 +694,7 @@ pub fn input(
             y: mouse.y,
         }),
     };
-    proto::InputEvent { pane: pane.to_string(), input: Some(input) }
+    proto::InputEvent { pane: pane.to_string(), input: Some(input), sent_at_ns }
 }
 
 pub fn shell(settings: &DaemonSettings) -> proto::Shell {

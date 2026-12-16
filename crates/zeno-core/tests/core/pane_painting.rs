@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use zeno_core::PaneKey;
 use zeno_core::composition::DaemonId;
 use zeno_core::mirror::backend::PaneId;
-use zeno_core::painting::{Painting, Reader};
+use zeno_core::painting::{Cleared, Painting, Reader};
 
 use crate::support::remedy;
 
@@ -18,6 +18,65 @@ use crate::support::remedy;
 /// `Painting` counts in whatever the caller does, and the seam hands it nanoseconds. Scaled here
 /// so a case would produce the sentence the window really writes.
 const PER_MILLI: u64 = 1_000_000;
+
+#[test]
+fn a_paint_seen_before_the_input_receipt_still_answers_it() {
+    let pane = pane_key("local/p1").unwrap();
+    let mut painting = Painting::new();
+    painting.opened(&pane, 100);
+    painting.painted(&pane, 120);
+
+    assert!(!painting.input_written(&pane, 110, 130));
+    assert_eq!(painting.next_wake(130, 10), None);
+    assert!(painting.input_written(&pane, 125, 130));
+    assert_eq!(painting.next_wake(135, 10), Some(5));
+
+    painting.closed(&pane);
+    assert!(!painting.input_written(&pane, 126, 138));
+    painting.opened(&pane, 140);
+    assert!(!painting.input_written(&pane, 126, 142));
+}
+
+#[test]
+fn a_bridge_that_dials_after_its_tab_returns_can_watch_new_input() {
+    let pane = pane_key("local/p1").unwrap();
+    let mut painting = Painting::new();
+    painting.opened(&pane, 100);
+    painting.closed(&pane);
+    painting.dialed(&pane, 120);
+
+    assert!(!painting.input_written(&pane, 110, 130));
+    assert!(painting.input_written(&pane, 125, 130));
+    assert_eq!(painting.next_wake(130, 10), Some(10));
+}
+
+#[test]
+fn unread_pty_bytes_explain_a_fully_blocked_writer_after_its_last_paint() {
+    let pane = pane_key("local/p1").unwrap();
+    let problem = zeno_core::painting::key(&pane);
+    let mut painting = Painting::new();
+    painting.opened(&pane, 100);
+    painting.input_written(&pane, 105, 110);
+    painting.painted(&pane, 115);
+
+    let reader = Reader { program: "test-reader".into(), pid: 42, bytes: 1024, resumes: false };
+    assert!(painting.stopped_reading(&pane, Some(reader), 120));
+    assert_eq!(painting.next_wake(120, 10), Some(10));
+    assert!(painting.reconcile(129, 10).raise.is_empty());
+    let raised = painting.reconcile(130, 10).raise;
+    assert_eq!(raised[0].0, problem);
+    assert!(raised[0].1.contains("test-reader"));
+    assert_eq!(raised[0].2, None);
+
+    assert!(painting.painted(&pane, 131));
+    assert_eq!(painting.reconcile(131, 10).clear, [(problem.clone(), Cleared::Painted)]);
+    assert!(painting.reconcile(140, 10).raise.is_empty());
+    assert_eq!(painting.reconcile(141, 10).raise[0].0, problem);
+
+    assert!(painting.stopped_reading(&pane, None, 142));
+    assert_eq!(painting.reconcile(142, 10).clear, [(problem, Cleared::ReadingAgain)]);
+    assert_eq!(painting.next_wake(142, 10), None);
+}
 
 #[test]
 fn pane_painting_conformance() {
@@ -34,7 +93,7 @@ fn pane_painting_conformance() {
             if let Some(pane) = step.get("typed").and_then(Value::as_str) {
                 painting.typed(&pane_key(pane)?, now);
             } else if let Some(pane) = step.get("painted").and_then(Value::as_str) {
-                painting.painted(&pane_key(pane)?);
+                painting.painted(&pane_key(pane)?, now);
             } else if let Some(pane) = step.get("closed").and_then(Value::as_str) {
                 painting.closed(&pane_key(pane)?);
             } else if let Some(pane) = step.get("hidden").and_then(Value::as_str) {
@@ -42,7 +101,7 @@ fn pane_painting_conformance() {
             } else if let Some(pane) = step.get("drawnElsewhere").and_then(Value::as_str) {
                 painting.drawn_elsewhere(&pane_key(pane)?);
             } else if let Some(pane) = step.get("dialed").and_then(Value::as_str) {
-                painting.dialed(&pane_key(pane)?);
+                painting.dialed(&pane_key(pane)?, now);
             } else if let Some(pane) = step.get("stoppedReading").and_then(Value::as_str) {
                 let reader = Reader {
                     program: step.get("program").and_then(Value::as_str).unwrap_or("").to_string(),
@@ -54,9 +113,9 @@ fn pane_painting_conformance() {
                         .unwrap_or_default(),
                     resumes: step.get("resumes").and_then(Value::as_bool).unwrap_or(false),
                 };
-                painting.stopped_reading(&pane_key(pane)?, Some(reader));
+                painting.stopped_reading(&pane_key(pane)?, Some(reader), now);
             } else if let Some(pane) = step.get("readingAgain").and_then(Value::as_str) {
-                painting.stopped_reading(&pane_key(pane)?, None);
+                painting.stopped_reading(&pane_key(pane)?, None, now);
             } else if let Some(daemon) = step.get("away").and_then(Value::as_str) {
                 painting.daemon_away(&DaemonId::new(daemon), true);
             } else if let Some(daemon) = step.get("back").and_then(Value::as_str) {

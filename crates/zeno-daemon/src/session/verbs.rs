@@ -9,6 +9,7 @@ use zeno_verbs::{Expect, GuardWord, PaneFacts, UseId, Want, lines};
 
 use crate::clock::{self, Moment};
 use crate::compaction::{self, Asked, Compaction, NotQueued, Pending, Rank, Ticket};
+use crate::input::Receipt;
 use crate::messages::Dispatched;
 use crate::pane::PaneIo;
 use crate::ready_line;
@@ -714,8 +715,9 @@ impl Session {
         pane: &str,
         io: &PaneIo,
         input: Input,
+        receipt: Option<Receipt>,
     ) -> bool {
-        if io.is_closed() || !io.queue(input) {
+        if io.is_closed() || !io.queue_with_receipt(input, receipt) {
             return false;
         }
         let Some(index) = self.pane_index(pane) else { return true };

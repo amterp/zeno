@@ -180,7 +180,9 @@ static PAINTING_DEADLINE: LazyLock<u64> = LazyLock::new(|| {
 
 /// A pane's socket is bound, so its bridge is expected from now.
 pub(crate) fn opened(pane: PaneKey) {
-    poison::lock(&WAITING, "typeable").opened(pane, clock::monotonic_now());
+    let at_ns = clock::monotonic_now();
+    poison::lock(&PAINTING, "painting").opened(&pane, at_ns);
+    poison::lock(&WAITING, "typeable").opened(pane, at_ns);
     start();
 }
 
@@ -227,18 +229,18 @@ pub(crate) fn reconnected(daemon: &DaemonId) -> Vec<PaneKey> {
 
 /// A bridge dialed in.
 pub(crate) fn typeable(pane: &PaneKey) {
-    poison::lock(&PAINTING, "painting").dialed(pane);
+    poison::lock(&PAINTING, "painting").dialed(pane, clock::monotonic_now());
     poison::lock(&WAITING, "typeable").typeable(pane);
     KNOCK.notify_all();
 }
 
 /// Something reached this pane, so it owes output.
 ///
-/// On the input path, so it does as little as it can: a pane that already owed output is not
-/// news, and knocking on every keystroke would wake the thread for a reading it has already
-/// taken.
-pub(crate) fn typed(pane: &PaneKey) {
-    let news = poison::lock(&PAINTING, "painting").typed(pane, clock::monotonic_now());
+/// A pane that already owes output has a deadline, so another write need not wake the watchdog.
+pub(crate) fn input_written(pane: &PaneKey, sent_at_ns: u64) {
+    let mut painting = poison::lock(&PAINTING, "painting");
+    let news = painting.input_written(pane, sent_at_ns, clock::monotonic_now());
+    drop(painting);
     if news {
         start();
     }
@@ -250,7 +252,9 @@ pub(crate) fn typed(pane: &PaneKey) {
 /// common case is a pane that owed nothing - so the same rule as above, from the other side:
 /// nothing that changes what the clock owes, nothing to wake anybody for.
 pub(crate) fn painted(pane: &PaneKey) {
-    let news = poison::lock(&PAINTING, "painting").painted(pane);
+    let mut painting = poison::lock(&PAINTING, "painting");
+    let news = painting.painted(pane, clock::monotonic_now());
+    drop(painting);
     if news {
         KNOCK.notify_all();
     }
@@ -259,7 +263,8 @@ pub(crate) fn painted(pane: &PaneKey) {
 /// Whether a pane's program has stopped reading its input, as its daemon says, so that a silence
 /// it explains is not blamed on the pane's bridge.
 pub(crate) fn stopped_reading(pane: &PaneKey, reader: Option<Reader>) {
-    let news = poison::lock(&PAINTING, "painting").stopped_reading(pane, reader);
+    let news =
+        poison::lock(&PAINTING, "painting").stopped_reading(pane, reader, clock::monotonic_now());
     if news {
         KNOCK.notify_all();
     }

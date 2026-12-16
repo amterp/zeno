@@ -1,4 +1,4 @@
-//! An input connection: keystrokes, clicks, pastes and `pane send` text, never answered.
+//! An input connection: keystrokes, clicks, pastes and `pane send` text.
 //!
 //! Each event names its pane and goes to that pane's writer queue, which encodes it against
 //! the pane's modes (`writer.rs`). The connection never waits on a pane: an event for a pane
@@ -6,7 +6,9 @@
 //! holding it would stall every other pane's input behind one program.
 
 use std::collections::HashMap;
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Weak};
 
 use zeno_core::diagnostics::log;
@@ -26,6 +28,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
     log::info("daemon.input.opened", fields! { "client" => client });
     crate::priority::interactive();
     let mut panes = Panes::default();
+    let mut receipts = None;
     // Panes whose queue was full at the last event, so a stall is said once rather than per
     // keystroke.
     let mut stalled: Vec<String> = Vec::new();
@@ -49,6 +52,26 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
         let Some(input) = event.input.and_then(input_of) else {
             continue;
         };
+        let receipt = if let Some(sent_at_ns) = event.sent_at_ns
+            && matches!(input, Input::Key(_) | Input::Bound(_) | Input::Paste { .. } | Input::Reset)
+        {
+            let sender = receipts.get_or_insert_with(|| match open_receipts(&stream) {
+                Ok(sender) => Some(sender),
+                Err(error) => {
+                    log::warn(
+                        "daemon.input.receipts_failed",
+                        fields! {
+                            "error" => error,
+                            "impact" => "the app cannot tell which keystrokes reached their panes",
+                        },
+                    );
+                    None
+                }
+            });
+            sender.as_ref().map(|sender| Receipt { sender: Arc::downgrade(sender), sent_at_ns })
+        } else {
+            None
+        };
         let io = match panes.get(&event.pane, || shared.lock().pane_io(&event.pane)) {
             Ok(io) => io,
             Err(refused) if refused.outcome == proto::Outcome::NotThere => {
@@ -63,7 +86,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 continue;
             }
         };
-        if queue_direct(shared, &event.pane, &io, input) {
+        if queue_direct(shared, &event.pane, &io, input, receipt) {
             stalled.retain(|pane| *pane != event.pane);
         } else if io.discards().is_restarting() {
             log::debug("daemon.input.restarting", fields! { "pane" => event.pane });
@@ -79,7 +102,40 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             stalled.push(event.pane);
         }
     }
+    let _ = stream.shutdown(Shutdown::Both);
     log::info("daemon.input.closed", fields! { "client" => client });
+}
+
+fn open_receipts(stream: &UnixStream) -> std::io::Result<Arc<SyncSender<proto::InputWritten>>> {
+    let mut stream = stream.try_clone()?;
+    let (send, receive) = mpsc::sync_channel(1024);
+    std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(move || {
+        for written in receive {
+            if connection::send(&mut stream, &written).is_err() {
+                let _ = stream.shutdown(Shutdown::Both);
+                break;
+            }
+        }
+    })?;
+    Ok(Arc::new(send))
+}
+
+#[derive(Debug)]
+pub(crate) struct Receipt {
+    // A blocked pane's queued keystrokes must not keep a closed client's socket alive.
+    sender: Weak<SyncSender<proto::InputWritten>>,
+    sent_at_ns: u64,
+}
+
+impl Receipt {
+    pub(crate) fn written(self, pane: &str) {
+        if let Some(sender) = self.sender.upgrade() {
+            let _ = sender.try_send(proto::InputWritten {
+                pane: pane.to_string(),
+                sent_at_ns: self.sent_at_ns,
+            });
+        }
+    }
 }
 
 /// The panes a connection has sent input to, by name, so that a keystroke does not take the
@@ -214,7 +270,7 @@ pub(crate) fn typed_into(
     io: &PaneIo,
     input: Input,
 ) -> Result<(), String> {
-    if queue_direct(shared, pane, io, input) {
+    if queue_direct(shared, pane, io, input, None) {
         return Ok(());
     }
     Err(if io.discards().is_restarting() {
@@ -230,11 +286,17 @@ pub(crate) fn typed_into(
     })
 }
 
-fn queue_direct(shared: &Shared, pane: &str, io: &PaneIo, input: Input) -> bool {
+fn queue_direct(
+    shared: &Shared,
+    pane: &str,
+    io: &PaneIo,
+    input: Input,
+    receipt: Option<Receipt>,
+) -> bool {
     if io.holds_first_prompt() && input.has_prompt_text() {
-        return shared.lock().queue_before_first_prompt(pane, io, input);
+        return shared.lock().queue_before_first_prompt(pane, io, input, receipt);
     }
-    io.queue(input)
+    io.queue_with_receipt(input, receipt)
 }
 
 /// What a `pane send` types, or why it presses too many keys or one that does not read as a

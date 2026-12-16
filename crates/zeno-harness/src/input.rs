@@ -24,7 +24,8 @@ impl Input {
     }
 
     pub fn send(&mut self, pane: &str, input: input_event::Input) {
-        let event = proto::InputEvent { pane: pane.to_string(), input: Some(input) };
+        let event =
+            proto::InputEvent { pane: pane.to_string(), input: Some(input), sent_at_ns: None };
         connection::send(&mut self.stream, &event)
             .unwrap_or_else(|error| panic!("could not send input to the daemon: {error}"));
     }

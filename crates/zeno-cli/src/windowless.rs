@@ -775,6 +775,7 @@ fn type_send_unanswered(
     }
     let event = daemon_proto::InputEvent {
         pane: pane.to_string(),
+        sent_at_ns: None,
         input: Some(daemon_proto::input_event::Input::Send(daemon_proto::input_event::Send {
             text: send.text.clone(),
             enter: send.enter,
