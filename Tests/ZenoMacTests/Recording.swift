@@ -143,8 +143,10 @@ final class RecordingDispatcher: Dispatcher, @unchecked Sendable {
     self.answer = answer
   }
 
+  /// What was asked, less the count of keyboard moves an action reads at its press to send with
+  /// itself, which is part of how it is sent rather than something it asks for.
   var requests: [Zeno_Request] {
-    lock.withLock { recorded }
+    lock.withLock { recorded }.filter { !$0.isKeyboardMovesRead }
   }
 
   func dispatch(_ request: [UInt8]) -> [UInt8] {
@@ -155,6 +157,12 @@ final class RecordingDispatcher: Dispatcher, @unchecked Sendable {
       if let payload = answer(decoded) { response.payload = payload }
     }
     return (try? response.serializedBytes()) ?? []
+  }
+}
+
+extension Zeno_Request {
+  var isKeyboardMovesRead: Bool {
+    if case .readKeyboardMoves = payload { true } else { false }
   }
 }
 

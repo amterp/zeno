@@ -283,7 +283,9 @@ private final class HoldingDispatcher: Dispatcher, @unchecked Sendable {
   }
 
   var finished: [Zeno_Request] {
-    lock.withLock { returned }.filter { if case .logRecord = $0.payload { false } else { true } }
+    lock.withLock { returned }.filter {
+      if case .logRecord = $0.payload { false } else { !$0.isKeyboardMovesRead }
+    }
   }
 
   func dispatch(_ request: [UInt8]) -> [UInt8] {
