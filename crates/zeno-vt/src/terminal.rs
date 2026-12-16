@@ -81,7 +81,8 @@ impl TerminalOptions {
 }
 
 pub struct Terminal {
-    terminal: ffi::GhosttyTerminal,
+    handle: ffi::GhosttyTerminal,
+    tracked_row: ffi::GhosttyTrackedGridRef,
     /// Reached by libghostty's callbacks through the userdata pointer, so it lives on the heap
     /// at an address that holds while the terminal moves, and is freed after the handle.
     ///
@@ -93,7 +94,7 @@ pub struct Terminal {
 
 impl fmt::Debug for Terminal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Terminal").field("terminal", &self.terminal).finish_non_exhaustive()
+        f.debug_struct("Terminal").field("terminal", &self.handle).finish_non_exhaustive()
     }
 }
 
@@ -129,7 +130,8 @@ impl Terminal {
         }
 
         let mut terminal = Terminal {
-            terminal: handle,
+            handle,
+            tracked_row: std::ptr::null_mut(),
             effects: Box::into_raw(Box::new(Effects { handler: None, answers: options.answers })),
         };
         // SAFETY: the allocation is owned by the terminal and outlives the handle, which Drop
@@ -207,7 +209,7 @@ impl Terminal {
         let mut at_prompt = false;
         // SAFETY: the terminal is live and exclusively borrowed, and the output is the type
         // zeno.h documents.
-        unsafe { ffi::ghostty_terminal_clear_screen(self.terminal, true, &raw mut at_prompt) };
+        unsafe { ffi::ghostty_terminal_clear_screen(self.handle, true, &raw mut at_prompt) };
         at_prompt
     }
 
@@ -238,7 +240,7 @@ impl Terminal {
         let mut loading = false;
         // SAFETY: the terminal is live for as long as self, and the out pointer is a local the
         // call writes a bool to, as zeno.h documents.
-        unsafe { ffi::ghostty_terminal_kitty_image_loading(self.terminal, &raw mut loading) };
+        unsafe { ffi::ghostty_terminal_kitty_image_loading(self.handle, &raw mut loading) };
         loading
     }
 
@@ -248,7 +250,7 @@ impl Terminal {
         let mut bytes = 0u64;
         // SAFETY: the terminal is live for as long as self, and the out pointer is a local the
         // call writes a u64 to, as zeno.h documents.
-        unsafe { ffi::ghostty_terminal_kitty_image_loading_bytes(self.terminal, &raw mut bytes) };
+        unsafe { ffi::ghostty_terminal_kitty_image_loading_bytes(self.handle, &raw mut bytes) };
         bytes
     }
 
@@ -260,7 +262,7 @@ impl Terminal {
         let mut trimmed = 0u64;
         // SAFETY: the terminal is live for as long as self, and the out pointer is a local the
         // call writes a u64 to, as zeno.h documents.
-        unsafe { ffi::ghostty_terminal_rows_trimmed(self.terminal, &raw mut trimmed) };
+        unsafe { ffi::ghostty_terminal_rows_trimmed(self.handle, &raw mut trimmed) };
         trimmed
     }
 
@@ -268,7 +270,7 @@ impl Terminal {
     /// stopped sending: nothing else ends it but another transmission, which is appended to it.
     pub fn drop_kitty_image_loading(&mut self) {
         // SAFETY: the terminal is live and exclusively borrowed.
-        unsafe { ffi::ghostty_terminal_kitty_image_drop_loading(self.terminal) };
+        unsafe { ffi::ghostty_terminal_kitty_image_drop_loading(self.handle) };
     }
 
     /// The bytes of the sequence, or UTF-8 character, the last write ended inside, from where it
@@ -280,7 +282,7 @@ impl Terminal {
         // SAFETY: a null buffer of length zero asks for the size, which is written to `needed`.
         let result = unsafe {
             ffi::ghostty_terminal_continuation_buf(
-                self.terminal,
+                self.handle,
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -294,7 +296,7 @@ impl Terminal {
         // SAFETY: the buffer holds `needed` bytes, which is the length passed.
         let result = unsafe {
             ffi::ghostty_terminal_continuation_buf(
-                self.terminal,
+                self.handle,
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut written,
@@ -314,7 +316,7 @@ impl Terminal {
     ) -> Result<(), TerminalError> {
         // SAFETY: every caller pairs the option with a pointer to a local of its documented
         // input type (or null where the option documents null), and libghostty copies it.
-        let result = unsafe { ffi::ghostty_terminal_set(self.terminal, option, value) };
+        let result = unsafe { ffi::ghostty_terminal_set(self.handle, option, value) };
         if result == ffi::GhosttyResult_GHOSTTY_SUCCESS {
             Ok(())
         } else {
@@ -349,7 +351,7 @@ impl Terminal {
         // SAFETY: the slice is live for the duration of the call and its length is reported
         // honestly.
         unsafe {
-            ffi::ghostty_terminal_vt_write(self.terminal, bytes.as_ptr().cast(), bytes.len());
+            ffi::ghostty_terminal_vt_write(self.handle, bytes.as_ptr().cast(), bytes.len());
         }
     }
 
@@ -363,7 +365,7 @@ impl Terminal {
         let (width, height) = cell_pixels;
         // SAFETY: the handle is ours and the call takes only scalars besides.
         let result =
-            unsafe { ffi::ghostty_terminal_resize(self.terminal, columns, rows, width, height) };
+            unsafe { ffi::ghostty_terminal_resize(self.handle, columns, rows, width, height) };
         if result == ffi::GhosttyResult_GHOSTTY_SUCCESS {
             Ok(())
         } else {
@@ -380,7 +382,7 @@ impl Terminal {
         // SAFETY: COLOR_PALETTE reads exactly 256 GhosttyColorRgb from the pointer.
         unsafe {
             ffi::ghostty_terminal_set(
-                self.terminal,
+                self.handle,
                 ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_PALETTE,
                 raw.as_ptr().cast(),
             );
@@ -405,7 +407,7 @@ impl Terminal {
             let value =
                 raw.as_mut().map_or(std::ptr::null_mut(), |raw| std::ptr::from_mut(raw).cast());
             // SAFETY: each color option reads one GhosttyColorRgb, or clears on null.
-            unsafe { ffi::ghostty_terminal_set(self.terminal, option, value) };
+            unsafe { ffi::ghostty_terminal_set(self.handle, option, value) };
         }
     }
 
@@ -419,7 +421,7 @@ impl Terminal {
     }
 
     pub(crate) fn handle(&self) -> ffi::GhosttyTerminal {
-        self.terminal
+        self.handle
     }
 
     /// Where the cursor sits, and whether the user can see it.
@@ -435,17 +437,17 @@ impl Terminal {
         // data kind - two u16 and a bool.
         unsafe {
             ffi::ghostty_terminal_get(
-                self.terminal,
+                self.handle,
                 ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_X,
                 (&raw mut column).cast(),
             );
             ffi::ghostty_terminal_get(
-                self.terminal,
+                self.handle,
                 ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_Y,
                 (&raw mut row).cast(),
             );
             ffi::ghostty_terminal_get(
-                self.terminal,
+                self.handle,
                 ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_VISIBLE,
                 (&raw mut visible).cast(),
             );
@@ -454,12 +456,47 @@ impl Terminal {
     }
 }
 
+impl Terminal {
+    /// Replaces the terminal's tracked point with the first cell of an active row.
+    pub fn track_active_row(&mut self, row: u32) {
+        let point = ffi::GhosttyPoint {
+            tag: ffi::GhosttyPointTag_GHOSTTY_POINT_TAG_ACTIVE,
+            value: ffi::GhosttyPointValue {
+                coordinate: ffi::GhosttyPointCoordinate { x: 0, y: row },
+            },
+        };
+        // SAFETY: this terminal owns the previous reference, and a failed creation writes null
+        // to the out parameter. No reference to a tracked point leaves the terminal.
+        unsafe {
+            ffi::ghostty_tracked_grid_ref_free(self.tracked_row);
+            self.tracked_row = std::ptr::null_mut();
+            ffi::ghostty_terminal_grid_ref_track(self.handle, point, &raw mut self.tracked_row);
+        }
+    }
+
+    /// The tracked row, numbered from the oldest row held on the screen that owns it.
+    pub fn tracked_screen_row(&self) -> Option<u32> {
+        let mut coordinate = ffi::GhosttyPointCoordinate { x: 0, y: 0 };
+        // SAFETY: the terminal still owns the reference (or it is null), and the coordinate
+        // is valid to write for the duration of the call.
+        let result = unsafe {
+            ffi::ghostty_tracked_grid_ref_point(
+                self.tracked_row,
+                ffi::GhosttyPointTag_GHOSTTY_POINT_TAG_SCREEN,
+                &raw mut coordinate,
+            )
+        };
+        (result == ffi::GhosttyResult_GHOSTTY_SUCCESS).then_some(coordinate.y)
+    }
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: the handle was created by `new` and is freed exactly once, before the
         // effects its callbacks reach, which came from `Box::into_raw` and are freed once.
         unsafe {
-            ffi::ghostty_terminal_free(self.terminal);
+            ffi::ghostty_tracked_grid_ref_free(self.tracked_row);
+            ffi::ghostty_terminal_free(self.handle);
             drop(Box::from_raw(self.effects));
         }
     }

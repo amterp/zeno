@@ -263,8 +263,6 @@ pub(crate) struct PaneIo {
     typed: Mutex<Typed>,
     written_input: Mutex<unread::Writes>,
     begun: Begun,
-    /// What the screen showed as the pane's agent last went to work.
-    turn: Mutex<Option<TurnMark>>,
     directories_said: AtomicU64,
     /// When the pane's PTY last accepted interactive or programmatic input, in ms since Unix
     /// epoch; zero until input has been accepted.
@@ -277,32 +275,6 @@ pub(crate) struct PaneIo {
 pub(crate) struct HandedResume {
     pub(crate) report: proto::handoff::ProgramResume,
     pub(crate) pending_fd: Option<OwnedFd>,
-}
-
-/// What a pane's screen showed as its agent went to work, which a read of the turn starts after.
-#[derive(Debug)]
-struct TurnMark {
-    /// The row the screen's top was at, numbered from the start of the pane's history.
-    top: u64,
-    /// The screen's rows then, from its top down.
-    rows: Vec<String>,
-    /// The history's last rows above the screen then, which nothing rewrites in place: rows
-    /// still held that read otherwise later have moved, rewrapped or erased.
-    above: Vec<String>,
-    /// The pane's width then; another rewraps every row.
-    cols: u16,
-}
-
-/// How many history rows above the screen a turn's mark keeps, to tell that rows have moved.
-const MARKED_ABOVE: u64 = 3;
-
-/// Where a pane's last turn starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TurnStart {
-    pub(crate) row: u64,
-    /// The pane's rows have moved since the turn began - rewrapped by a change of width, or
-    /// erased - so the turn may begin above `row`. Rows trimmed off the top move nothing.
-    pub(crate) moved: bool,
 }
 
 /// When input was last written to a pane's program.
@@ -623,51 +595,6 @@ impl PaneIo {
         settle::handed_off();
         self.context_changed.store(true, Ordering::Release);
         self.hold.nudge();
-    }
-
-    /// Notes what the screen shows, as the pane's agent starts a turn.
-    fn mark_turn(&self) {
-        let screen = self.screen();
-        let oldest = screen.oldest_row();
-        let top = oldest + screen.terminal().scrollback_rows() as u64;
-        let rows = screen.rows(top, u32::MAX).lines;
-        let first_above = top.saturating_sub(MARKED_ABOVE).max(oldest);
-        let above = screen.rows(first_above, u32::try_from(top - first_above).unwrap_or(0)).lines;
-        drop(screen);
-        let cols = self.grid().cols;
-        *poison::lock(&self.turn, "daemon.pane.turn") = Some(TurnMark { top, rows, above, cols });
-    }
-
-    /// The row the agent's last turn starts at: the first, from the screen's top when it went to
-    /// work, that no longer reads as it did then. What the screen already showed - the previous
-    /// turn's end, the line that started this one - stays out, and a prompt the agent redrew in
-    /// place with the turn's first lines does not. Rows that moved since - rewrapped to another
-    /// width, or erased - can put that row after the turn's real start, which the answer then
-    /// says. Rows trimmed off the top keep the rest where they were: a turn whose first rows went
-    /// with them starts before the oldest row held, which is what says so. None before any turn.
-    pub(crate) fn turn_start(&self) -> Option<TurnStart> {
-        let turn = poison::lock(&self.turn, "daemon.pane.turn");
-        let mark = turn.as_ref()?;
-        let first_above = mark.top - mark.above.len() as u64;
-        let screen = self.screen();
-        let above = screen.rows(first_above, u32::try_from(mark.above.len()).unwrap_or(u32::MAX));
-        let now = screen.rows(mark.top, u32::try_from(mark.rows.len()).unwrap_or(u32::MAX));
-        drop(screen);
-        let still_held = usize::try_from(above.from - first_above).unwrap_or(usize::MAX);
-        let moved = mark.above.get(still_held..).is_some_and(|then| then != above.lines)
-            || self.grid().cols != mark.cols;
-        if mark.top >= now.end {
-            // Erased, or rewrapped into fewer rows than the turn began at.
-            return Some(TurnStart { row: now.oldest, moved: true });
-        }
-        let trimmed = usize::try_from(now.from - mark.top).unwrap_or(usize::MAX);
-        let then = mark.rows.get(trimmed..).unwrap_or_default();
-        let same = then.iter().zip(&now.lines).take_while(|(then, now)| then == now).count();
-        if trimmed > 0 && same == 0 {
-            // The first row held reads otherwise, so the turn may have begun in the rows trimmed.
-            return Some(TurnStart { row: mark.top, moved });
-        }
-        Some(TurnStart { row: now.from + same as u64, moved })
     }
 
     fn take_self_report(&self) -> Option<(String, zeno_detect::State)> {
@@ -1623,7 +1550,6 @@ impl Pane {
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
             begun: Begun::new(process, record.rest.is_some()),
-            turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
             reading: Round::default(),
@@ -2375,7 +2301,7 @@ impl Reader {
             if Turn::between(self.published, *state) == Turn::Started
                 && self.io.turn_started(clock::now()) != Some(TypedBy::Chore)
             {
-                self.io.mark_turn();
+                self.io.screen().mark_turn();
             }
             self.published = *state;
         }
@@ -2692,7 +2618,6 @@ impl PaneIo {
             typed: Mutex::default(),
             written_input: Mutex::default(),
             begun: Begun::new(None, false),
-            turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(0),
             reading: Round::default(),

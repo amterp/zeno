@@ -93,10 +93,16 @@ fn the_first_turn_after_a_handoff_is_read() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
+    daemon.unblock_agent_unasked();
+    daemon.until_agent("p1", proto::AgentState::Working);
     say(&daemon, &mut control, "before the handoff");
+    assert!(read_turn(&mut control).text.starts_with("before the handoff"));
+    daemon.type_into("p1", "rest");
+    daemon.until_agent("p1", proto::AgentState::Idle);
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     let mut control = daemon.connect();
+    expect(&mut control, turn_request("p1"), proto::Outcome::Refused);
 
     daemon.unblock_agent_unasked();
     daemon.until_agent("p1", proto::AgentState::Working);

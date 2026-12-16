@@ -159,6 +159,7 @@ pub(crate) enum Cleared {
 
 pub(crate) struct Screen {
     terminal: Terminal,
+    turn: Option<TurnMark>,
     pub(crate) program_status: Statuses,
     /// Where the terminal's effect handler leaves what a write produced, for whoever wrote to
     /// take once the write returns. Only ever locked by a holder of the pane's lock.
@@ -207,6 +208,24 @@ pub(crate) struct CompressionActivity {
     history_reads: u64,
 }
 
+struct TurnMark {
+    top: u64,
+    rows: Vec<String>,
+    above: Vec<String>,
+    cols: u16,
+    screen: zeno_vt::Screen,
+}
+
+/// How many history rows above the screen a turn's mark keeps to detect an erase.
+const MARKED_ABOVE: u64 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TurnStart {
+    pub(crate) row: u64,
+    /// Rows may have moved under the turn. Pruning the oldest rows preserves their numbering.
+    pub(crate) moved: bool,
+}
+
 impl std::fmt::Debug for Screen {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -236,6 +255,7 @@ impl Screen {
         program_status.set_command_settings(&settled.commands);
         let mut screen = Screen {
             terminal,
+            turn: None,
             program_status,
             happened,
             offset: 0,
@@ -494,6 +514,51 @@ impl Screen {
             }
             zeno_vt::Screen::Alternate => self.terminal.rows_trimmed(),
         }
+    }
+
+    pub(crate) fn mark_turn(&mut self) {
+        let oldest = self.oldest_row();
+        let top = oldest + self.terminal.scrollback_rows() as u64;
+        let rows = self.rows(top, u32::MAX).lines;
+        let first_above = top.saturating_sub(MARKED_ABOVE).max(oldest);
+        let above = self.rows(first_above, u32::try_from(top - first_above).unwrap_or(0)).lines;
+        self.terminal.track_active_row(0);
+        self.turn = Some(TurnMark {
+            top,
+            rows,
+            above,
+            cols: self.terminal.columns(),
+            screen: self.terminal.active_screen(),
+        });
+    }
+
+    /// Starts at the first marked row the agent changed, including prompts redrawn in place.
+    pub(crate) fn turn_start(&self) -> Option<TurnStart> {
+        let mark = self.turn.as_ref()?;
+        let oldest = self.oldest_row();
+        if self.terminal.active_screen() != mark.screen {
+            return Some(TurnStart { row: oldest, moved: true });
+        }
+        let top =
+            self.terminal.tracked_screen_row().map_or(mark.top, |row| oldest + u64::from(row));
+        let first_above = top.saturating_sub(mark.above.len() as u64);
+        let above = self.rows(first_above, u32::try_from(mark.above.len()).unwrap_or(u32::MAX));
+        let now = self.rows(top, u32::try_from(mark.rows.len()).unwrap_or(u32::MAX));
+        let still_held = usize::try_from(above.from - first_above).unwrap_or(usize::MAX);
+        let moved = top != mark.top
+            || self.terminal.columns() != mark.cols
+            || mark.above.get(still_held..).is_some_and(|then| then != above.lines);
+        if top >= now.end {
+            return Some(TurnStart { row: now.oldest, moved: true });
+        }
+        let trimmed = usize::try_from(now.from - top).unwrap_or(usize::MAX);
+        let then = mark.rows.get(trimmed..).unwrap_or_default();
+        let same = then.iter().zip(&now.lines).take_while(|(then, now)| then == now).count();
+        if trimmed > 0 && same == 0 {
+            // The turn may have begun in the rows discarded from history.
+            return Some(TurnStart { row: top, moved });
+        }
+        Some(TurnStart { row: now.from + same as u64, moved })
     }
 
     /// The rows from `first` up to `first + count` that are still held, one line per row.
@@ -1274,6 +1339,37 @@ mod tests {
         let cut = since(0, 30, rows_of(9, 1_000));
         assert_eq!(cut.first_row, 997, "the newest kept, not the oldest");
         assert_eq!(since(2_000, PAGE_BYTES, rows_of(9, 1_000)).rows, 0, "a turn past the end");
+    }
+
+    #[test]
+    fn a_turn_start_follows_its_rows_when_history_rewraps() {
+        let grid = Grid { cols: 10, rows: 3, width_px: 0, height_px: 0 };
+        let mut screen = Screen::for_tests(grid);
+        screen.feed(b"012345678901234567890123456789\r\nprior\r\nsteady\r\nprompt");
+        screen.mark_turn();
+        screen.feed(b"\r\x1b[Kreport\r\nlast");
+        let before = screen.turn_start().unwrap();
+        assert_eq!(screen.rows(before.row, 1).lines, ["report"]);
+
+        screen.resize(Grid { cols: 30, ..grid }).unwrap();
+        let after = screen.turn_start().unwrap();
+        assert_eq!(after, TurnStart { row: before.row - 2, moved: true });
+        assert_eq!(screen.rows(after.row, 2).lines, ["report", "last"]);
+    }
+
+    #[test]
+    fn a_pruned_turn_mark_falls_back_to_its_old_row_number() {
+        let mut screen = Screen::for_tests(Grid { cols: 10, rows: 3, width_px: 0, height_px: 0 });
+        screen.feed(b"prior\r\nsteady\r\nprompt");
+        screen.mark_turn();
+        screen.feed(b"\r\x1b[Kreport\r\nsecond\r\nthird\r\nfourth\r\nfifth");
+        let before = screen.turn_start().unwrap();
+        screen.feed(b"\x1b[3J");
+
+        assert!(screen.terminal.tracked_screen_row().is_none());
+        let after = screen.turn_start().unwrap();
+        assert!(after.row <= before.row && before.row < screen.oldest_row());
+        assert_eq!(after, TurnStart { row: 0, moved: false });
     }
 
     #[test]

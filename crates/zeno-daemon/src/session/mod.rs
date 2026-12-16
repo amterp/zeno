@@ -809,7 +809,7 @@ impl Reading {
     pub(crate) fn page(&self) -> Option<proto::PaneText> {
         let rows = |first, count| self.io.screen().rows(first, count);
         let text = if self.turn {
-            let start = self.io.turn_start()?;
+            let start = self.io.screen().turn_start()?;
             proto::PaneText {
                 turn: Some(start.row),
                 turn_moved: start.moved,
