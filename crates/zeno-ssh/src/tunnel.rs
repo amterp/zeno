@@ -269,6 +269,7 @@ pub struct Tunnel {
     /// As the supervisor last read them.
     interfaces: Arc<Mutex<Option<Interfaces>>>,
     stopping: Arc<AtomicBool>,
+    check_forward: Arc<AtomicBool>,
     supervisor: Option<JoinHandle<()>>,
 }
 
@@ -352,6 +353,7 @@ impl Tunnel {
             child: Arc::new(Mutex::new(child)),
             interfaces: Arc::default(),
             stopping: Arc::new(AtomicBool::new(false)),
+            check_forward: Arc::default(),
             supervisor: None,
         };
         tunnel.wait_until_ready(cancel)?;
@@ -363,6 +365,11 @@ impl Tunnel {
     /// The path on this machine that answers as the daemon's own socket.
     pub fn local_socket_path(&self) -> &str {
         &self.forward.local_socket
+    }
+
+    /// Ask the supervisor to verify the local listener after a failed daemon dial.
+    pub fn check_forward_after_failed_dial(&self) {
+        self.check_forward.store(true, Ordering::Relaxed);
     }
 
     /// The daemon's own socket, over there, as the far side spells it.
@@ -453,8 +460,8 @@ impl Tunnel {
     /// *held*, which `zeno_core::reconnect` decides and which nothing about a process
     /// existing can satisfy.
     ///
-    /// The control path can answer after our child exits. The local forward then tells
-    /// a backgrounded master apart from a replacement that carries no panes.
+    /// The control path can answer without a forward. The supervisor checks the listener
+    /// after the SSH child exits or when a client reports trouble dialing the daemon.
     ///
     /// A master that works is replaced too, when its host is now reached by another interface
     /// than the one it was opened on ([`reroute`]). After system wake or a route change, one
@@ -471,6 +478,7 @@ impl Tunnel {
         let child = Arc::clone(&self.child);
         let interfaces = Arc::clone(&self.interfaces);
         let stopping = Arc::clone(&self.stopping);
+        let check_forward = Arc::clone(&self.check_forward);
         std::thread::spawn(move || {
             let mut attempts = Attempts::new();
             // Whether the last check went unanswered, which is what one more is allowed.
@@ -481,7 +489,7 @@ impl Tunnel {
                     return;
                 }
                 state.poll_wake(sleep_clock.as_ref());
-                let checked = check_tunnel(&forward, &child);
+                let checked = check_tunnel(&forward, &child, &check_forward);
                 let now = checked.is_ok().then(|| read_interfaces(&child, routes.as_ref()));
                 let now = now.flatten();
                 poison::lock(&interfaces, "tunnel-interfaces").clone_from(&now);
@@ -1041,18 +1049,22 @@ pub(crate) fn change_forward(
     .map_err(Unanswered::into_detail)
 }
 
-fn check_tunnel(forward: &Forward, child: &Mutex<Master>) -> Result<(), Unanswered> {
+fn check_tunnel(
+    forward: &Forward,
+    child: &Mutex<Master>,
+    check_forward: &AtomicBool,
+) -> Result<(), Unanswered> {
     let answer = control(forward, "check");
     let status = poison::lock(child, "ssh-child").process.try_wait();
     answer?;
     // The original master has ExitOnForwardFailure. Once it exits, another master answering
     // at that control path may have inherited the forward or started without one.
-    if let Ok(Some(status)) = status
+    let asked = check_forward.swap(false, Ordering::Relaxed);
+    if (asked || matches!(status, Ok(Some(_))))
         && let Err(error) = forward_refuses(&forward.local_socket)
     {
         return Err(Unanswered::Failed(format!(
-            "ssh exited ({status}) and a master still answers on {}, but the forward at {} \
-             refuses connections ({error})",
+            "an SSH master answers on {}, but the forward at {} refuses connections ({error})",
             forward.control_path, forward.local_socket
         )));
     }

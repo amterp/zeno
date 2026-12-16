@@ -1361,6 +1361,49 @@ fn reconnecting_opens_one_more_master_at_the_same_socket_and_keeps_forwards() {
 }
 
 #[test]
+fn a_refused_forward_is_reopened_while_its_master_still_answers() {
+    let mut ssh = Ssh::start();
+    let _logs = LogsOnFailure(&[&ssh.near]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    let connected = |control: &mut Control| {
+        zeno_harness::until_some("the link to connect", || {
+            links(control).remove("devenv").filter(|link| link.state == "connected")
+        })
+    };
+    let before = connected(&mut control);
+    let master = std::fs::read_to_string(&before.control_socket).unwrap();
+    let socket = Path::new(&before.local_socket);
+    let stale = ssh.far.root().join("stale.sock");
+    std::fs::hard_link(ssh.far.socket_path(), &stale).unwrap();
+    std::fs::remove_file(socket).unwrap();
+    std::os::unix::fs::symlink(&stale, socket).unwrap();
+    assert!(
+        std::process::Command::new(ssh.far.root().join("ssh"))
+            .args(["-O", "check", "-S", &before.control_socket, "devenv"])
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // The master still forwards to the old socket until the supervisor replaces it.
+    ssh.far.kill();
+    ssh.far.restart();
+    assert_eq!(
+        UnixStream::connect(&stale).unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+    until(
+        "the forward to be rebuilt by a new master",
+        || std::fs::read_to_string(&before.control_socket).is_ok_and(|current| current != master),
+        || format!("{:?}", links(&mut control)),
+    );
+    let after = connected(&mut control);
+    assert_eq!(after.local_socket, before.local_socket);
+    zeno_daemon_client::dial(socket, proto::ConnectionKind::Control, "test").unwrap();
+}
+
+#[test]
 fn reconnecting_tries_a_refused_login_again() {
     let ssh = Ssh::start();
     let mut control = ssh.near.connect();

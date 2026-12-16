@@ -859,6 +859,9 @@ impl Worker {
                 Err(detail) => {
                     // Whatever changed before the next dial succeeds has not been synced.
                     first_dial_synced.store(false, Ordering::Relaxed);
+                    if let Some((tunnel, _)) = &poison::lock(&self.state, "machine link").tunnel {
+                        tunnel.check_forward_after_failed_dial();
+                    }
                     if remote.master_answers() {
                         self.report(shared, api::MachineLinkState::Unreachable, detail.to_string());
                         start_if_needed();
