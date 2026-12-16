@@ -5,29 +5,36 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IP0E3oWi",
       "body": "Owner direction (2026-12-16): expand the mechanical Ghostty importer beyond its current 5 keys (cover mappable keybinds, cursor, padding, custom colors/palette, etc.) while keeping 'Ask an Agent' beside it for iTerm2/tmux/WezTerm and anything custom.",
       "author": "Alexander Terp",
       "created_at_millis": 1797428916155
+    },
+    {
+      "id": "c_3IPawkJ4a",
+      "body": "Landed in 682eb324d: expanded mechanical Ghostty importer to cover cursor style/blink, custom colors and partial ANSI palettes, uniform padding, mouse-hide-while-typing, scroll multiplier, clipboard-write, SSH/sudo shell integration flags, and cleanly mappable single-chord keybinds (preserving explicit Zeno bindings and reporting skipped counts) in \u003c=5 grouped preview rows. Reviewed and re-reviewed by Claude Opus; ./dev --changed passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797430327709
     }
   ],
   "created_at_millis": 1797427029609,
   "creator": "Alexander Terp",
   "description": "Follow-on from first-run testing of `a_3B9id6Zkq`.\n\nThe mechanical Ghostty importer (`crates/zeno-cli/src/setup/ghostty.rs`) is safe, but it only translates 5 keys (`font-family`, `font-size`, `macos-option-as-alt`, `scrollback-limit` / `scrollback-limit-bytes`, and `theme` only when it matches one of Zeno's 6 built-in names). Everything else (keybinds, colors/custom themes, cursor, padding, opacity, shell/clipboard settings) is skipped, and iTerm2/tmux/WezTerm have no mechanical importer at all.\n\nDecide whether to expand the mechanical importer to cover much more of Zeno's config surface (and other terminals) or rethink how the Import step frames mechanical vs agent-assisted migration so it doesn't feel half-baked.",
   "id": "a_3IOD93Og3",
-  "position": "Zw",
+  "position": "Yxb",
   "provenance": "approved",
   "related": [
     "a_3B9id6Zkq"
   ],
   "title": "setup: Rethink mechanical terminal import scope vs agent-assisted migration",
   "type": "enhancement",
-  "updated_at_millis": 1797428916155,
+  "updated_at_millis": 1797430328122,
   "history": [
     {"field":"column","value":"ideas","at":1797427029609},
-    {"field":"column","value":"in-progress","at":1797428913845}
+    {"field":"column","value":"in-progress","at":1797428913845},
+    {"field":"column","value":"review","at":1797430328122}
   ]
 }
