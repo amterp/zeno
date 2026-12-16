@@ -43,6 +43,7 @@ mod relay;
 mod reload;
 pub mod render;
 mod schedule;
+mod setup;
 mod starting;
 mod telemetry;
 mod themes;
@@ -166,6 +167,11 @@ fn run_command<W: Write>(
     stdout_fd: Option<std::os::fd::RawFd>,
     print_canvas: impl FnOnce(&mut W, &zeno_proto::CanvasDocument) -> Result<(), Trouble>,
 ) -> i32 {
+    if let [command, rest @ ..] = argv
+        && command == "__app-setup"
+    {
+        return setup::run(rest, environment, out, errors);
+    }
     let invocation = match args::parse(argv, environment, here) {
         Ok(invocation) => invocation,
         Err(args::Failure::Usage(error)) => {

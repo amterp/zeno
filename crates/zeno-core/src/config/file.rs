@@ -61,6 +61,16 @@ pub struct PackageConfig {
     pub root_specs: Vec<PackageSpec>,
 }
 
+/// Checks a proposed root file with the includes and theme resolution of its destination.
+pub fn read_with_text(
+    path: &Path,
+    text: &str,
+    around: &Surroundings<'_>,
+) -> Result<Config, ReadError> {
+    let path = std::path::absolute(path).map_err(ReadError::Root)?;
+    Loader::new(*around).read_text(&path, text)
+}
+
 /// Reads package settings from the root document the package command is editing and its includes.
 pub fn read_packages(
     text: &str,
@@ -115,16 +125,20 @@ impl<'a> Loader<'a> {
         let path = std::path::absolute(path).map_err(ReadError::Root)?;
         self.watch_file(&path);
         let text = fs::read_to_string(&path).map_err(ReadError::Root)?;
-        let table = parse_table(&text).map_err(|detail| in_file(&path, &detail))?;
-        let (merged, layers) = self.compose(&path, table).map_err(ReadError::Refused)?;
+        self.read_text(&path, &text)
+    }
+
+    fn read_text(&mut self, path: &Path, text: &str) -> Result<Config, ReadError> {
+        let table = parse_table(text).map_err(|detail| in_file(path, &detail))?;
+        let (merged, layers) = self.compose(path, table).map_err(ReadError::Refused)?;
         let theme_source = layers
             .iter()
             .rev()
             .find(|layer| layer.table.contains_key("theme"))
-            .map_or(path.as_path(), |layer| layer.path.as_path());
-        let mut config = self.finish(&merged, &path, theme_source, &layers).map_err(|detail| {
+            .map_or(path, |layer| layer.path.as_path());
+        let mut config = self.finish(&merged, path, theme_source, &layers).map_err(|detail| {
             if layers.is_empty() {
-                in_file(&path, &detail)
+                in_file(path, &detail)
             } else {
                 ReadError::Refused(in_layers(&detail, &layers, &[]))
             }

@@ -6,7 +6,7 @@
 //! the first, and nothing replaces an installed package before the new one has been read the
 //! way its loaders will read it.
 
-mod config_file;
+pub(crate) mod config_file;
 mod git;
 mod store;
 

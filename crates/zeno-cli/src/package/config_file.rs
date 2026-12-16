@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item, Table, value};
@@ -15,6 +16,7 @@ pub(crate) struct ConfigFile {
     home: Option<PathBuf>,
     document: DocumentMut,
     packages: PackageConfig,
+    original: Option<String>,
 }
 
 /// Where this machine's config file is, whether or not one is there: the rule the app applies
@@ -29,12 +31,14 @@ pub(crate) fn location(environment: &BTreeMap<String, String>) -> Option<PathBuf
 impl ConfigFile {
     /// The file at `path`, or an empty one when there is none yet.
     pub(crate) fn open(path: &Path, home: Option<&Path>) -> Result<ConfigFile, String> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(format!("could not read {}: {error}", path.display())),
-        };
-        Self::from_text(path, home, &text)
+        let original = read_optional(path)?;
+        let mut file = Self::from_text(path, home, original.as_deref().unwrap_or_default())?;
+        file.original = original;
+        Ok(file)
+    }
+
+    pub(crate) fn document_mut(&mut self) -> &mut DocumentMut {
+        &mut self.document
     }
 
     fn from_text(path: &Path, home: Option<&Path>, text: &str) -> Result<ConfigFile, String> {
@@ -47,6 +51,7 @@ impl ConfigFile {
             home: home.map(Path::to_path_buf),
             document,
             packages,
+            original: Some(text.to_string()),
         })
     }
 
@@ -136,29 +141,79 @@ impl ConfigFile {
     /// stays there: the new text goes to a file beside the target, which is renamed over it.
     pub(crate) fn save(&self) -> Result<(), String> {
         config::read_packages(&self.document.to_string(), &self.path, self.home.as_deref())?;
-        let target = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
-        let directory = target.parent().unwrap_or(Path::new("/"));
-        std::fs::create_dir_all(directory)
-            .map_err(|error| format!("could not make {}: {error}", directory.display()))?;
-        let fresh = directory.join(format!(
-            ".{}.zeno-{}",
-            target.file_name().map_or("config.toml".into(), |name| name.to_string_lossy()),
-            std::process::id()
-        ));
-        let written = (|| {
-            let mut file = std::fs::File::create(&fresh)?;
-            file.write_all(self.document.to_string().as_bytes())?;
-            if let Ok(metadata) = std::fs::metadata(&target) {
-                file.set_permissions(metadata.permissions())?;
-            }
-            file.sync_all()?;
-            std::fs::rename(&fresh, &target)
-        })();
-        written.map_err(|error| {
-            let _ = std::fs::remove_file(&fresh);
-            format!("could not write {}: {error}", target.display())
-        })
+        write_config(&self.path, self.original.as_deref(), &self.document.to_string())
     }
+}
+
+fn read_optional(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("could not read {}: {error}", path.display())),
+    }
+}
+
+fn write_config(path: &Path, original: Option<&str>, text: &str) -> Result<(), String> {
+    let target = match std::fs::canonicalize(path) {
+        Ok(target) => target,
+        Err(error)
+            if original.is_none()
+                && !path.is_symlink()
+                && error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            path.to_owned()
+        }
+        Err(error) => return Err(format!("could not resolve {}: {error}", path.display())),
+    };
+    let directory =
+        target.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::create_dir_all(directory)
+        .map_err(|error| format!("could not make {}: {error}", directory.display()))?;
+    // Lock the directory so writers can agree before creating or replacing the file.
+    let directory_lock = std::fs::File::open(directory)
+        .and_then(|file| {
+            file.lock()?;
+            Ok(file)
+        })
+        .map_err(|error| format!("could not lock {}: {error}", directory.display()))?;
+    let unchanged = || -> Result<(), String> {
+        if read_optional(path)?.as_deref() != original
+            || (original.is_some() && std::fs::canonicalize(path).ok().as_ref() != Some(&target))
+        {
+            return Err(format!("{} changed during the edit. Try again.", path.display()));
+        }
+        Ok(())
+    };
+    unchanged()?;
+    if original == Some(text) {
+        return Ok(());
+    }
+    let fresh = directory.join(format!(
+        ".{}.zeno-{}",
+        target.file_name().map_or("config.toml".into(), |name| name.to_string_lossy()),
+        std::process::id()
+    ));
+    let write_error = |error| format!("could not write {}: {error}", target.display());
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&fresh)
+        .map_err(write_error)?;
+    let written = (|| {
+        file.write_all(text.as_bytes()).map_err(write_error)?;
+        if let Ok(metadata) = std::fs::metadata(&target) {
+            file.set_permissions(metadata.permissions()).map_err(write_error)?;
+        }
+        file.sync_all().map_err(write_error)?;
+        unchanged()?;
+        std::fs::rename(&fresh, &target).map_err(write_error)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&fresh);
+    }
+    drop(directory_lock);
+    written
 }
 
 #[cfg(test)]

@@ -3467,6 +3467,9 @@ message Startup {
   // this install's own daemon on this machine.
   string config_path = 4;
 
+  // The default config path may gain its first file after the app has opened.
+  bool config_may_be_absent = 22;
+
   // The daemon binary this Zeno ships, or empty if the shell found none.
   //
   // Zeno runs its own daemon rather than asking anybody to install one, and it runs the

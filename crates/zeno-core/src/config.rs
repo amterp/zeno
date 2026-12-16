@@ -43,7 +43,10 @@ mod quick_terminal;
 mod resume;
 mod schedules;
 mod theme;
-pub use file::{PackageConfig, Read, ReadError, Surroundings, read, read_packages, resolve_theme};
+pub use file::{
+    PackageConfig, Read, ReadError, Surroundings, read, read_packages, read_with_text,
+    resolve_theme,
+};
 pub use quick_terminal::QuickTerminal;
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use schedules::ConfigSchedule;
@@ -73,6 +76,7 @@ pub struct Config {
     pub feel: Feel,
     /// What the window looks like, pane and chrome alike.
     pub appearance: Appearance,
+    pub theme: Option<String>,
     pub animation: PaneAnimation,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
@@ -891,6 +895,7 @@ fn config_from_table(
         (bindings, given_up)
     });
     let quick_terminal = quick_terminal::read(root)?;
+    let theme = string(root, "theme", "the config file")?;
     Ok(Config {
         daemons,
         schedules: schedules::read(root)?,
@@ -921,8 +926,8 @@ fn config_from_table(
             "refreshes, when Zeno launches, each harness's copy of its adapter that differs",
         )?,
         packages: read_packages(root)?,
-        theme_custom: string(root, "theme", "the config file")?
-            .is_some_and(|name| built_in_theme(&name).is_none()),
+        theme_custom: theme.as_ref().is_some_and(|name| built_in_theme(name).is_none()),
+        theme,
         include_count: 0,
     })
 }

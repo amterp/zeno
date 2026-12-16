@@ -230,15 +230,15 @@ pub(crate) fn feel() -> Feel {
 /// Held rather than re-derived: where the file lives is the shell's answer, given once at
 /// startup, and a core that went looking for one itself would be a second answer to a question
 /// it does not own.
-static CONFIG_PATH: Mutex<Option<String>> = Mutex::new(None);
+static CONFIG_PATH: Mutex<(String, bool)> = Mutex::new((String::new(), false));
 
-pub(crate) fn set_config_path(path: &str) {
-    *poison::lock(&CONFIG_PATH, "settings") = Some(path.to_string());
+pub(crate) fn set_config_path(path: &str, may_be_absent: bool) {
+    *poison::lock(&CONFIG_PATH, "settings") = (path.to_string(), may_be_absent);
 }
 
 /// The file to read again, or empty when this run was started without one.
-pub(crate) fn config_path() -> String {
-    poison::lock(&CONFIG_PATH, "settings").clone().unwrap_or_default()
+pub(crate) fn config_path() -> (String, bool) {
+    poison::lock(&CONFIG_PATH, "settings").clone()
 }
 
 /// What the window should look like, held the same way and for the same reason.
@@ -288,7 +288,7 @@ pub(super) fn forget() {
     *poison::lock(&BINDINGS, "bindings") = None;
     *poison::lock(&PANE_INPUT, "input-settings") = None;
     *poison::lock(&FEEL, "settings") = None;
-    *poison::lock(&CONFIG_PATH, "settings") = None;
+    set_config_path("", false);
     *poison::lock(&APPEARANCE, "settings") = None;
     *poison::lock(&CONFIGURED_DAEMONS, "settings") = None;
 }

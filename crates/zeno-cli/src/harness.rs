@@ -19,6 +19,7 @@ pub mod copies;
 mod helpers;
 pub mod listing;
 mod login;
+pub(crate) mod setup;
 
 /// How long one of an adapter's `install.run` commands may take.
 const PATIENCE: Duration = Duration::from_mins(2);

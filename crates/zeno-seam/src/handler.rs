@@ -4877,7 +4877,7 @@ fn start(startup: &proto::Startup) -> Response {
         &command::listening_at().unwrap_or_default(),
     );
     session::lifecycle::set_show(&startup.show);
-    apply_config(&startup.config_path);
+    apply_config(&startup.config_path, startup.config_may_be_absent);
     Response::ok()
 }
 
@@ -4949,21 +4949,24 @@ fn start_logging(startup: &proto::Startup) -> Result<(), Box<Response>> {
 /// machine - which is a working window, and the alternative is refusing to open one because a
 /// file has a typo. What it must never be is silent, so each way of failing writes the line
 /// that explains the window somebody is about to look at.
-fn apply_config(path: &str) {
-    if path.is_empty() {
+fn apply_config(path: &str, may_be_absent: bool) {
+    session::startup::set_config_path(path, may_be_absent);
+    if path.is_empty()
+        || (may_be_absent && matches!(std::path::Path::new(path).try_exists(), Ok(false)))
+    {
         // No file reads as an empty one, which names the default theme's colors: without
         // this, the daemons answer a program with libghostty's while the window draws those.
         session::set_daemon_settings(daemon_settings(&config::Config::default(), ""), Vec::new());
         session::telemetry::configured(&config::Config::default());
         return;
     }
-    session::startup::set_config_path(path);
     let Some(config) = read_config(path, Reading::Launch) else {
         // Nobody can say what a file that did not read asked for, and it may have asked for a
         // page that runs nothing, so until it reads a canvas gets the row that allows nothing.
         session::set_canvas_policy(canvas::CanvasPolicyMode::NoScripts);
         return;
     };
+    session::startup::set_config_path(path, false);
     log::info(
         "config.read",
         fields! {
@@ -5278,8 +5281,10 @@ fn keep_chord_sections_together(config: &mut config::Config) {
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
 /// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
 fn reload_config(asked: proto::ReloadConfig) -> Response {
-    let path = session::startup::config_path();
-    if path.is_empty() {
+    let (path, may_be_absent) = session::startup::config_path();
+    if path.is_empty()
+        || (may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false)))
+    {
         log::info("config.reload.none", fields! {});
         return Response::ok();
     }
@@ -5290,6 +5295,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
         }
         return Response::ok();
     };
+    session::startup::set_config_path(&path, false);
 
     let settings = daemon_settings(&config, &path);
     let mut failures =
