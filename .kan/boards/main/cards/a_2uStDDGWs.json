@@ -5,16 +5,26 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IUec3NLU",
+      "body": "Landed 93c555d17 on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium with no findings): updated the remaining sandboxed Codex live message test to post explicitly as the joined integrator; audited all other live Codex and OpenCode cases and confirmed they already name the sender and derive group names from callsigns. Verified with cargo test --workspace --no-run + offline daemon checks + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797442385035
+    }
+  ],
   "created_at_millis": 1793891859087,
   "creator": "Alexander Terp",
   "description": "Found 2026-11-05 while fixing Codex delivery: the live message cases' shared helper runs with no pane or inbox, so a post without --as is from the human, and automatic groups are named by callsigns, yet older idle/sandboxed Codex and OpenCode cases still expect an implicit named integrator and an 'integrator+worker' pair. The Codex cases touched by 276936d9 were fixed; check the rest under ./dev --codex and ./dev --opencode.",
   "id": "a_2uStDDGWs",
-  "position": "b2G",
+  "position": "Ywb",
+  "provenance": "agent-approved",
   "title": "Older live message checks assume a named integrator and a literal integrator+worker group",
   "type": "chore",
-  "updated_at_millis": 1793891859087,
+  "updated_at_millis": 1797442385425,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1793891859087}
+    {"field":"column","value":"backlog-lo","at":1793891859087},
+    {"field":"column","value":"review","at":1797442385425}
   ]
 }

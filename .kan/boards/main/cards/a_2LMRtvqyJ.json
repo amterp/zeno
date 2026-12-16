@@ -5,25 +5,32 @@
   "area": [
     "renderer"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_2vh1TsG0A",
       "body": "2026-11-07 re-triage: this card said nothing hands over a selection's bounds, which is wrong: ghostty_text_s has them at the pin and at vt-1.0.0. Retitled and moved out of uncommitted. It also proposed asking upstream, which the change-dependency practice rules out; a gap like this is closed by a small carried patch, and none is needed for the read.",
       "author": "Alexander Terp",
       "created_at_millis": 1794073306163
+    },
+    {
+      "id": "c_3IUed4lB2",
+      "body": "Already obsolete on main: 503175da0 removed click replay when Ghostty began receiving the pane's actual stream. Also verified on a real 12x5 surface that ghostty_text_s.offset_start/offset_len are viewport-clipped (start=0 on top-clipped wrapped line, 36..65 on bottom-clipped in 60-cell viewport, zero offsets with (-1,-1) wholly offscreen), so leaving Renderer.swift unchanged. Confirmed by independent Claude Opus medium review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797442385663
     }
   ],
   "created_at_millis": 1788704791939,
   "creator": "Alexander Terp",
   "description": "`ghostty_surface_read_selection` hands over a selection's text, and Zeno reads only that. `a_2Jrhh1dkA` therefore keeps the click count and re-drives two presses at the projected cell after a scroll. That works only because a press more than one cell width from the last resets libghostty's count, and it needs a rule about never landing twice on the same cell, or the word becomes a line.\n\nThe bounds are already in the same struct. `ghostty_text_s` carries `offset_start` and `offset_len`, which `Surface.dumpTextLocked` computes as `start = tl.y * cols + tl.x` and `end = br.y * cols + br.x`, so dividing by `cols` gives each corner's viewport cell. Renderer.swift:689 ignores those fields. This holds at the pin and at vt-1.0.0.\n\nOne limit: Surface.zig's comment says the offsets are wrong when the selection is partly outside the viewport. A word or line selection made by a click is in the viewport when it is made, which is when Zeno needs it. Check a wrapped selection on a real surface first; not tested. No selection setter exists at vt-1.0.0, so the re-drive's second half, placing the selection again, still needs a look: this may only simplify it.",
   "id": "a_2LMRtvqyJ",
-  "position": "Zp",
+  "position": "Ywa",
   "title": "Read a word or line selection's bounds from ghostty_text_s instead of re-driving clicks",
   "type": "chore",
-  "updated_at_millis": 1794073306163,
+  "updated_at_millis": 1797442386041,
   "history": [
     {"field":"column","value":"uncommitted","at":1788704791939},
-    {"field":"column","value":"backlog-lo","at":1794073306066}
+    {"field":"column","value":"backlog-lo","at":1794073306066},
+    {"field":"column","value":"review","at":1797442386041}
   ]
 }
