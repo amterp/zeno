@@ -1667,6 +1667,8 @@ struct SidebarTests {
 
     let table = try #require(tableView(in: sidebar))
     let scroll = try #require(table.enclosingScrollView)
+    scroll.scrollerStyle = .legacy
+    scroll.tile()
     #expect(scroll.scrollerStyle == .overlay)
     #expect(scroll.hasVerticalScroller)
     #expect(sidebar.listFrame.width == SidebarModel.width)

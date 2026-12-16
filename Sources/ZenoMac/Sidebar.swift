@@ -1690,7 +1690,7 @@ public final class SidebarView: NSView {
 
   private let table = SidebarTable()
   private let strip = NeedsYouStripView()
-  private let scroll = NSScrollView()
+  private let scroll = SidebarScrollView()
   private let problemsView = ProblemsView()
 
   /// Everything wrong with the window, as the core last said it.
@@ -2014,6 +2014,14 @@ public final class SidebarView: NSView {
       return
     }
     onRowRenamed?(rows[clicked])
+  }
+}
+
+private final class SidebarScrollView: NSScrollView {
+  // AppKit sets this again when the preferred style changes, even after an explicit assignment.
+  override var scrollerStyle: NSScroller.Style {
+    get { super.scrollerStyle }
+    set { super.scrollerStyle = .overlay }
   }
 }
 
