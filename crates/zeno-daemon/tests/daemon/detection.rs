@@ -356,6 +356,8 @@ fn states_from_the_first_frame(
 
 const SPRITE: &str = r#"
 id = "sprite"
+version = "1.0.0"
+min_engine_version = 1
 
 [[rules]]
 id = "working"
@@ -366,28 +368,27 @@ contains = ["probe-state:working"]
 "#;
 
 #[test]
-fn an_agent_whose_manifest_is_deleted_is_published_as_no_agent() {
-    let home = Home::new("deleted", &[("sprite.toml", SPRITE)], &["sprite"]);
+fn an_agent_whose_app_manifest_is_withdrawn_is_published_as_no_agent() {
+    let home = Home::new("withdrawn", &[], &["sprite"]);
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
+    let send = |manifests| {
+        session(proto::session_request::Request::SendManifests(proto::SendManifests {
+            engine: 0,
+            manifests,
+        }))
+    };
+    expect(
+        &mut control,
+        send(vec![proto::Manifest { agent: "sprite".into(), toml: SPRITE.into() }]),
+        proto::Outcome::Done,
+    );
     run_agent(&mut control, &mut input, "p1", &home.agent("sprite"));
     until_detected(&mut control, "p1", Some("sprite"), proto::AgentState::Idle);
     settle(&mut control, &mut input, "working", proto::AgentState::Working);
 
-    std::fs::remove_file(home.overrides().join("sprite.toml")).unwrap();
-    let send = session(proto::session_request::Request::SendManifests(proto::SendManifests {
-        engine: 0,
-        manifests: Vec::new(),
-    }));
-    // The background overrides watcher may already have reloaded the directory before SendManifests
-    // arrives, in which case AlreadySo is valid and the check below confirms the deletion took.
-    let answer = control.ask(send);
-    assert!(
-        matches!(answer.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
-        "expected Done or AlreadySo, got {:?}",
-        answer.outcome()
-    );
+    expect(&mut control, send(Vec::new()), proto::Outcome::Done);
     until_detected(&mut control, "p1", None, proto::AgentState::Unknown);
 }
 
