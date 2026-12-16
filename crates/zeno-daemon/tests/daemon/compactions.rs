@@ -708,6 +708,59 @@ fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
     p1.until_posted(2);
 }
 
+/// A handoff cannot capture a pane between a nudge's post and the writing down of how it ended:
+/// its freeze waits for the ending, and while that is held it gives up and is refused. The daemon
+/// that keeps the pane then finishes the nudge's bookkeeping and does not post it again.
+/// `a_nudged_agent_is_not_nudged_again_after_a_handoff` covers a handoff once the ending is
+/// written.
+#[test]
+fn a_handoff_cannot_land_between_a_nudge_and_its_bookkeeping() {
+    let daemon = Daemon::start_held_with(&[
+        ("ZENO_DAEMON_VERBS_FAULT", "hold-at:ended"),
+        ("ZENO_DAEMON_HANDOFF_FAULT", "pause-before-freeze"),
+    ]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let mut p1 = Pane { daemon, control };
+    p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
+    p1.settled();
+
+    let journals = p1.daemon.socket_path().with_extension("verbs");
+    std::fs::create_dir_all(&journals).unwrap();
+    let hold = journals.join("acting.hold");
+    std::fs::write(&hold, "").unwrap();
+    p1.reports(62.0);
+    until_some("the nudge's ending to reach the hold", || {
+        (std::fs::read_to_string(&hold).ok()? == "held").then_some(())
+    });
+    assert_eq!(p1.nudges_posted(), 1, "the nudge is posted before its ending is written");
+
+    // Paused before the freeze, so the freeze starts with the ending held and waits on it.
+    let replacing = p1.daemon.start_replacing(None);
+    p1.daemon.paused();
+    p1.daemon.resume();
+    // Let go once the handoff has given up: putting the daemon back as it was writes the
+    // journals again, and waits for the held write to do it.
+    let log = p1.daemon.root().join("daemon.log");
+    until_some("the handoff to give up", || {
+        std::fs::read_to_string(&log).ok()?.contains("daemon.handoff.failed").then_some(())
+    });
+    std::fs::remove_file(&hold).unwrap();
+    let refused = p1.daemon.finish_replacing(replacing);
+    assert_ne!(refused.outcome(), proto::Outcome::Done, "handed over mid-nudge");
+    assert!(
+        refused.reason.contains("a verb being carried out did not finish"),
+        "{}",
+        refused.reason
+    );
+
+    p1.settled();
+    p1.daemon.advance(NUDGE_RETRIED);
+    p1.settled();
+    assert_eq!(p1.nudges_posted(), 1, "nudged again after the handoff was refused");
+}
+
 /// After a restart the agent that comes back starts a context nothing has judged, so one past
 /// `nudge_at` is told again.
 #[test]
