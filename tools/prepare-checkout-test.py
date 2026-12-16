@@ -447,6 +447,28 @@ def a_missing_cache_stops_everything():
         scratch.run(one)
 
 
+def an_unresponsive_cache_stops_before_linking_build_output():
+    with Scratch() as scratch:
+        script = scratch.main / "tools/prepare-checkout.py"
+        script.write_text(script.read_text().replace('if __name__ == "__main__":', '''\
+def probe_cache(cache):
+    import time
+    (REPO / "probe-started").touch()
+    time.sleep(15)
+    return 0
+
+if __name__ == "__main__":'''))
+        process = scratch.start(scratch.main, "build-dirs")
+        said, _ = process.communicate(timeout=10)
+        assert (scratch.main / "probe-started").exists()
+        assert process.returncode == 1, said
+        assert f"The build cache did not respond within 3 seconds: {scratch.cache}" in said, said
+        assert "Removable Volumes permission prompt" in said and "GIT_CONFIG_KEY_0=zeno.cache" in said, said
+        assert not os.path.lexists(scratch.main / "target")
+        assert not os.path.lexists(scratch.main / ".build")
+        assert not list(scratch.cache.iterdir())
+
+
 def build_output_goes_to_the_cache():
     with Scratch() as scratch:
         one, two = scratch.worktree("one"), scratch.worktree("two")
@@ -594,6 +616,7 @@ CHECKS = [
     a_damaged_build_is_refused_and_not_repaired,
     a_patch_that_does_not_apply_is_resolved_in_the_checkouts_own_copy,
     a_missing_cache_stops_everything,
+    an_unresponsive_cache_stops_before_linking_build_output,
     build_output_goes_to_the_cache,
     build_output_already_there_is_left_alone,
     build_output_in_two_places_is_refused,

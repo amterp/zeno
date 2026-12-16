@@ -25,8 +25,10 @@ import fcntl
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -100,6 +102,60 @@ def output(*command: str | Path) -> str:
 
 # The build cache
 
+CACHE_PROBE_TIMEOUT_SECONDS = 3
+
+
+def probe_cache(cache: Path) -> int:
+    try:
+        # Never create the cache root: when the volume is unmounted that could fill this disk.
+        status = cache.stat()
+        if not stat.S_ISDIR(status.st_mode):
+            return 2
+        if cache.is_relative_to("/Volumes") or status.st_dev != REPO.stat().st_dev:
+            with tempfile.TemporaryFile(dir=cache) as probe:
+                probe.write(b"zeno\n")
+                probe.seek(0)
+                if probe.read() != b"zeno\n":
+                    raise OSError("The probe read back different bytes.")
+    except (FileNotFoundError, NotADirectoryError):
+        return 2
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+def check_cache(cache: Path) -> None:
+    # Even stat can hang. Give the child private streams so ./dev can exit while a killed probe
+    # is still stuck in the kernel.
+    probe = subprocess.Popen(
+        [sys.executable, __file__, "--probe-cache", str(cache)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    recovery = (
+        "On macOS, unlock the screen and answer any Removable Volumes permission prompt.\n"
+        "Check that the volume is mounted and responding.\n"
+        "To build locally for one run, move any cache links at target/, .build/, and deps/ghostty\n"
+        "aside. Then run this command with your usual ./dev flags.\n"
+        "  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=zeno.cache GIT_CONFIG_VALUE_0= ./dev"
+    )
+    try:
+        _, error = probe.communicate(timeout=CACHE_PROBE_TIMEOUT_SECONDS)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt) as interrupted:
+        probe.kill()
+        probe.stderr.close()
+        if isinstance(interrupted, KeyboardInterrupt):
+            raise
+        raise Stopped(f"The build cache did not respond within {CACHE_PROBE_TIMEOUT_SECONDS} seconds: {cache}\n"
+                      f"{recovery}") from None
+    if probe.returncode == 2:
+        raise Stopped(f"The build cache is not there: {cache}\n"
+                      "If the cache is new, make the directory first.\n"
+                      f"{recovery}")
+    if probe.returncode != 0:
+        detail = error.strip() or f"Probe exited with status {probe.returncode}."
+        raise Stopped(f"Cannot access the build cache: {cache}\n{detail}\n{recovery}")
+
 
 def build_cache() -> Path | None:
     """The directory `zeno.cache` names, or None for a checkout that builds inside itself."""
@@ -118,14 +174,7 @@ def build_cache() -> Path | None:
         raise Stopped(f"zeno.cache is {cache}, which is not an absolute path.\n"
                       "Every worktree reads it, each from its own directory. Set it again:\n"
                       "  git config zeno.cache /path/to/a/directory")
-    # Never made here: on a volume that is not mounted, making it would fill this disk instead.
-    if not cache.is_dir():
-        raise Stopped(
-            f"The build cache is not there: {cache}\n"
-            "Impact: nothing was built. Building without it would put up to 60 GB in this checkout.\n"
-            "If it is on an external volume, mount that. If it is new, make the directory.\n"
-            "To build inside checkouts instead: git config --unset zeno.cache, and then, in each\n"
-            "checkout that has links into it: tm target .build deps/ghostty deps/.built")
+    check_cache(cache)
     return cache
 
 
@@ -459,6 +508,8 @@ COMMANDS = {"build-dirs": build_dirs, "libghostty": libghostty, "clean": clean, 
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--probe-cache":
+        return probe_cache(Path(sys.argv[2]))
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
         print(__doc__, file=sys.stderr)
         return 2
