@@ -239,6 +239,10 @@ fn announce_stale(daemon: &DaemonId, detail: String) {
     };
     let (now, detail) = said.unwrap_or((Health::Stale, detail));
     health(daemon, now, &detail);
+    // What a window draws can depend on whether a machine answers: a zoom on panes only this
+    // machine runs is not drawn while it is away (`spanning::live_zoom`). Unchanged views are
+    // not sent again.
+    publish("stale");
     ssh_latency::disconnected(daemon);
 }
 

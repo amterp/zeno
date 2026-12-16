@@ -330,6 +330,10 @@ fn read_worlds(given: &Value) -> BTreeMap<String, Mirror> {
     for (name, snapshot) in described.into_iter().flatten() {
         let mut mirror = Mirror::new();
         mirror.bootstrap(read_snapshot(snapshot));
+        // What a mirror holds once its daemon's connection drops: everything it last said.
+        if snapshot.get("stale").and_then(Value::as_bool) == Some(true) {
+            mirror.mark_stale("connection lost");
+        }
         worlds.insert(name.clone(), mirror);
     }
     worlds

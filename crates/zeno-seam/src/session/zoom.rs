@@ -33,7 +33,7 @@ fn tiles(session: &Session, window: WindowId, tab: &TabId) -> Option<Tiles> {
                 .flat_map(spanning::SpanNode::leaves)
                 .map(|(pane, daemon)| PaneKey::new(daemon, pane))
                 .collect(),
-            recorded: merged.zoomed,
+            recorded: spanning::live_zoom(merged.zoomed, &parts, mirror),
         });
     }
     let daemon = &held.regions().next()?.daemon;

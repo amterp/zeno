@@ -17,7 +17,7 @@ use crate::equalize::{self, Evenly};
 use crate::floating::{self, Bounds, FloatingPane, TileLocation};
 use crate::intent::{Branch, Side};
 use crate::mirror::Mirror;
-use crate::mirror::backend::{CopyLayout, CopyNode, LayoutNode, PaneId, SplitAxis};
+use crate::mirror::backend::{CopyLayout, CopyNode, Health, LayoutNode, PaneId, SplitAxis};
 use crate::resize;
 use crate::zoom::{normalize_zoom, swap_zoomed};
 
@@ -313,6 +313,28 @@ pub fn drawable(
         .filter(|(pane, daemon)| held(parts, pane) || settled.contains_key(*daemon))
         .map(|(pane, _)| pane.clone())
         .collect()
+}
+
+/// The zoom a window draws and toggles from: `zoomed`, or none when every pane it fills is run
+/// by a part whose machine's connection is down.
+///
+/// A mirror keeps what its daemon last said while the connection is down, zoom included, so a
+/// zoom recorded there would otherwise fill the tab with a pane drawn unreachable and hide every
+/// machine still answering, and an unzoom would be sent to the daemon that cannot take it (kan
+/// a_2cbxInJnk). The zoom comes back with the connection. A pane no part runs is left to
+/// [`drawable`], as before.
+pub fn live_zoom<'a>(
+    zoomed: Vec<PaneId>,
+    parts: &[Part],
+    mirror: impl Fn(&DaemonId) -> Option<&'a Mirror>,
+) -> Vec<PaneId> {
+    let lost = |pane: &PaneId| {
+        parts
+            .iter()
+            .filter(|part| part.holds.contains(pane))
+            .all(|part| mirror(&part.daemon).is_none_or(|held| held.health() != Health::Connected))
+    };
+    if zoomed.iter().all(|pane| held(parts, pane) && lost(pane)) { Vec::new() } else { zoomed }
 }
 
 /// Whether some part of the tab runs `pane`: a pane the window can draw a surface for, rather

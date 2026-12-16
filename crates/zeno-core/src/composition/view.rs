@@ -684,6 +684,7 @@ fn spanning_tree<'a>(
             .and_then(|region| Some(mirror(&region.daemon)?.tab(&held.id)?.zoomed.clone()))
             .unwrap_or_default()
     };
+    let recorded_zoom = spanning::live_zoom(recorded_zoom, &parts, mirror);
     let drawable = merged
         .tree
         .as_ref()

@@ -3097,6 +3097,41 @@ fn a_lagging_machines_copy_of_a_tab_spanning_machines_is_caught_up_as_the_window
     assert_eq!(spanning_copy(&machines.laptop), Some(("[A|~X@devenv 0.30]".to_string(), 2)));
 }
 
+/// A zoom on the devenv's pane, with the keyboard on it, fills the tab with that pane. When the
+/// devenv stops answering, the window is sent a view of the whole tab unasked, so the laptop's
+/// pane is not hidden behind a pane that can only be drawn unreachable (kan a_2cbxInJnk).
+#[test]
+fn a_zoom_on_a_machine_that_stops_answering_stops_hiding_the_rest() {
+    let _turn = zeno::testing::fresh_session();
+    let mut machines = a_tab_spanning_two_machines(
+        &["A"],
+        ("[A|~X@devenv 0.50] zoomed X", 1),
+        ("[~A@laptop|X 0.50] zoomed X", 1),
+    );
+    put_the_keyboard_on(SPAN_X);
+    let drawn_panes = || {
+        let view = VIEW.lock().expect("a panicking reader poisoned the view").clone()?;
+        let mut panes: Vec<String> =
+            crate::view::leaves(view.tree.as_ref()?).into_iter().map(|(_, pane)| pane).collect();
+        panes.sort();
+        Some((panes, view.zoomed_pane_id))
+    };
+    until(
+        "the tab to be drawn zoomed on the devenv's pane",
+        || drawn_panes() == Some((vec![SPAN_X.to_string()], SPAN_X.to_string())),
+        || format!("the window draws {:?}", drawn_panes()),
+    );
+
+    machines.devenv.kill();
+    let mut whole = vec![SPAN_A.to_string(), SPAN_X.to_string()];
+    whole.sort();
+    until(
+        "a view of the whole tab, sent unasked",
+        || drawn_panes() == Some((whole.clone(), String::new())),
+        || format!("the window draws {:?}", drawn_panes()),
+    );
+}
+
 /// A zoom is part of the tree, so a zoom on the devenv's pane is in the laptop's copy too, though
 /// the laptop does not run it. Catching the devenv up carries it there, and leaves the laptop's
 /// copy where it was: a window reading the laptop's copy as unzoomed would write the zoom away.

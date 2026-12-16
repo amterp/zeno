@@ -6228,6 +6228,417 @@
       }
     },
     {
+      "name": "a zoom on a machine's pane in a tab spanning machines fills the tab with it",
+      "why": "The pane the keyboard is on is zoomed, and the copies of both machines record it. The window draws that one pane, as it does in a tab on one machine.",
+      "given": {
+        "tree": true,
+        "worlds": {
+          "laptop": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": {
+                  "axis": "rows",
+                  "ratio": 0.5,
+                  "first": "a",
+                  "second": "b"
+                },
+                "copy": "[[a/~x@devenv 0.50]|b 0.50]",
+                "copyZoomed": "x",
+                "layoutGeneration": 1
+              }
+            ],
+            "panes": [
+              {
+                "id": "a",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              },
+              {
+                "id": "b",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          },
+          "devenv": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": "x",
+                "copy": "[[~a@laptop/x 0.50]|~b@laptop 0.50]",
+                "layoutGeneration": 1,
+                "zoomed": "x"
+              }
+            ],
+            "panes": [
+              {
+                "id": "x",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          }
+        },
+        "steps": [
+          {
+            "do": "hold",
+            "tab": "t1"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "laptop",
+            "socketPath": "/tmp/daemon-laptop.sock"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "devenv",
+            "socketPath": "/tmp/daemon-devenv.sock"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "laptop",
+            "tab": "t1"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "devenv",
+            "tab": "t1"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "laptop",
+            "world": "laptop"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "devenv",
+            "world": "devenv"
+          },
+          {
+            "do": "focusPane",
+            "region": "r1",
+            "pane": "x"
+          }
+        ]
+      },
+      "expect": {
+        "daemons": [
+          "devenv local=/tmp/daemon-devenv.sock",
+          "laptop local=/tmp/daemon-laptop.sock"
+        ],
+        "focusedPane": "x",
+        "focusedRegion": "r1",
+        "regions": [
+          "r0 daemon=laptop tab=t1 pane=a",
+          "r1 daemon=devenv tab=t1 pane=x"
+        ],
+        "showing": [
+          "devenv/x"
+        ],
+        "showingTab": "t1",
+        "tree": "x@devenv",
+        "view": [
+          "tab=t1 x zoomed=x"
+        ]
+      }
+    },
+    {
+      "name": "a zoom recorded by a machine whose connection is down does not hide the machines still answering",
+      "why": "A mirror keeps what its daemon last said while the connection is down, zoom included. Drawn, that zoom would fill the tab with a pane the window can only say is unreachable, hide every pane on the machine still answering, and send an unzoom to the daemon that cannot take it, which refuses it (kan a_2cbxInJnk). So the window draws the whole tab until the connection comes back, and the zoom with it.",
+      "given": {
+        "tree": true,
+        "worlds": {
+          "laptop": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": {
+                  "axis": "rows",
+                  "ratio": 0.5,
+                  "first": "a",
+                  "second": "b"
+                },
+                "copy": "[[a/~x@devenv 0.50]|b 0.50]",
+                "copyZoomed": "x",
+                "layoutGeneration": 1
+              }
+            ],
+            "panes": [
+              {
+                "id": "a",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              },
+              {
+                "id": "b",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          },
+          "devenv": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": "x",
+                "copy": "[[~a@laptop/x 0.50]|~b@laptop 0.50]",
+                "layoutGeneration": 1,
+                "zoomed": "x"
+              }
+            ],
+            "panes": [
+              {
+                "id": "x",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          },
+          "devenvLost": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": "x",
+                "copy": "[[~a@laptop/x 0.50]|~b@laptop 0.50]",
+                "layoutGeneration": 1,
+                "zoomed": "x"
+              }
+            ],
+            "panes": [
+              {
+                "id": "x",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ],
+            "stale": true
+          }
+        },
+        "steps": [
+          {
+            "do": "hold",
+            "tab": "t1"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "laptop",
+            "socketPath": "/tmp/daemon-laptop.sock"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "devenv",
+            "socketPath": "/tmp/daemon-devenv.sock"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "laptop",
+            "tab": "t1"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "devenv",
+            "tab": "t1"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "laptop",
+            "world": "laptop"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "devenv",
+            "world": "devenv"
+          },
+          {
+            "do": "focusPane",
+            "region": "r1",
+            "pane": "x"
+          },
+          {
+            "do": "hear",
+            "daemon": "devenv",
+            "world": "devenvLost"
+          }
+        ]
+      },
+      "expect": {
+        "daemons": [
+          "devenv local=/tmp/daemon-devenv.sock",
+          "laptop local=/tmp/daemon-laptop.sock"
+        ],
+        "focusedPane": "x",
+        "focusedRegion": "r1",
+        "regions": [
+          "r0 daemon=laptop tab=t1 pane=a",
+          "r1 daemon=devenv tab=t1 pane=x"
+        ],
+        "showing": [
+          "devenv/x",
+          "laptop/a",
+          "laptop/b"
+        ],
+        "showingTab": "t1",
+        "tree": "columns(rows(a@laptop, x@devenv@0.5), b@laptop@0.5)",
+        "view": [
+          "tab=t1 columns(rows(a@laptop, x@devenv@0.5), b@laptop@0.5)"
+        ]
+      }
+    },
+    {
+      "name": "a zoom comes back with its machine's connection",
+      "why": "What the daemon recorded is still its record, and the window draws it again once the daemon answers.",
+      "given": {
+        "tree": true,
+        "worlds": {
+          "laptop": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": {
+                  "axis": "rows",
+                  "ratio": 0.5,
+                  "first": "a",
+                  "second": "b"
+                },
+                "copy": "[[a/~x@devenv 0.50]|b 0.50]",
+                "copyZoomed": "x",
+                "layoutGeneration": 1
+              }
+            ],
+            "panes": [
+              {
+                "id": "a",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              },
+              {
+                "id": "b",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          },
+          "devenv": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": "x",
+                "copy": "[[~a@laptop/x 0.50]|~b@laptop 0.50]",
+                "layoutGeneration": 1,
+                "zoomed": "x"
+              }
+            ],
+            "panes": [
+              {
+                "id": "x",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ]
+          },
+          "devenvLost": {
+            "tabs": [
+              {
+                "id": "t1",
+                "label": "t1",
+                "root": "x",
+                "copy": "[[~a@laptop/x 0.50]|~b@laptop 0.50]",
+                "layoutGeneration": 1,
+                "zoomed": "x"
+              }
+            ],
+            "panes": [
+              {
+                "id": "x",
+                "agentState": "idle",
+                "cwd": "/tmp"
+              }
+            ],
+            "stale": true
+          }
+        },
+        "steps": [
+          {
+            "do": "hold",
+            "tab": "t1"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "laptop",
+            "socketPath": "/tmp/daemon-laptop.sock"
+          },
+          {
+            "do": "attachDaemon",
+            "daemon": "devenv",
+            "socketPath": "/tmp/daemon-devenv.sock"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "laptop",
+            "tab": "t1"
+          },
+          {
+            "do": "openRegion",
+            "daemon": "devenv",
+            "tab": "t1"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "laptop",
+            "world": "laptop"
+          },
+          {
+            "do": "reconcile",
+            "daemon": "devenv",
+            "world": "devenv"
+          },
+          {
+            "do": "focusPane",
+            "region": "r1",
+            "pane": "x"
+          },
+          {
+            "do": "hear",
+            "daemon": "devenv",
+            "world": "devenvLost"
+          },
+          {
+            "do": "hear",
+            "daemon": "devenv",
+            "world": "devenv"
+          }
+        ]
+      },
+      "expect": {
+        "daemons": [
+          "devenv local=/tmp/daemon-devenv.sock",
+          "laptop local=/tmp/daemon-laptop.sock"
+        ],
+        "focusedPane": "x",
+        "focusedRegion": "r1",
+        "regions": [
+          "r0 daemon=laptop tab=t1 pane=a",
+          "r1 daemon=devenv tab=t1 pane=x"
+        ],
+        "showing": [
+          "devenv/x"
+        ],
+        "showingTab": "t1",
+        "tree": "x@devenv",
+        "view": [
+          "tab=t1 x zoomed=x"
+        ]
+      }
+    },
+    {
       "name": "a tab grouped before any machine kept a copy of the whole tree publishes its parts side by side",
       "why": "A tab grouped across two machines before spanning trees existed has nothing but each machine's own panes in each part. Its tree is the parts as columns in the order the regions sit, which is exactly how the window drew it before it drew one tree, so nothing moves.",
       "given": {
