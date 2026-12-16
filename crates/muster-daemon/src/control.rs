@@ -397,13 +397,13 @@ pub(crate) fn serve(
             lock += asked.elapsed();
             session
         };
-        let mut stop = matches!(
+        let asked_to_stop = matches!(
             &request.service,
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::Stop(_))
             }))
-        )
-        .then_some(Stop::Asked);
+        );
+        let mut stop = None;
         // The events a request produces are queued under this lock. Its answer is queued under
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
@@ -759,6 +759,9 @@ pub(crate) fn serve(
                 }
             },
         };
+        if asked_to_stop && reply.outcome == proto::Outcome::Done {
+            stop = Some(Stop::Asked);
+        }
         if reads_accepted && reply.outcome == proto::Outcome::Done {
             messages::read_accepted(shared);
             shared.doorbell.nudge();
