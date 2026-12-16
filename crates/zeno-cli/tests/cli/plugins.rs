@@ -519,6 +519,16 @@ zeno.every("200ms", function() zeno.log.info("live_workstation", {}) end)
     let listed = String::from_utf8_lossy(&listed.stdout);
     assert!(listed.contains("scratch") && listed.contains("running"), "{listed}");
 
+    let shown = run(&["--json", "plugin", "show", "scratch", "--daemon", "laptop"]);
+    assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+    let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let plugin = &shown["plugins"][0];
+    assert_eq!(plugin["manifest_toml"], MANIFEST);
+    assert_eq!(plugin["files"]["init.lua"], init);
+    assert!(plugin["registrations"].as_array().unwrap().iter().any(|entry| {
+        entry["kind"] == "action" && entry["name"].as_str().unwrap().contains("where")
+    }));
+
     let action = run(&["action", "run", "scratch.where", "--daemon", "laptop"]);
     assert!(action.status.success(), "{}\n{listed}", String::from_utf8_lossy(&action.stderr));
     assert_eq!(action.stdout, b"workstation\n");
