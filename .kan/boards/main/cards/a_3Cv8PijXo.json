@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-helper-s-first",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IRcf8MhB",
+      "body": "Landed on main: checks remote parent reach/state before a helper's first guarded notice and updates docs/contracts.md §4.3; reviewed clean by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797435160221
+    }
+  ],
   "created_at_millis": 1796618915794,
   "creator": "Alexander Terp",
   "description": "`tell_maker_elsewhere` asks whether the maker is busy only when the helper and the maker already share a conversation, so the first notice passes the guard `out_of_reach` with the maker busy. `docs/contracts.md` 4.3 now describes it as it is; fixing it means asking the maker's machine before the first notice too, and changing that line. Low cost when it happens: one notice typed at a busy maker. Raised on 2026-12-06 by a reviewer of a_3CtvF5TrL.",
   "id": "a_3Cv8PijXo",
-  "position": "ZW",
+  "position": "YxE",
   "provenance": "agent-approved",
   "title": "A helper's first notice reaches a busy maker on another machine despite out_of_reach",
   "type": "bug",
-  "updated_at_millis": 1797433570002,
+  "updated_at_millis": 1797435160700,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796618915794},
-    {"field":"column","value":"in-progress","at":1797433570002}
+    {"field":"column","value":"in-progress","at":1797433570002},
+    {"field":"column","value":"review","at":1797435160700}
   ]
 }
