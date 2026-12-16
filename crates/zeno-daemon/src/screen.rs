@@ -500,11 +500,12 @@ impl Screen {
     pub(crate) fn rows(&self, first: u64, count: u32) -> Held {
         let oldest = self.oldest_row();
         let end = oldest + self.terminal.total_rows() as u64;
+        let alternate = self.terminal.active_screen() == zeno_vt::Screen::Alternate;
         let from = first.max(oldest);
         let until = first.saturating_add(u64::from(count)).min(end);
         let covered = until.saturating_sub(from);
         if covered == 0 {
-            return Held { lines: Vec::new(), from, oldest, end };
+            return Held { lines: Vec::new(), from, oldest, end, alternate };
         }
         let start = u32::try_from(from - oldest).unwrap_or(u32::MAX);
         let last = start.saturating_add(u32::try_from(covered - 1).unwrap_or(u32::MAX));
@@ -516,7 +517,7 @@ impl Screen {
         let mut lines: Vec<String> =
             if text.is_empty() { Vec::new() } else { text.split('\n').map(String::from).collect() };
         lines.resize(usize::try_from(covered).unwrap_or(usize::MAX), String::new());
-        Held { lines, from, oldest, end }
+        Held { lines, from, oldest, end, alternate }
     }
 
     pub(crate) fn terminal(&self) -> &Terminal {
@@ -592,6 +593,7 @@ pub(crate) struct Held {
     pub(crate) oldest: u64,
     /// The row after the last one held.
     pub(crate) end: u64,
+    alternate: bool,
 }
 
 /// What applying new settings came to.
@@ -637,7 +639,11 @@ pub(crate) fn page(
             break;
         }
         let count = u32::try_from(end - next).unwrap_or(u32::MAX).min(batch);
-        let Held { lines, from, oldest, end: total } = read(next, count);
+        let Held { lines, from, oldest, end: total, alternate } = read(next, count);
+        // Primary and alternate rows have independent numbering.
+        if alternate != probe.alternate {
+            break;
+        }
         (oldest_row, total_rows) = (oldest, total);
         // Trimmed past `next` between two batches: the page ends where its rows stop running on.
         if lines.is_empty() || from != next {
@@ -1201,7 +1207,7 @@ mod tests {
             let from = first.max(oldest);
             let until = end.min(first + u64::from(count)).max(from);
             let lines = (from..until).map(|row| format!("{row:0width$}")).collect();
-            Held { lines, from, oldest, end }
+            Held { lines, from, oldest, end, alternate: false }
         }
     }
 
@@ -1219,6 +1225,23 @@ mod tests {
         assert_eq!((turn.first_row, turn.rows, turn.total_rows), (900, 100, 1_000));
         let newest = last_page(2, PAGE_BYTES, held_from(9, 900, 1_000));
         assert_eq!((newest.first_row, newest.oldest_row), (998, 900));
+    }
+
+    #[test]
+    fn a_page_does_not_join_alternate_rows_to_primary_history() {
+        let mut screen = Screen::for_tests(Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 });
+        screen.feed(b"first\r\nsecond\r\nthird\r\nfourth\r\nfifth\r\n\x1b[?1049h\x1b[Halternate");
+        let mut reads = 0;
+        let text = page(0, 0, PAGE_BYTES, |first, count| {
+            if reads == 2 {
+                screen.feed(b"\x1b[?1049lleft");
+            }
+            reads += 1;
+            screen.rows(first, count)
+        });
+        assert_eq!(text.rows, 3);
+        assert_eq!(text.text.trim_end(), "alternate");
+        assert_eq!(text.total_rows, 3);
     }
 
     #[test]
