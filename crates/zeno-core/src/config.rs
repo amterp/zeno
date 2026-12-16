@@ -895,7 +895,8 @@ fn config_from_table(
         (bindings, given_up)
     });
     let quick_terminal = quick_terminal::read(root)?;
-    let theme = string(root, "theme", "the config file")?;
+    let theme =
+        string(root, "theme", "the config file")?.filter(|name| name != theme::DEFAULT_THEME);
     Ok(Config {
         daemons,
         schedules: schedules::read(root)?,
