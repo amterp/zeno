@@ -100,6 +100,45 @@ fn a_pushed_init_lua_runs_after_the_built_in_plugins_and_is_listed_as_the_users(
 }
 
 #[test]
+fn show_reads_the_loaded_plugin_and_its_sources_from_the_daemon() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let manifest = "name = 'scratch_cfg'\napi = '0.3'\nsummary = 'Inspect this plugin'\n";
+    let init = "local setup = require('setup')\nsetup()\n";
+    let setup = "return function() zeno.on('pane.facts', function() end) end\n";
+    let plugin = PushedPlugin {
+        name: "scratch_cfg".into(),
+        source: proto::PluginSourceKind::Local.into(),
+        files: vec![
+            file("plugin.toml", manifest),
+            file("init.lua", init),
+            file("setup.lua", setup),
+        ],
+        ..PushedPlugin::default()
+    };
+    let plugins = pushed(&mut control, vec![plugin], &Value::Null);
+    assert_eq!(report(&plugins, "scratch_cfg").summary, "Inspect this plugin");
+
+    let show = |name: &str| {
+        session(S::ShowPlugin(proto::session_request::ShowPlugin { name: name.into() }))
+    };
+    let answer = expect(&mut control, show("scratch_cfg"), proto::Outcome::Done).answer;
+    let Some(proto::answer::Detail::PluginDescription(found)) = answer.detail else {
+        panic!("expected a plugin description");
+    };
+    assert_eq!(found.manifest_toml.as_deref(), Some(manifest));
+    assert_eq!(found.api, "0.3");
+    assert!(found.registrations.iter().any(|entry| {
+        entry.kind == "listener"
+            && entry.name.contains("pane.facts")
+            && entry.at.contains("setup.lua")
+    }));
+    let files: Vec<_> = found.files.iter().map(|file| (&*file.path, &*file.source)).collect();
+    assert_eq!(files, [("init.lua", init), ("setup.lua", setup)]);
+    expect(&mut control, show("missing"), proto::Outcome::NotThere);
+}
+
+#[test]
 fn link_rules_come_from_the_workstation_push_and_report_rejected_edits() {
     let mut daemon = daemon();
     let mut control = daemon.connect();

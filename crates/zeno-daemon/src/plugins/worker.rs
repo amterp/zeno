@@ -1211,6 +1211,10 @@ impl Worker {
                     None => no_plugin(&name),
                 }
             }
+            Asked::Show(name) => match named(&name) {
+                Ok(id) => self.show(&id),
+                Err(refused) => refused,
+            },
             Asked::Disable { all_user: true, .. } => {
                 self.runtime.disable_all_user();
                 self.user_disabled = true;
@@ -1470,7 +1474,7 @@ impl Worker {
     }
 
     fn link_rules(&self) -> Option<proto::PluginLinkRules> {
-        use zeno_core::link_rules::{MAX_RULES, PluginLayer, Target};
+        use zeno_core::link_rules::MAX_RULES;
 
         let push = self.pushed.as_ref().filter(|push| !push.link_rules_generation.is_empty())?;
         let mut rules: Vec<_> = self.runtime.link_rules().take(MAX_RULES + 1).collect();
@@ -1478,28 +1482,7 @@ impl Worker {
         if over_limit {
             rules.clear();
         }
-        let rules = rules
-            .into_iter()
-            .map(|rule| proto::PluginLinkRule {
-                plugin: rule.plugin,
-                layer: match rule.layer {
-                    PluginLayer::Package => proto::PluginSourceKind::Package,
-                    PluginLayer::Local => proto::PluginSourceKind::Local,
-                    PluginLayer::User => proto::PluginSourceKind::User,
-                }
-                .into(),
-                id: rule.id,
-                priority: rule.priority,
-                pattern: rule.rule.pattern,
-                preview: rule.rule.preview.map(|preview| preview.source().to_string()),
-                target: Some(match rule.rule.target {
-                    Target::Url(url) => {
-                        proto::plugin_link_rule::Target::Url(url.source().to_string())
-                    }
-                    Target::Action(action) => proto::plugin_link_rule::Target::Action(action),
-                }),
-            })
-            .collect();
+        let rules = rules.into_iter().map(link_rule).collect();
         let failures = self
             .runtime
             .link_rule_failures()
@@ -1546,6 +1529,65 @@ impl Worker {
         Reply { detail: Some(Box::new(proto::answer::Detail::Plugins(plugins))), ..Reply::done() }
     }
 
+    fn show(&self, id: &PluginId) -> Reply {
+        let statuses = self.runtime.status();
+        let Some(status) = statuses.iter().rev().find(|status| &status.plugin == id) else {
+            return no_plugin(id.as_str());
+        };
+        if !matches!(status.health, Health::Ok | Health::Degraded | Health::Stopped) {
+            return Reply::refused(format!(
+                "plugin {id} is not loaded: {}",
+                status.problem.as_deref().unwrap_or_default()
+            ));
+        }
+        let Some(source) = self.runtime.source_in_layer(id, status.layer) else {
+            return no_plugin(id.as_str());
+        };
+        let listed = self.reports().into_iter().find(|report| {
+            report.name == id.as_str() && report.source() == source_kind(status.layer)
+        });
+        let registrations = [
+            ("listener", &status.listeners),
+            ("timer", &status.timers),
+            ("action", &status.actions),
+            ("command", &status.commands),
+        ]
+        .into_iter()
+        .flat_map(|(kind, registrations)| {
+            registrations.iter().map(move |registered| proto::PluginRegistration {
+                kind: kind.to_string(),
+                name: registered.handler.clone(),
+                at: registered.at.clone(),
+            })
+        })
+        .collect();
+        let found = proto::PluginDescription {
+            report: listed,
+            manifest_toml: source.manifest_toml.clone(),
+            api: source.manifest.api.to_string(),
+            repository: source.repository.clone(),
+            registrations,
+            link_rules: self
+                .runtime
+                .link_rules()
+                .filter(|rule| rule.plugin == id.as_str())
+                .map(link_rule)
+                .collect(),
+            files: source
+                .files
+                .iter()
+                .map(|(path, source)| proto::PluginSourceFile {
+                    path: path.clone(),
+                    source: source.clone(),
+                })
+                .collect(),
+        };
+        Reply {
+            detail: Some(Box::new(proto::answer::Detail::PluginDescription(found))),
+            ..Reply::done()
+        }
+    }
+
     /// Tells the person of each plugin that stopped doing some or all of its work
     /// (`docs/lua-plugins.md`, section 7.3), once per plugin per load.
     fn tell_stopped(&mut self) {
@@ -1580,6 +1622,9 @@ impl Worker {
                 let replaced =
                     statuses[index + 1..].iter().any(|later| later.plugin == status.plugin);
                 let mut report = report(status, replaced);
+                if let Some(source) = self.runtime.source_in_layer(&status.plugin, status.layer) {
+                    report.summary.clone_from(&source.manifest.summary);
+                }
                 if status.layer == Layer::Package
                     && let Some(package) = self
                         .pushed
@@ -1612,6 +1657,28 @@ impl Worker {
             ..proto::PluginReport::default()
         }));
         reports
+    }
+}
+
+fn link_rule(rule: zeno_core::link_rules::PluginLinkRule) -> proto::PluginLinkRule {
+    use zeno_core::link_rules::{PluginLayer, Target};
+
+    proto::PluginLinkRule {
+        plugin: rule.plugin,
+        layer: match rule.layer {
+            PluginLayer::Package => proto::PluginSourceKind::Package,
+            PluginLayer::Local => proto::PluginSourceKind::Local,
+            PluginLayer::User => proto::PluginSourceKind::User,
+        }
+        .into(),
+        id: rule.id,
+        priority: rule.priority,
+        pattern: rule.rule.pattern,
+        preview: rule.rule.preview.map(|preview| preview.source().to_string()),
+        target: Some(match rule.rule.target {
+            Target::Url(url) => proto::plugin_link_rule::Target::Url(url.source().to_string()),
+            Target::Action(action) => proto::plugin_link_rule::Target::Action(action),
+        }),
     }
 }
 
@@ -1702,6 +1769,7 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
     proto::PluginReport {
         name: status.plugin.to_string(),
         version: status.version.clone(),
+        summary: String::new(),
         source: source_kind(status.layer).into(),
         health: health.into(),
         problem: status.problem.clone().unwrap_or_default(),

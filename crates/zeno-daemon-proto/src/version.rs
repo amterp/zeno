@@ -17,6 +17,9 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 24 };
 /// The first minor that preserves the workstation generation on a disk reload.
 pub const KEEP_LINK_RULES_GENERATION: u32 = 24;
 
+/// The first minor that can describe a loaded plugin's source and registrations.
+pub const SHOW_PLUGIN: u32 = 24;
+
 /// The first minor that checks a pane's canonical input limit on an answered send.
 pub const GUARDED_SENDS: u32 = 23;
 

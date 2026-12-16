@@ -709,6 +709,14 @@ fn milliseconds(typed: &str) -> Result<u64, String> {
 enum WithPlugin {
     /// Every plugin on every daemon the window is attached to: version, source and health
     List,
+    /// The loaded plugin's manifest, registrations and Lua source
+    Show {
+        /// The plugin
+        name: String,
+        /// Ask only this daemon, as zeno window names it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+    },
     /// Health and diagnostics of every plugin, or of one
     Status {
         /// The plugin; omit for every one
@@ -936,6 +944,10 @@ pub struct LuaWatch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginTask {
     List,
+    Show {
+        name: String,
+        daemon: Option<String>,
+    },
     Status {
         name: Option<String>,
         sort: Option<PluginSort>,
@@ -983,6 +995,9 @@ pub struct PluginLogs {
 fn plugin_task(doing: &WithPlugin) -> PluginTask {
     match doing {
         WithPlugin::List => PluginTask::List,
+        WithPlugin::Show { name, daemon } => {
+            PluginTask::Show { name: name.clone(), daemon: daemon.clone() }
+        }
         WithPlugin::Status { name, sort } => PluginTask::Status { name: name.clone(), sort: *sort },
         WithPlugin::Disable { name, all_user } => {
             PluginTask::Disable { name: name.clone(), all_user: *all_user }

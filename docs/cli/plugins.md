@@ -50,7 +50,8 @@ not answer.
 
 | Command | |
 |---|---|
-| `zeno plugin list` | Each plugin's version, source (a package plugin's names its package and commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
+| `zeno plugin list` | Each plugin's summary, version, source (including a package's commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
+| `zeno plugin show <name> [--daemon <id>]` | Print the loaded plugin's manifest, registrations and Lua source as the daemon holds them. |
 | `zeno plugin status [name] [--sort cpu\|errors\|memory]` | Plugin health, registrations, store size, remembered operations, and diagnostics for the current load. With no name it starts with who pushed the plugins each daemon runs, such as `Zeno 0.31.0 on studio`, and `--json` gives that as `pushes`. |
 | `zeno plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `zeno plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `zeno plugin enable <name>` brings that copy back over it. |
@@ -63,6 +64,10 @@ Status shows CPU, memory, handler errors and breaker trips, exec activity, and i
 refusals. It includes the last ten errors with their available Lua tracebacks. The daemon keeps
 these measurements in memory for the current plugin load. Reloading changed code, restarting or
 handing the daemon over starts fresh.
+
+Use `zeno plugin show <name> --daemon <id> --json` to inspect a plugin on an attached daemon,
+including plugins pushed to SSH daemons. Each entry in `plugins` gives the machine, plugin report,
+manifest text, registrations, link rules, and a `files` object keyed by relative Lua path.
 
 Use `zeno plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
 are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.

@@ -237,6 +237,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
                 schedule_service_name(asked.ask.as_ref())
             }
             Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
+            Some(session_request::Request::ShowPlugin(_)) => "session.show_plugin",
             Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
             Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",

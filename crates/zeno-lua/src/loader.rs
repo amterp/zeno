@@ -62,6 +62,7 @@ impl fmt::Display for LoadError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginSource {
     pub manifest: Manifest,
+    pub manifest_toml: Option<String>,
     pub layer: Layer,
     /// Each `.lua` file by its path inside the plugin, with `/` between parts.
     pub files: BTreeMap<String, String>,
@@ -108,6 +109,7 @@ impl PluginSource {
     ) -> Result<PluginSource, LoadError> {
         let source = PluginSource {
             manifest: Manifest::parse(manifest).map_err(LoadError)?,
+            manifest_toml: Some(manifest.to_string()),
             layer,
             files: files
                 .iter()
@@ -123,6 +125,7 @@ impl PluginSource {
     pub fn user(files: &[(&str, &str)]) -> Result<PluginSource, LoadError> {
         let source = PluginSource {
             manifest: Manifest::user(),
+            manifest_toml: None,
             layer: Layer::User,
             files: files
                 .iter()
@@ -138,13 +141,14 @@ impl PluginSource {
     /// is.
     pub fn from_dir(directory: &Path, layer: Layer) -> Result<PluginSource, LoadError> {
         let manifest_path = directory.join("plugin.toml");
-        let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| {
+        let manifest_toml = std::fs::read_to_string(&manifest_path).map_err(|error| {
             LoadError(format!("{} could not be read: {error}", manifest_path.display()))
         })?;
-        let manifest = Manifest::parse(&manifest).map_err(LoadError)?;
+        let manifest = Manifest::parse(&manifest_toml).map_err(LoadError)?;
         check_directory_name(&directory_name(directory)?, &manifest.name).map_err(LoadError)?;
         let source = PluginSource {
             manifest,
+            manifest_toml: Some(manifest_toml),
             layer,
             files: read_lua_files(directory)?,
             replaces: Vec::new(),
@@ -177,6 +181,7 @@ impl PluginSource {
         }
         let source = PluginSource {
             manifest: Manifest::user(),
+            manifest_toml: None,
             layer: Layer::User,
             files: read_user_files(&init)?,
             replaces: Vec::new(),

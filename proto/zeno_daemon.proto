@@ -268,6 +268,8 @@ message SessionRequest {
     WindowFloatRequest window_float = 215;
     // Since 1.23. Reopen into an agreed spanning tree. Answered with Reopened.
     ReopenAt reopen_at = 260;
+    // Since 1.24. Read the source and registrations of a loaded plugin.
+    ShowPlugin show_plugin = 261;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -283,6 +285,11 @@ message SessionRequest {
 
   // Answered with PluginReport, or NOT_THERE when the daemon has no plugin of that name.
   message PluginStatus {
+    string name = 1;
+  }
+
+  // Since 1.24.
+  message ShowPlugin {
     string name = 1;
   }
 
@@ -2375,6 +2382,8 @@ message Answer {
     // for its base_rev.
     WorkspaceSnapshot workspace = 85;
     QuickTerminalPane quick_terminal = 120;
+    // Since 1.24.
+    PluginDescription plugin_description = 121;
   }
 }
 
@@ -2505,6 +2514,32 @@ message PluginReport {
   // For an EPHEMERAL plugin, when it ends, in milliseconds since the Unix epoch on the daemon's
   // clock; absent for one with no such time. Since 1.23.
   optional uint64 expires_at_ms = 46;
+  // Since 1.24. The plugin's declared summary, when it has one.
+  string summary = 65;
+}
+
+// Since 1.24.
+message PluginDescription {
+  PluginReport report = 1;
+  optional string manifest_toml = 2;
+  string api = 3;
+  string repository = 4;
+  repeated PluginRegistration registrations = 5;
+  repeated PluginLinkRule link_rules = 6;
+  repeated PluginSourceFile files = 7;
+}
+
+// Since 1.24.
+message PluginRegistration {
+  string kind = 1;
+  string name = 2;
+  string at = 3;
+}
+
+// Since 1.24.
+message PluginSourceFile {
+  string path = 1;
+  string source = 2;
 }
 
 // Since 1.23.

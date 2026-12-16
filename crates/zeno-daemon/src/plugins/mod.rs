@@ -129,6 +129,7 @@ pub(crate) enum Asked {
     },
     RunCommand(commands::Invocation),
     Status(String),
+    Show(String),
     Disable {
         name: String,
         all_user: bool,
@@ -171,6 +172,7 @@ impl Asked {
             S::ListPluginCommands(_) => Asked::ListCommands,
             S::RunPluginCommand(asked) => Asked::RunCommand(asked.into()),
             S::PluginStatus(asked) => Asked::Status(asked.name),
+            S::ShowPlugin(asked) => Asked::Show(asked.name),
             S::DisablePlugin(asked) => {
                 Asked::Disable { name: asked.name, all_user: asked.all_user }
             }

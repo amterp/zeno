@@ -479,6 +479,7 @@ fn relay_allows(
             Some(
                 Asked::ListPlugins(_)
                 | Asked::PluginStatus(_)
+                | Asked::ShowPlugin(_)
                 | Asked::DisablePlugin(_)
                 | Asked::EnablePlugin(_)
                 | Asked::ForgetPlugin(_)

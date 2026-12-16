@@ -902,6 +902,7 @@ impl Session {
                 | S::ListPluginCommands(_)
                 | S::RunPluginCommand(_)
                 | S::PluginStatus(_)
+                | S::ShowPlugin(_)
                 | S::DisablePlugin(_)
                 | S::EnablePlugin(_)
                 | S::ForgetPlugin(_)

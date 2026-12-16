@@ -131,6 +131,7 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                     | S::ListPluginActions(_)
                     | S::ListPluginCommands(_)
                     | S::PluginStatus(_)
+                    | S::ShowPlugin(_)
                     | S::Schedule(proto::ScheduleRequest {
                         ask: Some(
                             proto::schedule_request::Ask::List(_)

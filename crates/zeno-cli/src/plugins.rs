@@ -6,6 +6,7 @@
 
 mod commands;
 mod logs;
+mod show;
 pub(crate) use commands::{command, command_catalog, root_help};
 
 use std::cmp::Reverse;
@@ -38,6 +39,12 @@ pub(crate) fn run(
     let path = match task {
         PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
         PluginTask::Logs(asked) => return logs::run(asked, environment, json, out, errors),
+        PluginTask::Show { name, daemon } => {
+            return match show::run(name, daemon.as_deref(), environment, json, out) {
+                Ok(()) => 0,
+                Err(trouble) => crate::report(&trouble, json, errors),
+            };
+        }
         PluginTask::Reload { name, all } => {
             let asked = crate::reload::Headless {
                 all: *all,
@@ -177,6 +184,16 @@ fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Troubl
     Ok(vec![Target::local(environment)?])
 }
 
+fn selected_targets(
+    daemon: Option<&str>,
+    environment: &BTreeMap<String, String>,
+) -> Result<Vec<Target>, Trouble> {
+    match daemon {
+        Some(named) => resolve_daemon(Some(named), None, false, environment).map(|one| vec![one]),
+        None => targets(environment),
+    }
+}
+
 /// How long `zeno window` waits on every daemon's plugins together.
 const TROUBLE_PATIENCE: Duration = Duration::from_millis(500);
 
@@ -312,6 +329,7 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
             all_ephemeral: *all_ephemeral,
         }),
         PluginTask::Check(_)
+        | PluginTask::Show { .. }
         | PluginTask::Test { .. }
         | PluginTask::Logs(_)
         | PluginTask::Reload { .. } => {
@@ -508,6 +526,7 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                 }
             }
             PluginTask::Check(_)
+            | PluginTask::Show { .. }
             | PluginTask::Test { .. }
             | PluginTask::Logs(_)
             | PluginTask::Reload { .. } => {}
@@ -525,6 +544,9 @@ fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
         said.push(format!("replaces the {} copy", source_kind_word(report.shadows())));
     }
     said.extend(lifetime(report));
+    if !report.summary.is_empty() {
+        said.push(report.summary.clone());
+    }
     let problem = if report.problem.is_empty() {
         String::new()
     } else {
@@ -730,6 +752,7 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "daemon": socket,
         "name": report.name,
         "version": report.version,
+        "summary": report.summary,
         "source": source_kind_word(report.source()),
         "package": (!report.package.is_empty()).then_some(&report.package),
         "health": health(report),

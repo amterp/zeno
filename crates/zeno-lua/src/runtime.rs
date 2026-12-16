@@ -4459,6 +4459,15 @@ impl Runtime {
         self.env.log(LogLevel::Info, event, record);
     }
 
+    pub fn source_in_layer(&self, id: &PluginId, layer: Layer) -> Option<&PluginSource> {
+        let matches = |source: &&PluginSource| source.id() == id && source.layer == layer;
+        self.slots
+            .iter()
+            .map(|slot| &slot.source)
+            .find(matches)
+            .or_else(|| self.sources.iter().find(matches))
+    }
+
     pub fn status(&self) -> Vec<PluginStatus> {
         let mut statuses: Vec<PluginStatus> = self.shadowed.iter().map(not_running).collect();
         for slot in self.slots.iter().filter(|slot| !self.evaluates(&slot.source)) {
