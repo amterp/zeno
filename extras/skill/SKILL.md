@@ -14,5 +14,7 @@ file or your memory disagree, the reference is right.
 
 - `zeno docs` lists the topics.
 - `zeno docs agents` and `zeno docs msg`: read both before you start or message an agent.
+- For `pane compact`, per-pane thresholds (`pane compaction`), and the compaction nudge
+  (`nudge_at`, formerly `compact_nudge_at`), see `zeno docs agents` and `zeno docs harnesses`.
 - `zeno docs canvas` covers showing a document or web page in a pane.
 - `zeno docs schedule` covers running a command later, or being woken at a set time.

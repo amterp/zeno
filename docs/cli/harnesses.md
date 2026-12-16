@@ -116,8 +116,8 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
   cannot tell a name you gave from one Codex chose, and takes neither.
 - **Compacted when asked**: `zeno pane compact`, or `compact_at` in the config file, types the
   harness's compact command at the agent's prompt once it is idle and the prompt is empty, as a
-  ring is typed: `/compact <focus>` for Claude Code, and `/compact` for Codex, which takes no
-  focus and sends words after it to the model as a message, so Zeno refuses a focus for it.
+  ring is typed. Claude Code and Antigravity accept an optional focus after `/compact`.
+  Codex sends words after `/compact` to the model as a message, so Zeno refuses a focus for it.
   Needs no adapter, though `compact_at` acts on the context its adapter reports. Codex's adapter
   reports the context a compaction left as it finishes, since no turn ends after one. OpenCode's
   `/compact` runs only on a second Return, the first taking it from the list of commands, so
