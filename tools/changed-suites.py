@@ -39,6 +39,19 @@ EVERYTHING = (
 )
 SWIFT = ("Sources/", "Tests/", "Package.swift", "Package.resolved", "include/", "proto/zeno.proto")
 GATE = ("dev", "tools/")
+# The gate skips the checks that launch the app or render through a real libghostty surface.
+CONTRACT = (
+    "crates/zeno-contract/", "Tests/ZenoMacTests/SurfaceGUITests.swift",
+    "Sources/zeno/", "Sources/ZenoRenderer/", "Package.swift",
+    "Sources/ZenoMac/CanvasView.swift", "Sources/ZenoMac/DaemonLocation.swift",
+    "Sources/ZenoMac/LaunchRequest.swift", "Sources/ZenoMac/PaneSurface.swift",
+    "Sources/ZenoMac/PaneSurfaces.swift", "Sources/ZenoMac/SurfaceView.swift",
+    "Sources/ZenoMac/TerminalBridge.swift", "Sources/ZenoMac/WKCanvasBrowser.swift",
+    "Sources/ZenoMac/WindowOpening.swift", "Sources/ZenoMac/Windows.swift",
+    "Sources/ZenoMac/ZenoWindow.swift", "crates/zeno-bridge/", "crates/zeno-daemon-launch/",
+    "deps/ghostty.pin", "deps/ghostty-patches/", "packaging/Zeno.icns",
+    "packaging/zeno-daemon-data/bin/", "packaging/zeno-release.entitlements",
+)
 # No suite reads these. Some are checked by a tier or a step that is not a suite.
 NO_SUITE = (
     ".claude/", ".fencil/", ".github/", ".gitignore", ".kan/", ".swift-format", "AGENTS.md", "CLAUDE.md",
@@ -180,6 +193,7 @@ class Workspace:
 class Selection:
     def __init__(self, workspace, files):
         self.files = sorted(files)
+        self.contract_paths = [path for path in self.files if under(path, CONTRACT)]
         # Suite to why it was chosen: crates, then Swift and the gate's own tests.
         self.rust = {}
         self.swift = None
@@ -442,6 +456,7 @@ def main():
         "swift": selection.swift is not None,
         "gate": list(selection.gate),
         "count_skipped": count_skipped,
+        "contract_paths": selection.contract_paths,
     }))
 
 

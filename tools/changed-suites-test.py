@@ -127,6 +127,27 @@ def the_shell_runs_swift_alone():
         expect([path], exactly=set(), swift=True)
 
 
+def contract_paths_remind_without_changing_headless_suite_selection():
+    paths = [
+        "Sources/ZenoMac/LaunchRequest.swift",
+        "Sources/ZenoMac/PaneSurface.swift",
+        "Sources/ZenoRenderer/Renderer.swift",
+        "Sources/zeno/main.swift",
+        "Tests/ZenoMacTests/SurfaceGUITests.swift",
+        "crates/zeno-contract/tests/launch.rs",
+        "deps/ghostty.pin",
+        "packaging/Zeno.icns",
+        "packaging/zeno-daemon-data/bin/zeno",
+        "packaging/zeno-release.entitlements",
+    ]
+    assert chosen(*paths, "docs/testing.md").contract_paths == sorted(paths)
+    assert chosen(paths[-1]).suites() == {}
+    assert chosen(*paths[:5]).swift is not None
+    assert "zeno-contract" in chosen("crates/zeno-contract/tests/launch.rs").rust
+    assert chosen("Tests/ZenoMacTests/LaunchRequestTests.swift", "dev", "docs/testing.md",
+                  "crates/zeno-cli/src/dial.rs").contract_paths == []
+
+
 READ_EVERY_TOOL = {"jobserver-test.py", "changed-suites-test.py"}
 EVERY_GATE_TEST = {Path(test).name for test in changed.GATE_TESTS}
 
@@ -296,6 +317,7 @@ CHECKS = [
     the_schemas_run_both_sides_of_them,
     the_corpus_runs_every_driver,
     the_shell_runs_swift_alone,
+    contract_paths_remind_without_changing_headless_suite_selection,
     the_gate_runs_the_tests_of_what_changed,
     a_tool_no_test_names_runs_all_of_them,
     every_test_of_the_gate_is_one_it_runs,

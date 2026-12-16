@@ -743,8 +743,8 @@ fn check_skipped(language, skipped, found, cure):
 // What --changed chose to run (tools/changed-suites.py), having printed why: `rust`, the packages
 // whose tests run; `modules`, when only some modules of a test binary run, which; `swift`, whether that
 // suite does; `gate`, the tests of the gate's own tools that run; `count_skipped`, whether the change can
-// have altered how many Rust tests are skipped; and `base`, the commit the change is measured from. Ends
-// the run when it cannot choose.
+// have altered how many Rust tests are skipped; `contract_paths`, changes that warrant running the
+// contract tier; and `base`, the commit the change is measured from. Ends the run when it cannot choose.
 fn choose_suites(since):
     from = since == "" ? [] : ["--since", since]
     stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
@@ -2245,6 +2245,8 @@ if test:
     report_tests()
 if changed:
     print(green("\n✓ ok: what changed since {chosen.base}. The gate is ./dev."))
+    if not contract and len(chosen.contract_paths) > 0:
+        print(yellow("Before landing, run ./dev --contract in a logged-in macOS GUI session. Contract coverage affected by {chosen.contract_paths[0]}."))
 else if stress:
     print(green("\n✓ ran. A test that failed is a test to fix, and no verdict on this commit."))
 else:
