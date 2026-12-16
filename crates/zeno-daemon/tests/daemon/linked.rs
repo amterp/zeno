@@ -1675,6 +1675,62 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     assert!(refused.answer.reason.contains("no link"), "{}", refused.answer.reason);
 }
 
+#[test]
+fn a_plugin_post_to_the_person_waits_for_its_home_link_to_register() {
+    let near = daemon();
+    let hold = near.root().join("hold-far-peer-registration");
+    let mut far = Daemon::start_detecting_with(&[(
+        "ZENO_DAEMON_PEER_REGISTRATION_HOLD",
+        hold.to_str().unwrap(),
+    )]);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    cut(holding, &mut near_log, &mut far_log, 1);
+    far.kill();
+    far.restart();
+
+    std::fs::write(&hold, "").unwrap();
+    let _holding = link(&near, &far, &mut near_log, 2);
+    let mut control = far.connect();
+    let mut logging = following(&far);
+    let init = r#"
+zeno.on("msg.posted", function(ev)
+  if ev.entry.post.body ~= "trigger" then return end
+  local intent = zeno.post{
+    to = "@human", operation = "at-link-start", body = "from the linked plugin",
+    give_up_after = "30s",
+  }
+  zeno.log.info("submitted", { outcome = intent.outcome or "pending" })
+end)
+"#;
+    crate::pushed_plugins::pushed(
+        &mut control,
+        vec![crate::pushed_plugins::init_lua(init)],
+        &serde_json::Value::Null,
+    );
+    let trigger = named("trigger");
+    join(&mut control, &trigger, "trigger", "test");
+    join(&mut control, &named("reader"), "reader", "test");
+    expect(&mut control, post(&trigger, Some("test"), &[], "trigger"), proto::Outcome::Done);
+    let submitted = r#""event":"plugin.user.submitted""#;
+    let lines = logging.logged_until(submitted, LINKING);
+    let answer = &lines.iter().find(|line| line.line.contains(submitted)).unwrap().line;
+    assert!(answer.contains(r#""outcome":"pending""#), "{answer}");
+
+    std::fs::remove_file(&hold).unwrap();
+    let done = |line: &str| {
+        line.contains(r#""event":"verb.ended""#) && line.contains(r#""operation":"at-link-start""#)
+    };
+    let lines = logging.logged_matching_until(done, LINKING);
+    let ending = &lines.iter().find(|line| done(&line.line)).unwrap().line;
+    assert!(ending.contains(r#""outcome":"done""#), "{ending}");
+    let person = msg_request::Caller::default();
+    let (posted, _) = read(&mut near.connect(), &person);
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert!(posted[0].ends_with(": from the linked plugin"), "{posted:?}");
+}
+
 /// The human on the app's machine pauses, resumes and deletes a group kept on the dialed one,
 /// as from the sidebar: the near daemon refuses each as kept elsewhere and carries it there,
 /// where it is done as the human, and the answer comes back in the near machine's names. A

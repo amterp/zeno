@@ -94,7 +94,8 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             None => here(),
         },
         Intent::Post { about: None, .. } if intent.tells_person() => {
-            messages::human_home_elsewhere(shared).map_or_else(here, |machine| linked(&machine))
+            // A remembered home lets the verb wait for its link without needing the pane feed.
+            messages::human_home_elsewhere(shared).map_or_else(here, Ok)
         }
         Intent::Post { .. } if intent.tells_person() => {
             intent.pane().and_then(far).map_or_else(here, Ok)
