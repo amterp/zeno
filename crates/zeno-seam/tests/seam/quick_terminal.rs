@@ -161,6 +161,7 @@ fn the_quick_terminal_uses_the_workstation_even_when_another_daemon_has_focus() 
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p2".to_string(),
         daemon_id: "other".to_string(),
+        without_waiting: false,
     })));
     toggle();
     let shown = window();

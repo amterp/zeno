@@ -29,6 +29,7 @@ fn dropped_paths_are_typed_escaped_into_the_pane_they_landed_on() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p2".into(),
         daemon_id: "local".into(),
+        without_waiting: false,
     })));
 
     assert_ok(&drop_on("p1", &["/Users/me/My Shots/it's (1).png", "/tmp/plain.txt"]));

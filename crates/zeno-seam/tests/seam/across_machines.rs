@@ -536,6 +536,7 @@ fn a_pane_is_reached_by_its_name_and_a_shared_name_by_its_machine() {
     let refused = refusal(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: "twin".to_string(),
+        without_waiting: false,
     }));
     assert!(
         refused.contains(&format!("@laptop ({on_laptop})"))
@@ -546,6 +547,7 @@ fn a_pane_is_reached_by_its_name_and_a_shared_name_by_its_machine() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: "twin@laptop".to_string(),
+        without_waiting: false,
     })));
     until(
         "the keyboard to reach the laptop's twin",
@@ -560,6 +562,7 @@ fn a_focus_moves_the_keyboard_to_the_named_machine(on_laptop: &str, on_devenv: &
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: on_laptop.to_string(),
+        without_waiting: false,
     })));
     until(
         "the keyboard to reach the laptop's pane, on the laptop",
@@ -609,6 +612,7 @@ fn a_zoom_fills_the_named_machines_region(on_laptop: &str, on_devenv: &str) {
         assert_ok(&answer(request::Payload::FocusPane(FocusPane {
             daemon_id: String::new(),
             pane_id: pane.to_string(),
+            without_waiting: false,
         })));
     };
     zoom();
@@ -1616,6 +1620,7 @@ fn put_the_keyboard_back(on_devenv: &str) {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: on_devenv.to_string(),
+        without_waiting: false,
     })));
     until(
         "the keyboard to be back on the devenv",
@@ -1826,6 +1831,7 @@ fn a_pane_no_machine_holds_is_blamed_on_no_machine() {
     let refused = refusal(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: "p000000000".to_string(),
+        without_waiting: false,
     }));
 
     assert!(

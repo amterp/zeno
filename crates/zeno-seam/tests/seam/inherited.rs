@@ -122,6 +122,7 @@ fn a_window_opened_on_somebody_elses_session_can_reach_all_of_it() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id,
         pane_id: pane_id.clone(),
+        without_waiting: false,
     })));
     until(
         "the window to surface the pane nothing was showing",

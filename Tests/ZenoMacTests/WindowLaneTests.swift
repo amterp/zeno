@@ -395,6 +395,38 @@ struct WindowLaneTests {
     await until("\(action.name) being answered") { answered }
   }
 
+  @Test("a pane its daemon must bring on screen is gone to off the main thread, guarded")
+  func goingToAPaneThatWaitsLeavesTheMainThread() async {
+    let waits = PaneKey(daemon: "remote", pane: "pane-waits")
+    let core = HeldCore(
+      keyboard: a, hidden: [waits.pane],
+      holding: {
+        if case .focusPane(let focus) = $0.payload { !focus.withoutWaiting } else { false }
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    core.movesByHand = 3
+
+    Core.focus(daemonID: waits.daemon, paneID: waits.pane)
+    await until("the focus reaching the core off the main thread") { core.sent.count == 2 }
+    let (asked, sent) = (core.sent[0].focusPane, core.sent[1])
+    #expect(asked.withoutWaiting && asked.paneID == waits.pane)
+    #expect(sent.focusPane.paneID == waits.pane && !sent.focusPane.withoutWaiting)
+    #expect(sent.hasKeyboardUnlessMovedSince && sent.keyboardUnlessMovedSince == 3)
+    #expect(core.answered == 1, "the focus that waits was answered before the person let go")
+  }
+
+  @Test("a pane the core can reach without its daemon is focused at once, and only once")
+  func aPaneThatNeedsNoDaemonIsFocusedInline() async {
+    let core = HeldCore(keyboard: a)
+    seam(core)
+    Core.focus(shownPane: b.pane, daemonID: b.daemon)
+    await settled()
+    #expect(core.sent.count == 1)
+    #expect(core.sent.first?.focusPane.withoutWaiting == true)
+    #expect(core.sent.first?.focusPane.paneID == b.pane)
+  }
+
   @Test(
     "an action the core moves the keyboard for carries the moves counted at its press",
     arguments: Guarded.all)
@@ -508,21 +540,20 @@ struct Relative: Sendable, CustomTestStringConvertible {
 
 /// A way of bringing a pane on screen with the keyboard on it.
 enum Revealing: CaseIterable, Sendable {
-  case showPane, showHelpers, reopen, goToHiddenPane, restoreFloat
+  case showPane, showHelpers, reopen, restoreFloat
 
   @MainActor func act(_ pane: PaneKey) {
     switch self {
     case .showPane: Core.showPane(daemonID: pane.daemon, paneID: pane.pane)
     case .showHelpers: Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane)
     case .reopen: Core.reopenPane(pane: pane.pane, window: "") { _ in }
-    case .goToHiddenPane: Core.focus(daemonID: pane.daemon, paneID: pane.pane)
     case .restoreFloat: Core.changeFloating(.restore, pane: pane) { _ in }
     }
   }
 
   func isFirstRequest(_ request: Zeno_Request) -> Bool {
     switch (self, request.payload) {
-    case (.showPane, .showPane), (.goToHiddenPane, .showPane), (.reopen, .reopenPane),
+    case (.showPane, .showPane), (.reopen, .reopenPane),
       (.restoreFloat, .setFloatingPane):
       true
     case (.showHelpers, .showHelpers(let show)): !show.takeFocus
@@ -704,6 +735,16 @@ private final class HeldCore: Dispatcher, @unchecked Sendable {
       } else {
         response.window = Zeno_Window()
       }
+      return (try? response.serializedBytes()) ?? []
+    }
+    if case .focusPane(let focus) = request.payload, focus.withoutWaiting,
+      hidden.contains(focus.paneID)
+    {
+      var waits = Zeno_FocusWaits()
+      waits.daemonID = focus.daemonID
+      waits.paneID = focus.paneID
+      response.focusWaits = waits
+      lock.withLock { returned += 1 }
       return (try? response.serializedBytes()) ?? []
     }
     if holding(request) {

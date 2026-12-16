@@ -2464,6 +2464,11 @@ message ReconnectSsh {
 message FocusPane {
   string daemon_id = 2;
   string pane_id = 1;
+
+  // When reaching the pane would wait on its daemon - bringing its hidden tab back, restoring
+  // it from minimized or raising it above another float - move nothing and answer FocusWaits.
+  // What the shell sends from its main thread, which must not wait on a daemon.
+  bool without_waiting = 3;
 }
 
 // Steps this window's keyboard through the panes it is showing.
@@ -2508,6 +2513,13 @@ message FocusTabRelative {
 message FocusRosterRelative {
   // `next` or `previous`, as FocusTabRelative's.
   string direction = 1;
+}
+
+// What a focus sent `without_waiting` answers when reaching its pane would wait on the pane's
+// daemon. Nothing moved; the shell asks again where waiting holds nobody up.
+message FocusWaits {
+  string daemon_id = 1;
+  string pane_id = 2;
 }
 
 // How many times a request has moved a window's keyboard by hand, answered with KeyboardMoves:
@@ -3007,6 +3019,7 @@ message Response {
     TerminalLinkUrl terminal_link_url = 145;
     CopyModeResult copy_mode_result = 150;
     KeyboardMoves keyboard_moves = 151;
+    FocusWaits focus_waits = 152;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

@@ -600,6 +600,12 @@ fn route(
         request::Payload::FocusPane(focus) => {
             match target(window, &focus.daemon_id, &focus.pane_id) {
                 Ok(target) => match &target.pane {
+                    Some(pane)
+                        if focus.without_waiting
+                            && session::focus_waits(window, &target.daemon, pane) =>
+                    {
+                        focus_waits(&target.daemon, pane)
+                    }
                     Some(pane) => placed(
                         session::focus_unless_moved(window, &target.daemon, pane, since)
                             .map(|()| Response::ok()),
@@ -2893,6 +2899,17 @@ fn focus_asking(window: WindowId, since: Option<u64>) -> Response {
         None => proto::Asking::default(),
     };
     Response { payload: Some(response::Payload::Asking(went)) }
+}
+
+/// What a focus sent `without_waiting` answers for a pane it would have to wait on its daemon to
+/// reach.
+fn focus_waits(daemon: &DaemonId, pane: &PaneId) -> Response {
+    Response {
+        payload: Some(response::Payload::FocusWaits(proto::FocusWaits {
+            daemon_id: daemon.to_string(),
+            pane_id: pane.to_string(),
+        })),
+    }
 }
 
 fn focus_history(window: WindowId, forward: bool) -> Response {

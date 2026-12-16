@@ -430,6 +430,7 @@ fn choosing_a_pane_that_is_not_there_leaves_the_human_reading() {
     let refused = answer(request::Payload::FocusPane(FocusPane {
         daemon_id: "local".to_string(),
         pane_id: "p404".to_string(),
+        without_waiting: false,
     }));
     assert!(
         matches!(refused.payload, Some(response::Payload::Failure(_))),
@@ -448,6 +449,7 @@ fn another_pane_with_the_keyboard_leaves_the_conversation_visible_and_unread() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: "local".to_string(),
         pane_id: "p1".to_string(),
+        without_waiting: false,
     })));
     until_shown("window-1", "");
     assert_eq!(view("window-1").keyboard_pane_id, "p1");

@@ -2164,31 +2164,42 @@ public enum Core {
 
   /// Points this window's keyboard at a pane the window is drawing: a click on it.
   ///
-  /// Sent at once and waited for, so what is typed next reaches the pane clicked. The core asks
-  /// no daemon about a pane a window shows.
+  /// Sent at once and waited for, so what is typed next reaches the pane clicked. A minimized
+  /// float, or one under another float, is reached as `focus(daemonID:paneID:)` reaches it.
   @MainActor
   public static func focus(shownPane paneID: String, daemonID: String) {
-    var focus = Zeno_FocusPane()
-    focus.daemonID = daemonID
-    focus.paneID = paneID
-    var request = Zeno_Request()
-    request.focusPane = focus
-    sendMovingKeyboard(request, ofAnyWindow: true)
+    focus(PaneKey(daemon: daemonID, pane: paneID))
   }
 
   /// Points this window's keyboard at a pane wherever it is: a row, a banner, a notification.
-  ///
-  /// A hidden pane has to be brought back by its daemon first, so that goes off the main thread
-  /// as Show Pane does. Any other is focused at once, as a click on it is.
   @MainActor
   public static func focus(daemonID: String, paneID: String) {
-    var named = Zeno_Request()
-    address(&named)
-    if isHidden(paneID, window: named.window) {
-      showPane(daemonID: daemonID, paneID: paneID)
-    } else {
-      focus(shownPane: paneID, daemonID: daemonID)
-    }
+    focus(PaneKey(daemon: daemonID, pane: paneID))
+  }
+
+  /// Focuses a pane at once, when the core can without asking its daemon. A pane whose daemon
+  /// has to bring its tab back, restore it or raise it first is gone to off the main thread.
+  @MainActor
+  private static func focus(_ pane: PaneKey) {
+    var focus = Zeno_FocusPane()
+    focus.daemonID = pane.daemon
+    focus.paneID = pane.pane
+    focus.withoutWaiting = true
+    var request = Zeno_Request()
+    request.focusPane = focus
+    if case .focusWaits = sendMovingKeyboard(request, ofAnyWindow: true) { goToPane(pane) }
+  }
+
+  /// Goes to a pane its daemon has to bring on screen first, through the lane. The core moves the
+  /// keyboard once the daemon has answered, unless somebody has moved it since the press.
+  @MainActor
+  private static func goToPane(_ pane: PaneKey) {
+    var focus = Zeno_FocusPane()
+    focus.daemonID = pane.daemon
+    focus.paneID = pane.pane
+    var request = Zeno_Request()
+    request.focusPane = focus
+    act("Go to Pane", request, movesKeyboard: true, guardsKeyboard: true) { _ in }
   }
 
   /// Shows a group to the human: its banner's Open Conversation, the folded banners' count, the
@@ -2998,11 +3009,6 @@ public enum Core {
     request.readKeyboardMoves = Zeno_ReadKeyboardMoves()
     guard case .keyboardMoves(let moves) = send(request, through: dispatcher) else { return nil }
     return moves.byHand
-  }
-
-  private static func isHidden(_ pane: String, window: String) -> Bool {
-    guard let shown = read(window: window, through: dispatcher) else { return false }
-    return shown.roster.hidden.contains { tab in tab.panes.contains { $0.paneID == pane } }
   }
 
   /// Sends, at once, a request by which the person moves a window's keyboard themselves.

@@ -121,6 +121,7 @@ fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: p2.daemon_id.clone(),
         pane_id: p2.pane_id.clone(),
+        without_waiting: false,
     })));
     until(
         "picking p2 to bring it back with the keyboard",

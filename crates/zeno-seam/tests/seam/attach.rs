@@ -369,6 +369,7 @@ fn a_pane_no_region_shows_can_still_be_reached() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: elsewhere.clone(),
+        without_waiting: false,
     })));
 
     // One machine's part still, retargeted rather than added: switching tabs on the daemon you
@@ -396,6 +397,7 @@ fn a_pane_no_region_shows_can_still_be_reached() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: home.clone(),
+        without_waiting: false,
     })));
     until(
         "the window to come back to the tab it started on",
@@ -481,6 +483,7 @@ fn zoom_follows_the_keyboard() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        without_waiting: false,
     })));
     until(
         "the zoom to follow the keyboard onto the other pane",
@@ -552,6 +555,7 @@ fn zooming_two_tiles_shares_the_tree_for_focus_resize_and_even() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        without_waiting: false,
     })));
     assert_eq!(latest_view().unwrap().zoomed_pane_ids, [SECOND, FIRST]);
     until(
@@ -809,6 +813,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        without_waiting: false,
     })));
     until(
         "focus move to show FIRST",
@@ -911,6 +916,7 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: SECOND.to_string(),
+        without_waiting: false,
     })));
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
         pane_id: FIRST.to_string(),
@@ -944,6 +950,7 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        without_waiting: false,
     })));
     until(
         "FIRST to be zoomed with keyboard on FIRST",

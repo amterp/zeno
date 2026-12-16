@@ -154,6 +154,7 @@ fn the_omni_bar_finds_a_pane_in_another_window_by_its_callsign() {
         request::Payload::FocusPane(FocusPane {
             daemon_id: first.daemon_id.clone(),
             pane_id: first.pane_id.clone(),
+            without_waiting: false,
         }),
     )));
     until(

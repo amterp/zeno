@@ -1432,8 +1432,8 @@ the sheet that confirms closing an agent, instead of reading the pane the window
 window that closes takes its waiting requests with it. Creation is the exception: a split or new tab keeps its empty target for the core to resolve, because a
 split that lands beside the pane clicked meanwhile destroys nothing.
 
-**A slow answer never takes the keyboard back.** Show Pane, Show Helpers, Reopen and going to a
-hidden pane are sent with `take_focus` off, and restoring a minimized float focuses it the same
+**A slow answer never takes the keyboard back.** Show Pane, Show Helpers and Reopen are sent
+with `take_focus` off, and restoring a minimized float focuses it the same
 way. When the answer arrives, the shell focuses the pane in the same main-thread step that
 checks whether the keyboard moved, and skips the focus if the person moved it since the press or
 the answer to a request sent later has moved it: a reopen answered after a later split leaves
@@ -1454,8 +1454,11 @@ back unless a helper was hidden in between.
 
 **Navigation stays synchronous**, because typed input after a navigation must reach the pane
 navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a
-click on a terminal and focusing any pane the window shows are sent inline, as are Clear Screen
-and Reset Terminal. None waits on a daemon, with the exceptions below. Numbered chords are
+click on a terminal and focusing any pane are sent inline, as are Clear Screen and Reset
+Terminal. None waits on a daemon, with the exceptions below. Focusing a pane is sent
+`without_waiting`: when its daemon must bring its hidden tab back, restore it from minimized or
+raise it above another float first, the core moves nothing and answers `FocusWaits`, and the
+shell sends the focus again through the lane, guarded by the count of moves by hand as above. Numbered chords are
 cancelled by the core, which disarms on any request that changes something, and that holds only
 while requests enter the core in the order they were made. A lane request no longer enters at
 its press, so the shell sends the chord's end inline before it queues one.
@@ -1465,11 +1468,10 @@ a restart is sent without waiting for the program to exit, so the core can hear 
 order. A reopen still holds back a later request for "the keyboard's" pane, which is the pane it
 brings back.
 
-Three gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
-inline, stepping the agent list onto a hidden helper row brings its tab back inline, and so does
-Show Helpers' second request when a helper was hidden after the first. And when helpers sit
-in several tabs, some already shown, Show Helpers focuses the first tab's helper where it used
-to focus the first one it brought back.
+Two gaps remain. Stepping the agent list onto a hidden helper row brings its tab back inline,
+and so does Show Helpers' second request when a helper was hidden after the first. And when
+helpers sit in several tabs, some already shown, Show Helpers focuses the first tab's helper
+where it used to focus the first one it brought back.
 
 Conversation paging, pause and posts, including banner replies, use a separate serial queue so
 a post cannot pass an earlier pause. A queued conversation post keeps its message box pending,

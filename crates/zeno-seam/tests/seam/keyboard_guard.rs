@@ -11,8 +11,9 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CreateTab, Event, FocusPane, OpenWindow, ReadKeyboardMoves, Request, Response, RosterChanged,
-    SplitPane, Startup, ViewChanged, event, request, response,
+    CenteredFloat, CreateTab, Event, FocusPane, FocusWaits, HidePane, OpenWindow,
+    ReadKeyboardMoves, Request, Response, RosterChanged, SetFloatingPane, SplitPane, Startup,
+    ViewChanged, event, request, response, set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_harness::{Daemon, until};
@@ -70,6 +71,114 @@ fn a_late_focus_moves_nothing_after_a_click_and_counts_as_no_move_by_hand() {
     assert_ok(&answer(focus_pane(&first), Some(late)));
     assert_eq!(keyboard().as_deref(), Some(first.as_str()), "an unmoved focus did not go");
     assert_eq!(moves(), late, "a guarded focus was counted as a move by hand");
+}
+
+#[test]
+fn a_minimized_float_is_not_restored_by_a_focus_that_may_not_wait() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let float = made(answer(split(), None));
+    change_float(&float, set_floating_pane::Change::Float(CenteredFloat {}));
+    change_float(&float, set_floating_pane::Change::Minimized(true));
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()));
+
+    assert_eq!(waits(&float), Some(float.clone()), "a minimized float was not said to wait");
+    assert_eq!(
+        keyboard().as_deref(),
+        Some(first.as_str()),
+        "a focus that waits moved the keyboard"
+    );
+    assert_eq!(minimized(&float), Some(true), "a focus that may not wait restored the float");
+
+    assert_eq!(waits(&first), None, "a shown pane was said to wait");
+    assert_ok(&answer(focus_pane(&float), Some(moves())));
+    assert_eq!(keyboard().as_deref(), Some(float.as_str()), "the focus sent to wait did not go");
+    assert_eq!(minimized(&float), Some(false));
+}
+
+#[test]
+fn a_float_under_another_is_not_raised_by_a_focus_that_may_not_wait() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let back = made(answer(split(), None));
+    change_float(&back, set_floating_pane::Change::Float(CenteredFloat {}));
+    let beside_first = request::Payload::SplitPane(SplitPane {
+        pane_id: first,
+        side: "right".to_string(),
+        take_focus: true,
+        ..SplitPane::default()
+    });
+    let front = made(answer(beside_first, None));
+    change_float(&front, set_floating_pane::Change::Float(CenteredFloat {}));
+    assert_eq!(keyboard().as_deref(), Some(front.as_str()));
+
+    assert_eq!(waits(&back), Some(back.clone()), "a float under another was not said to wait");
+    assert_eq!(keyboard().as_deref(), Some(front.as_str()));
+    assert_eq!(waits(&front), None, "the front float was said to wait");
+}
+
+#[test]
+fn a_hidden_pane_is_not_brought_back_by_a_focus_that_may_not_wait() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let hidden = made(answer(split(), None));
+    assert_ok(&answer(
+        request::Payload::HidePane(HidePane { pane_id: hidden.clone(), ..HidePane::default() }),
+        None,
+    ));
+    until(
+        "the pane to be hidden",
+        || is_hidden(&hidden),
+        || format!("the last roster: {:?}", latest_roster()),
+    );
+
+    assert_eq!(waits(&hidden), Some(hidden.clone()), "a hidden pane was not said to wait");
+    assert!(is_hidden(&hidden), "a focus that may not wait brought the pane back");
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()));
+}
+
+/// The pane a focus sent `without_waiting` says it would wait on, or `None` when it went.
+fn waits(pane: &str) -> Option<String> {
+    let asked = request::Payload::FocusPane(FocusPane {
+        pane_id: pane.to_string(),
+        without_waiting: true,
+        ..FocusPane::default()
+    });
+    match answer(asked, None).payload {
+        Some(response::Payload::FocusWaits(FocusWaits { pane_id, .. })) => Some(pane_id),
+        Some(response::Payload::Ok(_)) => None,
+        other => panic!("a focus that may not wait answered {other:?}"),
+    }
+}
+
+fn change_float(pane: &str, change: set_floating_pane::Change) {
+    assert_ok(&answer(
+        request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: pane.to_string(),
+            change: Some(change),
+            ..SetFloatingPane::default()
+        }),
+        None,
+    ));
+}
+
+fn minimized(pane: &str) -> Option<bool> {
+    latest_view()?.floating.iter().find_map(|float| {
+        let leaf = float.leaf.as_ref()?;
+        crate::view::leaves(leaf)
+            .iter()
+            .any(|(_, id)| id == pane)
+            .then(|| float.placement.as_ref().is_some_and(|placement| placement.minimized))
+    })
+}
+
+fn is_hidden(pane: &str) -> bool {
+    latest_roster().is_some_and(|roster| {
+        roster.hidden.iter().any(|tab| tab.panes.iter().any(|held| held.pane_id == pane))
+    })
 }
 
 fn split() -> request::Payload {

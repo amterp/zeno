@@ -241,6 +241,20 @@ pub(crate) fn keyboard_moves_by_hand() -> u64 {
     poison::lock(&SESSION, "session").keyboard_moves_by_hand
 }
 
+/// Whether [`focus`] on this pane would wait on its daemon before moving the keyboard: to bring
+/// its hidden tab back, to restore it from minimized, or to raise it above another float.
+pub(crate) fn focus_waits(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> bool {
+    let key = PaneKey::new(daemon, pane);
+    if poison::lock(&SESSION, "session").window_floating(&key).is_some() {
+        return false;
+    }
+    if is_hidden(daemon, pane) {
+        return true;
+    }
+    let reaching = reaching(asked, &key);
+    reaching.minimized || reaching.lowered
+}
+
 /// Where a pane is shown, and what its daemon must change for the keyboard to reach it there.
 struct Reaching {
     tab: Option<TabId>,

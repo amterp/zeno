@@ -110,12 +110,14 @@ fn image_completion_uses_its_original_pane_and_precedes_held_typing() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p1".into(),
         daemon_id: "local".into(),
+        without_waiting: false,
     })));
     let id = prepare();
     let held_send = send_behind_paste("p1", "AFTER", true);
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p2".into(),
         daemon_id: "local".into(),
+        without_waiting: false,
     })));
     send("p2", "OTHER", false);
     until(
@@ -395,6 +397,7 @@ fn an_upload_blocked_on_writes_does_not_block_another_panes_input() {
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p1".into(),
         daemon_id: "local".into(),
+        without_waiting: false,
     })));
     let id = prepare();
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();

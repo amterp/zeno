@@ -108,9 +108,9 @@ pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
 pub(crate) use navigation::{
     Resolved, a_window_is_open, address, address_panes, ask_for_window, cannot_open_onto, disarm,
-    focus, focus_pane_at, focus_tab, focus_unless_moved, going_to, keyboard_moves_by_hand,
-    note_keyboard_moved_by_hand, press_numbered_chord, raise, resolve, step, step_in_roster,
-    step_tab, walk_focus,
+    focus, focus_pane_at, focus_tab, focus_unless_moved, focus_waits, going_to,
+    keyboard_moves_by_hand, note_keyboard_moved_by_hand, press_numbered_chord, raise, resolve,
+    step, step_in_roster, step_tab, walk_focus,
 };
 pub(crate) mod arrangements;
 mod partners;

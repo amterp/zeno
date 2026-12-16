@@ -50,6 +50,7 @@ fn a_republish_that_changes_nothing_sends_the_shell_nothing() {
         assert_ok(&answer(request::Payload::FocusPane(FocusPane {
             daemon_id: daemon_id.clone(),
             pane_id: pane_id.clone(),
+            without_waiting: false,
         })));
     }
     // Then something that does change the view and not the roster, so the counts below are read
