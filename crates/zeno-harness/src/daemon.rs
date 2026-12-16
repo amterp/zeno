@@ -159,33 +159,38 @@ pub fn built_daemon() -> PathBuf {
 /// linked beside it. The gate builds all four, so a remote install in a test sends the daemon
 /// and CLI from the same commit as the test.
 pub fn built_linux_daemons() -> PathBuf {
-    let native = built_daemon();
-    let profile = native.parent().expect("a daemon is in a profile directory");
-    let target = profile.parent().expect("a profile directory is in a target directory");
-    let name = profile.file_name().expect("a profile directory has a name");
-    let carried = PathBuf::from(format!("{ROOT}/linux-daemons-{}", std::process::id()));
-    for (build, triple) in [
-        ("linux-x86_64", "x86_64-unknown-linux-musl"),
-        ("linux-aarch64", "aarch64-unknown-linux-musl"),
-    ] {
-        let daemon = target.join(triple).join(name).join("zeno-daemon");
-        assert!(
-            daemon.is_file(),
-            "no zeno-daemon at {}.\n  Impact: a remote install has nothing to send.\n  Fix: \
-             run ./dev -b, which cross-builds both Linux daemons.",
-            daemon.display()
-        );
-        let directory = carried.join(build);
-        std::fs::create_dir_all(&directory).expect("the test root is writable");
-        for (built, name) in
-            [(daemon, "zeno-daemon"), (target.join(triple).join(name).join("zeno"), "zeno")]
-        {
-            let link = directory.join(name);
-            let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(&built, &link).expect("the test root is writable");
-        }
-    }
-    carried
+    static CARRIED: OnceLock<PathBuf> = OnceLock::new();
+    CARRIED
+        .get_or_init(|| {
+            let native = built_daemon();
+            let profile = native.parent().expect("a daemon is in a profile directory");
+            let target = profile.parent().expect("a profile directory is in a target directory");
+            let name = profile.file_name().expect("a profile directory has a name");
+            let carried = PathBuf::from(format!("{ROOT}/linux-daemons-{}", std::process::id()));
+            for (build, triple) in [
+                ("linux-x86_64", "x86_64-unknown-linux-musl"),
+                ("linux-aarch64", "aarch64-unknown-linux-musl"),
+            ] {
+                let daemon = target.join(triple).join(name).join("zeno-daemon");
+                assert!(
+                    daemon.is_file(),
+                    "no zeno-daemon at {}.\n  Impact: a remote install has nothing to send.\n  \
+                     Fix: run ./dev -b, which cross-builds both Linux daemons.",
+                    daemon.display()
+                );
+                let directory = carried.join(build);
+                std::fs::create_dir_all(&directory).expect("the test root is writable");
+                for (built, name) in
+                    [(daemon, "zeno-daemon"), (target.join(triple).join(name).join("zeno"), "zeno")]
+                {
+                    let link = directory.join(name);
+                    let _ = std::fs::remove_file(&link);
+                    std::os::unix::fs::symlink(&built, &link).expect("the test root is writable");
+                }
+            }
+            carried
+        })
+        .clone()
 }
 
 /// One daemon, one test. Stopped on drop, including when the test panics, and its root removed;
