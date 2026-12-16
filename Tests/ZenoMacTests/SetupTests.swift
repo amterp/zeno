@@ -66,6 +66,14 @@ struct SetupTests {
     #expect(rows[2].detail.contains("1: ⌥J"))
   }
 
+  @Test("the migration prompt points to both Ghostty locations and Zeno’s active config")
+  func promptUsesConfigurationLocations() {
+    let prompt = MigrationTool.ghostty.prompt(destination: "/scratch/custom/zeno.toml")
+    #expect(prompt.contains("~/.config/ghostty"))
+    #expect(prompt.contains("Application Support/com.mitchellh.ghostty"))
+    #expect(prompt.contains("/scratch/custom/zeno.toml"))
+  }
+
   @MainActor
   @Test("every step fits the sheet without an AppKit scroll view")
   func stepsFit() {

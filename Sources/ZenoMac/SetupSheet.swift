@@ -73,15 +73,17 @@ final class SetupModel {
   private var queuedTheme: String?
   private let command = SetupCommand()
   private let reload: @MainActor () -> Void
+  let appURL: URL?
 
   init(
-    bindings: [Core.Binding],
+    bindings: [Core.Binding], bundleURL: URL = Bundle.main.bundleURL,
     reload: @escaping @MainActor () -> Void = {
       Core.reloadConfig()
     }
   ) {
     self.bindings = bindings
     self.reload = reload
+    appURL = bundleURL.pathExtension == "app" ? bundleURL : nil
   }
 
   struct Feedback {
@@ -274,15 +276,25 @@ enum MigrationTool: String, CaseIterable, Identifiable {
   var id: Self { self }
 
   var prompt: String {
-    let path =
+    prompt(destination: configPath() ?? configuredPath())
+  }
+
+  func prompt(destination: String?) -> String {
+    let source =
       switch self {
-      case .ghostty: "~/.config/ghostty/config"
-      case .iterm: "~/Library/Preferences/com.googlecode.iterm2.plist"
-      case .tmux: "~/.tmux.conf"
-      case .wezterm: "~/.config/wezterm/wezterm.lua"
+      case .ghostty:
+        "Look for `config.ghostty` or `config` in `$XDG_CONFIG_HOME/ghostty` "
+          + "(or `~/.config/ghostty`) and `~/Library/Application Support/com.mitchellh.ghostty`."
+      case .iterm: "Read `~/Library/Preferences/com.googlecode.iterm2.plist`."
+      case .tmux: "Read `~/.tmux.conf`."
+      case .wezterm: "Read `~/.config/wezterm/wezterm.lua`."
       }
-    return "Run `zeno docs configuration`. Read my \(rawValue) settings in \(path). "
-      + "Copy supported font, theme, scrollback, and keyboard shortcut settings to "
-      + "~/.zeno/config.toml. Show me the diff before editing. Leave \(rawValue) unchanged."
+    let target =
+      destination.map { path in
+        "`\(path.replacingOccurrences(of: NSHomeDirectory() + "/", with: "~/", options: .anchored))`"
+      } ?? "Zeno’s active config file"
+    return "Run `zeno docs configuration`. \(source) "
+      + "Copy supported font, theme, scrollback, and keyboard shortcut settings to \(target). "
+      + "Show me the diff before editing. Leave \(rawValue) unchanged."
   }
 }
