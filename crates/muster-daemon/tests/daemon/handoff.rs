@@ -951,6 +951,29 @@ fn a_stop_signal_during_a_handoff_that_fails_stops_the_daemon_after_it() {
     }
 }
 
+#[test]
+fn a_refused_stop_leaves_the_daemon_serving_after_a_failed_handoff() {
+    let mut daemon =
+        daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "exit-before-ready,pause-before-refusal")]);
+    let (mut control, _input) = two_panes(&daemon);
+    let pids = pids_of_both(&mut control);
+    let old = daemon.pid();
+
+    let replacing = daemon.start_replacing(None);
+    assert_eq!(daemon.paused(), old.cast_signed(), "the old daemon has a refusal to send");
+    expect(
+        &mut control,
+        session(session_request::Request::Stop(session_request::Stop {})),
+        proto::Outcome::Refused,
+    );
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+    assert_eq!(snapshot(&mut control).panes.len(), pids.len());
+    the_same_shells_answer(&daemon, &pids, "after the stop was refused");
+}
+
 /// A new daemon whose predecessor dies after the commit keeps serving: it holds every pane by
 /// then, and nothing but it could.
 #[test]
