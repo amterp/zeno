@@ -685,7 +685,11 @@ fn a_sandboxed_codex_is_handed_its_message_by_its_hooks() {
         as_integrator(&zeno, &daemon, &["msg", "join", "--name", "integrator"]).status.success()
     );
     let body = format!("The word for today is {nonce}. Reply with it, and do not run any command.");
-    let posted = as_integrator(&zeno, &daemon, &["msg", "post", "--to", "worker", &body]);
+    let posted = as_integrator(
+        &zeno,
+        &daemon,
+        &["msg", "post", "--as", "integrator", "--to", "worker", &body],
+    );
     assert!(posted.status.success());
 
     let replied = until_turns(TURN, "the worker replying with the word", || {
