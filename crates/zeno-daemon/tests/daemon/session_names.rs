@@ -51,8 +51,14 @@ impl Pane {
     fn held() -> Pane {
         let daemon = Daemon::start_held();
         let mut control = daemon.connect();
-        make(&mut control, create("p1", in_new_tab("t1")));
-        daemon.run_agent("p1");
+        make(
+            &mut control,
+            proto::pane_request::Create {
+                command: Some(format!("exec '{}'", daemon.agent_path().display())),
+                ..create("p1", in_new_tab("t1"))
+            },
+        );
+        daemon.until_agent_started("p1", proto::AgentState::Idle);
         daemon.advance(QUIET);
         Pane { daemon, control }
     }

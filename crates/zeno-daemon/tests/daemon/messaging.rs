@@ -783,8 +783,14 @@ fn a_wait_ends_when_its_pane_closes_and_one_from_no_pane_does_not() {
 
 /// A pane's agent, running in `p1`, that has been through a turn, joined to `g` with a member `a`.
 fn agent_after_a_turn(daemon: &Daemon, control: &mut Control) -> msg_request::Caller {
-    make(control, create("p1", in_new_tab("t1")));
-    daemon.run_agent("p1");
+    make(
+        control,
+        proto::pane_request::Create {
+            command: Some(format!("exec '{}'", daemon.agent_path().display())),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
     daemon.set_agent_state("p1", proto::AgentState::Working);
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     let in_pane = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
