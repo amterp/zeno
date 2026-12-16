@@ -667,6 +667,74 @@
       }
     },
     {
+      "name": "a daemon that comes back does not paint a pane that went back to work done",
+      "why": "A reconnect takes back what the window reported seen and paints those finishes `done` again, which is right only while the agent is still idle. One that started working since is working: a list that read `done` over it told somebody the work was over while it went on (kan a_2x07yswZt).",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p1",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "visible": [
+              "local/w1:p2"
+            ]
+          },
+          {
+            "pane": "local/w1:p1",
+            "state": "working"
+          },
+          {
+            "reconnected": "local"
+          }
+        ]
+      },
+      "expect": {
+        "states": {
+          "local/w1:p1": "working"
+        },
+        "reported": [
+          "local/w1:p1"
+        ]
+      }
+    },
+    {
+      "name": "a busy state after a reconnect wins over a finish nobody has seen",
+      "why": "The window still holds an unseen finish from before the connection dropped, and the snapshot that comes back says the agent is working. The daemon clears a finish when its agent works again, so a busy state carrying one is a stale record, and painting it `done` would hide the work.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p2"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p1",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "reconnected": "local"
+          },
+          {
+            "pane": "local/w1:p1",
+            "state": "working",
+            "finished": true
+          }
+        ]
+      },
+      "expect": {
+        "states": {
+          "local/w1:p1": "working"
+        },
+        "reported": []
+      }
+    },
+    {
       "name": "a report the daemon refused is done again",
       "why": "A daemon handing its panes to another refuses every change, `Seen` included, and a handoff that then fails keeps the connection, so nothing reports the pane again. The daemon and every other window still say `done`; painting it `idle` here would be this window alone claiming the finish was seen.",
       "given": {

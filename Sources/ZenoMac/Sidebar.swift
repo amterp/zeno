@@ -401,8 +401,9 @@ public enum SidebarModel {
     /// A machine with something to say its panes cannot: unreachable, or holding nothing.
     case machine
     /// The caption over the panes no window shows: how many there are, how many of those are in
-    /// the state the caption's dot takes from them, and whether it is folded over them.
-    case hidden(panes: Int, urgent: Int, collapsed: Bool)
+    /// each state a folded caption counts (`tally`, empty while open), and whether it is folded
+    /// over them.
+    case hidden(panes: Int, tally: String, collapsed: Bool)
   }
 
   /// How loudly a pane's state asks for the person (Fencil `agent-list-rows`).
@@ -728,8 +729,9 @@ public enum SidebarModel {
   /// group is in the Conversations menus (`ConversationsMenu`; Fencil `conversations-menus`).
   ///
   /// **A folded Hidden caption draws none of its panes**, and says what it is folded over
-  /// instead: how many there are, and the dot of the most urgent state among them, so a hidden
-  /// agent that is blocked is still something the list shows.
+  /// instead: how many there are, how many are in each state worth counting, and the dot of the
+  /// most urgent state among them, so a hidden agent that is blocked is still something the list
+  /// shows.
   ///
   /// **A pane's nested helpers are pills on its own entry**, one each, helpers of helpers among
   /// them in one flat list, and `helpersOpen` holding the pane lists them under it a line apiece
@@ -892,7 +894,7 @@ public enum SidebarModel {
       rows.append(
         Row(
           kind: .hidden(
-            panes: states.count, urgent: states.filter { $0 == urgent }.count,
+            panes: states.count, tally: hiddenCollapsed ? tally(states) : "",
             collapsed: hiddenCollapsed),
           daemon: "", tab: "", pane: nil, label: "Hidden", subtitle: "",
           givenName: "", state: urgent ?? "", agent: nil, onScreen: false,
@@ -1045,14 +1047,28 @@ public enum SidebarModel {
     return path
   }
 
-  /// The state a folded caption's dot takes from the panes under it, or nil for none.
-  ///
   /// The states a folded caption says anything about, most urgent first: the three that ask for
   /// somebody in the order the core ranks them (`Alert`, in `crates/zeno-core/src/attention.rs`),
   /// then working. An idle or waiting agent asks nothing of somebody looking at a folded list, so
   /// it draws no dot there.
+  static let summarizedStates = ["blocked", "stuck", "crashed", "error", "done", "working"]
+
+  /// The state a folded caption's dot takes from the panes under it, or nil for none.
   public static func mostUrgent(_ states: [String]) -> String? {
-    ["blocked", "stuck", "crashed", "error", "done", "working"].first { states.contains($0) }
+    summarizedStates.first { states.contains($0) }
+  }
+
+  /// How many of `states` are in each of `summarizedStates`, most urgent first: `1 done · 1
+  /// working`, or empty for none.
+  ///
+  /// Every one of them rather than only the most urgent, because a count of the most urgent alone
+  /// reads `2 done` over two finished agents and two working ones, and somebody takes that to
+  /// mean the work is over.
+  public static func tally(_ states: [String]) -> String {
+    summarizedStates.compactMap { state in
+      let held = states.filter { $0 == state }.count
+      return held == 0 ? nil : "\(held) \(state)"
+    }.joined(separator: " · ")
   }
 
   /// What hovering a helper's pill says: its name and state, where it is, and who made it.
@@ -1065,14 +1081,11 @@ public enum SidebarModel {
   }
 
   /// What VoiceOver reads for an entry's pills, and what hovering their count says: `3 helpers`,
-  /// then how many are in each state that asks for somebody.
+  /// then the `tally` of their states.
   public static func helpersSummary(_ helpers: [HelperPill]) -> String {
     let count = helpers.count == 1 ? "1 helper" : "\(helpers.count) helpers"
-    let asking = ["blocked", "stuck", "crashed", "done"].compactMap { state -> String? in
-      let held = helpers.filter { $0.state == state }.count
-      return held == 0 ? nil : "\(held) \(state)"
-    }
-    return ([count] + asking).joined(separator: " · ")
+    let states = tally(helpers.map(\.state))
+    return states.isEmpty ? count : "\(count) · \(states)"
   }
 
   /// Which of a folded caption's panes get an icon, or of an entry's helpers a pill, when only
@@ -1097,18 +1110,18 @@ public enum SidebarModel {
   }
 
   /// What hovering a Hidden caption says, and what VoiceOver reads for it: `3 hidden panes ·
-  /// 1 blocked` while folded, nil while its rows say it themselves. A folded tab's caption says
+  /// 1 blocked · 1 working` while folded, nil while its rows say it themselves. A folded tab's caption says
   /// each pane it is folded over and that pane's state.
   public static func summary(of row: Row) -> String? {
     if row.folded {
       // One line per pane, so a folded tab can be read by hovering it.
       return row.foldedPanes.map { "\($0.name): \($0.state)" }.joined(separator: "\n")
     }
-    guard case .hidden(let panes, let urgent, let collapsed) = row.kind, collapsed else {
+    guard case .hidden(let panes, let tally, let collapsed) = row.kind, collapsed else {
       return nil
     }
     let count = panes == 1 ? "1 hidden pane" : "\(panes) hidden panes"
-    return row.state.isEmpty ? count : "\(count) · \(urgent) \(row.state)"
+    return tally.isEmpty ? count : "\(count) · \(tally)"
   }
 
   /// A pane row's second line: what a waiting agent waits on, which says more than its title

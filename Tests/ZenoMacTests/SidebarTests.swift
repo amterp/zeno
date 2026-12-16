@@ -756,7 +756,7 @@ struct SidebarTests {
 
     #expect(rows.map(\.label) == ["w1:t1", "w1:p1", "Hidden", "w1:p9"])
     let caption = rows[2]
-    #expect(caption.kind == .hidden(panes: 1, urgent: 0, collapsed: false))
+    #expect(caption.kind == .hidden(panes: 1, tally: "", collapsed: false))
     #expect(caption.isHiddenCaption && caption.isHeader && !caption.isDestination)
     #expect(caption.state.isEmpty, "an open caption's rows carry their own states")
     #expect(SidebarModel.accessories(of: caption) == [.disclosure(collapsed: false)])
@@ -794,11 +794,12 @@ struct SidebarTests {
     #expect(
       rows.map(\.label) == ["w1:t1", "w1:p1", "Hidden"], "a folded caption still drew its panes")
     let caption = rows[2]
-    #expect(caption.kind == .hidden(panes: 3, urgent: 1, collapsed: true))
+    #expect(
+      caption.kind == .hidden(panes: 3, tally: "1 blocked · 1 done · 1 working", collapsed: true))
     #expect(caption.state == "blocked", "a blocked hidden agent was lost behind the fold")
     #expect(
       SidebarModel.accessories(of: caption) == [.hiddenPanes(3), .disclosure(collapsed: true)])
-    #expect(SidebarModel.summary(of: caption) == "3 hidden panes · 1 blocked")
+    #expect(SidebarModel.summary(of: caption) == "3 hidden panes · 1 blocked · 1 done · 1 working")
 
     let open = SidebarModel.rows(roster: roster, agents: agents)
     #expect(open.map(\.label) == ["w1:t1", "w1:p1", "Hidden"] + ids)
@@ -851,8 +852,8 @@ struct SidebarTests {
     #expect(
       SidebarModel.details(of: entry.helpers[1]) == "w1:g1: Blocked 2m\n/src/g1\nmade by w1:h1")
     #expect(SidebarModel.details(of: entry.helpers[0]).hasPrefix("w1:h1: working\n"))
-    #expect(SidebarModel.helpersSummary(entry.helpers) == "3 helpers · 1 blocked")
-    #expect(SidebarModel.details(of: entry).contains("3 helpers · 1 blocked"))
+    #expect(SidebarModel.helpersSummary(entry.helpers) == "3 helpers · 1 blocked · 1 working")
+    #expect(SidebarModel.details(of: entry).contains("3 helpers · 1 blocked · 1 working"))
     // The pill's hover text shows a time though the entry's own lines show none, so the entry
     // counts as timed and a minute passing draws it again.
     #expect(SidebarModel.showsTime(in: entry), "a timed helper's hover text would go stale")
@@ -881,7 +882,7 @@ struct SidebarTests {
       tabs: base.tabs, machines: base.machines, numbering: base.numbering,
       hidden: [helpersTab, byHand])
     let rows = SidebarModel.rows(roster: both, agents: agents, hiddenCollapsed: true)
-    #expect(rows.last?.kind == .hidden(panes: 1, urgent: 0, collapsed: true))
+    #expect(rows.last?.kind == .hidden(panes: 1, tally: "", collapsed: true))
   }
 
   @Test("showing a helper tab keeps each helper line and its place under the parent")
@@ -1039,6 +1040,81 @@ struct SidebarTests {
     #expect(SidebarModel.mostUrgent(["working", "done"]) == "done")
     #expect(SidebarModel.mostUrgent(["idle", "working"]) == "working")
     #expect(SidebarModel.mostUrgent(["idle", "waiting", "unknown", "unreachable"]) == nil)
+  }
+
+  @Test("a folded summary counts every state worth counting, working included")
+  func aTallyCountsEveryStateWorthCounting() {
+    #expect(
+      SidebarModel.tally(["working", "done", "idle", "working", "done"]) == "2 done · 2 working")
+    #expect(
+      SidebarModel.tally(["working", "blocked", "error"]) == "1 blocked · 1 error · 1 working")
+    #expect(SidebarModel.tally(["idle", "waiting", "unknown", "unreachable"]).isEmpty)
+    #expect(SidebarModel.tally([]).isEmpty)
+  }
+
+  /// Seen on 0.24.0 (kan a_2x07yswZt): two working helpers, each with a finished helper of its own.
+  /// The line under their parent took its count from the two it made and counted the most urgent
+  /// state across all four, so it read `2 helpers · 2 done` while both were working. The pills
+  /// count the list they draw, and say how many are working beside how many are done.
+  @Test("a parent's helpers summary never reads done over helpers that are working")
+  func helpersSummaryKeepsWorkingHelpersInView() {
+    let key = { PaneKey(daemon: $0, pane: $1) }
+    let helper = { (daemon: String, id: String, parent: String) in
+      Roster.Pane(
+        key: PaneKey(daemon: daemon, pane: id), label: id, onScreen: false, parent: parent,
+        under: parent)
+    }
+    let helpersTab = tab(
+      "local", "w1:t2", place: 0,
+      panes: [
+        helper("local", "w1:h1", "w1:p1"), helper("devenv", "w1:h2", "w1:p1"),
+        helper("local", "w1:r1", "w1:h1"), helper("devenv", "w1:r2", "w1:h2"),
+      ])
+    let base = roster([tab("devenv", panes: [pane("devenv", "w1:p1")])])
+    let roster = Roster(
+      tabs: base.tabs, machines: base.machines, numbering: base.numbering, hidden: [helpersTab])
+    var agents: [PaneKey: PaneAgent] = [
+      key("local", "w1:h1"): "working", key("devenv", "w1:h2"): "working",
+      key("local", "w1:r1"): "done", key("devenv", "w1:r2"): "done",
+      // A reviewer closed earlier: its last state is still held, and no roster lists it.
+      key("local", "w1:r0"): "done",
+    ]
+
+    let entry = SidebarModel.rows(roster: roster, agents: agents)[1]
+    #expect(entry.helpers.map(\.name) == ["w1:h1", "w1:r1", "w1:h2", "w1:r2"])
+    #expect(SidebarModel.helpersSummary(entry.helpers) == "4 helpers · 2 done · 2 working")
+
+    // States the window holds from before its daemons came back are replaced as each arrives, and
+    // the entry is drawn again from what is held now.
+    agents[key("local", "w1:h1")] = "done"
+    agents[key("devenv", "w1:h2")] = "done"
+    let stale = SidebarModel.rows(roster: roster, agents: agents)
+    #expect(SidebarModel.helpersSummary(stale[1].helpers) == "4 helpers · 4 done")
+    agents[key("local", "w1:h1")] = "working"
+    agents[key("devenv", "w1:h2")] = "working"
+    let fresh = SidebarModel.rows(roster: roster, agents: agents)
+    #expect(SidebarModel.helpersSummary(fresh[1].helpers) == "4 helpers · 2 done · 2 working")
+    #expect(SidebarModel.changes(from: stale, to: fresh)?.redraw == IndexSet(integer: 1))
+  }
+
+  /// A folded Hidden caption keeps the dot of the most urgent state, since a finish nobody has
+  /// seen asks for somebody, and says how many are working beside it.
+  @Test("a folded Hidden caption over a finished and a working agent says both")
+  func aFoldedHiddenCaptionSaysWorkingBesideDone() {
+    let hiddenTab = tab(
+      "local", "w1:t9", place: 0,
+      panes: ["w1:p8", "w1:p9"].map { pane("local", $0, place: 0, press: 0) })
+    let base = roster([tab("local", panes: [pane("local", "w1:p1")])])
+    let roster = Roster(
+      tabs: base.tabs, machines: base.machines, numbering: base.numbering, hidden: [hiddenTab])
+    let agents: [PaneKey: PaneAgent] = [
+      PaneKey(daemon: "local", pane: "w1:p8"): "done",
+      PaneKey(daemon: "local", pane: "w1:p9"): "working",
+    ]
+
+    let caption = SidebarModel.rows(roster: roster, agents: agents, hiddenCollapsed: true)[2]
+    #expect(caption.state == "done")
+    #expect(SidebarModel.summary(of: caption) == "2 hidden panes · 1 done · 1 working")
   }
 
   /// The callsign is the pane's handle and stays in view through a rename, drawn ahead of the name in
