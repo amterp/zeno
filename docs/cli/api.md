@@ -453,6 +453,12 @@ Since 0.6. Returns the document bytes, kind, title, and revision. A canvas read 
 a missing pane as NOT_FOUND and a terminal as INVALID. Check Welcome's features before using
 any of the three canvas requests.
 
+Since 0.13, an HTML canvas includes `script_errors` once a window reports on the current revision.
+An empty report means the page loaded without errors. A report holds up to 20 distinct errors in
+order and says whether more were dropped. A URL canvas returns the address stored in
+`document.body` as a string in `url`. Welcome advertises `pane.read_canvas.script_errors` and
+`pane.read_canvas.url`.
+
 ### workspace.get
 
 Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, described under

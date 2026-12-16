@@ -291,15 +291,94 @@ fn the_api_opens_writes_and_reads_a_url_canvas() {
     let opened = client
         .ask(new_canvas(api::NewCanvas { document: Some(first.clone()), ..opening("web-1") }));
     let pane_id = made(&opened.answer, Outcome::Done).pane.clone();
-    assert_eq!(read(&mut client, &pane_id), api::CanvasRead { revision: 1, document: Some(first) });
+    assert_eq!(
+        read(&mut client, &pane_id),
+        api::CanvasRead {
+            revision: 1,
+            document: Some(first),
+            url: Some("https://example.com/docs".into()),
+            script_errors: None,
+        },
+    );
 
     let next = url("http://127.0.0.1:8080/");
     let written = client.ask(write_canvas(&pane_id, Some(next.clone())));
     assert_eq!(written.outcome(), Outcome::Done, "{:?}", written.answer);
-    assert_eq!(read(&mut client, &pane_id), api::CanvasRead { revision: 2, document: Some(next) });
+    assert_eq!(
+        read(&mut client, &pane_id),
+        api::CanvasRead {
+            revision: 2,
+            document: Some(next),
+            url: Some("http://127.0.0.1:8080/".into()),
+            script_errors: None,
+        },
+    );
 
     let bad = api::NewCanvas { document: Some(url("javascript:alert(1)")), ..opening("web-2") };
     refusal(client.ask(new_canvas(bad)), Refusal::Invalid);
+}
+
+#[test]
+fn the_api_reads_only_the_current_html_revisions_script_errors() {
+    let daemon = daemon();
+    let mut client = daemon.api();
+    let mut control = daemon.connect();
+    let html = api::CanvasDocument {
+        kind: api::CanvasKind::Html.into(),
+        ..document("Page", "<script>throw new Error('broken')</script>")
+    };
+    let opened = client
+        .ask(new_canvas(api::NewCanvas { document: Some(html.clone()), ..opening("script") }));
+    let pane_id = &made(&opened.answer, Outcome::Done).pane;
+    let before = read(&mut client, pane_id);
+    assert_eq!(before.script_errors, None);
+    assert_eq!(before.url, None);
+
+    let mut report = |report| {
+        let request = proto::ReportCanvasScriptErrors {
+            pane: pane_id.clone(),
+            revision: 1,
+            script_errors: Some(report),
+        };
+        expect(
+            &mut control,
+            session(proto::session_request::Request::ReportCanvasScriptErrors(request)),
+            proto::Outcome::Done,
+        );
+    };
+    report(proto::CanvasScriptErrors::default());
+    assert_eq!(read(&mut client, pane_id).script_errors, Some(api::CanvasScriptErrors::default()));
+
+    let message = "Error: broken";
+    let source = "https://example.com/app.js";
+    let (line, column) = (7, 9);
+    report(proto::CanvasScriptErrors {
+        errors: vec![proto::CanvasScriptError {
+            kind: proto::canvas_script_error::Kind::Exception.into(),
+            message: message.into(),
+            line,
+            column,
+            source: source.into(),
+        }],
+        truncated: true,
+    });
+    assert_eq!(
+        read(&mut client, pane_id).script_errors,
+        Some(api::CanvasScriptErrors {
+            errors: vec![api::CanvasScriptError {
+                kind: api::canvas_script_error::Kind::Exception.into(),
+                message: message.into(),
+                line,
+                column,
+                source: source.into(),
+            }],
+            truncated: true,
+        }),
+    );
+    assert_eq!(client.ask(write_canvas(pane_id, Some(html))).outcome(), Outcome::Done);
+    let next = read(&mut client, pane_id);
+    assert_eq!(next.revision, 2);
+    assert_eq!(next.script_errors, None);
 }
 
 #[test]
@@ -311,7 +390,10 @@ fn the_api_round_trips_a_body_at_the_canvas_limit() {
         .ask(new_canvas(api::NewCanvas { document: Some(large.clone()), ..opening("large") }));
     let pane_id = &made(&created.answer, Outcome::Done).pane;
     let read_back = read(&mut client, pane_id);
-    assert_eq!(read_back, api::CanvasRead { revision: 1, document: Some(large.clone()) });
+    assert_eq!(
+        read_back,
+        api::CanvasRead { revision: 1, document: Some(large.clone()), ..Default::default() },
+    );
 
     large.body.push(b'a');
     refusal(client.ask(write_canvas(pane_id, Some(large))), Refusal::Invalid);

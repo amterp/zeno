@@ -1149,6 +1149,7 @@ pub struct CanvasRead {
     /// An image's media type. Empty otherwise.
     pub image_type: String,
     pub title: String,
+    pub script_errors: Option<zeno_core::canvas::ScriptErrors>,
 }
 
 /// What a program's post says that a plugin's cannot.

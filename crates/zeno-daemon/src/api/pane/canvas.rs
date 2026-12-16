@@ -157,9 +157,17 @@ fn access(
                         })
                     }
                     proto::answer::Detail::CanvasRead(read) => {
+                        let url = read
+                            .document
+                            .as_ref()
+                            .filter(|document| document.kind() == proto::CanvasKind::Url)
+                            .and_then(|document| std::str::from_utf8(&document.body).ok())
+                            .map(str::to_owned);
                         api::answer::Detail::CanvasRead(api::CanvasRead {
                             revision: read.revision,
                             document: read.document.map(public_document),
+                            script_errors: read.script_errors.map(public_script_errors),
+                            url,
                         })
                     }
                     other => unreachable!("a canvas read or write cannot answer {other:?}"),
@@ -211,6 +219,34 @@ fn public_document(document: proto::CanvasDocument) -> api::CanvasDocument {
         body: document.body,
         image_type: document.image_type,
         title: document.title,
+    }
+}
+
+fn public_script_errors(report: proto::CanvasScriptErrors) -> api::CanvasScriptErrors {
+    use api::canvas_script_error::Kind as Public;
+    use proto::canvas_script_error::Kind as Internal;
+
+    api::CanvasScriptErrors {
+        errors: report
+            .errors
+            .into_iter()
+            .map(|error| {
+                let kind = match error.kind() {
+                    Internal::Unspecified => Public::Unspecified,
+                    Internal::Parse => Public::Parse,
+                    Internal::Exception => Public::Exception,
+                    Internal::Rejection => Public::Rejection,
+                };
+                api::CanvasScriptError {
+                    kind: kind.into(),
+                    message: error.message,
+                    line: error.line,
+                    column: error.column,
+                    source: error.source,
+                }
+            })
+            .collect(),
+        truncated: report.truncated,
     }
 }
 

@@ -1028,6 +1028,33 @@ message CanvasWritten {
 message CanvasRead {
   uint64 revision = 1;
   CanvasDocument document = 2;
+  // Since 0.13. Absent until a window reports on this revision of an HTML canvas.
+  CanvasScriptErrors script_errors = 3;
+  // Since 0.13. For a URL canvas, the address stored in document.body.
+  optional string url = 4;
+}
+
+// Since 0.13. An empty list means the window reported no errors.
+message CanvasScriptErrors {
+  // At most 20 distinct errors, oldest first.
+  repeated CanvasScriptError errors = 1;
+  bool truncated = 2;
+}
+
+message CanvasScriptError {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PARSE = 1;
+    KIND_EXCEPTION = 2;
+    KIND_REJECTION = 3;
+  }
+  Kind kind = 1;
+  string message = 2;
+  // One-based position in the script, or zero when unavailable.
+  uint32 line = 3;
+  uint32 column = 4;
+  // The script URL, or empty for the canvas document itself.
+  string source = 5;
 }
 
 // What a pane.new made.

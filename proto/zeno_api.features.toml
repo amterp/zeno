@@ -147,3 +147,13 @@ entry = "pane.new_canvas.show_in_sidebar"
 field = "zeno.api.Pane.show_in_sidebar"
 minor = 12
 entry = "pane.show_in_sidebar"
+
+[[fields]]
+field = "zeno.api.CanvasRead.script_errors"
+minor = 13
+entry = "pane.read_canvas.script_errors"
+
+[[fields]]
+field = "zeno.api.CanvasRead.url"
+minor = 13
+entry = "pane.read_canvas.url"

@@ -2690,11 +2690,36 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 let document = lua.create_table()?;
                 document.set("revision", read.revision)?;
                 document.set("kind", read.kind)?;
-                document.set("body", lua.create_string(&read.body)?)?;
+                let body = lua.create_string(&read.body)?;
+                if read.kind == "url" {
+                    document.set("url", body.clone())?;
+                }
+                document.set("body", body)?;
                 if !read.image_type.is_empty() {
                     document.set("image_type", read.image_type)?;
                 }
                 document.set("title", read.title)?;
+                if let Some(report) = read.script_errors {
+                    use zeno_core::canvas::ScriptErrorKind;
+
+                    let errors = lua.create_table_with_capacity(report.errors.len(), 0)?;
+                    for (index, error) in report.errors.into_iter().enumerate() {
+                        let entry = lua.create_table()?;
+                        let kind = match error.kind {
+                            ScriptErrorKind::Parse => "parse",
+                            ScriptErrorKind::Exception => "exception",
+                            ScriptErrorKind::Rejection => "rejection",
+                        };
+                        entry.set("kind", kind)?;
+                        entry.set("message", error.message)?;
+                        entry.set("line", error.line)?;
+                        entry.set("column", error.column)?;
+                        entry.set("source", error.source)?;
+                        errors.raw_set(index + 1, entry)?;
+                    }
+                    document.set("script_errors", errors)?;
+                    document.set("script_errors_truncated", report.truncated)?;
+                }
                 Ok((Value::Table(document), Value::Nil))
             }
             Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),

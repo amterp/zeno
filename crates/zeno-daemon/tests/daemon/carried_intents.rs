@@ -141,7 +141,8 @@ zeno.on("msg.posted", function(ev)
     local doc, why = zeno.canvas.read(pane)
     local reads = zeno.store:get("read") or {}
     if doc then
-      reads[#reads + 1] = "ok:" .. doc.revision .. ":" .. doc.kind .. ":" .. doc.title .. ":" .. doc.body
+      local report = doc.script_errors and ":" .. doc.script_errors[1].message or ""
+      reads[#reads + 1] = "ok:" .. doc.revision .. ":" .. doc.kind .. ":" .. doc.title .. ":" .. doc.body .. report
     else
       reads[#reads + 1] = "err:" .. why
     end
@@ -682,7 +683,8 @@ fn a_plugin_opens_and_reads_a_canvas_on_the_linked_machine() {
     tell(&mut near_control, "canvas f1 c1");
     assert_eq!(heard(&near, 1), ["c1:line:done:"]);
     let made = written(&near, "made", "the canvas it made", |made| made.len() == 2);
-    let held = snapshot(&mut far.connect());
+    let mut far_control = far.connect();
+    let held = snapshot(&mut far_control);
     let canvas = held.panes.iter().find(|pane| pane.pane == made[0]).expect("made on the far one");
     assert_eq!(canvas.callsign.as_deref(), Some(made[1].as_str()));
     assert_eq!(canvas.canvas().map(|canvas| canvas.revision), Some(1), "{canvas:?}");
@@ -709,10 +711,46 @@ fn a_plugin_opens_and_reads_a_canvas_on_the_linked_machine() {
         "err:cannot"
     );
 
-    cut(holding, &mut near_log, &mut far_log, 1);
+    let write_html = proto::pane_request::WriteCanvas {
+        pane: made[0].clone(),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Html.into(),
+            body: b"<script>throw 1</script>".to_vec(),
+            ..Default::default()
+        }),
+    };
+    expect(
+        &mut far_control,
+        pane(proto::pane_request::Request::WriteCanvas(write_html)),
+        proto::Outcome::Done,
+    );
+    let report = proto::ReportCanvasScriptErrors {
+        pane: made[0].clone(),
+        revision: 3,
+        script_errors: Some(proto::CanvasScriptErrors {
+            errors: vec![proto::CanvasScriptError {
+                kind: proto::canvas_script_error::Kind::Exception.into(),
+                message: "uncaught 1".into(),
+                ..Default::default()
+            }],
+            truncated: false,
+        }),
+    };
+    expect(
+        &mut far_control,
+        session(proto::session_request::Request::ReportCanvasScriptErrors(report)),
+        proto::Outcome::Done,
+    );
     tell(&mut near_control, &format!("read {} r4", made[0]));
     assert_eq!(
-        written(&near, "read", "disconnected far canvas read", |read| read.len() == 4)[3],
+        written(&near, "read", "far canvas script errors", |read| read.len() == 4)[3],
+        "ok:3:html::<script>throw 1</script>:uncaught 1"
+    );
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    tell(&mut near_control, &format!("read {} r5", made[0]));
+    assert_eq!(
+        written(&near, "read", "disconnected far canvas read", |read| read.len() == 5)[4],
         "err:unreachable"
     );
 }

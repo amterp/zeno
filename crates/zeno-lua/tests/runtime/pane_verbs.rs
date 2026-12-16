@@ -391,10 +391,73 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
             body: b"# Hi".to_vec(),
             image_type: String::new(),
             title: "Report".into(),
+            script_errors: None,
         },
     );
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
     assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
+}
+
+#[test]
+fn a_canvas_read_returns_the_stored_url_or_the_html_script_report() {
+    use zeno_core::canvas::{ScriptError, ScriptErrorKind, ScriptErrors};
+
+    let mut bench = Bench::running(
+        r#"
+zeno.action('read', { title = 'Read' }, function()
+  local web = zeno.canvas.read('otter')
+  assert(web.kind == "url" and web.url == "https://example.com/?test=1")
+  assert(web.url == web.body and web.script_errors == nil)
+  local html = zeno.canvas.read('heron')
+  assert(html.url == nil and html.script_errors_truncated)
+  local errors = html.script_errors
+  assert(#errors == 1)
+  local err = errors[1]
+  return table.concat({ err.kind, err.message, err.line, err.column, err.source }, '|')
+end)
+"#,
+    );
+    let web = bench.pane("otter");
+    let html = bench.pane("heron");
+    let mut recorded = bench.host.recorded();
+    recorded.canvases.insert(
+        web.id.clone(),
+        CanvasRead {
+            kind: "url",
+            body: b"https://example.com/?test=1".to_vec(),
+            title: "Web".into(),
+            revision: 1,
+            image_type: String::new(),
+            script_errors: None,
+        },
+    );
+    recorded.canvases.insert(
+        html.id.clone(),
+        CanvasRead {
+            kind: "html",
+            body: b"<script>Promise.reject('missing')</script>".to_vec(),
+            title: "Page".into(),
+            revision: 1,
+            image_type: String::new(),
+            script_errors: Some(ScriptErrors {
+                errors: vec![ScriptError {
+                    kind: ScriptErrorKind::Rejection,
+                    message: "missing".into(),
+                    line: 1,
+                    column: 17,
+                    source: "https://example.com/app.js".into(),
+                }],
+                truncated: true,
+            }),
+        },
+    );
+    drop(recorded);
+    let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
+    assert_eq!(
+        outcome.stdout.trim(),
+        "rejection|missing|1|17|https://example.com/app.js",
+        "{outcome:?}",
+    );
 }
 
 #[test]

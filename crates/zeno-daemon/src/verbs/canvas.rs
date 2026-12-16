@@ -157,7 +157,7 @@ pub(super) fn write(
 /// canvas, or fetched over the peer link from the daemon that does.
 pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
     if shared.lock().runs(pane) {
-        return read_local(shared, pane);
+        return from_proto(read_local(shared, pane)?);
     }
     let Some(reaching) = shared.api.linked.holding(pane) else {
         return Err(Reason::NoPane);
@@ -173,7 +173,7 @@ pub(crate) fn read_for(
     asked: &proto::peer_call::ReadCanvas,
 ) -> proto::peer_reply::Reply {
     match read_local(shared, &asked.pane) {
-        Ok(read) => proto::peer_reply::Reply::CanvasRead(Box::new(to_proto(read))),
+        Ok(read) => proto::peer_reply::Reply::CanvasRead(Box::new(read)),
         Err(reason) => proto::peer_reply::Reply::Refused(proto::peer_reply::Refused {
             code: reason.as_str().to_string(),
             ..Default::default()
@@ -181,7 +181,7 @@ pub(crate) fn read_for(
     }
 }
 
-fn read_local(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
+fn read_local(shared: &Shared, pane: &str) -> Result<proto::CanvasRead, Reason> {
     if !shared.lock().runs(pane) {
         return Err(Reason::NoPane);
     }
@@ -190,7 +190,7 @@ fn read_local(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
     canvas::serve(shared, pane_request::Request::ReadCanvas(asked), None, |answer| {
         read = match answer {
             Ok(reply) => match reply.detail.map(|detail| *detail) {
-                Some(proto::answer::Detail::CanvasRead(canvas)) => from_proto(canvas),
+                Some(proto::answer::Detail::CanvasRead(canvas)) => Ok(canvas),
                 _ => Err(Reason::Cannot),
             },
             Err(failure) if failure.reply.outcome == proto::Outcome::NotThere => {
@@ -218,26 +218,8 @@ fn from_proto(read: proto::CanvasRead) -> Result<CanvasRead, Reason> {
         body: document.body,
         image_type: document.image_type,
         title: document.title,
+        script_errors: read.script_errors.map(proto::canvas::decode_script_errors),
     })
-}
-
-fn to_proto(read: CanvasRead) -> proto::CanvasRead {
-    let kind = match read.kind {
-        "html" => proto::CanvasKind::Html,
-        "image" => proto::CanvasKind::Image,
-        "url" => proto::CanvasKind::Url,
-        _ => proto::CanvasKind::Markdown,
-    };
-    proto::CanvasRead {
-        revision: read.revision,
-        document: Some(proto::CanvasDocument {
-            kind: kind.into(),
-            body: read.body,
-            image_type: read.image_type,
-            title: read.title,
-        }),
-        script_errors: None,
-    }
 }
 
 type Work = Box<dyn FnOnce() + Send>;
