@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "in-progress",
   "created_at_millis": 1797430975722,
   "creator": "Alexander Terp",
   "description": "Owner selected the Fold direction from zeno-icon-studies (v2) to replace the inherited icon across Zeno. Replace packaging/icon.svg and packaging/icon-16.svg with the Fold mark (and macOS-aligned 16x16 simplified version), regenerate packaging/Zeno.icns and packaging/readme-icon.png via tools/make-icns.sh, and save high-resolution SVG and PNG brand renders (app icon at 1024px / 2048px, monochrome/light/dark lockups and wordmarks) in packaging/brand/ for reuse in docs, README, and demos. Source SVG lives in /Users/amterp/.gemini/antigravity-cli/brain/3a808804-9eee-4bc5-b570-b4f15cb50277/scratch/zeno-icon-studies-v2/index.html.",
   "id": "a_3IPrnhnvB",
-  "position": "a1",
+  "position": "Zj",
   "provenance": "approved",
   "title": "Adopt the Fold icon and brand assets for Zeno",
   "type": "enhancement",
-  "updated_at_millis": 1797430975722,
+  "updated_at_millis": 1797431237691,
   "history": [
-    {"field":"column","value":"next","at":1797430975722}
+    {"field":"column","value":"next","at":1797430975722},
+    {"field":"column","value":"in-progress","at":1797431237691}
   ]
 }
