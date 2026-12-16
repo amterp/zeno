@@ -25,6 +25,12 @@
       "body": "2026-12-15 trial at 8 threads (./dev --linux, arm64, --cpus 4, host load 11-48): run 1 on the tip with all three earlier flake fixes failed linked::a_stall_notice_waits_for_a_remote_poster_in_a_when_idle_group (Refused: worker is not in crew); the far poster could join before the far daemon registered the link. Fixed in the last two of (held registration reproduces it; the fixture now waits for msg.peer.linked). Daemon integration took 562.8 s and 575.8 s at 8 threads on this busy host. No second qualifying run, so the thread count is unchanged; next: two clean 8-thread trials from this tip.",
       "author": "Alexander Terp",
       "created_at_millis": 1797381439028
+    },
+    {
+      "id": "c_3I55Eew26",
+      "body": "Commits for the comment above: 569e24c50 (reproduction), 847ccfed3 (fixture fix).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797381443128
     }
   ],
   "created_at_millis": 1796748076394,
@@ -35,7 +41,7 @@
   "provenance": "agent-approved",
   "title": "CI's Linux shards could run more tests at once",
   "type": "enhancement",
-  "updated_at_millis": 1797381439028,
+  "updated_at_millis": 1797381443128,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796748076394},
     {"field":"column","value":"in-progress","at":1797290967095},
