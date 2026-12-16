@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IRDLayHA",
+      "body": "Landed on main: spanning::live_zoom drops recorded zooms held only by non-Connected parts across both View::of and tiles(), announce_stale republishes ViewChanged, and composition + seam disconnect tests pin the invariant; reviewed and re-reviewed clean by Codex gpt-6.2-sol high.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797434187109
+    }
+  ],
   "created_at_millis": 1791253725319,
   "creator": "Alexander Terp",
   "description": "Since 2026-10-05 a zoom in the region holding the keyboard covers every other region (crates/zeno-core/src/composition/view.rs built). If mirror() still returns a disconnected daemon's mirror, its stale zoom keeps the healthy machine's panes hidden, and unzooming goes to the dead daemon and is refused. Focusing the other region from the agent list reveals it. Speculative from review; check whether mirror() returns a disconnected daemon's mirror.",
   "id": "a_2cbxInJnk",
-  "position": "Zk",
+  "position": "YxH",
   "provenance": "agent-approved",
   "title": "Check: a zoom on a disconnected daemon's part keeps the other machines hidden",
   "type": "bug",
-  "updated_at_millis": 1797430964406,
+  "updated_at_millis": 1797434187455,
   "history": [
     {"field":"column","value":"backlog-lo","at":1791253725319},
-    {"field":"column","value":"in-progress","at":1797430925614}
+    {"field":"column","value":"in-progress","at":1797430925614},
+    {"field":"column","value":"review","at":1797434187455}
   ]
 }
