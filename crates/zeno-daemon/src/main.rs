@@ -262,8 +262,8 @@ fn run(
     let claim = claim(socket)?;
     // Only once the socket is this daemon's: the log beside it has one writer, and a second
     // daemon turned away must not touch it.
-    let unended = daemon_log::unended(socket);
     let log = DaemonLog::start(socket, false);
+    let unended = log.as_ref().and_then(|log| log.previous_unended());
     // Logged as daemon.failed on the way out, with the message saying what is missing.
     let data = data::Data::locate(data).map_err(Failure::Other)?;
     let listener = listen(socket)?;

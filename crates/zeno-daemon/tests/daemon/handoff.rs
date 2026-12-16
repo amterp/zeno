@@ -814,6 +814,10 @@ fn a_new_daemon_that_refuses_or_dies_at_any_step_leaves_the_old_one_serving() {
         still_serving(&daemon, control.welcome().instance);
         let check = checked_after_failure(&daemon);
         assert!(check.starts_with("the new daemon"), "{fault}: {check}");
+        let resumed = logged_by(&daemon, Some(daemon.pid().cast_signed()))
+            .into_iter()
+            .any(|record| record["event"] == "daemon.handoff.resumed");
+        assert!(resumed, "{fault}: the old daemon did not log that it resumed serving");
     }
 }
 

@@ -350,6 +350,10 @@ fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol
 
 fn resume_after_failure(shared: &Arc<Shared>) {
     shared.lock().resume_after_failed_handoff();
+    crate::daemon_log::lifecycle(
+        "daemon.handoff.resumed",
+        fields! { "socket" => shared.socket.path.display() },
+    );
     shared.messages().handing_over(false);
     // Plugins only once messages and the session take changes again, or the intents they held
     // frozen would be refused as a handoff's.

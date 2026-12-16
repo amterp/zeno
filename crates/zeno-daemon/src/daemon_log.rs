@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use prost::Message;
+use zeno_core::diagnostics::clock::format_iso8601;
 use zeno_core::diagnostics::log::{self, LogLevel, LogRecord, LogSink};
 use zeno_core::diagnostics::sink;
 use zeno_daemon_proto as proto;
@@ -147,7 +148,7 @@ fn both_files(path: &Path, mut between: impl FnMut()) -> std::io::Result<(Vec<u8
 }
 
 /// The last record of a log whose daemon never said it ended.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LastRecord {
     pub(crate) time: String,
     pub(crate) event: String,
@@ -158,68 +159,94 @@ struct Logged {
     time: String,
     pid: i32,
     event: String,
+    serving_pid: Option<String>,
+    last_record_at: Option<String>,
+    last_event: Option<String>,
 }
 
 const STARTED: &str = "daemon.started";
 const SERVING: &str = "daemon.handoff.serving";
+const RESUMED: &str = "daemon.handoff.resumed";
 const STOPPED: &str = "daemon.stopped";
 const FAILED: &str = "daemon.failed";
-/// The first record of a file the log was rotated into, by the daemon writing the log, so each
-/// file says whose run it continues after that run's start has been rotated away.
+/// A rotation carries the last serving PID and its last record into the new file. An empty
+/// `serving_pid` means no run was open. Older continuations use the writer PID.
 const CONTINUED: &str = "daemon.log.continued";
 
-/// The last record the daemon that last served `socket` wrote, when it ended without saying so:
-/// killed, crashed, or the machine went down under it. None when it stopped or failed in its own
-/// words, when the log does not say which daemon served, or when there is no log.
-///
-/// Read before this run's first record, by the daemon that holds the socket's lock.
-pub(crate) fn unended(socket: &Path) -> Option<LastRecord> {
-    let path = path_for(socket);
-    let ending = [path.clone(), rotated_path(&path)]
-        .iter()
-        .find_map(|file| ending_in(&String::from_utf8_lossy(&std::fs::read(file).ok()?)));
-    match ending {
-        Some(Ending::Unsaid(last)) => Some(last),
-        Some(Ending::Said | Ending::Unknown) | None => None,
+/// The daemon that last served, if it has no recorded ending.
+#[derive(Debug, PartialEq, Eq)]
+struct Running {
+    pid: i32,
+    last: LastRecord,
+}
+
+fn running_in_files(path: &Path) -> Option<Running> {
+    let mut scan = EndScan::default();
+    for file in [path.to_path_buf(), rotated_path(path)] {
+        if let Ok(bytes) = std::fs::read(file)
+            && let Some(ending) = scan.read(&String::from_utf8_lossy(&bytes))
+        {
+            return match ending {
+                Ending::Unsaid(run) => Some(run),
+                Ending::Said | Ending::Unknown => None,
+            };
+        }
     }
+    None
 }
 
 /// How the daemon that last served ended, as far as a log says.
 #[derive(Debug, PartialEq, Eq)]
 enum Ending {
     Said,
-    Unsaid(LastRecord),
-    /// No record says which daemon served: a log from before [`CONTINUED`] was written, rotated
-    /// past its run's start. Saying nothing beats sending somebody after a crash that was a stop.
+    Unsaid(Running),
+    /// A continuation record says there was no run known to be open at rotation.
     Unknown,
 }
 
-/// How the daemon that last served ended, by one file's text, or None for a file with no record
-/// in it, which says nothing either way.
-///
-/// The daemon that served is the one that wrote the newest [`STARTED`], [`SERVING`] or
-/// [`CONTINUED`], and it ended in its own words when a [`STOPPED`] or [`FAILED`] after that is
-/// its own, matched by pid. Any other daemon's ending is not: a successor that failed to take
-/// over leaves its `daemon.failed` in this log, and so does a start that failed before serving.
-fn ending_in(log: &str) -> Option<Ending> {
-    let mut ended = Vec::new();
-    let mut newest: Vec<(i32, LastRecord)> = Vec::new();
-    for line in log.lines().rev() {
-        let Ok(Logged { time, pid, event }) = serde_json::from_str(line) else { continue };
-        if !newest.iter().any(|(by, _)| *by == pid) {
-            newest.push((pid, LastRecord { time, event: event.clone() }));
-        }
-        match event.as_str() {
-            STOPPED | FAILED => ended.push(pid),
-            STARTED | SERVING | CONTINUED if ended.contains(&pid) => return Some(Ending::Said),
-            STARTED | SERVING | CONTINUED => {
-                let last = newest.into_iter().find(|(by, _)| *by == pid).map(|(_, last)| last);
-                return last.map(Ending::Unsaid);
+#[derive(Default)]
+struct EndScan {
+    ended: Vec<i32>,
+    newest: BTreeMap<i32, LastRecord>,
+}
+
+impl EndScan {
+    /// Scan backward to the newest record identifying the daemon that served. A failed
+    /// start or handoff can leave records from another PID, whose ending does not count.
+    fn read(&mut self, log: &str) -> Option<Ending> {
+        for line in log.lines().rev() {
+            let Ok(Logged { time, pid, event, serving_pid, last_record_at, last_event }) =
+                serde_json::from_str(line)
+            else {
+                continue;
+            };
+            if event == CONTINUED
+                && let Some(serving_pid) = serving_pid
+            {
+                let Ok(pid) = serving_pid.parse() else { return Some(Ending::Unknown) };
+                let last =
+                    last_record_at.zip(last_event).map(|(time, event)| LastRecord { time, event });
+                return self.ending(pid, last);
             }
-            _ => {}
+            if matches!(event.as_str(), STOPPED | FAILED) {
+                self.ended.push(pid);
+            }
+            let sets_serving = matches!(event.as_str(), STARTED | SERVING | RESUMED | CONTINUED);
+            self.newest.entry(pid).or_insert(LastRecord { time, event });
+            if sets_serving {
+                return self.ending(pid, None);
+            }
+        }
+        None
+    }
+
+    fn ending(&mut self, pid: i32, last: Option<LastRecord>) -> Option<Ending> {
+        if self.ended.contains(&pid) {
+            Some(Ending::Said)
+        } else {
+            self.newest.remove(&pid).or(last).map(|last| Ending::Unsaid(Running { pid, last }))
         }
     }
-    (!newest.is_empty()).then_some(Ending::Unknown)
 }
 
 /// The log of this process, for the records written whatever its level.
@@ -344,6 +371,11 @@ impl DaemonLog {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The prior serving daemon's last record, read before this daemon starts writing.
+    pub(crate) fn previous_unended(&self) -> Option<LastRecord> {
+        self.inner().file.running.as_ref().map(|run| run.last.clone())
+    }
+
     fn write(&self, record: &LogRecord) {
         self.write_then(record, false);
     }
@@ -357,7 +389,7 @@ impl DaemonLog {
         }
         inner.sealed = seal;
         if inner.withheld_from.is_none() {
-            inner.file.append(line.as_bytes());
+            inner.file.append(line.as_bytes(), Some(record));
         } else if let Some(file) = &mut inner.handing_over {
             let _ = file.write_all(line.as_bytes());
         }
@@ -402,6 +434,7 @@ impl DaemonLog {
     pub(crate) fn write_file(&self) {
         let mut inner = self.inner();
         let Some(from) = inner.withheld_from.take() else { return };
+        inner.file.running = running_in_files(&inner.file.path);
         let withheld: Vec<Arc<str>> = inner
             .kept
             .iter()
@@ -409,7 +442,7 @@ impl DaemonLog {
             .map(|(_, line)| Arc::clone(line))
             .collect();
         for line in withheld {
-            inner.file.append(format!("{line}\n").as_bytes());
+            inner.file.append(format!("{line}\n").as_bytes(), None);
         }
         if inner.handing_over.take().is_some() {
             let _ = std::fs::remove_file(handed_over_path(&inner.file.path));
@@ -432,7 +465,7 @@ impl DaemonLog {
         let _ = std::fs::remove_file(&path);
         let mut count = 0;
         for line in records.lines().filter(|line| !line.is_empty()) {
-            inner.file.append(format!("{line}\n").as_bytes());
+            inner.file.append(format!("{line}\n").as_bytes(), None);
             count += 1;
         }
         count
@@ -507,7 +540,7 @@ impl DaemonLog {
 impl Inner {
     fn append_raw(&mut self, line: &str) {
         if self.withheld_from.is_none() {
-            self.file.append(format!("{line}\n").as_bytes());
+            self.file.append(format!("{line}\n").as_bytes(), None);
         } else if let Some(file) = &mut self.handing_over {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }
@@ -565,18 +598,20 @@ struct Rotating {
     file: Option<File>,
     size: u64,
     limit: u64,
+    running: Option<Running>,
 }
 
 impl Rotating {
     fn open(path: PathBuf, limit: u64) -> Rotating {
         let mut rotating = Rotating::closed(path, limit);
+        rotating.running = running_in_files(&rotating.path);
         rotating.reopen();
         rotating
     }
 
     /// Opened at the first record appended.
     fn closed(path: PathBuf, limit: u64) -> Rotating {
-        Rotating { path, file: None, size: 0, limit }
+        Rotating { path, file: None, size: 0, limit, running: None }
     }
 
     /// Opens the file again, at the length it has: after a rotation that failed that is the
@@ -590,7 +625,7 @@ impl Rotating {
     /// Nowhere to report that any of this failed: it would be a record in this same file. So a
     /// failure costs records and never the bound. A file that would not open is tried again at
     /// the next record, and one that could not be moved aside is started over.
-    fn append(&mut self, line: &[u8]) {
+    fn append(&mut self, line: &[u8], record: Option<&LogRecord>) {
         let length = line.len() as u64;
         if self.file.is_none() {
             self.reopen();
@@ -603,7 +638,15 @@ impl Rotating {
             if self.size > 0 && self.size + length > self.limit {
                 return;
             }
-            let continued = sink::line(&this_process(CONTINUED, BTreeMap::new()));
+            let mut fields = BTreeMap::new();
+            if let Some(run) = &self.running {
+                fields.insert("serving_pid".to_string(), run.pid.to_string());
+                fields.insert("last_record_at".to_string(), run.last.time.clone());
+                fields.insert("last_event".to_string(), run.last.event.clone());
+            } else {
+                fields.insert("serving_pid".to_string(), String::new());
+            }
+            let continued = sink::line(&this_process(CONTINUED, fields));
             if let Some(file) = &mut self.file
                 && file.write_all(continued.as_bytes()).is_ok()
             {
@@ -614,6 +657,27 @@ impl Rotating {
             && file.write_all(line).is_ok()
         {
             self.size += length;
+            if let Some(record) = record {
+                self.observe(record);
+            }
+        }
+    }
+
+    fn observe(&mut self, record: &LogRecord) {
+        let event = record.event.as_str();
+        if matches!(event, STARTED | SERVING | RESUMED) {
+            let last =
+                LastRecord { time: format_iso8601(record.time_ms), event: record.event.clone() };
+            self.running = Some(Running { pid: record.pid, last });
+        } else if let Some(run) = &mut self.running
+            && run.pid == record.pid
+        {
+            if matches!(event, STOPPED | FAILED) {
+                self.running = None;
+            } else {
+                run.last.time = format_iso8601(record.time_ms);
+                run.last.event.clone_from(&record.event);
+            }
         }
     }
 }
@@ -745,9 +809,17 @@ mod tests {
         events.iter().map(|event| sink::line(&record(event))).collect()
     }
 
+    fn ending_in(log: &str) -> Option<Ending> {
+        EndScan::default().read(log)
+    }
+
+    fn unended(socket: &Path) -> Option<LastRecord> {
+        running_in_files(&path_for(socket)).map(|run| run.last)
+    }
+
     fn unsaid(log: &str) -> String {
         match ending_in(log) {
-            Some(Ending::Unsaid(last)) => last.event,
+            Some(Ending::Unsaid(run)) => run.last.event,
             other => panic!("expected a run that never said it ended, got {other:?}"),
         }
     }
@@ -786,8 +858,49 @@ mod tests {
     fn a_run_rotated_past_its_start_is_read_from_the_record_its_file_opens_with() {
         assert_eq!(unsaid(&lines(&[CONTINUED, "test.last"])), "test.last");
         assert_eq!(ending_in(&lines(&[CONTINUED, "test.work", STOPPED])), Some(Ending::Said));
-        assert_eq!(ending_in(&lines(&["test.first", "test.last"])), Some(Ending::Unknown));
-        assert_eq!(ending_in(&lines(&["test.work", STOPPED])), Some(Ending::Unknown));
+        assert_eq!(ending_in(&lines(&["test.first", "test.last"])), None);
+        assert_eq!(ending_in(&lines(&["test.work", STOPPED])), None);
+    }
+
+    #[test]
+    fn a_failed_start_can_rotate_the_log_without_hiding_the_previous_kill() {
+        let scratch = Scratch::new("failed-start-rotated");
+        let socket = scratch.0.join("daemon.sock");
+        let path = path_for(&socket);
+        let previous = by(&[(1, STARTED), (1, "test.last")]);
+        std::fs::write(&path, &previous).unwrap();
+
+        for _ in 0..3 {
+            let failed = DaemonLog::new(Rotating::open(path.clone(), previous.len() as u64));
+            failed.write(&this_process(FAILED, BTreeMap::new()));
+            assert!(rotated_path(&path).exists());
+            assert_eq!(unended(&socket).map(|last| last.event), Some("test.last".to_string()));
+        }
+        assert!(!std::fs::read_to_string(rotated_path(&path)).unwrap().contains(STARTED));
+    }
+
+    #[test]
+    fn a_successor_that_rotates_the_log_and_dies_leaves_the_old_daemons_stop_readable() {
+        let scratch = Scratch::new("rollback-rotated");
+        let socket = scratch.0.join("daemon.sock");
+        let path = path_for(&socket);
+        let predecessor = DaemonLog::new(Rotating::open(path.clone(), 2000));
+        predecessor.write(&record(STARTED));
+        predecessor.withhold_file();
+        let limit = std::fs::metadata(&path).unwrap().len();
+        let successor = DaemonLog::new(Rotating::closed(path.clone(), limit));
+        successor.withhold_file();
+        successor.write(&this_process("daemon.handoff.taking_over", BTreeMap::new()));
+        successor.write_file();
+        drop(successor);
+
+        assert!(rotated_path(&path).exists());
+        assert_eq!(unended(&socket).map(|last| last.event), Some(STARTED.to_string()));
+        predecessor.write_file();
+        predecessor.write(&record(RESUMED));
+        assert_eq!(unended(&socket).map(|last| last.event), Some(RESUMED.to_string()));
+        predecessor.write_then(&record(STOPPED), true);
+        assert_eq!(unended(&socket), None);
     }
 
     #[test]
@@ -795,13 +908,14 @@ mod tests {
         let scratch = Scratch::new("continued");
         let path = scratch.0.join("daemon.log");
         let log = DaemonLog::new(Rotating::open(path.clone(), 2000));
+        log.write(&record(STARTED));
         for index in 0..100 {
             log.write(&record(&format!("test.record.{index}")));
         }
         let current = std::fs::read_to_string(&path).unwrap();
         let first = current.lines().next().unwrap();
         assert!(first.contains(CONTINUED), "{first}");
-        assert!(first.contains(&format!("\"pid\":{}", std::process::id())), "{first}");
+        assert!(first.contains("\"serving_pid\":\"1\""), "{first}");
         assert!(matches!(ending_in(&current), Some(Ending::Unsaid(_))));
     }
 
