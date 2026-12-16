@@ -343,6 +343,10 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: Run Linux shard ${{ matrix.shard }}/3 (${{ matrix.arch.target }})
+        # The daemon's tests mostly wait rather than compute, so a shard runs more at once than
+        # the runner has cores. tools/linux-run/run passes RUST_* into the container.
+        env:
+          RUST_TEST_THREADS: "8"
         run: |
           set -euo pipefail
           tools/linux-run/ci \
