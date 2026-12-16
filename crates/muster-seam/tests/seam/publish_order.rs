@@ -6,7 +6,10 @@
 //! nothing ever corrects it: every later publish computes the same view the core remembers and
 //! sends nothing. Publishes run on daemon threads, the main thread and the watchdog's.
 
-use std::sync::Mutex;
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use muster::proto::{
@@ -14,8 +17,12 @@ use muster::proto::{
     event, request,
 };
 use muster::testing::assert_ok;
-use muster_harness::{Daemon, until};
+use muster_harness::{Daemon, PATIENCE, until};
 use prost::Message;
+
+const WORKERS: usize = 16;
+const PAIRS_PER_WORKER: usize = 300;
+const CHANGES: [&str; 2] = ["larger", "smaller"];
 
 #[test]
 fn the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last() {
@@ -25,7 +32,7 @@ fn the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last() {
     let daemon = Daemon::start_built();
     let state = daemon.muster_config().with_file_name("window.toml");
     muster::ffi::muster_set_event_callback(Some(note));
-    // With a run log, as every shipped build has one: its `view.region` lines are written
+    // With a run log, as every shipped build has one: its `view.published` lines are written
     // between settling a view and sending it, which is most of the time the two can be apart.
     let log = daemon.muster_config().with_file_name("run.jsonl");
     assert_ok(&answer(request::Payload::Startup(Startup {
@@ -46,19 +53,31 @@ fn the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last() {
 
     // Each thread leaves the size where it found it, so once all are done the window is back
     // at zero - and the last view sent had better say so.
-    let threads: Vec<_> = (0..16)
+    let completed = Arc::new(AtomicUsize::new(0));
+    let (worker, waiting) = mpsc::channel::<()>();
+    let threads: Vec<_> = (0..WORKERS)
         .map(|_| {
-            std::thread::spawn(|| {
-                for _ in 0..300 {
-                    for change in ["larger", "smaller"] {
+            let completed = Arc::clone(&completed);
+            let worker = worker.clone();
+            std::thread::spawn(move || {
+                let _worker = worker;
+                for _ in 0..PAIRS_PER_WORKER {
+                    for change in CHANGES {
                         assert_ok(&answer(request::Payload::AdjustFontSize(AdjustFontSize {
                             change: change.to_string(),
                         })));
+                        completed.fetch_add(1, Ordering::Relaxed);
                     }
                 }
             })
         })
         .collect();
+    // A worker drops its sender when it finishes or panics. The receiver can report progress
+    // while the gate can still capture the output.
+    drop(worker);
+    while waiting.recv_timeout(PATIENCE / 2) == Err(RecvTimeoutError::Timeout) {
+        report_progress(completed.load(Ordering::Relaxed));
+    }
     // Joined is enough: a font size change publishes before its dispatch returns, and publishes
     // settle and send one at a time, so every view these changes caused has been sent. A publish
     // from another thread after this one settles the current view, which changes nothing below.
@@ -79,6 +98,30 @@ fn the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last() {
     assert!(
         !last.contains("font_size_offset: 1") && !last.contains("font_size_offset: -1"),
         "every change was undone, and the shell was left holding an older view: {last}"
+    );
+}
+
+fn report_progress(completed: usize) {
+    let total = WORKERS * PAIRS_PER_WORKER * CHANGES.len();
+    let last_view = match SEEN.try_lock() {
+        Ok(seen) => {
+            let pane = seen
+                .1
+                .as_ref()
+                .and_then(|view| crate::view::find_pane(view, &view.keyboard_pane_id));
+            format!(
+                "{} views received, last font offset {:?}",
+                seen.0,
+                pane.map(|pane| pane.font_size_offset),
+            )
+        }
+        Err(error) => format!("last view unavailable ({error})"),
+    };
+    // Write to stderr directly so the gate can read this even if it kills libtest.
+    let _ = writeln!(
+        io::stderr(),
+        "publish order: waiting for font-size requests to finish, {completed}/{total} returned. \
+         {last_view}."
     );
 }
 
