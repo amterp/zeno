@@ -1191,7 +1191,7 @@ pub(crate) fn until_workspace(
     last
 }
 
-fn until_open_window(control: &mut Control, name: &str, tab: &str) {
+pub(crate) fn until_open_window(control: &mut Control, name: &str, tab: &str) {
     until_workspace(control, &format!("the daemon to show {tab} in {name}"), |workspace| {
         workspace.windows.iter().any(|window| {
             window.window_id == name && window.open && window.active_tab.as_deref() == Some(tab)
@@ -1324,6 +1324,7 @@ fn a_workspace_close_waits_for_the_shell_to_accept_it() {
     let daemon = Daemon::start_built();
     let (_first, second) = two_windows(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
+    until_open_window(&mut control, "window-2", &second);
     let before = quiet(&mut control);
     assert!(window(&before, "window-2").open);
 
@@ -1536,10 +1537,8 @@ fn local_focus_supersedes_an_unacknowledged_workspace_raise() {
     let daemon = Daemon::start_built();
     let (_first, second) = two_windows(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
-    let before = quiet(&mut control);
-    let held = window(&before, "window-2");
-    assert!(held.open);
-    assert_eq!(held.active_tab.as_deref(), Some(second.as_str()));
+    until_open_window(&mut control, "window-2", &second);
+    quiet(&mut control);
     change(&mut control, Ask::FocusWindow(ask::FocusWindow { window_id: "window-2".into() }));
     let raises = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
     until("the shell to receive a raise", || window_events("window-2", raises) == 1, String::new);

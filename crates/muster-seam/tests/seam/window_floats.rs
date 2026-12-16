@@ -20,8 +20,8 @@ use muster_harness::{Control, Daemon, until};
 
 use crate::workspace::{
     answer, bare, change, configured, focus_tab, get, in_window, keyboard_in, last_view, listed,
-    one_window, quiet, quiet_session, read_window, showing_in, start, two_windows, until_workspace,
-    window,
+    one_window, quiet, quiet_session, read_window, showing_in, start, two_windows,
+    until_open_window, until_workspace, window,
 };
 
 fn bounds(x_fraction: f32) -> FloatingBounds {
@@ -539,10 +539,8 @@ fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     let first = one_window(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
     let pane = a_second_pane("window-1");
-    let before = quiet(&mut control);
-    let held = window(&before, "window-1");
-    assert!(held.open);
-    assert_eq!(held.active_tab.as_deref(), Some(first.as_str()));
+    until_open_window(&mut control, "window-1", &first);
+    quiet(&mut control);
 
     change(
         &mut control,
