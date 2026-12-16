@@ -189,38 +189,78 @@ pub(crate) fn focus_unless_moved(
     pane: &PaneId,
     since: Option<u64>,
 ) -> Result<(), Refusal> {
-    let key = PaneKey::new(daemon, pane);
-    if let Some((over, moved)) = super::window_floats::focus(&key, since) {
+    go_to(asked, &PaneKey::new(daemon, pane), since, true).map(drop)
+}
+
+/// [`focus`], unless reaching the pane would wait on its daemon: to bring its hidden tab back,
+/// to restore it from minimized, or to raise it above another float. Answers whether it would,
+/// in which case nothing has changed. The shell sends a focus from the main thread this way and
+/// sends one that waits through the window's lane.
+pub(crate) fn focus_without_waiting(
+    asked: WindowId,
+    daemon: &DaemonId,
+    pane: &PaneId,
+) -> Result<bool, Refusal> {
+    go_to(asked, &PaneKey::new(daemon, pane), None, false)
+}
+
+/// Whether a request carrying `since` may still move the keyboard: no request has moved it by
+/// hand since that count was read. A request carrying none always may.
+pub(crate) fn keyboard_unmoved_since(since: Option<u64>) -> bool {
+    poison::lock(&SESSION, "session").keyboard_unmoved_since(since)
+}
+
+/// Reaches a pane and points the keyboard at it, answering whether it stopped because reaching
+/// it would wait on its daemon and `may_wait` is false. Each decision to ask the daemon reads the
+/// state that decides whether it is needed, so a pane hidden or minimized since the shell asked
+/// is not reached from the main thread.
+fn go_to(
+    asked: WindowId,
+    key: &PaneKey,
+    since: Option<u64>,
+    may_wait: bool,
+) -> Result<bool, Refusal> {
+    let PaneKey { daemon, pane } = key;
+    if let Some((over, moved)) = super::window_floats::focus(key, since) {
         if moved {
             publish("focus");
             if over != asked {
                 raise(over);
             }
         }
-        return Ok(());
+        return Ok(false);
     }
     // Going to a hidden pane brings it back first, into the window that asked: a banner about
     // it, the chord to whatever asks, and a click on its row all mean "show me this".
     if is_hidden(daemon, pane) {
+        if !may_wait {
+            return Ok(true);
+        }
         bring_back_tab_of(asked, daemon, pane)?;
     }
-    let Reaching { tab, window, minimized, lowered } = reaching(asked, &key);
+    let Reaching { tab, window, minimized, lowered } = reaching(asked, key);
+    if (minimized || lowered) && !may_wait {
+        return Ok(true);
+    }
     if minimized {
-        set_floating(window, &key, tab.as_ref(), zeno_core::floating::Change::Minimized(false))?;
+        set_floating(window, key, tab.as_ref(), zeno_core::floating::Change::Minimized(false))?;
     }
     if lowered {
         use zeno_core::floating::{Change, StackPosition};
-        set_floating(window, &key, tab.as_ref(), Change::StackPosition(StackPosition::Front))?;
+        set_floating(window, key, tab.as_ref(), Change::StackPosition(StackPosition::Front))?;
+    }
+    if !keyboard_unmoved_since(since) {
+        return Ok(false);
     }
     if let Some(tab) = tab
         && reopened_for(window, &tab, pane.as_str())
     {
-        return Ok(());
+        return Ok(false);
     }
     {
         let mut session = poison::lock(&SESSION, "session");
         if !session.keyboard_unmoved_since(since) {
-            return Ok(());
+            return Ok(false);
         }
         session.point_keyboard_at(window, daemon, pane)?;
     }
@@ -228,31 +268,19 @@ pub(crate) fn focus_unless_moved(
     if window != asked {
         raise(window);
     }
-    Ok(())
+    Ok(false)
 }
 
 /// Counts a request that moves a window's keyboard by hand, for a late answer to compare with
-/// the count at its own press ([`focus_unless_moved`]).
-pub(crate) fn note_keyboard_moved_by_hand() {
-    poison::lock(&SESSION, "session").keyboard_moves_by_hand += 1;
+/// the count at its own press ([`focus_unless_moved`]). Answers the count with this one.
+pub(crate) fn note_keyboard_moved_by_hand() -> u64 {
+    let mut session = poison::lock(&SESSION, "session");
+    session.keyboard_moves_by_hand += 1;
+    session.keyboard_moves_by_hand
 }
 
 pub(crate) fn keyboard_moves_by_hand() -> u64 {
     poison::lock(&SESSION, "session").keyboard_moves_by_hand
-}
-
-/// Whether [`focus`] on this pane would wait on its daemon before moving the keyboard: to bring
-/// its hidden tab back, to restore it from minimized, or to raise it above another float.
-pub(crate) fn focus_waits(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> bool {
-    let key = PaneKey::new(daemon, pane);
-    if poison::lock(&SESSION, "session").window_floating(&key).is_some() {
-        return false;
-    }
-    if is_hidden(daemon, pane) {
-        return true;
-    }
-    let reaching = reaching(asked, &key);
-    reaching.minimized || reaching.lowered
 }
 
 /// Where a pane is shown, and what its daemon must change for the keyboard to reach it there.
@@ -391,11 +419,12 @@ pub(crate) fn step_in_roster(
          whose every tab is folded or hidden."
             .to_string()
     })?;
-    if without_waiting && focus_waits(window, &daemon, &pane) {
-        return Ok(Some(PaneKey { daemon, pane }));
-    }
-    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())?;
-    Ok(None)
+    let waits = if without_waiting {
+        focus_without_waiting(window, &daemon, &pane)
+    } else {
+        focus(window, &daemon, &pane).map(|()| false)
+    };
+    Ok(waits.map_err(|refusal| refusal.to_string())?.then_some(PaneKey { daemon, pane }))
 }
 
 /// Brings a named tab on screen, landing the keyboard on its first pane.

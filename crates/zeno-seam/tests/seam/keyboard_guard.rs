@@ -98,6 +98,23 @@ fn a_minimized_float_is_not_restored_by_a_focus_that_may_not_wait() {
 }
 
 #[test]
+fn a_focus_that_waits_answers_its_own_count_which_a_later_click_outdates() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let float = made(answer(split(), None));
+    change_float(&float, set_floating_pane::Change::Float(CenteredFloat {}));
+    change_float(&float, set_floating_pane::Change::Minimized(true));
+
+    let waits = waiting(&float).expect("a minimized float was not said to wait");
+    assert_eq!(waits.keyboard_unless_moved_since, moves(), "the count was not the focus's own");
+    focus(&first);
+    assert_ok(&answer(focus_pane(&float), Some(waits.keyboard_unless_moved_since)));
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()), "the retry took back a later click");
+    assert_eq!(minimized(&float), Some(false), "the retry did not restore the float");
+}
+
+#[test]
 fn a_float_under_another_is_not_raised_by_a_focus_that_may_not_wait() {
     let _turn = zeno::testing::fresh_session();
     let _daemon = a_window();
@@ -142,13 +159,17 @@ fn a_hidden_pane_is_not_brought_back_by_a_focus_that_may_not_wait() {
 
 /// The pane a focus sent `without_waiting` says it would wait on, or `None` when it went.
 fn waits(pane: &str) -> Option<String> {
+    waiting(pane).map(|waits| waits.pane_id)
+}
+
+fn waiting(pane: &str) -> Option<FocusWaits> {
     let asked = request::Payload::FocusPane(FocusPane {
         pane_id: pane.to_string(),
         without_waiting: true,
         ..FocusPane::default()
     });
     match answer(asked, None).payload {
-        Some(response::Payload::FocusWaits(FocusWaits { pane_id, .. })) => Some(pane_id),
+        Some(response::Payload::FocusWaits(waits)) => Some(waits),
         Some(response::Payload::Ok(_)) => None,
         other => panic!("a focus that may not wait answered {other:?}"),
     }

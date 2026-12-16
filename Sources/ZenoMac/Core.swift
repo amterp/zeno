@@ -2183,19 +2183,25 @@ public enum Core {
     focus.withoutWaiting = true
     var request = Zeno_Request()
     request.focusPane = focus
-    if case .focusWaits = sendMovingKeyboard(request, ofAnyWindow: true) { goToPane(pane) }
+    if case .focusWaits(let waits) = sendMovingKeyboard(request, ofAnyWindow: true) {
+      goToPane(waits)
+    }
   }
 
   /// Goes to a pane its daemon has to bring on screen first, through the lane. The core moves the
-  /// keyboard once the daemon has answered, unless somebody has moved it since the press.
+  /// keyboard once the daemon has answered, unless somebody has moved it since the press that
+  /// the core answered `waits` to.
   @MainActor
-  private static func goToPane(_ pane: PaneKey) {
+  private static func goToPane(
+    _ waits: Zeno_FocusWaits, then: @escaping @MainActor @Sendable () -> Void = {}
+  ) {
     var focus = Zeno_FocusPane()
-    focus.daemonID = pane.daemon
-    focus.paneID = pane.pane
+    focus.daemonID = waits.daemonID
+    focus.paneID = waits.paneID
     var request = Zeno_Request()
     request.focusPane = focus
-    act("Go to Pane", request, movesKeyboard: true, guardsKeyboard: true) { _ in }
+    request.keyboardUnlessMovedSince = waits.keyboardUnlessMovedSince
+    act("Go to Pane", request, movesKeyboard: true) { _ in then() }
   }
 
   /// Shows a group to the human: its banner's Open Conversation, the folded banners' count, the
@@ -2544,9 +2550,7 @@ public enum Core {
     var request = Zeno_Request()
     request.focusRosterRelative = relative
     let answer = sendMovingKeyboard(request)
-    if case .focusWaits(let waits) = answer {
-      goToPane(PaneKey(daemon: waits.daemonID, pane: waits.paneID))
-    }
+    if case .focusWaits(let waits) = answer { goToPane(waits) }
     return refusal(answer) == nil
   }
 

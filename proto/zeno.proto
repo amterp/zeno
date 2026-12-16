@@ -2524,6 +2524,9 @@ message FocusRosterRelative {
 message FocusWaits {
   string daemon_id = 1;
   string pane_id = 2;
+  // The count of moves by hand with this request in it: what the request going to the pane
+  // through the lane carries as `keyboard_unless_moved_since`.
+  uint64 keyboard_unless_moved_since = 3;
 }
 
 // How many times a request has moved a window's keyboard by hand, answered with KeyboardMoves:

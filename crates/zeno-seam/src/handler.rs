@@ -293,7 +293,12 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     // Somebody looking at one window went to a tab in another, so that window comes forward. A
     // request from a pane in the window it is about raises nothing: a script moving its own window's keyboard must not take
     // the screen from whatever is in front.
-    if resolved.to != resolved.from && goes_to_a_tab && is_ok(&response) {
+    // Nor does a late focus that gave way to a move by hand since its press.
+    if resolved.to != resolved.from
+        && goes_to_a_tab
+        && is_ok(&response)
+        && session::keyboard_unmoved_since(request.keyboard_unless_moved_since)
+    {
         session::raise(resolved.to);
     }
     response
@@ -381,9 +386,10 @@ fn route(
     from_pane: &str,
     since: Option<u64>,
 ) -> Response {
-    if since.is_none() && moves_keyboard_by_hand(&payload) {
-        session::note_keyboard_moved_by_hand();
-    }
+    // The count with this request in it, which a focus that would wait hands back for the
+    // shell's retry to carry: a move by hand between the two is then one the retry gives way to.
+    let pressed = (since.is_none() && moves_keyboard_by_hand(&payload))
+        .then(session::note_keyboard_moved_by_hand);
     match payload {
         request::Payload::Startup(startup) => start(&startup),
         request::Payload::LogRecord(record) => write(record),
@@ -600,11 +606,11 @@ fn route(
         request::Payload::FocusPane(focus) => {
             match target(window, &focus.daemon_id, &focus.pane_id) {
                 Ok(target) => match &target.pane {
-                    Some(pane)
-                        if focus.without_waiting
-                            && session::focus_waits(window, &target.daemon, pane) =>
-                    {
-                        focus_waits(&target.daemon, pane)
+                    Some(pane) if focus.without_waiting => {
+                        match session::focus_without_waiting(window, &target.daemon, pane) {
+                            Ok(true) => focus_waits(&target.daemon, pane, pressed),
+                            waits => placed(waits.map(|_| Response::ok()), &target),
+                        }
                     }
                     Some(pane) => placed(
                         session::focus_unless_moved(window, &target.daemon, pane, since)
@@ -626,7 +632,7 @@ fn route(
         }
         request::Payload::FocusRelative(step) => focus_relative(window, &step.direction),
         request::Payload::FocusTabRelative(step) => step_tab(window, &step.direction),
-        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step),
+        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step, pressed),
         request::Payload::FocusPaneAt(at) => focus_pane_at(window, at.place),
         request::Payload::PressNumberedChord(chord) => press_numbered_chord(window, chord.press),
         request::Payload::FocusAsking(_) => focus_asking(window, since),
@@ -2592,11 +2598,15 @@ fn step_tab(window: WindowId, direction: &str) -> Response {
 }
 
 /// Moves the keyboard one row along the agent list.
-fn step_in_roster(window: WindowId, step: &proto::FocusRosterRelative) -> Response {
+fn step_in_roster(
+    window: WindowId,
+    step: &proto::FocusRosterRelative,
+    pressed: Option<u64>,
+) -> Response {
     let direction = &step.direction;
     match TabStep::parse(direction) {
         Some(direction) => match session::step_in_roster(window, direction, step.without_waiting) {
-            Ok(Some(waits)) => focus_waits(&waits.daemon, &waits.pane),
+            Ok(Some(waits)) => focus_waits(&waits.daemon, &waits.pane, pressed),
             Ok(None) => Response::ok(),
             Err(refusal) => Response::failure(refusal),
         },
@@ -2907,12 +2917,13 @@ fn focus_asking(window: WindowId, since: Option<u64>) -> Response {
 }
 
 /// What a focus sent `without_waiting` answers for a pane it would have to wait on its daemon to
-/// reach.
-fn focus_waits(daemon: &DaemonId, pane: &PaneId) -> Response {
+/// reach, with the count of moves by hand that includes it.
+fn focus_waits(daemon: &DaemonId, pane: &PaneId, pressed: Option<u64>) -> Response {
     Response {
         payload: Some(response::Payload::FocusWaits(proto::FocusWaits {
             daemon_id: daemon.to_string(),
             pane_id: pane.to_string(),
+            keyboard_unless_moved_since: pressed.unwrap_or_else(session::keyboard_moves_by_hand),
         })),
     }
 }

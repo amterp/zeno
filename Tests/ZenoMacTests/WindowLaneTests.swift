@@ -440,11 +440,13 @@ struct WindowLaneTests {
         var found = Zeno_FocusWaits()
         found.daemonID = helper.daemon
         found.paneID = helper.pane
+        found.keyboardUnlessMovedSince = 5
         return .focusWaits(found)
       })
     seam(core)
     defer { core.releaseAll() }
-    core.movesByHand = 5
+    // A move by hand after the step, which the step's own count must not take in.
+    core.movesByHand = 6
 
     #expect(Core.focus(rosterStep: "next"))
     #expect(core.sent.first?.focusRosterRelative.withoutWaiting == true)
@@ -792,6 +794,7 @@ private final class HeldCore: Dispatcher, @unchecked Sendable {
       var waits = Zeno_FocusWaits()
       waits.daemonID = focus.daemonID
       waits.paneID = focus.paneID
+      waits.keyboardUnlessMovedSince = movesByHand
       response.focusWaits = waits
       lock.withLock { returned += 1 }
       return (try? response.serializedBytes()) ?? []
