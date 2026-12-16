@@ -1,4 +1,4 @@
-//! zeno-perf: what one byte, one keystroke and one event cost.
+//! zeno-perf: what one byte, one keystroke, one event and one idle pane cost.
 //!
 //! "Fast is a feature" budgets work by frequency times cardinality, which only means
 //! something if the per-unit costs are known and stay known. So this measures per unit, not
@@ -27,6 +27,8 @@ use zeno_core::mirror::{BackendEvent, Mirror};
 use zeno_core::roster::Roster;
 use zeno_perf::{Baseline, Cost, Load, compare, context, measure, pending, table, verdict};
 use zeno_vt::{KeyEncoder, KeyModes, MouseEncoder, Terminal};
+
+mod scrollback;
 
 const USAGE: &str = "\
 usage: zeno-perf [--record] [--baseline <path>] [--tolerance <x>]
@@ -107,7 +109,11 @@ fn with_tolerance(mut cost: Cost) -> Cost {
 
 fn main() {
     let options = Options::parse();
-    let costs = measure_everything();
+    let mut costs = measure_everything();
+    costs.push(scrollback::measure().unwrap_or_else(|error| {
+        eprintln!("zeno-perf: {}: {error}", scrollback::NAME);
+        std::process::exit(1);
+    }));
 
     println!("{}", table(&costs));
     println!();

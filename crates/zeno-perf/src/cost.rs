@@ -13,21 +13,17 @@ pub const RESOLVABLE_NANOS: f64 = 1_000.0;
 
 /// One cost, measured.
 ///
-/// Costs are always per unit of work rather than per run - nanoseconds per byte, per key,
-/// per event - because the desideratum budgets by frequency times cardinality, and a
-/// per-run number cannot be multiplied by anything.
+/// Costs are per unit, such as nanoseconds per key or resident bytes per pane.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cost {
     pub name: String,
     /// What one unit is: `ns/byte`, `ns/key`, `ns/event`. Part of the record because a
     /// baseline compared against a differently-scaled cost is worse than no baseline.
     pub unit: String,
-    /// The gating number: the fastest per-unit cost observed.
+    /// The gating number: the lowest per-unit cost observed.
     ///
-    /// The minimum rather than the mean, because noise here is one-sided. A preempted
-    /// sample is slower than the truth; nothing makes one faster. So the minimum is both
-    /// the closest estimate of the real cost and the most reproducible number to compare
-    /// across machines and runs.
+    /// For timings, preemption can only inflate a sample, so the minimum is the estimate
+    /// least affected by other work. A memory measurement needs only one sample.
     pub best: f64,
     /// The middle sample, kept for information. A median far above `best` means the machine
     /// was busy, which is worth seeing before trusting the run.

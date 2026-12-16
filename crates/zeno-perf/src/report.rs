@@ -112,9 +112,8 @@ pub fn verdict(comparison: &Comparison) -> String {
     }
     for restated in &comparison.restated {
         lines.push(format!(
-            "changed {}: measured over {} {}, the baseline over {}. A rate divides its \
-             workload out, so the two numbers describe different work and comparing them \
-             would report a regression nobody caused. Re-record to gate it again.",
+            "changed {}: measured over {} {}, the baseline over {}. The costs describe \
+             different workloads. Re-record to compare them again.",
             restated.name,
             restated.measured_units,
             unit_noun(&restated.unit),
@@ -162,6 +161,7 @@ fn unit_noun(unit: &str) -> &'static str {
         "ns/key" => "keys",
         "ns/event" => "events",
         "ns/pane" => "panes",
+        "bytes/pane" => "bytes of scrollback",
         _ => "units",
     }
 }
