@@ -766,12 +766,14 @@ fn tell_parent_elsewhere(
         };
         if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
-            if let Some(group) = group {
-                match super::busy::busy_there(shared, there, &group) {
-                    Some(false) => {}
-                    Some(true) => return ended(Answered::Refused("parent_busy")),
-                    None => return ended(Answered::Refused(unread)),
-                }
+            let busy = match group {
+                Some(group) => super::busy::busy_there(shared, there, &group),
+                None => super::busy::first_notice_busy(shared, &parent, &machine),
+            };
+            match busy {
+                Some(false) => {}
+                Some(true) => return ended(Answered::Refused("parent_busy")),
+                None => return ended(Answered::Refused(unread)),
             }
         }
         if let Err(word) = crate::verbs::pane_is(shared, &helper, &expect) {

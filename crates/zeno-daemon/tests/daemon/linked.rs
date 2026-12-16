@@ -2020,6 +2020,62 @@ fn a_helper_checks_its_remote_parent_only_when_a_notice_is_due() {
     logging.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
 }
 
+#[test]
+fn a_helpers_first_notice_respects_its_remote_parents_reach_guard() {
+    let init = r#"
+zeno.on("msg.posted", function(ev)
+  local body = ev.entry.post.body
+  if body ~= "busy" and body ~= "free" then return end
+  zeno.post{
+    to = "p1", between = { "p1", "p2" }, about = zeno.pane("p2"),
+    operation = body, unless = { "out_of_reach" }, body = "helper notice: " .. body,
+  }
+end)
+"#;
+    let (near, far) = (Daemon::start_detecting(), Daemon::start_detecting());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    far.set_agent_state("p1", proto::AgentState::Working);
+    let mut logging = following(&near);
+    let _holding = link(&near, &far, &mut logging, 1);
+    make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
+    near.run_agent("p2");
+    crate::pushed_plugins::pushed(
+        &mut near_control,
+        vec![crate::pushed_plugins::init_lua(init)],
+        &serde_json::Value::Null,
+    );
+    let trigger = named("trigger");
+    join(&mut near_control, &trigger, "trigger", "test");
+    join(&mut near_control, &named("reader"), "reader", "test");
+
+    let notice = |control: &mut Control, body| {
+        expect(control, post(&trigger, Some("test"), &[], body), proto::Outcome::Done);
+    };
+    until_some("the parent's working state to reach the helper's daemon", || {
+        linked_parent(&near).filter(|parent| parent.state() == api::PaneState::Working)
+    });
+    notice(&mut near_control, "busy");
+    let ended = |line: &str| {
+        line.contains(r#""event":"verb.ended""#) && line.contains(r#""operation":"busy""#)
+    };
+    let lines = logging.logged_matching_until(ended, LINKING);
+    let refused = &lines.iter().find(|line| ended(&line.line)).unwrap().line;
+    assert!(refused.contains(r#""guard":"out_of_reach""#), "{refused}");
+    assert!(read(&mut far_control, &in_pane("p1")).0.is_empty());
+
+    far.set_agent_state("p1", proto::AgentState::Idle);
+    until_some("the parent's finished turn to reach the helper's daemon", || {
+        linked_parent(&near)
+            .filter(|parent| matches!(parent.state(), api::PaneState::Idle | api::PaneState::Done))
+    });
+    notice(&mut near_control, "free");
+    let messages = read_once_some_arrive(&mut far_control, &in_pane("p1"));
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].ends_with(": helper notice: free"), "{messages:?}");
+}
+
 /// A helper on the far machine that blocks while its parent on the near one is at work waits for
 /// the parent to come free before its parent is told, as it does with a parent on its own machine:
 /// a dialog answered meanwhile is never told, and one still open is told once the parent is idle.

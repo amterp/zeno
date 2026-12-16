@@ -568,9 +568,9 @@ the post. For a post:
   - For an agent on another machine, it asks that machine as it checks. An agent it cannot ask
     about is out of reach: one whose machine is not linked, or one on a third machine, neither this
     one nor the group's home, when the group is kept elsewhere.
-  - It cannot ask about an agent on another machine through a `between` whose participants share no
-    conversation yet, so that agent is out of reach too. The exception is a post to one of a pair
-    `about` the other, as a helper's notice to its parent is: it goes ahead, even to an agent at work.
+  - An agent on another machine is out of reach when the participants named by `between` share no
+    conversation yet. A post to one of a pair `about` the other, such as a helper's first notice to
+    its parent, checks the recipient's pane state on its own daemon before creating a conversation.
   - For a person homed on another machine, it reads what that machine's daemon last said of its
     windows, or, of a daemon older than 1.20, only that the link is up.
 - Every other guard is checked once, by the daemon that owns the fact, after the post is taken up

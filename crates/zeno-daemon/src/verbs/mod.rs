@@ -146,6 +146,22 @@ pub(crate) fn pane_is(shared: &Shared, pane: &str, expect: &Expect) -> Result<()
     shared.lock().guard_facts(pane).map_or(Err(first), |facts| expect.check(&facts))
 }
 
+/// Confirms that a linked pane still has the state its daemon last published.
+pub(crate) fn remote_pane_state_holds(
+    shared: &Shared,
+    machine: &str,
+    record: &zeno_api::Pane,
+) -> Option<bool> {
+    let pane = crate::plugins::mirrored_pane(record, machine);
+    let state = host::pane_facts(&pane).state?;
+    let expect = Expect { state: Some(zeno_verbs::Want::Is(state)), ..Expect::default() };
+    match far::check_guards(shared, machine, &record.pane, &expect, &[]) {
+        far::Checked::Holds => Some(true),
+        far::Checked::Ended(ending) if ending.guard == Some(GuardWord::State) => Some(false),
+        _ => None,
+    }
+}
+
 /// Who called a verb, as the daemon that acts needs to know it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct By {
