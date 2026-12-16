@@ -116,6 +116,28 @@ pub fn helper(name: &str, parent: &str, placement: proto::Placement) -> pane_req
     pane_request::Create { parent: Some(parent.to_string()), ..create(name, placement) }
 }
 
+/// Closes a parent and lets its idle helpers close. Requires a daemon with a held clock.
+pub fn close_with_idle_helpers(daemon: &Daemon, parent: &str, remember_parent: bool) {
+    let mut control = daemon.connect();
+    let retention = |minutes| {
+        session(session_request::Request::SetReopenClosed(proto::SetReopenClosed { minutes }))
+    };
+    if !remember_parent {
+        expect(&mut control, retention(0), proto::Outcome::Done);
+    }
+    expect(&mut control, close_request(parent), proto::Outcome::Done);
+    if !remember_parent {
+        expect(&mut control, retention(60), proto::Outcome::Done);
+    }
+    daemon.advance(std::time::Duration::from_secs(30));
+    until(
+        "each pane to come to rest",
+        || snapshot(&mut control).panes.iter().all(|pane| pane.rest.is_some()),
+        (),
+    );
+    daemon.advance(std::time::Duration::from_secs(20));
+}
+
 pub fn beside(pane: &str, side: proto::Side) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::Beside(placement::Beside {

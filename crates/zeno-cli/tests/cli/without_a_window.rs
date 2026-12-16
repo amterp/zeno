@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use zeno::proto::{OpenWindow, Request, Response, Startup, request, response};
 use zeno_daemon_proto::{self as proto, session_request};
 use zeno_harness::requests::{
-    beside, close_request, create, expect, in_new_tab, make, pane, read_text, session, snapshot,
-    until_deaf, until_text,
+    among_helpers, beside, close_request, close_with_idle_helpers, create, expect, helper,
+    in_new_tab, make, pane, read_text, session, snapshot, until_deaf, until_text,
 };
 use zeno_harness::{Daemon, PATIENCE, until_some};
 
@@ -916,6 +916,44 @@ fn a_closed_pane_is_reopened_by_the_daemon(here: &Here) {
     let refused = refused_with(&here.zeno(&["pane", "reopen", "--pane", "p9nobody"]), 1);
     assert!(refused.contains("p9nobody"), "{refused}");
     ok(&here.zeno(&["pane", "close", "--pane", &made]));
+}
+
+#[test]
+fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
+    let here = Here::new(Daemon::start_held());
+    let mut control = here.daemon.connect();
+    make(&mut control, create("keeper", in_new_tab("t0")));
+    make(&mut control, create("parent", in_new_tab("t1")));
+    for (pane, tab) in [("helper-a", "t2"), ("helper-b", "t3")] {
+        make(&mut control, helper(pane, "parent", among_helpers(tab, "helpers")));
+    }
+    let reopen = |callsign: Option<&str>| {
+        let mut args = vec!["--json", "pane", "reopen"];
+        if let Some(callsign) = callsign {
+            args.extend(["--pane", callsign]);
+        }
+        let said: Value = serde_json::from_str(&ok(&here.zeno(&args))).unwrap();
+        said["pane"].as_str().unwrap().to_string()
+    };
+
+    close_with_idle_helpers(&here.daemon, "parent", true);
+    let list = snapshot(&mut control).closed;
+    assert_eq!(list.len(), 3, "{list:?}");
+    assert!(list[0].closed_with_parent && list[1].closed_with_parent, "{list:?}");
+    assert_eq!(reopen(Some(&list[0].callsign)), list[0].pane);
+    assert_eq!(reopen(None), "parent");
+    until_some("the parent to bring back its remaining closed helper", || {
+        snapshot(&mut control).closed.is_empty().then_some(())
+    });
+
+    close_with_idle_helpers(&here.daemon, "parent", false);
+    let list = snapshot(&mut control).closed;
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert!(list.iter().all(|pane| pane.closed_with_parent), "{list:?}");
+    assert_eq!(reopen(Some(&list[0].callsign)), list[0].pane);
+    assert_eq!(reopen(None), list[1].pane);
+    let refusal = refused_with(&here.zeno(&["pane", "reopen"]), 1);
+    assert!(refusal.contains("no pane closed"), "{refusal}");
 }
 
 /// A pane's helpers are made with no window as with one: hidden, in one tab named for their parent,

@@ -21,14 +21,70 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use prost::Message;
 use zeno::proto::{
-    CreateTab, Event, OpenWindow, ReadWindow, Request, Response, SplitPane, Startup, ViewChanged,
-    event, request, response,
+    CreateTab, Event, OpenWindow, ReadClosedPanes, ReadWindow, ReopenPane, Request, Response,
+    SplitPane, Startup, ViewChanged, event, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_core::mirror::backend::TabId;
 use zeno_daemon_proto::Outcome;
-use zeno_harness::requests::{close_request, expect, snapshot};
+use zeno_harness::requests::{
+    among_helpers, close_request, close_with_idle_helpers, create, expect, helper, in_new_tab,
+    make, snapshot,
+};
 use zeno_harness::{Daemon, until};
+
+#[test]
+fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("keeper", in_new_tab("t0")));
+    make(&mut control, create("parent", in_new_tab("t1")));
+    for (pane, tab) in [("helper-a", "t2"), ("helper-b", "t3")] {
+        make(&mut control, helper(pane, "parent", among_helpers(tab, "helpers")));
+    }
+    super::surface_input::open_on(&daemon, "");
+    let request_reopen = |pane: &str| {
+        answer(request::Payload::ReopenPane(ReopenPane { pane: pane.into(), take_focus: false }))
+    };
+    let reopened = |pane: &str| match request_reopen(pane).payload {
+        Some(response::Payload::Reopened(reopened)) => reopened.pane_id,
+        other => panic!("reopen {pane:?} answered {other:?}"),
+    };
+    let closed = || match answer(request::Payload::ReadClosedPanes(ReadClosedPanes {})).payload {
+        Some(response::Payload::ClosedPanes(list)) => list.panes,
+        other => panic!("closed pane list answered {other:?}"),
+    };
+
+    close_with_idle_helpers(&daemon, "parent", true);
+    until(
+        "the window to list all three closes",
+        || closed().len() == 3,
+        || format!("{:?}", closed()),
+    );
+    let list = closed();
+    assert!(list[0].pane_id.starts_with("helper-"), "{list:?}");
+    assert_eq!(reopened(&list[0].callsign), list[0].pane_id);
+    until("the explicit reopen to leave two closed panes", || closed().len() == 2, ());
+    assert!(closed()[0].pane_id.starts_with("helper-"));
+    assert_eq!(reopened(""), "parent");
+    until("the parent to bring back its remaining closed helper", || closed().is_empty(), ());
+
+    close_with_idle_helpers(&daemon, "parent", false);
+    until(
+        "only the helpers to be remembered as closed",
+        || closed().len() == 2,
+        || format!("{:?}", closed()),
+    );
+    let list = closed();
+    assert!(list.iter().all(|pane| pane.pane_id.starts_with("helper-")), "{list:?}");
+    assert_eq!(reopened(&list[0].callsign), list[0].pane_id);
+    until("one helper alone to be available for reopen", || closed().len() == 1, ());
+    assert_eq!(reopened(""), list[1].pane_id);
+    until("the window to have no closed panes left", || closed().is_empty(), ());
+    assert!(matches!(request_reopen("").payload, Some(response::Payload::Failure(failure))
+        if failure.reason.contains("no pane closed")));
+}
 
 #[test]
 fn a_window_writes_down_what_it_is_showing() {
