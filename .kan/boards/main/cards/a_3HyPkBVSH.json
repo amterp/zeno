@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IAHmymmY",
       "body": "2026-12-15 owner update (with screenshot): the vertical grey bar right of the sidebar is visible on other themes too (e.g. Tokyo Night), not only onedark-pro. Visually it has a rounded top cap right beside the sidebar cards (looks like an overlay/legacy NSScrollView scroller track or sidebar divider beside the zoomed pane border).",
       "author": "Alexander Terp",
       "created_at_millis": 1797393842084
+    },
+    {
+      "id": "c_3IEHhjSOl",
+      "body": "Implemented in 571cdd01e/05c77d27c (forced overlay scroller on sidebar scroll view even after macOS resolves external mouse preference). Reviewed by Claude Opus medium (pecan); full ./dev gate passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797403371952
     }
   ],
   "created_at_millis": 1797365548618,
   "creator": "Alexander Terp",
   "description": "Under `onedark-pro`, a zoomed terminal pane has a vertical band along its left edge, right of the sidebar, shading from dark grey to lighter grey. Check the split view's divider, the pane chrome's padding and the zoom outline layers (`Sources/ZenoMac/PaneChrome.swift`, `ZenoWindow.swift`).\n\nRaised from tooling feedback a_3HwmTpdXv (2026-12-15), Zeno 0.34.0.",
   "id": "a_3HyPkBVSH",
-  "position": "ZzzzV",
+  "position": "Yxv",
   "provenance": "agent-approved",
   "title": "A zoomed pane shows a grey vertical band beside the sidebar",
   "type": "bug",
-  "updated_at_millis": 1797395083959,
+  "updated_at_millis": 1797403372236,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365548618},
-    {"field":"column","value":"next","at":1797395083959}
+    {"field":"column","value":"next","at":1797395083959},
+    {"field":"column","value":"review","at":1797403372236}
   ]
 }
