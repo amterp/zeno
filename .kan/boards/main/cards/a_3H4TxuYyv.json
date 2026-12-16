@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "open-urls-deny-does",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IP1QeN2j",
       "body": "Owner approved on 2026-12-16 walk: enforce opt-in open_urls = 'deny' consistently for API-created URL canvases.",
       "author": "Alexander Terp",
       "created_at_millis": 1797428962407
+    },
+    {
+      "id": "c_3IPwW6roT",
+      "body": "Landed 98d12467a on main: pushes open_urls on daemon protocol 1.25, persists it, enforces Policy refusal on API URL creates/writes, and updates proto/zeno_api.proto CanvasKind::Url comment; reviewed clean by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797431156868
     }
   ],
   "created_at_millis": 1797232247236,
   "creator": "Alexander Terp",
   "description": "zeno canvas open with a URL is refused from the command socket under open_urls = \"deny\", but a program on the daemon's API can still create a URL canvas, because the daemon never learns open_urls (documented in docs/cli/canvas.md). Decide whether the app should refuse to load such a canvas, or the daemon should be told the setting. Found building C2 (a_3GonLOYYW). A gap in a setting the owner defined; closing it changes what the API accepts, so the owner decides which side enforces it.",
   "id": "a_3H4TxuYyv",
-  "position": "Zr",
+  "position": "YxU",
   "provenance": "approved",
   "title": "open_urls = deny does not cover a URL canvas made through the daemon's API",
   "type": "bug",
-  "updated_at_millis": 1797429421693,
+  "updated_at_millis": 1797431157319,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797232247236},
-    {"field":"column","value":"in-progress","at":1797429421693}
+    {"field":"column","value":"in-progress","at":1797429421693},
+    {"field":"column","value":"review","at":1797431157319}
   ]
 }
