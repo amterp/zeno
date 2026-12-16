@@ -139,6 +139,18 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn another_window_can_read_a_snapshot_that_has_not_reached_disk() {
+        let mut session = super::super::Session::default();
+        let path = "a-queued-arrangement.toml";
+        let mut saved = Saved::default();
+        saved.presentation.sidebar_width = 260.0;
+        let latest = Arc::new(Snapshot { saved: saved.clone(), failed: AtomicBool::new(false) });
+        session.windows[session.front].arrangement =
+            Some(Arrangement { path: path.into(), latest: Some(latest) });
+        assert_eq!(session.other_arrangement(path), Some(saved));
+    }
+
+    #[test]
     fn a_held_write_does_not_block_replacing_a_queued_snapshot() {
         let writer = Writer::default();
         let queue = |sidebar_width| {

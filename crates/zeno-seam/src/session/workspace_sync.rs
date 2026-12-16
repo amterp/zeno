@@ -1337,7 +1337,7 @@ fn take_account(session: &mut Session) {
         }
         let record = confirmed.window(&row.name).cloned().or_else(|| {
             let held: Vec<TabId> = session.holding.holders().held_by(&row.name).cloned().collect();
-            from_file(&row, &held)
+            from_file(session, &row, &held)
         });
         if let Some(record) = record {
             session.workspace.records.insert(row.name.clone(), record);
@@ -1364,11 +1364,11 @@ fn take_account(session: &mut Session) {
 }
 
 /// Imports a window the daemon has yet to see from its arrangement and holder record.
-fn from_file(row: &HeldWindow, held: &[TabId]) -> Option<WorkspaceWindow> {
+fn from_file(session: &Session, row: &HeldWindow, held: &[TabId]) -> Option<WorkspaceWindow> {
     if row.arrangement.is_empty() {
         return None;
     }
-    let mut saved = publish::another_windows_arrangement(&row.arrangement).unwrap_or_default();
+    let mut saved = session.other_arrangement(&row.arrangement).unwrap_or_default();
     saved.tabs.retain(|tab| held.contains(&tab.id));
     for tab in held {
         if saved.tabs.iter().all(|listed| &listed.id != tab) {

@@ -338,12 +338,23 @@ impl Session {
             theirs.reconcile(daemon, mirror);
         }
         if let Some(saved) = (!window.arrangement.is_empty())
-            .then(|| another_windows_arrangement(&window.arrangement))
+            .then(|| self.other_arrangement(&window.arrangement))
             .flatten()
         {
             theirs.lay_out_like(&saved);
         }
         theirs
+    }
+
+    pub(super) fn other_arrangement(&self, path: &str) -> Option<Saved> {
+        self.windows
+            .values()
+            .find_map(|window| {
+                let arrangement =
+                    window.arrangement.as_ref().filter(|arrangement| arrangement.path == path)?;
+                arrangement.latest()
+            })
+            .or_else(|| another_windows_arrangement(path))
     }
 
     /// How every tab a closed window holds is arranged ([`Session::held_composition`]).
@@ -592,7 +603,7 @@ pub(super) fn start_arrangement(file: &Path, arrangement: &Saved) -> bool {
 /// Read on every `zeno window` and every redraw of a layout watch, so a file that will not read
 /// is said once per file rather than each time, and in the words of a read: no window opens from
 /// it here.
-pub(super) fn another_windows_arrangement(path: &str) -> Option<Saved> {
+fn another_windows_arrangement(path: &str) -> Option<Saved> {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let text = std::fs::read_to_string(path).ok()?;
     match saved::from_toml(&text) {
