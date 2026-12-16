@@ -549,7 +549,19 @@ public final class PaneChrome: NSView {
     var headerFrame = CGRect(
       x: area.minX, y: area.maxY - headerHeight, width: area.width, height: headerHeight)
     if showsHeader, !windowControlArea.isEmpty, let superview {
-      let controls = convert(windowControlArea, from: superview)
+      let controls: CGRect
+      if superview is PaneClipView {
+        // TabView expresses windowControlArea relative to this pane's final placement frame in
+        // flipped tile coordinates, so a mid-animation drawer offset inside PaneClipView cannot
+        // skew header clearance.
+        controls = CGRect(
+          x: windowControlArea.minX,
+          y: bounds.height - windowControlArea.maxY,
+          width: windowControlArea.width,
+          height: windowControlArea.height)
+      } else {
+        controls = convert(windowControlArea, from: superview)
+      }
       if controls.intersects(headerFrame) {
         let insetPoints = min(headerFrame.width, controls.maxX - headerFrame.minX)
         headerFrame.origin.x += insetPoints

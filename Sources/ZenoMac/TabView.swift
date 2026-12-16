@@ -341,7 +341,7 @@ public final class TabView: NSView {
       chrome.windowControlArea =
         windowControlArea.isEmpty
         ? .zero
-        : tiles[key].map { $0.convert(windowControlArea, from: self) } ?? windowControlArea
+        : windowControlArea.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY)
     }
     for (placement, key) in zip(frames.placeholders, tree.placeholders.map(\.key)) {
       if let placeholder = placeholders[key] { place(placeholder, key: key, in: placement.frame) }
@@ -573,9 +573,12 @@ extension TabView {
 
   func finishAnimation() {
     if let animation {
+      let animatedKeys = Array(animation.panes.keys)
       drawAnimation(progress: 1, at: .infinity, animation)
       for departure in animation.departures { departure.view.removeFromSuperview() }
       self.animation = nil
+      needsLayout = true
+      for key in animatedKeys { chrome(for: key)?.needsLayout = true }
     }
     animationLink?.invalidate()
     animationLink = nil

@@ -158,6 +158,69 @@ struct TabViewTests {
     #expect(layout.convert(floating.header.bounds, from: floating.header).minX >= drag.frame.maxX)
   }
 
+  @Test("pane header clearance survives push split and close animations with sidebar hidden")
+  @MainActor
+  func windowControlsSurvivePushAnimations() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+      backing: .buffered, defer: true)
+    WindowLook(dark: true, background: .black).apply(to: window)
+    let layout = WindowLayout(frame: .zero)
+    window.contentView = layout
+    let sidebar = SidebarView(frame: .zero)
+    let (view, _, store) = tabViewAndStore()
+    var now: TimeInterval = 10
+    view.animationTimeSeconds = { now }
+    view.reduceMotion = { false }
+    layout.attach(sidebar: sidebar, strip: view)
+    layout.sidebarShown = false
+    let drag = try #require(layout.subviews.first { $0 is WindowDragStrip })
+
+    show(view, contents(leaf("a")), in: store)
+    window.contentView?.superview?.layoutSubtreeIfNeeded()
+    layout.layoutSubtreeIfNeeded()
+
+    // Split up so the new top-left pane starts offset at (0, -height) inside PaneClipView.
+    let splitAction = UUID()
+    view.beginPaneAnimation(.split(.up), id: splitAction)
+    let splitTree = PaneTree.split(axis: .rows, ratio: 0.5, first: leaf("top"), second: leaf("a"))
+    show(view, contents(splitTree, keyboard: "top"), in: store)
+    view.endPaneAnimation(id: splitAction)
+    // Simulate a mid-animation layout pass (e.g. focus or title update at progress 0).
+    layout.layoutSubtreeIfNeeded()
+    now += 0.25
+    view.animate(at: now)
+    layout.layoutSubtreeIfNeeded()
+
+    let top = try #require(view.chrome(for: local("top")))
+    let bottom = try #require(view.chrome(for: local("a")))
+    #expect(layout.convert(top.header.bounds, from: top.header).minX >= drag.frame.maxX)
+    #expect(bottom.header.frame.minX == PaneAppearance.inset)
+
+    // Close the top-left pane in a column split while a mid-animation update runs.
+    let cols = PaneTree.split(
+      axis: .columns, ratio: 0.5, first: leaf("left"), second: leaf("right"))
+    show(view, contents(cols, keyboard: "left"), in: store)
+    layout.layoutSubtreeIfNeeded()
+
+    let closeAction = UUID()
+    view.beginPaneAnimation(.close(local("left")), id: closeAction)
+    show(view, contents(leaf("right"), keyboard: "right"), in: store)
+    view.endPaneAnimation(id: closeAction)
+    now += 0.05
+    view.animate(at: now)
+    // Mid-animation update on the same tree while right is still sliding from x = W/2 to 0.
+    show(view, contents(leaf("right"), keyboard: "right"), in: store)
+    layout.layoutSubtreeIfNeeded()
+    now += 0.25
+    view.animate(at: now)
+    layout.layoutSubtreeIfNeeded()
+
+    let right = try #require(view.chrome(for: local("right")))
+    #expect(layout.convert(right.header.bounds, from: right.header).minX >= drag.frame.maxX)
+  }
+
   @MainActor
   @Test("the pane header reports zoom while the zoomed tree is on screen")
   func zoomMovesTheIndicatorToTheVisiblePane() throws {
