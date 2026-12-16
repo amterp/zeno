@@ -1,0 +1,30 @@
+id = "app-icon"
+question = "What is Zeno's application icon and brand mark?"
+tags = ["brand", "macos", "packaging"]
+paths = ["packaging/icon.svg", "packaging/icon-16.svg", "packaging/Zeno.icns", "packaging/brand/"]
+
+[[revisions]]
+id = "ojtw565o"
+date = 2026-12-16
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Use the Fold mark: a Tokyo Night folded Z ribbon set inside the measured 824x824
+macOS squircle on a 1024x1024 canvas, with a simplified flat 16x16 drawing for
+the smallest icon slot. Keep standalone SVGs and high-resolution PNG renders
+(icon, ribbon mark, monochrome marks, and outlined wordmarks) under
+packaging/brand/, regenerated alongside Zeno.icns and readme-icon.png via
+tools/make-icns.sh using rsvg-convert.'''
+why = '''
+The Fold direction replaces the earlier three-pane drawing with a distinct modern
+mark for Zeno that scales cleanly from 16 px up to 2048 px. Outlined wordmarks and
+checked-in SVGs and PNGs keep brand assets reusable across docs, README, and demos
+without requiring a font install.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-16
+  quote = "I like the fold desgin, lets do that. Ideally we have large renders, SVG, idk if that's possible to do nicely, but yes let's embrace that and save all the renders"
+  note = "Selected Fold from the six icon directions explored for Zeno and requested keeping SVG and large PNG renders."

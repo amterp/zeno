@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IQVSuMhM",
+      "body": "Landed ab4ba5443 on main: replaced icon.svg and icon-16.svg with the Fold mark (preserving the measured 824x824 macOS squircle), switched tools/make-icns.sh to rsvg-convert (librsvg), regenerated Zeno.icns and readme-icon.png, and added 6 SVGs + 5 large PNG renders under packaging/brand/ with outlined wordmarks; reviewed clean by Claude Opus medium and visually inspected.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797432500284
+    }
+  ],
   "created_at_millis": 1797430975722,
   "creator": "Alexander Terp",
   "description": "Owner selected the Fold direction from zeno-icon-studies (v2) to replace the inherited icon across Zeno. Replace packaging/icon.svg and packaging/icon-16.svg with the Fold mark (and macOS-aligned 16x16 simplified version), regenerate packaging/Zeno.icns and packaging/readme-icon.png via tools/make-icns.sh, and save high-resolution SVG and PNG brand renders (app icon at 1024px / 2048px, monochrome/light/dark lockups and wordmarks) in packaging/brand/ for reuse in docs, README, and demos. Source SVG lives in /Users/amterp/.gemini/antigravity-cli/brain/3a808804-9eee-4bc5-b570-b4f15cb50277/scratch/zeno-icon-studies-v2/index.html.",
   "id": "a_3IPrnhnvB",
-  "position": "Zj",
+  "position": "YxT",
   "provenance": "approved",
   "title": "Adopt the Fold icon and brand assets for Zeno",
   "type": "enhancement",
-  "updated_at_millis": 1797431237691,
+  "updated_at_millis": 1797432500633,
   "history": [
     {"field":"column","value":"next","at":1797430975722},
-    {"field":"column","value":"in-progress","at":1797431237691}
+    {"field":"column","value":"in-progress","at":1797431237691},
+    {"field":"column","value":"review","at":1797432500633}
   ]
 }
