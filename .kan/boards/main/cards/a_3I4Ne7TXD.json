@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "dev-contract-on-an",
+  "alias": "an-external-build",
   "alias_explicit": false,
   "area": [
     "testing"
@@ -12,17 +12,23 @@
       "body": "agent-approved: it fixes a defect in the repo's own tooling (test 1), overturns no decision, adds no public interface, format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797379773806
+    },
+    {
+      "id": "c_3I4SITUSX",
+      "body": "Retitled and rewritten 2026-12-15 18:15: the first version blamed ./dev --contract, but that run's build directories were local, so the cause is unconfirmed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797379946336
     }
   ],
   "created_at_millis": 1797379767719,
   "creator": "Alexander Terp",
-  "description": "2026-12-15 18:00-18:08 on the Mac Mini, screen locked, owner away: ./dev --contract passed at c3cfd37d6 (484 s), and within minutes every read and write under /Volumes/ext-0 hung (a write and an ls both timed out at 8 s), stalling the next full gate and four worker builds. The contract tier assembles and launches the app from target/ and .build/, which muster.cache links onto ext-0; macOS then asks for the RemovableVolumes permission, the prompt waits behind the lock screen, and the whole volume blocks until someone unlocks (the same happened 2026-12-13 and 2026-12-15 earlier). The tier needs a logged-in GUI session, which it checks, but a locked screen passes that check. Fix: have ./dev --contract refuse to start while the screen is locked when the bundle it would launch lives on an external volume, saying why and how to run it (unlock, or no shared cache), or assemble the contract bundle on the internal disk. Not built tonight: the drive is hung.",
+  "description": "2026-12-15 ~18:08 on the Mac Mini, screen locked, owner away: every read and write under /Volumes/ext-0 began to hang (a write and an ls both timed out at 8 s); the cause is a RemovableVolumes permission prompt waiting behind the lock screen. Which process raised it is not known: tccd's log had no matching lines. Two candidates ran just before: ./dev --contract at c3cfd37d6 (17:57-18:05), whose target/ and .build/ were local directories in that checkout, so probably not it; and a newly started Codex worker building in a worktree whose target/ and .build/ link onto ext-0 through muster.cache, the only checkout that did. Earlier on 2026-12-15 a contract app launched from a Swift build on ext-0 raised the same prompt. Effect: builds in any checkout using the cache hang until someone unlocks; checkouts with local build directories are unaffected. Fix to consider: have ./dev (or prepare-checkout) check, before building through a cache on another volume, that the volume answers a small write within a few seconds, and stop with the cause and the way out (unlock and answer the prompt, or run with the command-local empty muster.cache override) instead of hanging.",
   "id": "a_3I4Ne7TXD",
   "position": "b4K",
   "provenance": "agent-approved",
-  "title": "./dev --contract on an external build cache hangs the drive while the screen is locked",
+  "title": "An external build cache can hang every build while the screen is locked",
   "type": "bug",
-  "updated_at_millis": 1797379773806,
+  "updated_at_millis": 1797379946336,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797379767719}
   ]

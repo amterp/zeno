@@ -30,6 +30,12 @@
       "body": "2026-12-15, timber, installed Muster 0.33.1-dev. The live daemon started at 10:44 CST on December 13, before `395d1d4a6` and `57b856c67` landed at 14:35 CST.\n\nAt 16:02:10 CST the daemon logged four `msg.rang` events for timber in 21 ms. The four notices stayed in the Claude Code composer, and newer posts were held as drafts. At 17:11:52, one `muster pane send --pane timber --enter --confirm` started a turn. The daemon then rang six groups in 4 ms. It logged `its prompt holds more than the ring` for all six. Timber read all six groups via its hooks, confirmed that all five workers were done, and started the next assignments. The six duplicate notices remained in the composer. One Ctrl+C cleared that draft after the groups showed no unread messages. The full gate process was still running afterward.\n\nLocal evidence in `/private/tmp/muster-timber-watch.oLfidT9s/` includes the second composer capture (`timber.screen`) and the daemon events for both bursts (`timber-wakes.jsonl`).",
       "author": "Alexander Terp",
       "created_at_millis": 1797376486259
+    },
+    {
+      "id": "c_3I4Okh8t9",
+      "body": "2026-12-15: an opt-in live test for this card is written but has never compiled or run: a44cd4711 on branch main2 (worktree ~/src/muster-2), test claude_code_doorbell::a_burst_of_wakes_from_several_groups_leaves_claude_codes_composer_empty. Four groups post at once to one idle Claude Code pane with Muster's hooks; it requires all four read, the pane back to idle and an empty composer (typed cells, with a 10 s settle reset on any Working). Reviewed by Claude Opus (two findings, fixed). Blocked tonight by the ext-0 hang. To finish: build daemon and CLI, run it 3x with MUSTER_CLAUDE_CODE_TESTS=1, ./dev --changed, then land.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797379810078
     }
   ],
   "created_at_millis": 1797171385406,
@@ -43,7 +49,7 @@
   ],
   "title": "ring_all queues multiple wakes into one pane in a single pass, stacking them unsent",
   "type": "bug",
-  "updated_at_millis": 1797376486259,
+  "updated_at_millis": 1797379810078,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171385406},
     {"field":"column","value":"next","at":1797171510933},
