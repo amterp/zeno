@@ -894,7 +894,7 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
     if send.check_canonical
         && let Err(refusal) = crate::input::check_canonical_send(&send.pane, &io, &send.text)
     {
-        return Reply::refused(refusal);
+        return Reply::refused(format!("{refusal} Use --force to send without checking."));
     }
     match crate::input::typed_into(shared, &send.pane, &io, input) {
         Ok(()) => Reply::done(),

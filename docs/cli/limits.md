@@ -290,8 +290,9 @@ draws, so a key sent as it appears can pass and be ignored; `pane wait --until b
 which is past that. A send is taken before the pane can have drawn it, so the read is retried for
 up to a second. A text-only send that is visible answers on its first read. A send with
 `--key` also waits for the pane's visible text to settle, as it does without `--confirm`.
-Confirmation proves that text reached the pane. A line waiting in the input box counts just as a
-submitted line does.
+Confirmation shows that text appeared on the pane. A line waiting in the input box counts just as
+a submitted line does. On Linux, `--force --confirm` can succeed on the echo of a canonical line
+the receiving program got only in part.
 
 **A send `--confirm` cannot see exits 1 or 4, by what the pane shows.** Exit 1 is a refusal the
 pane proves: nothing on it changed, as when a dialog ignores a paste, or only the start of the

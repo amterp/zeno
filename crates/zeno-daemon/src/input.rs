@@ -231,10 +231,8 @@ fn sent(send: &input_event::Send) -> Option<Input> {
     }
 }
 
-/// Queues `input` for `pane`'s program, or says why nothing was typed: the pane closed, its agent
-/// is restarting, or its program has stopped reading with its queue full. The one typing step of
-/// a send that is answered, from the API and from a control connection alike.
-pub(crate) fn typed(shared: &Shared, pane: &str, input: Input) -> Result<(), String> {
+/// Checks canonical input and queues it, or says why nothing was typed.
+pub(crate) fn typed(shared: &Shared, pane: &str, input: Input, text: &str) -> Result<(), String> {
     let io = shared.lock().pane_io(pane).map_err(|refused| {
         if refused.outcome == proto::Outcome::NotThere {
             format!("pane {pane} closed; nothing was sent")
@@ -242,6 +240,7 @@ pub(crate) fn typed(shared: &Shared, pane: &str, input: Input) -> Result<(), Str
             refused.reason
         }
     })?;
+    check_canonical_send(pane, &io, text)?;
     typed_into(shared, pane, &io, input)
 }
 
@@ -257,7 +256,7 @@ pub(crate) fn check_canonical_send(pane: &str, io: &PaneIo, text: &str) -> Resul
     if pty::over_canonical_limit(fenced.as_deref().unwrap_or(text.as_bytes()), &modes) {
         return Err(format!(
             "pane {pane} is in canonical mode and accepts at most {} bytes per line including \
-             its terminator. Nothing was sent. Pass input via a file or use --force to send anyway.",
+             its terminator. Nothing was sent. Pass longer input via a file.",
             pty::CANONICAL_LINE_BYTES
         ));
     }

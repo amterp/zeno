@@ -113,10 +113,6 @@ fn takes_the_start_of_a_line() -> String {
 /// A pane that takes only the start of a line shows only that much of it: the confirmed send is
 /// refused for it, while one not asked to confirm is done once it is handed to the pane, whatever
 /// became of it.
-///
-/// A line past a terminal's canonical-mode limit does this only on macOS, which echoes its first
-/// 1024 bytes and drops it. Linux echoes the whole line and delivers up to 4095 bytes of it, so
-/// the send is done there.
 #[test]
 fn a_confirmed_send_the_pane_does_not_take_is_refused() {
     let daemon = daemon();
@@ -138,6 +134,36 @@ fn a_confirmed_send_the_pane_does_not_take_is_refused() {
     // Nothing reads the pane or echoes what it is sent now, so this never shows either.
     assert_eq!(api.ask(send("p1", "echo held", false)).outcome(), api::Outcome::Done);
     refused_as(&api.ask(send("p1", "echo held", true)), api::Refusal::Unspecified);
+}
+
+#[test]
+fn a_confirmed_api_send_checks_canonical_input_before_it_can_echo() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!(
+                "{}; echo receiving; exec cat",
+                zeno_harness::stty("icanon icrnl -inlcr -igncr echo")
+            )),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    until_text(&mut control, "p1", "receiving");
+
+    let mut api = daemon.api();
+    let limit_bytes = if cfg!(target_os = "macos") { 1024 } else { 4096 };
+    let oversized = format!("{}tail", "x".repeat(limit_bytes));
+    let rejected = api.ask(send("p1", &oversized, true));
+    refused_as(&rejected, api::Refusal::Unspecified);
+    let expected = format!("at most {limit_bytes} bytes per line including its terminator");
+    assert!(rejected.answer.reason.contains(&expected), "{rejected:?}");
+    assert!(!api.ask(read_pane("p1", None)).pane_text().text.contains("tail"));
+
+    let fits = format!("{}fits", "x".repeat(limit_bytes - 5));
+    let accepted = api.ask(send("p1", &fits, true));
+    assert_eq!(accepted.outcome(), api::Outcome::Done, "{accepted:?}");
 }
 
 /// A close made on one connection is heard on another as nobody's request of its own.

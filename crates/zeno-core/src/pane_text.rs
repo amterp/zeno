@@ -113,9 +113,8 @@ fn looked_for(sent: &str) -> String {
 /// How much of the start of a sent message is looked for, to tell a message cut short from one
 /// that was taken and drawn over.
 ///
-/// Shorter than any program truncates to in practice - a terminal in canonical mode echoes the
-/// first 1024 bytes of a line it then drops - and long enough that a match is this send's text
-/// rather than the program's own. Text this short or shorter is its own start.
+/// Short enough to find the start of an incomplete echo, and long enough that a match is likely
+/// to be this send's text. Text this short or shorter is its own start.
 const STARTED_BY: usize = 16;
 
 /// What of the start of a sent message is looked for, as [`looked_for`] takes its tail.
@@ -360,10 +359,10 @@ fn after_sending_with_clock(
     } else if started {
         Unconfirmed::Refused(format!(
             "the text was sent to pane {pane} and only its start shows on it, so whatever is \
-             running there did not take the rest. A terminal in canonical mode - anything \
-             reading stdin without a line editor - does this to a line over 1024 bytes: it \
-             echoes the start, delivers none of it, says nothing, and takes nothing sent after \
-             it until `--key ctrl+c` interrupts what is reading (`zeno docs limits`). \
+             running there did not take the rest. In canonical mode, macOS can discard a line \
+             over 1,024 bytes and stop accepting input until interrupted with `--key ctrl+c`. \
+             Linux can echo the whole line but deliver only 4,095 bytes of text. These limits \
+             are 1,024 and 4,096 bytes including the terminator (`zeno docs limits`). \
              `zeno pane read --pane {pane}` shows what it does draw."
         ))
     } else if !changed {
@@ -371,9 +370,9 @@ fn after_sending_with_clock(
             "the text was sent to pane {pane} and nothing on it changed, so whatever is running \
              there did not take it. Two things do this. A dialog or menu redraws itself \
              unchanged when it is pasted at, since it reads keys: `--key` presses them. And a \
-             terminal in canonical mode - anything reading stdin without a line editor - that \
-             was sent a line over 1024 bytes takes nothing more until `--key ctrl+c` interrupts \
-             what is reading (`zeno docs limits`). `zeno pane read --pane {pane}` shows what \
+             macOS terminal in canonical mode can stop accepting input after an oversized line \
+             (1,024 bytes including the terminator). `--key ctrl+c` interrupts what is reading \
+             (`zeno docs limits`). `zeno pane read --pane {pane}` shows what \
              it does draw."
         ))
     } else {
@@ -622,7 +621,17 @@ mod tests {
         let long = format!("{}end", "x".repeat(1100));
         let echoed = format!("$ cat\n{}\n", "x".repeat(1023));
         let cut = confirm("p1", &long, "$ cat\n", |_| Ok(echoed.clone()));
-        assert!(refused(cut, "only its start shows"));
+        let Err(Unconfirmed::Refused(reason)) = cut else { panic!("{cut:?}") };
+        assert!(reason.contains("only its start shows"), "{reason}");
+        assert!(reason.contains("macOS can discard"), "{reason}");
+        assert!(reason.contains("4,095 bytes of text") && reason.contains("4,096"), "{reason}");
+    }
+
+    #[test]
+    fn unchanged_screen_names_macos_when_explaining_discarded_input() {
+        let prompt = "$ cat\n";
+        let ignored = confirm("p1", "hello", prompt, |_| Ok(prompt.into()));
+        assert!(refused(ignored, "macOS terminal in canonical mode"));
     }
 
     /// A pane that could not be read back says nothing about the send, which may have landed.
