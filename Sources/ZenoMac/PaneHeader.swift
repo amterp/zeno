@@ -56,8 +56,8 @@ public enum PaneHeaderModel {
 /// into a move would be one more key a program in the pane can no longer have. A press here never
 /// reaches the terminal underneath.
 ///
-/// Built once and shown many times, as a row is. Its colors come from the palette's header surface,
-/// which is the terminal's own background moved toward its foreground (Fencil `chrome-colors`).
+/// Built once and shown many times, as a row is. Its background follows the sidebar unless
+/// the theme supplies a header color.
 @MainActor
 final class PaneHeaderView: NSView, NSDraggingSource {
   /// The pane this drags. Nil for a chrome that has not been told which pane it is.
@@ -82,6 +82,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let pluginStatus = NSTextField(labelWithString: "")
   private let pluginProgress = NSProgressIndicator()
   private let grip = NSImageView()
+  private let zoomIcon = NSImageView()
   private var keys: [KeycapView] = []
   private var contextBar: ContextBar?
   private var shown: SidebarModel.Row?
@@ -106,6 +107,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownRow: SidebarModel.Row? { shown }
   var shownKeys: [Int] { keys.map(\.value) }
   var marksZoomSelection: Bool { (layer?.borderWidth ?? 0) > 0 }
+  var showsZoom: Bool { !zoomIcon.isHidden }
   var shownIcon: String? {
     if canvasIcon.superview != nil { return "canvas" }
     return icon.superlayer == nil ? nil : icon.state
@@ -129,6 +131,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   override init(frame: NSRect) {
     super.init(frame: frame)
     isHidden = true
+    clipsToBounds = true
     wantsLayer = true
     tintLayer.actions = ["position": NSNull(), "bounds": NSNull()]
     edgeBar.actions = ["position": NSNull(), "bounds": NSNull()]
@@ -147,9 +150,13 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     grip.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Move pane")?
       .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
     grip.isHidden = true
+    zoomIcon.image = NSImage(
+      systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: "Zoomed")
+    zoomIcon.isHidden = true
     canvasIcon.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: "Canvas")
     addSubview(name)
     addSubview(grip)
+    addSubview(zoomIcon)
   }
 
   required init?(coder: NSCoder) {
@@ -185,6 +192,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     if PaneAppearance.configured.colors.header.raised != nil { recolor() }
   }
 
+  var zoomed = false {
+    didSet { if zoomed != oldValue { recolor() } }
+  }
+
   var zoomSelected = false {
     didSet {
       guard zoomSelected != oldValue else { return }
@@ -209,6 +220,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     guard shown != nil || canvasTitle != nil else {
       name.stringValue = ""
+      zoomIcon.isHidden = true
       toolTip = nil
       fillColor = nil
       layer?.backgroundColor = nil
@@ -225,6 +237,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     fillColor = background.color
     layer?.backgroundColor = background.color.cgColor
     grip.contentTintColor = accent.color
+    zoomIcon.contentTintColor = palette.accentText.color
+    zoomIcon.isHidden = !zoomed
     if let row = shown, case .pane(let first, let second) = row.kind {
       for press in [first, second] where SidebarRowView.pressable(press) {
         let key = KeycapView(digit: press)
@@ -269,10 +283,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
           name.attributedStringValue = text
         }
       }
-      toolTip = label
-      setAccessibilityElement(true)
-      setAccessibilityRole(.group)
-      setAccessibilityLabel(label)
+      describe(label)
       needsLayout = true
       return
     }
@@ -369,12 +380,16 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     // The whole of what is known, on hover and to VoiceOver, which otherwise hears a name and
     // nothing of the icon beside it.
-    let details = SidebarModel.details(of: row)
-    toolTip = details
+    describe(SidebarModel.details(of: row))
+    needsLayout = true
+  }
+
+  private func describe(_ details: String) {
+    let label = zoomed ? "\(details), zoomed" : details
+    toolTip = label
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilityLabel(details)
-    needsLayout = true
+    setAccessibilityLabel(label)
   }
 
   private func showChip(for row: SidebarModel.Row, on surface: RGB, chrome: ChromePalette) -> Bool {
@@ -434,6 +449,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     grip.frame = CGRect(
       x: right - Self.gripWidth, y: (bounds.height - 12) / 2, width: Self.gripWidth, height: 12)
     right -= Self.gripWidth + 4
+    if showsZoom {
+      zoomIcon.frame = CGRect(
+        x: right - StateIcon.size, y: ((bounds.height - StateIcon.size) / 2).rounded(),
+        width: StateIcon.size, height: StateIcon.size)
+      right -= StateIcon.size + 4
+    }
     if let bar = contextBar {
       bar.isHidden = parts?.context != true
       if parts?.context == true {

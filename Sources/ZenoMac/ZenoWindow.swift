@@ -113,17 +113,13 @@ public final class ZenoWindow: NSObject {
     let detail: String
   }
 
-  private var keyboardPane: String?
-
   /// The pane the keyboard feeds, with the daemon that hands out its id.
   ///
-  /// Held beside `keyboardPane` because the list spans daemons and a bare pane id does not:
+  /// The list spans daemons and a bare pane id does not:
   /// two daemons hand out the same ones, so a sidebar keyed on the id alone would light up a
   /// devenv row for a laptop pane.
   private var keyboardKey: PaneKey?
 
-  private var zoomedCount = 0
-  private var tabTileCount = 0
   private var problem: String?
 
   /// Everything the core says is wrong with this window. Held so the title can count them when
@@ -230,7 +226,7 @@ public final class ZenoWindow: NSObject {
     self.executable = executable
     let keyboard = KeyboardWindow(
       contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
-      styleMask: [.titled, .closable, .resizable, .miniaturizable],
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
       backing: .buffered,
       defer: false)
     window = keyboard
@@ -254,8 +250,7 @@ public final class ZenoWindow: NSObject {
       BoundAction.report(BoundAction.record(mouse: forward ? "focus_forward" : "focus_back"))
       self?.speaking { Core.focusHistory(forward: forward) }
     }
-    // A window narrowed until the roster will not fit takes the problems area with it, so the
-    // title has to pick them up at exactly that moment.
+    // A window narrowed until the roster will not fit takes the problems area with it.
     split.onSidebarVisibilityChanged = { [weak self] in self?.applyTitle() }
     split.onSidebarDragged = { [weak self] width in
       self?.speaking { self?.sidebarWidths.send(Core.setSidebarWidth(width)) }
@@ -521,11 +516,8 @@ public final class ZenoWindow: NSObject {
     if let previous = keyboardKey, previous != contents.keyboard {
       surfaces.chrome(for: previous)?.terminal?.exitCopyMode()
     }
-    keyboardPane = contents.keyboard?.pane
     keyboardKey = contents.keyboard
     sidebar.activeZoom = contents.tab.map { ($0, contents.zoomedPaneIDs) }
-    zoomedCount = contents.zoomedCount
-    tabTileCount = contents.tabTileCount
     applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
@@ -1103,10 +1095,21 @@ public final class ZenoWindow: NSObject {
   private func applyTitle() {
     let (daemon, state, detail) = worstHealth
     window.title = PaneAppearance.title(
-      paneID: keyboardPane, zoomedCount: zoomedCount, tabTileCount: tabTileCount,
+      hasPane: keyboardKey != nil,
       health: state, detail: detail, daemon: daemon,
       problem: problem, rendererCheck: rendererCheck,
       unseenProblems: split.sidebarVisible ? 0 : outstanding.count)
+    var notices = [problem].compactMap { $0 }
+    if rendererCheck {
+      notices.append("Renderer check. Keyboard input is disconnected.")
+    }
+    if !health.isEmpty,
+      let daemonStatus = PaneAppearance.daemonStatus(health: state, detail: detail, daemon: daemon)
+    {
+      notices.append(daemonStatus)
+    }
+    if !split.sidebarVisible { notices.append(contentsOf: outstanding.map(\.detail)) }
+    split.statusText = notices.isEmpty ? nil : notices.joined(separator: "\n\n")
   }
 }
 
@@ -1489,11 +1492,13 @@ extension ZenoWindow: NSWindowDelegate {
 
   public func windowWillEnterFullScreen(_ notification: Notification) {
     fullScreen = true
+    split.fullScreen = true
     reportFrame()
   }
 
   public func windowDidExitFullScreen(_ notification: Notification) {
     fullScreen = false
+    split.fullScreen = false
     // AppKit brings the window out at the frame it had going in. One the core sent while it
     // was full-screen could not be applied then, and is applied now.
     if let placed, window.frame != placed {
@@ -1507,6 +1512,7 @@ extension ZenoWindow: NSWindowDelegate {
   /// full-screen and come back into a space it never entered.
   public func windowDidFailToEnterFullScreen(_ window: NSWindow) {
     fullScreen = false
+    split.fullScreen = false
     reportFrame()
   }
 }
@@ -2530,7 +2536,22 @@ final class WindowLayout: NSView {
   private var strip: NSView?
   private weak var banners: NSView?
   private weak var room: BannerRoom?
+  private var bannersTop: NSLayoutConstraint?
   private let edge = SidebarEdgeView()
+  private let dragStrip = WindowDragStrip(frame: .zero)
+
+  var fullScreen = false {
+    didSet { needsLayout = true }
+  }
+
+  var statusText: String? {
+    get { dragStrip.statusText }
+    set {
+      guard newValue != dragStrip.statusText else { return }
+      dragStrip.statusText = newValue
+      needsLayout = true
+    }
+  }
 
   /// How wide the core says the list is. Mirrored like `sidebarShown`: a drag asks for a width
   /// and this changes when the answer arrives.
@@ -2568,6 +2589,7 @@ final class WindowLayout: NSView {
     self.strip = strip
     addSubview(sidebar)
     addSubview(strip)
+    addSubview(dragStrip)
     // Last, so it is on top of both: it straddles the line between them.
     addSubview(edge)
     needsLayout = true
@@ -2584,8 +2606,10 @@ final class WindowLayout: NSView {
     banners.translatesAutoresizingMaskIntoConstraints = false
     addSubview(banners)
     let inset = BannerStackView.edgeInset
+    let top = banners.topAnchor.constraint(equalTo: strip.topAnchor, constant: inset)
+    bannersTop = top
     NSLayoutConstraint.activate([
-      banners.topAnchor.constraint(equalTo: strip.topAnchor, constant: inset),
+      top,
       banners.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -inset),
       banners.bottomAnchor.constraint(lessThanOrEqualTo: strip.bottomAnchor, constant: -inset),
     ])
@@ -2620,13 +2644,40 @@ final class WindowLayout: NSView {
     window?.invalidateCursorRects(for: edge)
     strip?.frame = CGRect(x: listWidth, y: 0, width: regionWidth, height: bounds.height)
     strip?.needsLayout = true
-    super.layout()
-    let room = max(0, bounds.height - 2 * BannerStackView.edgeInset)
-    if self.room?.height != room { self.room?.height = room }
     let visible = listWidth > 0
     if visible != sidebarVisible {
       sidebarVisible = visible
       onSidebarVisibilityChanged?()
+    }
+    let controls = trafficLights()
+    let statusX = controls.isNull ? 0 : controls.maxX + WindowDragStrip.padding
+    let reservedWidth = statusX + (statusText == nil ? 0 : WindowDragStrip.statusWidth)
+    let headerHeight =
+      reservedWidth == 0
+      ? 0
+      : max(
+        PaneHeaderModel.height + PaneAppearance.inset, controls.isNull ? 0 : controls.maxY)
+    dragStrip.frame = CGRect(
+      x: 0, y: 0, width: visible && !controls.isNull ? listWidth : reservedWidth,
+      height: headerHeight)
+    dragStrip.placeStatus(after: statusX)
+    (sidebar as? SidebarView)?.windowHeaderHeight = visible ? headerHeight : 0
+    (strip as? TabView)?.windowControlArea = visible ? .zero : dragStrip.frame
+
+    let bannerOffset = visible ? 0 : headerHeight
+    bannersTop?.constant = BannerStackView.edgeInset + bannerOffset
+    super.layout()
+    let room = max(0, bounds.height - 2 * BannerStackView.edgeInset - bannerOffset)
+    if self.room?.height != room { self.room?.height = room }
+  }
+
+  private func trafficLights() -> CGRect {
+    guard let window, !fullScreen else { return .null }
+    let controls: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+    return controls.reduce(into: CGRect.null) { area, type in
+      guard let button = window.standardWindowButton(type), !button.isHiddenOrHasHiddenAncestor
+      else { return }
+      area = area.union(convert(button.bounds, from: button))
     }
   }
 }

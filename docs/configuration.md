@@ -623,9 +623,9 @@ theme is invalid, Zeno keeps the previous settings.
 
 Share a theme as one Zeno TOML file. `[colors]` accepts the same keys and hex colors as
 `config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings
-and an `appearance` of `"dark"` or `"light"`, which sets how Zeno's window is drawn: its title,
-traffic lights, menus and sheets. A theme without one, or a config that sets `[colors]` or
-`[chrome.sidebar]` `background` itself, gets the appearance that suits the title bar's color.
+and an `appearance` of `"dark"` or `"light"`, which sets how macOS draws the window controls,
+menus and sheets. When the theme omits `appearance` or the config supplies its own background
+under `[colors]` or `[chrome.sidebar]`, Zeno chooses the appearance from the sidebar background.
 
 ```toml
 [meta]
@@ -642,13 +642,13 @@ raised = "#212a3d"
 accent = "#a6bbff"
 ```
 
-`[chrome.sidebar]` colors the agent list and the window's title bar above it, `[chrome.header]`
-colors pane headers, and `[chrome.surface]` colors the pane area, including conversations and
-banners. Each surface accepts `background`, `raised`, `text`, `dim_text`, and `accent`. A header
-uses its `raised` color when its pane has the keyboard. Set any of the same keys in `config.toml`
-to override the theme one key at a time. A `palette` override replaces all 16 colors together.
-Zeno derives omitted chrome colors and adjusts colors where needed to keep text at 4.5:1
-contrast.
+`[chrome.sidebar]` colors the agent list and supplies the default background for pane headers.
+`[chrome.header]` overrides pane header colors. `[chrome.surface]` colors the pane area, including
+conversations and banners. Each surface accepts `background`, `raised`, `text`, `dim_text`, and
+`accent`. When `[chrome.header]` sets `raised`, the pane with keyboard focus uses it. Set the same
+keys in `config.toml` to override a theme one key at a time. A `palette` override replaces all 16
+colors together. Zeno derives omitted chrome colors and adjusts them where needed to keep text
+at 4.5:1 contrast.
 
 The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro),
 [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Catppuccin](https://github.com/catppuccin/ghostty), [Gruvbox](https://github.com/morhetz/gruvbox), and [Rosé Pine](https://rosepinetheme.com/).

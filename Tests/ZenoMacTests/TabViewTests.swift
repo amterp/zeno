@@ -86,6 +86,97 @@ private func contents(
 @Suite("a tab view renders a tree", .ownsTheSeam)
 struct TabViewTests {
   @MainActor
+  @Test("full-height chrome moves the control clearance from the sidebar to the first pane")
+  func windowControlsFitBesidePaneHeaders() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+      backing: .buffered, defer: true)
+    WindowLook(dark: true, background: .black).apply(to: window)
+    let layout = WindowLayout(frame: .zero)
+    window.contentView = layout
+    let sidebar = SidebarView(frame: .zero)
+    let (view, _, store) = tabViewAndStore()
+    layout.attach(sidebar: sidebar, strip: view)
+    let close = try #require(window.standardWindowButton(.closeButton))
+    let zoom = try #require(window.standardWindowButton(.zoomButton))
+    let drag = try #require(layout.subviews.first { $0 is WindowDragStrip })
+    let tree = PaneTree.split(
+      axis: .columns, ratio: 0.5, first: leaf("left"), second: leaf("right"))
+    show(view, contents(tree), in: store)
+    window.contentView?.superview?.layoutSubtreeIfNeeded()
+    layout.layoutSubtreeIfNeeded()
+    let left = try #require(view.chrome(for: local("left")))
+    let right = try #require(view.chrome(for: local("right")))
+    let buttons = layout.convert(close.bounds, from: close)
+      .union(layout.convert(zoom.bounds, from: zoom))
+    let paneTop = PaneAppearance.inset
+
+    #expect(drag.frame.contains(buttons))
+    #expect(sidebar.listFrame.maxY == sidebar.bounds.height - drag.frame.height)
+    #expect(view.frame.minY == 0)
+    #expect(layout.convert(left.header.bounds, from: left.header).minY == paneTop)
+    #expect(left.header.frame.minX == paneTop)
+    #expect(right.header.frame.minX == paneTop)
+
+    layout.sidebarShown = false
+    layout.layoutSubtreeIfNeeded()
+    #expect(sidebar.isHidden)
+    #expect(drag.frame.contains(buttons))
+    #expect(layout.convert(left.header.bounds, from: left.header).minX >= drag.frame.maxX)
+    #expect(right.header.frame.minX == paneTop)
+    let root = try #require(layout.superview)
+    let buttonHit = root.hitTest(
+      root.convert(NSPoint(x: buttons.minX + 4, y: buttons.midY), from: layout))
+    #expect(buttonHit === close || buttonHit?.isDescendant(of: close) == true)
+    let header = layout.convert(left.header.bounds, from: left.header)
+    let insideHeader = layout.convert(NSPoint(x: header.midX, y: header.midY), to: root.superview)
+    #expect(root.hitTest(insideHeader) === left.header)
+
+    let floatKey = local("float")
+    let floatPane = FloatingPane(
+      key: floatKey, leaf: leaf(floatKey.pane),
+      bounds: CGRect(x: 0, y: 0, width: 0.5, height: 0.5), minimized: false)
+    show(
+      view,
+      WindowContents(tab: "w1:t1", tree: nil, keyboard: floatKey, floating: [floatPane]),
+      in: store)
+    layout.layoutSubtreeIfNeeded()
+    let floating = try #require(view.chrome(for: floatKey))
+    #expect(layout.convert(floating.header.bounds, from: floating.header).minX >= drag.frame.maxX)
+
+    layout.fullScreen = true
+    layout.layoutSubtreeIfNeeded()
+    #expect(drag.frame.isEmpty)
+    #expect(floating.header.frame.minX == paneTop)
+
+    layout.fullScreen = false
+    layout.sidebarShown = true
+    window.setContentSize(NSSize(width: 350, height: 400))
+    layout.layoutSubtreeIfNeeded()
+    #expect(sidebar.isHidden, "a narrow window uses the same layout as a collapsed sidebar")
+    #expect(layout.convert(floating.header.bounds, from: floating.header).minX >= drag.frame.maxX)
+  }
+
+  @MainActor
+  @Test("the pane header reports zoom while the zoomed tree is on screen")
+  func zoomMovesTheIndicatorToTheVisiblePane() throws {
+    let (view, _, store) = tabViewAndStore()
+    let key = local("zoomed")
+    let pane = leaf(key.pane)
+    let zoomed = WindowContents(
+      tab: "w1:t1", tree: pane, keyboard: key, zoomedCount: 1, tabTileCount: 2,
+      zoomedPaneIDs: [key.pane])
+    show(view, zoomed, in: store)
+    let chrome = try #require(view.chrome(for: key))
+    chrome.apply(header: testHeaderRow(key.pane, state: "idle"))
+    #expect(chrome.header.showsZoom)
+    #expect(chrome.header.toolTip?.contains("zoomed") == true)
+    show(view, contents(pane, keyboard: key.pane), in: store)
+    #expect(!chrome.header.showsZoom)
+  }
+
+  @MainActor
   @Test("floats stack over an unchanged tile and keep their surface through minimize and restore")
   func floatingPlacementKeepsSurfaces() throws {
     let (view, started, store) = tabViewAndStore()

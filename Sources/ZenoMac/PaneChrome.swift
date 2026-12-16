@@ -154,51 +154,16 @@ public enum PaneAppearance {
 
   /// The window title: which pane the keyboard feeds, and whether the daemon is still there.
   ///
-  /// Agent state used to be here and is not any more, because a window with fifteen panes has
-  /// fifteen agent states and one title - the per-pane headers carry that now. What survives
-  /// is the part that is genuinely per-window: a window rendering an hour-old session as
-  /// though it were live is the worst failure available to this product, and it is
-  /// indistinguishable from a working one without saying so.
-  ///
-  /// Zoom is here for a different reason: a zoomed tab and a tab with one pane look identical
-  /// on screen, so without this a user has no way to learn why their other panes vanished.
-  ///
-  /// Three different windows have no pane at all, they look identical on screen, and they
-  /// want opposite reactions - so each says which it is. `rendererCheck` is the one with no
-  /// daemon behind it by design. `problem` is the one that asked for `w9:p99` and got
-  /// nothing. Neither is a window whose panes were all closed, which is an ordinary state to
-  /// be in and recoverable from, and titling that one as the renderer check told a user their
-  /// window was a diagnostic mode they had never asked for.
-  ///
-  /// `daemon` names whose health this is, because a window can show more than one and only
-  /// the unhealthiest reaches the title. Empty leaves it out, which is what a window with
-  /// nothing attached has to say.
-  /// `unseenProblems` is how many problems have nowhere else to appear, which is the count
-  /// outstanding whenever the roster is off screen and zero whenever it is on. The roster says
-  /// this properly, with the sentence and what to do about it; the title only has room to say
-  /// that there is something, and a window too narrow for a roster would otherwise be a window
-  /// that says nothing at all.
+  /// Diagnostics in the Window menu and the window's accessibility title.
   public static func title(
-    paneID: String?, zoomedCount: Int = 0, tabTileCount: Int = 0,
-    health: String, detail: String, daemon: String = "",
+    hasPane: Bool, health: String, detail: String, daemon: String = "",
     problem: String? = nil, rendererCheck: Bool = false, unseenProblems: Int = 0
   ) -> String {
-    guard let paneID, !paneID.isEmpty else {
-      if rendererCheck { return "zeno (renderer check - keyboard not connected)" }
-      if let problem { return "zeno - \(problem)" }
-      // The health too, because the commonest reason a window has no panes and did not ask
-      // to is that the daemon holding them went away.
-      return "zeno - no panes" + reported(health: health, detail: detail, daemon: daemon)
-        + counted(problems: unseenProblems)
-    }
-    var title = "zeno - \(paneID)"
-    if zoomedCount == 1 {
-      title += " · zoomed"
-    } else if zoomedCount > 1 {
-      title += " · zoomed (\(zoomedCount) of \(tabTileCount))"
-    }
-    return title + reported(health: health, detail: detail, daemon: daemon)
-      + counted(problems: unseenProblems)
+    if rendererCheck { return "zeno (renderer check - keyboard not connected)" }
+    if let problem, !hasPane { return "zeno - \(problem)" }
+    let title = hasPane ? "zeno" : "zeno - no panes"
+    let status = daemonStatus(health: health, detail: detail, daemon: daemon)
+    return title + (status.map { " · \($0)" } ?? "") + counted(problems: unseenProblems)
   }
 
   /// What a title says about problems it is the only place to mention.
@@ -210,16 +175,15 @@ public enum PaneAppearance {
     }
   }
 
-  /// What a title says about a daemon, which is nothing at all while it is answering.
-  private static func reported(health: String, detail: String, daemon: String) -> String {
+  static func daemonStatus(health: String, detail: String, daemon: String) -> String? {
     let named = daemon.isEmpty ? "" : " \(daemon)"
     switch health {
     case "connected", "":
-      return ""
+      return nil
     case "stale":
-      return detail.isEmpty ? " · stale\(named)" : " · stale\(named) (\(detail))"
+      return detail.isEmpty ? "stale\(named)" : "stale\(named) (\(detail))"
     default:
-      return " · \(health)\(named)"
+      return "\(health)\(named)"
     }
   }
 }
@@ -576,14 +540,26 @@ public final class PaneChrome: NSView {
     paneID != nil && PaneHeaderModel.isShown(paneHeight: bounds.height)
   }
 
+  var windowControlArea: CGRect = .zero {
+    didSet { if windowControlArea != oldValue { needsLayout = true } }
+  }
+
   public override func layout() {
     super.layout()
     let area = bounds.insetBy(dx: PaneAppearance.inset, dy: PaneAppearance.inset)
     header.isHidden = !showsHeader
     let headerHeight = showsHeader ? PaneHeaderModel.height : 0
-    header.frame = CGRect(
-      x: area.minX, y: area.maxY - PaneHeaderModel.height, width: area.width,
-      height: PaneHeaderModel.height)
+    var headerFrame = CGRect(
+      x: area.minX, y: area.maxY - headerHeight, width: area.width, height: headerHeight)
+    if showsHeader, !windowControlArea.isEmpty, let superview {
+      let controls = convert(windowControlArea, from: superview)
+      if controls.intersects(headerFrame) {
+        let inset = min(headerFrame.width, controls.maxX - headerFrame.minX)
+        headerFrame.origin.x += inset
+        headerFrame.size.width -= inset
+      }
+    }
+    header.frame = headerFrame
     let view = content.view
     view.frame = CGRect(
       x: area.minX, y: area.minY, width: area.width, height: max(0, area.height - headerHeight))

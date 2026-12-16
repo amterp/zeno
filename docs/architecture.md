@@ -480,9 +480,13 @@ between them and no gaps. The only border a pane has is the focus ring, two poin
 reason the state border went: the ring follows `controlAccentColor`, which a person chooses in System Settings and
 Zeno cannot know, so *any* fixed state palette collides with somebody's accent - green with done, orange with
 blocked. A state drawn on the pane's edge could only be told from focus by weight and a gap; a state drawn in a header
-is told from it by being somewhere else. The header's colors are the terminal's background and foreground moved a
-little toward each other (Fencil `chrome-colors`), so it reads as part of the terminal. It is also what a pane is
-dragged by.
+is told from it by being somewhere else. You drag a pane by its header, which shares the sidebar's
+background by default. The pane header marks a zoomed pane.
+
+On macOS, the sidebar and panes extend to the top of the window. With the sidebar open, its top strip
+holds the native window buttons and doubles as a window drag area. With the sidebar closed, the buttons
+and drag area sit at the left end of the top-left pane header. Fullscreen gives that space back to the
+header (Fencil `merged-window-chrome`).
 
 **Alignment is hue for hue where both surfaces paint a hue, and no further.** The ANSI sixteen have no orange, so the
 CLI spells blocked yellow - the medium's limit rather than a second opinion, and what it names is a slot, so a user

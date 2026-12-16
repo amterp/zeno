@@ -87,3 +87,28 @@ change = "Set OneDark Pro as the default built-in theme (renaming zeno-default t
   date = 2026-12-08
   quote = "Let's go ahead and do 1B in that case."
   note = "Selecting mockup Option 1B for the macOS titlebar: transparent, separatorless titlebar colored with the active theme's chrome/sidebar background (falling back to base background)."
+
+[[revisions]]
+id = "8jkmzsjq"
+base = "9y9yjfn4"
+date = 2026-12-16
+recorded_by = "other"
+discussion = "ui-redesign-2026-11"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Zeno supports shareable TOML themes selected with `theme = \"<name or path>\"` in `config.toml`. It ships six built-ins with Tokyo Night as the default and Rosé Pine among the choices. Themes can set terminal `[colors]` and optional `[chrome]` surfaces (`sidebar`, `header`, `surface`). Explicit keys in `config.toml` override the theme. ChromePalette derives omitted colors from the terminal palette and keeps text readable. The transparent macOS titlebar uses the sidebar background, which also supplies the default pane header background. Zeno reads its own TOML theme format."
+why = "A built-in theme gives the terminal and the sidebar a coordinated palette out of the box. Six choices fill the onboarding grid, and Rosé Pine was chosen after previewing the candidates in the running app."
+change = "Make Tokyo Night the default, retire the legacy theme, and add Rosé Pine."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-15
+  quote = "Let's make that the default ... and delete the ... legacy theme."
+  note = "Asked to switch the default to Tokyo Night from OneDark Pro and remove the legacy theme."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-15
+  quote = "Of these let's do rose pine."
+  note = "Choosing the sixth theme after previewing the candidates in the running app."

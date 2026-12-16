@@ -12,7 +12,7 @@ struct WindowLookTests {
     let cream = RGB(hex: "#e6e9ef")!
     #expect(
       WindowLook.resolve(declaredDark: true, sidebar: navy)
-        == WindowLook(dark: true, titlebar: navy))
+        == WindowLook(dark: true, background: navy))
     #expect(WindowLook.resolve(declaredDark: nil, sidebar: navy).dark == true)
     #expect(WindowLook.resolve(declaredDark: nil, sidebar: cream).dark == false)
   }
@@ -34,36 +34,36 @@ struct WindowLookTests {
     dark.sidebarColors.background = "#21252b"
     dark.dark = true
     adoptChrome(Core.read(dark))
-    #expect(WindowLook.current == WindowLook(dark: true, titlebar: RGB(hex: "#21252b")))
+    #expect(WindowLook.current == WindowLook(dark: true, background: RGB(hex: "#21252b")))
 
     var light = Zeno_Appearance()
     light.background = "#eff1f5"
     light.foreground = "#4c4f69"
     light.dark = false
     adoptChrome(Core.read(light))
-    #expect(WindowLook.current == WindowLook(dark: false, titlebar: RGB(hex: "#eff1f5")))
+    #expect(WindowLook.current == WindowLook(dark: false, background: RGB(hex: "#eff1f5")))
 
     adoptChrome(Core.read(Zeno_Appearance()))
-    #expect(WindowLook.current.titlebar == PaneAppearance.terminal.background)
+    #expect(WindowLook.current.background == PaneAppearance.terminal.background)
   }
 
-  @Test("applying it changes the title bar's color and appearance and moves nothing")
+  @Test("the titlebar is transparent above full-size content")
   func appliesWithoutMovingTheContent() throws {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-      styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+      backing: .buffered,
       defer: true)
-    let before = window.contentLayoutRect
 
-    WindowLook(dark: true, titlebar: RGB(hex: "#21252b")).apply(to: window)
+    WindowLook(dark: true, background: RGB(hex: "#21252b")).apply(to: window)
     #expect(window.titlebarAppearsTransparent)
     #expect(window.titlebarSeparatorStyle == .none)
     #expect(window.appearance?.name == .darkAqua)
     #expect(window.backgroundColor.usingColorSpace(.sRGB).map { RGB($0).hex } == "#21252b")
-    #expect(window.contentLayoutRect == before)
-    #expect(!window.styleMask.contains(.fullSizeContentView))
+    #expect(window.titleVisibility == .hidden)
+    #expect(window.contentView?.frame.size == window.frame.size)
 
-    WindowLook(dark: false, titlebar: RGB(hex: "#eff1f5")).apply(to: window)
+    WindowLook(dark: false, background: RGB(hex: "#eff1f5")).apply(to: window)
     #expect(window.appearance?.name == .aqua)
 
   }

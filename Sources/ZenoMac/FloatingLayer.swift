@@ -17,6 +17,7 @@ final class FloatingLayer: NSView {
   var onBounds: ((PaneKey, CGRect, @escaping @MainActor @Sendable (String?) -> Void) -> Void)?
 
   var refused: (String, String) -> Void = { _, _ in }
+  var windowControlArea: CGRect = .zero
 
   private var drag: FloatingDrag?
 
@@ -58,6 +59,7 @@ final class FloatingLayer: NSView {
       let held = view(float.key)
       held?.frame =
         drag.flatMap { $0.pane == float.key ? $0.preview : nil } ?? float.frame(in: bounds)
+      (held as? PaneChrome)?.windowControlArea = windowControlArea
       held?.needsLayout = true
     }
   }

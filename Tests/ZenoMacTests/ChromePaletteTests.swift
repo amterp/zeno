@@ -319,16 +319,14 @@ struct ChromePaletteTests {
     #expect(orange.contrast(with: themes[0].terminal.background) < 1.5)
   }
 
-  @Test("the header is the terminal's background moved a little toward its foreground")
-  func headerIsNearTheTerminal() {
-    for theme in themes {
+  @Test("the sidebar background is the default for the pane header across themes")
+  func theHeaderMatchesTheSidebar() {
+    for (theme, background) in [(oneDarkPro, "#21252b"), (catppuccinLatte, "#e6e9ef")] {
       let palette = ChromePalette.make(
-        terminal: theme.terminal, agents: statePalettes[0].agents)
-      let header = palette.header.background
-      #expect(header != theme.terminal.background, "\(theme.name)")
-      #expect(
-        header.contrast(with: theme.terminal.background) < 1.3,
-        "\(theme.name): a header that stands apart from its pane is not part of it")
+        terminal: theme.terminal, agents: statePalettes[0].agents,
+        overrides: .init(sidebar: .init(background: rgb(background))))
+      #expect(palette.header.background == palette.list.background)
+      #expect(palette.header.background.hex == background)
     }
   }
 

@@ -273,12 +273,13 @@ public struct ChromePalette: Equatable, Sendable {
   ) -> ChromePalette {
     let hues = terminal.hues.count == 6 ? terminal.hues : PaneAppearance.defaultHues
     let accent = hues[3]
+    let sidebarBackground = overrides.sidebar.background ?? terminal.background
     return ChromePalette(
       list: surface(
-        background: terminal.background, text: terminal.foreground,
+        background: sidebarBackground, text: terminal.foreground,
         agents: agents, accent: accent, overrides: overrides.sidebar),
       header: surface(
-        background: terminal.background.mixed(toward: terminal.foreground, raisedAmount),
+        background: sidebarBackground,
         text: terminal.foreground, agents: agents, accent: accent, overrides: overrides.header),
       pane: surface(
         background: terminal.background, text: terminal.foreground, agents: agents,

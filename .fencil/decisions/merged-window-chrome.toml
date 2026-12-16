@@ -1,0 +1,26 @@
+id = "merged-window-chrome"
+question = "Where do the macOS window controls go when the sidebar opens or closes?"
+tags = ["ui", "macos"]
+paths = ["Sources/ZenoMac/WindowLook.swift", "Sources/ZenoMac/ZenoWindow.swift", "Sources/ZenoMac/PaneChrome.swift", "Sources/ZenoMac/PaneHeader.swift", "docs/architecture.md"]
+
+[[revisions]]
+id = "pnpua3hm"
+date = 2026-12-16
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Let the sidebar and pane headers reach the top of the window. With the sidebar open, the native close, minimize, and zoom buttons sit in its top strip. With it closed, they sit at the left of the top-left pane header. Fullscreen removes the space for them. The pane header indicates zoom and the visible window title is hidden."
+why = "The pane headers already identify the panes. Using their row for the window controls saves a second bar across every pane, and the shared sidebar and header color makes the chrome continuous."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-15
+  quote = "For number two, I think I prefer C"
+  note = "Choosing the merged full-height sidebar after seeing how it looks with the sidebar open and closed."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-15
+  quote = "let's completely get rid of the zoom from the title bar."
+  note = "Keep the window titlebar free of zoom information in any layout."

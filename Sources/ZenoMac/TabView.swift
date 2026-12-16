@@ -25,6 +25,9 @@ public final class TabView: NSView {
   /// One per pane drawn unreachable, by pane, so a placeholder that stays is not rebuilt.
   private var placeholders: [PaneKey: PlaceholderView] = [:]
   private var tree: PaneTree?
+  var windowControlArea: CGRect = .zero {
+    didSet { if windowControlArea != oldValue { needsLayout = true } }
+  }
   private(set) var topFloat: FloatingPane?
   private(set) var lastMinimizedFloat: FloatingPane?
   /// The tab's own floats, which leave the screen with it.
@@ -229,6 +232,7 @@ public final class TabView: NSView {
         focus: { paneID in Core.focus(shownPane: paneID, daemonID: daemon) },
         pointer: { paneID, pointer in Core.pointer(daemonID: daemon, paneID: paneID, pointer) })
       taken.chrome.header.zoomSelected = leaf.zoomSelected
+      taken.chrome.header.zoomed = zoomed && !floating
       let layer = layers[leaf.key]
       let floating = layer != nil
       taken.chrome.header.allowsZoomSelection = !floating && !zoomed
@@ -308,6 +312,7 @@ public final class TabView: NSView {
     empty?.frame = bounds
     for layer in [floatingLayer, windowFloatingLayer] {
       layer.frame = bounds
+      layer.windowControlArea = windowControlArea
       layer.place()
     }
     guard let tree, let tab else {
@@ -333,6 +338,10 @@ public final class TabView: NSView {
     for (placement, key) in zip(frames.panes, tree.leaves.map(\.key)) {
       guard let chrome = chrome(for: key) else { continue }
       place(chrome, key: key, in: placement.frame)
+      chrome.windowControlArea =
+        windowControlArea.isEmpty
+        ? .zero
+        : tiles[key].map { $0.convert(windowControlArea, from: self) } ?? windowControlArea
     }
     for (placement, key) in zip(frames.placeholders, tree.placeholders.map(\.key)) {
       if let placeholder = placeholders[key] { place(placeholder, key: key, in: placement.frame) }
