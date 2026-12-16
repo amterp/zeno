@@ -232,9 +232,9 @@ public final class TabView: NSView {
         focus: { paneID in Core.focus(shownPane: paneID, daemonID: daemon) },
         pointer: { paneID, pointer in Core.pointer(daemonID: daemon, paneID: paneID, pointer) })
       taken.chrome.header.zoomSelected = leaf.zoomSelected
-      taken.chrome.header.zoomed = zoomed && !floating
       let layer = layers[leaf.key]
       let floating = layer != nil
+      taken.chrome.header.zoomed = zoomed && !floating
       taken.chrome.header.allowsZoomSelection = !floating && !zoomed
       let parent: NSView = layer ?? tile(for: leaf.key)
       let moved = taken.chrome.superview !== parent

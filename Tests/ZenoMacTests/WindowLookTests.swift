@@ -21,7 +21,7 @@ struct WindowLookTests {
   func builtInThemesAgree() {
     let declared = [("#21252b", true), ("#16161e", true), ("#e6e9ef", false)]
     for (hex, dark) in declared {
-      #expect(WindowLook.resolve(declaredDark: nil, sidebar: RGB(hex: hex)).dark == dark, "\(hex)")
+      #expect(WindowLook.resolve(declaredDark: nil, sidebar: RGB(hex: hex)!).dark == dark, "\(hex)")
     }
   }
 
@@ -34,14 +34,14 @@ struct WindowLookTests {
     dark.sidebarColors.background = "#21252b"
     dark.dark = true
     adoptChrome(Core.read(dark))
-    #expect(WindowLook.current == WindowLook(dark: true, background: RGB(hex: "#21252b")))
+    #expect(WindowLook.current == WindowLook(dark: true, background: RGB(hex: "#21252b")!))
 
     var light = Zeno_Appearance()
     light.background = "#eff1f5"
     light.foreground = "#4c4f69"
     light.dark = false
     adoptChrome(Core.read(light))
-    #expect(WindowLook.current == WindowLook(dark: false, background: RGB(hex: "#eff1f5")))
+    #expect(WindowLook.current == WindowLook(dark: false, background: RGB(hex: "#eff1f5")!))
 
     adoptChrome(Core.read(Zeno_Appearance()))
     #expect(WindowLook.current.background == PaneAppearance.terminal.background)
@@ -55,7 +55,7 @@ struct WindowLookTests {
       backing: .buffered,
       defer: true)
 
-    WindowLook(dark: true, background: RGB(hex: "#21252b")).apply(to: window)
+    WindowLook(dark: true, background: RGB(hex: "#21252b")!).apply(to: window)
     #expect(window.titlebarAppearsTransparent)
     #expect(window.titlebarSeparatorStyle == .none)
     #expect(window.appearance?.name == .darkAqua)
@@ -63,7 +63,7 @@ struct WindowLookTests {
     #expect(window.titleVisibility == .hidden)
     #expect(window.contentView?.frame.size == window.frame.size)
 
-    WindowLook(dark: false, background: RGB(hex: "#eff1f5")).apply(to: window)
+    WindowLook(dark: false, background: RGB(hex: "#eff1f5")!).apply(to: window)
     #expect(window.appearance?.name == .aqua)
 
   }

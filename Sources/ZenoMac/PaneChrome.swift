@@ -152,8 +152,6 @@ public enum PaneAppearance {
     min(max(min(bounds.width, bounds.height) * 0.8, 56), 264)
   }
 
-  /// The window title: which pane the keyboard feeds, and whether the daemon is still there.
-  ///
   /// Diagnostics in the Window menu and the window's accessibility title.
   public static func title(
     hasPane: Bool, health: String, detail: String, daemon: String = "",
