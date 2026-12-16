@@ -372,7 +372,11 @@ pub(crate) fn step_tab(window: WindowId, direction: TabStep) -> Result<(), Strin
 /// Unlike [`step`], it reaches panes no region shows; unlike [`step_tab`], it lands on every pane
 /// of a tab in turn. A helper whose tab is hidden comes back with it, as clicking its row brings
 /// it.
-pub(crate) fn step_in_roster(window: WindowId, direction: TabStep) -> Result<(), String> {
+pub(crate) fn step_in_roster(
+    window: WindowId,
+    direction: TabStep,
+    without_waiting: bool,
+) -> Result<Option<PaneKey>, String> {
     let stepped = {
         let session = poison::lock(&SESSION, "session");
         let from = session.keyboard_key(window);
@@ -387,7 +391,11 @@ pub(crate) fn step_in_roster(window: WindowId, direction: TabStep) -> Result<(),
          whose every tab is folded or hidden."
             .to_string()
     })?;
-    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+    if without_waiting && focus_waits(window, &daemon, &pane) {
+        return Ok(Some(PaneKey { daemon, pane }));
+    }
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())?;
+    Ok(None)
 }
 
 /// Brings a named tab on screen, landing the keyboard on its first pane.

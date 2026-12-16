@@ -1455,8 +1455,8 @@ back unless a helper was hidden in between.
 **Navigation stays synchronous**, because typed input after a navigation must reach the pane
 navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a
 click on a terminal and focusing any pane are sent inline, as are Clear Screen and Reset
-Terminal. None waits on a daemon, with the exceptions below. Focusing a pane is sent
-`without_waiting`: when its daemon must bring its hidden tab back, restore it from minimized or
+Terminal. None waits on a daemon, with the exceptions below. Focusing a pane and stepping the
+agent list are sent `without_waiting`: when its daemon must bring its hidden tab back, restore it from minimized or
 raise it above another float first, the core moves nothing and answers `FocusWaits`, and the
 shell sends the focus again through the lane, guarded by the count of moves by hand as above. Numbered chords are
 cancelled by the core, which disarms on any request that changes something, and that holds only
@@ -1468,10 +1468,9 @@ a restart is sent without waiting for the program to exit, so the core can hear 
 order. A reopen still holds back a later request for "the keyboard's" pane, which is the pane it
 brings back.
 
-Two gaps remain. Stepping the agent list onto a hidden helper row brings its tab back inline,
-and so does Show Helpers' second request when a helper was hidden after the first. And when
-helpers sit in several tabs, some already shown, Show Helpers focuses the first tab's helper
-where it used to focus the first one it brought back.
+Two gaps remain. Show Helpers' second request brings a tab back inline when a helper was
+hidden after the first. And when helpers sit in several tabs, some already shown, Show Helpers
+focuses the first tab's helper where it used to focus the first one it brought back.
 
 Conversation paging, pause and posts, including banner replies, use a separate serial queue so
 a post cannot pass an earlier pause. A queued conversation post keeps its message box pending,

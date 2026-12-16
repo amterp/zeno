@@ -428,6 +428,38 @@ struct WindowLaneTests {
   }
 
   @Test(
+    "stepping the agent list onto a row its daemon must bring back goes there off the main thread",
+    arguments: [false, true])
+  func rosterStepsLeaveTheMainThreadOnlyWhenTheyMustWait(waits: Bool) async {
+    let helper = PaneKey(daemon: "remote", pane: "pane-helper")
+    let core = HeldCore(
+      keyboard: a,
+      holding: { if case .focusPane = $0.payload { true } else { false } },
+      answering: { request in
+        guard waits, case .focusRosterRelative = request.payload else { return nil }
+        var found = Zeno_FocusWaits()
+        found.daemonID = helper.daemon
+        found.paneID = helper.pane
+        return .focusWaits(found)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    core.movesByHand = 5
+
+    #expect(Core.focus(rosterStep: "next"))
+    #expect(core.sent.first?.focusRosterRelative.withoutWaiting == true)
+    if waits {
+      await until("the helper being gone to off the main thread") { core.sent.count == 2 }
+      let sent = core.sent[1]
+      #expect(sent.focusPane.paneID == helper.pane && sent.focusPane.daemonID == helper.daemon)
+      #expect(sent.hasKeyboardUnlessMovedSince && sent.keyboardUnlessMovedSince == 5)
+    } else {
+      await settled()
+      #expect(core.sent.count == 1, "a step onto a visible row was sent again")
+    }
+  }
+
+  @Test(
     "an action the core moves the keyboard for carries the moves counted at its press",
     arguments: Guarded.all)
   func aLateMoveCarriesItsPress(action: Guarded) async {

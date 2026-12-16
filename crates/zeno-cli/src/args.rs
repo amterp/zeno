@@ -2716,11 +2716,13 @@ pub fn parse(
         What::Focus { next_in_roster: true, .. } => {
             send(request::Payload::FocusRosterRelative(FocusRosterRelative {
                 direction: "next".to_string(),
+                ..FocusRosterRelative::default()
             }))
         }
         What::Focus { previous_in_roster: true, .. } => {
             send(request::Payload::FocusRosterRelative(FocusRosterRelative {
                 direction: "previous".to_string(),
+                ..FocusRosterRelative::default()
             }))
         }
         What::Focus { pane, next, previous, left, right, up, down, place, .. } => {

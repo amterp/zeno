@@ -643,6 +643,7 @@ fn the_roster_walk_crosses_tabs_and_lands_on_helpers_the_list_shows() {
     let walk = |direction: &str| {
         assert_ok(&answer(request::Payload::FocusRosterRelative(FocusRosterRelative {
             direction: direction.to_string(),
+            ..FocusRosterRelative::default()
         })));
     };
     let lands_on = |pane: &str| {
@@ -704,6 +705,76 @@ fn the_roster_walk_crosses_tabs_and_lands_on_helpers_the_list_shows() {
     lands_on(&helper);
     walk("next");
     lands_on("p2");
+}
+
+/// A walk sent from the window's main thread may not wait on a daemon: onto a visible row it
+/// moves the keyboard as any walk does, and onto a helper whose tab is hidden it moves nothing
+/// and names the helper, for the window to go to without holding up its keyboard.
+#[test]
+fn a_roster_walk_that_may_not_wait_names_a_hidden_helper_rather_than_bringing_it_back() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = two_panes_side_by_side();
+    open_window(&daemon);
+    let walk = |direction: &str| {
+        let answered = answer(request::Payload::FocusRosterRelative(FocusRosterRelative {
+            direction: direction.to_string(),
+            without_waiting: true,
+        }));
+        match answered.payload {
+            Some(response::Payload::FocusWaits(waits)) => Some(waits.pane_id),
+            Some(response::Payload::Ok(_)) => None,
+            other => panic!("a walk that may not wait answered {other:?}"),
+        }
+    };
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        pane_id: "p1".to_string(),
+        ..FocusPane::default()
+    })));
+    until(
+        "the keyboard on p1",
+        || keyboard().as_deref() == Some("p1"),
+        || format!("{:?}", keyboard()),
+    );
+    assert_eq!(walk("next"), None, "a visible row was said to wait");
+    until(
+        "the keyboard on p2",
+        || keyboard().as_deref() == Some("p2"),
+        || format!("{:?}", keyboard()),
+    );
+
+    let made = answer(request::Payload::SplitPane(SplitPane {
+        pane_id: "p1".to_string(),
+        side: "right".to_string(),
+        hidden: true,
+        parent: "p1".to_string(),
+        ..SplitPane::default()
+    }));
+    let helper = match made.payload {
+        Some(response::Payload::Made(made)) => made.pane_id,
+        other => panic!("making a helper answered {other:?}"),
+    };
+    until("the helper to be hidden", || hidden() == [helper.clone()], || format!("{:?}", hidden()));
+    let machine = roster().tabs[0].panes[0].daemon_id.clone();
+    assert_ok(&answer(request::Payload::SetHelpersOpen(SetHelpersOpen {
+        daemon_id: machine,
+        pane_id: "p1".to_string(),
+        open: true,
+    })));
+    until(
+        "p1's row to list its helpers",
+        || {
+            roster()
+                .tabs
+                .iter()
+                .flat_map(|tab| &tab.panes)
+                .any(|p| p.pane_id == "p1" && p.helpers_open)
+        },
+        || format!("{:?}", roster().tabs),
+    );
+
+    assert_eq!(walk("previous"), Some(helper.clone()), "the hidden helper was not named");
+    assert_eq!(hidden(), [helper], "a walk that may not wait brought the helper's tab back");
+    assert_eq!(keyboard().as_deref(), Some("p2"), "a walk that waits moved the keyboard");
 }
 
 fn ordinary_chords(roster: &RosterChanged) -> Vec<(String, u32, u32)> {

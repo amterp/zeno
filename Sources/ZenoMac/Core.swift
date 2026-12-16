@@ -2537,14 +2537,21 @@ public enum Core {
     return refusal(sendMovingKeyboard(request)) == nil
   }
 
-  /// Moves the keyboard one row along the agent list, across tabs: `next` or `previous`.
+  /// Moves the keyboard one row along the agent list, across tabs: `next` or `previous`. A row
+  /// whose pane its daemon must bring on screen first, such as a helper in a hidden tab, is gone
+  /// to off the main thread.
   @MainActor
   public static func focus(rosterStep: String) -> Bool {
     var relative = Zeno_FocusRosterRelative()
     relative.direction = rosterStep
+    relative.withoutWaiting = true
     var request = Zeno_Request()
     request.focusRosterRelative = relative
-    return refusal(sendMovingKeyboard(request)) == nil
+    let answer = sendMovingKeyboard(request)
+    if case .focusWaits(let waits) = answer {
+      goToPane(PaneKey(daemon: waits.daemonID, pane: waits.paneID))
+    }
+    return refusal(answer) == nil
   }
 
   /// Does what one of ⌘1 to ⌘9 does, counting from one.

@@ -2513,6 +2513,10 @@ message FocusTabRelative {
 message FocusRosterRelative {
   // `next` or `previous`, as FocusTabRelative's.
   string direction = 1;
+
+  // As FocusPane's: a step onto a row whose pane would wait on its daemon moves nothing and
+  // answers FocusWaits naming it.
+  bool without_waiting = 2;
 }
 
 // What a focus sent `without_waiting` answers when reaching its pane would wait on the pane's

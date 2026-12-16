@@ -626,7 +626,7 @@ fn route(
         }
         request::Payload::FocusRelative(step) => focus_relative(window, &step.direction),
         request::Payload::FocusTabRelative(step) => step_tab(window, &step.direction),
-        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step.direction),
+        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step),
         request::Payload::FocusPaneAt(at) => focus_pane_at(window, at.place),
         request::Payload::PressNumberedChord(chord) => press_numbered_chord(window, chord.press),
         request::Payload::FocusAsking(_) => focus_asking(window, since),
@@ -2592,9 +2592,14 @@ fn step_tab(window: WindowId, direction: &str) -> Response {
 }
 
 /// Moves the keyboard one row along the agent list.
-fn step_in_roster(window: WindowId, direction: &str) -> Response {
+fn step_in_roster(window: WindowId, step: &proto::FocusRosterRelative) -> Response {
+    let direction = &step.direction;
     match TabStep::parse(direction) {
-        Some(direction) => answer(session::step_in_roster(window, direction)),
+        Some(direction) => match session::step_in_roster(window, direction, step.without_waiting) {
+            Ok(Some(waits)) => focus_waits(&waits.daemon, &waits.pane),
+            Ok(None) => Response::ok(),
+            Err(refusal) => Response::failure(refusal),
+        },
         None => Response::failure(format!(
             "the core does not know a step along the agent list called {direction:?}, so the \
              keyboard stayed where it was. Only next and previous exist. The shell and the CLI \
@@ -3353,10 +3358,12 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::NextPane => focus_rel("next"),
         Action::NextInRoster => request::Payload::FocusRosterRelative(proto::FocusRosterRelative {
             direction: "next".to_string(),
+            ..proto::FocusRosterRelative::default()
         }),
         Action::PreviousInRoster => {
             request::Payload::FocusRosterRelative(proto::FocusRosterRelative {
                 direction: "previous".to_string(),
+                ..proto::FocusRosterRelative::default()
             })
         }
         Action::PreviousPane => focus_rel("previous"),
