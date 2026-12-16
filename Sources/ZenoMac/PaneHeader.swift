@@ -362,6 +362,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         attributes: [
           .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
           .foregroundColor: wordColor.color,
+          .paragraphStyle: SidebarRowView.truncating(.byTruncatingTail),
         ])
       addSubview(stateWord)
     }
@@ -466,8 +467,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if stateWord.superview != nil {
       let width = min(ceil(stateWord.fittingSize.width), max(0, (right - left) * 0.45))
-      place(stateWord, x: right - width, width: width)
-      right -= width + 8
+      stateWord.isHidden = width == 0
+      if !stateWord.isHidden {
+        place(stateWord, x: right - width, width: width)
+        right -= width + 8
+      }
     }
     directory.isHidden = parts?.directory != true
     if directory.superview != nil, parts?.directory == true {

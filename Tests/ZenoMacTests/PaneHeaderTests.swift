@@ -201,6 +201,33 @@ struct PaneHeaderTests {
     #expect(header.showsTint, "blocked is tinted, as its row is")
   }
 
+  @Test(
+    "a narrow header truncates its state with an ellipsis beside the callsign",
+    arguments: [160.0, 200.0])
+  func aNarrowHeaderTruncatesItsState(width: CGFloat) throws {
+    let row = testHeaderRow(
+      "w1:p1", state: "blocked", since: 300, tabPress: 2, press: 3,
+      callsign: "longcallsign", givenName: "Long pane title")
+    let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+    header.zoomed = true
+    header.show(row)
+    header.layout()
+
+    let labels = header.subviews.compactMap { $0 as? NSTextField }
+    let state = try #require(labels.first { $0.stringValue == "Blocked 5m" })
+    let name = try #require(labels.first { $0.stringValue.hasPrefix("longcallsign") })
+    let style =
+      state.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+      as? NSParagraphStyle
+    #expect(style?.lineBreakMode == .byTruncatingTail)
+    #expect(!state.isHidden)
+    #expect(state.frame.width < state.fittingSize.width)
+    #expect(name.frame.width > 0)
+    #expect(name.frame.maxX < state.frame.minX)
+    #expect(header.bounds.contains(name.frame))
+    #expect(header.bounds.contains(state.frame))
+  }
+
   @Test("a calm pane's header has no word and no tint, only where it is")
   func aCalmHeader() {
     let header = header(row: testHeaderRow("w1:p1", state: "working", since: 300, press: 4)).header
