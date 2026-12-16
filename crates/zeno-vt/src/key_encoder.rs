@@ -138,7 +138,7 @@ impl KeyEncoder {
             return Err(EncoderError::CreationFailed(created));
         }
 
-        let encoder = KeyEncoder { encoder, event };
+        let mut encoder = KeyEncoder { encoder, event };
         encoder.apply(modes);
         Ok(encoder)
     }
@@ -173,8 +173,20 @@ impl KeyEncoder {
         }
     }
 
-    fn apply(&self, modes: KeyModes) {
-        let mut kitty_flags = modes.kitty_flags;
+    /// Sets the Kitty keyboard protocol flags without changing other modes.
+    pub fn set_kitty_flags(&mut self, mut flags: u8) {
+        // SAFETY: libghostty copies the one-byte flags from a live pointer.
+        unsafe {
+            ffi::ghostty_key_encoder_set(
+                self.encoder,
+                ffi::GhosttyKeyEncoderOption_GHOSTTY_KEY_ENCODER_OPT_KITTY_FLAGS,
+                (&raw mut flags).cast(),
+            );
+        }
+    }
+
+    fn apply(&mut self, modes: KeyModes) {
+        self.set_kitty_flags(modes.kitty_flags);
         let mut cursor_keys = modes.application_cursor_keys;
         let mut keypad = modes.application_keypad;
         let mut alt_escape = modes.alt_sends_escape_prefix;
@@ -189,10 +201,6 @@ impl KeyEncoder {
             let set = |option, value: *mut c_void| {
                 ffi::ghostty_key_encoder_set(self.encoder, option, value);
             };
-            set(
-                ffi::GhosttyKeyEncoderOption_GHOSTTY_KEY_ENCODER_OPT_KITTY_FLAGS,
-                (&raw mut kitty_flags).cast(),
-            );
             set(
                 ffi::GhosttyKeyEncoderOption_GHOSTTY_KEY_ENCODER_OPT_CURSOR_KEY_APPLICATION,
                 (&raw mut cursor_keys).cast(),

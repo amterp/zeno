@@ -288,6 +288,7 @@ pub(crate) struct Wheel {
 #[allow(clippy::struct_excessive_bools)] // one flag per mode
 pub(crate) struct InputModes {
     pub(crate) bracketed_paste: bool,
+    kitty_flags: u8,
     pub(crate) alternate_screen: bool,
     pub(crate) alternate_scroll: bool,
     pub(crate) cursor_keys: bool,
@@ -301,6 +302,7 @@ impl InputModes {
     fn of(terminal: &Terminal) -> InputModes {
         InputModes {
             bracketed_paste: terminal.mode(Mode::BRACKETED_PASTE),
+            kitty_flags: terminal.kitty_keyboard_flags(),
             alternate_screen: terminal.active_screen() == Active::Alternate,
             alternate_scroll: terminal.mode(Mode::ALT_SCROLL),
             cursor_keys: terminal.mode(Mode::CURSOR_KEYS),
@@ -918,7 +920,14 @@ impl Writer {
             Input::Press(key) => {
                 // Somebody naming alt in a chord means the modifier, not option's compose layer.
                 encoding.key.set_option_as_alt(OptionAsAlt::Always);
-                self.pressed(&mut encoding, &key)
+                let flags = modes.kitty_flags;
+                if flags == 0 || !self.shell_in_front() {
+                    return self.pressed(&mut encoding, &key);
+                }
+                encoding.key.set_kitty_flags(0);
+                let bytes = self.pressed(&mut encoding, &key);
+                encoding.key.set_kitty_flags(flags);
+                bytes
             }
             Input::Focus(focused) => {
                 if !modes.focus_events {
