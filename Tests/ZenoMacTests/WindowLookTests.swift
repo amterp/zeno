@@ -15,9 +15,6 @@ struct WindowLookTests {
         == WindowLook(dark: true, titlebar: navy))
     #expect(WindowLook.resolve(declaredDark: nil, sidebar: navy).dark == true)
     #expect(WindowLook.resolve(declaredDark: nil, sidebar: cream).dark == false)
-    #expect(
-      WindowLook.resolve(declaredDark: nil, sidebar: nil)
-        == WindowLook(dark: nil, titlebar: nil), "an unpainted list follows the system")
   }
 
   @Test("each built-in theme's sidebar is on the side of the middle its theme declares")
@@ -34,7 +31,6 @@ struct WindowLookTests {
     var dark = Zeno_Appearance()
     dark.background = "#282c34"
     dark.foreground = "#abb2bf"
-    dark.themedSidebar = true
     dark.sidebarColors.background = "#21252b"
     dark.dark = true
     adoptChrome(Core.read(dark))
@@ -43,13 +39,12 @@ struct WindowLookTests {
     var light = Zeno_Appearance()
     light.background = "#eff1f5"
     light.foreground = "#4c4f69"
-    light.themedSidebar = true
     light.dark = false
     adoptChrome(Core.read(light))
     #expect(WindowLook.current == WindowLook(dark: false, titlebar: RGB(hex: "#eff1f5")))
 
     adoptChrome(Core.read(Zeno_Appearance()))
-    #expect(WindowLook.current == WindowLook(dark: nil, titlebar: nil))
+    #expect(WindowLook.current.titlebar == PaneAppearance.terminal.background)
   }
 
   @Test("applying it changes the title bar's color and appearance and moves nothing")
@@ -71,8 +66,5 @@ struct WindowLookTests {
     WindowLook(dark: false, titlebar: RGB(hex: "#eff1f5")).apply(to: window)
     #expect(window.appearance?.name == .aqua)
 
-    WindowLook(dark: nil, titlebar: nil).apply(to: window)
-    #expect(window.appearance == nil)
-    #expect(window.backgroundColor == .windowBackgroundColor)
   }
 }

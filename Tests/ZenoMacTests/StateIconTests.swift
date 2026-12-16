@@ -140,10 +140,7 @@ struct StateIconTests {
 
   @Test("a keycap takes its fill and edge from the surface, and the live one an accent edge")
   func keycapColors() {
-    let palette = ChromePalette.make(
-      terminal: PaneAppearance.defaultTerminal,
-      agents: [:],
-      appearance: .init(background: RGB(hex: "#1e1f23")!, foreground: RGB(hex: "#ececef")!))
+    let palette = ChromePalette.make(terminal: PaneAppearance.defaultTerminal, agents: [:])
     let key = KeycapView(digit: 2)
     key.show(digit: 3, live: false, surface: palette.list)
     let rest = key.edgeColor

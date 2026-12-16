@@ -266,9 +266,8 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
     daemon.zeno_config();
     assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
     let cleared = read();
-    assert_eq!(cleared.background, "#282c34", "no theme named is OneDark Pro");
+    assert_eq!(cleared.background, "#1a1b26", "no theme named is Tokyo Night");
     assert!(cleared.header_colors.is_none());
-    assert!(cleared.themed_sidebar);
     assert_eq!(cleared.dark, Some(true));
 }
 

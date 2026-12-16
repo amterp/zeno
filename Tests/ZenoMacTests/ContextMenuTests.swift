@@ -886,9 +886,7 @@ struct ContextMenuTests {
   }
 
   private func colorPalette() -> ChromePalette {
-    ChromePalette.make(
-      terminal: PaneAppearance.defaultTerminal, agents: [:],
-      appearance: .init(background: .white, foreground: .black))
+    ChromePalette.make(terminal: PaneAppearance.defaultTerminal, agents: [:])
   }
 
   private func colorMenu(_ current: String, palette: ChromePalette) -> ContextMenus.ColorMenu {

@@ -2523,7 +2523,6 @@ fn appearance_message(bootstrap: bool) -> proto::Appearance {
         sidebar_colors: chrome(appearance.chrome.sidebar),
         header_colors: chrome(appearance.chrome.header),
         surface_colors: chrome(appearance.chrome.surface),
-        themed_sidebar: appearance.themed_sidebar,
         dark: appearance.dark,
         link_rules: session::link_rules::candidate(bootstrap),
     }

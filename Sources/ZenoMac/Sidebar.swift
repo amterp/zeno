@@ -1830,7 +1830,6 @@ public final class SidebarView: NSView {
 
   public override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
-    guard PaneAppearance.configured.colors.paintsSidebar else { return }
     ChromePalette.current(for: effectiveAppearance).list.background.color.setFill()
     NSBezierPath(rect: dirtyRect).fill()
   }

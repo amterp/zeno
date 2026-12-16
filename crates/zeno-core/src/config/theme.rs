@@ -48,12 +48,11 @@ impl ChromeSurface {
 pub struct ThemeFile {
     source: String,
     text: String,
-    themed_sidebar: bool,
 }
 
 impl ThemeFile {
     pub fn new(source: String, text: String) -> Self {
-        Self { source, text, themed_sidebar: true }
+        Self { source, text }
     }
 
     /// Why the theme would be refused, if it would: what a reload says of it, asked before the
@@ -97,18 +96,15 @@ impl ThemeFile {
 /// The themes Zeno ships, by name.
 pub const BUILT_IN_THEMES: [&str; 6] = [
     DEFAULT_THEME,
-    "tokyo-night",
+    "onedark-pro",
     "catppuccin-mocha",
     "gruvbox-dark",
+    "rose-pine",
     "catppuccin-latte",
-    LEGACY_THEME,
 ];
 
 /// The built-in theme a config that names none gets.
-pub(super) const DEFAULT_THEME: &str = "onedark-pro";
-
-/// The renderer's own colors with a platform-colored agent list.
-const LEGACY_THEME: &str = "zeno-legacy";
+pub(super) const DEFAULT_THEME: &str = "tokyo-night";
 
 /// Where a theme found by name came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,22 +216,21 @@ fn theme_files(directory: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 
 pub fn built_in_theme(name: &str) -> Option<ThemeFile> {
     let text = match name {
-        DEFAULT_THEME => include_str!("themes/onedark-pro.toml"),
-        LEGACY_THEME => include_str!("themes/zeno-legacy.toml"),
-        "tokyo-night" => include_str!("themes/tokyo-night.toml"),
+        DEFAULT_THEME => include_str!("themes/tokyo-night.toml"),
+        "onedark-pro" => include_str!("themes/onedark-pro.toml"),
         "catppuccin-mocha" => include_str!("themes/catppuccin-mocha.toml"),
         "gruvbox-dark" => include_str!("themes/gruvbox-dark.toml"),
+        "rose-pine" => include_str!("themes/rose-pine.toml"),
         "catppuccin-latte" => include_str!("themes/catppuccin-latte.toml"),
         _ => return None,
     };
-    Some(ThemeFile { source: name.into(), text: text.into(), themed_sidebar: name != LEGACY_THEME })
+    Some(ThemeFile::new(name.into(), text.into()))
 }
 
 /// What the theme and the config file's own color keys add up to.
 pub(super) struct Combined {
     pub colors: Colors,
     pub chrome: ChromeColors,
-    pub themed_sidebar: bool,
     pub dark: Option<bool>,
 }
 
@@ -266,7 +261,6 @@ pub(super) fn appearance(
     Ok(Combined {
         colors: read_colors(&base_colors, "the config file's [colors]")?,
         chrome: chrome.over(base_chrome),
-        themed_sidebar: file.themed_sidebar,
         dark: declared_dark.filter(|_| !repainted),
     })
 }

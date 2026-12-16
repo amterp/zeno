@@ -1270,7 +1270,8 @@ message Appearance {
   ChromeSurface sidebar_colors = 21;
   ChromeSurface header_colors = 22;
   ChromeSurface surface_colors = 23;
-  bool themed_sidebar = 24;
+  reserved 24;
+  reserved "themed_sidebar";
   // Whether the window is drawn dark, as the theme declares. Absent when the theme does not say
   // or the config file repainted its background: the shell decides from the colors it paints.
   optional bool dark = 25;

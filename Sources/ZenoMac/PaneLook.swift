@@ -36,10 +36,7 @@ struct PaneLook: Equatable {
 
   /// What is drawn before anything has said otherwise: the renderer's own default colors.
   static let standard = PaneLook(
-    surface: ChromePalette.make(
-      terminal: PaneAppearance.defaultTerminal, agents: [:],
-      appearance: .init(background: .black, foreground: .white)
-    ).pane)
+    surface: ChromePalette.make(terminal: PaneAppearance.defaultTerminal, agents: [:]).pane)
 }
 
 private struct PaneLookKey: EnvironmentKey {
@@ -63,7 +60,7 @@ final class PaneLookBoard: ObservableObject {
 
   init() {
     refresh()
-    // The accent is the system's, and moves without Zeno's own colors having changed.
+    // The platform supplies some fallback agent state colors.
     NotificationCenter.default.addObserver(
       forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -93,7 +90,6 @@ struct InPaneLook: ViewModifier {
       .environment(\.paneLook, board.look)
       .environment(\.colorScheme, board.look.colorScheme)
       .foregroundStyle(board.look.text)
-      // The macOS appearance changing moves the accent, so the look is worked out again.
       .onChange(of: systemScheme) { _, _ in board.refresh() }
   }
 }

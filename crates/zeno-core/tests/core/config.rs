@@ -205,7 +205,7 @@ mod includes {
     #[test]
     fn a_config_says_how_many_files_it_is_made_of_and_whether_its_theme_is_the_persons() {
         let files = Files::new("made-of");
-        files.write("config.toml", "theme = \"zeno-legacy\"\n");
+        files.write("config.toml", "theme = \"tokyo-night\"\n");
         let alone = files.read().config.unwrap();
         assert_eq!((alone.include_count, alone.theme_custom), (0, false));
 
@@ -801,21 +801,33 @@ fn theme_colors_are_a_base_for_explicit_config_keys() {
     assert_eq!(appearance.chrome.sidebar.accent.unwrap().to_string(), "#00abcd");
     assert_eq!(appearance.chrome.surface.accent.unwrap().to_string(), "#cba6f7");
     assert_eq!(appearance.chrome.header.text, None);
-    assert!(appearance.themed_sidebar);
 }
 
 #[test]
-fn built_in_themes_parse_and_an_empty_config_gets_onedark_pro() {
+fn built_in_themes_parse_and_an_empty_config_gets_tokyo_night() {
+    assert_eq!(
+        config::BUILT_IN_THEMES,
+        [
+            "tokyo-night",
+            "onedark-pro",
+            "catppuccin-mocha",
+            "gruvbox-dark",
+            "rose-pine",
+            "catppuccin-latte"
+        ]
+    );
     for name in config::BUILT_IN_THEMES {
         let config = config::parse(&format!("theme = {name:?}")).unwrap();
-        assert_eq!(config.appearance.colors.palette.is_some(), name != "zeno-legacy", "{name}");
+        assert!(config.appearance.colors.palette.is_some(), "{name}");
     }
     let empty = config::parse("").unwrap();
-    assert_eq!(empty, config::parse("theme = \"onedark-pro\"").unwrap());
+    assert_eq!(empty, config::parse("theme = \"tokyo-night\"").unwrap());
     assert_eq!(empty, config::Config::default(), "a run with no file looks like an empty one");
-    assert_eq!(empty.appearance.colors.background.unwrap().to_string(), "#282c34");
-    assert_eq!(empty.appearance.chrome.sidebar.background.unwrap().to_string(), "#21252b");
-    assert!(empty.appearance.themed_sidebar);
+    assert_eq!(empty.appearance.colors.background.unwrap().to_string(), "#1a1b26");
+    assert_eq!(empty.appearance.chrome.sidebar.background.unwrap().to_string(), "#16161e");
+    let rose_pine = config::parse("theme = \"rose-pine\"").unwrap().appearance;
+    assert_eq!(rose_pine.colors.background.unwrap().to_string(), "#191724");
+    assert_eq!(rose_pine.chrome.sidebar.background.unwrap().to_string(), "#151320");
 
     let one = config::parse("[colors]\nforeground = \"#eeeeee\"").unwrap().appearance.colors;
     assert_eq!(one.foreground.unwrap().to_string(), "#eeeeee");
@@ -828,7 +840,6 @@ fn a_theme_says_whether_the_window_is_dark_until_the_config_repaints_it() {
     for name in config::BUILT_IN_THEMES {
         let expected = match name {
             "catppuccin-latte" => Some(false),
-            "zeno-legacy" => None,
             _ => Some(true),
         };
         assert_eq!(dark(&format!("theme = {name:?}")), expected, "{name}");
@@ -841,11 +852,14 @@ fn a_theme_says_whether_the_window_is_dark_until_the_config_repaints_it() {
 }
 
 #[test]
-fn zeno_legacy_leaves_every_color_to_the_renderer_and_the_platform() {
-    let legacy = config::parse("theme = \"zeno-legacy\"").unwrap().appearance;
-    assert_eq!(legacy.colors, config::Colors::default());
-    assert_eq!(legacy.chrome, config::ChromeColors::default());
-    assert!(!legacy.themed_sidebar);
+fn an_empty_theme_leaves_the_renderer_colors_unset() {
+    let appearance = config::parse_with_theme("theme = \"empty\"", |_| {
+        Ok(config::ThemeFile::new("empty.toml".into(), String::new()))
+    })
+    .unwrap()
+    .appearance;
+    assert_eq!(appearance.colors, config::Colors::default());
+    assert_eq!(appearance.chrome, config::ChromeColors::default());
 }
 
 #[test]

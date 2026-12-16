@@ -385,8 +385,7 @@ import Testing
 
     var terminal = PaneAppearance.defaultTerminal
     terminal.hues = terminalHues(of: config).compactMap { RGB(hex: $0) }
-    let palette = ChromePalette.make(
-      terminal: terminal, agents: [:], appearance: .init(background: .white, foreground: .black))
+    let palette = ChromePalette.make(terminal: terminal, agents: [:])
 
     let names = conformance.cases.filter { $0.expect.ansiIndex != nil }.map(\.given)
     #expect(ChromePalette.personalHueNames == names, "named colors in personal-colors.json")

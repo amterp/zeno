@@ -110,23 +110,6 @@ public struct ChromePalette: Equatable, Sendable {
     }
   }
 
-  /// The agent list's own colors, which are the platform's: its background and its text, resolved
-  /// in whichever appearance the list is drawn in.
-  public struct ListAppearance: Equatable, Sendable {
-    public var background: RGB
-    public var foreground: RGB
-    /// The platform's accent color, which marks what is addressed to the person.
-    public var accent: RGB
-
-    public init(
-      background: RGB, foreground: RGB, accent: RGB = RGB(red: 0.0, green: 0.48, blue: 1.0)
-    ) {
-      self.background = background
-      self.foreground = foreground
-      self.accent = accent
-    }
-  }
-
   /// The states a pane is painted in with a tint or a colored word, by the backend's own
   /// spelling. `crashed` is the one with no agent in it, and no color of its own in the config.
   public static let states = [
@@ -145,9 +128,6 @@ public struct ChromePalette: Equatable, Sendable {
     var sidebar = SurfaceOverrides()
     var header = SurfaceOverrides()
     var surface = SurfaceOverrides()
-    var themedSidebar = false
-
-    var paintsSidebar: Bool { themedSidebar || sidebar.background != nil }
   }
 
   /// What is drawn on one background: the agent list's, or a pane header's.
@@ -278,25 +258,24 @@ public struct ChromePalette: Equatable, Sendable {
     return PersonalFill(background: fill, text: black ? .black : .white)
   }
 
-  /// Every derived color for these three inputs.
+  /// The derived chrome colors for a terminal and its agent states.
   ///
   /// `agents` is the states' colors as they are painted now, by state name; a state missing
   /// from it takes the `unknown` one, or gray.
   public static func make(
-    terminal: Terminal, agents: [String: RGB], appearance: ListAppearance
+    terminal: Terminal, agents: [String: RGB]
   ) -> ChromePalette {
-    make(terminal: terminal, agents: agents, appearance: appearance, overrides: .init())
+    make(terminal: terminal, agents: agents, overrides: .init())
   }
 
   static func make(
-    terminal: Terminal, agents: [String: RGB], appearance: ListAppearance, overrides: Overrides
+    terminal: Terminal, agents: [String: RGB], overrides: Overrides
   ) -> ChromePalette {
     let hues = terminal.hues.count == 6 ? terminal.hues : PaneAppearance.defaultHues
-    let accent = overrides.themedSidebar ? hues[3] : appearance.accent
+    let accent = hues[3]
     return ChromePalette(
       list: surface(
-        background: overrides.themedSidebar ? terminal.background : appearance.background,
-        text: overrides.themedSidebar ? terminal.foreground : appearance.foreground,
+        background: terminal.background, text: terminal.foreground,
         agents: agents, accent: accent, overrides: overrides.sidebar),
       header: surface(
         background: terminal.background.mixed(toward: terminal.foreground, raisedAmount),
@@ -417,21 +396,14 @@ extension ChromePalette {
   public static func current(for appearance: NSAppearance) -> ChromePalette {
     let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     if let held = resolved[dark] { return held }
-    var background = RGB.black
-    var foreground = RGB.white
     var agents: [String: RGB] = [:]
-    var accent = ListAppearance(background: .black, foreground: .white).accent
     appearance.performAsCurrentDrawingAppearance {
-      background = RGB(NSColor.windowBackgroundColor)
-      foreground = RGB(NSColor.labelColor)
-      accent = RGB(NSColor.controlAccentColor)
       for state in ChromePalette.states {
         agents[state] = RGB(PaneAppearance.borderColor(state: state))
       }
     }
     let palette = make(
       terminal: PaneAppearance.terminal, agents: agents,
-      appearance: ListAppearance(background: background, foreground: foreground, accent: accent),
       overrides: PaneAppearance.configured.colors)
     resolved[dark] = palette
     return palette

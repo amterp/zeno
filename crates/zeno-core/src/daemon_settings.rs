@@ -146,15 +146,22 @@ mod tests {
         crate::config::parse(text).expect("the case's config parses")
     }
 
+    fn with_empty_theme(settings: &str) -> Config {
+        crate::config::parse_with_theme(&format!("theme = \"empty\"\n{settings}"), |_| {
+            Ok(crate::config::ThemeFile::new("empty.toml".into(), String::new()))
+        })
+        .unwrap()
+    }
+
     #[test]
     fn a_theme_naming_no_colour_leaves_the_daemon_its_own_palette() {
-        assert_eq!(DaemonSettings::from(&config("theme = \"zeno-legacy\"")).palette, None);
+        assert_eq!(DaemonSettings::from(&with_empty_theme("")).palette, None);
     }
 
     #[test]
     fn an_empty_config_gives_the_daemon_the_default_themes_palette() {
         let palette = DaemonSettings::from(&config("")).palette.expect("the theme's colors");
-        assert_eq!(palette.background.to_string(), "#282c34");
+        assert_eq!(palette.background.to_string(), "#1a1b26");
         assert_eq!(palette.entries.len(), 16);
         assert!(palette.dark);
     }
@@ -163,9 +170,8 @@ mod tests {
     /// the window draws, which is the renderer's default.
     #[test]
     fn a_colour_left_out_is_the_one_the_renderer_draws() {
-        let settings = DaemonSettings::from(&config(
-            "theme = \"zeno-legacy\"\n[colors]\nbackground = \"#fafafa\"\n",
-        ));
+        let settings =
+            DaemonSettings::from(&with_empty_theme("[colors]\nbackground = \"#fafafa\"\n"));
         let palette = settings.palette.expect("a background was named");
         assert_eq!(palette.foreground, DEFAULT_FOREGROUND);
         assert!(palette.entries.is_empty(), "no palette named, so libghostty's stands");
@@ -174,9 +180,8 @@ mod tests {
 
     #[test]
     fn the_default_background_is_dark() {
-        let settings = DaemonSettings::from(&config(
-            "theme = \"zeno-legacy\"\n[colors]\nforeground = \"#dddddd\"\n",
-        ));
+        let settings =
+            DaemonSettings::from(&with_empty_theme("[colors]\nforeground = \"#dddddd\"\n"));
         assert!(settings.palette.expect("a foreground was named").dark);
     }
 

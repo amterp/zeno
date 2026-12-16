@@ -183,7 +183,6 @@ pub struct Appearance {
     pub font: Font,
     pub colors: Colors,
     pub chrome: ChromeColors,
-    pub themed_sidebar: bool,
     /// Whether the window is drawn dark, as the theme's `[meta] appearance` says. None when the
     /// theme does not say or the config file repaints its background, so the shell decides.
     pub dark: Option<bool>,
@@ -1769,7 +1768,6 @@ fn read_appearance(
         font: read_font(block(root, "font", &FONT_KEYS)?.as_ref())?,
         colors: themed.colors,
         chrome: themed.chrome,
-        themed_sidebar: themed.themed_sidebar,
         dark: themed.dark,
         cursor: read_cursor(block(root, "cursor", &CURSOR_KEYS)?.as_ref())?,
         pane_padding: None,

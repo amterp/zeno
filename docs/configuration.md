@@ -609,10 +609,8 @@ panes. See [Terminal link rules in the Lua contract](contracts.md#516-terminal-l
 
 ### Themes
 
-Set `theme = "tokyo-night"` at the top level of `config.toml`. Zeno ships
-`onedark-pro`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, `catppuccin-latte`, and
-`zeno-legacy`. With no `theme`, you get `onedark-pro`. `zeno-legacy` is the look Zeno had
-before it: the renderer's default colors, beside an agent list in the platform's. It will be removed.
+Set `theme` at the top level of `config.toml`. Zeno ships `tokyo-night`, `onedark-pro`,
+`catppuccin-mocha`, `gruvbox-dark`, `rose-pine`, and `catppuccin-latte`. Tokyo Night is the default.
 
 A name looks in `~/.zeno/themes/<name>.toml`, then in each installed package's
 `themes/<name>.toml`, then among the built-in themes, so a package's theme replaces a built-in one
@@ -653,7 +651,7 @@ Zeno derives omitted chrome colors and adjusts colors where needed to keep text 
 contrast.
 
 The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro),
-[Tokyo Night](https://github.com/folke/tokyonight.nvim), [Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
+[Tokyo Night](https://github.com/folke/tokyonight.nvim), [Catppuccin](https://github.com/catppuccin/ghostty), [Gruvbox](https://github.com/morhetz/gruvbox), and [Rosé Pine](https://rosepinetheme.com/).
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See

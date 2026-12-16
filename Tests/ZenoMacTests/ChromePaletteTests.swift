@@ -56,13 +56,11 @@ struct ChromePaletteTests {
     max(color.red, color.green, color.blue) - min(color.red, color.green, color.blue)
   }
 
-  /// The agent list is the platform's, so it is dark or light on its own account, whatever the
-  /// terminal beside it is - which is the pairing a computed color is most likely to lose.
-  private var lists: [(name: String, list: ChromePalette.ListAppearance, agents: [String: RGB])] {
+  /// AppKit supplies different fallback agent colors in light and dark appearances.
+  private var statePalettes: [(name: String, agents: [String: RGB])] {
     [
       (
-        "dark list",
-        .init(background: rgb("#1e1f23"), foreground: rgb("#ececef")),
+        "dark state colors",
         [
           "working": rgb("#4cc3e8"), "blocked": rgb("#ff9f0a"), "stuck": rgb("#ff5fae"),
           "waiting": rgb("#a5a3ff"), "done": rgb("#3dd16b"), "idle": rgb("#9497a1"),
@@ -70,8 +68,7 @@ struct ChromePaletteTests {
         ]
       ),
       (
-        "light list",
-        .init(background: rgb("#f2f2f4"), foreground: rgb("#1d1d1f")),
+        "light state colors",
         [
           "working": rgb("#0b8fbf"), "blocked": rgb("#ef8100"), "stuck": rgb("#d6337f"),
           "waiting": rgb("#5b57d1"), "done": rgb("#1fa34a"), "idle": rgb("#8a8e96"),
@@ -86,9 +83,9 @@ struct ChromePaletteTests {
   func contrastFloor() {
     var checked = 0
     for theme in themes {
-      for list in lists {
+      for list in statePalettes {
         let palette = ChromePalette.make(
-          terminal: theme.terminal, agents: list.agents, appearance: list.list)
+          terminal: theme.terminal, agents: list.agents)
         for (surfaceName, surface) in [
           ("list", palette.list), ("header", palette.header), ("pane", palette.pane),
         ] {
@@ -134,11 +131,10 @@ struct ChromePaletteTests {
   @Test("named personal colors follow the terminal palette and exact hex values keep their hue")
   func personalHues() {
     let terminal = PaneAppearance.defaultTerminal
-    let list = lists[0].list
-    let standard = ChromePalette.make(terminal: terminal, agents: [:], appearance: list)
+    let standard = ChromePalette.make(terminal: terminal, agents: [:])
     var changed = terminal
     changed.hues = [rgb("#117799")] + PaneAppearance.defaultHues.dropFirst()
-    let rethemed = ChromePalette.make(terminal: changed, agents: [:], appearance: list)
+    let rethemed = ChromePalette.make(terminal: changed, agents: [:])
     #expect(standard.personalHue("red") == rgb("#cc6666"))
     #expect(rethemed.personalHue("red") == rgb("#117799"))
     #expect(rethemed.personalHue("cyan") == standard.personalHue("cyan"))
@@ -151,10 +147,10 @@ struct ChromePaletteTests {
   @Test("bands and chips keep their text readable on light, dark and default themes")
   func personalColorContrast() {
     for theme in themes {
-      for list in lists {
+      for list in statePalettes {
         let palette = ChromePalette.make(
-          terminal: theme.terminal, agents: list.agents, appearance: list.list)
-        for hue in [RGB.black, .white, rgb("#ab38ef"), list.list.background] {
+          terminal: theme.terminal, agents: list.agents)
+        for hue in [RGB.black, .white, rgb("#ab38ef"), palette.list.background] {
           for onScreen in [false, true] {
             let band = palette.tabBand(hue: hue, onScreen: onScreen)
             #expect(band.text.contrast(with: band.background) >= ChromePalette.minimumContrast)
@@ -183,12 +179,10 @@ struct ChromePaletteTests {
 
   @Test("bands and chips carry their color strongly on a dark and a light theme")
   func personalColorsAreVivid() {
-    // A dark terminal beside the dark list and a light one beside the light list: the pairings
-    // somebody running either theme sees.
     var checked = 0
-    for (theme, list) in [(oneDarkPro, lists[0]), (catppuccinLatte, lists[1])] {
+    for (theme, list) in [(oneDarkPro, statePalettes[0]), (catppuccinLatte, statePalettes[1])] {
       let palette = ChromePalette.make(
-        terminal: theme.terminal, agents: list.agents, appearance: list.list)
+        terminal: theme.terminal, agents: list.agents)
       for name in ChromePalette.personalHueNames {
         let hue = palette.personalHue(name)!
         let context = "\(name) on \(theme.name) beside the \(list.name)"
@@ -219,9 +213,9 @@ struct ChromePaletteTests {
   func codeColorsAreReadable() {
     var checked = 0
     for theme in themes {
-      for list in lists {
+      for list in statePalettes {
         let palette = ChromePalette.make(
-          terminal: theme.terminal, agents: list.agents, appearance: list.list)
+          terminal: theme.terminal, agents: list.agents)
         let colors = palette.codeColors()
         #expect(Set(colors.keys) == Set(ChromePalette.personalHueNames))
         // The shares markdown.css mixes: 8% of the text into a code block, 14% of a diff line's
@@ -258,9 +252,9 @@ struct ChromePaletteTests {
     }
     var checked = 0
     for theme in themes {
-      for list in lists {
+      for list in statePalettes {
         let chrome = ChromePalette.make(
-          terminal: theme.terminal, agents: list.agents, appearance: list.list)
+          terminal: theme.terminal, agents: list.agents)
         var rows: [(surface: RGB, text: RGB)] = []
         for tint in [nil, chrome.list.tint["blocked"], chrome.list.tint["stuck"]] {
           for raised in [false, true] {
@@ -286,12 +280,12 @@ struct ChromePaletteTests {
     #expect(checked > 100, "so few pairs were checked that a loop must have run empty")
 
     let terminal = PaneAppearance.defaultTerminal
-    let list = lists[0]
+    let list = statePalettes[0]
     let standard = ChromePalette.make(
-      terminal: terminal, agents: list.agents, appearance: list.list)
+      terminal: terminal, agents: list.agents)
     var changed = terminal
     changed.hues = [rgb("#117799")] + PaneAppearance.defaultHues.dropFirst()
-    let rethemed = ChromePalette.make(terminal: changed, agents: list.agents, appearance: list.list)
+    let rethemed = ChromePalette.make(terminal: changed, agents: list.agents)
     let surface = standard.list.background
     let text = standard.list.dimText.color
     func drawn(_ decoration: Zeno_PaneDecoration, _ chrome: ChromePalette) -> String {
@@ -308,11 +302,11 @@ struct ChromePaletteTests {
 
   @Test("a tint is the state's color mixed into the surface, so repainting the state repaints it")
   func tintFollowsTheAgentColor() {
-    let list = lists[0]
+    let list = statePalettes[0]
     func tint(blocked: String) -> RGB {
       var agents = list.agents
       agents["blocked"] = rgb(blocked)
-      return ChromePalette.make(terminal: themes[0].terminal, agents: agents, appearance: list.list)
+      return ChromePalette.make(terminal: themes[0].terminal, agents: agents)
         .list.tint["blocked"]!
     }
     let orange = tint(blocked: "#ff9f0a")
@@ -322,14 +316,14 @@ struct ChromePaletteTests {
     #expect(orange.red > orange.blue, "an orange tint is warm")
     #expect(green.green > green.red, "a green one is not")
     // Still the surface, mostly: a tint behind text, not a fill.
-    #expect(orange.contrast(with: list.list.background) < 1.5)
+    #expect(orange.contrast(with: themes[0].terminal.background) < 1.5)
   }
 
   @Test("the header is the terminal's background moved a little toward its foreground")
   func headerIsNearTheTerminal() {
     for theme in themes {
       let palette = ChromePalette.make(
-        terminal: theme.terminal, agents: lists[0].agents, appearance: lists[0].list)
+        terminal: theme.terminal, agents: statePalettes[0].agents)
       let header = palette.header.background
       #expect(header != theme.terminal.background, "\(theme.name)")
       #expect(
@@ -342,7 +336,7 @@ struct ChromePaletteTests {
   func paneIsTheTerminal() {
     for theme in themes {
       let palette = ChromePalette.make(
-        terminal: theme.terminal, agents: lists[0].agents, appearance: lists[0].list)
+        terminal: theme.terminal, agents: statePalettes[0].agents)
       #expect(palette.pane.background == theme.terminal.background, "\(theme.name)")
       #expect(palette.pane.accentTint != palette.pane.background, "\(theme.name)")
       #expect(
@@ -358,9 +352,9 @@ struct ChromePaletteTests {
         .init(background: rgb("#101010"), foreground: rgb("#808080"))
       ]
     for terminal in themes {
-      for list in lists {
+      for list in statePalettes {
         let palette = ChromePalette.make(
-          terminal: terminal, agents: list.agents, appearance: list.list)
+          terminal: terminal, agents: list.agents)
         for surface in [palette.list, palette.header, palette.pane] {
           for text in [surface.text, surface.dimText] {
             #expect(
@@ -376,7 +370,7 @@ struct ChromePaletteTests {
   func unreadableForegroundFallsBack() {
     let murky = ChromePalette.Terminal(background: rgb("#808080"), foreground: rgb("#888888"))
     let palette = ChromePalette.make(
-      terminal: murky, agents: lists[0].agents, appearance: lists[0].list)
+      terminal: murky, agents: statePalettes[0].agents)
 
     #expect(palette.header.text.contrast(with: palette.header.background) >= 4.5)
     #expect(palette.header.dimText.contrast(with: palette.header.background) >= 4.5)
@@ -386,7 +380,7 @@ struct ChromePaletteTests {
   func midGrayRaisedPanel() {
     let gray = ChromePalette.Terminal(background: rgb("#666666"), foreground: rgb("#ffffff"))
     let palette = ChromePalette.make(
-      terminal: gray, agents: lists[0].agents, appearance: lists[0].list)
+      terminal: gray, agents: statePalettes[0].agents)
 
     for surface in [palette.header, palette.list] {
       for text in [surface.text, surface.dimText] {
@@ -430,8 +424,7 @@ struct ChromePaletteTests {
     let after = ChromePalette.current(for: dark)
 
     #expect(before.header.background != after.header.background)
-    #expect(
-      after.list == before.list, "the list is the platform's and the terminal did not move it")
+    #expect(after.list.background.hex == "#202080")
   }
 
   @MainActor
@@ -442,7 +435,6 @@ struct ChromePaletteTests {
     var message = Zeno_Appearance()
     message.background = "#123456"
     message.foreground = "#ffffff"
-    message.themedSidebar = true
     message.headerColors.background = "#103254"
     message.surfaceColors.dimText = "#ddeeff"
     adoptChrome(Core.read(message))
@@ -456,21 +448,20 @@ struct ChromePaletteTests {
     adoptChrome(Core.read(Zeno_Appearance()))
     let cleared = ChromePalette.current(for: dark)
     #expect(cleared.header.background != themed.header.background)
-    #expect(!PaneAppearance.configured.colors.paintsSidebar)
+    #expect(cleared.list.background == PaneAppearance.terminal.background)
   }
 
   @Test("overrides keep their colors where the text can still be read")
   func overriddenContrast() {
     let terminal = themes[0].terminal
     let palette = ChromePalette.make(
-      terminal: terminal, agents: lists[0].agents, appearance: lists[0].list,
+      terminal: terminal, agents: statePalettes[0].agents,
       overrides: .init(
         sidebar: .init(
           background: rgb("#333333"), raised: rgb("#cccccc"), text: .white, dimText: .black),
         header: .init(
           background: rgb("#111111"), raised: rgb("#222222"), text: .white,
-          dimText: rgb("#bbbbbb"), accent: rgb("#f0b688")),
-        themedSidebar: true))
+          dimText: rgb("#bbbbbb"), accent: rgb("#f0b688"))))
     #expect(palette.header.raised.hex == "#222222")
     #expect(palette.header.accentText.hex == "#f0b688")
     #expect(palette.header.dimText.hex == "#bbbbbb")
@@ -486,7 +477,7 @@ struct ChromePaletteTests {
   @Test("black and white fills can keep their colors with a gray foreground")
   func contrastingFills() {
     let palette = ChromePalette.make(
-      terminal: themes[0].terminal, agents: [:], appearance: lists[0].list,
+      terminal: themes[0].terminal, agents: [:],
       overrides: .init(sidebar: .init(background: .black, raised: .white, text: .white)))
     #expect(palette.list.background == .black)
     #expect(palette.list.raised == .white)
@@ -498,7 +489,7 @@ struct ChromePaletteTests {
   func keyboardHighlightContrast() {
     let gray = rgb("#777777")
     let palette = ChromePalette.make(
-      terminal: themes[0].terminal, agents: [:], appearance: lists[0].list,
+      terminal: themes[0].terminal, agents: [:],
       overrides: .init(
         sidebar: .init(background: gray, raised: gray, text: .black, accent: .black)))
     let highlighted = palette.listRowBackground(raised: true, tint: nil, keyboard: true)

@@ -655,6 +655,7 @@ fn theme_list_layers_a_package_s_themes_between_zeno_s_and_yours() {
     assert_eq!(evening["source"], "local");
     assert_eq!(evening["shadowed"][0]["package"], label.as_str());
     assert_eq!(theme("tokyo-night")["source"], "built-in");
+    assert_eq!(theme("rose-pine")["source"], "built-in");
 }
 
 /// A package holding a harness and a plugin of Zeno's own names is installed, and `add` and

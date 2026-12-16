@@ -1845,7 +1845,7 @@ public enum Core {
         contextFull: named(answer.contextFullColor),
         colors: ChromePalette.Overrides(
           sidebar: surface(answer.sidebarColors), header: surface(answer.headerColors),
-          surface: surface(answer.surfaceColors), themedSidebar: answer.themedSidebar),
+          surface: surface(answer.surfaceColors)),
         dark: answer.hasDark ? answer.dark : nil),
       linkRules: answer.hasLinkRules ? answer.linkRules : nil)
   }
