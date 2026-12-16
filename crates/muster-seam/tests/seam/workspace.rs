@@ -1191,6 +1191,14 @@ pub(crate) fn until_workspace(
     last
 }
 
+fn until_open_window(control: &mut Control, name: &str, tab: &str) {
+    until_workspace(control, &format!("the daemon to show {tab} in {name}"), |workspace| {
+        workspace.windows.iter().any(|window| {
+            window.window_id == name && window.open && window.active_tab.as_deref() == Some(tab)
+        })
+    });
+}
+
 /// Waits until the workspace has stopped changing, and answers it.
 pub(crate) fn quiet(control: &mut Control) -> WorkspaceSnapshot {
     let mut last = get(control);
@@ -1371,8 +1379,8 @@ fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
     let daemon = Daemon::start_built();
     let (_first, second) = two_windows(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
-    let before = quiet(&mut control);
-    assert_eq!(showing(&before, "window-2").as_deref(), Some(second.as_str()), "{before:?}");
+    until_open_window(&mut control, "window-2", &second);
+    quiet(&mut control);
     change(&mut control, Ask::SetOpen(ask::SetOpen { window_id: "window-2".into(), open: false }));
     let shut = |event: &event::Payload| matches!(event, event::Payload::ShutWindow(_));
     let raise = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
@@ -1492,8 +1500,8 @@ fn a_window_closed_at_the_daemon_while_muster_was_not_running_is_shut_at_launch(
     let config = daemon.muster_config();
     let (_first, second) = two_windows(&daemon, &config);
     let mut control = daemon.connect();
-    let before = quiet(&mut control);
-    assert_eq!(showing(&before, "window-2").as_deref(), Some(second.as_str()), "{before:?}");
+    until_open_window(&mut control, "window-2", &second);
+    quiet(&mut control);
     drop(turn);
 
     let _turn = quiet_session();
