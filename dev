@@ -17,7 +17,7 @@ args:
     format f bool  # Rewrite sources into canonical style.
     clean c bool   # Delete build artifacts.
     proto bool     # Regenerate the seam's Swift types, whether or not the schema changed.
-    bundle bool    # Assemble zeno.app around the built binary. Not in the gate.
+    bundle bool    # Assemble zeno.app around a release build of its own. Not in the gate.
     notarize bool  # Sign for release, send it to Apple, and staple. Needs credentials; not in the gate.
     contract bool  # Run the app against a real zeno-daemon. Needs a GUI session; not in the gate.
     ssh bool       # Run the remote tier against the devenv container. Needs docker; not in the gate.
@@ -1654,6 +1654,14 @@ fn require_env(name, what):
         exit(1)
     return value
 
+// What every compile needs settled first, the release one a bundle makes included. The keycode
+// check comes before anything is compiled, because what it catches compiles perfectly well.
+// `regenerated` says --proto already wrote the seam's types this run.
+fn check_sources(regenerated):
+    check_keycodes()
+    if not regenerated and not proto_is_current():
+        generate_proto()
+
 // The seam's types are generated on both sides and committed on neither, so a checkout
 // cannot hold a shell and a core that disagree - it holds neither until something builds
 // them. Rust needs nothing here: protox is a Rust library, so cargo regenerates from the
@@ -1917,15 +1925,16 @@ if changed:
     lint = true
     test = true
 
-// There is nothing to wrap a bundle around until the binary exists.
-if bundle:
-    build = true
-
 // And nothing to notarize until a bundle exists. Assembling one is also where the Developer
 // ID signature gets applied, so the two are one act rather than two that happen to run in
 // order - notarizing yesterday's ad-hoc bundle is a failure with a confusing message.
 if notarize:
     bundle = true
+
+// A bundle builds its own binaries, in release, so it takes what compiling needs and not the
+// debug build: that build cost 380 of a 632 s install, and several GB the bundle never reads.
+if bundle:
+    deps = true
 
 if host_only and (bundle or ssh or linux or linux_check):
     print_err(red("--host-only skips Linux cross-builds and cannot be combined with --bundle, --ssh, --linux or --linux-check."))
@@ -2028,10 +2037,7 @@ if proto:
 
 if build:
     announce("build")
-    // Before anything is compiled, because what this catches compiles perfectly well.
-    check_keycodes()
-    if not proto and not proto_is_current():
-        generate_proto()
+    check_sources(proto)
     // The core first: it is the layer the shell will call into, and its errors are the
     // ones a contributor can act on without a window.
     $`cargo build --workspace --all-targets`
@@ -2045,6 +2051,7 @@ if build:
 
 if bundle:
     announce("bundle")
+    check_sources(proto)
     // Optimized, where the gate's build above is not. Until 0.9.0 every bundle carried the
     // debug build of all three layers - a first bundle's default that nobody chose - so the
     // app people ran was the one binary nothing had measured: the perf and latency tiers
