@@ -54,8 +54,7 @@ final class LoopbackListener {
 }
 
 /// A server on 127.0.0.1 that answers a request with the page staged for its path, or `ok`,
-/// allows any origin, and keeps what it was asked. Accepts and reads run off the main thread so
-/// WebKit's speculative connections never block the main actor or stall subsequent requests.
+/// allows any origin, and keeps what it was asked.
 @MainActor
 final class LoopbackServer {
   /// What a path answers with, in place of `ok` as plain text.
@@ -68,7 +67,7 @@ final class LoopbackServer {
   private struct Storage: Sendable {
     var pages: [String: Page] = [:]
     var requests: [String] = []
-    var connections: Set<Int32> = []
+    var connections: [Int32: Connection] = [:]
     var stopped = false
   }
 
@@ -78,7 +77,7 @@ final class LoopbackServer {
     set { storage.withLock { $0.pages = newValue } }
   }
   private let storage = OSAllocatedUnfairLock(initialState: Storage())
-  private var source: (any DispatchSourceRead)?
+  private let source: any DispatchSourceRead
 
   init() throws {
     let descriptor = socket(AF_INET, SOCK_STREAM, 0)
@@ -100,89 +99,165 @@ final class LoopbackServer {
       throw POSIXError(.EADDRNOTAVAIL)
     }
     port = UInt16(bigEndian: address.sin_port)
-    // A web view that refuses a response closes its connection, and a write to one would
-    // otherwise end the test process.
-    signal(SIGPIPE, SIG_IGN)
     self.source = Self.startAcceptSource(descriptor: descriptor, storage: storage)
   }
+
+  deinit { source.cancel() }
 
   private nonisolated static func startAcceptSource(
     descriptor: Int32, storage: OSAllocatedUnfairLock<Storage>
   ) -> any DispatchSourceRead {
-    let acceptQueue = DispatchQueue(label: "zeno.test.loopback.accept")
-    let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: acceptQueue)
+    let queue = DispatchQueue(label: "zeno.test.loopback", qos: .userInitiated)
+    let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
     source.setEventHandler {
       while true {
-        let connection = accept(descriptor, nil, nil)
-        guard connection >= 0 else { return }
+        let socket = accept(descriptor, nil, nil)
+        if socket < 0 && errno == EINTR { continue }
+        guard socket >= 0 else { return }
+        var noSigpipe: Int32 = 1
+        guard fcntl(socket, F_SETFL, O_NONBLOCK) == 0,
+          setsockopt(
+            socket, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, socklen_t(MemoryLayout<Int32>.size))
+            == 0
+        else {
+          close(socket)
+          continue
+        }
+        let connection = Connection(descriptor: socket, queue: queue, storage: storage)
         let serving = storage.withLock { state in
           guard !state.stopped else { return false }
-          state.connections.insert(connection)
+          state.connections[socket] = connection
           return true
         }
         guard serving else {
-          close(connection)
+          close(socket)
           return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-          Self.handle(connection: connection, storage: storage)
-        }
+        connection.start()
       }
     }
     source.setCancelHandler {
       close(descriptor)
+      let connections = storage.withLock { Array($0.connections.values) }
+      for connection in connections { connection.stop() }
     }
-    source.resume()
+    source.activate()
     return source
   }
 
   func stop() {
-    storage.withLock { state in
-      state.stopped = true
-      for connection in state.connections {
-        shutdown(connection, SHUT_RDWR)
-      }
-    }
-    source?.cancel()
-    source = nil
+    storage.withLock { $0.stopped = true }
+    source.cancel()
   }
 
-  private nonisolated static func handle(
-    connection: Int32, storage: OSAllocatedUnfairLock<Storage>
-  ) {
-    defer {
-      storage.withLock { _ = $0.connections.remove(connection) }
-      close(connection)
+  // All connection state is confined to the listener's serial queue.
+  private final class Connection: @unchecked Sendable {
+    private let descriptor: Int32
+    private let queue: DispatchQueue
+    private let storage: OSAllocatedUnfairLock<Storage>
+    private var source: (any DispatchSourceProtocol)?
+    private var stopped = false
+    private var request = Data()
+    private var requestSizeBytes: Int?
+    private var reply: Data?
+    private var sentBytes = 0
+
+    init(descriptor: Int32, queue: DispatchQueue, storage: OSAllocatedUnfairLock<Storage>) {
+      self.descriptor = descriptor
+      self.queue = queue
+      self.storage = storage
     }
-    // WebKit can open a connection before it is ready to send a request.
-    // Leave it open until the client closes it or the test stops the server.
-    guard fcntl(connection, F_SETFL, 0) != -1 else { return }
-    var request = Data()
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    while request.range(of: Data("\r\n\r\n".utf8)) == nil {
-      let count = recv(connection, &buffer, buffer.count, 0)
-      if count < 0 && errno == EINTR { continue }
-      guard count > 0 else { return }
-      request.append(buffer, count: count)
+
+    func start() {
+      // A speculative connection can stay open without occupying a worker thread.
+      let reader = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+      reader.setEventHandler { self.readRequest() }
+      reader.setCancelHandler { self.startWriting() }
+      source = reader
+      reader.activate()
     }
-    // A posted form's body follows its headers, and may trail them.
-    if let headersEnd = request.range(of: Data("\r\n\r\n".utf8))?.upperBound {
-      let headers = String(decoding: request[..<headersEnd], as: UTF8.self).lowercased()
-      let length =
-        headers.components(separatedBy: "\r\n")
-        .first { $0.hasPrefix("content-length:") }
-        .flatMap {
-          Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
+
+    func stop() {
+      stopped = true
+      source?.cancel()
+    }
+
+    private func readRequest() {
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      while true {
+        let receivedBytes = recv(descriptor, &buffer, buffer.count, 0)
+        if receivedBytes < 0 {
+          if errno == EINTR { continue }
+          if errno == EAGAIN || errno == EWOULDBLOCK { return }
         }
-      while request.count < headersEnd + (length ?? 0) {
-        let count = recv(connection, &buffer, buffer.count, 0)
-        if count < 0 && errno == EINTR { continue }
-        guard count > 0 else { return }
-        request.append(buffer, count: count)
+        guard receivedBytes > 0 else {
+          stop()
+          return
+        }
+        request.append(buffer, count: receivedBytes)
+        if requestSizeBytes == nil,
+          let headersEnd = request.range(of: Data("\r\n\r\n".utf8))?.upperBound
+        {
+          let headers = String(decoding: request[..<headersEnd], as: UTF8.self).lowercased()
+          let bodySizeBytes =
+            headers.components(separatedBy: "\r\n")
+            .first { $0.hasPrefix("content-length:") }
+            .flatMap {
+              Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
+            } ?? 0
+          guard bodySizeBytes >= 0, bodySizeBytes <= Int.max - headersEnd else {
+            stop()
+            return
+          }
+          requestSizeBytes = headersEnd + bodySizeBytes
+        }
+        if let requestSizeBytes, request.count >= requestSizeBytes {
+          reply = LoopbackServer.response(to: request.prefix(requestSizeBytes), storage: storage)
+          source?.cancel()
+          return
+        }
       }
     }
+
+    private func startWriting() {
+      guard !stopped, let reply else {
+        closeSocket()
+        return
+      }
+      // Switch sources after cancellation so only one watches the descriptor at a time.
+      let writer = DispatchSource.makeWriteSource(fileDescriptor: descriptor, queue: queue)
+      writer.setEventHandler { self.write(reply) }
+      writer.setCancelHandler { self.closeSocket() }
+      source = writer
+      writer.activate()
+    }
+
+    private func write(_ reply: Data) {
+      while sentBytes < reply.count {
+        let writtenBytes = reply.withUnsafeBytes { bytes in
+          send(descriptor, bytes.baseAddress?.advanced(by: sentBytes), bytes.count - sentBytes, 0)
+        }
+        if writtenBytes < 0 {
+          if errno == EINTR { continue }
+          if errno == EAGAIN || errno == EWOULDBLOCK { return }
+        }
+        guard writtenBytes > 0 else { break }
+        sentBytes += writtenBytes
+      }
+      stop()
+    }
+
+    private func closeSocket() {
+      source = nil
+      storage.withLock { _ = $0.connections.removeValue(forKey: descriptor) }
+      close(descriptor)
+    }
+  }
+
+  private nonisolated static func response(
+    to request: Data, storage: OSAllocatedUnfairLock<Storage>
+  ) -> Data? {
     let text = String(decoding: request, as: UTF8.self)
-    guard !text.isEmpty else { return }
     let asked = text.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
     let page: Page? = storage.withLock { state in
       guard !state.stopped else { return nil }
@@ -190,13 +265,13 @@ final class LoopbackServer {
       return asked.flatMap { state.pages[String($0.prefix { $0 != "?" && $0 != "#" })] }
         ?? Page(body: "ok", type: "text/plain")
     }
-    guard let page else { return }
+    guard let page else { return nil }
     let headers = page.headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)\r\n" }
     let reply =
       "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: \(page.type)\r\n"
       + headers.joined()
       + "Content-Length: \(page.body.utf8.count)\r\nConnection: close\r\n\r\n\(page.body)"
-    _ = reply.withCString { send(connection, $0, strlen($0), 0) }
+    return Data(reply.utf8)
   }
 
   /// The path of each request so far, in the order they arrived.
