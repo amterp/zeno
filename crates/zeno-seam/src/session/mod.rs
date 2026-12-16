@@ -160,7 +160,8 @@ use attaching::{
     wait_for_attaches,
 };
 use lifecycle::{
-    open_a_tab_if_the_window_is_empty, say_this_window_is_open, take_what_nobody_holds,
+    open_a_tab_if_the_window_is_empty, say_this_window_is_open,
+    show_what_each_window_was_asked_for, take_what_nobody_holds,
 };
 pub(crate) mod ssh_latency;
 pub(crate) mod startup;

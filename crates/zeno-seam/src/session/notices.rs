@@ -27,7 +27,8 @@ use super::{
     catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation, health,
     human_noticed, now_ms, partners, publish, raise_problem, reconcile, release_closed_forwards,
     report_again, requiet_every_helper, requiet_helpers_of, restore_late,
-    settle_what_every_window_shows, ssh_latency, submit, unconfirmed_panes, workspace_sync,
+    settle_what_every_window_shows, show_what_each_window_was_asked_for, ssh_latency, submit,
+    unconfirmed_panes, workspace_sync,
 };
 
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
@@ -515,6 +516,23 @@ fn restored_from_disk(daemon: &DaemonId, restored: &Restored) {
     }
     if poison::lock(&SESSION, "session").windows.values().any(Window::is_open) {
         settle_what_every_window_shows();
+        // Off the daemon's reader thread: going to a hidden pane asks this daemon to show its
+        // tab and waits for the answer, which this thread is the one to read.
+        let spawned = std::thread::Builder::new()
+            .name(format!("zeno-show-{daemon}"))
+            .spawn(show_what_each_window_was_asked_for);
+        if let Err(error) = spawned {
+            log::warn(
+                "window.show.unstarted",
+                fields! {
+                    "daemon" => daemon.to_string(),
+                    "error" => error.to_string(),
+                    "impact" => "a window opened onto a tab or pane on this machine stays where \
+                                 it is until another machine finishes attaching",
+                    "check" => "how many threads this process has; the system refused one",
+                },
+            );
+        }
     }
 }
 

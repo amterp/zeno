@@ -1633,6 +1633,98 @@ fn a_window_on_a_machine_still_attaching_waits_for_it() {
     );
 }
 
+/// A window whose tabs are all on a machine still attaching when it is opened again waits for that
+/// machine rather than asking this one for a tab, and comes back onto the tab it was left on.
+#[test]
+fn a_window_left_on_a_machine_still_attaching_comes_back_onto_its_tab() {
+    reopen_on_a_machine_still_attaching(false);
+}
+
+/// The same window opened onto one of those tabs, as `zeno tab focus` on a closed window's tab
+/// opens it, goes to that tab once the machine answers rather than giving up on it.
+#[test]
+fn a_window_opened_onto_a_tab_on_a_machine_still_attaching_goes_to_it() {
+    reopen_on_a_machine_still_attaching(true);
+}
+
+fn reopen_on_a_machine_still_attaching(show: bool) {
+    let turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let (near, far) = (Daemon::start_built(), Daemon::start_built());
+    let devenv_only = near.root().join("devenv-only.toml");
+    std::fs::write(
+        &devenv_only,
+        format!(
+            "[[daemon]]\nid = \"devenv\"\nsocket = {:?}\n",
+            far.socket_path().to_string_lossy()
+        ),
+    )
+    .expect("the harness root is writable");
+    launch(&near, &devenv_only, "");
+    until(
+        "the window to open onto a tab on the devenv",
+        || machine_showing_in("window-1").as_deref() == Some("devenv"),
+        || format!("window-1 shows a tab on {:?}", machine_showing_in("window-1")),
+    );
+    let left = showing_in("window-1").expect("just waited for it");
+    make(&mut far.connect(), create("p-other", in_new_tab("t-other")));
+    let saved = || std::fs::read_to_string(arrangement(&near, "window-1")).unwrap_or_default();
+    until(
+        "the window to write down both its tabs",
+        || saved().contains(&left) && saved().contains("t-other"),
+        || format!("the arrangement reads {}", saved()),
+    );
+    assert_eq!(showing_in("window-1").as_deref(), Some(left.as_str()));
+
+    turn.relaunch();
+    // This machine first, so it is the one a window with nothing to show would ask for a tab.
+    let delayed = far.delaying_answers_where(subscribes, std::time::Duration::from_secs(3));
+    let both = near.root().join("both.toml");
+    std::fs::write(
+        &both,
+        format!(
+            "[[daemon]]\nid = \"local\"\nsocket = {:?}\n\n[[daemon]]\nid = \"devenv\"\n\
+             socket = {:?}\n",
+            near.socket_path().to_string_lossy(),
+            delayed.socket_path().to_string_lossy()
+        ),
+    )
+    .expect("the harness root is writable");
+    let wanted = if show { "t-other".to_string() } else { left };
+    launch(&near, &both, if show { &wanted } else { "" });
+    until(
+        "the window to come back onto its tab once the devenv answers",
+        || showing_in("window-1").as_deref() == Some(wanted.as_str()),
+        || {
+            format!(
+                "window-1 shows {:?} and lists {:?}",
+                showing_in("window-1"),
+                listed("window-1")
+            )
+        },
+    );
+    assert!(
+        snapshot(&mut near.connect()).tabs.is_empty(),
+        "the window asked this machine for a tab while the devenv was attaching"
+    );
+}
+
+/// Starts with `config` and opens the window whose arrangement is beside `daemon`, onto `show`.
+fn launch(daemon: &Daemon, config: &Path, show: &str) {
+    forget_events();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        state_path: arrangement(daemon, "window-1").to_string_lossy().into_owned(),
+        tab_holders_path: record(daemon).to_string_lossy().into_owned(),
+        ..Startup::default()
+    }))));
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        show: show.to_string(),
+        ..OpenWindow::default()
+    }))));
+}
+
 /// A launch handed over naming a pane before any window has opened keeps the pane for the window
 /// the shell opens, since there is no window yet to go to it in.
 #[test]

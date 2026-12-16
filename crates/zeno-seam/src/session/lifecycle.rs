@@ -8,14 +8,14 @@
 
 use super::{
     ATTACHES, BTreeMap, BTreeSet, BackendIntent, Daemon, DaemonId, Event, Health, Implicitly,
-    Keyboard, Lifecycle, NewPane, PaneId, PanePlacement, Refusal, SESSION, Sent, ShutWindow, TabId,
-    Window, WindowId, WindowName, address, announce_presentation, arrangement_path,
-    arrangements::Arrangement, attaching::APPLIED_DAEMONS, catch_up_tab_trees, daemon_holding,
-    daemon_holding_tab, event, ffi, fields, focus, focus_tab, follow_implicitly_if_nothing_else,
-    has_spoken, local_daemon_to_fill_from, log, mint_tab, move_tab, poison, publish,
-    reconcile_sidebar_with_problems, save_all, saved_arrangement, saved_presentation,
-    saved_window_arrangement, settle_what_the_window_shows, submit, tell_window_each_health,
-    workspace_sync,
+    Keyboard, Lifecycle, NewPane, PaneId, PanePlacement, Refusal, SESSION, Sent, Session,
+    ShutWindow, TabId, Window, WindowId, WindowName, address, announce_presentation,
+    arrangement_path, arrangements::Arrangement, attaching::APPLIED_DAEMONS, catch_up_tab_trees,
+    daemon_holding, daemon_holding_tab, event, ffi, fields, focus, focus_tab,
+    follow_implicitly_if_nothing_else, has_spoken, local_daemon_to_fill_from, log, mint_tab,
+    move_tab, poison, publish, reconcile_sidebar_with_problems, save_all, saved_arrangement,
+    saved_presentation, saved_window_arrangement, settle_what_the_window_shows, submit,
+    tell_window_each_health, workspace_sync,
 };
 
 /// Takes the panes of every machine this window followed when it was last open, and its config no
@@ -180,7 +180,7 @@ pub(crate) fn ask_to_close_window(window: WindowId) -> Result<(), String> {
 }
 
 pub(super) fn closing(
-    session: &mut super::Session,
+    session: &mut Session,
     window: WindowId,
     by_workspace: bool,
 ) -> Result<Option<Event>, String> {
@@ -355,7 +355,12 @@ pub(crate) fn set_show(show: &str) {
 }
 
 pub(super) fn show_what_was_asked_for(window: WindowId) {
-    let Some(show) = poison::lock(&SESSION, "session").windows[window].show.take() else { return };
+    // Read rather than taken until it is settled, so that an attach ending meanwhile still finds
+    // this window waiting and goes there itself (`show_what_each_window_was_asked_for`).
+    let Some(show) = poison::lock(&SESSION, "session").windows[window].show.clone() else { return };
+    // Asked before looking: a machine has described what it holds by the time it stops being on
+    // its way, so a target not found after that is not coming.
+    let waiting_on = first_on_its_way(&poison::lock(&SESSION, "session"), None);
     let tab = TabId::new(&show);
     let mut pane = show.clone();
     let went = if daemon_holding_tab(&tab).is_some() {
@@ -364,11 +369,27 @@ pub(super) fn show_what_was_asked_for(window: WindowId) {
         Err(ambiguous)
     } else {
         let pane = PaneId::new(&pane);
-        match daemon_holding(&pane) {
-            Some(daemon) => focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string()),
-            None => Err(format!("no daemon holds a pane or tab called {show}")),
+        if let Some(daemon) = daemon_holding(&pane) {
+            focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+        } else if let Some(daemon) = waiting_on {
+            log::info(
+                "window.show.waiting",
+                fields! { "show" => &show, "daemon" => daemon.to_string() },
+            );
+            return;
+        } else {
+            Err(format!("no daemon holds a pane or tab called {show}"))
         }
     };
+    {
+        let mut session = poison::lock(&SESSION, "session");
+        let asked = &mut session.windows[window].show;
+        // Another thread settled it meanwhile, and said whatever there was to say.
+        if asked.as_deref() != Some(show.as_str()) {
+            return;
+        }
+        *asked = None;
+    }
     if let Err(detail) = went {
         log::warn(
             "window.show.failed",
@@ -381,6 +402,55 @@ pub(super) fn show_what_was_asked_for(window: WindowId) {
             },
         );
     }
+}
+
+/// Goes to what each open window was opened onto and could not go to yet, because the machine
+/// that may hold it had not answered. Called when an attach ends, either way, and when a machine
+/// finishes restoring: then either it holds it, or nothing still on its way does.
+pub(super) fn show_what_each_window_was_asked_for() {
+    let waiting: Vec<WindowId> = {
+        let session = poison::lock(&SESSION, "session");
+        session
+            .windows
+            .opened()
+            .into_iter()
+            .filter(|window| session.windows[*window].show.is_some())
+            .collect()
+    };
+    for window in waiting {
+        show_what_was_asked_for(window);
+    }
+}
+
+/// The first machine, of `among` or of every one, that may still describe tabs it holds: one
+/// being attached whose first attempt has not failed, the way [`local_daemon_to_fill_from`] waits
+/// for a machine, or one attached, connected and still putting back what it held before it last
+/// stopped.
+/// Every other machine has said all it is going to, so a window waiting for one of these waits
+/// at most one attempt.
+fn first_on_its_way(session: &Session, among: Option<&BTreeSet<DaemonId>>) -> Option<DaemonId> {
+    let wanted = |daemon: &&DaemonId| among.is_none_or(|among| among.contains(*daemon));
+    let attaches = poison::lock(&ATTACHES, "attaches");
+    let attaching = attaches
+        .under_way
+        .iter()
+        .filter(wanted)
+        .find(|daemon| !attaches.failed_once.contains(*daemon));
+    if let Some(daemon) = attaching {
+        return Some(daemon.clone());
+    }
+    drop(attaches);
+    session
+        .backends
+        .iter()
+        .filter(|(daemon, _)| wanted(daemon))
+        .find(|(_, backend)| {
+            // A connection lost mid-restore leaves the mirror restoring, and nothing more is
+            // coming over it until it is attached again.
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            mirror.restoring() && mirror.health() == Health::Connected
+        })
+        .map(|(daemon, _)| daemon.clone())
 }
 
 /// Puts back the window's own chrome, and tells the shell either way.
@@ -661,6 +731,23 @@ pub(super) fn open_a_tab_if_the_window_is_empty(window: WindowId) {
     if !empty {
         return;
     }
+    // The tabs it was left on, or the one it was opened onto, may be on a machine that has not
+    // answered yet; a tab asked of another machine now would be one nobody wanted, shown in
+    // their place and kept as this window's.
+    let waiting_for = waiting_to_fill(&poison::lock(&SESSION, "session"), window);
+    if let Some(daemon) = waiting_for {
+        log::info(
+            "window.empty.waiting",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "impact" => "this window shows nothing until that machine says what it holds, \
+                             since the tabs it was left on or opened onto may be there",
+                "check" => "nothing: it fills once the machine answers, or once its first \
+                            attempt to attach fails",
+            },
+        );
+        return;
+    }
 
     let asked_for = poison::lock(&SESSION, "session").windows[window].first_tab_on.clone();
     let Some(daemon) = asked_for.or_else(|| local_daemon_to_fill_from(window)).filter(has_spoken)
@@ -685,6 +772,13 @@ pub(super) fn open_a_tab_if_the_window_is_empty(window: WindowId) {
     // afterwards would ask two or three times over.
     {
         let mut session = poison::lock(&SESSION, "session");
+        // Again under the lock the record is written under: a machine that answered since the
+        // window was found empty may have put its tabs back, or gone on its way.
+        if session.windows[window].composition.showing().is_some()
+            || waiting_to_fill(&session, window).is_some()
+        {
+            return;
+        }
         let held = &mut session.windows[window];
         let hid_its_last = std::mem::take(&mut held.hiding);
         if !held.tabs_asked_of.insert(daemon.clone()) && !hid_its_last {
@@ -692,6 +786,14 @@ pub(super) fn open_a_tab_if_the_window_is_empty(window: WindowId) {
         }
     }
     ask_for_a_tab(window, &daemon);
+}
+
+/// The machine an empty window waits for before it asks another for a tab: one its saved tabs
+/// are on, or any, while it has somewhere to go that no machine holds yet.
+fn waiting_to_fill(session: &Session, window: WindowId) -> Option<DaemonId> {
+    let held = &session.windows[window];
+    let among = held.show.is_none().then_some(&held.awaiting);
+    first_on_its_way(session, among)
 }
 
 /// Asks one machine for a tab, and says what a refusal costs.

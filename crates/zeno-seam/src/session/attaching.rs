@@ -17,7 +17,8 @@ use super::{
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
     hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
     raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows,
-    ssh_latency, startup, tell_closed_parents_later, unconfirmed_panes,
+    show_what_each_window_was_asked_for, ssh_latency, startup, tell_closed_parents_later,
+    unconfirmed_panes,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -159,6 +160,10 @@ pub(super) fn follow_in_background(daemons: &[Daemon]) {
 /// not start.
 pub(super) const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How long an attach may stay pending, its link to the machine not set up yet, before a window
+/// waiting for that machine stops waiting, as it does after a first attempt that failed.
+const PENDING_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// [`GRACE`] as a test set it, until the next reset: a test whose subject is which daemon the
 /// window starts on, rather than how long starting waits, sets it past any daemon it delays.
 pub(super) static SET_GRACE: Mutex<Option<std::time::Duration>> = Mutex::new(None);
@@ -257,6 +262,7 @@ pub(super) fn attaching_anything() -> bool {
 pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
     let key = reconnect::key(daemon.id.as_str());
     let mut attempts = reconnect::Attempts::new();
+    let mut pending_since = None;
     loop {
         connecting(&daemon.id);
         let attached = attach_daemon_in(daemon, ticket);
@@ -273,10 +279,22 @@ pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
                 clear_problem(&key, "attached");
                 attach_ended(&daemon.id, ticket);
                 restore_late(&daemon.id);
+                // A window waiting for this machine waits no longer, whatever it holds.
+                settle_what_every_window_shows();
+                show_what_each_window_was_asked_for();
                 return;
             }
             Err(Unattached::Abandoned) => return,
             Err(Unattached::Pending) => {
+                // Pending is not a failure, but one that lasts is a machine nobody should still
+                // be waiting for: windows that would rather have it first stop doing so.
+                let since = *pending_since.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() >= PENDING_PATIENCE
+                    && poison::lock(&ATTACHES, "attaches").failed_once.insert(daemon.id.clone())
+                {
+                    settle_what_every_window_shows();
+                    show_what_each_window_was_asked_for();
+                }
                 std::thread::sleep(std::time::Duration::from_millis(250));
             }
             Err(Unattached::Lasting(refusal)) => {
@@ -295,6 +313,8 @@ pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
                 health(&daemon.id, Health::Disconnected, &refusal);
                 raise_problem(&key, Severity::Error, &stopped_attaching(daemon, &refusal));
                 attach_ended(&daemon.id, ticket);
+                settle_what_every_window_shows();
+                show_what_each_window_was_asked_for();
                 return;
             }
             Err(Unattached::Failed(refusal)) => {
@@ -322,6 +342,7 @@ pub(super) fn keep_attaching(daemon: &Daemon, ticket: Ticket) {
                     // the config names may fill it now.
                     poison::lock(&ATTACHES, "attaches").failed_once.insert(daemon.id.clone());
                     settle_what_every_window_shows();
+                    show_what_each_window_was_asked_for();
                 }
                 std::thread::sleep(std::time::Duration::from_nanos(retry.after));
                 if !attach_current(&daemon.id, ticket) {
