@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::claude_code_live::{how_to_run, quoted, until_ready};
 use crate::claude_code_wake_socket::{log_of, pair_group, until_turns};
@@ -391,4 +391,195 @@ fn a_post_reaches_claude_code_mid_turn() {
         "claude-code: the model read the urgent message {}",
         if rewoken { "only once its turn ended" } else { "before its turn ended" }
     );
+}
+
+#[test]
+#[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
+fn a_burst_of_wakes_from_several_groups_leaves_claude_codes_composer_empty() {
+    use crate::claude_code_hooks::{arguments_or_fail, environment, prompt, skipped, start};
+    use crate::claude_code_live::until_settled;
+    use proto::AgentState::{Idle, Working};
+
+    if skipped() {
+        return;
+    }
+    let arguments = arguments_or_fail("that Claude Code reads a burst of wakes");
+    let environment = environment();
+    let environment: Vec<_> =
+        environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
+    let daemon = daemon_with(&environment);
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    let hooks: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../extras/harnesses/claude/plugin/hooks/hooks.json"
+    ))
+    .unwrap();
+    start(&daemon, &mut control, &mut input, &arguments, "worker", &hooks["hooks"]);
+
+    // Claude Code must report an accepted prompt before the doorbell can carry a message body.
+    let mut initial_turn = daemon.connect();
+    expect(&mut initial_turn, subscribe_request(), proto::Outcome::Done);
+    prompt(&mut input, "worker", "Reply with just OK to this prompt and to each Muster message.");
+    let [seen] = until_settled(&mut initial_turn, ["worker"]);
+    assert!(
+        seen.last().is_some_and(|pane| pane.state_reported),
+        "the Stop hook did not report idle"
+    );
+
+    let mut turns = daemon.connect();
+    expect(&mut turns, subscribe_request(), proto::Outcome::Done);
+    let groups = post_wake_burst(&daemon);
+    let mut saw_work = false;
+    let mut unread = Vec::new();
+    let mut captured = proto::PaneCapture::default();
+    let mut idle_since = None;
+    let finished = until_turns(Duration::from_mins(3), "the wake burst to settle", || {
+        while let Some(message) = turns.next_message(Duration::from_millis(10)) {
+            if let proto::control_message::Message::Event(event) = message
+                && let Some(proto::event::Event::PaneChanged(changed)) = event.event
+                && let Some(pane) = changed.pane
+                && pane.pane == "worker"
+                && pane.agent_state() == Working
+            {
+                saw_work = true;
+                idle_since = None;
+            }
+        }
+        unread = unread_wake_groups(&mut control, &groups);
+        captured = capture_worker(&mut control);
+        if saw_work
+            && unread.is_empty()
+            && captured.agent_state() == Idle
+            && empty_claude_composer(&captured)
+        {
+            // Give the doorbell another look after the pane and the reads have settled.
+            idle_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(10)
+        } else {
+            idle_since = None;
+            false
+        }
+    });
+    if !finished {
+        let events = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+        eprintln!(
+            "claude-code: worker screen:\n{}\nclaude-code: daemon events:\n{events}",
+            captured.screen
+        );
+    }
+    assert!(
+        finished,
+        "wake burst did not settle: unread groups {unread:?}, state {:?}, saw work {saw_work}",
+        captured.agent_state()
+    );
+    eprintln!("claude-code: read all four groups and returned to idle with an empty composer");
+}
+
+fn post_wake_burst(daemon: &Daemon) -> Vec<String> {
+    use proto::msg_answer::Answer::Posted;
+    use proto::msg_request::{Caller, Post, Request};
+    use std::sync::Barrier;
+    let senders = ["alpha", "bravo", "charlie", "delta"];
+    let controls = senders.map(|sender| (sender, daemon.connect()));
+    let ready = Barrier::new(senders.len() + 1);
+    let mut groups = std::thread::scope(|scope| {
+        let posts: Vec<_> = controls
+            .into_iter()
+            .map(|(sender, mut control)| {
+                let service = proto::request::Service::Msg(proto::MsgRequest {
+                    caller: Some(Caller {
+                        as_name: Some(sender.to_string()),
+                        ..Default::default()
+                    }),
+                    request: Some(Request::Post(Post {
+                        body: "Reply with just OK.".to_string(),
+                        to: vec!["worker".to_string()],
+                        delivery: proto::Delivery::WhenIdle.into(),
+                        ..Default::default()
+                    })),
+                });
+                let ready = &ready;
+                scope.spawn(move || {
+                    ready.wait();
+                    let reply = expect(&mut control, service, proto::Outcome::Done);
+                    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+                        answer: Some(Posted(posted)),
+                        ..
+                    })) = reply.answer.detail
+                    else {
+                        panic!("expected a post from {sender}, got {:?}", reply.answer.detail);
+                    };
+                    posted.group
+                })
+            })
+            .collect();
+        let began = Instant::now();
+        ready.wait();
+        let groups = posts.into_iter().map(|post| post.join().unwrap()).collect::<Vec<_>>();
+        eprintln!("claude-code: all four posts answered within {:?}", began.elapsed());
+        groups
+    });
+    groups.sort();
+    groups.dedup();
+    assert_eq!(groups.len(), senders.len(), "each post needs its own group");
+    groups
+}
+
+fn unread_wake_groups(control: &mut Control, groups: &[String]) -> Vec<String> {
+    use proto::msg_answer::Answer::Members;
+    use proto::msg_request::{Request, Who};
+
+    let reply = expect(
+        control,
+        proto::request::Service::Msg(proto::MsgRequest {
+            caller: None,
+            request: Some(Request::Who(Who::default())),
+        }),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(Members(members)), ..
+    })) = reply.answer.detail
+    else {
+        panic!("expected group members, got {:?}", reply.answer.detail);
+    };
+    let worker = members
+        .members
+        .iter()
+        .find(|member| member.pane.as_deref() == Some("worker"))
+        .expect("the worker is a member of the burst groups");
+    groups
+        .iter()
+        .filter(|group| {
+            !worker.groups.contains(group)
+                || worker.unread.iter().any(|unread| unread.group == **group)
+        })
+        .cloned()
+        .collect()
+}
+
+fn capture_worker(control: &mut Control) -> proto::PaneCapture {
+    use proto::pane_request::{Capture, Request};
+
+    let capture = pane(Request::Capture(Capture { pane: "worker".into(), base: None }));
+    let reply = expect(control, capture, proto::Outcome::Done);
+    match reply.answer.detail {
+        Some(proto::answer::Detail::Capture(captured)) => captured,
+        other => panic!("expected a worker screen capture, got {other:?}"),
+    }
+}
+
+fn empty_claude_composer(captured: &proto::PaneCapture) -> bool {
+    let rows: Vec<_> = captured.screen.lines().collect();
+    let Some(prompt) = rows.iter().rposition(|row| row.trim_start().starts_with('❯')) else {
+        return false;
+    };
+    let Some(continuations) = rows[prompt + 1..].iter().position(|row| row.starts_with('─'))
+    else {
+        return false;
+    };
+    let mut input = captured.typed.split('\n').skip(prompt).take(continuations + 1);
+    input.next().is_some_and(|row| {
+        let row = row.trim_start();
+        row.strip_prefix('❯').unwrap_or(row).trim().is_empty()
+    }) && input.all(|row| row.trim().is_empty())
 }
