@@ -978,8 +978,10 @@ fn a_rename_and_a_compaction_are_both_typed_in_turn() {
     p1.daemon.advance(QUIET);
     p1.until_heard_line("/rename builder");
     p1.until_painted();
-    p1.daemon.advance(SETTLE);
-    p1.daemon.advance(QUIET);
+    // Let the first check run late enough that the rename could be typed again from the
+    // snapshot it took before seeing the rename complete.
+    let late = p1.daemon.advance(QUIET);
+    assert_eq!(following(&p1.daemon).count_logged(late, &["session.name.typed"]), 1);
     p1.until_heard(1);
     p1.until_painted();
     p1.would_have_typed();
