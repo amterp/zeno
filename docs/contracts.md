@@ -636,7 +636,18 @@ number and ends no try, so it says nothing about the use's earlier tries: after 
 `unknown`, the use may still act.
 
 Two daemons keep a record of a use, and each keeps its own through a restart and a handoff. When
-one daemon is both, it keeps both records and follows the same rules.
+one daemon is both, it keeps both records. A first try of a Lua canvas verb handled by its own
+daemon, or of a Lua workspace verb when that daemon has no peer links, can share one journal
+entry for the binding and the start of work.
+
+For such a try, the daemon can report that it accepted the call before it saves the binding.
+It syncs the binding and the started record together before the verb acts. If that write fails,
+the verb does nothing. The daemon appends the binding and the acting record together again at
+the end, reports the result, and batches the sync with the next journal write or an idle flush.
+It flushes pending endings on a clean stop or handoff. A crash before the start is synced can lose
+the submission, which has done no work. If the start survives and the ending is lost, recovery
+reports `unknown` with `interrupted`, even if the caller saw a different ending. A repeat under
+that operation name cannot act again.
 
 **The daemon that was asked** is a plugin's own daemon, or the one a program connected to. It
 keeps the *binding*: the name, its verb and target, the daemon that will act, an id for the use
@@ -644,8 +655,9 @@ that no other use has, the current try's number and deadline, and how that try s
 sent, cancel wanted, or ended with the ending the caller was told. For a plugin the binding is in
 the plugin's store. Its rules:
 
-1. It writes before it acts on what it wrote: the binding before it sends anything, "sent" before
-   it sends a try, a cancel before it sends that, and an ending before it tells the caller. A
+1. Except for the local tries above, it writes before it acts on what it wrote: the binding before
+   it sends anything, "sent" before it sends a try, a cancel before it sends that, and an ending
+   before it tells the caller. A
    write that fails stops the step it was for: an unwritten binding or "sent" ends the try
    `gave_up` with `cannot`, an unwritten cancel is not sent, and an ending is told all the same. It
    handles the calls, cancels and endings of one caller's operation one at a time, whatever
@@ -1227,8 +1239,9 @@ and `forget` while under it, and a post already kept under the earlier use is ne
 new one. `cancel` alone withdraws work and forgets nothing.
 
 **`intent.ended`** is delivered at most once for each try that ends, with the intent's fields on the
-event. The runtime writes the ending to the binding first (4.4, rule 1). If the daemon restarts
-between that write and the listener, the event is not delivered again: the ending is in the binding,
+event. The daemon records the ending in the binding before delivery, with the local durability
+rules in 4.4. If the daemon restarts between that write and the listener, an event for an ending
+already kept in the binding is not delivered again. The binding is
 where `pane:intent` reads it and a repeated call returns it. A compact with a `then_prompt` ends
 once, after the prompt or at the step that failed. A plugin that only repeats its calls from a watch
 needs no listener for it. The listener is for logging, and for the plugin that submits once from an

@@ -13,3 +13,31 @@ reversibility = "two-way"
 answer = "The rules of docs/contracts.md sections 4.3 to 4.5 live in a crate with no IO and no clock, `zeno-verbs`, which the daemon and the Lua runtime both use; its `Rules` value has the ten switches of docs/models/verbs.qnt, and production passes `Rules::DESIGN`. Each daemon keeps its bindings and its records in two journals beside its socket, `<socket>.verbs/asked.log` and `acting.log`, keyed by caller: one JSON line for each change, appended and synced before the step the change covers, and rewritten whole at each start. One thread, `verbs`, carries every verb out. A line is typed in three steps so that the journal is never written under the session's lock: check under the lock, record the start with no lock, recheck and type under the lock. A handoff seals both journals before the new daemon reads them."
 why = "A plugin's own store is rewritten whole on the runtime's schedule and cannot be written ahead of a step, and a program and a person need bindings too, so the bindings are the daemon's and not each plugin's. A pure crate lets the model's properties be tested on the real code over dropped, repeated and reordered messages without a daemon. Rejected: syncing the journal under the session's lock, which would stall every pane on a slow disk."
 review = "Built overnight from the verbs cards; a persisted format the owner has not seen."
+
+[[revisions]]
+id = "hsq4521x"
+base = "kbd32mho"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The rules of docs/contracts.md sections 4.3 to 4.5 live in the IO-free zeno-verbs crate. Each
+daemon keeps its bindings and records in asked.log and acting.log beside its socket. Normally
+it appends and syncs a JSON line before each step the line covers. A first Lua canvas try with
+a local actor or Lua workspace try without a peer link keeps its binding and started record
+in one synced asked.log line before work may act. Its ending appends the two current records
+in another line and shares the next sync or an idle flush. If that ending is lost, an intact
+start recovers as unknown/interrupted and reusing the operation name cannot act again. A
+handoff flushes and seals both journals before the new daemon reads them. A clean stop also
+flushes buffered endings. The verbs worker still carries intents to the action workers.
+'''
+why = '''
+Syncing six transitions on one daemon dominated Lua canvas latency. The start record makes it
+safe to lose an ending without repeating a side effect. Cross-daemon delivery keeps its
+write-ahead transitions. A plugin's own store still follows its regular save schedule. The
+pure state machines can be tested over dropped and reordered messages. Journal writes stay
+off the session lock so a slow disk does not stall every pane.
+'''
+change = "Coalesce the first try of a same-daemon Lua canvas or standalone workspace verb into a single foreground journal sync."

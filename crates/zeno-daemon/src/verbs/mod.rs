@@ -6,10 +6,9 @@
 //! again does nothing twice ([`zeno_verbs::acting`]). Here both are one daemon unless the verb
 //! is for a pane or a group another machine runs, and then a try crosses the link ([`far`]).
 //!
-//! Every change to a binding or a record is written to its journal ([`store`]) before the step
-//! it covers: a try is bound before it is sent, queued before its work is, and started before
-//! its line is typed. A daemon that stops between the two finds the line when it starts again,
-//! and ends what it finds as the design says a restart does.
+//! A try is bound before it is sent, queued before its work is, and started before it acts.
+//! For local Lua workspace and canvas work, one journal entry can keep both the binding and
+//! its started record. Recovering that entry prevents a second try if the ending was lost.
 //!
 //! One thread, `verbs`, carries everything out, so no caller waits on a link. It never holds the
 //! lock on [`State`] while it takes the session's, and the session never waits on it: what the
@@ -77,6 +76,7 @@ const ASKED_AGAIN_FOR_MS: u64 = zeno_msg::OPERATION_RETENTION_MS - 60 * 60 * 100
 
 /// How long the thread sleeps when nothing is in flight, before it looks for what to forget.
 const IDLE: Duration = Duration::from_mins(10);
+const ENDING_SYNC_DELAY: Duration = Duration::from_millis(100);
 
 /// Test-only: milliseconds added to the clock bindings and records are kept by, so that a test
 /// can put two daemons' clocks hours apart. Debug builds only.
@@ -263,6 +263,8 @@ struct Asked {
     /// The group and number of a program's post, once it is posted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     landed: Option<(String, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local_record: Option<Record>,
 }
 
 impl Kept for Asked {
@@ -317,19 +319,36 @@ enum Lost {
 struct Journals {
     asked: Journal<Asked>,
     acting: Journal<Record>,
+    sync_at: Option<std::time::Instant>,
 }
 
 impl Journals {
     /// The bindings first, so that a record is never on the disk without the binding it answers.
-    fn append(&mut self, lines: Lines) -> Written {
-        let asked = self.asked.append(lines.asked).is_ok();
+    fn append(&mut self, mut lines: Lines) -> Written {
+        let asked = if !lines.asked.is_empty() {
+            lines.buffered.append(&mut lines.asked);
+            let asked = self.asked.append(lines.buffered).is_ok();
+            self.sync_at = None;
+            asked
+        } else if !lines.buffered.is_empty() {
+            let asked = self.asked.append_buffered(lines.buffered).is_ok();
+            self.sync_at.get_or_insert_with(|| clock::machine_now() + ENDING_SYNC_DELAY);
+            asked
+        } else {
+            true
+        };
         Written { asked, acting: asked && self.acting.append(lines.acting).is_ok() }
     }
 
     fn rewrite(&mut self, whole: &Whole) -> Written {
         self.asked.rewrite(&whole.asked, whole.next_submission);
         self.acting.rewrite(&whole.acting, 0);
+        self.sync_at = None;
         Written { asked: !self.asked.is_behind(), acting: !self.is_behind() }
+    }
+
+    fn sync_endings(&mut self) -> bool {
+        self.sync_at.take().is_none() || self.asked.sync()
     }
 
     fn is_behind(&self) -> bool {
@@ -353,11 +372,12 @@ struct Written {
 struct Lines {
     asked: Vec<Unwritten>,
     acting: Vec<Unwritten>,
+    buffered: Vec<Unwritten>,
 }
 
 impl Lines {
     fn is_empty(&self) -> bool {
-        self.asked.is_empty() && self.acting.is_empty()
+        self.asked.is_empty() && self.acting.is_empty() && self.buffered.is_empty()
     }
 }
 
@@ -371,6 +391,9 @@ struct Whole {
 struct State {
     bindings: Bindings,
     records: Records,
+    local: HashSet<UseId>,
+    /// A local first try whose queue and binding can share its start write.
+    batched: HashSet<UseId>,
     /// The changes not yet written.
     unwritten: Lines,
     /// What each binding's try asks for.
@@ -391,11 +414,15 @@ impl State {
         let mut intents = HashMap::new();
         let mut bindings = Vec::new();
         let mut landed = HashMap::new();
+        let mut local_records = HashMap::new();
         for kept in found.kept {
             if let Some(at) = kept.landed {
                 landed.insert(kept.binding.use_id.clone(), at);
             }
             intents.insert(kept.binding.use_id.clone(), kept.intent);
+            if let Some(record) = kept.local_record {
+                local_records.insert(record.use_id.clone(), record);
+            }
             bindings.push(kept.binding);
         }
         // Submission numbers start from the clock, so that one a plugin kept from before a
@@ -403,9 +430,20 @@ impl State {
         let next = found.mark.max(clock::now_ms().saturating_mul(1000));
         let next = bindings.iter().map(|binding| binding.submission + 1).fold(next, u64::max);
         let (acting, found) = Journal::<Record>::open(directory.join("acting.log"));
+        let local = local_records.keys().cloned().collect();
+        for record in found.kept {
+            if local_records
+                .get(&record.use_id)
+                .is_none_or(|here| here.try_number < record.try_number)
+            {
+                local_records.insert(record.use_id.clone(), record);
+            }
+        }
         let mut state = State {
             bindings: Bindings::restored(Rules::DESIGN, bindings, next),
-            records: Records::restored(Rules::DESIGN, found.kept),
+            records: Records::restored(Rules::DESIGN, local_records.into_values()),
+            local,
+            batched: HashSet::new(),
             unwritten: Lines::default(),
             intents,
             underway: HashMap::new(),
@@ -424,7 +462,7 @@ impl State {
             state.intents.remove(use_id);
             state.landed.remove(use_id);
         }
-        let mut journals = Journals { asked, acting };
+        let mut journals = Journals { asked, acting, sync_at: None };
         journals.rewrite(&state.whole());
         (state, journals, told)
     }
@@ -432,16 +470,28 @@ impl State {
     /// What to rewrite the journals with, which covers every line that waits to be written.
     fn whole(&mut self) -> Whole {
         self.unwritten = Lines::default();
-        let asked = self.bindings.iter().filter_map(|binding| {
-            let intent = self.intents.get(&binding.use_id)?.clone();
-            let landed = self.landed.get(&binding.use_id).cloned();
-            Some(Asked { binding: binding.clone(), intent, landed })
-        });
         Whole {
-            asked: asked.collect(),
+            asked: self.bindings.iter().filter_map(|binding| self.kept(&binding.use_id)).collect(),
             next_submission: self.bindings.next_submission(),
-            acting: self.records.iter().cloned().collect(),
+            acting: self
+                .records
+                .iter()
+                .filter(|record| !self.local.contains(&record.use_id))
+                .cloned()
+                .collect(),
         }
+    }
+
+    fn kept(&self, use_id: &UseId) -> Option<Asked> {
+        let binding = self.bindings.get(use_id)?;
+        let intent = self.intents.get(use_id)?.clone();
+        let local_record = self.local.contains(use_id).then(|| self.records.get(use_id)).flatten();
+        Some(Asked {
+            binding: binding.clone(),
+            intent,
+            landed: self.landed.get(use_id).cloned(),
+            local_record: local_record.cloned(),
+        })
     }
 
     /// A person's request is bound, sent and recorded in one step (`bind_for_person`), and its
@@ -473,36 +523,44 @@ impl State {
     /// for a fault.
     fn keep_asked(&mut self, touched: &[UseId], record: &'static str) {
         for use_id in touched {
+            if self.batched.contains(use_id) && matches!(record, "binding" | "sent") {
+                continue;
+            }
             // A repeat brings its own intent, so an ended try's is kept only to describe it.
             if self.bindings.get(use_id).is_some_and(|binding| binding.ending().is_some())
                 && let Some(intent) = self.intents.get_mut(use_id)
             {
                 intent.shed();
             }
-            let line = match (self.bindings.get(use_id), self.intents.get(use_id)) {
-                (Some(binding), Some(intent)) => {
-                    let kept = Asked {
-                        binding: binding.clone(),
-                        intent: intent.clone(),
-                        landed: self.landed.get(use_id).cloned(),
-                    };
-                    Unwritten::put(record, &kept)
-                }
-                (None, _) => {
+            let line = match self.kept(use_id) {
+                Some(kept) => Unwritten::put(record, &kept),
+                None if self.bindings.get(use_id).is_none() => {
                     self.intents.remove(use_id);
                     self.landed.remove(use_id);
                     self.causes.remove(use_id);
                     self.hearing.remove(use_id);
+                    self.local.remove(use_id);
+                    self.batched.remove(use_id);
                     Unwritten::dropped(use_id)
                 }
-                (Some(_), None) => continue,
+                None => continue,
             };
-            self.unwritten.asked.push(line);
+            if record == "ending" && self.batched.remove(use_id) {
+                self.unwritten.buffered.push(line);
+            } else {
+                self.unwritten.asked.push(line);
+            }
         }
     }
 
     /// Has the record of `use_id` written as it now stands.
     fn keep_record(&mut self, use_id: &UseId, record: &'static str) {
+        if self.local.contains(use_id) {
+            if !self.batched.contains(use_id) || !matches!(record, "queued" | "ended") {
+                self.keep_asked(std::slice::from_ref(use_id), record);
+            }
+            return;
+        }
         let line = match self.records.get(use_id) {
             Some(kept) => Unwritten::put(record, kept),
             None => Unwritten::dropped(use_id),
@@ -526,7 +584,13 @@ impl State {
     }
 
     /// Binds a call, and hands back the use it began a try of, if it began one.
-    fn bind(&mut self, call: Call, intent: Intent, hear: bool) -> (Calling, Option<UseId>) {
+    fn bind(
+        &mut self,
+        call: Call,
+        intent: Intent,
+        hear: bool,
+        batch: bool,
+    ) -> (Calling, Option<UseId>) {
         let refused = |reason| Calling {
             called: host::Called::refused(reason),
             hearing: None,
@@ -558,6 +622,10 @@ impl State {
                 (Calling { called, hearing: None, joined: false }, None)
             }
             asked::Called::Began { use_id, submission, try_number, .. } => {
+                if batch && try_number == 1 {
+                    self.batched.insert(use_id.clone());
+                    self.local.insert(use_id.clone());
+                }
                 self.intents.insert(use_id.clone(), intent);
                 self.keep_asked(&change.touched, "binding");
                 let hearing = hear.then(|| hearing(self, &use_id, try_number));
@@ -775,9 +843,18 @@ impl Verbs {
         let mut journals = self.journals();
         let Some(journals) = journals.as_mut() else { return };
         let _ = self.write(journals);
+        if journals.sync_at.is_some_and(|at| at <= clock::machine_now()) {
+            journals.sync_endings();
+        }
         if journals.needs_rewrite() {
             self.rewrite(journals);
         }
+    }
+
+    fn flush(&self, journals: &mut Journals) -> bool {
+        let written =
+            self.write(journals).acting && !journals.is_behind() && journals.sync_endings();
+        written || self.rewrite(journals).acting
     }
 
     fn rewrite(&self, journals: &mut Journals) -> Written {
@@ -899,8 +976,7 @@ impl Verbs {
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Some(journals) = self.journals().as_mut() {
-            let written = self.write(journals).acting && !journals.is_behind();
-            if !written && !self.rewrite(journals).acting {
+            if !self.flush(journals) {
                 // The daemon taking over would carry out what a caller here was told did nothing.
                 self.frozen.store(false, Ordering::SeqCst);
                 return false;
@@ -1077,8 +1153,17 @@ impl Verbs {
             give_up_after_ms: guards.give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
             fresh: fresh_use(),
         };
+        let batch = call.acting == HERE
+            && matches!(call.caller, Caller::Plugin { .. })
+            && !self.frozen.load(Ordering::SeqCst)
+            && match &intent {
+                Intent::CanvasOpen { .. } | Intent::CanvasWrite { .. } => true,
+                // A workspace change can ask another daemon to change a tab or its panes.
+                Intent::Workspace { .. } => shared.peers.machines().is_empty(),
+                _ => false,
+            };
         let bound = self.step(
-            |state| state.bind(call, intent, hear),
+            |state| state.bind(call, intent, hear, batch),
             |state, (calling, began)| match began {
                 Some(use_id) => {
                     let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms());
@@ -1405,7 +1490,9 @@ impl Verbs {
         loop {
             let job = match job_receiver.recv_timeout(self.round.nap(self.until_next_deadline())) {
                 Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                    self.catch_up();
+                    if let Some(journals) = self.journals().as_mut() {
+                        self.flush(journals);
+                    }
                     return;
                 }
                 Ok(job) => Some(job),
@@ -1437,7 +1524,9 @@ impl Verbs {
                 }
                 match job_receiver.try_recv() {
                     Ok(Job::Stop) => {
-                        self.catch_up();
+                        if let Some(journals) = self.journals().as_mut() {
+                            self.flush(journals);
+                        }
                         return;
                     }
                     Ok(queued) => self.carry_out(&shared, queued),
@@ -1454,7 +1543,10 @@ impl Verbs {
     }
 
     fn until_next_deadline(&self) -> Duration {
-        let behind = self.journals().as_ref().is_some_and(Journals::is_behind);
+        let (behind, sync_at) = self
+            .journals()
+            .as_ref()
+            .map_or((false, None), |journals| (journals.is_behind(), journals.sync_at));
         let state = self.state();
         let Some(state) = state.as_ref() else { return IDLE };
         // A deadline already passed is one held for this daemon's own work to end.
@@ -1462,7 +1554,8 @@ impl Verbs {
             .bindings
             .next_deadline_at_ms()
             .map_or(IDLE, |at_ms| Duration::from_millis(at_ms.saturating_sub(now_ms()).max(20)));
-        if behind { next.min(store::RETRY_AFTER) } else { next }
+        let next = if behind { next.min(store::RETRY_AFTER) } else { next };
+        sync_at.map_or(next, |at| next.min(at.saturating_duration_since(clock::machine_now())))
     }
 
     /// Takes back a try that waits for its link. One no copy of which left was never sent.
@@ -2141,6 +2234,88 @@ mod tests {
         (verbs, directory)
     }
 
+    fn a_local_canvas_try(verbs: &Verbs) -> (Call, Intent, Arrival) {
+        let intent = Intent::Workspace {
+            change: zeno_lua::workspace::Change::PaneFocus { pane: "canvas".into() },
+            guards: host::Guards::default(),
+        };
+        let call = Call {
+            caller: Caller::Plugin { name: "fixture".into(), source: "user".into() },
+            operation: "focus".into(),
+            work: intent.work(),
+            acting: HERE.into(),
+            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            fresh: fresh_use(),
+        };
+        let (_, use_id) = verbs
+            .step(
+                |state| state.bind(call.clone(), intent.clone(), false, true),
+                |_, _| panic!("binding a local try needs no write"),
+            )
+            .unwrap();
+        let use_id = use_id.unwrap();
+        let sent = verbs.changed("sent", |state| state.bindings.send(&use_id));
+        let [Effect::SendTry { deadline_at_ms, try_number, .. }] = sent.as_slice() else {
+            panic!("expected a local try: {sent:?}");
+        };
+        let arrival = Arrival {
+            use_id,
+            try_number: *try_number,
+            deadline_at_ms: *deadline_at_ms,
+            asker: HERE.into(),
+        };
+        verbs.step(
+            |state| {
+                assert_eq!(state.records.on_try(&arrival, now_ms()), Tried::TakeUp);
+                state.keep_record(&arrival.use_id, "queued");
+            },
+            |_, ()| panic!("queueing a local try needs no write"),
+        );
+        (call, intent, arrival)
+    }
+
+    #[test]
+    fn a_torn_local_ending_recovers_the_start_without_repeating_the_work() {
+        let (verbs, directory) = serving("local-start");
+        let asked = verbs.directory.join("asked.log");
+        let acting = verbs.directory.join("acting.log");
+        let before = std::fs::read_to_string(&asked).unwrap();
+        let actor_before = std::fs::read_to_string(&acting).unwrap();
+        let (call, intent, arrival) = a_local_canvas_try(&verbs);
+        assert_eq!(std::fs::read_to_string(&asked).unwrap(), before);
+        assert!(verbs.begin(&arrival.use_id).is_ok());
+        let started = std::fs::read_to_string(&asked).unwrap();
+        assert_eq!(started.strip_prefix(&before).unwrap().lines().count(), 1);
+        assert_eq!(std::fs::read_to_string(&acting).unwrap(), actor_before);
+
+        let told = verbs.end_record(&arrival.use_id, Ending::done()).unwrap();
+        verbs.changed("ending", |state| {
+            state.bindings.heard(&told.use_id, told.try_number, told.ending, now_ms())
+        });
+        let complete = std::fs::read_to_string(&asked).unwrap();
+        let terminal = complete.strip_prefix(&started).unwrap();
+        assert_eq!(terminal.lines().count(), 1);
+        assert!(verbs.freeze(zeno_harness::PATIENCE));
+        let (mut state, _, told) = State::open(&verbs.directory);
+        assert!(told.is_empty());
+        let (cached, began) = state.bind(call.clone(), intent.clone(), false, true);
+        assert!(began.is_none());
+        assert!(cached.called.ending.unwrap().already);
+
+        std::fs::write(&asked, format!("{started}{}", terminal.trim_end())).unwrap();
+        let (mut state, _, told) = State::open(&verbs.directory);
+        let [interrupted] = told.as_slice() else {
+            panic!("expected an interrupted try: {told:?}")
+        };
+        let ending = Ending::unknown(Reason::Interrupted);
+        assert_eq!(interrupted.ending, ending);
+        state.bindings.heard(&arrival.use_id, arrival.try_number, ending.clone(), now_ms());
+        let (cached, began) = state.bind(call, intent, false, true);
+        assert!(began.is_none());
+        assert_eq!(cached.called.ending, Some(ending));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
     #[test]
     fn a_running_daemons_journal_is_rewritten_to_what_it_keeps_once_it_has_grown() {
         let (verbs, directory) = serving("grown");
@@ -2161,7 +2336,11 @@ mod tests {
                 give_up_after_ms: asked::GIVE_UP_AFTER_MS,
                 fresh: fresh_use(),
             };
-            verbs.step(|state| state.bind(call, intent, false), |_, _| panic!()).unwrap().1.unwrap()
+            verbs
+                .step(|state| state.bind(call, intent, false, false), |_, _| panic!())
+                .unwrap()
+                .1
+                .unwrap()
         };
         let live = bind("kept");
         let mut largest = 0;
@@ -2269,7 +2448,7 @@ mod tests {
             give_up_after_ms: asked::GIVE_UP_AFTER_MS,
             fresh: fresh_use(),
         };
-        let bound = verbs.step(|state| state.bind(call, intent, false), |_, bound| bound);
+        let bound = verbs.step(|state| state.bind(call, intent, false, false), |_, bound| bound);
         let use_id = bound.unwrap().1.unwrap();
         assert_eq!(verbs.changed("sent", |state| state.bindings.send(&use_id)).len(), 1);
 
@@ -2341,11 +2520,11 @@ mod tests {
         };
 
         let (call1, intent1) = make_call();
-        let first = state.bind(call1, intent1, true).0;
+        let first = state.bind(call1, intent1, true, false).0;
         let rx1 = first.hearing.expect("first call waits");
 
         let (call2, intent2) = make_call();
-        let second = state.bind(call2, intent2, true).0;
+        let second = state.bind(call2, intent2, true, false).0;
         assert_eq!(second.called.submission, first.called.submission);
         let rx2 = second.hearing.expect("repeat while in flight also waits");
 
@@ -2378,9 +2557,9 @@ mod tests {
             (call, intent)
         };
         let (c1, i1) = compact();
-        assert!(state.bind(c1, i1, true).0.hearing.is_some());
+        assert!(state.bind(c1, i1, true, false).0.hearing.is_some());
         let (c2, i2) = compact();
-        assert!(state.bind(c2, i2, true).0.hearing.is_none());
+        assert!(state.bind(c2, i2, true, false).0.hearing.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2411,7 +2590,7 @@ mod tests {
             (call, intent)
         };
         let (call1, intent1) = make_call();
-        let rx1 = state.bind(call1, intent1, true).0.hearing.unwrap();
+        let rx1 = state.bind(call1, intent1, true, false).0.hearing.unwrap();
         let use_id = state
             .bindings
             .named(&Caller::Program { name: "lookout".into() }, "close-retry")
@@ -2427,7 +2606,7 @@ mod tests {
         assert_eq!(cancelled.effects.len(), 1);
         // Caller immediately starts try 2 before try 1's Tell runs.
         let (call2, intent2) = make_call();
-        let rx2 = state.bind(call2, intent2, true).0.hearing.unwrap();
+        let rx2 = state.bind(call2, intent2, true, false).0.hearing.unwrap();
         // Delivering try 1's Tell answers rx1 and leaves rx2 waiting for try 2.
         state.tell(&use_id, 1, &Heard::Ended(Ending::cancelled()));
         assert_eq!(rx1.try_recv(), Ok(Heard::Ended(Ending::cancelled())));

@@ -184,11 +184,19 @@ impl<T: Kept> Journal<T> {
     /// Writes `lines` and syncs them. An error means none of them is on the disk, and no step one
     /// of them covers may be taken.
     pub(crate) fn append(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
+        self.append_with_sync(lines, true)
+    }
+
+    pub(crate) fn append_buffered(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
+        self.append_with_sync(lines, false)
+    }
+
+    fn append_with_sync(&mut self, lines: Vec<Unwritten>, sync: bool) -> Result<(), String> {
         if self.sealed || lines.is_empty() {
             return Ok(());
         }
         let records: Vec<&'static str> = lines.iter().map(|line| line.record).collect();
-        let appended = self.try_append(lines);
+        let appended = self.try_append(lines, sync);
         if let Err(error) = &appended {
             self.failed(error);
         } else if records.iter().any(|record| self.faulted("exit-after:", record)) {
@@ -197,7 +205,7 @@ impl<T: Kept> Journal<T> {
         appended
     }
 
-    fn try_append(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
+    fn try_append(&mut self, lines: Vec<Unwritten>, sync: bool) -> Result<(), String> {
         let mut bytes = Vec::new();
         for Unwritten { record, line } in lines {
             if self.faulted("fail-at:", record) {
@@ -209,13 +217,26 @@ impl<T: Kept> Journal<T> {
             self.hold_at(record);
             bytes.extend(line?);
         }
-        let created = append(&self.path, &bytes).map_err(|error| error.to_string())?;
+        let created = append(&self.path, &bytes, sync).map_err(|error| error.to_string())?;
         if created {
             // A new file's name is an entry in its directory, which has to reach the disk too.
             sync_directory(&self.path).map_err(|error| error.to_string())?;
         }
         self.bytes += bytes.len() as u64;
         Ok(())
+    }
+
+    pub(crate) fn sync(&mut self) -> bool {
+        if self.sealed {
+            return true;
+        }
+        let synced =
+            OpenOptions::new().write(true).open(&self.path).and_then(|file| file.sync_data());
+        if let Err(error) = synced {
+            self.failed(&error.to_string());
+            return false;
+        }
+        true
     }
 
     /// Replaces the file with exactly what is kept, whole or not at all.
@@ -286,13 +307,15 @@ fn ensure_directory(path: &Path) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(directory)
 }
 
-/// Appends `lines`, synced, and says whether this made the file.
-fn append(path: &Path, lines: &[u8]) -> std::io::Result<bool> {
+/// Appends `lines` and says whether this made the file.
+fn append(path: &Path, lines: &[u8], sync: bool) -> std::io::Result<bool> {
     ensure_directory(path)?;
     let created = !path.exists();
     let mut file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
     let before = file.metadata()?.len();
-    let written = file.write_all(lines).and_then(|()| file.sync_data());
+    let written = file
+        .write_all(lines)
+        .and_then(|()| if sync || created { file.sync_data() } else { Ok(()) });
     if written.is_err() {
         // A fragment left here would join the next line, and cost it too.
         let _ = file.set_len(before);
