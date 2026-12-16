@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-devenv-test-that",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IVAvFmSM",
+      "body": "Landed 5c7de7d4e on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): added ignored devenv seam test in crates/zeno-seam/tests/devenv_window.rs verifying config.toml background color reaches a remote devenv pane over SSH via OSC 11 reply, and updated the ignored-test count in dev. Passed against real Docker SSH fixture (11.24s) + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797443627010
+    }
+  ],
   "created_at_millis": 1790507174983,
   "creator": "Alexander Terp",
   "description": "The cut-over deleted herdr's two seam-level devenv tests with its crate. The client's devenv test proves only that the far daemon starts, is adopted and serves a pane. Nothing checks that a devenv pane gets the settings from Zeno's config (palette, cursor, environment) through the seam, over the tunnel. Found at the cut-over (round 6).",
   "id": "a_2XYi7KaZk",
   "parent": "a_2XJ1fUIyr",
-  "position": "b00",
+  "position": "YwV",
   "provenance": "agent-approved",
   "title": "A devenv test that Zeno's settings reach a remote pane end to end",
   "type": "chore",
-  "updated_at_millis": 1797442470377,
+  "updated_at_millis": 1797443627442,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1790507174983}
+    {"field":"column","value":"backlog-hi","at":1790507174983},
+    {"field":"column","value":"review","at":1797443627442}
   ]
 }

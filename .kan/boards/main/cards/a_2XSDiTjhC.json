@@ -15,6 +15,12 @@
       "body": "2026-11-07 re-triage: not fixed by a_2vgzMmJ4x. This card's cost is per-read overhead, and upstream's #15046 says plain-ASCII throughput is bound by the kernel. Upstream's print speedups change the VT cost beside it, so re-measure after the move.",
       "author": "Alexander Terp",
       "created_at_millis": 1794073306703
+    },
+    {
+      "id": "c_3IVAx2mfD",
+      "body": "2026-12-16 re-measurement on M2 Pro release build (30,000,000 bytes of yes, steady priority): bare PTY wall/CPU 17.45/9.87s, 19.06/10.17s, 20.44/9.75s vs daemon (no bridge) 21.10/16.50s, 20.03/15.07s, 22.59/16.99s (best: 17.45/9.75s bare vs 20.03/15.07s daemon = 1.15x wall, 1.55x CPU). A 4s sample showed 1,045 of 1,415 reader stacks in poll and 191 in read (kernel-bound; poll also handles shutdown/handoff wakeups). Left reader unchanged.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797443628127
     }
   ],
   "created_at_millis": 1790491706680,
@@ -25,7 +31,7 @@
   "position": "aa",
   "title": "The daemon's reader costs 1.6x a bare PTY read on a flood",
   "type": "enhancement",
-  "updated_at_millis": 1794073306758,
+  "updated_at_millis": 1797443628266,
   "history": [
     {"field":"column","value":"backlog-lo","at":1790491706680}
   ]
