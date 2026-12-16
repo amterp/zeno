@@ -177,6 +177,12 @@
       "body": "Landed four flake fixes on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium with no findings): 4ed759cf6 (plugins::a_plugin_hears_what_a_member_holds_unread_until_it_reads - held clock past quiet + explicit WhenIdle), 2a5cc7b73 (carried_intents::a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once - relay drops first ending before advancing held clocks), 782800f73 (clock::everything_an_advance_leads_to_is_done_when_it_returns - wait for fake agent repaint after checking advance log), c7af125ec (CanvasURLWebKitTests.navigatesInPlace - keep loopback connections open until closed/stopped and require fresh navigation commit). Also verified app_lock::tests::one_claim_per_install_per_home already fixed in e421b02dc7. All 5 tests + inherited-descriptor regression passed 24/24 under concurrent load (peak load 31.6) + ./dev --changed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797440725990
+    },
+    {
+      "id": "c_3IUrUwDuH",
+      "body": "New sighting on 8e04c07bd (with c7af125ec already present) at load_1m=21.2 during parallel Slot 1 ./dev --changed: CanvasURLWebKitTests.navigatesInPlace timed out after 15.0s waiting for navigation to finish at /next (WebKit URL: http://127.0.0.1:55470/next, isLoading: true, Notices since last arrival: []). Passed twice in isolation.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797442880344
     }
   ],
   "created_at_millis": 1797194204754,
@@ -187,7 +193,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797440726295,
+  "updated_at_millis": 1797442880344,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},

@@ -9,9 +9,10 @@
   "id": "a_2XYi7KaZk",
   "parent": "a_2XJ1fUIyr",
   "position": "b00",
+  "provenance": "agent-approved",
   "title": "A devenv test that Zeno's settings reach a remote pane end to end",
   "type": "chore",
-  "updated_at_millis": 1790507184728,
+  "updated_at_millis": 1797442470377,
   "history": [
     {"field":"column","value":"backlog-hi","at":1790507174983}
   ]
