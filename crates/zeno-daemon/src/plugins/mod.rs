@@ -585,6 +585,9 @@ impl Plugins {
             return Reply::refused(NOT_STARTED);
         }
         let keep_link_rules_generation = set.keep_link_rules_generation;
+        if keep_link_rules_generation && let Err(why) = self.wait_for_publications() {
+            return Reply::refused(why);
+        }
         let (push, rejected) = match pushed::check(set) {
             Ok(checked) => checked,
             Err(why) => return Reply::refused(why),
