@@ -5,7 +5,7 @@
 use prost::Message;
 use zeno::proto::{
     AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, FocusPane, OpenWindow,
-    PluginPrompt, ReadContextMenuActions, Request, Response, RunAction, SearchOmniBar,
+    PluginPrompt, ReadContextMenuActions, ReadWindow, Request, Response, RunAction, SearchOmniBar,
     SearchPluginPrompt, Startup, omni_bar_item, plugin_prompt, request, response,
 };
 use zeno::testing::assert_ok;
@@ -161,11 +161,14 @@ fn a_lua_action_can_create_excluded_panes_that_the_omni_bar_can_find() {
     let _daemon = window_with_the_plugin();
     let made = note(run("fixture.private-panes"));
     let (shell, canvas) = made.split_once(' ').expect("created shell and canvas");
+    let read = || match dispatch(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => window,
+        other => panic!("expected the active window: {other:?}"),
+    };
     until(
         "both new panes to arrive in the window's inventory",
         || {
-            let window = crate::workspace::read_window("window-1");
-            let roster = window.roster.unwrap_or_default();
+            let roster = read().roster.unwrap_or_default();
             let panes = roster.tabs.iter().chain(&roster.hidden).flat_map(|tab| &tab.panes);
             [shell, canvas].iter().all(|id| {
                 panes.clone().any(|pane| pane.pane_id == *id && pane.show_in_sidebar == Some(false))
@@ -187,7 +190,7 @@ fn a_lua_action_can_create_excluded_panes_that_the_omni_bar_can_find() {
         pane_id: canvas.to_string(),
         ..Default::default()
     })));
-    let view = crate::workspace::read_window("window-1").view.unwrap();
+    let view = read().view.unwrap();
     assert_eq!(view.keyboard_pane_id, canvas);
 }
 
