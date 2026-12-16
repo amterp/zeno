@@ -1236,6 +1236,86 @@ fn a_hook_read_drops_held_wakes_only_for_the_groups_it_acknowledges() {
     assert_eq!(agent.read_in_its_pane(), ["watcher: still unread"]);
 }
 
+#[test]
+fn a_hook_ack_prunes_read_numbers_from_a_held_wake() {
+    for returned in [false, true] {
+        hook_ack_prunes_wake(returned);
+    }
+}
+
+fn hook_ack_prunes_wake(returned: bool) {
+    let daemon = Daemon::start_held_with(&[("ZENO_DAEMON_HOOKS_LIVE_MS", "0")]);
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            grid: Some(proto::Grid { cols: 220, rows: 24, width_px: 2200, height_px: 480 }),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    let mut agent = Agent { daemon, control }.running();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.type_in("half typed", false);
+    agent.until_shows("PROBE-PROMPT> half typed");
+    agent.daemon.advance(QUIET);
+    let first = agent.post_urgently("p1", "printed by the tool hook");
+
+    let mut hook = agent.daemon.connect();
+    let read = expect(
+        &mut hook,
+        from_the_pane(Asked::Read(msg_request::Read {
+            hook: msg_request::read::Hook::AtWork as i32,
+            held: true,
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(Answer::Entries(entries)),
+        ..
+    })) = read.answer.detail
+    else {
+        panic!("expected the hook to read the first post");
+    };
+    assert_eq!(entries.groups[0].entries.last().unwrap().number, first.seq);
+
+    let second = agent.post_urgently("p1", "posted before the hook ack");
+    assert_eq!(second.group, first.group);
+    if returned {
+        agent.type_in("", true);
+        agent.until_heard("half typed");
+        agent = heedless(agent);
+        agent.daemon.advance(QUIET);
+        agent.until_ring_shows();
+        let sent = agent.daemon.advance(AT_WORK_SETTLE);
+        assert_eq!(agent.logged(sent, &[r#""event":"msg.ring.return_queued""#]), 1);
+        assert!(agent.rung().is_empty(), "the fake harness should swallow Return");
+    }
+    expect(
+        &mut hook,
+        from_the_pane(Asked::Ack(msg_request::Ack {
+            group: first.group,
+            through: first.seq,
+            hook: true,
+        })),
+        proto::Outcome::Done,
+    );
+
+    if returned {
+        let erased = agent.daemon.advance(QUIET);
+        assert_eq!(agent.logged(erased, &[r#""event":"msg.ring.erase_queued""#]), 1);
+        agent.daemon.heed_returns_unasked();
+    } else {
+        agent.type_in("", true);
+        agent.until_heard("half typed");
+    }
+    agent.pass(LOOK_AGAIN, 3);
+    agent.pass(AT_WORK_SETTLE, 2);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains(&format!("1 new (#{})", second.seq)), "{rung:?}");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: posted before the hook ack"]);
+}
+
 /// The agent's hooks read at a tool call while it works, and it is sent a post they do not hand
 /// over at work: nothing is typed into its pane while it works.
 fn at_work_with_a_post_left_to_its_hooks() -> Agent {

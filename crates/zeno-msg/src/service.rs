@@ -4310,6 +4310,16 @@ impl<S: Store> Messaging<S> {
         self.notice_under(name, group, &self.groups.get(group)?.policy)
     }
 
+    /// Rebuilds a queued notice for the current batch, including posts that coalesced into it.
+    pub fn refresh_notice(&self, name: &str, before: &Notice) -> Option<Notice> {
+        let mut notice = self.notice(name, &before.group)?;
+        notice.again = before.again;
+        if before.now_count == 0 {
+            notice.now_count = 0;
+        }
+        Some(notice)
+    }
+
     /// [`Self::notice`], read under `policy` rather than the group's own.
     fn notice_under(&self, name: &str, group: &str, policy: &Policy) -> Option<Notice> {
         let mut notice: Option<Notice> = None;

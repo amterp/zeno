@@ -232,7 +232,7 @@ pub(crate) struct Left {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LeftOf {
     /// A wake for `name` about `group`: sent while what it was for is unread, taken back after.
-    Ring { name: String, group: String },
+    Ring(Wake),
     /// A line typed on Zeno's own behalf, sent whenever it is found alone in an idle prompt.
     Line,
 }
@@ -264,7 +264,7 @@ impl Left {
             text: rung.text.clone(),
             typed: rung.typed,
             agent_pid: rung.agent_pid,
-            of: LeftOf::Ring { name: wake.name.clone(), group: wake.notice.group.clone() },
+            of: LeftOf::Ring(wake.clone()),
             presses: rung.presses,
             // At work, where its last Return was just pressed or its prompt just looked at; idle,
             // where Return is due at the first look.
@@ -281,8 +281,8 @@ impl Left {
 
     /// Whether this is a ring left for `name` about `group`.
     fn is_ring_for(&self, name: &str, group: &str) -> bool {
-        matches!(&self.of, LeftOf::Ring { name: left_name, group: left_group }
-            if left_name == name && left_group == group)
+        matches!(&self.of, LeftOf::Ring(wake)
+            if wake.name == name && wake.notice.group == group)
     }
 
     /// Whether this is a ring for `name` about `group` known to sit unsent in its prompt.
@@ -298,7 +298,7 @@ impl Left {
     /// A Return for it, typed as what it is.
     fn press(&self) -> Input {
         match self.of {
-            LeftOf::Ring { .. } => Input::RingReturn { ring_typed_at: self.typed },
+            LeftOf::Ring(_) => Input::RingReturn { ring_typed_at: self.typed },
             LeftOf::Line => Input::Chore { text: String::new(), enter: true },
         }
     }
@@ -313,9 +313,14 @@ impl Left {
     /// A ring whose messages have been read since, or whose group was paused: to be taken back.
     fn read(&self, messages: &Messages) -> bool {
         match &self.of {
-            LeftOf::Ring { name, group } => !messages.service.unread_for(name, group),
+            LeftOf::Ring(wake) => batch_changed(messages, wake),
             LeftOf::Line => false,
         }
+    }
+
+    fn unmodified_in(&self, seen: &Seen) -> bool {
+        seen.io.someone_typed_at().is_none_or(|at| at < self.typed)
+            && self.agent_pid.is_none_or(|pid| seen.io.agent_pid() == Some(pid))
     }
 
     /// Whether the doorbell still has something to do with it: take it back, or press its Return.
@@ -493,6 +498,11 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                 messages.held.insert(pane, held.clone());
                 came.push(Came::Waits(Some(held)));
             }
+            Tried::Changed(wake) => {
+                put_back(&mut messages.pending, vec![wake]);
+                came.push(Came::Waits(None));
+                shared.doorbell.nudge();
+            }
             Tried::Dropped => came.push(Came::Dropped),
             Tried::Refused => came.push(Came::Refused),
         }
@@ -515,40 +525,23 @@ fn holds_a_ring(messages: &Messages, pane: &str) -> bool {
 enum Tried {
     Rang(Rung),
     Waits(Wake, Held),
+    Changed(Wake),
     Dropped,
     Refused,
 }
 
 /// Rings one pane if its agent is at an empty prompt.
-fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
+fn ring_one(shared: &Shared, mut wake: Wake, seen: &Seen) -> Tried {
+    let fresh = shared.messages().service.refresh_notice(&wake.name, &wake.notice);
+    let Some(fresh) = fresh else {
+        ring_dropped(&wake, pane_of(&wake), "its batch no longer holds unread messages");
+        return Tried::Dropped;
+    };
+    wake.notice = fresh;
     let typed = clock::now();
     let agent_pid = seen.io.agent_pid();
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
         AtPrompt::Empty { at_work } => {
-            let (line, carried) = ring_line(shared, &wake, seen, at_work);
-            let text = prompt::as_typed(&line);
-            // Re-check unread status under the messages lock right before typing so a read,
-            // carried acceptance, or group pause that landed while the lock was free drops the
-            // ring instead of typing a duplicate. Keeping `expect_carried` in the same lock hold
-            // ensures a hook can see it as soon as the line is typed.
-            {
-                let mut messages = shared.messages();
-                if !messages.service.unread_for(&wake.name, &wake.notice.group) {
-                    let why = if messages.service.is_paused(&wake.notice.group) {
-                        "its group was paused before the ring was typed"
-                    } else {
-                        "its messages were read before the ring was typed"
-                    };
-                    drop(messages);
-                    ring_dropped(&wake, pane_of(&wake), why);
-                    return Tried::Dropped;
-                }
-                // A wake typed into a running turn leaves an earlier wake's record alone, since
-                // that turn may be the earlier wake's and not yet have reported it accepted.
-                if !at_work {
-                    record_carried(&mut messages, &wake, carried, &line);
-                }
-            }
             let wait = waits::MessageWait::for_notice(
                 shared,
                 &wake.name,
@@ -556,7 +549,31 @@ fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
                 wake.notice.first,
                 wake.notice.last,
             );
-            let took = seen.io.queue(Input::Ring { text, enter: !at_work });
+            let (line, took) = {
+                // Keep cursor validation and enqueue under the same lock so a hook ack
+                // cannot retire the batch between the two.
+                let mut messages = shared.messages();
+                let Some(fresh) = messages.service.refresh_notice(&wake.name, &wake.notice) else {
+                    ring_dropped(
+                        &wake,
+                        pane_of(&wake),
+                        "its batch no longer holds unread messages",
+                    );
+                    return Tried::Dropped;
+                };
+                if fresh != wake.notice {
+                    wake.notice = fresh;
+                    return Tried::Changed(wake);
+                }
+                let (line, carried) = ring_line(&messages, &wake, seen, at_work);
+                // An at-work wake may be going into an earlier carried wake's own turn.
+                if !at_work {
+                    record_carried(&mut messages, &wake, carried, &line);
+                }
+                let took =
+                    seen.io.queue(Input::Ring { text: prompt::as_typed(&line), enter: !at_work });
+                (line, took)
+            };
             rang(&wake, took);
             if !took {
                 forget_carried(shared, &wake, &line);
@@ -665,10 +682,7 @@ fn settle_left(
     let mut kept = false;
     let mut settled: Vec<(String, Moment, Option<Left>)> = Vec::new();
     for (pane, mut left, read) in due {
-        let Some(seen) = panes.get(&pane).filter(|seen| {
-            seen.io.someone_typed_at().is_none_or(|at| at < left.typed)
-                && left.agent_pid.is_none_or(|pid| seen.io.agent_pid() == Some(pid))
-        }) else {
+        let Some(seen) = panes.get(&pane).filter(|seen| left.unmodified_in(seen)) else {
             settled.push((pane, left.typed, None));
             continue;
         };
@@ -719,8 +733,16 @@ fn settle_left(
         }
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, at_work) {
             AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
+                let messages = shared.messages();
+                if left.read(&messages) {
+                    drop(messages);
+                    kept = true;
+                    shared.doorbell.nudge();
+                    continue;
+                }
                 let typed = left.typed;
                 let (left, pressed) = press_left(&pane, seen, left, at_work, now, next);
+                drop(messages);
                 if pressed {
                     typed_into.insert(pane.clone());
                 }
@@ -896,13 +918,15 @@ fn take_back_left(shared: &Shared, pane: &str, seen: &Seen, left: &Left) -> Take
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, true) {
         AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
             let chars = prompt::as_typed(&left.text).chars().count();
-            if seen.io.queue(Input::TakeBack { chars, ring_typed_at: left.typed })
-                && let LeftOf::Ring { name, group } = &left.of
-            {
+            if !seen.io.queue(Input::TakeBack { chars, ring_typed_at: left.typed }) {
+                return TakenBack::NotYet;
+            }
+            if let LeftOf::Ring(wake) = &left.of {
+                retry_unread(shared, wake);
                 log::info(
                     "msg.ring.erase_queued",
                     fields! {
-                        "pane" => pane, "name" => name, "group" => group,
+                        "pane" => pane, "name" => wake.name, "group" => wake.notice.group,
                         "chars" => chars, "left" => true,
                     },
                 );
@@ -960,7 +984,12 @@ impl Carried {
 /// the line names the command that reads it, and asks for the read at once only `at_work`. A wake
 /// typed `at_work`, into a running turn, carries nothing: Claude Code reports a prompt typed mid-turn under the running turn's id, so a hook
 /// that blocked it could not be told from the turn going on.
-fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (String, Option<u64>) {
+fn ring_line(
+    messages: &Messages,
+    wake: &Wake,
+    seen: &Seen,
+    at_work: bool,
+) -> (String, Option<u64>) {
     let mut notice = notice_of(&wake.notice);
     // "Read it now, before you go on" is for a line taken into a running turn. Said to an agent
     // between turns, where nearly every post now reaches at once, it reads as "read, and do
@@ -972,7 +1001,6 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (Strin
     if !seen.confirms_prompts {
         return plain();
     }
-    let messages = shared.messages();
     let Some(sole) = messages.service.sole_message(&wake.name, &wake.notice) else {
         return plain();
     };
@@ -1088,11 +1116,11 @@ pub(crate) fn read_accepted(shared: &Shared) {
 
 fn left_return_queued(pane: &str, left: &Left, at_work: bool) {
     match &left.of {
-        LeftOf::Ring { name, group } => log::info(
+        LeftOf::Ring(wake) => log::info(
             "msg.ring.left_return_queued",
             fields! {
-                "name" => name,
-                "group" => group,
+                "name" => wake.name,
+                "group" => wake.notice.group,
                 "pane" => pane,
                 "presses" => if at_work { left.presses_at_work } else { left.presses },
                 "at_work" => at_work,
@@ -1107,7 +1135,7 @@ fn left_return_queued(pane: &str, left: &Left, at_work: bool) {
 
 fn left_unsent(pane: &str, left: &Left) {
     let (event, impact) = match &left.of {
-        LeftOf::Ring { .. } => (
+        LeftOf::Ring(_) => (
             "msg.ring.left_unsent",
             "its text stays in the agent's prompt, so every later wake for the pane is held; it \
              is taken back once its messages are read",
@@ -1133,12 +1161,12 @@ fn left_unsent(pane: &str, left: &Left) {
 /// The last of the Returns pressed for a ring left in the prompt of an agent at work, while it
 /// works, has been pressed.
 fn left_unsent_at_work(pane: &str, left: &Left) {
-    let LeftOf::Ring { name, group } = &left.of else { return };
+    let LeftOf::Ring(wake) = &left.of else { return };
     log::warn(
         "msg.ring.left_unsent_at_work",
         fields! {
-            "name" => name,
-            "group" => group,
+            "name" => wake.name,
+            "group" => wake.notice.group,
             "pane" => pane,
             "presses" => left.presses_at_work,
             "impact" => "the turn it was typed into does not take it unless somebody presses \
@@ -1316,12 +1344,22 @@ fn look(
         forget_gone(&mut messages, &panes);
         agents_found(&mut messages, &panes);
         went_idle(&mut messages, before, &panes);
-        for wake in std::mem::take(&mut messages.pending) {
+        for mut wake in std::mem::take(&mut messages.pending) {
             let Via::Pane(pane) = &wake.via else { continue };
             // Forgotten since: its group was paused, or it read. Resuming wakes it afresh.
             let why = if !messages.service.woken_for(&wake.name, &wake.notice.group) {
                 Some("no longer woken")
-            } else if messages.service.hooked(&wake.name, clock::now_ms(), &panes) {
+            } else if let Some(notice) = messages.service.refresh_notice(&wake.name, &wake.notice) {
+                wake.notice = notice;
+                None
+            } else {
+                Some("its batch no longer holds unread messages")
+            };
+            if let Some(why) = why {
+                ring_dropped(&wake, pane, why);
+                continue;
+            }
+            if messages.service.hooked(&wake.name, clock::now_ms(), &panes) {
                 if let Some(answered) = messages.service.hand_to_wait(&wake.name, &wake.notice) {
                     log::info(
                         "msg.ring.handed_to_wait",
@@ -1332,12 +1370,7 @@ fn look(
                 }
                 // What its hooks do not read at work is rung once the agent is idle, as new.
                 messages.service.left_to_hooks(&wake.name, &wake.notice.group);
-                Some("its hooks fetch it")
-            } else {
-                None
-            };
-            if let Some(why) = why {
-                ring_dropped(&wake, pane, why);
+                ring_dropped(&wake, pane, "its hooks fetch it");
                 continue;
             }
             let dropped = match (panes.get(pane), panes.doorbell(pane)) {
@@ -1650,7 +1683,7 @@ fn unanswered_rings(
         let urgent = is_urgent(&rung.wake);
         // Read, or its group paused. One still waiting for its Return is in the prompt, unsent,
         // whatever its agent read: forgotten there, the next thing anybody types is added to it.
-        let read = !messages.service.woken_for(&rung.wake.name, &rung.wake.notice.group);
+        let read = batch_changed(messages, &rung.wake);
         // Gone to work, or to a dialog: taken, most likely. But a turn can start from something
         // other than the ring - a hook, a background task ending - and leave the ring in its
         // prompt, unsent, as Claude Code has been seen to; so it is left, for its Return to be
@@ -1726,32 +1759,31 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
         let text = rung.text.clone();
         let looked = prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&rung.wake));
         if unneeded {
-            take_back(rung, &seen, &text, looked, &mut pressed, &mut ending);
+            take_back(shared, rung, &seen, looked, &mut pressed, &mut ending);
             continue;
         }
         match looked {
             AtPrompt::Holds(held) if prompt::is_only(&held, &text) => {
-                if !seen.io.queue(Input::RingReturn { ring_typed_at: rung.typed }) {
+                let messages = shared.messages();
+                if batch_changed(&messages, &rung.wake) {
+                    drop(messages);
+                    take_back(
+                        shared,
+                        rung,
+                        &seen,
+                        AtPrompt::Holds(held),
+                        &mut pressed,
+                        &mut ending,
+                    );
+                    continue;
+                }
+                let queued = seen.io.queue(Input::RingReturn { ring_typed_at: rung.typed });
+                drop(messages);
+                if !queued {
                     ending.push((rung, "its pane would not take the Return".into()));
                     continue;
                 }
-                let event = if rung.returned {
-                    rung.presses += 1;
-                    "msg.ring.retry_return_queued"
-                } else {
-                    "msg.ring.return_queued"
-                };
-                rung.returned = true;
-                rung.at = clock::now();
-                log::info(
-                    event,
-                    fields! {
-                        "pane" => pane_of(&rung.wake),
-                        "name" => rung.wake.name,
-                        "group" => rung.wake.notice.group,
-                        "presses" => rung.presses,
-                    },
-                );
+                record_return(&mut rung);
                 pressed.push(rung);
             }
             AtPrompt::Empty { .. } if !rung.returned && rung.blank < PRESSES => {
@@ -1811,6 +1843,26 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
     any
 }
 
+fn record_return(rung: &mut Rung) {
+    let event = if rung.returned {
+        rung.presses += 1;
+        "msg.ring.retry_return_queued"
+    } else {
+        "msg.ring.return_queued"
+    };
+    rung.returned = true;
+    rung.at = clock::now();
+    log::info(
+        event,
+        fields! {
+            "pane" => pane_of(&rung.wake),
+            "name" => rung.wake.name,
+            "group" => rung.wake.notice.group,
+            "presses" => rung.presses,
+        },
+    );
+}
+
 /// Lets go of a ring typed with its Return whose agent's screen reads at work when its prompt is
 /// looked for, though its state did not say so: a turn begun since its state was read, or an
 /// urgent ring, which an agent at work does not end. It is left as a ring whose agent's state
@@ -1840,20 +1892,21 @@ fn went_to_work(shared: &Shared, rung: Rung) {
 /// empty was sent or cleared, one holding more is left as it is, and one that cannot be read is
 /// looked at again.
 fn take_back(
-    rung: Rung,
+    shared: &Shared,
+    mut rung: Rung,
     seen: &Seen,
-    text: &str,
     looked: AtPrompt,
     pressed: &mut Vec<Rung>,
     ending: &mut Vec<(Rung, Cow<'static, str>)>,
 ) {
     match looked {
-        AtPrompt::Holds(held) if prompt::is_only(&held, text) => {
-            let chars = prompt::as_typed(text).chars().count();
+        AtPrompt::Holds(held) if prompt::is_only(&held, &rung.text) => {
+            let chars = prompt::as_typed(&rung.text).chars().count();
             if !seen.io.queue(Input::TakeBack { chars, ring_typed_at: rung.typed }) {
                 ending.push((rung, "its pane would not take the Backspaces that erase it".into()));
                 return;
             }
+            retry_unread(shared, &rung.wake);
             log::info(
                 "msg.ring.erase_queued",
                 fields! {
@@ -1864,9 +1917,34 @@ fn take_back(
                 },
             );
         }
+        AtPrompt::Empty { .. } if !rung.returned && rung.blank < PRESSES => {
+            rung.blank += 1;
+            rung.at = clock::now();
+            pressed.push(rung);
+        }
+        AtPrompt::Empty { .. } if !rung.returned => retry_unread(shared, &rung.wake),
         AtPrompt::Empty { .. } => {}
         AtPrompt::Holds(_) => ending.push((rung, "its prompt holds more than the ring".into())),
         AtPrompt::Not(unseen, judged) => pressed.push(covered(rung, &unseen, &judged)),
+    }
+}
+
+fn batch_changed(messages: &Messages, wake: &Wake) -> bool {
+    let notice = &wake.notice;
+    messages.service.notice_posts(&wake.name, &notice.group, notice.first, notice.last).count()
+        as u64
+        != notice.count
+}
+
+fn retry_unread(shared: &Shared, wake: &Wake) {
+    let mut messages = shared.messages();
+    let group = &wake.notice.group;
+    if messages.service.woken_for(&wake.name, group)
+        && !messages.wakes_for(&wake.name, group)
+        && let Some(notice) = messages.service.refresh_notice(&wake.name, &wake.notice)
+    {
+        put_back(&mut messages.pending, vec![Wake { notice, ..wake.clone() }]);
+        shared.doorbell.nudge();
     }
 }
 
