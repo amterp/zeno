@@ -34,8 +34,8 @@ struct WindowLook: Equatable {
 /// Traffic lights stay in AppKit's titlebar. This view handles dragging in the space around them.
 @MainActor
 final class WindowDragStrip: NSView {
-  static let padding: CGFloat = 8
-  static let statusWidth: CGFloat = 24
+  static let paddingPoints: CGFloat = 8
+  static let statusWidthPoints: CGFloat = 24
 
   private let status = NSButton()
   var statusText: String? {
@@ -62,8 +62,8 @@ final class WindowDragStrip: NSView {
     fatalError("zeno builds its views in code")
   }
 
-  func placeStatus(after x: CGFloat) {
-    status.frame = CGRect(x: x, y: 0, width: Self.statusWidth, height: bounds.height)
+  func placeStatus(after xPoints: CGFloat) {
+    status.frame = CGRect(x: xPoints, y: 0, width: Self.statusWidthPoints, height: bounds.height)
   }
 
   override func mouseDown(with event: NSEvent) {

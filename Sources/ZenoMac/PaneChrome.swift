@@ -164,7 +164,6 @@ public enum PaneAppearance {
     return title + (status.map { " · \($0)" } ?? "") + counted(problems: unseenProblems)
   }
 
-  /// What a title says about problems it is the only place to mention.
   private static func counted(problems: Int) -> String {
     switch problems {
     case ..<1: return ""
@@ -552,9 +551,9 @@ public final class PaneChrome: NSView {
     if showsHeader, !windowControlArea.isEmpty, let superview {
       let controls = convert(windowControlArea, from: superview)
       if controls.intersects(headerFrame) {
-        let inset = min(headerFrame.width, controls.maxX - headerFrame.minX)
-        headerFrame.origin.x += inset
-        headerFrame.size.width -= inset
+        let insetPoints = min(headerFrame.width, controls.maxX - headerFrame.minX)
+        headerFrame.origin.x += insetPoints
+        headerFrame.size.width -= insetPoints
       }
     }
     header.frame = headerFrame

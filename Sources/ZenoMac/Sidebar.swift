@@ -1785,8 +1785,8 @@ public final class SidebarView: NSView {
     needsLayout = true
   }
 
-  var windowHeaderHeight: CGFloat = 0 {
-    didSet { if windowHeaderHeight != oldValue { needsLayout = true } }
+  var windowHeaderHeightPoints: CGFloat = 0 {
+    didSet { if windowHeaderHeightPoints != oldValue { needsLayout = true } }
   }
 
   /// Splits the sidebar between the list and whatever is wrong with the window.
@@ -1804,11 +1804,11 @@ public final class SidebarView: NSView {
     // `needs-you-strip`).
     let below = min(
       strip.height(forWidth: bounds.width, limit: (bounds.height * Self.stripShare).rounded(.down)),
-      max(0, bounds.height - height - windowHeaderHeight))
+      max(0, bounds.height - height - windowHeaderHeightPoints))
     strip.frame = CGRect(x: 0, y: height, width: bounds.width, height: below)
     scroll.frame = CGRect(
       x: 0, y: height + below, width: bounds.width,
-      height: max(0, bounds.height - height - below - windowHeaderHeight))
+      height: max(0, bounds.height - height - below - windowHeaderHeightPoints))
   }
 
   /// Where the list of agents is, beside the strip and the problems.

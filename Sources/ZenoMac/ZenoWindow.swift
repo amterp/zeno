@@ -2650,25 +2650,27 @@ final class WindowLayout: NSView {
       onSidebarVisibilityChanged?()
     }
     let controls = trafficLights()
-    let statusX = controls.isNull ? 0 : controls.maxX + WindowDragStrip.padding
-    let reservedWidth = statusX + (statusText == nil ? 0 : WindowDragStrip.statusWidth)
-    let headerHeight =
-      reservedWidth == 0
+    let statusXPoints = controls.isNull ? 0 : controls.maxX + WindowDragStrip.paddingPoints
+    let reservedWidthPoints =
+      statusXPoints + (statusText == nil ? 0 : WindowDragStrip.statusWidthPoints)
+    let headerHeightPoints =
+      reservedWidthPoints == 0
       ? 0
       : max(
         PaneHeaderModel.height + PaneAppearance.inset, controls.isNull ? 0 : controls.maxY)
     dragStrip.frame = CGRect(
-      x: 0, y: 0, width: visible && !controls.isNull ? listWidth : reservedWidth,
-      height: headerHeight)
-    dragStrip.placeStatus(after: statusX)
-    (sidebar as? SidebarView)?.windowHeaderHeight = visible ? headerHeight : 0
+      x: 0, y: 0, width: visible && !controls.isNull ? listWidth : reservedWidthPoints,
+      height: headerHeightPoints)
+    dragStrip.placeStatus(after: statusXPoints)
+    (sidebar as? SidebarView)?.windowHeaderHeightPoints = visible ? headerHeightPoints : 0
     (strip as? TabView)?.windowControlArea = visible ? .zero : dragStrip.frame
 
-    let bannerOffset = visible ? 0 : headerHeight
-    bannersTop?.constant = BannerStackView.edgeInset + bannerOffset
+    let bannerOffsetPoints = visible ? 0 : headerHeightPoints
+    bannersTop?.constant = BannerStackView.edgeInset + bannerOffsetPoints
     super.layout()
-    let room = max(0, bounds.height - 2 * BannerStackView.edgeInset - bannerOffset)
-    if self.room?.height != room { self.room?.height = room }
+    let bannerRoomPoints = max(
+      0, bounds.height - 2 * BannerStackView.edgeInset - bannerOffsetPoints)
+    if room?.height != bannerRoomPoints { room?.height = bannerRoomPoints }
   }
 
   private func trafficLights() -> CGRect {
