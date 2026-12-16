@@ -42,6 +42,12 @@
       "body": "2026-12-15: verified live. zephyr's opt-in test (a44cd4711 on main2) passed 3/3 on Claude Code 2.1.348 against current source (b9de26faf plus that commit, run by wren in a detached checkout): four groups posting at once, every group read, the pane idle with an empty composer; posts answered within 53.4, 59.0 and 235.6 ms; runs 28.9, 27.5 and 28.6 s. Logs: /private/tmp/muster-timber-watch.oLfidT9s/wake-run-{1,2,3}.log. The installed daemon predates the fix, so today's stacked wakes in panes on it are expected until Muster is updated. The test lands after the next gate.",
       "author": "Alexander Terp",
       "created_at_millis": 1797380471315
+    },
+    {
+      "id": "c_3I5IAuKDR",
+      "body": "2026-12-15: the live test now holds the burst: 2f837c2ad and f5769a090 put a draft in the idle Claude Code composer, check in the daemon that all four groups are unread with every hold attributed to the draft and no msg.rang or msg.ring.failed event, then clear it with ctrl+u and keep the earlier checks. Passed 3/3 live on Claude Code 2.1.348. To check: run ./dev --claude-code after updating the installed Muster; this card can then move on.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797381940527
     }
   ],
   "created_at_millis": 1797171385406,
@@ -55,7 +61,7 @@
   ],
   "title": "ring_all queues multiple wakes into one pane in a single pass, stacking them unsent",
   "type": "bug",
-  "updated_at_millis": 1797380471315,
+  "updated_at_millis": 1797381940527,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171385406},
     {"field":"column","value":"next","at":1797171510933},
