@@ -228,10 +228,13 @@ pub(crate) fn run_action(
             (PluginPaneUse::None, _, _) => None,
             (_, Some(named), _) => Some(named),
             (_, None, Some(opener)) if mirror.pane(&opener).is_some() => Some(opener),
-            (_, None, Some(opener)) => {
+            (PluginPaneUse::Optional, None, _) => None,
+            (PluginPaneUse::Required, None, Some(opener)) => {
                 return Err(declined(format!("opening pane {opener} is closed")));
             }
-            (_, None, None) => return Err(declined("canvas has no opening pane")),
+            (PluginPaneUse::Required, None, None) => {
+                return Err(declined("canvas has no opening pane"));
+            }
         };
         (Arc::clone(&backend.channel), target)
     };

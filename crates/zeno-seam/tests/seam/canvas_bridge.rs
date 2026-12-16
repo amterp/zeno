@@ -28,6 +28,7 @@ end
 zeno.action("who", {
   title = "Who asked", pane = "optional", args = { word = { type = "string" } },
 }, said)
+zeno.action("terminal", { title = "Needs a terminal", pane = "required" }, said)
 zeno.action("apart", { title = "Takes no pane" }, said)
 zeno.action("ask", { title = "Ask", interactive = true }, function()
   local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
@@ -554,16 +555,15 @@ fn only_an_unrestricted_html_canvas_has_the_bridge() {
     none(&markdown);
 }
 
-/// A canvas the person opened has no pane to post to or to act on, and one whose opener has
-/// closed has none either. An action that takes no pane still runs.
 #[test]
-fn a_page_with_no_opening_pane_or_a_closed_one_reaches_nobody() {
+fn a_page_without_a_live_opener_can_run_an_action_with_an_optional_pane() {
     let _turn = zeno::testing::fresh_session();
     let bench = bench();
     let own = open_from("", CanvasKind::Html).pane_id;
     assert_eq!(page(&own).opener, "");
     assert_eq!(refused(post(&own, "hello", None, None)), "canvas has no opening pane");
-    assert_eq!(refused(action(&own, "fixture.who", None, "")), "canvas has no opening pane");
+    assert_eq!(refused(action(&own, "fixture.terminal", None, "")), "canvas has no opening pane");
+    assert_eq!(result(acting(&own, "fixture.who", None, ""))["pane"], Value::Null);
     assert_eq!(result(acting(&own, "fixture.apart", None, ""))["caller_pane"], json!(own));
     assert_eq!(result(acting(&own, "fixture.who", Some("p1"), ""))["pane"], json!("p1"));
 
@@ -584,9 +584,15 @@ fn a_page_with_no_opening_pane_or_a_closed_one_reaches_nobody() {
     expect(&mut control, close_request("p2"), daemon_proto::Outcome::Done);
     until(
         "the window to see p2 closed",
-        || refused(action(&orphan, "fixture.who", None, "")) == "opening pane p2 is closed",
-        || refused(action(&orphan, "fixture.who", None, "")),
+        || {
+            matches!(
+                acting(&orphan, "fixture.terminal", None, "").payload,
+                Some(response::Payload::Failure(failure)) if failure.reason == "opening pane p2 is closed"
+            )
+        },
+        || refused(action(&orphan, "fixture.terminal", None, "")),
     );
+    assert_eq!(result(acting(&orphan, "fixture.who", None, ""))["pane"], Value::Null);
     assert_eq!(refused(post(&orphan, "hello", None, None)), "opening pane p2 is closed");
     assert_eq!(page(&orphan).opener, "p2");
 }
