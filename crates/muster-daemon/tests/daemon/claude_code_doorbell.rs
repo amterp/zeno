@@ -426,9 +426,52 @@ fn a_burst_of_wakes_from_several_groups_leaves_claude_codes_composer_empty() {
         "the Stop hook did not report idle"
     );
 
+    const DRAFT: &str = "hold the wake burst";
+    let draft_prompt = format!("❯\u{a0}{DRAFT}");
+    input.send(
+        "worker",
+        Event::Send(input_event::Send { text: DRAFT.into(), ..Default::default() }),
+    );
+    until_text(&mut control, "worker", &draft_prompt);
+
     let mut turns = daemon.connect();
     expect(&mut turns, subscribe_request(), proto::Outcome::Done);
     let groups = post_wake_burst(&daemon);
+    const HELD_BY_DRAFT: &str =
+        "a wake for it is held because its prompt holds something typed and not sent";
+    let held = until_turns(Duration::from_secs(20), "the draft to hold all four wakes", || {
+        let worker = wake_burst_worker(&mut control);
+        groups.iter().all(|group| {
+            worker.unread.iter().any(|unread| unread.group == *group && unread.why == HELD_BY_DRAFT)
+        })
+    });
+    assert!(
+        held,
+        "the draft did not hold the whole burst: {:?}",
+        wake_burst_worker(&mut control).unread
+    );
+    let captured = capture_worker(&mut control);
+    assert!(
+        captured
+            .screen
+            .lines()
+            .rfind(|row| row.trim_start().starts_with('❯'))
+            .is_some_and(|row| row.trim() == draft_prompt),
+        "the worker's composer changed while holding the burst:\n{}",
+        captured.screen
+    );
+    let event_log = daemon.root().join("daemon.log");
+    let events = std::fs::read_to_string(&event_log).expect("the daemon writes its event log");
+    let ring_attempt = events.lines().find(|line| {
+        line.contains(r#""event":"msg.rang""#) || line.contains(r#""event":"msg.ring.failed""#)
+    });
+    assert!(ring_attempt.is_none(), "the daemon tried to ring into the draft: {ring_attempt:?}");
+    eprintln!("claude-code: all four groups unread and no wake rung while the draft held delivery");
+    input.send(
+        "worker",
+        Event::Send(input_event::Send { keys: vec!["ctrl+u".into()], ..Default::default() }),
+    );
+
     let mut saw_work = false;
     let mut unread = Vec::new();
     let mut captured = proto::PaneCapture::default();
@@ -460,7 +503,7 @@ fn a_burst_of_wakes_from_several_groups_leaves_claude_codes_composer_empty() {
         }
     });
     if !finished {
-        let events = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+        let events = std::fs::read_to_string(event_log).unwrap_or_default();
         eprintln!(
             "claude-code: worker screen:\n{}\nclaude-code: daemon events:\n{events}",
             captured.screen
@@ -525,6 +568,18 @@ fn post_wake_burst(daemon: &Daemon) -> Vec<String> {
 }
 
 fn unread_wake_groups(control: &mut Control, groups: &[String]) -> Vec<String> {
+    let worker = wake_burst_worker(control);
+    groups
+        .iter()
+        .filter(|group| {
+            !worker.groups.contains(group)
+                || worker.unread.iter().any(|unread| unread.group == **group)
+        })
+        .cloned()
+        .collect()
+}
+
+fn wake_burst_worker(control: &mut Control) -> proto::msg_answer::Member {
     use proto::msg_answer::Answer::Members;
     use proto::msg_request::{Request, Who};
 
@@ -542,19 +597,11 @@ fn unread_wake_groups(control: &mut Control, groups: &[String]) -> Vec<String> {
     else {
         panic!("expected group members, got {:?}", reply.answer.detail);
     };
-    let worker = members
+    members
         .members
-        .iter()
+        .into_iter()
         .find(|member| member.pane.as_deref() == Some("worker"))
-        .expect("the worker is a member of the burst groups");
-    groups
-        .iter()
-        .filter(|group| {
-            !worker.groups.contains(group)
-                || worker.unread.iter().any(|unread| unread.group == **group)
-        })
-        .cloned()
-        .collect()
+        .expect("the worker is a member of the burst groups")
 }
 
 fn capture_worker(control: &mut Control) -> proto::PaneCapture {
