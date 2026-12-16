@@ -6,21 +6,30 @@
     "devenv",
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ISL0HSfT",
+      "body": "Landed on main: narrows Docker build context to devenv/ (6.656 kB vs ~12 GiB) with .dockerignore and SSH public key build arg, plus fixes SSH dropped-link test to target exact handshake PID instead of stale binary name; reviewed clean by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797436864690
+    }
+  ],
   "created_at_millis": 1796229436614,
   "creator": "Alexander Terp",
   "description": "The SSH tier uses the entire checkout as the Docker build context. With Docker's legacy builder, an SSH test spent about three minutes preparing the image before the scratch container started. That checkout held 9.1 GiB under target, 1.3 GiB under .build, and 1.7 GiB under deps. The Dockerfile copies only devenv/entrypoint.\n\nKeep large generated files out of the context. Verify that a built checkout starts its own container with the legacy builder and that both devenv build and devenv up still use the checkout's SSH key and entrypoint.",
   "id": "a_3AHiHWO2T",
-  "position": "ZT",
+  "position": "YxC",
   "provenance": "agent-approved",
   "tags": [
     "docker"
   ],
   "title": "Keep build outputs out of the devenv Docker context",
   "type": "chore",
-  "updated_at_millis": 1797434163875,
+  "updated_at_millis": 1797436865132,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796229436614},
-    {"field":"column","value":"in-progress","at":1797434163875}
+    {"field":"column","value":"in-progress","at":1797434163875},
+    {"field":"column","value":"review","at":1797436865132}
   ]
 }

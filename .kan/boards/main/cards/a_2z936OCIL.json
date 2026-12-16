@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ISL3dPLV",
+      "body": "Landed on main: routes answered window sends on the private daemon input stream (unreleased protocol 1.25) behind pending image pastes so ordering is preserved and daemon refusals reach callers; reviewed and re-reviewed by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797436866772
+    }
+  ],
   "created_at_millis": 1794583390462,
   "creator": "Alexander Terp",
   "description": "Minor. Found while moving a window's own pane send onto the answered control request (2026-11-13): a send that queues behind an image paste is answered client-side, so the exit 1 the daemon gives when nothing could be typed cannot reach it.",
   "id": "a_2z936OCIL",
-  "position": "ZU",
+  "position": "Yx9",
   "provenance": "agent-approved",
   "title": "A send queued behind an image paste is answered without the daemon, so it cannot be refused",
   "type": "bug",
-  "updated_at_millis": 1797434163310,
+  "updated_at_millis": 1797436867218,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794583390462},
-    {"field":"column","value":"in-progress","at":1797434163310}
+    {"field":"column","value":"in-progress","at":1797434163310},
+    {"field":"column","value":"review","at":1797436867218}
   ]
 }

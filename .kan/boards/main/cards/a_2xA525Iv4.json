@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "test-the-default",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ISL1UveN",
+      "body": "Landed on main: adds window (seam) and windowless CLI regression tests covering default reopen passing over helpers closed with their parent, explicit helper callsign, helper-only fallback, and empty history; reviewed clean by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797436865442
+    }
+  ],
   "created_at_millis": 1794290321246,
   "creator": "Alexander Terp",
   "description": "The default reopen (cmd+shift+T, zeno pane reopen with no --pane) passes over a with-maker pane in zeno-seam newest_closed and zeno-cli windowless reopen_pane (94edf9e8); neither has a test.",
   "id": "a_2xA525Iv4",
-  "position": "ZS",
+  "position": "YxB",
   "provenance": "agent-approved",
   "title": "Test the default reopen passing over a pane that closed with its maker",
   "type": "enhancement",
-  "updated_at_millis": 1797434164485,
+  "updated_at_millis": 1797436865839,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290321246},
-    {"field":"column","value":"in-progress","at":1797434164485}
+    {"field":"column","value":"in-progress","at":1797434164485},
+    {"field":"column","value":"review","at":1797436865839}
   ]
 }
