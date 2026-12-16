@@ -536,10 +536,13 @@ fn reopening_before_the_close_is_sent_still_hides_the_windows_float() {
 fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
-    one_window(&daemon, &daemon.muster_config());
+    let first = one_window(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
     let pane = a_second_pane("window-1");
-    quiet(&mut control);
+    let before = quiet(&mut control);
+    let held = window(&before, "window-1");
+    assert!(held.open);
+    assert_eq!(held.active_tab.as_deref(), Some(first.as_str()));
 
     change(
         &mut control,

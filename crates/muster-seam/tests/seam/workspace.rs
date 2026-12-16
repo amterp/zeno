@@ -1534,9 +1534,12 @@ pub(crate) fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) 
 fn local_focus_supersedes_an_unacknowledged_workspace_raise() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
-    two_windows(&daemon, &daemon.muster_config());
+    let (_first, second) = two_windows(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
-    quiet(&mut control);
+    let before = quiet(&mut control);
+    let held = window(&before, "window-2");
+    assert!(held.open);
+    assert_eq!(held.active_tab.as_deref(), Some(second.as_str()));
     change(&mut control, Ask::FocusWindow(ask::FocusWindow { window_id: "window-2".into() }));
     let raises = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
     until("the shell to receive a raise", || window_events("window-2", raises) == 1, String::new);
