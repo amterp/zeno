@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_2siNHxQAI",
@@ -36,17 +36,24 @@
       "body": "2026-11-10: the clipboard half was lost, not late, and is fixed. It failed 1 run in 5 alone at low load, so load only made it likelier. The pane's program wrote OSC 52 as soon as the pane started, before the window attached; a clipboard write is shown live and never replayed, so a write made first went nowhere. COPIES now waits for a line the test types after attaching (both clipboard tests, since the deny test could pass without testing anything); 40 of 40 runs passed. Only windows::a_window_asked_for_onto_a_tab_takes_it is left on this card.",
       "author": "Alexander Terp",
       "created_at_millis": 1794317386938
+    },
+    {
+      "id": "c_3IV9kgMhm",
+      "body": "2026-12-16: not reproduced in 100 solo runs (60 beside two full seam suites at load 20-90), 12 windows:: module runs, and 2 full seam suites, nor with forced delays in the workspace worker's send/settle or in open()'s gap before the brought tab is moved. No sighting since 2026-10-29; moving to review to close until it recurs with a seam log.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797443582022
     }
   ],
   "created_at_millis": 1793257332079,
   "creator": "Alexander Terp",
   "description": "Seen 2026-10-29 in two consecutive full gates at load 9.6 on the 10-core Mac (three agent builds beside the gate): windows::a_window_asked_for_onto_a_tab_takes_it ('timed out after 20s waiting for the third window to open onto the tab it asked for; window-3 shows Some(t2fe2bgpt2)') and then surface_input::a_programs_clipboard_write_reaches_the_window ('timed out after 20s waiting for the write to reach the window; the window heard []'). Each passed alone in 0.25-0.32 s, and the whole gate passed at load 2.7. Find what these two wait on that load can starve for 20 s, or whether something is lost rather than late.",
   "id": "a_2qAeGZOK0",
-  "position": "b27",
+  "position": "YwW",
   "title": "🎲 A seam window test times out at 20 s when the machine's fast cores are committed",
   "type": "bug",
-  "updated_at_millis": 1794317391358,
+  "updated_at_millis": 1797443582465,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1793257332079}
+    {"field":"column","value":"backlog-lo","at":1793257332079},
+    {"field":"column","value":"review","at":1797443582465}
   ]
 }
