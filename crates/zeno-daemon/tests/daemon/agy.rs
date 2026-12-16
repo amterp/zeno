@@ -23,6 +23,32 @@ const TOKEN_STATUS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.31/statusline.json"));
 const AGY_PEER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/daemon/agy-peer.sh");
 
+#[test]
+fn compact_queues_its_follow_up_while_antigravity_is_compacting() {
+    let mut bench = AntigravityPane::start();
+    let answer = bench.control.ask(pane(proto::pane_request::Request::Compact(
+        proto::pane_request::Compact {
+            pane: "p1".into(),
+            focus: Some("keep the plan and tests".into()),
+            then: Some("carry-on".into()),
+            guards: None,
+        },
+    )));
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.answer.reason);
+    let queued = bench.work.join("queued-prompts");
+    until_some("the follow-up to be queued during compaction", || {
+        std::fs::read_to_string(&queued).ok().filter(|text| !text.is_empty())
+    });
+    assert_eq!(written(&bench.work.join("compact")), "/compact keep the plan and tests\n");
+    assert_eq!(written(&queued), "compacting\tcarry-on\n");
+    until_some("Zeno to observe the follow-up leave the composer", || {
+        bench.pane().pending.is_empty().then_some(())
+    });
+    bench.command("frame {number} idle");
+    bench.until_state(Idle);
+    assert_eq!(written(&queued), "compacting\tcarry-on\n");
+}
+
 struct AntigravityPane {
     daemon: Daemon,
     control: Control,

@@ -114,6 +114,20 @@ impl Unseen {
 /// `at_work` also takes the prompt of an agent at work, which takes what is typed there into
 /// the turn it is running.
 pub(crate) fn look(io: &PaneIo, agent: &str, detecting: &Detecting, at_work: bool) -> AtPrompt {
+    look_with(io, agent, detecting, if at_work { WorkPrompt::Any } else { WorkPrompt::None })
+}
+
+pub(crate) fn look_for_compaction(io: &PaneIo, agent: &str, detecting: &Detecting) -> AtPrompt {
+    look_with(io, agent, detecting, WorkPrompt::Compaction)
+}
+
+enum WorkPrompt {
+    None,
+    Any,
+    Compaction,
+}
+
+fn look_with(io: &PaneIo, agent: &str, detecting: &Detecting, work: WorkPrompt) -> AtPrompt {
     let Some(manifests) = detecting.manifests() else {
         return AtPrompt::Not(Unseen::NoManifests, Judged::default());
     };
@@ -138,9 +152,12 @@ pub(crate) fn look(io: &PaneIo, agent: &str, detecting: &Detecting, at_work: boo
     let (drawn, typed) = views(&grid);
     let title = zeno_detect::title(&title);
     let input = Input { screen: &drawn, title: &title, progress: "" };
-    let (read, at_work) = match manifests.prompt(&agent, input, &typed) {
-        None if at_work => (manifests.prompt_at_work(&agent, input, &typed), true),
-        read => (read, false),
+    let (read, at_work) = match (manifests.prompt(&agent, input, &typed), work) {
+        (None, WorkPrompt::Any) => (manifests.prompt_at_work(&agent, input, &typed), true),
+        (None, WorkPrompt::Compaction) => {
+            (manifests.prompt_while_compacting(&agent, input, &typed), true)
+        }
+        (read, _) => (read, false),
     };
     match read {
         Some(Prompt::Empty) => AtPrompt::Empty { at_work },

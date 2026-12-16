@@ -395,9 +395,8 @@ harness that reports nothing of a compaction typed at its prompt, as Claude Code
 agent at rest with a compaction or its prompt waiting is about to work on it, so `pane wait
 --until idle,done` started meanwhile waits for the compaction to run rather than ending at once.
 
-A compaction stops the agent: nothing starts its next turn. `--then` gives it one, a prompt typed
-at its next idle, empty prompt once the compaction has run, so an agent compacts and carries on in
-one command:
+Use `--then` to give the agent its next prompt after compaction. Zeno queues it in Antigravity's
+composer while compaction runs. Other harnesses receive it at their next idle, empty prompt:
 
     zeno pane compact "keep the plan and the failing test" --then "carry on with step 3 of the plan"
 

@@ -44,7 +44,8 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// flags whose value may name a file a resume drops once it has gone. Engine 21 lets manifests
 /// define their own screen regions. Engine 22 adds `trust_osc_7501`. Engine 23 adds `extends`, a
 /// manifest made of another harness's with some of it replaced, which only the loader can read.
-pub const ENGINE_VERSION: u32 = 23;
+pub const ENGINE_VERSION: u32 = 24;
+const COMPACTION_QUEUE_ENGINE_VERSION: u32 = 24;
 
 /// The engine version that introduced `extends`.
 pub(crate) const EXTENDS_ENGINE_VERSION: u32 = 23;
@@ -239,6 +240,7 @@ struct Rule {
     /// Where the prompt's text starts on its line, for a rule that decides the screen is the
     /// agent at its prompt, or at work with its prompt showing.
     prompt: Option<Regex>,
+    compaction_queue: bool,
     /// Where on the screen the prompt is read, when not the rule's own region.
     prompt_region: Option<Region>,
     prompt_region_name: Option<String>,
@@ -391,7 +393,13 @@ impl Manifest {
     /// Whether a rule can read the prompt of the agent at work, which takes what is typed there
     /// into its running turn: what an urgent ring needs.
     pub fn reads_prompt_at_work(&self) -> bool {
-        self.rules.iter().any(|rule| rule.prompt.is_some() && rule.state == State::Working)
+        self.rules.iter().any(|rule| {
+            rule.prompt.is_some() && rule.state == State::Working && !rule.compaction_queue
+        })
+    }
+
+    pub fn queues_while_compacting(&self) -> bool {
+        self.rules.iter().any(|rule| rule.compaction_queue)
     }
 
     /// The line that, typed at the agent's empty prompt with a Return, renames its session to
@@ -495,9 +503,33 @@ impl Manifest {
     /// or a viewer from being read as the prompt: a title says what the agent is doing, never
     /// what a keystroke would land in, so a title rule outranking them must not decide here.
     pub fn prompt_at_work(&self, input: Input<'_>, typed: &str) -> Option<Prompt> {
+        self.working_prompt(input, typed, false)
+    }
+
+    pub fn prompt_while_compacting(&self, input: Input<'_>, typed: &str) -> Option<Prompt> {
+        self.working_prompt(input, typed, true)
+    }
+
+    fn working_prompt(
+        &self,
+        input: Input<'_>,
+        typed: &str,
+        compaction_queue: bool,
+    ) -> Option<Prompt> {
         let mut screen = Screen::new(input, &self.regions);
         self.decide(&mut screen, true).filter(|rule| rule.state == State::Working)?;
-        let rule = self.decide(&mut screen, false).filter(|rule| rule.state == State::Working)?;
+        let rule = self.decide(&mut screen, false).filter(|rule| {
+            rule.state == State::Working && rule.compaction_queue == compaction_queue
+        })?;
+        let rule = if compaction_queue {
+            Self::first(
+                self.rules.iter().filter(|rule| rule.state == State::Idle && rule.prompt.is_some()),
+                &mut screen,
+                false,
+            )?
+        } else {
+            rule
+        };
         read_prompt(rule, &mut screen, typed)
     }
 
@@ -757,6 +789,8 @@ struct RawRule {
     #[serde(default)]
     line_regex: Vec<String>,
     prompt: Option<String>,
+    #[serde(default)]
+    compaction_queue: bool,
     prompt_region: Option<String>,
     prompt_margin: Option<String>,
     prompt_placeholder: Option<String>,
@@ -847,6 +881,17 @@ fn validate(manifest: &RawManifest, regions: &Definitions) -> Result<(), String>
     for rule in &manifest.rules {
         if rule.id.trim().is_empty() {
             return Err("manifest rule id must not be empty".to_string());
+        }
+        if rule.compaction_queue
+            && (rule.state != Some(RawState::Working)
+                || rule.prompt.is_some()
+                || manifest.min_engine_version.unwrap_or(0) < COMPACTION_QUEUE_ENGINE_VERSION)
+        {
+            return Err(format!(
+                "rule {} uses compaction_queue, which needs state = \"working\", the harness's \
+                 idle composer, and min_engine_version {COMPACTION_QUEUE_ENGINE_VERSION} or later",
+                rule.id
+            ));
         }
         if rule.skip_state_update {
             if rule.state != Some(RawState::Unknown) {
@@ -1368,6 +1413,7 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
                 let prompt_placeholder = pattern(&rule.prompt_placeholder, "prompt_placeholder")?;
                 Ok(Rule {
                     prompt,
+                    compaction_queue: rule.compaction_queue,
                     region_name: rule.region.trim().to_string(),
                     prompt_region_name: rule
                         .prompt_region

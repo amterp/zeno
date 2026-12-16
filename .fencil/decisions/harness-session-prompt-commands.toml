@@ -16,3 +16,34 @@ A harness manifest declares its prompt commands for renaming and compacting in `
 why = '''
 Typing prompt commands only at an idle, empty prompt prevents a mid-turn Return from accepting a permission dialog or disrupting active work. Refusing an unsupported focus keeps callers from assuming their focus instruction was honored. Pane-to-session typing can be turned off with `name_sessions = false`, loop prevention keeps names learned from the harness from being typed back, and Codex omits `--session-name` because it auto-names every session from its first request and cannot distinguish a generated title from a user rename. Rejected: silently dropping an unsupported focus misleads callers, and typing while busy risks clobbering active input.
 '''
+
+[[revisions]]
+id = "lu53bsx6"
+base = "sqm9cp13"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A harness manifest declares its prompt commands for renaming and compacting in [session] rename
+and [session] compact. Zeno types both commands at an idle, empty prompt. A compaction focus given
+to a harness whose template has no {focus} placeholder is refused.
+
+Antigravity queues the follow-up prompt in its composer while /compact runs. A harness whose
+manifest has no compaction queue receives the follow-up at its next idle, empty prompt.
+'''
+why = '''
+An idle, empty prompt avoids sending a command to a permission dialog or interrupting active work.
+The same guard applies to the follow-up unless the manifest recognizes a compaction screen whose
+composer queues prompts. Antigravity 1.5.31 accepted that input while compacting and automatically
+submitted it after compacting. Waiting for idle can leave the prompt behind Antigravity's own next
+turn.
+
+Refusing an unsupported focus keeps callers from assuming their focus instruction was honored.
+Pane-to-session typing can be turned off with name_sessions = false, and loop prevention keeps
+names learned from the harness from being typed back. Codex omits --session-name because it
+auto-names every session from its first request and cannot distinguish a generated title from a
+user rename.
+'''
+change = "Record how Antigravity queues the prompt after /compact."

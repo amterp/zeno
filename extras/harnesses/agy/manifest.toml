@@ -1,7 +1,7 @@
 id = "agy"
-version = "2026.12.14.2"
-min_engine_version = 21
-updated_at = "2026-12-14T00:00:00Z"
+version = "2026.12.15"
+min_engine_version = 24
+updated_at = "2026-12-15T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
 
 defer_idle_while_working = true
@@ -153,6 +153,15 @@ line_regex = ['^\s*[\u2800-\u28FF]+\s+\p{Alphabetic}+\w*ing\b', '^esc to cancel(
 
 # A status line of the person's own takes the place of "esc to cancel", so this goes by where the
 # spinner is. Only a tip is ever drawn between it and the composer.
+[[rules]]
+id = "compacting"
+state = "working"
+priority = 110
+region = "above_composer"
+visible_working = true
+line_regex = ['^\s*[\u2800-\u28FF]+ +compacting conversation(?:…|\.\.\.)']
+compaction_queue = true
+
 [[rules]]
 id = "spinner_above_composer"
 state = "working"

@@ -46,6 +46,7 @@ draw() {
     printf '\033[2J\033[H'
     case "$frame" in
         working) printf '⠋ Thinking\nesc to cancel\n' ;;
+        compacting) printf '⠋ Compacting conversation… (0s · esc to cancel)\n' ;;
         dialog) printf 'Requesting permission for: printf sentinel\nDo you want to proceed?\n' ;;
         survey_working) printf '⣻  Running command...\n' ;;
     esac
@@ -84,6 +85,13 @@ while read -r action sequence conversation command; do
             ;;
         status-sample)
             python3 "$plugin/report.py" status < "$work/input"
+            ;;
+        /compact)
+            printf '%s %s %s %s\n' "$action" "$sequence" "$conversation" "$command" > "$work/compact"
+            frame=compacting
+            ;;
+        carry-on)
+            printf '%s\t%s\n' "$frame" "$action" >> "$work/queued-prompts"
             ;;
         /rename)
             if [ "${1-}" = startup-prompt-test ]; then

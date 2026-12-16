@@ -836,6 +836,19 @@ impl Manifests {
         self.entry(agent)?.manifest.prompt_at_work(input, typed)
     }
 
+    pub fn queues_while_compacting(&self, agent: &Agent) -> bool {
+        self.entry(agent).is_some_and(|entry| entry.manifest.queues_while_compacting())
+    }
+
+    pub fn prompt_while_compacting(
+        &self,
+        agent: &Agent,
+        input: Input<'_>,
+        typed: &str,
+    ) -> Option<Prompt> {
+        self.entry(agent)?.manifest.prompt_while_compacting(input, typed)
+    }
+
     /// What the screen its rule `rule` decides shows over the agent's prompt, in words, when the
     /// agent's manifest says ([`Manifest::shows`]).
     pub fn shows(&self, agent: &Agent, rule: &str) -> Option<&str> {

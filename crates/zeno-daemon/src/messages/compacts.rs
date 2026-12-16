@@ -42,6 +42,10 @@ impl Line for Compaction {
         !step.follow_up
     }
 
+    fn compaction_pair(step: &Step) -> bool {
+        step.compaction_pair
+    }
+
     fn needs_bracketed_paste(step: &Step, text: &str) -> bool {
         step.follow_up && text.contains('\n')
     }

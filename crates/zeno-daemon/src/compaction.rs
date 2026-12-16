@@ -83,6 +83,7 @@ impl Produced {
 struct FollowUp {
     prompt: String,
     serial: u64,
+    compacted: bool,
     ticket: Option<Ticket>,
     produced: Produced,
     give_up_at: Option<Moment>,
@@ -160,6 +161,7 @@ pub(crate) struct Step {
     pub(crate) line: String,
     pub(crate) serial: u64,
     pub(crate) follow_up: bool,
+    pub(crate) compaction_pair: bool,
 }
 
 /// What a pane has queued, as its record says it.
@@ -195,12 +197,18 @@ impl Compaction {
     /// compaction before any prompt owed, since a compaction wanted now is newer than it.
     pub(crate) fn wanted(&self) -> Option<Step> {
         match (&self.wanted, &self.follow_up) {
-            (Some(wanted), _) => {
-                Some(Step { line: wanted.line.clone(), serial: wanted.serial, follow_up: false })
-            }
-            (None, Some(then)) => {
-                Some(Step { line: then.prompt.clone(), serial: then.serial, follow_up: true })
-            }
+            (Some(wanted), _) => Some(Step {
+                line: wanted.line.clone(),
+                serial: wanted.serial,
+                follow_up: false,
+                compaction_pair: !wanted.clears && wanted.then.is_some(),
+            }),
+            (None, Some(then)) => Some(Step {
+                line: then.prompt.clone(),
+                serial: then.serial,
+                follow_up: true,
+                compaction_pair: then.compacted,
+            }),
             (None, None) => None,
         }
     }
@@ -397,6 +405,7 @@ impl Compaction {
                     self.follow_up = Some(FollowUp {
                         prompt,
                         serial: self::serial(),
+                        compacted: compacts,
                         ticket: wanted.ticket,
                         produced,
                         give_up_at: wanted.give_up_at,

@@ -53,6 +53,10 @@ pub(crate) trait Line {
         true
     }
 
+    fn compaction_pair(_what: &Self::What) -> bool {
+        false
+    }
+
     fn needs_bracketed_paste(_what: &Self::What, _text: &str) -> bool {
         false
     }
@@ -107,6 +111,7 @@ pub(crate) struct Typed<W> {
     /// When it was typed, or Return last pressed for it.
     at: Moment,
     output_seq: u64,
+    queued_at_work: bool,
     presses: u8,
 }
 
@@ -130,20 +135,26 @@ pub(crate) fn look<L: Line>(
         if typing.contains_key(pane) || busy.contains(pane) || ended.contains(pane) {
             continue;
         }
-        let since = doorbell::moving_since(moving, pane, seen, now);
-        match doorbell::may_ring(seen, now, false, since) {
-            Now::Ring => {}
-            Now::At(at) => {
-                doorbell::sooner(next, at);
-                continue;
+        let queued_at_work = L::compaction_pair(&what)
+            && !L::chore(&what)
+            && seen.io.someone_typed_at().is_none_or(|at| now >= at + doorbell::QUIET)
+            && matches!(compaction_prompt(shared, seen), Some(AtPrompt::Empty { at_work: true }));
+        if !queued_at_work {
+            let since = doorbell::moving_since(moving, pane, seen, now);
+            match doorbell::may_ring(seen, now, false, since) {
+                Now::Ring => {}
+                Now::At(at) => {
+                    doorbell::sooner(next, at);
+                    continue;
+                }
+                Now::AtIdle | Now::Unblocked | Now::Reading => continue,
             }
-            Now::AtIdle | Now::Unblocked | Now::Reading => continue,
-        }
-        match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
-            AtPrompt::Empty { .. } => {}
-            AtPrompt::Holds(_) | AtPrompt::Not(..) => {
-                doorbell::sooner(next, clock::now() + doorbell::LOOK_AGAIN);
-                continue;
+            match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
+                AtPrompt::Empty { .. } => {}
+                AtPrompt::Holds(_) | AtPrompt::Not(..) => {
+                    doorbell::sooner(next, clock::now() + doorbell::LOOK_AGAIN);
+                    continue;
+                }
             }
         }
         let input = input_for::<L>(&what, prompt::as_typed(line));
@@ -168,7 +179,10 @@ pub(crate) fn look<L: Line>(
         );
         let at = clock::now();
         let line = line.to_string();
-        typing.insert(pane.clone(), Typed { what, line, written: at, at, output_seq, presses: 0 });
+        typing.insert(
+            pane.clone(),
+            Typed { what, line, written: at, at, output_seq, queued_at_work, presses: 0 },
+        );
         doorbell::sooner(next, at + doorbell::SETTLE);
     }
 }
@@ -210,6 +224,18 @@ fn second_looks<L: Line>(
         }
         let due = typed.at + doorbell::SETTLE;
         if due > now {
+            if L::compaction_pair(&typed.what)
+                && L::chore(&typed.what)
+                && seen.io.someone_typed_at().is_none_or(|at| at <= typed.at)
+                && seen.io.screen().content_seq() != typed.output_seq
+                && matches!(
+                    compaction_prompt(shared, seen),
+                    Some(AtPrompt::Empty { at_work: true })
+                )
+            {
+                ended.push((pane.clone(), typed.what.clone(), None));
+                return false;
+            }
             doorbell::sooner(next, due);
             return true;
         }
@@ -279,6 +305,16 @@ enum Second {
     Ended(String),
 }
 
+fn compaction_prompt(shared: &Shared, seen: &Seen) -> Option<AtPrompt> {
+    if matches!(seen.activity, Some(Activity::Blocked | Activity::Stuck)) {
+        return None;
+    }
+    let manifests = shared.detecting.manifests()?;
+    manifests
+        .queues_while_compacting(&zeno_detect::Agent::new(&seen.agent))
+        .then(|| prompt::look_for_compaction(&seen.io, &seen.agent, &shared.detecting))
+}
+
 fn second_look<L: Line>(
     shared: &Shared,
     pane: &str,
@@ -289,7 +325,8 @@ fn second_look<L: Line>(
     if seen.io.someone_typed_at().is_some_and(|at| at > typed.at) {
         return Second::Ended("something was typed into its pane after it".to_string());
     }
-    if L::TAKEN_AT_WORK && seen.activity == Some(Activity::Working) {
+    let taken_at_work = L::TAKEN_AT_WORK && !typed.queued_at_work;
+    if taken_at_work && seen.activity == Some(Activity::Working) {
         return Second::Taken;
     }
     let output_seq = seen.io.screen().content_seq();
@@ -300,7 +337,12 @@ fn second_look<L: Line>(
             Second::Ended(why.to_string())
         }
     };
-    match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
+    let prompt = if typed.queued_at_work {
+        prompt::look_for_compaction(&seen.io, &seen.agent, &shared.detecting)
+    } else {
+        prompt::look(&seen.io, &seen.agent, &shared.detecting, false)
+    };
+    match prompt {
         AtPrompt::Empty { .. } if output_seq == typed.output_seq => {
             pending("its prompt did not redraw after typing")
         }
@@ -325,9 +367,12 @@ fn second_look<L: Line>(
         AtPrompt::Holds(_) => Second::Ended(format!("its prompt holds more than the {}", L::NOUN)),
         // Its screen at work while its state is not yet: an agent's idle report outranks its
         // screen until the screen has said otherwise for a moment longer than this look waits.
-        AtPrompt::Not(Unseen::AtWork, _) if L::TAKEN_AT_WORK => Second::Taken,
+        AtPrompt::Not(Unseen::AtWork, _) if taken_at_work => Second::Taken,
+        AtPrompt::Not(Unseen::AtWork, _) if typed.queued_at_work => {
+            pending("the compaction queue did not show whether it took the prompt")
+        }
         AtPrompt::Not(Unseen::Covered(_), _)
-            if L::TAKEN_AT_WORK
+            if taken_at_work
                 && seen.activity == Some(Activity::Blocked)
                 && output_seq != typed.output_seq =>
         {
