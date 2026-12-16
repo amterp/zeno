@@ -461,6 +461,40 @@ struct WindowLaneTests {
     }
   }
 
+  @Test("a roster step pressed while one waits on its daemon starts from where that one lands")
+  func aRosterStepWaitsBehindOneThatWaits() async {
+    let helper = PaneKey(daemon: "remote", pane: "pane-helper")
+    let core = HeldCore(
+      keyboard: a,
+      holding: { if case .focusPane = $0.payload { true } else { false } },
+      answering: { request in
+        guard case .focusRosterRelative(let step) = request.payload, step.withoutWaiting
+        else { return nil }
+        var found = Zeno_FocusWaits()
+        found.daemonID = helper.daemon
+        found.paneID = helper.pane
+        return .focusWaits(found)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+
+    #expect(Core.focus(rosterStep: "next"))
+    await until("the helper being gone to") { core.sent.count == 2 }
+    #expect(Core.focus(rosterStep: "next"))
+    #expect(core.sent.count == 2, "the second step was sent before the first had landed")
+
+    core.release()
+    await until("the second step being sent") { core.sent.count == 3 }
+    #expect(core.sent[2].focusRosterRelative.direction == "next")
+    #expect(!core.sent[2].focusRosterRelative.withoutWaiting)
+    await until("the second step being answered") { core.answered == 3 }
+    await settled()
+
+    #expect(Core.focus(rosterStep: "next"))
+    #expect(core.sent.count >= 4)
+    #expect(core.sent[3].focusRosterRelative.withoutWaiting, "a later step was not sent at once")
+  }
+
   @Test("Show Helpers is one request, taking the keyboard as the core sees fit")
   func showHelpersIsOneRequest() async {
     let core = HeldCore(keyboard: a)

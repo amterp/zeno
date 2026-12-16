@@ -1457,10 +1457,11 @@ waits on a daemon, with the exceptions below. Focusing a pane and stepping the a
 `without_waiting`: when its daemon must bring its hidden tab back, restore it from minimized or
 raise it above another float first, the core moves nothing and answers `FocusWaits` with the count
 of moves by hand that includes it, and the shell sends the focus again through the lane, guarded by
-that count. Numbered chords are cancelled by the core, which disarms on any request that changes
-something, and that holds only while requests enter the core in the order they were made. A lane
-request no longer enters at its press, so the shell sends the chord's end inline before it queues
-one.
+that count. A roster step pressed while one waits there joins the lane behind it, since the row it
+steps from is the one the first lands on. Numbered chords are cancelled by the core, which disarms
+on any request that changes something, and that holds only while requests enter the core in the
+order they were made. A lane request no longer enters at its press, so the shell sends the chord's
+end inline before it queues one.
 
 Restart Agent and Reopen take their turn in the lane and then stop holding it: the request after
 a restart is sent without waiting for the program to exit, so the core can hear the two in either

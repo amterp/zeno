@@ -2546,11 +2546,21 @@ public enum Core {
   public static func focus(rosterStep: String) -> Bool {
     var relative = Zeno_FocusRosterRelative()
     relative.direction = rosterStep
-    relative.withoutWaiting = true
     var request = Zeno_Request()
     request.focusRosterRelative = relative
+    address(&request)
+    let lane = lane(for: request.window)
+    if lane.rosterStepsWaiting > 0 {
+      lane.rosterStepsWaiting += 1
+      act("Step in Roster", request, movesKeyboard: true) { _ in lane.rosterStepsWaiting -= 1 }
+      return true
+    }
+    request.focusRosterRelative.withoutWaiting = true
     let answer = sendMovingKeyboard(request)
-    if case .focusWaits(let waits) = answer { goToPane(waits) }
+    if case .focusWaits(let waits) = answer {
+      lane.rosterStepsWaiting += 1
+      goToPane(waits) { lane.rosterStepsWaiting -= 1 }
+    }
     return refusal(answer) == nil
   }
 

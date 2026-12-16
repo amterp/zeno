@@ -78,6 +78,10 @@ final class WindowLane {
   /// Whether a numbered press has reached the core since the chord was last ended.
   var numberedChordMayBeArmed = false
 
+  /// Steps along the agent list sent here and not yet answered. A step pressed while one is
+  /// waiting starts from where that one lands, so it waits its turn here too.
+  var rosterStepsWaiting = 0
+
   func noteInlineMove() {
     inlineMoves &+= 1
   }
