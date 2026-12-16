@@ -456,6 +456,43 @@ fn a_setting_refused_during_a_failed_handoff_goes_with_the_next_change() {
     );
 }
 
+#[test]
+fn an_explicit_plugin_reload_is_retried_after_a_failed_handoff() {
+    use proto::session_request::{PluginStatus, Request as S};
+    use zeno_core::plugin_code::PluginCode;
+
+    let mut daemon = Daemon::start_with(
+        zeno_harness::built_daemon(),
+        &[("ZENO_DAEMON_HANDOFF_FAULT", "pause-before-hold,exit-before-ready")],
+    );
+    let followed = follow(&daemon);
+    followed.follower.configure(&DaemonSettings::default());
+    let own = followed.follower.connection().control().expect("the follower is connected");
+    own.snapshot().wait(PATIENCE).expect("the first settings reached the daemon");
+
+    std::fs::write(daemon.root().join("init.lua"), "-- plugin added during handoff").unwrap();
+    let edited = DaemonSettings {
+        plugin_code: PluginCode::read(daemon.root(), None),
+        ..DaemonSettings::default()
+    };
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    let reload = followed.follower.configure_with_plugin_reload(&edited, true).unwrap();
+    assert_eq!(reload.wait(PATIENCE).unwrap().outcome(), proto::Outcome::Refused);
+    daemon.resume();
+    assert_ne!(daemon.finish_replacing(replacing).outcome(), proto::Outcome::Done);
+
+    followed.follower.configure(&edited);
+    let answer = own
+        .ask(proto::request::Service::Session(proto::SessionRequest {
+            request: Some(S::PluginStatus(PluginStatus { name: "user".into() })),
+        }))
+        .wait(PATIENCE)
+        .unwrap();
+    assert!(matches!(answer.detail, Some(proto::answer::Detail::PluginStatus(report))
+        if report.health() == proto::PluginHealth::Running));
+}
+
 /// A report that the window saw a pane, refused while the daemon was handing its panes over,
 /// is said to have been refused, so the window can show the pane `done` again.
 #[test]

@@ -199,19 +199,31 @@ impl Requests {
     }
 
     fn send(&self, service: Service, subscribes: bool) -> Pending {
+        self.send_reporting(service, subscribes, false).0
+    }
+
+    fn send_reporting(
+        &self,
+        service: Service,
+        subscribes: bool,
+        report: bool,
+    ) -> (Pending, Option<Pending>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, answered) = mpsc::channel();
+        let (report, reported) = report.then(mpsc::channel).unzip();
         let request = zeno_daemon_proto::service_name(&service);
         {
             let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
             // Left out once the connection has ended: dropping the sender answers `Ended`.
             if !waiting.ended {
-                waiting.answers.insert(id, Waiter { answer, subscribes });
+                waiting.answers.insert(id, Waiter { answer, report, subscribes });
             }
         }
         // Registered before it is sent, so the answer cannot arrive before its waiter.
         let _ = self.to_send.send(proto::Request { id, service: Some(service) });
-        Pending { answer: answered, id, request, sent: Instant::now() }
+        let sent = Instant::now();
+        let pending = |answer| Pending { answer, id, request, sent };
+        (pending(answered), reported.map(pending))
     }
 }
 
@@ -234,8 +246,18 @@ struct Waiting {
 #[derive(Debug)]
 struct Waiter {
     answer: Sender<Arrived>,
+    report: Option<Sender<Arrived>>,
     /// A subscribe, whose snapshot says which event comes next.
     subscribes: bool,
+}
+
+impl Waiter {
+    fn deliver(self, arrived: Arrived) {
+        if let Some(report) = self.report {
+            let _ = report.send(arrived.clone());
+        }
+        let _ = self.answer.send(arrived);
+    }
 }
 
 impl Control {
@@ -429,7 +451,8 @@ impl Control {
         code: &zeno_core::plugin_code::PluginCode,
         settings_json: &str,
         link_rules_generation: &str,
-    ) -> Pending {
+        report: bool,
+    ) -> (Pending, Option<Pending>) {
         let minor = self.welcome().protocol.unwrap_or_default().minor;
         let mut request = crate::config::set_plugins(code, settings_json);
         if minor >= proto::version::PLUGIN_LINK_RULES
@@ -437,7 +460,11 @@ impl Control {
         {
             plugins.link_rules_generation = link_rules_generation.to_string();
         }
-        self.ask(session(crate::config::plugins_for_minor(request, minor)))
+        self.requests.send_reporting(
+            session(crate::config::plugins_for_minor(request, minor)),
+            false,
+            report,
+        )
     }
 
     pub fn set_config_schedules(
@@ -629,14 +656,14 @@ fn read_messages(
                     order = Order::Next(snapshot.seq + 1);
                     deliver(Delivered::Subscribed(Box::new(snapshot.clone())), requests);
                     for (waiter, answer) in held_back.drain(..) {
-                        let _ = waiter.answer.send(answer);
+                        waiter.deliver(answer);
                     }
                 } else if waiter.subscribes && matches!(order, Order::Lost) {
                     // Nothing else can bring the order back, so every event would be dropped and
                     // every held answer kept waiting until the socket happened to end. Ending it
                     // now has the follower reconnect in full.
                     let reason = answer.reason.clone();
-                    let _ = waiter.answer.send((answer, read));
+                    waiter.deliver((answer, read));
                     break format!(
                         "the daemon answered a subscribe after missed events without its state \
                          ({reason})"
@@ -646,7 +673,7 @@ fn read_messages(
                     continue;
                 }
                 // A caller that stopped waiting has dropped its receiver.
-                let _ = waiter.answer.send((answer, read));
+                waiter.deliver((answer, read));
             }
             Some(control_message::Message::LogLine(line)) => {
                 deliver(Delivered::Log(line), requests);

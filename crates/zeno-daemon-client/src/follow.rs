@@ -972,13 +972,14 @@ fn send_settings(
         && takes_plugins(control.welcome())
     {
         let generation = if remote { "" } else { &settings.link_rules_generation };
-        let pushed =
-            control.set_plugins(&settings.plugin_code, &settings.plugin_settings, generation);
-        if reload_plugins {
-            plugins = Some(pushed);
-        } else {
-            sent.push(pushed);
-        }
+        let (pushed, report) = control.set_plugins(
+            &settings.plugin_code,
+            &settings.plugin_settings,
+            generation,
+            reload_plugins,
+        );
+        sent.push(pushed);
+        plugins = report;
     }
     if let Some(schedules) = &settings.config_schedules {
         if minor >= proto::version::CONFIG_SCHEDULES {
