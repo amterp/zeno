@@ -1774,7 +1774,9 @@ struct SidebarTests {
     #expect(sidebar.rowSpace == SidebarModel.width)
     let drawn = sidebar.drawnRows
     #expect(!drawn.isEmpty)
-    #expect(drawn.allSatisfy { $0.width == sidebar.rowSpace })
+    #expect(
+      drawn.allSatisfy { $0.width == sidebar.rowSpace },
+      "rows drew \(drawn.map(\.width)) wide in \(sidebar.rowSpace) of room")
     let last = table.numberOfRows - 1
     let overflows = table.rect(ofRow: last).maxY > table.visibleRect.maxY
     #expect(overflows == (paneCount > 1))
