@@ -23,6 +23,7 @@ public enum SetupLaunch {
       launchReopensEveryWindow(arguments: arguments, environment: environment),
       launchShow(arguments: arguments) == nil
     else { return false }
+    if savedStep(in: state) != nil { return true }
     if files.fileExists(atPath: state.appendingPathComponent(completed).path) { return false }
     if files.fileExists(atPath: state.appendingPathComponent(pending).path) { return true }
     let home = zenoHome(environment: environment)
@@ -45,26 +46,50 @@ public enum SetupLaunch {
   }
 
   @MainActor public static func rememberPending() {
+    guard let state = InstallState.directory,
+      !FileManager.default.fileExists(atPath: state.appendingPathComponent(pending).path)
+    else { return }
     do {
-      try mark(pending, in: InstallState.directory)
+      try mark(pending, in: state)
     } catch {
       Core.warn("setup.pending.failed", ["error": error.localizedDescription])
     }
   }
 
-  static func dismissed(in state: URL?) throws {
-    try mark(completed, in: state)
+  static func savedStep(in state: URL?) -> SetupStep? {
+    guard let state,
+      let data = try? String(contentsOf: state.appendingPathComponent(pending), encoding: .utf8)
+    else { return nil }
+    return Int(data).flatMap(SetupStep.init(rawValue:))
   }
 
-  private static func mark(_ name: String, in state: URL?) throws {
+  static func save(step: SetupStep, in state: URL?) throws {
+    try mark(pending, in: state, data: Data(String(step.rawValue).utf8))
+  }
+
+  static func dismissed(in state: URL?) throws {
+    guard let state else { return }
+    try mark(completed, in: state)
+    do {
+      try FileManager.default.removeItem(at: state.appendingPathComponent(pending))
+    } catch CocoaError.fileNoSuchFile {
+    }
+  }
+
+  private static func mark(_ name: String, in state: URL?, data: Data = Data()) throws {
     guard let state else { return }
     try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
-    try Data().write(to: state.appendingPathComponent(name), options: .atomic)
+    try data.write(to: state.appendingPathComponent(name), options: .atomic)
   }
 }
 
 enum SetupStep: Int, CaseIterable, Identifiable {
-  case welcome, permissions, appearance, agents, importSettings, shortcuts
+  case welcome = 0
+  case permissions = 1
+  case appearance = 2
+  case agents = 3
+  case importSettings = 4
+  case shortcuts = 5
 
   var id: Self { self }
 
@@ -88,30 +113,47 @@ enum SetupPermission: String, CaseIterable, Identifiable {
 
   var id: Self { self }
 
+  var title: String { needsRestartGuidance ? "\(rawValue) (optional)" : rawValue }
+
+  var needsRestartGuidance: Bool { self == .screen || self == .developerTools }
+
   var explanation: String {
     switch self {
-    case .disk: "Lets commands and agents access protected files, including your Documents."
-    case .notifications: "Get alerts when an agent needs a reply or a long command finishes."
-    case .screen: "Lets tools in Zeno take screenshots of your Mac."
-    case .developerTools: "Can shorten the first run of freshly compiled programs."
+    case .disk: "Lets commands and agents access protected files, such as Documents."
+    case .notifications: "Get alerts when agents need a reply or long commands finish."
+    case .screen: "Lets tools in Zeno capture your Mac’s screen."
+    case .developerTools: "Reduces macOS security delays when you run code you built locally."
     }
   }
 
   var settings: URL {
+    settings(bundleIdentifier: Bundle.main.bundleIdentifier)
+  }
+
+  func settings(bundleIdentifier: String?) -> URL {
     let route =
       switch self {
       case .disk: "com.apple.preference.security?Privacy_AllFiles"
-      case .notifications: "com.apple.Notifications-Settings.extension"
+      case .notifications:
+        "com.apple.Notifications-Settings.extension?id=\(bundleIdentifier ?? "dev.amterp.zeno")"
       case .screen: "com.apple.preference.security?Privacy_ScreenCapture"
       case .developerTools: "com.apple.preference.security?Privacy_DevTools"
       }
     return URL(string: "x-apple.systempreferences:\(route)")!
   }
 
+  func openSettings(_ open: (URL) -> Bool) -> Bool {
+    open(settings)
+      || (self == .notifications
+        && open(
+          URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!))
+  }
+
   enum Status: String {
     case on = "On"
     case off = "Off"
     case check = "Check in Settings"
+    case restart = "Restart if changed"
   }
 
   static func diskAccess(home: URL) -> Status {
@@ -158,6 +200,40 @@ struct SetupTheme: Decodable, Identifiable {
 struct SetupThemes: Decodable {
   let selected: String
   let previews: [SetupTheme]
+}
+
+struct SetupAppearance: Equatable {
+  let look: WindowLook
+  let colors: ChromePalette.Surface
+
+  @MainActor static var current: Self {
+    let look = WindowLook.current
+    let system = NSAppearance(named: look.dark ? .darkAqua : .aqua)!
+    return Self(look: look, colors: ChromePalette.current(for: system).list)
+  }
+
+  init(look: WindowLook, colors: ChromePalette.Surface) {
+    self.look = look
+    self.colors = colors
+  }
+
+  init?(preview: SetupTheme) {
+    guard let background = RGB(hex: preview.background), let text = RGB(hex: preview.foreground)
+    else { return nil }
+    let palette = (preview.palette ?? []).compactMap { RGB(hex: $0) }
+    var overrides = ChromePalette.Overrides()
+    overrides.sidebar = .init(
+      background: RGB(hex: preview.sidebar), raised: RGB(hex: preview.raised),
+      accent: RGB(hex: preview.accent))
+    let agents = palette.indices.contains(2) ? ["done": palette[2]] : [:]
+    colors =
+      ChromePalette.make(
+        terminal: .init(
+          background: background, foreground: text, hues: Array(palette.dropFirst().prefix(6))),
+        agents: agents, overrides: overrides
+      ).list
+    look = WindowLook.resolve(declaredDark: preview.dark, sidebar: colors.background)
+  }
 }
 
 struct SetupAgent: Decodable, Identifiable {

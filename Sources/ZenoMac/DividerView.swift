@@ -136,4 +136,5 @@ extension NSColor {
 public func adoptChrome(_ appearance: Core.Appearance) {
   DividerView.repaint(with: appearance.chrome.divider)
   PaneAppearance.adopt(chrome: appearance.chrome, pane: appearance.pane)
+  SetupSheet.shared.refreshAppearance()
 }

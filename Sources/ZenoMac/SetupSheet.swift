@@ -1,9 +1,12 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
 
 @MainActor
 public final class SetupSheet {
   static let shared = SetupSheet()
+  static let widthPoints: CGFloat = 680
+  static let heightPoints: CGFloat = 510
   private var sheet: NSWindow?
   private var model: SetupModel?
 
@@ -14,31 +17,39 @@ public final class SetupSheet {
 
   private func open(over parent: NSWindow) -> Bool {
     guard sheet == nil, parent.attachedSheet == nil else { return false }
-    let model = SetupModel(bindings: Core.bindings())
-    let width = min(680, (parent.screen?.visibleFrame.width ?? 720) - 32)
+    let state = InstallState.directory
+    let model = SetupModel(bindings: Core.bindings(), state: state)
+    let width = min(Self.widthPoints, (parent.screen?.visibleFrame.width ?? 720) - 32)
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: width, height: 510),
+      contentRect: NSRect(x: 0, y: 0, width: width, height: Self.heightPoints),
       styleMask: [.titled], backing: .buffered, defer: false)
-    window.titleVisibility = .hidden
-    window.titlebarAppearsTransparent = true
+    model.appearance.look.apply(to: window)
     window.isReleasedWhenClosed = false
-    let host = NSHostingView(
-      rootView: SetupView(model: model) { [weak parent, weak window] in
-        if let parent, let window { parent.endSheet(window) }
-      })
+    let view = SetupView(
+      model: model,
+      applyLook: { [weak window] look in
+        if let window { look.apply(to: window) }
+      },
+      dismiss: { [weak parent, weak window] in
+        guard let parent, let window else { return }
+        do {
+          try SetupLaunch.dismissed(in: state)
+        } catch {
+          Core.warn("setup.dismissal.failed", ["error": error.localizedDescription])
+        }
+        parent.endSheet(window)
+      }
+    )
+    let host = NSHostingView(rootView: view)
     host.sizingOptions = []
     window.contentView = host
     self.model = model
     sheet = window
+    model.rememberStep()
     parent.beginSheet(window) { [weak self, weak window] _ in
       window?.orderOut(nil)
       self?.sheet = nil
       self?.model = nil
-      do {
-        try SetupLaunch.dismissed(in: InstallState.directory)
-      } catch {
-        Core.warn("setup.dismissal.failed", ["error": error.localizedDescription])
-      }
     }
     return true
   }
@@ -46,17 +57,24 @@ public final class SetupSheet {
   func apply(bindings: [Core.Binding]) {
     model?.bindings = bindings
   }
+
+  func refreshAppearance() {
+    model?.apply(appearance: .current)
+  }
 }
 
 @MainActor
 @Observable
 final class SetupModel {
-  var step: SetupStep = .welcome
+  private(set) var step: SetupStep
   var bindings: [Core.Binding]
   var permissions: [SetupPermission: SetupPermission.Status] = [:]
   var mayAskForNotifications = false
+  private var openedRestartSettings = Set<SetupPermission>()
   var themes: SetupThemes?
-  var selectedTheme: String?
+  private var savedTheme: String?
+  private var preview: (id: String, appearance: SetupAppearance?)?
+  private var activeAppearance: SetupAppearance
   var agents: [SetupAgent]?
   var agentsLoading = false
   var agentPage = 0
@@ -70,20 +88,39 @@ final class SetupModel {
   var copyFailed = false
   var feedback: Feedback?
   var showingDetails = false
-  private var queuedTheme: String?
+  private var queuedTheme: SetupTheme?
   private let command = SetupCommand()
+  private let state: URL?
+  private let saveTheme: @MainActor (String) async throws -> Void
   private let reload: @MainActor () -> Void
   let appURL: URL?
 
   init(
-    bindings: [Core.Binding], bundleURL: URL = Bundle.main.bundleURL,
+    bindings: [Core.Binding], bundleURL: URL = Bundle.main.bundleURL, state: URL? = nil,
+    appearance: SetupAppearance = .current,
+    saveTheme: (@MainActor (String) async throws -> Void)? = nil,
     reload: @escaping @MainActor () -> Void = {
       Core.reloadConfig(automatic: true)
     }
   ) {
+    step = SetupLaunch.savedStep(in: state) ?? .welcome
     self.bindings = bindings
+    self.state = state
+    activeAppearance = appearance
+    self.saveTheme =
+      saveTheme ?? { name in
+        let _: Saved = try await SetupCommand().run(["theme", name])
+      }
     self.reload = reload
     appURL = bundleURL.pathExtension == "app" ? bundleURL : nil
+  }
+
+  var selectedTheme: String? { preview?.id ?? savedTheme }
+
+  var appearance: SetupAppearance { preview?.appearance ?? activeAppearance }
+
+  func apply(appearance: SetupAppearance) {
+    activeAppearance = appearance
   }
 
   struct Feedback {
@@ -103,6 +140,15 @@ final class SetupModel {
     feedback = nil
     showingDetails = false
     step = next
+    rememberStep()
+  }
+
+  func rememberStep() {
+    do {
+      try SetupLaunch.save(step: step, in: state)
+    } catch {
+      Core.warn("setup.step.save.failed", ["error": error.localizedDescription])
+    }
   }
 
   func loadStep() async {
@@ -117,9 +163,9 @@ final class SetupModel {
     case .appearance:
       do {
         let loaded: SetupThemes = try await command.run(["themes"])
-        if !writingSettings {
+        if !Task.isCancelled, !writingSettings {
           themes = loaded
-          selectedTheme = loaded.selected
+          savedTheme = loaded.selected
         }
       } catch {
         if step == .appearance { fail("Couldn’t read themes.", error) }
@@ -143,6 +189,7 @@ final class SetupModel {
     guard step == .permissions, !Task.isCancelled else { return }
     let localHome = FileManager.default.homeDirectoryForCurrentUser
     permissions[.disk] = appURL == nil ? .check : SetupPermission.diskAccess(home: localHome)
+    // Screen Recording preflight reports the grant in force for this process.
     permissions[.screen] = appURL == nil ? .check : (CGPreflightScreenCaptureAccess() ? .on : .off)
     permissions[.developerTools] = .check
     permissions[.notifications] =
@@ -154,7 +201,19 @@ final class SetupModel {
     mayAskForNotifications = status == .notDetermined
   }
 
-  func change(_ permission: SetupPermission) {
+  func permissionStatus(_ permission: SetupPermission) -> SetupPermission.Status {
+    if openedRestartSettings.contains(permission) { return .restart }
+    return permissions[permission] ?? .check
+  }
+
+  var permissionRestartReminder: String? {
+    guard !openedRestartSettings.isEmpty else { return nil }
+    return "If you changed an optional permission, quit and reopen Zeno to apply it."
+  }
+
+  func change(
+    _ permission: SetupPermission, open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+  ) {
     if permission == .notifications && mayAskForNotifications {
       Task {
         do {
@@ -164,28 +223,41 @@ final class SetupModel {
         }
         await refreshPermissions()
       }
-    } else if !NSWorkspace.shared.open(permission.settings) {
+    } else if permission.openSettings(open) {
+      if permission.needsRestartGuidance { openedRestartSettings.insert(permission) }
+      feedback = nil
+    } else {
       feedback = .init(title: "Open System Settings to change this permission.")
     }
   }
 
   func chooseTheme(_ theme: SetupTheme) {
     guard theme.problem == nil, selectedTheme != theme.id else { return }
-    queuedTheme = theme.id
-    guard !writingSettings else { return }
+    preview = (theme.id, SetupAppearance(preview: theme))
+    queuedTheme = theme
+    saveQueuedThemes()
+  }
+
+  private func saveQueuedThemes() {
+    guard !writingSettings, queuedTheme != nil else { return }
     writingSettings = true
     Task {
-      while let name = queuedTheme {
+      while let theme = queuedTheme {
         queuedTheme = nil
         do {
-          let _: Saved = try await command.run(["theme", name])
-          selectedTheme = name
+          try await saveTheme(theme.id)
+          savedTheme = theme.id
           reload()
+          // The core queues the updated appearance on the main queue during reload.
+          await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+          }
           if step == .appearance { feedback = nil }
         } catch {
           if step == .appearance { fail("Couldn’t save the theme.", error) }
         }
       }
+      preview = nil
       writingSettings = false
     }
   }
@@ -196,10 +268,7 @@ final class SetupModel {
     Task {
       defer {
         writingSettings = false
-        if let name = queuedTheme, let theme = themes?.previews.first(where: { $0.id == name }) {
-          queuedTheme = nil
-          chooseTheme(theme)
-        }
+        saveQueuedThemes()
       }
       do {
         let settings = try JSONEncoder().encode(ghostty.settings)

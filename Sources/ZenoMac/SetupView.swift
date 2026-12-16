@@ -3,38 +3,30 @@ import SwiftUI
 
 struct SetupView: View {
   @Bindable var model: SetupModel
+  var applyLook: (WindowLook) -> Void = { _ in }
   let dismiss: () -> Void
 
+  private var colors: ChromePalette.Surface { model.appearance.colors }
+
   var body: some View {
-    VStack(spacing: 16) {
-      HStack(spacing: 4) {
-        ForEach(SetupStep.allCases) { step in
-          Button {
-            model.go(to: step)
-          } label: {
-            Text(step.title)
-              .font(.callout.weight(step == model.step ? .semibold : .regular))
-              .padding(.horizontal, 8)
-              .padding(.vertical, 6)
-              .frame(maxWidth: .infinity)
-              .background {
-                if step == model.step {
-                  RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.14))
-                }
-              }
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(step == model.step ? .isSelected : [])
-        }
-      }
-      Divider()
+    VStack(spacing: 12) {
+      navigation
       content
         .frame(maxWidth: .infinity, alignment: .leading)
       Spacer(minLength: 0)
-      footer
+      VStack(spacing: 10) {
+        rule
+        footer
+      }
     }
     .padding(22)
-    .frame(maxHeight: .infinity, alignment: .top)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .foregroundStyle(colors.text.swiftUIColor)
+    .background(colors.background.swiftUIColor)
+    .tint(colors.accentText.swiftUIColor)
+    .environment(\.colorScheme, model.appearance.look.dark ? .dark : .light)
+    .buttonStyle(SetupButtonStyle(colors: colors))
+    .onChange(of: model.appearance.look) { _, look in applyLook(look) }
     .task(id: model.step) { await model.loadStep() }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     {
@@ -43,6 +35,38 @@ struct SetupView: View {
         Task { await model.refreshPermissions() }
       }
     }
+  }
+
+  private var navigation: some View {
+    HStack(spacing: 4) {
+      ForEach(SetupStep.allCases) { step in
+        let selected = step == model.step
+        Button {
+          model.go(to: step)
+        } label: {
+          Text(step.title)
+            .font(.callout.weight(selected ? .semibold : .medium))
+            .foregroundStyle((selected ? colors.accentText : colors.dimText).swiftUIColor)
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(
+              selected ? colors.accentTint.swiftUIColor : .clear, in: .rect(cornerRadius: 6)
+            )
+            .overlay(alignment: .bottom) {
+              if selected {
+                Capsule().fill(colors.accentText.swiftUIColor).frame(width: 18, height: 2)
+              }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
+    .padding(4)
+    .background { card(cornerRadius: 10) }
   }
 
   @ViewBuilder var content: some View {
@@ -64,12 +88,13 @@ struct SetupView: View {
       if let feedback = model.feedback {
         Text(feedback.title)
           .font(.caption)
+          .foregroundStyle(colors.dimText.swiftUIColor)
           .lineLimit(1)
           .help(feedback.title)
         if let details = feedback.details, !details.isEmpty {
           Button("Details") { model.showingDetails = true }
             .popover(isPresented: $model.showingDetails, arrowEdge: .top) {
-              SetupDetails(title: feedback.title, details: details)
+              SetupDetails(title: feedback.title, details: details, colors: colors)
             }
         }
       }
@@ -83,6 +108,7 @@ struct SetupView: View {
           dismiss()
         }
       }
+      .buttonStyle(SetupButtonStyle(colors: colors, primary: true))
       .keyboardShortcut(.defaultAction)
     }
   }
@@ -106,67 +132,72 @@ struct SetupView: View {
         Text("Welcome to Zeno").font(.system(size: 28, weight: .semibold))
         Text("Run commands and AI coding agents side by side on your Mac or a remote computer.")
           .font(.subheadline)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(colors.dimText.swiftUIColor)
       }
       HStack(alignment: .top, spacing: 10) {
-        feature("Track your agents", "See which agents are working, finished, or waiting for you.")
-        feature("Keep work running", "Your agents and commands keep running when you quit Zeno.")
-        feature("Setup is optional", "Choose Skip Setup to start using Zeno now.")
+        feature(
+          "Track your agents", "See which agents are working, finished, or waiting for you.",
+          icon: "list.bullet.rectangle")
+        feature(
+          "Keep work running", "Your agents and commands keep running when you quit Zeno.",
+          icon: "terminal")
       }
-      Text("Set permissions, choose a theme, connect agents, import settings, and find shortcuts.")
-        .font(.callout)
-        .foregroundStyle(.secondary)
       Text("To return, choose Help ▸ Set Up Zeno.")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(colors.dimText.swiftUIColor)
     }
     .multilineTextAlignment(.center)
-    .padding(.top, 12)
+    .padding(.top, 18)
     .frame(maxWidth: .infinity)
   }
 
-  private func feature(_ title: String, _ detail: String) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.callout.weight(.semibold))
-      Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(
-        horizontal: false, vertical: true)
+  private func feature(_ title: String, _ detail: String, icon: String) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: icon)
+        .foregroundStyle(colors.accentText.swiftUIColor)
+        .frame(width: 24, height: 24)
+        .background(colors.accentTint.swiftUIColor, in: .rect(cornerRadius: 6))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(.callout.weight(.semibold))
+        Text(detail).font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
     .multilineTextAlignment(.leading)
-    .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-    .padding(10)
-    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
+    .frame(maxWidth: .infinity, minHeight: 46, alignment: .topLeading)
+    .padding(12)
+    .background { card() }
   }
 
   private var permissions: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      heading(
-        "Optional permissions",
-        "Zeno’s daemon runs your commands and agents. Zeno sends notifications.")
+    VStack(alignment: .leading, spacing: 7) {
+      heading("Set up permissions", "Choose what Zeno can access on this Mac.")
       if let appURL = model.appURL {
         HStack(spacing: 12) {
           BundleDrag(url: appURL)
-            .frame(width: 108, height: 56)
+            .frame(width: 108, height: 52)
             .accessibilityLabel("Drag \(appURL.lastPathComponent) to System Settings")
           Text(
-            "Open Settings, drag this app into the list, and turn it on. macOS may ask you to reopen Zeno to apply a change."
+            "Drag Zeno into the privacy list to add it. If macOS asks you to Quit & Reopen, Zeno returns to this step."
           )
           .font(.callout)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(colors.dimText.swiftUIColor)
           .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        .background { card() }
       }
       ForEach(SetupPermission.allCases) { permission in
         HStack(spacing: 10) {
           VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
-              Text(permission.rawValue).font(.callout.weight(.semibold))
-              let status = model.permissions[permission] ?? .check
-              badge(status.rawValue, positive: status == .on)
+              Text(permission.title).font(.callout.weight(.semibold))
+              let status = model.permissionStatus(permission)
+              badge(status.rawValue, positive: status == .on, accent: status == .restart)
             }
-            Text(permission.explanation).font(.caption).foregroundStyle(.secondary)
+            Text(permission.explanation).font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
           }
           Spacer()
           if permission != .notifications || model.permissions[permission] != .on {
@@ -177,17 +208,22 @@ struct SetupView: View {
               model.change(permission)
             }
             .controlSize(.small)
-            .accessibilityLabel("Change \(permission.rawValue)")
+            .accessibilityLabel("Change \(permission.title)")
           }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.quaternary.opacity(0.36), in: RoundedRectangle(cornerRadius: 7))
+        .background { card() }
       }
-      Button("Refresh permissions") {
-        Task { await model.refreshPermissions() }
+      HStack(spacing: 10) {
+        Button("Refresh permissions") {
+          Task { await model.refreshPermissions() }
+        }
+        .controlSize(.small)
+        if let reminder = model.permissionRestartReminder {
+          Text(reminder).font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
+        }
       }
-      .controlSize(.small)
     }
   }
 
@@ -200,7 +236,7 @@ struct SetupView: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
         LazyVGrid(columns: columns, spacing: 10) {
           ForEach(themes.previews) { theme in
-            ThemeTile(theme: theme, selected: model.selectedTheme == theme.id) {
+            ThemeTile(theme: theme, selected: model.selectedTheme == theme.id, colors: colors) {
               model.chooseTheme(theme)
             }
           }
@@ -229,7 +265,8 @@ struct SetupView: View {
       }
       if let agents = model.agents {
         if agents.isEmpty {
-          Text("No adapters are available on this Mac.").foregroundStyle(.secondary)
+          Text("No adapters are available on this Mac.").foregroundStyle(
+            colors.dimText.swiftUIColor)
         }
         ForEach(Array(agents.dropFirst(model.agentPage * 4).prefix(4))) { agent in
           agentRow(agent)
@@ -241,7 +278,7 @@ struct SetupView: View {
           if agents.count > 4 {
             Button("Previous") { model.agentPage -= 1 }.disabled(model.agentPage == 0)
             Text("\(model.agentPage + 1) of \((agents.count + 3) / 4)")
-              .monospacedDigit().foregroundStyle(.secondary)
+              .monospacedDigit().foregroundStyle(colors.dimText.swiftUIColor)
             Button("Next") { model.agentPage += 1 }
               .disabled((model.agentPage + 1) * 4 >= agents.count)
           }
@@ -264,7 +301,7 @@ struct SetupView: View {
           badge(agent.status.label, positive: agent.status == .installed)
         }
         Text("zeno harness install \(agent.id)")
-          .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+          .font(.system(.caption, design: .monospaced)).foregroundStyle(colors.dimText.swiftUIColor)
           .lineLimit(1).textSelection(.enabled)
       }
       Spacer()
@@ -285,7 +322,7 @@ struct SetupView: View {
     }
     .controlSize(.small)
     .padding(9)
-    .background(.quaternary.opacity(0.36), in: RoundedRectangle(cornerRadius: 7))
+    .background { card() }
   }
 
   private var importSettings: some View {
@@ -329,11 +366,12 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(12)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        .background { card() }
       HStack {
         Button(model.copied ? "Copied" : "Copy Prompt") { model.copyPrompt() }
         if model.copyFailed {
-          Text("Couldn’t copy. Select the prompt above and copy it.").foregroundStyle(.secondary)
+          Text("Couldn’t copy. Select the prompt above and copy it.").foregroundStyle(
+            colors.dimText.swiftUIColor)
         }
       }
     }
@@ -342,7 +380,7 @@ struct SetupView: View {
   @ViewBuilder private var ghosttyImport: some View {
     if let ghostty = model.ghostty {
       if ghostty.sources.isEmpty {
-        Text("No Ghostty config found.").foregroundStyle(.secondary)
+        Text("No Ghostty config found.").foregroundStyle(colors.dimText.swiftUIColor)
       } else {
         let rows = ghostty.settings.rows
         VStack(alignment: .leading, spacing: 7) {
@@ -352,11 +390,10 @@ struct SetupView: View {
                 .truncationMode(.middle).help(ghostty.sources.joined(separator: "\n"))
               Text(
                 model.imported
-                  ? "Copied \(rows.count) settings to Zeno."
-                  : (rows.isEmpty
-                    ? "No compatible settings found." : "Copy \(rows.count) settings to Zeno.")
+                  ? "Settings imported."
+                  : (rows.isEmpty ? "No compatible settings found." : "Review the settings below.")
               )
-              .font(.caption).foregroundStyle(.secondary)
+              .font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
             }
             Spacer()
             if !rows.isEmpty {
@@ -366,7 +403,7 @@ struct SetupView: View {
           }
           ForEach(rows) { row in
             HStack {
-              Text(row.title).foregroundStyle(.secondary)
+              Text(row.title).foregroundStyle(colors.dimText.swiftUIColor)
               Spacer()
               Text(row.detail).lineLimit(1).truncationMode(.middle).help(row.detail)
             }
@@ -374,13 +411,14 @@ struct SetupView: View {
           }
           if !ghostty.skipped.isEmpty {
             Text("Skipped \(ghostty.skipped.joined(separator: ", ")).")
-              .font(.caption).foregroundStyle(.secondary)
+              .font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
+              .lineLimit(2).help(ghostty.skipped.joined(separator: "\n"))
           }
-          Text("This leaves Ghostty unchanged. For keyboard shortcuts, choose Ask an Agent.")
-            .font(.caption).foregroundStyle(.secondary)
+          Text("For skipped settings or another terminal, choose Ask an Agent.")
+            .font(.caption).foregroundStyle(colors.dimText.swiftUIColor)
         }
         .padding(12)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+        .background { card() }
       }
     } else if model.feedback == nil {
       ProgressView("Looking for Ghostty settings…").controlSize(.small)
@@ -394,10 +432,12 @@ struct SetupView: View {
       heading(
         "Keyboard shortcuts", "A pane is one terminal in a tab. The sidebar shows its shortcut.")
       VStack(spacing: 0) {
-        ForEach(SetupShortcut.starter(model.bindings)) { row in
+        let rows = SetupShortcut.starter(model.bindings)
+        ForEach(rows) { row in
           HStack(alignment: .top, spacing: 12) {
             Text(row.title).frame(maxWidth: .infinity, alignment: .leading)
             Text(row.detail).font(.system(.caption, design: .monospaced))
+              .foregroundStyle(colors.dimText.swiftUIColor)
               .multilineTextAlignment(.trailing)
               .frame(maxWidth: 225, alignment: .trailing)
               .fixedSize(horizontal: false, vertical: true)
@@ -405,30 +445,75 @@ struct SetupView: View {
           .font(.callout)
           .padding(.horizontal, 9)
           .padding(.vertical, 6)
-          Divider()
+          if row.id != rows.last?.id { rule.padding(.horizontal, 9) }
         }
       }
-      .background(.quaternary.opacity(0.34), in: RoundedRectangle(cornerRadius: 8))
+      .background { card() }
+      if let reminder = model.permissionRestartReminder {
+        Text(reminder).font(.callout).foregroundStyle(colors.dimText.swiftUIColor)
+      }
     }
   }
 
   private func heading(_ title: String, _ detail: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.system(size: 21, weight: .semibold))
-      Text(detail).font(.callout).foregroundStyle(.secondary)
+      Text(title).font(.system(size: 22, weight: .semibold))
+      Text(detail).font(.callout).foregroundStyle(colors.dimText.swiftUIColor)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
 
-  private func badge(_ title: String, positive: Bool) -> some View {
-    Text(title)
+  private var rule: some View {
+    Rectangle().fill(colors.keycapEdge.swiftUIColor.opacity(0.55)).frame(height: 1)
+  }
+
+  private func card(cornerRadius: CGFloat = 8) -> some View {
+    let shape = RoundedRectangle(cornerRadius: cornerRadius)
+    return shape.fill(colors.raised.swiftUIColor).overlay {
+      shape.strokeBorder(colors.keycapEdge.swiftUIColor.opacity(0.6), lineWidth: 1)
+    }
+  }
+
+  private func badge(_ title: String, positive: Bool, accent: Bool = false) -> some View {
+    let text = positive ? (colors.stateText["done"] ?? colors.text) : colors.keycapText
+    let fill = positive ? (colors.tint["done"] ?? colors.keycapFill) : colors.keycapFill
+    return Text(title)
       .font(.caption2.weight(.medium))
-      .foregroundStyle(positive ? Color(nsColor: .systemGreen) : .secondary)
+      .foregroundStyle((accent ? colors.accentText : text).swiftUIColor)
       .padding(.horizontal, 6)
       .padding(.vertical, 2)
-      .background(.quaternary.opacity(0.55), in: Capsule())
+      .background((accent ? colors.accentTint : fill).swiftUIColor, in: Capsule())
       .lineLimit(1)
   }
+}
+
+private struct SetupButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.controlSize) private var controlSize
+  let colors: ChromePalette.Surface
+  var primary = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    let fill = primary ? colors.accentText : colors.raised
+    let foreground =
+      primary
+      ? (RGB.black.contrast(with: fill) >= RGB.white.contrast(with: fill) ? RGB.black : RGB.white)
+      : colors.text
+    let shape = RoundedRectangle(cornerRadius: 6)
+    return configuration.label
+      .font(.callout.weight(primary ? .semibold : .medium))
+      .foregroundStyle(foreground.swiftUIColor)
+      .lineLimit(1)
+      .padding(.horizontal, controlSize == .small ? 8 : 12)
+      .padding(.vertical, controlSize == .small ? 4 : 6)
+      .background(fill.swiftUIColor, in: shape)
+      .overlay { shape.strokeBorder(colors.keycapEdge.swiftUIColor.opacity(primary ? 0 : 0.8)) }
+      .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+  }
+}
+
+extension RGB {
+  fileprivate var swiftUIColor: Color { Color(nsColor: color) }
 }
 
 extension GhosttyImport {
@@ -443,6 +528,7 @@ extension GhosttyImport {
 private struct SetupDetails: View {
   let title: String
   let details: String
+  let colors: ChromePalette.Surface
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -455,12 +541,15 @@ private struct SetupDetails: View {
     }
     .padding(16)
     .frame(width: 410, alignment: .leading)
+    .foregroundStyle(colors.text.swiftUIColor)
+    .background(colors.background.swiftUIColor)
   }
 }
 
 private struct ThemeTile: View {
   let theme: SetupTheme
   let selected: Bool
+  let colors: ChromePalette.Surface
   let choose: () -> Void
 
   var body: some View {
@@ -507,13 +596,15 @@ private struct ThemeTile: View {
           if selected { Text("Selected") }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(colors.dimText.swiftUIColor)
       }
       .padding(7)
-      .background(.quaternary.opacity(0.34), in: RoundedRectangle(cornerRadius: 8))
+      .background(colors.raised.swiftUIColor, in: RoundedRectangle(cornerRadius: 8))
       .overlay {
         RoundedRectangle(cornerRadius: 8)
-          .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5)
+          .strokeBorder(
+            selected ? colors.accentText.swiftUIColor : colors.keycapEdge.swiftUIColor.opacity(0.6),
+            lineWidth: selected ? 1.5 : 1)
       }
     }
     .buttonStyle(.plain)
