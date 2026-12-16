@@ -14,6 +14,7 @@ use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
 use proto::session_request;
+use zeno_core::callsigns::CALLSIGNS;
 use zeno_harness::Layout;
 
 /// A Claude session's wake socket, as far as the daemon can tell.
@@ -74,7 +75,9 @@ fn msg(caller: &msg_request::Caller, asked: Asked) -> Service {
     Service::Msg(proto::MsgRequest { caller: Some(caller.clone()), request: Some(asked) })
 }
 
+#[track_caller]
 fn join(control: &mut Control, caller: &msg_request::Caller, name: &str, group: &str) {
+    assert!(!CALLSIGNS.contains(&name), "fixture name {name:?} can be drawn as a pane callsign");
     let asked = Asked::Join(msg_request::Join {
         name: Some(name.to_string()),
         group: Some(group.to_string()),
