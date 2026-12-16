@@ -1371,7 +1371,8 @@ fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
     let daemon = Daemon::start_built();
     let (_first, second) = two_windows(&daemon, &daemon.muster_config());
     let mut control = daemon.connect();
-    quiet(&mut control);
+    let before = quiet(&mut control);
+    assert_eq!(showing(&before, "window-2").as_deref(), Some(second.as_str()), "{before:?}");
     change(&mut control, Ask::SetOpen(ask::SetOpen { window_id: "window-2".into(), open: false }));
     let shut = |event: &event::Payload| matches!(event, event::Payload::ShutWindow(_));
     let raise = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
@@ -1491,7 +1492,8 @@ fn a_window_closed_at_the_daemon_while_muster_was_not_running_is_shut_at_launch(
     let config = daemon.muster_config();
     let (_first, second) = two_windows(&daemon, &config);
     let mut control = daemon.connect();
-    quiet(&mut control);
+    let before = quiet(&mut control);
+    assert_eq!(showing(&before, "window-2").as_deref(), Some(second.as_str()), "{before:?}");
     drop(turn);
 
     let _turn = quiet_session();
