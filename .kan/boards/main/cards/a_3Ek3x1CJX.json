@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IUFF2SkU",
       "body": "Promoted to agent-approved: direct follow-on to a_2uUdK8oOe and Slot 2's keyboard-guard work (moving remaining keyboardKey window actions to Core.keyboardPlace(for:)); overturns no owner decision, adds no public interface, persisted format, or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797441409761
+    },
+    {
+      "id": "c_3IVtDxnD7",
+      "body": "Landed 36e700268 on main (Claude Opus medium, 5 rounds of independent Codex gpt-6.2-sol high review -\u003e clean): Float / Float in Window / Return to Splits / Minimize / Bring to Front / Send to Back, Rename Pane, Rename Tab, Restart Agent, and Close Pane/Tab now query Core.keyboardPlace(for:) via a shared atKeyboard lane helper instead of reading last-drawn keyboardKey, handling tabless floats cleanly. Verified with real-window GUI test (ZENO_GUI_TESTS=1), WindowLaneTests, and ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797445329974
     }
   ],
   "created_at_millis": 1796888054912,
   "creator": "Alexander Terp",
   "description": "Follow-up from a_2uUdK8oOe: float/tile/minimize/raise/lower, rename sheet, and restart confirm still read keyboardKey (the pane the window last drew) instead of querying Core.keyboardPlace(for:).",
   "id": "a_3Ek3x1CJX",
-  "position": "b5q",
+  "position": "YwT",
   "provenance": "agent-approved",
   "title": "Move remaining keyboardKey window actions (float/tile/minimize/raise/lower, rename, restart confirm) to Core.keyboardPlace(for:)",
   "type": "enhancement",
-  "updated_at_millis": 1797441409761,
+  "updated_at_millis": 1797445330267,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796888054912}
+    {"field":"column","value":"backlog-lo","at":1796888054912},
+    {"field":"column","value":"review","at":1797445330267}
   ]
 }
