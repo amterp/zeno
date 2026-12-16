@@ -10,9 +10,10 @@ use std::sync::Mutex;
 use prost::Message;
 use zeno::proto::{
     AttentionChanged, ClosePane, Event, FocusHistory, FocusPane, FocusRosterRelative, HideHelpers,
-    HidePane, HideTab, OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadWindow, RenamePane,
-    RenameTab, Request, Response, RosterChanged, SearchOmniBar, SetHelpersOpen, ShowHelpers,
-    ShowPane, SplitPane, Startup, event, omni_bar_item, request, response,
+    HidePane, HideTab, OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadKeyboardMoves,
+    ReadWindow, RenamePane, RenameTab, Request, Response, RosterChanged, SearchOmniBar,
+    SetHelpersOpen, ShowHelpers, ShowPane, SplitPane, Startup, event, omni_bar_item, request,
+    response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::{Side, input_event};
@@ -848,10 +849,11 @@ fn show_helpers_puts_the_keyboard_on_the_first_helper_it_brings_back() {
         || format!("{:?}", hidden()),
     );
     focused("p2");
-    let moves = match answer(request::Payload::ReadKeyboardMoves(Default::default())).payload {
-        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
-        other => panic!("ReadKeyboardMoves answered {other:?}"),
-    };
+    let moves =
+        match answer(request::Payload::ReadKeyboardMoves(ReadKeyboardMoves::default())).payload {
+            Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+            other => panic!("ReadKeyboardMoves answered {other:?}"),
+        };
     focused("p1");
     show(Some(moves));
     until("the helper brought back", || hidden().is_empty(), || format!("{:?}", hidden()));

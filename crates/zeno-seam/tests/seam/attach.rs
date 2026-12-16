@@ -914,9 +914,8 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
 
     // Move keyboard to SECOND, program-zoom FIRST again, then split in the zoomed tab.
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
-        daemon_id: String::new(),
         pane_id: SECOND.to_string(),
-        without_waiting: false,
+        ..FocusPane::default()
     })));
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
         pane_id: FIRST.to_string(),
