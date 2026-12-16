@@ -172,6 +172,7 @@ public enum AppMenu {
   /// the shortcut for this" beside the list `show_shortcuts` opens.
   public static func install(target: AnyObject, bindings: [Core.Binding]) {
     let menu = build(target: target, bindings: bindings)
+    KeycapView.apply(bindings: bindings)
     NSApp.mainMenu = menu
     NSApp.helpMenu =
       menu.items.first { $0.submenu?.title == MenuActions.Group.help.rawValue }?.submenu

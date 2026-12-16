@@ -48,6 +48,8 @@ public enum NumberedChord {
 
   /// What the nine actions are called, `numbered_chord_1` to `numbered_chord_9`, which is the one
   /// place this shell reads that name.
+  static func action(for press: Int) -> String { "\(place)\(press)" }
+
   private static let place = "numbered_chord_"
 }
 

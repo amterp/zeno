@@ -1,0 +1,22 @@
+id = "first-run-setup"
+question = "How does Zeno offer setup on a Mac?"
+tags = ["ui", "macos", "configuration"]
+paths = ["Sources/ZenoMac/SetupSheet.swift", "Sources/ZenoMac/SetupState.swift", "Sources/ZenoMac/SetupView.swift"]
+
+[[revisions]]
+id = "t4j8z9px"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Show a native sheet on a fresh interactive launch. People can skip it and reopen it
+from Help at any time. The sheet covers optional macOS permissions, appearance,
+coding agents, importing terminal settings, and the shortcuts in effect. Each step
+fits in the sheet without scrolling.'''
+why = '''
+Setup gives a new install a place to explain optional integrations. The Help entry keeps
+the same controls available after first launch, when a person adds a coding agent or
+moves from another terminal. The Ghostty tab imports compatible settings directly.
+The agent tab provides a copyable prompt for migrations that need interpretation.'''

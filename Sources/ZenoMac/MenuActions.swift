@@ -275,6 +275,8 @@ public enum MenuActions {
       group: .window),
     "reconnect_ssh": Described(
       title: "Reconnect SSH", selector: #selector(ZenoWindow.reconnectSSH(_:)), group: .window),
+    "set_up_zeno": Described(
+      title: "Set Up Zeno…", selector: #selector(ZenoWindow.setUpZeno(_:)), group: .help),
     "show_shortcuts": Described(
       title: "zeno Shortcuts", selector: #selector(ZenoWindow.showShortcuts(_:)),
       group: .help),

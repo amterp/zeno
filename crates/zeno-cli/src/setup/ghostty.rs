@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use zeno_core::config::BUILT_IN_THEMES;
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Settings {
     pub font_family: Option<String>,
-    pub font_size: Option<f64>,
+    pub font_size_points: Option<f64>,
     pub option_as_alt: Option<String>,
     pub scrollback_bytes: Option<i64>,
     pub theme: Option<String>,
@@ -97,10 +97,10 @@ impl Import {
                 return;
             }
             "font-size" => {
-                self.settings.font_size = given
+                self.settings.font_size_points = given
                     .and_then(|value| value.parse::<f64>().ok())
                     .filter(|size| (1.0..=255.0).contains(size));
-                ("Font size", self.settings.font_size.is_none())
+                ("Font size", self.settings.font_size_points.is_none())
             }
             "scrollback-limit" | "scrollback-limit-bytes" => {
                 self.settings.scrollback_bytes =
@@ -182,7 +182,7 @@ keybind = cmd+d=new_split:right
             import.settings,
             Settings {
                 font_family: Some("SF Mono".into()),
-                font_size: Some(14.5),
+                font_size_points: Some(14.5),
                 option_as_alt: Some("always".into()),
                 scrollback_bytes: Some(25_000_000),
                 theme: Some("rose-pine".into()),

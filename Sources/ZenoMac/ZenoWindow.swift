@@ -863,6 +863,8 @@ public final class ZenoWindow: NSObject {
     // while somebody edits the config file is exactly when a stale hint would be read.
     self.bindings = bindings
     applyEmptyMessage()
+    shortcuts.apply(bindings: bindings)
+    omniBar.apply(bindings: bindings, hasPane: keyboardKey != nil)
     // Rebinding the nine onto another modifier moves which release ends a two-stage chord, and
     // a stale answer here is a gesture that either never ends or ends on the wrong key.
     chordModifiers = NumberedChord.modifiers(bindings)
@@ -2416,6 +2418,10 @@ extension ZenoWindow {
   /// window closing is a quit.
   @objc public func closeWindow(_ sender: Any?) {
     close()
+  }
+
+  @objc public func setUpZeno(_ sender: Any?) {
+    SetupSheet.open(over: window)
   }
 
   @objc public func showShortcuts(_ sender: Any?) {

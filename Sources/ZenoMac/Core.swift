@@ -29,7 +29,8 @@ public enum Core {
   ///
   /// `logPath` nil turns logging off, which is what a release build does unless asked.
   public static func start(
-    logPath: String?, configPath: String? = nil, daemon: DaemonLocation? = nil,
+    logPath: String?, configPath: String? = nil, configMayBeAbsent: Bool = false,
+    daemon: DaemonLocation? = nil,
     statePath: String? = nil, commandSocketPath: String? = nil, commandsPath: String? = nil,
     daemonRecordsPath: String? = nil, tabHoldersPath: String? = nil, telemetryPath: String? = nil,
     show: String? = nil, upgrade: Upgrading.Plan? = nil, process: String = "app"
@@ -39,6 +40,7 @@ public enum Core {
     var startup = Zeno_Startup()
     startup.logPath = logPath ?? ""
     startup.configPath = configPath ?? ""
+    startup.configMayBeAbsent = configMayBeAbsent
     startup.daemonPath = daemon?.binary ?? ""
     startup.daemonDataPath = daemon?.data ?? ""
     startup.remoteDaemonsPath = daemon?.remote ?? ""
@@ -3409,6 +3411,7 @@ public enum Core {
       // One menu bar for the app, aimed at whichever window is in front.
       AppMenu.install(target: KeyWindowActions.shared, bindings: bindings)
       BannerBoard.shared.take(bindings: bindings)
+      SetupSheet.shared.apply(bindings: bindings)
       for window in windows(for: event) {
         window.apply(bindings: bindings)
       }

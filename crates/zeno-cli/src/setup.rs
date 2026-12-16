@@ -114,13 +114,13 @@ fn write_settings(
     if let Some(bytes) = settings.scrollback_bytes {
         set(doc.as_table_mut(), "scrollback_bytes", value(bytes));
     }
-    if settings.font_family.is_some() || settings.font_size.is_some() {
+    if settings.font_family.is_some() || settings.font_size_points.is_some() {
         let font = doc.entry("font").or_insert_with(|| Item::Table(Table::new()));
         let font = font.as_table_like_mut().ok_or("Zeno's font setting must be a table.")?;
         if let Some(family) = &settings.font_family {
             set(font, "family", value(family.as_str()));
         }
-        if let Some(size) = settings.font_size {
+        if let Some(size) = settings.font_size_points {
             set(font, "size", value(size));
         }
     }
@@ -195,7 +195,7 @@ mod tests {
             &environment,
             &ghostty::Settings {
                 theme: Some("gruvbox-dark".into()),
-                font_size: Some(14.0),
+                font_size_points: Some(14.0),
                 ..Default::default()
             },
         )

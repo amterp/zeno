@@ -35,11 +35,22 @@ public final class ShortcutsPanel: NSObject {
   /// Rebuilt and re-measured on the way in, so a rebind made since it was last opened is what
   /// it shows and the window still fits it.
   public func show(bindings: [Core.Binding]) {
+    let panel = panelForShowing()
+    apply(bindings: bindings, on: panel)
+    panel.center()
+    panel.makeKeyAndOrderFront(nil)
+  }
+
+  func apply(bindings: [Core.Binding]) {
+    guard let panel, panel.isVisible else { return }
+    apply(bindings: bindings, on: panel)
+  }
+
+  private func apply(bindings: [Core.Binding], on panel: NSPanel) {
     let sections = Shortcuts.sections(bindings)
     columns = Shortcuts.columnWidths(sections)
     rows = ShortcutsPanel.entries(sections)
 
-    let panel = panelForShowing()
     let limit =
       (panel.screen ?? NSScreen.main)?.visibleFrame.size
       ?? CGSize(width: 900, height: 900)
@@ -47,8 +58,6 @@ public final class ShortcutsPanel: NSObject {
     table.frame = NSRect(origin: .zero, size: scroll.contentSize)
     table.sizeLastColumnToFit()
     table.reloadData()
-    panel.center()
-    panel.makeKeyAndOrderFront(nil)
   }
 
   private func panelForShowing() -> NSPanel {

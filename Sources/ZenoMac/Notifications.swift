@@ -140,6 +140,16 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
     center?.delegate = self
   }
 
+  func authorizationStatus() async -> UNAuthorizationStatus? {
+    await center?.notificationSettings().authorizationStatus
+  }
+
+  func requestSetupAuthorization() async throws {
+    guard let center else { return }
+    let granted = try await center.requestAuthorization(options: [.alert, .sound])
+    Core.info("notifications.authorized", ["granted": String(granted)])
+  }
+
   /// Asks for permission, once, at a moment somebody can attribute to launching Zeno.
   ///
   /// At launch rather than at the first blocked agent, because the alternative is a system

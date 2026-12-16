@@ -31,7 +31,9 @@ public func configPath(
 }
 
 /// Where a config file would go, whether or not one is there.
-private func configuredPath(environment: [String: String]) -> String? {
+public func configuredPath(
+  environment: [String: String] = ProcessInfo.processInfo.environment
+) -> String? {
   zenoHome(environment: environment)?.appendingPathComponent("config.toml").path
 }
 

@@ -44,7 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The endpoint is the division once more with a resource rather than a file: what a request
     // means is the core's, and where a caller on this machine should look for this process is
     // an OS question - which is why the pid in the name is decided here.
-    let config = configPath()
+    let existingConfig = configPath()
+    let config = existingConfig ?? configuredPath()
+    let launched = Array(CommandLine.arguments.dropFirst())
+    let environment = ProcessInfo.processInfo.environment
+    let showSetup = SetupLaunch.shouldOpen(
+      arguments: launched, environment: environment,
+      bundled: Bundle.main.bundleURL.pathExtension == "app", state: InstallState.directory)
+    if showSetup {
+      SetupLaunch.rememberPending()
+    }
     if let config {
       let watcher = ConfigWatcher(path: config) { Core.reloadConfig(automatic: true) }
       self.watcher = watcher
@@ -71,7 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // first becomes the window `Startup` describes, and the rest open beside it once it has. With
     // none to come back to, which is a first launch or the first after upgrading from a Zeno
     // that closed every window on the way out, the launch takes one arrangement as it always did.
-    let launched = Array(CommandLine.arguments.dropFirst())
     let fresh = launchIsFresh(arguments: launched)
     let holders = tabHoldersPath()
     let reopensEvery = launchReopensEveryWindow(
@@ -91,7 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fresh: fresh, named: launchWindow(arguments: launched), open: Set(reopening))
     let reopened = first == nil ? reopening : Array(reopening.dropFirst())
     Core.start(
-      logPath: logPath, configPath: config, daemon: daemon, statePath: arrangement,
+      logPath: logPath, configPath: config, configMayBeAbsent: existingConfig == nil,
+      daemon: daemon, statePath: arrangement,
       commandSocketPath: commandSocketPath(), commandsPath: commands,
       daemonRecordsPath: daemonRecordsPath(), tabHoldersPath: holders,
       telemetryPath: telemetryPath(), show: launchShow(arguments: launched),
@@ -206,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // After the window is up, so a save landing during launch cannot ask for a reload
       // before there is anything to repaint.
       if let watcher, let config {
-        if !watcher.start() {
+        if !watcher.start(), existingConfig != nil {
           Core.warn(
             "config.watch.failed",
             [
@@ -221,7 +230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // After the window, because the permission prompt should land over a Zeno somebody
       // can see rather than over whatever they were doing. Nothing else waits on it: an
       // agent that needs somebody before the answer comes back is still on its row.
-      PaneNotifier.shared.start()
+      let presentedSetup = showSetup && SetupSheet.open(over: zeno.window)
+      if !presentedSetup && !SetupLaunch.didDismiss(in: InstallState.directory)
+        && !SetupLaunch.suppressed(arguments: launched, environment: environment)
+      {
+        PaneNotifier.shared.start()
+      }
 
       renderer.setFocus(true)
       Core.info("app.ready", ["typeable": String(attached)])

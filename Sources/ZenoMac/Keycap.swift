@@ -1,6 +1,6 @@
 import AppKit
 
-/// One digit of a chord, drawn as the key it names.
+/// One press in a numbered chord, drawn as the key that performs it.
 ///
 /// A row carries the whole chord as two of these at full contrast (Fencil `row-whole-chord`): a
 /// digit in the secondary color a step below its name was too faint to find at a glance, which is
@@ -13,6 +13,16 @@ import AppKit
 final class KeycapView: NSView {
   static let width: CGFloat = 15
   static let height: CGFloat = 17
+  private static let instances = NSHashTable<KeycapView>.weakObjects()
+  private static var bindings: [Int: Core.Binding] = [:]
+
+  static func apply(bindings: [Core.Binding]) {
+    Self.bindings = Dictionary(
+      uniqueKeysWithValues: (1...9).compactMap { press in
+        bindings.first { $0.action == NumberedChord.action(for: press) }.map { (press, $0) }
+      })
+    for key in instances.allObjects { key.applyBinding() }
+  }
 
   private let edge = CALayer()
   private let face = CALayer()
@@ -36,8 +46,8 @@ final class KeycapView: NSView {
     self.digit.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
     self.digit.alignment = .center
     addSubview(self.digit)
-    self.digit.stringValue = String(digit)
-    setAccessibilityLabel("key \(digit)")
+    Self.instances.add(self)
+    applyBinding()
   }
 
   required init?(coder: NSCoder) {
@@ -50,14 +60,26 @@ final class KeycapView: NSView {
   /// accent as its edge: at that moment it is not a reference somebody might consult but the
   /// thing the hand is about to do.
   func show(digit: Int, live: Bool, surface: ChromePalette.Surface) {
-    self.digit.stringValue = String(digit)
     value = digit
+    applyBinding()
     isLive = live
     faceColor = surface.keycapFill.color
     edgeColor = live ? NSColor.controlAccentColor : surface.keycapEdge.color
     self.digit.textColor = surface.keycapText.color
-    setAccessibilityLabel("key \(digit)")
     resolveColors()
+  }
+
+  private func applyBinding() {
+    let binding = Self.bindings[value]
+    let key = binding.map { Shortcuts.printed(key: $0.key) } ?? String(value)
+    let chord = binding.map(Shortcuts.spell)
+    digit.stringValue = key
+    digit.font = .monospacedSystemFont(ofSize: key.count > 1 ? 8 : 10.5, weight: .semibold)
+    digit.lineBreakMode = .byTruncatingTail
+    isHidden = key.isEmpty
+    toolTip = chord
+    setAccessibilityLabel(chord ?? "key \(value)")
+    needsLayout = true
   }
 
   override func viewDidChangeEffectiveAppearance() {

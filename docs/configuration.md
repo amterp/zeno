@@ -6,6 +6,15 @@ rebinds any of Zeno's own actions, `[font]`, `[colors]` and `[cursor]` decide wh
 window looks like, `[notifications]` decides which agents interrupt you, and the rest decides
 what a keystroke becomes on its way to a pane.
 
+On a fresh Mac install, Zeno offers setup when the first window opens. **Help ▸ Set Up Zeno…**
+opens the sheet again. Setup shows optional macOS permissions, previews themes, checks local coding
+agents, and lists your current shortcuts. Drag the running Zeno app into the privacy pane macOS
+opens for you. The Developer Tools row opens System Settings so you can check the grant there.
+
+The Ghostty import previews compatible font, Option key, scrollback, and built-in theme settings
+before writing them into Zeno's config. It checks both XDG and macOS Application Support paths.
+Choose **Ask an Agent** to copy a migration prompt for keyboard shortcuts or another terminal.
+
 One directory rather than a file in each of the XDG trees, because Zeno's surface is meant
 to be discovered rather than taught - an agent that can list one directory needs no
 documentation to find the whole of it. `XDG_CONFIG_HOME` and its family move nothing of
@@ -162,7 +171,8 @@ direction, `numbered_chord_1` to
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
 `canvas_reload`, `canvas_back`, `canvas_forward`, `toggle_sidebar`,
-`reload_config`, `reconnect_ssh`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_zeno`. On macOS these become menu items, which is where the
+`reload_config`, `reconnect_ssh`, `show_shortcuts`, `set_up_zeno`, `quit_and_close_sessions`, and
+`upgrade_zeno`. On macOS these become menu items, which is where the
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again. A chord with `cmd` or `ctrl` works from the numeric keypad as
 well, on the keypad key that types the main-row key's character; the keypad's `+` stands for

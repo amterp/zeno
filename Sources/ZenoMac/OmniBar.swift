@@ -12,7 +12,7 @@ final class OmniBar {
   private let picker = PickerPanel()
   private weak var owner: ZenoWindow?
   private var items: [Core.OmniBarItem] = []
-  /// The actions offered while the bar is open, by name, read once as it opens.
+  /// The actions and chords offered to the open bar.
   private var offered: [String: Offered] = [:]
   private var offeredInOrder: [(name: String, title: String)] = []
 
@@ -53,15 +53,25 @@ final class OmniBar {
       return
     }
     guard let owner else { return }
+    loadOffers(bindings: Core.bindings(), hasPane: hasPane, owner: owner)
+    picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action", text: query)
+  }
+
+  func apply(bindings: [Core.Binding], hasPane: Bool) {
+    guard picker.isShown, let owner else { return }
+    loadOffers(bindings: bindings, hasPane: hasPane, owner: owner)
+    refresh()
+  }
+
+  private func loadOffers(bindings: [Core.Binding], hasPane: Bool, owner: ZenoWindow) {
     let machines = hasPane ? owner.speaking { Core.machines() }.map(\.daemon) : []
-    let offer = Self.offered(bindings: Core.bindings(), machines: machines) { selector, tag in
+    let offer = Self.offered(bindings: bindings, machines: machines) { selector, tag in
       let item = NSMenuItem(title: "", action: selector, keyEquivalent: "")
       item.tag = tag
       return owner.validateMenuItem(item)
     }
     offeredInOrder = offer.map { (name: $0.name, title: $0.offered.title) }
     offered = Dictionary(uniqueKeysWithValues: offer.map { ($0.name, $0.offered) })
-    picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action", text: query)
   }
 
   func close() {

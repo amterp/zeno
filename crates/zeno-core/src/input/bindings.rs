@@ -263,6 +263,7 @@ pub enum Action {
     /// machine there is.
     ReconnectSsh,
     ShowShortcuts,
+    SetUpZeno,
 }
 
 impl Action {
@@ -271,7 +272,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 92] = [
+    pub const ALL: [Action; 93] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -362,6 +363,7 @@ impl Action {
         Action::ReloadConfig,
         Action::ReconnectSsh,
         Action::ShowShortcuts,
+        Action::SetUpZeno,
         Action::QuitAndCloseSessions,
         Action::UpgradeZeno,
     ];
@@ -489,6 +491,7 @@ impl Action {
             Action::ReconnectSsh => "reconnect_ssh",
             Action::NewWindow => "new_window",
             Action::ShowShortcuts => "show_shortcuts",
+            Action::SetUpZeno => "set_up_zeno",
             Action::QuitAndCloseSessions => "quit_and_close_sessions",
             Action::UpgradeZeno => "upgrade_zeno",
         }
@@ -593,6 +596,7 @@ impl Action {
             Action::ReloadConfig => "Reload Configuration",
             Action::ReconnectSsh => "Reconnect SSH",
             Action::ShowShortcuts => "Show Shortcuts",
+            Action::SetUpZeno => "Set Up Zeno",
             Action::QuitAndCloseSessions => "Quit and Close Sessions",
             Action::UpgradeZeno => "Upgrade Zeno",
         }
@@ -799,6 +803,7 @@ impl Action {
             | Action::UnzoomTab
             | Action::ResetTerminal
             | Action::ToggleQuickTerminal
+            | Action::SetUpZeno
             | Action::CanvasReload
             | Action::CanvasBack
             | Action::CanvasForward => None,
