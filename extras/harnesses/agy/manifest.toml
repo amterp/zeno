@@ -159,7 +159,7 @@ state = "working"
 priority = 110
 region = "above_composer"
 visible_working = true
-line_regex = ['^\s*[\u2800-\u28FF]+ +compacting conversation(?:…|\.\.\.)']
+line_regex = ['^\s*[\u2800-\u28FF]+ +Compacting conversation(?:…|\.\.\.)']
 compaction_queue = true
 
 [[rules]]

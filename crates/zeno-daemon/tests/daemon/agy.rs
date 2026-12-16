@@ -45,9 +45,11 @@ fn check_compaction_follow_up(prompt: &str) {
     )));
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.answer.reason);
     let queued = bench.work.join("queued-prompts");
-    until_some("the follow-up to be queued during compaction", || {
-        std::fs::read_to_string(&queued).ok().filter(|text| !text.is_empty())
-    });
+    until(
+        "the follow-up to be queued during compaction",
+        || queued.metadata().is_ok_and(|file| file.len() != 0),
+        || screen_text(&mut bench.control, "p1"),
+    );
     assert_eq!(written(&bench.work.join("compact")), "/compact keep the plan and tests\n");
     let expected = format!("compacting\t{prompt}\n");
     assert_eq!(written(&queued), expected);
