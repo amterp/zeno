@@ -1655,33 +1655,30 @@ struct SidebarTests {
       ])
   }
 
-  @Test("rows are drawn against the width the list was given, not the one it was born with")
-  @MainActor func theListDrawsAtItsRealWidth() {
-    // Built at zero and framed afterwards, which is the order the window uses: the list is a
-    // stored property and its size arrives from a layout pass later. A row is laid out
-    // against its own bounds, so a table left at the width it was born with would truncate
-    // every label earlier than the list's width says and look like a labelling bug rather
-    // than a sizing one. Written down because the shortcuts panel had to be told to follow
-    // its clip view explicitly and says so in a comment, which makes this look like a
-    // question the list has answered by luck. It has not - but the day somebody frames the
-    // table by hand the way that panel does, the luck is what they would be spending.
+  @Test("rows use the full sidebar width even when the list scrolls", arguments: [1, 30])
+  @MainActor func theListDrawsAtItsRealWidth(paneCount: Int) throws {
     let sidebar = SidebarView(frame: .zero)
     sidebar.frame = NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400)
     sidebar.layoutSubtreeIfNeeded()
-    sidebar.apply(roster: roster([pane("local", "w1:p1", label: "zeno · claude")]), agents: [:])
+    let panes = (1...paneCount).map { index in
+      pane("local", "w1:p\(index)", place: index, label: "zeno · claude")
+    }
+    sidebar.apply(roster: roster(panes), agents: [:])
 
-    // Against the room the scroll view leaves rather than the list's width: with a mouse
-    // attached AppKit puts a legacy scroller beside the rows and they are 17 points narrower.
-    // A test process starts out reporting overlay scrollers and switches once the run loop
-    // has turned, so a 200 here passed alone and failed in the full suite.
-    let legacyScroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    let table = try #require(tableView(in: sidebar))
+    let scroll = try #require(table.enclosingScrollView)
+    #expect(scroll.scrollerStyle == .overlay)
+    #expect(scroll.hasVerticalScroller)
     #expect(sidebar.listFrame.width == SidebarModel.width)
-    #expect(sidebar.rowSpace >= SidebarModel.width - legacyScroller)
+    #expect(sidebar.rowSpace == SidebarModel.width)
     let drawn = sidebar.drawnRows
     #expect(!drawn.isEmpty)
-    #expect(
-      drawn.allSatisfy { $0.width == sidebar.rowSpace },
-      "rows drawn at \(drawn.map(\.width)), the list leaves \(sidebar.rowSpace) for them")
+    #expect(drawn.allSatisfy { $0.width == sidebar.rowSpace })
+    let last = table.numberOfRows - 1
+    let overflows = table.rect(ofRow: last).maxY > table.visibleRect.maxY
+    #expect(overflows == (paneCount > 1))
+    table.scrollRowToVisible(last)
+    #expect(table.visibleRect.intersects(table.rect(ofRow: last)))
   }
 
   @Test("a lone tab is dragged by its caption")
