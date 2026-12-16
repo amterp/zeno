@@ -323,6 +323,7 @@ fn a_change_made_at_the_daemon_changes_the_window_and_is_not_sent_back() {
             by_system: true,
         }),
     )));
+    zeno::testing::flush_arrangements();
     let file = std::fs::read_to_string(arrangement(&daemon, "window-1")).expect("its file");
     assert!(file.contains("y = 262.0"), "the file does not say where the window is:\n{file}");
 

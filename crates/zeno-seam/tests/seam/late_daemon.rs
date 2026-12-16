@@ -151,6 +151,7 @@ fn a_daemon_on_its_way_keeps_its_place_in_the_arrangement() {
     let relay = daemon.delaying_answers_where(subscribes, SLOW);
     start(&relay.zeno_config(), &arrangement);
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    zeno::testing::flush_arrangements();
     assert_eq!(
         saved_tabs(&arrangement),
         before,
@@ -542,6 +543,7 @@ fn the_only_visible_tab_keeps_its_fold_while_another_daemon_is_missing() {
         panic!("window")
     };
     assert!(window.roster.expect("roster").tabs[0].folded);
+    zeno::testing::flush_arrangements();
     let saved = saved::from_toml(&std::fs::read_to_string(arrangement).expect("saved"))
         .expect("arrangement");
     assert!(saved.presentation.folded_tabs.contains(&TabId::new("t1")));
@@ -584,6 +586,7 @@ fn a_fold_survives_a_daemon_that_arrives_after_the_window_opens() {
         panic!("window")
     };
     assert!(window.roster.expect("roster").tabs[0].folded);
+    zeno::testing::flush_arrangements();
     let saved = saved::from_toml(&std::fs::read_to_string(&arrangement).expect("saved"))
         .expect("arrangement");
     assert!(saved.presentation.folded_tabs.contains(&TabId::new("t1")));

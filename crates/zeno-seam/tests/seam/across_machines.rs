@@ -4053,6 +4053,7 @@ fn machines_handing_over_as_the_window_reopens_keep_their_panes_in_their_tabs() 
     );
     every_pane_listed_again();
     let before = arranged();
+    zeno::testing::flush_arrangements();
     let regions_before = std::fs::read_to_string(&saved).unwrap();
     assert_ok(&answer(request::Payload::Quitting(zeno::proto::Quitting::default())));
 
@@ -4067,6 +4068,7 @@ fn machines_handing_over_as_the_window_reopens_keep_their_panes_in_their_tabs() 
     every_pane_listed_again();
 
     assert_eq!(arranged(), before, "the handoffs rearranged the reopened window");
+    zeno::testing::flush_arrangements();
     assert_eq!(
         std::fs::read_to_string(&saved).unwrap().matches("[[region]]").count(),
         regions_before.matches("[[region]]").count(),

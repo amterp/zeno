@@ -91,6 +91,7 @@ fn two_windows_in_one_process_each_list_their_own_tabs() {
     );
 
     // Each remembers itself in its own file, which is what a relaunch reopens each from.
+    zeno::testing::flush_arrangements();
     for (window, tab) in [("window-1", &first), ("window-2", &second)] {
         let path = arrangement(&daemon, window);
         let written = std::fs::read_to_string(&path)
@@ -202,6 +203,7 @@ fn tab_folds_belong_to_the_window_and_focusing_unfolds() {
         }),
     )));
     assert_eq!(folded("window-2", &first), Some(false));
+    zeno::testing::flush_arrangements();
     let saved = std::fs::read_to_string(arrangement(&daemon, "window-1")).expect("saved window");
     let saved = zeno_core::composition::saved::from_toml(&saved).expect("read saved window");
     assert!(saved.presentation.folded_tabs.is_empty());
@@ -235,6 +237,7 @@ fn moving_one_of_two_tabs_preserves_the_remaining_tabs_fold() {
     let roster = read_window("window-1").roster.expect("roster");
     assert_eq!(roster.tabs.len(), 1);
     assert!(roster.tabs[0].folded);
+    zeno::testing::flush_arrangements();
     let saved = std::fs::read_to_string(arrangement(&daemon, "window-1")).expect("saved window");
     let saved = zeno_core::composition::saved::from_toml(&saved).expect("read saved window");
     assert!(
