@@ -292,15 +292,23 @@ enum Underway {
 }
 
 impl Underway {
+    fn resend_until_ms(&self) -> Option<u64> {
+        match self {
+            Underway::AtHome { first_sent_at_ms, lost: Some(_) } => {
+                Some(first_sent_at_ms.saturating_add(ASKED_AGAIN_FOR_MS))
+            }
+            _ => None,
+        }
+    }
+
     /// How to ask the post's home again, once: none while its answer may still come, nor once the
     /// home may have forgotten the post and would make it a second time.
     fn ask_again(&mut self, now_ms: u64) -> Option<Lost> {
+        if now_ms >= self.resend_until_ms()? {
+            return None;
+        }
         match self {
-            Underway::AtHome { first_sent_at_ms, lost }
-                if now_ms < first_sent_at_ms.saturating_add(ASKED_AGAIN_FOR_MS) =>
-            {
-                lost.take()
-            }
+            Underway::AtHome { lost, .. } => lost.take(),
             _ => None,
         }
     }
@@ -935,7 +943,7 @@ impl Verbs {
             // End any restored try that was already due before restore started so it cannot be
             // sent and acted on ahead of the first deadline sweep.
             if let Some(shared) = shared.upgrade() {
-                verbs.pass_time(&shared);
+                verbs.pass_time(&shared, now_ms());
             }
             for use_id in in_flight {
                 if let Some(state) = verbs.state().as_ref()
@@ -1540,7 +1548,7 @@ impl Verbs {
             if !drained {
                 continue;
             }
-            self.pass_time(&shared);
+            self.pass_time(&shared, now_ms());
             drop(carrying);
             self.round.end(begun);
         }
@@ -1557,6 +1565,9 @@ impl Verbs {
         let next = state
             .bindings
             .next_deadline_at_ms()
+            .into_iter()
+            .chain(state.underway.values().filter_map(Underway::resend_until_ms))
+            .min()
             .map_or(IDLE, |at_ms| Duration::from_millis(at_ms.saturating_sub(now_ms()).max(20)));
         let next = if behind { next.min(store::RETRY_AFTER) } else { next };
         sync_at.map_or(next, |at| next.min(at.saturating_duration_since(clock::machine_now())))
@@ -1569,10 +1580,21 @@ impl Verbs {
         }
     }
 
-    /// Ends each try whose deadline has passed, and forgets what has been kept long enough.
-    fn pass_time(self: &Arc<Self>, shared: &Arc<Shared>) {
+    /// Ends lost posts past their resend window and tries past their deadlines.
+    fn pass_time(self: &Arc<Self>, shared: &Arc<Shared>, now_ms: u64) {
+        let lost_posts: Vec<_> = self
+            .state()
+            .as_ref()
+            .into_iter()
+            .flat_map(|state| &state.underway)
+            .filter(|(_, underway)| underway.resend_until_ms().is_some_and(|until| now_ms >= until))
+            .map(|(use_id, _)| use_id.clone())
+            .collect();
+        for use_id in lost_posts {
+            self.work_ended(shared, &use_id, Ending::unknown(Reason::Interrupted));
+        }
+
         let pass = |state: &mut State| {
-            let now_ms = now_ms();
             let sent_far: Vec<(UseId, u32)> = state
                 .bindings
                 .iter()
@@ -2209,6 +2231,88 @@ mod tests {
 
         let mut answering = Underway::AtHome { first_sent_at_ms: sent_at_ms, lost: None };
         assert!(answering.ask_again(sent_at_ms).is_none());
+    }
+
+    #[test]
+    fn a_lost_linked_post_ends_at_the_resend_limit_even_with_the_largest_deadline() {
+        let (verbs, directory) = serving("lost-post");
+        let verbs = Arc::new(verbs);
+        let (shared, _events) = session(&directory.join("s.json"));
+        let intent = Intent::Post {
+            about: None,
+            to: Vec::new(),
+            group: Some("g@far".into()),
+            between: Vec::new(),
+            body: "sent to the group's home".into(),
+            delivery: None,
+            options: Vec::new(),
+            recommended: None,
+            no_reply: false,
+            raised: None,
+            program: Some(Box::new(host::ProgramPost { author: "@human".into(), answering: None })),
+            guards: host::Guards::default(),
+        };
+        let call = Call {
+            caller: Caller::Program { name: "lookout".into() },
+            operation: "lost".into(),
+            work: intent.work(),
+            acting: HERE.into(),
+            give_up_after_ms: u64::MAX,
+            fresh: fresh_use(),
+        };
+        let closes_at_ms = now_ms();
+        let (hearing, arrival) = {
+            let mut state = verbs.state();
+            let state = state.as_mut().unwrap();
+            let (calling, use_id) = state.bind(call.clone(), intent.clone(), true, false);
+            let use_id = use_id.unwrap();
+            let change = state.bindings.send(&use_id);
+            let [Effect::SendTry { try_number, deadline_at_ms, .. }] = change.effects.as_slice()
+            else {
+                panic!("expected a sent try");
+            };
+            assert_eq!(*deadline_at_ms, u64::MAX);
+            let arrival = Arrival {
+                use_id,
+                try_number: *try_number,
+                deadline_at_ms: *deadline_at_ms,
+                asker: HERE.into(),
+            };
+            assert_eq!(state.records.on_try(&arrival, closes_at_ms), Tried::TakeUp);
+            assert!(state.records.started(&arrival.use_id));
+            state.underway.insert(
+                arrival.use_id.clone(),
+                Underway::AtHome {
+                    first_sent_at_ms: closes_at_ms - ASKED_AGAIN_FOR_MS,
+                    lost: Some(Lost::ByProgram),
+                },
+            );
+            (calling.hearing.unwrap(), arrival)
+        };
+
+        assert_eq!(verbs.until_next_deadline(), Duration::from_millis(20));
+        verbs.pass_time(&shared, closes_at_ms - 1);
+        assert_eq!(hearing.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        verbs.pass_time(&shared, closes_at_ms);
+        let ending = Ending::unknown(Reason::Interrupted);
+        assert_eq!(hearing.try_recv(), Ok(Heard::Ended(ending.clone())));
+        {
+            let mut state = verbs.state();
+            let state = state.as_mut().unwrap();
+            assert!(!state.underway.contains_key(&arrival.use_id));
+            assert_eq!(
+                state.records.get(&arrival.use_id).unwrap().standing,
+                zeno_verbs::acting::Standing::Ended(ending.clone()),
+            );
+            let retry = Call { give_up_after_ms: 100, ..call };
+            let (repeated, new_use) = state.bind(retry, intent, true, false);
+            assert!(!repeated.joined);
+            assert!(new_use.is_none());
+            assert_eq!(repeated.called.ending, Some(ending.again()));
+        }
+        drop(shared);
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

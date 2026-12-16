@@ -946,6 +946,11 @@ was asked. `plugin.run_action` is carried today, but arrives without who called 
 A program's post is the exception: the daemon asked makes it, since no machine may post as another
 machine's person, and the machine that runs the `about` pane checks the guards on it.
 
+If the group's home never answers a post, the daemon can resend it while the home still
+remembers the operation ID. After 47 hours from the first send, a lost post ends as
+`unknown` with `interrupted`, even if the caller's deadline has yet to pass. A repeat
+under the same retained operation ID returns that ending.
+
 Two linked daemons can be different builds: a daemon that is already running is adopted as it is,
 and replaced only when a newer app takes over its panes. So:
 
