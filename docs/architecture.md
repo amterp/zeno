@@ -1477,9 +1477,10 @@ round trips with no time to draw. `LatestRequestSender` keeps one request in fli
 only the latest; when the answer arrives, that remembered request goes next. The final position
 is always sent. Discrete operations such as New Tab keep every request instead.
 
-**Input never waits at all.** Every keystroke, click and paste goes to the daemon on the input connection, which is
-never answered: events queue for a writer thread, and a queue full enough to mean the daemon has stopped reading drops
-an event rather than freezing the window (`zeno-daemon-client`'s `input`).
+**Keystrokes, clicks and pastes never wait for the daemon.** They queue for the input connection's writer thread.
+If its queue fills, it drops events so the window keeps responding. Since daemon protocol 1.25, the window also
+queues immediate `pane send` requests on that connection, in order with keyboard input and pasted image paths.
+Only the command's caller waits for the daemon's answer.
 
 ## Messages between agents
 

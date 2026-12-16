@@ -2,13 +2,13 @@
 //! actions, `zeno open` URL context, and SSH port forwards.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use zeno_core::canvas::{self, CanvasDocument, CanvasInfo, CanvasKind, CanvasRead};
 use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_core::input::{ImageInput, InputEvent, PaneInputSettings};
+use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
 use zeno_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
 use zeno_core::mirror::backend::{PaneId, PluginAction, PluginPaneUse, TabId};
 use zeno_core::mirror::{Health, Mirror};
@@ -17,6 +17,7 @@ use zeno_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
 use zeno_core::plugin_action::{
     ActionMenu, ActionMenuContext, ActionRunOn, ActionTab, ActionWindow,
 };
+use zeno_daemon_client::follow::Connection;
 
 use crate::ffi;
 use crate::proto::{
@@ -112,6 +113,13 @@ pub(crate) fn is_open_as(daemon: &DaemonId, pane: &PaneId, reopened_after: Optio
         let mirror = poison::lock(&backend.mirror, "mirror");
         mirror.pane(pane).is_some_and(|pane| pane.episodes.reopened_after == reopened_after)
     })
+}
+
+pub(crate) fn image_queued_inputs(daemon: &DaemonId, pane: &PaneId) -> usize {
+    poison::lock(&SESSION, "session")
+        .backends
+        .get(daemon)
+        .map_or(0, |backend| backend.images.queued_inputs(pane))
 }
 
 /// Cancels the uploads into panes of `daemon` that have closed, reopened in their place or not.
@@ -725,7 +733,7 @@ pub(crate) fn send_to_pane(
     enter: bool,
     force: bool,
 ) -> Result<(), Refusal> {
-    let (channel, input, answers_sends, check_canonical) = {
+    let (channel, images, connection, ordered, answers_sends, check_canonical) = {
         let session = poison::lock(&SESSION, "session");
         let backend = session.backends.get(daemon).ok_or_else(|| {
             Refusal::Declined(format!(
@@ -738,8 +746,8 @@ pub(crate) fn send_to_pane(
                  closed while this was in flight."
             )));
         }
-        let speaks =
-            backend.follower.connection().control().map(|control| control.welcome().protocol);
+        let connection = backend.follower.connection();
+        let speaks = connection.control().map(|control| control.welcome().protocol);
         let older_than = |since: u32, what: &str| {
             speaks.as_ref().and_then(|protocol| {
                 zeno_daemon_proto::version::too_old(
@@ -759,8 +767,10 @@ pub(crate) fn send_to_pane(
         {
             return Err(Refusal::Declined(refused));
         }
-        // Typing held behind an image paste is released on the unanswered input stream.
-        let holds_image = backend.images.holds(pane);
+        let ordered = speaks.is_some()
+            && older_than(zeno_daemon_proto::version::INPUT_SEND_ANSWERS, "answer ordered input")
+                .is_none();
+        let holds_image = !ordered && backend.images.holds(pane);
         let answers_sends = speaks.is_some()
             && older_than(zeno_daemon_proto::version::SENDS_ANSWERED, "answer a send").is_none()
             && !holds_image;
@@ -786,21 +796,85 @@ pub(crate) fn send_to_pane(
         }
         (
             Arc::clone(&backend.channel),
-            Arc::clone(&backend.input),
+            Arc::clone(&backend.images),
+            connection,
+            ordered,
             answers_sends,
             !force && unguarded.is_none(),
         )
     };
+    if ordered {
+        return send_ordered(
+            daemon,
+            pane,
+            &images,
+            connection,
+            InputEvent::Send { text, keys, enter },
+            check_canonical,
+        );
+    }
     if answers_sends {
         return channel.send(pane, text, keys, enter, check_canonical);
     }
-    input.send(pane, InputEvent::Send { text, keys, enter }).map_err(|not_sent| {
-        Refusal::Declined(format!(
-            "nothing was sent to {pane}: {not_sent}. The window reconnects to a daemon on its \
-             own; `zeno window` says whether {daemon} is connected, and sending again once it \
-             is sends it once."
-        ))
-    })
+    images
+        .send(pane, InputEvent::Send { text, keys, enter })
+        .map_err(|why| input_not_sent(daemon, pane, why))
+}
+
+fn send_ordered(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    images: &ImageInput,
+    connection: Arc<Connection>,
+    input: InputEvent,
+    check_canonical: bool,
+) -> Result<(), Refusal> {
+    let within = connection.patience();
+    let (queued, dispatched) = mpsc::sync_channel(1);
+    let not_sent = |why| input_not_sent(daemon, pane, why);
+    images
+        .send_answered(pane, input, move |pane, event| {
+            let InputEvent::Send { text, keys, enter } = event else {
+                unreachable!("only a send needs an answer")
+            };
+            let typing = zeno_daemon_proto::input_event::Send { text, keys, enter };
+            let _ = queued.try_send(connection.ask_input_send(pane, typing, check_canonical));
+            Ok(())
+        })
+        .map_err(not_sent)?;
+    let pending = dispatched
+        .recv_timeout(within)
+        .map_err(|why| match why {
+            mpsc::RecvTimeoutError::Disconnected => Refusal::Declined(format!(
+                "the input held behind a paste into pane {pane} was discarded; nothing was sent"
+            )),
+            mpsc::RecvTimeoutError::Timeout => Refusal::Unanswered {
+                detail: format!(
+                    "the send to pane {pane} was held behind a paste and may still be typed"
+                ),
+                made: None,
+            },
+        })?
+        .map_err(not_sent)?;
+    let answer = pending.wait(within).map_err(|_| Refusal::Unanswered {
+        detail: format!(
+            "the daemon {daemon} did not answer the send to pane {pane}; it may have been sent"
+        ),
+        made: None,
+    })?;
+    match answer.outcome() {
+        zeno_daemon_proto::Outcome::Done | zeno_daemon_proto::Outcome::AlreadySo => Ok(()),
+        zeno_daemon_proto::Outcome::NotThere => Err(Refusal::NotThere(answer.reason)),
+        _ => Err(Refusal::Declined(answer.reason)),
+    }
+}
+
+fn input_not_sent(daemon: &DaemonId, pane: &PaneId, why: NotSent) -> Refusal {
+    Refusal::Declined(format!(
+        "nothing was sent to {pane}: {why}. The window reconnects to a daemon on its \
+         own; `zeno window` says whether {daemon} is connected, and sending again once it \
+         is sends it once."
+    ))
 }
 
 /// Has the daemon holding `pane` hold `text` until its agent is idle at an empty prompt, and then

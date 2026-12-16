@@ -337,26 +337,34 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     let Some(response::Payload::ImagePastePrepared(prepared)) = prepared.payload else {
         panic!("preparing the remote image answered {prepared:?}");
     };
-    assert_ok(&dialed(
-        &socket,
-        request::Payload::SendToPane(SendToPane {
-            pane_id: pane,
-            daemon_id: "devenv".into(),
-            text: "AFTER".into(),
-            enter: true,
-            ..SendToPane::default()
-        }),
-    ));
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.resize(5 << 20, 0x55);
-    assert_ok(&dialed(
-        &socket,
-        request::Payload::PasteImage(zeno::proto::PasteImage {
-            upload_id: prepared.upload_id,
-            png: png.clone(),
-            error: String::new(),
-        }),
-    ));
+    std::thread::scope(|scope| {
+        let sent = scope.spawn(|| {
+            dialed(
+                &socket,
+                request::Payload::SendToPane(SendToPane {
+                    pane_id: pane.clone(),
+                    daemon_id: "devenv".into(),
+                    text: "AFTER".into(),
+                    enter: true,
+                    ..SendToPane::default()
+                }),
+            )
+        });
+        until_some("the remote send to queue behind the image", || {
+            (zeno::testing::image_queued_inputs("devenv", &pane) > 0).then_some(())
+        });
+        assert_ok(&dialed(
+            &socket,
+            request::Payload::PasteImage(zeno::proto::PasteImage {
+                upload_id: prepared.upload_id,
+                png: png.clone(),
+                error: String::new(),
+            }),
+        ));
+        assert_ok(&sent.join().unwrap());
+    });
     let received = until_some("the remote path to precede held typing", || {
         let text = over_ssh(&host, &options, &format!("cat {heard}"));
         text.ends_with("AFTER\r").then_some(text)

@@ -18,6 +18,7 @@ pub enum ImagePasteError {
 
 type Finished = Box<dyn FnOnce(Result<(), ImagePasteError>) + Send>;
 type Stop = Box<dyn FnOnce() + Send>;
+type Dispatch = Box<dyn FnOnce(&PaneId, InputEvent) -> Result<(), NotSent> + Send>;
 /// Whether a pane is open now as reopened after the close given, or never reopened for `None`.
 type IsOpenAs = Box<dyn Fn(&PaneId, Option<u64>) -> bool + Send + Sync>;
 
@@ -68,9 +69,23 @@ struct Held {
     /// The pane's `reopened_after` when the upload began. A reopened pane keeps its name, and
     /// this tells the pane the upload is for from the one that took its place.
     reopened_after: Option<u64>,
-    input: VecDeque<InputEvent>,
+    input: VecDeque<QueuedInput>,
     bytes: usize,
     finished: Finished,
+}
+
+struct QueuedInput {
+    event: InputEvent,
+    dispatch: Option<Dispatch>,
+}
+
+impl QueuedInput {
+    fn dispatch(self, pane: &PaneId, sink: &dyn InputSink) -> Result<(), NotSent> {
+        match self.dispatch {
+            Some(dispatch) => dispatch(pane, self.event),
+            None => sink.send(pane, self.event),
+        }
+    }
 }
 
 impl Held {
@@ -201,6 +216,22 @@ impl ImageInput {
         poison::lock(&self.state, "image input").held.contains_key(pane)
     }
 
+    #[doc(hidden)]
+    pub fn queued_inputs(&self, pane: &PaneId) -> usize {
+        poison::lock(&self.state, "image input").held.get(pane).map_or(0, |held| held.input.len())
+    }
+
+    /// Holds an answered send in the same order as keystrokes. `dispatch` can queue it for the
+    /// daemon, but must return without waiting for its answer.
+    pub fn send_answered(
+        &self,
+        pane: &PaneId,
+        event: InputEvent,
+        dispatch: impl FnOnce(&PaneId, InputEvent) -> Result<(), NotSent> + Send + 'static,
+    ) -> Result<(), NotSent> {
+        self.send_held(pane, QueuedInput { event, dispatch: Some(Box::new(dispatch)) })
+    }
+
     pub fn forget(&self, pane: &PaneId) {
         let held = poison::lock(&self.state, "image input").held.remove(pane);
         if let Some(held) = held {
@@ -239,18 +270,13 @@ impl ImageInput {
         }
     }
 
-    fn release(&self, pane: &PaneId, input: VecDeque<InputEvent>) {
+    fn release(&self, pane: &PaneId, input: VecDeque<QueuedInput>) {
         for event in input {
-            let _ = self.sink.send(pane, event);
+            let _ = event.dispatch(pane, self.sink.as_ref());
         }
     }
-}
 
-impl InputSink for ImageInput {
-    fn send(&self, pane: &PaneId, event: InputEvent) -> Result<(), NotSent> {
-        if !held_input(&event) {
-            return self.sink.send(pane, event);
-        }
+    fn send_held(&self, pane: &PaneId, input: QueuedInput) -> Result<(), NotSent> {
         let held =
             poison::lock(&self.state, "image input").held.get(pane).map(|held| held.upload.id);
         // Typed into the pane open now, which is not the one a closed pane's upload was for.
@@ -261,18 +287,18 @@ impl InputSink for ImageInput {
         }
         let mut state = poison::lock(&self.state, "image input");
         let Some(held) = state.held.get_mut(pane) else {
-            return self.sink.send(pane, event);
+            return input.dispatch(pane, self.sink.as_ref());
         };
-        let bytes = input_bytes(&event);
-        let interrupted = interrupts(&event);
+        let bytes = input_bytes(&input.event);
+        let interrupted = interrupts(&input.event);
         if !interrupted && held.input.len() < HELD_EVENTS && held.bytes + bytes <= HELD_BYTES {
             held.bytes += bytes;
-            held.input.push_back(event);
+            held.input.push_back(input);
             return Ok(());
         }
         let held = state.held.remove(pane).expect("the upload was found");
         self.release(pane, held.input);
-        let sent = self.sink.send(pane, event);
+        let sent = input.dispatch(pane, self.sink.as_ref());
         drop(state);
         held.upload.cancellation.cancel();
         let reason = if interrupted {
@@ -284,6 +310,15 @@ impl InputSink for ImageInput {
         };
         (held.finished)(Err(reason));
         sent
+    }
+}
+
+impl InputSink for ImageInput {
+    fn send(&self, pane: &PaneId, event: InputEvent) -> Result<(), NotSent> {
+        if !held_input(&event) {
+            return self.sink.send(pane, event);
+        }
+        self.send_held(pane, QueuedInput { event, dispatch: None })
     }
 
     fn description(&self) -> &str {

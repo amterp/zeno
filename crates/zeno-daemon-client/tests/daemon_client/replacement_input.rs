@@ -347,10 +347,11 @@ fn input_opened_again_to_a_daemon_that_does_not_answer_waits_for_a_reconnect() {
     let mut daemon = Daemon::start_built();
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     let relayed = Relayed::follow(&daemon, Duration::from_secs(1));
+    // The receipt reader can reconnect as soon as the retiring daemon closes input.
+    relayed.pump.silences_next_control.store(true, Ordering::Release);
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 
-    relayed.pump.silences_next_control.store(true, Ordering::Release);
     relayed.until_input_is_back();
     assert!(!relayed.pump.silences_next_control.load(Ordering::Acquire), "nobody asked the daemon");
     until("the window to reconnect", || relayed.snapshots() >= 2, ());

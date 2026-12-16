@@ -207,6 +207,22 @@ impl Connection {
         }
     }
 
+    pub fn ask_input_send(
+        &self,
+        pane: &PaneId,
+        send: proto::input_event::Send,
+        check_canonical: bool,
+    ) -> Result<crate::input::PendingSend, NotSent> {
+        let input = lock(&self.input);
+        if self.input_waits_for.load(Ordering::Acquire) != 0 {
+            return Err(NotSent::NotConnected);
+        }
+        match input.as_ref() {
+            Some(input) if input.is_open() => input.ask_send(pane.as_str(), send, check_canonical),
+            _ => Err(NotSent::NotConnected),
+        }
+    }
+
     pub fn input_ready(&self) -> bool {
         let input = lock(&self.input);
         self.input_waits_for.load(Ordering::Acquire) == 0

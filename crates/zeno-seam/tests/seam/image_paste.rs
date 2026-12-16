@@ -4,15 +4,18 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
 use zeno::proto::Response;
 use zeno::proto::{FocusPane, PasteImage, PrepareImagePaste, SendToPane, request, response};
-use zeno::testing::is_open_as;
+use zeno::testing::{image_queued_inputs, is_open_as};
 use zeno_core::input::image::quoted_image_path;
 use zeno_daemon_proto::Outcome;
 use zeno_daemon_proto::connection;
-use zeno_daemon_proto::pane_request;
-use zeno_harness::requests::{close_request, create, expect, in_new_tab, make, pane, until_text};
-use zeno_harness::{Daemon, until};
+use zeno_daemon_proto::{pane_request, session_request};
+use zeno_harness::requests::{
+    close_request, create, expect, in_new_tab, make, pane, session, until_text,
+};
+use zeno_harness::{Daemon, PATIENCE, until};
 use zeno_harness::{Pump, Relay};
 
 use super::held_notices::{HeldNotices, wait_if_held};
@@ -61,12 +64,31 @@ pub(super) fn capture(daemon: &Daemon, pane: &str) -> std::path::PathBuf {
 }
 
 fn send(pane: &str, text: &str, enter: bool) {
-    assert_ok(&answer(request::Payload::SendToPane(SendToPane {
+    assert_ok(&send_text(pane, text, enter));
+}
+
+fn send_text(pane: &str, text: &str, enter: bool) -> Response {
+    answer(request::Payload::SendToPane(SendToPane {
         pane_id: pane.into(),
         text: text.into(),
         enter,
         ..SendToPane::default()
-    })));
+    }))
+}
+
+fn send_behind_paste(pane: &'static str, text: &'static str, enter: bool) -> JoinHandle<Response> {
+    let send = std::thread::spawn(move || send_text(pane, text, enter));
+    until("the send to queue behind the paste", || image_queued_inputs("local", pane) > 0, ());
+    send
+}
+
+fn refused(send: JoinHandle<Response>, reason: &str) {
+    let response = send.join().unwrap();
+    assert!(
+        matches!(&response.payload, Some(response::Payload::Failure(failure))
+        if failure.reason.contains(reason)),
+        "{response:?}"
+    );
 }
 
 fn until_durable(daemon: &Daemon, pane: &str) {
@@ -90,7 +112,7 @@ fn image_completion_uses_its_original_pane_and_precedes_held_typing() {
         daemon_id: "local".into(),
     })));
     let id = prepare();
-    send("p1", "AFTER", true);
+    let held_send = send_behind_paste("p1", "AFTER", true);
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         pane_id: "p2".into(),
         daemon_id: "local".into(),
@@ -110,6 +132,7 @@ fn image_completion_uses_its_original_pane_and_precedes_held_typing() {
         upload_id: id,
         error: String::new(),
     })));
+    assert_ok(&held_send.join().unwrap());
     let cache = daemon.socket_path().with_extension("images");
     until(
         "the uploaded path and typing to arrive",
@@ -129,18 +152,66 @@ fn image_completion_uses_its_original_pane_and_precedes_held_typing() {
 }
 
 #[test]
+fn a_send_released_after_an_image_returns_the_daemons_refusal() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        pane_request::Create {
+            command: Some(format!(
+                "{}; printf ready; exec sleep 120",
+                zeno_harness::stty("raw -echo")
+            )),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    until_text(&mut control, "p1", "ready");
+    let mut filling = zeno_harness::Input::connect(daemon.socket_path());
+    let line = "x".repeat(256);
+    for _ in 0..4096 {
+        filling.send(
+            "p1",
+            zeno_daemon_proto::input_event::Input::Send(zeno_daemon_proto::input_event::Send {
+                text: line.clone(),
+                ..Default::default()
+            }),
+        );
+    }
+    expect(
+        &mut control,
+        session(session_request::Request::FollowLog(session_request::FollowLog { after: None })),
+        Outcome::Done,
+    );
+    let dropped = r#""event":"daemon.input.dropped""#;
+    let lines = control.logged_until(dropped, PATIENCE);
+    assert!(lines.iter().any(|line| line.line.contains(dropped)), "the pane's queue stayed open");
+
+    open_on(&daemon, "");
+    let id = prepare();
+    let held_send = send_behind_paste("p1", "one more", false);
+    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
+        upload_id: id,
+        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+        error: String::new(),
+    })));
+    refused(held_send, "stopped reading its input");
+}
+
+#[test]
 fn failed_conversion_releases_return_and_allows_the_next_image() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
     let heard = capture(&daemon, "p1");
     open_on(&daemon, "");
     let id = prepare();
-    send("p1", "draft", true);
+    let held_send = send_behind_paste("p1", "draft", true);
     assert_ok(&answer(request::Payload::PasteImage(PasteImage {
         upload_id: id,
         error: "conversion failed".into(),
         png: Vec::new(),
     })));
+    assert_ok(&held_send.join().unwrap());
     until(
         "the failed paste to release typing",
         || std::fs::read(&heard).is_ok_and(|bytes| bytes == b"draft\r"),
@@ -164,7 +235,7 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
     *IMAGE_FINISHED.lock().unwrap() = None;
     zeno::ffi::zeno_set_event_callback(Some(image_status));
     let id = prepare();
-    send("image-restart-shell", "OLD_DRAFT", true);
+    let held_send = send_behind_paste("image-restart-shell", "OLD_DRAFT", true);
     until_durable(&daemon, "image-restart-shell");
     daemon.kill();
     daemon.restart();
@@ -188,6 +259,7 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
         || IMAGE_FINISHED.lock().unwrap().is_some(),
         || "no completed image status".into(),
     );
+    refused(held_send, "discarded");
     assert_ok(&answer(request::Payload::PasteImage(PasteImage {
         upload_id: id,
         png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
@@ -218,7 +290,7 @@ fn an_image_converted_before_the_window_acts_on_a_restart_is_discarded_with_its_
     *IMAGE_FINISHED.lock().unwrap() = None;
     zeno::ffi::zeno_set_event_callback(Some(image_status));
     let id = prepare();
-    send("image-restart-shell", "OLD_DRAFT", true);
+    let held_send = send_behind_paste("image-restart-shell", "OLD_DRAFT", true);
     until_durable(&daemon, "image-restart-shell");
     let held = HeldNotices::at_a_bell(&daemon, "p2");
     daemon.kill();
@@ -241,6 +313,7 @@ fn an_image_converted_before_the_window_acts_on_a_restart_is_discarded_with_its_
         || "no completed image status".into(),
     );
     assert_eq!(*IMAGE_FINISHED.lock().unwrap(), Some(String::new()), "the paste was not discarded");
+    refused(held_send, "discarded");
     assert!(
         !daemon.socket_path().with_extension("images").exists(),
         "the image was stored on the restarted daemon"
@@ -336,7 +409,7 @@ fn an_upload_blocked_on_writes_does_not_block_another_panes_input() {
         || gate.state.lock().unwrap().0,
         || "the image connection has not dialed".into(),
     );
-    send("p1", "AFTER", true);
+    let held_send = send_behind_paste("p1", "AFTER", true);
     send("p2", "OTHER", false);
     until(
         "the other pane to receive input while the upload cannot write",
@@ -345,6 +418,7 @@ fn an_upload_blocked_on_writes_does_not_block_another_panes_input() {
     );
     assert_eq!(std::fs::read(&first).unwrap(), b"");
     drop(release);
+    assert_ok(&held_send.join().unwrap());
     until(
         "the image path and typing to arrive after writes resume",
         || {
@@ -391,7 +465,9 @@ fn prepare_in(pane: &str) -> Response {
 /// Begins an image paste into a capturing shell, then closes and reopens that shell while the
 /// window acts on nothing its daemon says, until its record holds the reopened pane. The window
 /// then knows of the reopen but has not acted on the close.
-fn paste_across_a_reopen(daemon: &Daemon) -> (u64, std::path::PathBuf, HeldNotices) {
+fn paste_across_a_reopen(
+    daemon: &Daemon,
+) -> (u64, std::path::PathBuf, HeldNotices, JoinHandle<Response>) {
     capture(daemon, REOPENED);
     until_durable(daemon, REOPENED);
     open_on(daemon, "");
@@ -402,7 +478,7 @@ fn paste_across_a_reopen(daemon: &Daemon) -> (u64, std::path::PathBuf, HeldNotic
         other => panic!("preparing the image answered {other:?}"),
     };
     // A draft for the pane that closes, which its shell would run on reaching the new one.
-    send(REOPENED, "OLD_DRAFT", true);
+    let held_send = send_behind_paste(REOPENED, "OLD_DRAFT", true);
     let held = HeldNotices::at_a_bell(daemon, "p2");
     expect(&mut daemon.connect(), close_request(REOPENED), Outcome::Done);
     let reopen = pane(pane_request::Request::Reopen(pane_request::Reopen {
@@ -427,7 +503,7 @@ fn paste_across_a_reopen(daemon: &Daemon) -> (u64, std::path::PathBuf, HeldNotic
         ),
     );
     until_text(&mut daemon.connect(), REOPENED, "REOPENED");
-    (id, captured, held)
+    (id, captured, held, held_send)
 }
 
 /// Ends the paste begun before the reopen with `error`, none for a converted image, and checks
@@ -436,9 +512,10 @@ fn paste_across_a_reopen(daemon: &Daemon) -> (u64, std::path::PathBuf, HeldNotic
 fn end_the_closed_panes_paste(error: &str) {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
-    let (id, captured, held) = paste_across_a_reopen(&daemon);
+    let (id, captured, held, held_send) = paste_across_a_reopen(&daemon);
 
     send(REOPENED, "AFTER", false);
+    refused(held_send, "discarded");
     until(
         "typing to reach the reopened pane",
         || std::fs::read(&captured).is_ok_and(|bytes| bytes.ends_with(b"AFTER")),
@@ -483,12 +560,13 @@ fn a_failed_image_for_a_pane_that_closed_does_not_release_its_draft_into_the_reo
 fn a_close_acted_on_late_keeps_an_image_pasted_into_the_reopened_pane() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
-    let (_closed, captured, held) = paste_across_a_reopen(&daemon);
+    let (_closed, captured, held, held_send) = paste_across_a_reopen(&daemon);
 
     let prepared = prepare_in(REOPENED);
     let Some(response::Payload::ImagePastePrepared(prepared)) = prepared.payload else {
         panic!("the reopened pane refused an image: {prepared:?}");
     };
+    refused(held_send, "discarded");
     *P3_RANG.lock().unwrap() = false;
     make(&mut daemon.connect(), create("p3", in_new_tab("t3")));
     daemon.type_into("p3", r"printf '\a'");

@@ -883,23 +883,7 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
         keys: send.keys.clone(),
         enter: send.enter,
     };
-    let input = match crate::input::sent_input(&typing) {
-        Ok(input) => input,
-        Err(refusal) => return Reply::refused(format!("{refusal}; nothing was sent")),
-    };
-    let io = match shared.lock().pane_io(&send.pane) {
-        Ok(io) => io,
-        Err(refused) => return refused,
-    };
-    if send.check_canonical
-        && let Err(refusal) = crate::input::check_canonical_send(&send.pane, &io, &send.text)
-    {
-        return Reply::refused(format!("{refusal} Use --force to send without checking."));
-    }
-    match crate::input::typed_into(shared, &send.pane, &io, input) {
-        Ok(()) => Reply::done(),
-        Err(refusal) => Reply::refused(refusal),
-    }
+    crate::input::send_answered(shared, &send.pane, &typing, send.check_canonical)
 }
 
 /// A send held until the pane's agent is idle at an empty prompt, answered once it is held.

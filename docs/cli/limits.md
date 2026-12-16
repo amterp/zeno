@@ -258,9 +258,10 @@ discard a line whole and Linux can truncate it even when the screen echoes the t
 reading in raw mode keep the usual send limit.
 
 The check covers lines in the supplied text. A partial line already waiting in the terminal
-can still contribute to an overflow. If an older daemon cannot check canonical mode, or a pane
-is holding input behind an image paste, a potentially oversized send needs `--force` or a retry
-after the upgrade or image paste.
+can still contribute to an overflow. A current daemon checks sends queued behind an image paste
+when the paste releases them. An older daemon that cannot check canonical mode needs `--force`
+or an upgrade for potentially oversized sends. An older daemon that checks only immediate sends
+needs the paste to finish first, or `--force`.
 
 Each compaction focus and follow-up prompt accepts up to 64 KiB. A focus must fit on one line.
 Multiline follow-ups require the agent to enable bracketed paste.

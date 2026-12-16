@@ -187,6 +187,11 @@ pub fn is_open_as(daemon: &str, pane: &str, reopened_after: Option<u64>) -> bool
     session::is_open_as(&DaemonId::new(daemon), &PaneId::new(pane), reopened_after)
 }
 
+/// Input queued until an image or file paste releases it.
+pub fn image_queued_inputs(daemon: &str, pane: &str) -> usize {
+    session::image_queued_inputs(&DaemonId::new(daemon), &PaneId::new(pane))
+}
+
 /// How many callers are watching agent states right now.
 ///
 /// For a test proving that a caller who hangs up is let go. Nothing else reads it: a watch whose

@@ -49,25 +49,33 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 break;
             }
         };
+        if let Some(input_event::Input::AnsweredSend(asked)) = event.input {
+            // Close a connection that cannot answer so the follower can replace it.
+            let Some(sender) = receipts.get_or_insert_with(|| input_answers(&stream)) else {
+                break;
+            };
+            let reply = asked.send.as_ref().map_or_else(Reply::unsupported, |send| {
+                send_answered(shared, &event.pane, send, asked.check_canonical)
+            });
+            let _ = sender.try_send(proto::InputWritten {
+                pane: event.pane,
+                send_answer: Some(proto::Answer {
+                    id: asked.request_id,
+                    outcome: reply.outcome.into(),
+                    reason: reply.reason,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            continue;
+        }
         let Some(input) = event.input.and_then(input_of) else {
             continue;
         };
         let receipt = if let Some(sent_at_ns) = event.sent_at_ns
             && matches!(input, Input::Key(_) | Input::Bound(_) | Input::Paste { .. } | Input::Reset)
         {
-            let sender = receipts.get_or_insert_with(|| match open_receipts(&stream) {
-                Ok(sender) => Some(sender),
-                Err(error) => {
-                    log::warn(
-                        "daemon.input.receipts_failed",
-                        fields! {
-                            "error" => error,
-                            "impact" => "the app cannot tell which keystrokes reached their panes",
-                        },
-                    );
-                    None
-                }
-            });
+            let sender = receipts.get_or_insert_with(|| input_answers(&stream));
             sender.as_ref().map(|sender| Receipt { sender: Arc::downgrade(sender), sent_at_ns })
         } else {
             None
@@ -106,6 +114,22 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
     log::info("daemon.input.closed", fields! { "client" => client });
 }
 
+fn input_answers(stream: &UnixStream) -> Option<Arc<SyncSender<proto::InputWritten>>> {
+    match open_receipts(stream) {
+        Ok(sender) => Some(sender),
+        Err(error) => {
+            log::warn(
+                "daemon.input.receipts_failed",
+                fields! {
+                    "error" => error,
+                    "impact" => "the app cannot receive input receipts or send answers",
+                },
+            );
+            None
+        }
+    }
+}
+
 fn open_receipts(stream: &UnixStream) -> std::io::Result<Arc<SyncSender<proto::InputWritten>>> {
     let mut stream = stream.try_clone()?;
     let (send, receive) = mpsc::sync_channel(1024);
@@ -133,6 +157,7 @@ impl Receipt {
             let _ = sender.try_send(proto::InputWritten {
                 pane: pane.to_string(),
                 sent_at_ns: self.sent_at_ns,
+                send_answer: None,
             });
         }
     }
@@ -204,7 +229,7 @@ pub(crate) fn input_of(input: input_event::Input) -> Option<Input> {
             perform::Action::Reset(_) => Some(Input::Reset),
             perform::Action::ClearScreen(_) => Some(Input::ClearScreen { key: key.map(owned_key) }),
         },
-        Event::Perform(input_event::Perform { action: None, .. }) => None,
+        Event::AnsweredSend(_) | Event::Perform(input_event::Perform { action: None, .. }) => None,
     }
 }
 
@@ -261,6 +286,30 @@ pub(crate) fn check_canonical_send(pane: &str, io: &PaneIo, text: &str) -> Resul
         ));
     }
     Ok(())
+}
+
+/// Queues an immediate send for either window connection, with the same guard and refusal.
+pub(crate) fn send_answered(
+    shared: &Shared,
+    pane: &str,
+    send: &input_event::Send,
+    check_canonical: bool,
+) -> Reply {
+    let input = match sent_input(send) {
+        Ok(input) => input,
+        Err(refusal) => return Reply::refused(format!("{refusal}; nothing was sent")),
+    };
+    let io = match shared.lock().pane_io(pane) {
+        Ok(io) => io,
+        Err(refused) => return refused,
+    };
+    if check_canonical && let Err(refusal) = check_canonical_send(pane, &io, &send.text) {
+        return Reply::refused(format!("{refusal} Use --force to send without checking."));
+    }
+    match typed_into(shared, pane, &io, input) {
+        Ok(()) => Reply::done(),
+        Err(refusal) => Reply::refused(refusal),
+    }
 }
 
 pub(crate) fn typed_into(
