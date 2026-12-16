@@ -62,6 +62,7 @@ fn a_window_writes_down_what_it_is_showing() {
     );
     let second = tab_shown().expect("just waited for it");
 
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the window wrote no arrangement to {}: {e}", state.display()));
 
@@ -165,6 +166,7 @@ fn a_window_reopens_each_saved_tab_once() {
 
     // And what it writes down says the same, which is what stops a window that has done this
     // once from doing it worse every launch after.
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the second window wrote no arrangement: {e}"));
     assert_eq!(
@@ -206,6 +208,7 @@ fn an_arrangement_naming_one_tab_twice_opens_it_once() {
     forget_the_view();
     zeno::ffi::zeno_set_event_callback(Some(note));
 
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state).expect("the first window wrote an arrangement");
     let (head, region) = written
         .split_once("[[region]]")
@@ -231,6 +234,7 @@ fn an_arrangement_naming_one_tab_twice_opens_it_once() {
 
     // And the file is left holding one, so the window heals rather than staying one launch
     // away from doing this again.
+    zeno::testing::flush_arrangements();
     let after = std::fs::read_to_string(&state).expect("the second window wrote an arrangement");
     assert_eq!(
         after.matches("[[region]]").count(),
@@ -301,6 +305,7 @@ fn a_window_somebody_asked_for_opens_onto_a_tab_of_its_own() {
 
     // And it remembers nothing, which is the other half: two windows writing one file means the
     // arrangement that comes back is whichever of them published last.
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state).expect("the first window wrote an arrangement");
     assert!(
         written.contains(&theirs) && !written.contains(&ours),

@@ -124,6 +124,7 @@ fn putting_the_roster_away_is_remembered() {
 
     // The same file the arrangement goes in, written by the same settle. A second file, or a
     // second thing that has to remember to save, is a second thing that can forget.
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the window wrote nothing to {}: {e}", state.display()));
     assert!(
@@ -186,6 +187,7 @@ fn folding_the_hidden_caption_is_remembered() {
         );
     };
     fold(true);
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the window wrote nothing to {}: {e}", state.display()));
     let saved = zeno_core::composition::saved::from_toml(&written)
@@ -218,6 +220,7 @@ fn folding_needs_you_is_announced_and_saved() {
         || latest().is_some_and(|p| p.needs_you_folded),
         || format!("{:?}", latest()),
     );
+    zeno::testing::flush_arrangements();
     let file = std::fs::read_to_string(state).expect("saved window");
     let saved = zeno_core::composition::saved::from_toml(&file).expect("read saved window");
     assert!(saved.presentation.needs_you_folded);

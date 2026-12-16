@@ -68,6 +68,11 @@ pub fn use_product_patience() {
     session::patience::set(None);
 }
 
+/// Waits for snapshots already queued for disk by the arrangement writer.
+pub fn flush_arrangements() {
+    session::arrangements::drain();
+}
+
 /// A session nobody else has touched, for the length of this test.
 ///
 /// Take it as the first line of a `#[test]` and keep the guard alive for the whole of it:

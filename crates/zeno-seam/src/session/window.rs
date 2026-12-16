@@ -11,7 +11,10 @@ use zeno_core::diagnostics::poison;
 use zeno_core::focus_history::FocusHistory;
 use zeno_core::mirror::backend::{PaneId, TabId};
 
-use super::{Backend, RosterChanged, SESSION, ViewChanged, conversation, workspace_sync};
+use super::{
+    Backend, RosterChanged, SESSION, ViewChanged, arrangements::Arrangement, conversation,
+    workspace_sync,
+};
 
 /// One window's own state: what it holds and shows, beside the daemons every window shares.
 #[derive(Debug)]
@@ -113,15 +116,7 @@ pub(crate) struct Window {
     /// already has the keyboard, a daemon echoing an arrangement the window already holds.
     pub(super) sent: Sent,
 
-    /// Where this window's arrangement is remembered, and what was last written there.
-    ///
-    /// The text rather than the record, so that deciding whether to write is a string compare
-    /// against what is actually on disk. Composition settles on every publish and publishes
-    /// happen on every agent transition, so most of them have nothing to save.
-    ///
-    /// None means remember nothing, which is what a shell that found nowhere to write says and
-    /// what every test that never sets one gets.
-    pub(super) arrangement: Option<(String, String)>,
+    pub(super) arrangement: Option<Arrangement>,
 
     /// Where this window is between being taken on and being closed.
     pub(super) lifecycle: Lifecycle,

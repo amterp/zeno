@@ -2,7 +2,7 @@
 //! restoring window arrangements, and managing presentation chrome settings.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -459,17 +459,7 @@ fn describe_numbering(numbering: &Numbering) -> String {
     }
 }
 
-/// Writes the arrangement down, if it has changed since the last time.
-///
-/// Called from `publish`, which is every moment composition is settled - and most of those
-/// change nothing about it, because a publish also follows every agent transition. So the
-/// comparison is against the text last written rather than against the record: the same
-/// arrangement renders to the same bytes, and identical bytes are a write that does not
-/// happen.
-///
-/// Replaced rather than appended to, through a temporary beside it: a window that quit while
-/// this was half-written would otherwise come back to a file that parses as far as the third
-/// region and stops.
+/// Queues an arrangement save and tells the workstation daemon about its chrome.
 pub(super) fn save(session: &mut Session, window: WindowId) {
     if !session.windows[window].is_open() {
         return;
@@ -478,7 +468,9 @@ pub(super) fn save(session: &mut Session, window: WindowId) {
     // Only its chrome: this is called between publishes, when a tab may have moved to a
     // window whose own account has not been taken yet.
     workspace_sync::note_chrome(session, window, &arrangement.presentation);
-    write(&mut session.windows[window], &arrangement);
+    if let Some(file) = session.windows[window].arrangement.as_mut() {
+        file.save(arrangement);
+    }
     workspace_sync::follow(session);
 }
 
@@ -489,7 +481,9 @@ pub(super) fn save_all(session: &mut Session) {
     for window in session.windows.opened() {
         let arrangement = arrangement_of(session, window);
         workspace_sync::note(session, window, &arrangement);
-        write(&mut session.windows[window], &arrangement);
+        if let Some(file) = session.windows[window].arrangement.as_mut() {
+            file.save(arrangement);
+        }
     }
     workspace_sync::follow(session);
 }
@@ -525,56 +519,28 @@ pub(super) fn arrangement_of(session: &Session, window: WindowId) -> Saved {
     arrangement
 }
 
-fn write(window: &mut Window, arrangement: &Saved) {
-    let Some((path, written)) = window.arrangement.as_mut() else { return };
-    let text = saved::to_toml(arrangement);
-    if &text == written {
-        return;
-    }
-
-    let file = PathBuf::from(&*path);
-    let staged = file.with_extension("writing");
-    let result = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
-        .and_then(|()| std::fs::write(&staged, &text))
-        .and_then(|()| std::fs::rename(&staged, &file));
-
-    match result {
-        Ok(()) => *written = text,
-        Err(error) => {
-            log::warn(
-                "composition.save.failed",
-                fields! {
-                    "path" => path.clone(),
-                    "detail" => error.to_string(),
-                    "impact" => "this window opens as a first launch does next time - the \
-                                 daemons and their panes are unaffected, only the arrangement",
-                    "check" => "whether that directory exists and is writable",
-                },
-            );
-            // Cleared so a directory that becomes writable again is picked up by the next
-            // publish rather than after the arrangement happens to change twice.
-            written.clear();
-        }
-    }
-}
-
 /// The arrangement this window was left in, or nothing.
 ///
 /// A file that will not read is a log line and nothing more. Every way this fails ends with a
 /// window that opens the way a first launch does, which is a worse morning and not a broken
 /// one - and refusing to open at all over a state file would be the wrong trade by a mile.
 pub(super) fn saved_arrangement(window: WindowId) -> Option<Saved> {
-    let path = arrangement_path(&poison::lock(&SESSION, "session").windows[window])?;
-    saved_arrangement_at(&path)
+    let arrangement = poison::lock(&SESSION, "session").windows[window].arrangement.clone()?;
+    arrangement.latest().or_else(|| saved_arrangement_at(&arrangement.path))
+}
+
+pub(super) fn saved_window_arrangement(window: &Window) -> Option<Saved> {
+    let arrangement = window.arrangement.as_ref()?;
+    arrangement.latest().or_else(|| saved_arrangement_at(&arrangement.path))
 }
 
 /// Where a window's arrangement is written, if it remembers one.
 pub(super) fn arrangement_path(window: &Window) -> Option<String> {
-    window.arrangement.as_ref().map(|(path, _)| path.clone())
+    window.arrangement.as_ref().map(|arrangement| arrangement.path.clone())
 }
 
 /// The arrangement at `path`, or nothing, on the terms [`saved_arrangement`] gives.
-pub(super) fn saved_arrangement_at(path: &str) -> Option<Saved> {
+fn saved_arrangement_at(path: &str) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
     match saved::from_toml(&text) {
         Ok(saved) => Some(saved),
@@ -856,7 +822,9 @@ pub(super) fn publish(cause: &str) {
         watchdog::showing(shown);
         // Here because this is the moment composition is settled, and because everything that
         // changes it ends up here - so nothing has to remember to save.
-        save_all(session);
+        if !session.quitting {
+            save_all(session);
+        }
         session.forget_what_closed();
         let colors = machine_colors();
         let published: Vec<Published> = built

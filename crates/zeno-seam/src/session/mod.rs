@@ -111,6 +111,7 @@ pub(crate) use navigation::{
     focus, focus_pane_at, focus_tab, going_to, press_numbered_chord, raise, resolve, step,
     step_in_roster, step_tab, walk_focus,
 };
+pub(crate) mod arrangements;
 mod partners;
 pub(crate) mod posting;
 pub(crate) mod problems;
@@ -129,7 +130,7 @@ use queries::{following_anything, has_spoken, local_daemon_to_fill_from, panes_f
 
 use publish::{
     announce_presentation, arrangement_path, publish, save_all, saved_arrangement,
-    saved_arrangement_at, set_sidebar,
+    saved_window_arrangement, set_sidebar,
 };
 pub(crate) use publish::{
     announce_roster, announce_rosters, saved_presentation, set_helpers_open, set_hidden_collapsed,
@@ -264,7 +265,7 @@ pub(crate) fn set_state_path(path: &str) {
     let mut session = poison::lock(&SESSION, "session");
     let first = session.front;
     session.windows[first].arrangement =
-        (!path.is_empty()).then(|| (path.to_string(), String::new()));
+        (!path.is_empty()).then(|| arrangements::Arrangement::at(path));
 }
 
 /// Says where every window writes which window holds each tab, and which window this is.
@@ -544,6 +545,7 @@ pub(crate) fn reset() {
     crate::image_paste::forget();
     let session = std::mem::take(&mut *poison::lock(&SESSION, "session"));
     drop(session);
+    arrangements::drain();
 
     crate::presence::forget();
     startup::forget();
@@ -1374,6 +1376,7 @@ pub(crate) fn quitting(close_sessions: bool) {
         // down only once it has been still for that second, which a quit does not wait for.
         save_all(&mut session);
     }
+    arrangements::drain();
     workspace_sync::flush();
     telemetry::flush();
     let coordinator = machine_links::take_coordinator();

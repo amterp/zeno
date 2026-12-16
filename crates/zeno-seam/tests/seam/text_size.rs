@@ -75,6 +75,7 @@ fn a_chord_sizes_one_pane_and_a_split_inherits_it() {
 
     // Written down for the next launch, and read back through the core's own rules rather than
     // by looking for a string, since that is the path the next launch takes.
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the window wrote nothing to {}: {e}", state.display()));
     assert!(

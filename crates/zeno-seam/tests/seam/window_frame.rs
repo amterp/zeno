@@ -13,8 +13,8 @@
 
 use prost::Message;
 use zeno::proto::{
-    OpenWindow, ReadWindowFrame, Request, Response, SetSidebarWidth, SetWindowFrame, Startup,
-    WindowFrame, WindowRect, request, response,
+    OpenWindow, Quitting, ReadWindowFrame, Request, Response, SetSidebarWidth, SetWindowFrame,
+    Startup, WindowFrame, WindowRect, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_core::composition::presentation::{Frame, Presentation};
@@ -74,6 +74,7 @@ fn a_window_comes_back_the_size_it_was_left() {
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
 
+    zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
         .unwrap_or_else(|e| panic!("the window wrote nothing to {}: {e}", state.display()));
     let saved = zeno_core::composition::saved::from_toml(&written)
@@ -131,6 +132,7 @@ fn the_roster_keeps_the_width_it_was_dragged_to() {
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
 
     let saved_width = || {
+        zeno::testing::flush_arrangements();
         let written = std::fs::read_to_string(&state).expect("the window wrote its state");
         zeno_core::composition::saved::from_toml(&written)
             .expect("the core can read back what it just wrote")
@@ -146,6 +148,40 @@ fn the_roster_keeps_the_width_it_was_dragged_to() {
     assert_ok(&answer(request::Payload::SetSidebarWidth(SetSidebarWidth { width: 5000.0 })));
     let widest = *Presentation::SIDEBAR_WIDTHS.end();
     assert!((saved_width() - widest).abs() < f64::EPSILON, "a width past the limit was kept");
+}
+
+#[test]
+fn quitting_after_publish_saves_the_latest_arrangement_for_the_next_launch() {
+    let turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let state = daemon.zeno_config().with_file_name("window.toml");
+    let startup = Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        state_path: state.to_string_lossy().into_owned(),
+        ..Startup::default()
+    };
+    assert_ok(&answer(request::Payload::Startup(startup.clone())));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    for width in [215.0, 240.0, 265.0] {
+        assert_ok(&answer(request::Payload::SetSidebarWidth(SetSidebarWidth { width })));
+    }
+    assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
+    let saved = std::fs::read_to_string(&state).expect("quitting flushed the window's arrangement");
+    assert_eq!(
+        zeno_core::composition::saved::from_toml(&saved).unwrap().presentation.sidebar_width,
+        265.0
+    );
+    drop(turn);
+
+    let _turn = zeno::testing::fresh_session();
+    assert_ok(&answer(request::Payload::Startup(startup)));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    zeno::testing::flush_arrangements();
+    let restored = std::fs::read_to_string(&state).unwrap();
+    assert_eq!(
+        zeno_core::composition::saved::from_toml(&restored).unwrap().presentation.sidebar_width,
+        265.0
+    );
 }
 
 /// What the core says about where to open, given these screens.

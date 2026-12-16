@@ -1994,9 +1994,11 @@ recently written arrangement no window of the app has open - the window Zeno com
 when another is open. `zeno window new` and ⌘N take an arrangement nothing has ever held. Reopening a closed window,
 by name or by going to one of its tabs, names its arrangement outright.
 
-Two things stand on that. The file has a single writer, where before every window shared one and whichever published
-last decided what came back. And a window that closes leaves something to come back to, which is what `zeno window
-reopen` reads.
+One background writer replaces these files. The core captures each open window's arrangement as
+it publishes and the writer keeps the latest pending version per file. A window reopened in the
+same process can use its latest capture while the file is being written. Quitting drains the
+writer before the app exits. An abrupt app exit can leave the previous complete file if a newer
+capture was still queued. The daemon's own workspace save has separate durability rules.
 
 **The workstation's daemon keeps this state too, and the app and the daemon follow each other.** The decision is that
 composition belongs to the daemon on the machine the windows are on, so that a plugin, an API client and another

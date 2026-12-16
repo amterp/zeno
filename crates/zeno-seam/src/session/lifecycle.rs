@@ -10,11 +10,11 @@ use super::{
     ATTACHES, BTreeMap, BTreeSet, BackendIntent, Daemon, DaemonId, Event, Health, Implicitly,
     Keyboard, Lifecycle, NewPane, PaneId, PanePlacement, Refusal, SESSION, Sent, ShutWindow, TabId,
     Window, WindowId, WindowName, address, announce_presentation, arrangement_path,
-    attaching::APPLIED_DAEMONS, catch_up_tab_trees, daemon_holding, daemon_holding_tab, event, ffi,
-    fields, focus, focus_tab, follow_implicitly_if_nothing_else, has_spoken,
-    local_daemon_to_fill_from, log, mint_tab, move_tab, poison, publish,
-    reconcile_sidebar_with_problems, save_all, saved_arrangement, saved_arrangement_at,
-    saved_presentation, settle_what_the_window_shows, submit, tell_window_each_health,
+    arrangements::Arrangement, attaching::APPLIED_DAEMONS, catch_up_tab_trees, daemon_holding,
+    daemon_holding_tab, event, ffi, fields, focus, focus_tab, follow_implicitly_if_nothing_else,
+    has_spoken, local_daemon_to_fill_from, log, mint_tab, move_tab, poison, publish,
+    reconcile_sidebar_with_problems, save_all, saved_arrangement, saved_presentation,
+    saved_window_arrangement, settle_what_the_window_shows, submit, tell_window_each_health,
     workspace_sync,
 };
 
@@ -29,9 +29,7 @@ use super::{
 fn forget_machines_taken_out_of_the_config(window: WindowId) {
     let followed: Vec<DaemonId> = {
         let mut session = poison::lock(&SESSION, "session");
-        let Some(saved) =
-            arrangement_path(&session.windows[window]).and_then(|path| saved_arrangement_at(&path))
-        else {
+        let Some(saved) = saved_window_arrangement(&session.windows[window]) else {
             return;
         };
         let configured = poison::lock(&APPLIED_DAEMONS, "applied-daemons").clone();
@@ -333,7 +331,7 @@ pub(crate) fn window_to_open(
         session.windows[session.front].composition.daemons().cloned().collect();
     let mut added = Window {
         name,
-        arrangement: (!arrangement.is_empty()).then(|| (arrangement.to_string(), String::new())),
+        arrangement: (!arrangement.is_empty()).then(|| Arrangement::at(arrangement)),
         show: (!show.is_empty()).then(|| show.to_string()),
         first_tab_on: (!first_tab_on.is_empty()).then(|| DaemonId::new(first_tab_on)),
         brings: (!brings.is_empty()).then(|| TabId::new(brings)),
@@ -532,9 +530,7 @@ pub(super) fn reopen_what_was_left(window: WindowId) {
         session.windows[window].composition.hold(tab);
     }
     // Read under the lock this already holds, which `saved_arrangement` would take again.
-    let Some(saved) =
-        arrangement_path(&session.windows[window]).and_then(|path| saved_arrangement_at(&path))
-    else {
+    let Some(saved) = saved_window_arrangement(&session.windows[window]) else {
         return;
     };
     session.windows[window].removed = saved.removed.iter().cloned().collect();
