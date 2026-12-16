@@ -1098,7 +1098,7 @@ fn the_window_follows_and_drives_the_tree() {
         pane_id: doomed.clone(),
     }));
     assert!(
-        reason.contains("is not showing that pane or tab"),
+        reason.contains(&format!("holds a pane called {doomed}")),
         "a request for a pane that is gone should say so, and said: {reason}"
     );
 }

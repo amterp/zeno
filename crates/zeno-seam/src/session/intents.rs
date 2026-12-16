@@ -184,7 +184,7 @@ pub(crate) fn submit_from(
             BackendIntent::ClosePane { pane, .. } => {
                 let tab = session
                     .pane_tab(daemon, pane)
-                    .ok_or_else(|| Refusal::Declined(not_showing(daemon)))?;
+                    .ok_or_else(|| Refusal::NotThere(not_showing(daemon)))?;
                 session.region_for_tab(window, daemon, &tab, true)?
             }
             BackendIntent::ResizePane { pane, .. }

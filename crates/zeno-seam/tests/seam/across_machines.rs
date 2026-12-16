@@ -1847,6 +1847,26 @@ fn a_pane_no_machine_holds_is_blamed_on_no_machine() {
     );
 }
 
+#[test]
+fn closing_a_pane_that_already_closed_does_not_blame_the_focused_machine() {
+    let _turn = zeno::testing::fresh_session();
+    let machines = a_window_showing_two_machines();
+    let on_laptop = pane_on("laptop").expect("the fixture waited for it");
+    let on_devenv = pane_on("devenv").expect("the fixture waited for it");
+    put_the_keyboard_back(&on_devenv);
+    expect(&mut machines.laptop.connect(), close_request(&on_laptop), daemon_proto::Outcome::Done);
+    until("the closed pane to leave the roster", || pane_on("laptop").is_none(), ());
+
+    for pane_id in [on_laptop.as_str(), "unicorn"] {
+        let reason = refusal(request::Payload::ClosePane(ClosePane {
+            pane_id: pane_id.to_string(),
+            ..Default::default()
+        }));
+        assert!(reason.contains(&format!("holds a pane called {pane_id}")), "{reason}");
+        assert!(!reason.contains("devenv"), "{reason}");
+    }
+}
+
 /// A pane a split has only just made can be typed into at once.
 ///
 /// The shape `P=$(zeno pane new); zeno pane send --pane "$P"` runs: the send arrives the
