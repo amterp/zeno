@@ -68,6 +68,7 @@ final class LoopbackServer {
   private struct Storage: Sendable {
     var pages: [String: Page] = [:]
     var requests: [String] = []
+    var connections: Set<Int32> = []
     var stopped = false
   }
 
@@ -114,6 +115,15 @@ final class LoopbackServer {
       while true {
         let connection = accept(descriptor, nil, nil)
         guard connection >= 0 else { return }
+        let serving = storage.withLock { state in
+          guard !state.stopped else { return false }
+          state.connections.insert(connection)
+          return true
+        }
+        guard serving else {
+          close(connection)
+          return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
           Self.handle(connection: connection, storage: storage)
         }
@@ -127,7 +137,12 @@ final class LoopbackServer {
   }
 
   func stop() {
-    storage.withLock { $0.stopped = true }
+    storage.withLock { state in
+      state.stopped = true
+      for connection in state.connections {
+        shutdown(connection, SHUT_RDWR)
+      }
+    }
     source?.cancel()
     source = nil
   }
@@ -135,18 +150,19 @@ final class LoopbackServer {
   private nonisolated static func handle(
     connection: Int32, storage: OSAllocatedUnfairLock<Storage>
   ) {
-    defer { close(connection) }
-    // The listener is nonblocking and macOS hands that on; a request's bytes may trail its
-    // connection, so wait for them, and not forever.
-    _ = fcntl(connection, F_SETFL, 0)
-    var patience = timeval(tv_sec: 2, tv_usec: 0)
-    setsockopt(
-      connection, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+    defer {
+      storage.withLock { _ = $0.connections.remove(connection) }
+      close(connection)
+    }
+    // WebKit can open a connection before it is ready to send a request.
+    // Leave it open until the client closes it or the test stops the server.
+    guard fcntl(connection, F_SETFL, 0) != -1 else { return }
     var request = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
     while request.range(of: Data("\r\n\r\n".utf8)) == nil {
       let count = recv(connection, &buffer, buffer.count, 0)
-      guard count > 0 else { break }
+      if count < 0 && errno == EINTR { continue }
+      guard count > 0 else { return }
       request.append(buffer, count: count)
     }
     // A posted form's body follows its headers, and may trail them.
@@ -160,7 +176,8 @@ final class LoopbackServer {
         }
       while request.count < headersEnd + (length ?? 0) {
         let count = recv(connection, &buffer, buffer.count, 0)
-        guard count > 0 else { break }
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return }
         request.append(buffer, count: count)
       }
     }

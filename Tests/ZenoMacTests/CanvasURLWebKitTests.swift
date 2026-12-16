@@ -85,6 +85,7 @@ struct CanvasURLWebKitTests {
 
       let before = server.paths().filter { $0 == "/next" }.count
       canvas.browser.step(.reload)
+      try await canvas.arrives(at: "/next")
       try await eventually("the reload") {
         server.paths().filter { $0 == "/next" }.count == before + 1
       }
@@ -391,6 +392,7 @@ private struct LoadedURLCanvas {
   final class Heard {
     var states: [CanvasWebState] = []
     var notices: [CanvasWebNotice] = []
+    var arrivedThrough = 0
     var refused: [String] = []
     var opened: [String] = []
   }
@@ -461,8 +463,21 @@ private struct LoadedURLCanvas {
   }
 
   func arrives(at path: String) async throws {
-    try await eventually("the page at \(path)") {
-      webView.url?.path == path && !webView.isLoading
+    let address = URL(string: "\(origin)\(path)")
+    let committed = CanvasWebNotice.committed(address)
+    do {
+      try await eventually("a navigation to finish at \(path)") {
+        heard.notices[heard.arrivedThrough...].contains(committed)
+          && webView.url == address && !webView.isLoading
+      }
+      heard.arrivedThrough = heard.notices.count
+    } catch {
+      Issue.record(
+        """
+        WebKit URL: \(String(describing: webView.url)), isLoading: \(webView.isLoading).
+        Notices since the last arrival: \(heard.notices[heard.arrivedThrough...])
+        """)
+      throw error
     }
   }
 
