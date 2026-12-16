@@ -382,6 +382,32 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
     }
 }
 
+#[test]
+fn claude_reads_narrow_prompts_above_a_background_shell_footer() {
+    let manifests = shipped_in_checkout();
+    let claude = Agent::new("claude");
+    for (cols, rows) in [(29, 70), (41, 83)] {
+        let border = "─".repeat(cols);
+        let footer = format!("{border}\n● sleep 3000\n  Running in background\n{border}\n");
+        let cases = [
+            ("", "", "", Some(Prompt::Empty)),
+            ("", "a draft\n  continued", "", Some(Prompt::Holds("a draft continued".into()))),
+            ("✻ Thinking… (7s)\n", "", "", None),
+            ("", "", "Hooks\n↑↓ to navigate\nEsc to cancel\n", None),
+        ];
+        for (above, draft, overlay, expected) in cases {
+            let frame = format!("{above}{border}\n❯ {draft}\n{border}\n{footer}{overlay}");
+            let screen = format!("{}{frame}", "\n".repeat(rows - frame.lines().count()));
+            let input = Input { screen: &screen, ..Input::default() };
+            assert_eq!(
+                manifests.prompt(&claude, input, &screen),
+                expected,
+                "{cols}x{rows}: {frame}"
+            );
+        }
+    }
+}
+
 /// A status line of the person's own takes the place of Antigravity's `esc to cancel`, which leaves
 /// the spinner above the composer as the only sign of a turn. The same character anywhere else is
 /// something the agent or a program printed.

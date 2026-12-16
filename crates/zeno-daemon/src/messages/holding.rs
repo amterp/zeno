@@ -702,7 +702,13 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                         seen.and_then(|seen| seen.covered_by.as_deref())
                             .map(|covered_by| super::stalls::at_a_dialog(Some(covered_by)))
                     }
-                    (Some(held), WakeState::Held) => Some(held.why().into_owned()),
+                    (Some(held), WakeState::Held) => Some(super::stalls::held_reason(
+                        held,
+                        seen.map(|seen| {
+                            let grid = seen.io.grid();
+                            (grid.cols, grid.rows)
+                        }),
+                    )),
                     _ => None,
                 },
                 can_ring: matches!(doorbell, Ringable::Rings | Ringable::AgentToCome),

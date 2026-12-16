@@ -1,18 +1,25 @@
 id = "claude"
-version = "2026.12.14.5"
+version = "2026.12.16.1"
 min_engine_version = 21
-updated_at = "2026-12-14T00:00:00Z"
+updated_at = "2026-12-16T00:00:00Z"
 aliases = ["claude-code"]
 
 # The lower rule starts at the left edge. Draft continuations and status lines are indented.
 [[rows]]
-id = "box_bottom"
+id = "last_box_rule"
 regex = '^(?:─{1,2}\s*$|─{3})'
 
 [[rows]]
 id = "composer_marker"
 regex = '^(?:❯|!(?:\s|$))'
-end = { row = "box_bottom" }
+end = { row = "last_box_rule" }
+
+# A footer can draw its own rules. The composer ends at the first rule after its marker.
+[[rows]]
+id = "box_bottom"
+regex = '^─+\s*$'
+take = "first"
+start = { row = "composer_marker", offset = 1 }
 
 # A clipped session title can leave one rule character at the right edge. Only the row
 # directly above the chat or shell marker can be the top of the box.

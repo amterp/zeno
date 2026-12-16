@@ -58,6 +58,24 @@ t.case("an idle stall waits two seconds and says once what held the message", fu
   t.expect_no_intent()
 end)
 
+t.case("a missing prompt is explained at the idle stall deadline", function()
+  local pane, group = setup()
+  held(pane, group, {
+    wake = "held", held_kind = "no_prompt",
+    held_reason = "its prompt is not on its screen. The pane is 29x70 and may be too narrow to show it",
+  })
+  t.advance("1999ms")
+  t.expect_no_intent()
+  t.advance("1ms")
+  local said = poster(group)
+  assert(said.body:find("29x70 and may be too narrow", 1, true), said.body)
+  assert(said.body:find("If you can see an empty prompt", 1, true), said.body)
+  local send = "zeno pane send --pane otter --enter --confirm 'Read: zeno msg read --group "
+    .. group.group .. "'"
+  assert(said.body:find(send, 1, true), said.body)
+  finish(said)
+end)
+
 t.case("a long group name fits the durable store and keeps its completed notice", function()
   local pane, group = setup{ group = string.rep("group", 45) }
   held(pane, group)

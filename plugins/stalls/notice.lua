@@ -82,6 +82,10 @@ local function why(held, work_ms, short)
       if (held.zoomed_more or 0) > 0 then says = says .. " and " .. held.zoomed_more .. " more" end
       says = says .. ", which hides it"
     end
+    if held.held_kind == "no_prompt" and not short then
+      says = says .. ". If you can see an empty prompt, use `zeno pane send --pane "
+        .. at .. " --enter --confirm 'Read: zeno msg read --group " .. held.group .. "'`"
+    end
     return says
   end
   if held.woken then return "it was rung, and has neither read it nor gone to work" end

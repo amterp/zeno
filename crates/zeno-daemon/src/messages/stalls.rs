@@ -190,20 +190,27 @@ fn unsent(member: &Member, called: &BTreeMap<String, String>) -> String {
     )
 }
 
-/// The most rows a pane can have and be too short for its agent's prompt. A prompt missing from a
-/// taller one is missing for another reason.
-const TOO_SHORT_ROWS: u16 = 20;
+const SHORT_ROWS: u16 = 20;
+const NARROW_COLS: u16 = 41;
+
+pub(super) fn held_reason(held: &Held, size: Option<(u16, u16)>) -> String {
+    let why = held.why();
+    let (Held::Unseen(Unseen::NoPrompt, _), Some((cols, rows))) = (held, size) else {
+        return why.into_owned();
+    };
+    let hint = match (cols <= NARROW_COLS, rows <= SHORT_ROWS) {
+        (true, true) => " and may be too narrow or short to show it",
+        (true, false) => " and may be too narrow to show it",
+        (false, true) => " and may be too short to show it",
+        (false, false) => "",
+    };
+    format!("{why}. The pane is {cols}x{rows}{hint}")
+}
 
 /// What holds a wake for a member, by what the doorbell last found in its pane.
 fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
     let mut said = match (&member.held, member.size) {
-        (Some(Held::Unseen(Unseen::NoPrompt, _)), Some((cols, rows))) if rows <= TOO_SHORT_ROWS => {
-            format!(
-                "a wake for it is held because its prompt is not on its screen, which is \
-                 {cols}x{rows} and may be too short to show it"
-            )
-        }
-        (Some(held), _) => format!("a wake for it is held because {}", held.why()),
+        (Some(held), size) => format!("a wake for it is held because {}", held_reason(held, size)),
         (None, _) if member.rung => {
             "a wake for it is typed into its prompt and not yet taken".to_string()
         }
@@ -225,34 +232,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_missing_prompt_is_blamed_on_the_panes_size_only_when_it_is_short() {
-        let said = |rows| {
-            let member = Member {
-                holding: Holding {
-                    name: "otter".to_string(),
-                    pane: "p1".to_string(),
-                    group: "g1".to_string(),
-                    first: 1,
-                    first_at_ms: 0,
-                    authors: Vec::new(),
-                    woken: false,
-                },
-                activity: Some(Activity::Idle),
-                covered_by: None,
-                doorbell: Ringable::Rings,
-                waking: true,
-                rung: false,
-                unsent: false,
-                held: Some(Held::Unseen(Unseen::NoPrompt, Judged::default())),
-                size: Some((311, rows)),
-                zoomed_on: None,
-                zoomed_more: 0,
-                stopped: None,
-            };
-            held(&member, &BTreeMap::new())
-        };
-        let missing = "a wake for it is held because its prompt is not on its screen";
-        assert_eq!(said(64), missing);
-        assert_eq!(said(8), format!("{missing}, which is 311x8 and may be too short to show it"));
+    fn a_missing_prompt_notice_uses_the_panes_dimensions() {
+        let held = Held::Unseen(Unseen::NoPrompt, Judged::default());
+        for (cols, rows, hint) in [
+            (311, 64, ""),
+            (311, 8, " and may be too short to show it"),
+            (29, 70, " and may be too narrow to show it"),
+            (41, 83, " and may be too narrow to show it"),
+            (29, 8, " and may be too narrow or short to show it"),
+        ] {
+            assert_eq!(
+                held_reason(&held, Some((cols, rows))),
+                format!("its prompt is not on its screen. The pane is {cols}x{rows}{hint}")
+            );
+        }
     }
 }
