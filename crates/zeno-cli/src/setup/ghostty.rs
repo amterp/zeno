@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -28,7 +28,13 @@ pub(super) fn preview(environment: &BTreeMap<String, String>) -> Result<Value, S
     let mut import = Import::default();
     for directory in [xdg, app_support] {
         for filename in ["config", "config.ghostty"] {
-            import.read(&directory.join(filename), home, true, 0)?;
+            import.read(&directory.join(filename), home, true)?;
+        }
+    }
+    while let Some((path, optional)) = import.includes.pop_front() {
+        import.read(&path, home, optional)?;
+        if import.sources.len() > 128 {
+            return Err("Ghostty config includes more than 128 files.".into());
         }
     }
     Ok(json!({
@@ -41,46 +47,42 @@ pub(super) fn preview(environment: &BTreeMap<String, String>) -> Result<Value, S
 #[derive(Default)]
 struct Import {
     sources: Vec<PathBuf>,
+    included: BTreeSet<PathBuf>,
+    includes: VecDeque<(PathBuf, bool)>,
     settings: Settings,
     skipped: BTreeSet<&'static str>,
 }
 
 impl Import {
-    fn read(
-        &mut self,
-        path: &Path,
-        home: &Path,
-        optional: bool,
-        depth: usize,
-    ) -> Result<(), String> {
-        if depth > 16 {
-            return Err(format!(
-                "Ghostty config includes are too deeply nested at {}.",
-                path.display()
-            ));
-        }
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
+    fn read(&mut self, path: &Path, home: &Path, optional: bool) -> Result<(), String> {
+        let readable = |error| format!("Could not read {}: {error}", path.display());
+        let resolved = match path.canonicalize() {
+            Ok(resolved) => resolved,
             Err(error) if optional && error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+            Err(error) => return Err(readable(error)),
         };
-        self.sources.push(path.to_owned());
-        let mut includes = Vec::new();
-        for (key, value) in entries(&text) {
-            if key == "config-file" && !value.is_empty() {
-                includes.push(value);
-            } else {
-                self.apply(key, value);
-            }
+        if !self.included.insert(resolved.clone()) {
+            return Ok(());
         }
-        for include in includes {
-            let (optional, include) =
-                include.strip_prefix('?').map_or((false, include), |path| (true, path));
-            let source = include.strip_prefix("~/").map_or_else(
-                || path.parent().unwrap_or(Path::new(".")).join(include),
-                |relative| home.join(relative),
-            );
-            self.read(&source, home, optional, depth + 1)?;
+        if !resolved.metadata().map_err(readable)?.is_file() {
+            return Err(format!("{} is not a Ghostty config file.", path.display()));
+        }
+        let text = std::fs::read_to_string(resolved).map_err(readable)?;
+        self.sources.push(path.to_owned());
+        for (key, value) in entries(&text) {
+            match (key, value) {
+                ("config-file", "") => self.includes.clear(),
+                ("config-file", include) => {
+                    let (optional, include) =
+                        include.strip_prefix('?').map_or((false, include), |path| (true, path));
+                    let source = include.strip_prefix("~/").map_or_else(
+                        || path.parent().unwrap_or(Path::new(".")).join(include),
+                        |relative| home.join(relative),
+                    );
+                    self.includes.push_back((source, optional));
+                }
+                _ => self.apply(key, value),
+            }
         }
         Ok(())
     }

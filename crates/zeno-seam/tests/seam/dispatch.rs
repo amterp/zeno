@@ -156,6 +156,29 @@ fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
 }
 
 #[test]
+fn a_config_created_after_startup_takes_effect_on_reload() {
+    let _turn = zeno::testing::fresh_session();
+    let config =
+        std::env::temp_dir().join(format!("zeno-first-config-{}.toml", std::process::id()));
+    assert!(!config.exists());
+    let opened = answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        ..Startup::default()
+    })));
+    let reload =
+        || answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    assert!(is_ok(&opened));
+    assert!(is_ok(&reload()));
+    assert_eq!(zoom_chord().as_deref(), Some("Enter"));
+
+    std::fs::write(&config, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n").unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
+    std::fs::remove_file(&config).unwrap();
+}
+
+#[test]
 fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     use std::sync::Mutex;
 

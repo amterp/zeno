@@ -17,7 +17,7 @@ pub(crate) fn run(
     errors: &mut impl Write,
 ) -> i32 {
     let result = match args {
-        [verb] if verb == "themes" => themes(environment),
+        [verb] if verb == "themes" => Ok(themes(environment)),
         [verb] if verb == "ghostty" => ghostty::preview(environment),
         [verb] if verb == "agents" => crate::harness::setup::agents(environment),
         [verb, name] if verb == "install" => crate::harness::setup::install(name, environment),
@@ -42,7 +42,7 @@ pub(crate) fn run(
     }
 }
 
-fn themes(environment: &BTreeMap<String, String>) -> Result<Value, String> {
+fn themes(environment: &BTreeMap<String, String>) -> Value {
     let home = crate::environment::zeno_home(environment).map(PathBuf::from);
     let around = surroundings(environment, home.as_deref());
     let selected = match location(environment).map(|path| config::read(&path, &around).config) {
@@ -80,7 +80,7 @@ fn themes(environment: &BTreeMap<String, String>) -> Result<Value, String> {
                 .collect::<Vec<_>>(),
         }));
     }
-    Ok(json!({ "selected": selected, "previews": previews }))
+    json!({ "selected": selected, "previews": previews })
 }
 
 fn surroundings<'a>(
@@ -179,7 +179,7 @@ mod tests {
         let path = root.join("config.toml");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("defaults.toml"), "[font]\nfamily = 'Menlo'").unwrap();
-        assert_eq!(themes(&environment).unwrap()["selected"], "tokyo-night");
+        assert_eq!(themes(&environment)["selected"], "tokyo-night");
         write_settings(
             &environment,
             &ghostty::Settings { theme: Some("rose-pine".into()), ..Default::default() },
@@ -205,7 +205,7 @@ mod tests {
             std::fs::read_to_string(&target).unwrap(),
             config.replace("\"rose-pine\"", "\"gruvbox-dark\"").replace("= 17", "= 14.0")
         );
-        assert_eq!(themes(&environment).unwrap()["selected"], "gruvbox-dark");
+        assert_eq!(themes(&environment)["selected"], "gruvbox-dark");
         std::fs::write(&target, "theme = [").unwrap();
         assert!(
             write_settings(
