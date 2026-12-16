@@ -2812,9 +2812,10 @@ pub fn parse(
         }),
         What::Plugin { doing: WithPlugin::Reload { from_disk: false, all, .. } } => {
             Asking::Reload {
-                request: Box::new(Request::new(request::Payload::ReloadConfig(
-                    ReloadConfig::default(),
-                ))),
+                request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {
+                    wait_for_plugins: true,
+                    ..ReloadConfig::default()
+                }))),
                 all: *all,
             }
         }

@@ -1420,6 +1420,12 @@ impl Worker {
     }
 
     fn enable(&mut self, id: &PluginId) -> Reply {
+        if let Some(rejected) = self.rejected.iter().find(|rejected| rejected.name == id.as_str()) {
+            return Reply::refused(format!("plugin {id}: {}", rejected.problem));
+        }
+        if let Some(unreadable) = self.unreadable.iter().find(|unreadable| unreadable.is(id)) {
+            return Reply::refused(format!("plugin {id}: {}", unreadable.error));
+        }
         self.reconfigure();
         let left_out = self.left_out.iter().any(|name| name == id.as_str());
         if left_out {
@@ -1441,6 +1447,20 @@ impl Worker {
             } else {
                 self.resync(0, Some(id));
             }
+        }
+        if let LoadOutcome::Failed { error } = report.outcome {
+            return Reply::refused(format!("plugin {id} did not load: {error}"));
+        }
+        if matches!(
+            report.outcome,
+            LoadOutcome::NotLoaded(
+                zeno_lua::runtime::NotLoaded::NeedsApi(_)
+                    | zeno_lua::runtime::NotLoaded::StoreNewer
+            )
+        ) && let Some(failed) = self.reports().into_iter().find(|failed| {
+            failed.name == id.as_str() && failed.source() == source_kind(report.layer)
+        }) {
+            return Reply::refused(format!("plugin {id}: {}", failed.problem));
         }
         self.plugins()
     }

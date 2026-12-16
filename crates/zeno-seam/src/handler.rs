@@ -549,7 +549,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             Response::ok()
         }
         request::Payload::AdjustFontSize(adjust) => adjust_font_size(window, &adjust.change),
-        request::Payload::ReloadConfig(asked) => reload_config(asked.automatic),
+        request::Payload::ReloadConfig(asked) => reload_config(asked),
         request::Payload::MoveTab(moved) => relayed(
             session::move_tab(
                 window,
@@ -5273,7 +5273,7 @@ fn keep_chord_sections_together(config: &mut config::Config) {
 /// A refused file leaves the running configuration exactly as it was: the alternative is a window
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
 /// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
-fn reload_config(automatic: bool) -> Response {
+fn reload_config(asked: proto::ReloadConfig) -> Response {
     let path = session::startup::config_path();
     if path.is_empty() {
         log::info("config.reload.none", fields! {});
@@ -5281,13 +5281,19 @@ fn reload_config(automatic: bool) -> Response {
     }
 
     let Some(config) = read_config(&path, Reading::Reload) else {
+        if asked.wait_for_plugins {
+            return Response::failure(format!("could not read the configuration at {path}"));
+        }
         return Response::ok();
     };
 
-    session::update_daemon_settings(
-        daemon_settings(&config, &path),
+    let settings = daemon_settings(&config, &path);
+    let mut failures =
+        if asked.wait_for_plugins { settings.plugin_code.unread.clone() } else { Vec::new() };
+    let sent = session::update_daemon_settings(
+        settings,
         config.links.clone(),
-        !automatic,
+        !asked.automatic || asked.wait_for_plugins,
     );
     // Only attached local daemons may wait for a relaunch.
     let waiting = session::attaching::follow_changed(&config);
@@ -5351,6 +5357,12 @@ fn reload_config(automatic: bool) -> Response {
     // one. Announced here rather than left to the next publish, so the agent list is right
     // when the save returns rather than whenever a daemon next says something.
     session::announce_rosters();
+    if asked.wait_for_plugins {
+        collect_plugin_reload_failures(sent, &mut failures);
+        if !failures.is_empty() {
+            return Response::failure(failures.join("\n"));
+        }
+    }
     match session::daemons_without_plugins() {
         older if older.is_empty() => Response::ok(),
         older => Response::noted(older.join("\n")),
@@ -5373,6 +5385,43 @@ fn announce_pane_animation(animation: config::PaneAnimation) {
             bloom_ms: animation.bloom_ms,
         },
     )));
+}
+
+fn collect_plugin_reload_failures(
+    sent: Vec<(DaemonId, zeno_daemon_client::control::Pending)>,
+    failures: &mut Vec<String>,
+) {
+    use std::time::{Duration, Instant};
+    use zeno_daemon_proto::{Outcome, PluginHealth, PluginSourceKind, answer::Detail};
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for (daemon, pending) in sent {
+        match pending.wait(deadline.saturating_duration_since(Instant::now())) {
+            Ok(answer) if answer.outcome() != Outcome::Done => {
+                failures.push(format!("{daemon}: {}", answer.reason));
+            }
+            Ok(answer) => {
+                let Some(Detail::Plugins(plugins)) = answer.detail else {
+                    failures.push(format!("{daemon}: the daemon did not report the reload"));
+                    continue;
+                };
+                failures.extend(
+                    plugins
+                        .plugins
+                        .iter()
+                        .filter(|report| {
+                            report.source() != PluginSourceKind::Builtin
+                                && matches!(
+                                    report.health(),
+                                    PluginHealth::Failed | PluginHealth::NotLoaded
+                                )
+                        })
+                        .map(|report| format!("{daemon}: {}: {}", report.name, report.problem)),
+                );
+            }
+            Err(why) => failures.push(format!("{daemon}: {why}")),
+        }
+    }
 }
 
 fn write(record: proto::LogRecord) -> Response {

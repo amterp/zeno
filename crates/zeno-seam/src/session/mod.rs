@@ -35,6 +35,7 @@ use zeno_core::problems::Severity;
 use zeno_core::reconnect;
 use zeno_core::respawn::Respawns;
 use zeno_daemon_client::backend::{DaemonBackend, DaemonInput};
+use zeno_daemon_client::control::Pending;
 use zeno_daemon_client::follow::{Follower, Following};
 use zeno_daemon_client::launch;
 use zeno_ssh::WindowForward;
@@ -201,7 +202,7 @@ pub(crate) fn update_daemon_settings(
     mut settings: DaemonSettings,
     links: Vec<zeno_core::link_rules::ConfigLinkRule>,
     reload_plugins: bool,
-) {
+) -> Vec<(DaemonId, Pending)> {
     // Stored under the session's lock, which `follow` holds while it reads these: a daemon
     // reached in between is told either by the loop here or by the value it reads.
     let mut session = poison::lock(&SESSION, "session");
@@ -221,10 +222,16 @@ pub(crate) fn update_daemon_settings(
             )
     };
     session.link_rules = links;
-    for backend in session.backends.values() {
-        backend.follower.configure_with_plugin_reload(&settings, reload_plugins);
-    }
+    let plugins = session
+        .backends
+        .iter()
+        .filter_map(|(daemon, backend)| {
+            let sent = backend.follower.configure_with_plugin_reload(&settings, reload_plugins)?;
+            Some((daemon.clone(), sent))
+        })
+        .collect();
     *previous = Some(settings);
+    plugins
 }
 
 pub(crate) fn daemon_settings() -> Option<DaemonSettings> {

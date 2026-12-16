@@ -1444,6 +1444,7 @@ message AdjustFontSize {
 // path honest: a chord, a menu item, a CLI and a saved file all arrive here.
 message ReloadConfig {
   bool automatic = 1;
+  bool wait_for_plugins = 2;
 }
 
 // Shows the roster or puts it away.

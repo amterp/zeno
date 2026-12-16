@@ -445,21 +445,26 @@ impl Follower {
         self.configure_with_plugin_reload(settings, false);
     }
 
-    pub fn configure_with_plugin_reload(&self, settings: &DaemonSettings, reload_plugins: bool) {
+    pub fn configure_with_plugin_reload(
+        &self,
+        settings: &DaemonSettings,
+        reload_plugins: bool,
+    ) -> Option<Pending> {
         let mut current = lock(&self.connection.settings);
         let previous = current.replace(settings.clone());
-        if let Some(control) = self.connection.control() {
-            let mut sent = lock(&self.connection.settings_sent);
-            let previous = previous.filter(|_| sent.iter().all(taken));
-            *sent = send_settings(
-                &control,
-                previous.as_ref(),
-                settings,
-                &self.daemon,
-                self.remote,
-                reload_plugins,
-            );
-        }
+        let control = self.connection.control()?;
+        let mut sent = lock(&self.connection.settings_sent);
+        let previous = previous.filter(|_| sent.iter().all(taken));
+        let (pending, plugins) = send_settings(
+            &control,
+            previous.as_ref(),
+            settings,
+            &self.daemon,
+            self.remote,
+            reload_plugins,
+        );
+        *sent = pending;
+        plugins
     }
 }
 
@@ -667,7 +672,8 @@ fn connect(
         let settings = lock(&connection.settings);
         if let Some(settings) = settings.as_ref() {
             *lock(&connection.settings_sent) =
-                send_settings(&control, None, settings, &following.daemon, following.remote, false);
+                send_settings(&control, None, settings, &following.daemon, following.remote, false)
+                    .0;
         }
     }
     send_presence(connection, &control);
@@ -925,8 +931,9 @@ fn send_settings(
     daemon: &str,
     remote: bool,
     reload_plugins: bool,
-) -> Vec<Pending> {
+) -> (Vec<Pending>, Option<Pending>) {
     let mut sent = Vec::new();
+    let mut plugins = None;
     if previous.is_none_or(|previous| previous.shell != settings.shell) {
         sent.push(control.set_shell(convert::shell(settings)));
     }
@@ -965,11 +972,13 @@ fn send_settings(
         && takes_plugins(control.welcome())
     {
         let generation = if remote { "" } else { &settings.link_rules_generation };
-        sent.push(control.set_plugins(
-            &settings.plugin_code,
-            &settings.plugin_settings,
-            generation,
-        ));
+        let pushed =
+            control.set_plugins(&settings.plugin_code, &settings.plugin_settings, generation);
+        if reload_plugins {
+            plugins = Some(pushed);
+        } else {
+            sent.push(pushed);
+        }
     }
     if let Some(schedules) = &settings.config_schedules {
         if minor >= proto::version::CONFIG_SCHEDULES {
@@ -1013,7 +1022,7 @@ fn send_settings(
     {
         sent.push(control.set_telemetry(settings.telemetry));
     }
-    sent
+    (sent, plugins)
 }
 
 /// What messages call the human: the file's name for them, or else the login name of whoever

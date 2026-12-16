@@ -21,7 +21,7 @@ use zeno_daemon_proto::{self as daemon_proto, ConnectionKind};
 use zeno_lua::loader::PluginSource;
 
 use crate::args::{ActionTask, PluginSort, PluginTask};
-use crate::render::{NAME, QUIET};
+use crate::render::NAME;
 use crate::{Trouble, daemon, dial, relay, windowless};
 
 /// How long the window gets to say which daemons it is attached to before this machine's daemon
@@ -353,6 +353,7 @@ fn of_daemons(
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
     let request = request_of(task);
+    let mut enable_failed = false;
     let answers: Vec<Answered> = targets(environment)?
         .into_iter()
         .map(|target| {
@@ -372,12 +373,16 @@ fn of_daemons(
                 }) => plugins.pushed_by.clone(),
                 _ => String::new(),
             };
+            let absent = answer
+                .as_ref()
+                .is_ok_and(|answer| answer.outcome() == daemon_proto::Outcome::NotThere);
             let reports = answer.and_then(|answer| reports_in(task, answer));
+            enable_failed |= matches!(task, PluginTask::Enable(_)) && reports.is_err() && !absent;
             Answered { target, reports, pushed_by }
         })
         .collect();
     // A plugin named is on some daemons and not others; nowhere at all is the failure.
-    if answers.iter().all(|answered| answered.reports.is_err()) {
+    if enable_failed || answers.iter().all(|answered| answered.reports.is_err()) {
         return Err(all_failed(answers));
     }
     let text = if json { said_json(task, &answers).to_string() } else { said(task, &answers) };
@@ -401,6 +406,18 @@ fn reports_in(
                 .to_string(),
         )),
         Some(Detail::Plugins(mut plugins)) => {
+            if let PluginTask::Enable(name) = task
+                && let Some(failed) = plugins.plugins.iter().find(|report| {
+                    report.name == *name
+                        && matches!(
+                            report.health(),
+                            daemon_proto::PluginHealth::Failed
+                                | daemon_proto::PluginHealth::NotLoaded
+                        )
+                })
+            {
+                return Err(Trouble::Refused(format!("plugin {name}: {}", failed.problem)));
+            }
             if let PluginTask::Status { sort: Some(sort), .. } = task {
                 plugins.plugins.sort_by_key(|plugin| {
                     Reverse(match sort {
@@ -536,9 +553,9 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
 }
 
 fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
-    let mut said = vec![source(report), health(report).to_string()];
+    let mut said = vec![health(report).to_string(), source(report)];
     if !report.version.is_empty() {
-        said.insert(0, report.version.clone());
+        said.insert(1, report.version.clone());
     }
     if report.shadows() != daemon_proto::PluginSourceKind::Unspecified {
         said.push(format!("replaces the {} copy", source_kind_word(report.shadows())));
@@ -547,11 +564,8 @@ fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
     if !report.summary.is_empty() {
         said.push(report.summary.clone());
     }
-    let problem = if report.problem.is_empty() {
-        String::new()
-    } else {
-        format!("\n  {}{}{}", QUIET.render(), report.problem, QUIET.render_reset())
-    };
+    let problem =
+        if report.problem.is_empty() { String::new() } else { format!("\n  {}", report.problem) };
     let (name, reset) = (NAME.render(), NAME.render_reset());
     format!("{name}{:width$}{reset}  {}{problem}", report.name, said.join(" · "))
 }
@@ -1198,11 +1212,11 @@ mod tests {
             ..Default::default()
         };
         let line = anstream::adapter::strip_str(&listed(&report, 7)).to_string();
-        assert_eq!(line, "greeter  1.0.0 · from the package widgets@0123456789ab · running");
+        assert_eq!(line, "greeter  running · 1.0.0 · from the package widgets@0123456789ab");
         assert_eq!(report_json(&report, "here", "/s")["package"], "widgets@0123456789ab");
         report.package.clear();
         let line = anstream::adapter::strip_str(&listed(&report, 7)).to_string();
-        assert_eq!(line, "greeter  1.0.0 · from a package · running");
+        assert_eq!(line, "greeter  running · 1.0.0 · from a package");
     }
 
     /// `status` with no plugin named says who pushed what runs, so a person with two machines

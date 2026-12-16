@@ -332,6 +332,43 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
 }
 
 #[test]
+fn enable_exits_nonzero_when_one_daemon_cannot_load_the_plugin() {
+    use zeno_harness::{Daemon, built_daemon};
+    let good = [("plugin.toml", MANIFEST), ("init.lua", "")];
+    let broken = [("plugin.toml", MANIFEST), ("init.lua", "error('cannot start this plugin')")];
+    let laptop = Daemon::start_with_plugins(built_daemon(), &[("scratch", &good)]);
+    let devenv = Daemon::start_with_plugins(built_daemon(), &[("scratch", &broken)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
+        .args(["plugin", "enable", "scratch"])
+        .env_clear()
+        .env("HOME", laptop.root().join("home"))
+        .env("ZENO_SOCKET", window_over(&laptop, &devenv))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(error.contains("devenv") && error.contains("cannot start this plugin"), "{error}");
+}
+
+#[test]
+fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let config = daemon.zeno_config();
+    std::fs::write(config.with_file_name("init.lua"), "error('disk plugin failure')").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
+        .args(["plugin", "reload", "--from-disk"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("ZENO_CONFIG", config)
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(error.contains("init.lua:1:") && error.contains("disk plugin failure"), "{error}");
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "one SSH link serves both plugin and window assertions")]
 fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
     use prost::Message;

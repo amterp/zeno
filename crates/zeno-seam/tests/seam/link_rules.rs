@@ -88,7 +88,12 @@ fn workstation_rules_join_config_rules_and_a_refused_plugin_edit_is_reported() {
         || "the daemon did not republish both rules".into(),
     );
     fs::write(&init, rule("earlier", 10).replace("docs.example", "$1")).unwrap();
-    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig::default())));
+    let failed = answer(Payload::ReloadConfig(ReloadConfig {
+        wait_for_plugins: true,
+        ..ReloadConfig::default()
+    }));
+    assert!(matches!(failed.payload, Some(response::Payload::Failure(failure))
+        if failure.reason.contains("user") && failure.reason.contains("link rule")));
     until(
         "the replacement's refusal to reach the shell",
         || {

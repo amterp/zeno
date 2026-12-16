@@ -1788,13 +1788,15 @@ its log file and the one rotated before it, read by the daemon itself (`ReadPlug
 
 ## 19. `zeno plugin`
 
-`plugin` is a core verb.
+Run `zeno plugin check <path>` after editing a plugin, then reload and inspect its state with
+`zeno plugin list` or `zeno plugin status <name>`.
 
 | Command | |
 |---|---|
-| `zeno plugin list` | Every plugin on every attached daemon: name, version, source, health, what it shadows. |
+| `zeno plugin list` | Every plugin on every attached daemon, with its summary, health, source and what it shadows. |
 | `zeno plugin status [name]` | Health and the problem sentence, counts of handlers, memory, who pushed, disabled handlers with their last error. `--json`. |
-| `zeno plugin reload` | What `zeno reload` does. |
+| `zeno plugin show <name> [--daemon <id>]` | Manifest, registrations and Lua files from the daemon running the plugin. `--json`. |
+| `zeno plugin reload` | Reload the window's configuration, wait for plugin loads and exit 1 if any fails. |
 | `zeno plugin reload --from-disk [name] [--all]` | Read the plugins from this machine's disk and push them, and no schedules. Prints each plugin that did not load, or only `name`, as `<file>:<line>: <message>` and exits 1. |
 | `zeno plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. |
 | `zeno plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
