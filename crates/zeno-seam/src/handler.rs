@@ -286,7 +286,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
                 (!request.from_pane.is_empty()).then(|| PaneId::new(&request.from_pane));
             run_plugin_action(resolved.to, &asked, true, caller_pane.as_ref())
         }
-        payload => route(resolved.to, payload, &request.from_pane),
+        payload => {
+            route(resolved.to, payload, &request.from_pane, request.keyboard_unless_moved_since)
+        }
     };
     // Somebody looking at one window went to a tab in another, so that window comes forward. A
     // request from a pane in the window it is about raises nothing: a script moving its own window's keyboard must not take
@@ -301,6 +303,22 @@ fn handle(mut request: Request, origin: Origin) -> Response {
 /// somebody asked from elsewhere.
 fn goes_to_a_tab(payload: &request::Payload) -> bool {
     matches!(payload, request::Payload::FocusTab(_) | request::Payload::FocusPane(_))
+}
+
+/// Whether a request moves the keyboard by hand: what somebody clicked or pressed, or a script
+/// going to a pane. A request answered late compares the count of these with its press's.
+fn moves_keyboard_by_hand(payload: &request::Payload) -> bool {
+    matches!(
+        payload,
+        request::Payload::FocusPane(_)
+            | request::Payload::FocusTab(_)
+            | request::Payload::FocusRelative(_)
+            | request::Payload::FocusTabRelative(_)
+            | request::Payload::FocusRosterRelative(_)
+            | request::Payload::FocusPaneAt(_)
+            | request::Payload::PressNumberedChord(_)
+            | request::Payload::FocusHistory(_)
+    )
 }
 
 fn is_ok(response: &Response) -> bool {
@@ -318,6 +336,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::LogRecord(_)
             | request::Payload::ActionUsed(_)
             | request::Payload::SyncTelemetry(_)
+            | request::Payload::ReadKeyboardMoves(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadAppearance(_)
             | request::Payload::ExpandLinkPreview(_)
@@ -354,7 +373,17 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
 // A table with one arm per request: split into helpers it would be the same length with the
 // correspondence broken up.
 #[allow(clippy::too_many_lines)]
-fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Response {
+/// Answers one request. `since` is its `keyboard_unless_moved_since`, for the requests that
+/// can move the keyboard after waiting on a daemon.
+fn route(
+    window: WindowId,
+    payload: request::Payload,
+    from_pane: &str,
+    since: Option<u64>,
+) -> Response {
+    if since.is_none() && moves_keyboard_by_hand(&payload) {
+        session::note_keyboard_moved_by_hand();
+    }
     match payload {
         request::Payload::Startup(startup) => start(&startup),
         request::Payload::LogRecord(record) => write(record),
@@ -387,7 +416,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             crate::app_lock::adopt_old_state(&adopt.home);
             Response::ok()
         }
-        request::Payload::CreateTab(create) => create_tab(window, &create),
+        request::Payload::CreateTab(create) => create_tab(window, &create, since),
         request::Payload::BridgeExited(exited) => bridge_exited(&exited),
         request::Payload::BridgeStarted(started) => bridge_started(&started),
         request::Payload::KeyDown(down) => {
@@ -439,7 +468,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::PerformOnPane(perform) => perform_on_pane(window, &perform),
         request::Payload::Wheel(wheel) => wheel_over(&wheel),
         request::Payload::Mouse(mouse) => mouse_over(&mouse),
-        request::Payload::SplitPane(split) => split_pane(window, &split, from_pane),
+        request::Payload::SplitPane(split) => split_pane(window, &split, from_pane, since),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::SetWindowFloat(set) => set_window_float(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
@@ -572,7 +601,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             match target(window, &focus.daemon_id, &focus.pane_id) {
                 Ok(target) => match &target.pane {
                     Some(pane) => placed(
-                        session::focus(window, &target.daemon, pane).map(|()| Response::ok()),
+                        session::focus_unless_moved(window, &target.daemon, pane, since)
+                            .map(|()| Response::ok()),
                         &target,
                     ),
                     None => nothing_to_act_on(window, &target.daemon),
@@ -593,8 +623,13 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step.direction),
         request::Payload::FocusPaneAt(at) => focus_pane_at(window, at.place),
         request::Payload::PressNumberedChord(chord) => press_numbered_chord(window, chord.press),
-        request::Payload::FocusAsking(_) => focus_asking(window),
+        request::Payload::FocusAsking(_) => focus_asking(window, since),
         request::Payload::ReadAsking(_) => read_asking(),
+        request::Payload::ReadKeyboardMoves(_) => Response {
+            payload: Some(response::Payload::KeyboardMoves(proto::KeyboardMoves {
+                by_hand: session::keyboard_moves_by_hand(),
+            })),
+        },
         request::Payload::FocusHistory(walk) => focus_history(window, walk.forward),
         request::Payload::UpgradeZeno(_) => upgrade(window),
         request::Payload::LeaveGroup(leave) => as_human_in(
@@ -628,6 +663,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             &show.placement,
             &show.pane_id,
             &show.new_pane_daemon_id,
+            since,
         ),
         request::Payload::CloseConversation(close) => {
             session::conversation::close(window, &close.daemon_id, &close.pane_id, &close.group)
@@ -700,7 +736,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         }
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
-        request::Payload::ShowHelpers(show) => show_helpers(window, &show),
+        request::Payload::ShowHelpers(show) => show_helpers(window, &show, since),
         request::Payload::HideHelpers(hide) => hide_helpers(window, &hide),
         request::Payload::AdoptHelpers(adopt) => adopt_helpers(window, &adopt),
         request::Payload::QuietPane(quiet) => quiet_pane(window, &quiet),
@@ -1306,11 +1342,11 @@ fn hide_pane(window: WindowId, hide: &proto::HidePane) -> Response {
 }
 
 /// Brings a parent's hidden helpers into this window together.
-fn show_helpers(window: WindowId, show: &proto::ShowHelpers) -> Response {
+fn show_helpers(window: WindowId, show: &proto::ShowHelpers, since: Option<u64>) -> Response {
     let Some(parent) = parent_named(&show.pane_id) else {
         return nobody_named("shown");
     };
-    match session::show_helpers(window, &parent, show.take_focus) {
+    match session::show_helpers(window, &parent, Keyboard::asked(show.take_focus, since)) {
         Ok(()) => Response::ok(),
         // Found by the window, before any daemon was asked.
         Err(Refusal::NotThere(detail)) => Response::failure(detail),
@@ -2237,13 +2273,13 @@ fn held_elsewhere(pane: &PaneId, holder: &DaemonId, named: &str) -> Response {
 /// The directory is resolved here rather than left to the daemon. A new tab has nothing to
 /// inherit from, so the daemon would start it in a home directory - and the answer somebody
 /// pressing the key means is "where I already am", which the mirror already knows.
-fn create_tab(window: WindowId, create: &proto::CreateTab) -> Response {
+fn create_tab(window: WindowId, create: &proto::CreateTab, since: Option<u64>) -> Response {
     if create.hidden && create.take_focus {
         return Response::failure(zeno_core::making::HIDDEN_AND_FOCUSED);
     }
     let mut new = new_terminal(&create.cwd, &create.run, &create.name, create.quiet, None);
     new.show_in_sidebar = create.show_in_sidebar;
-    let keyboard = if create.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
+    let keyboard = Keyboard::asked(create.take_focus, since);
 
     make_tab(window, &create.daemon_id, &create.pane_id, keyboard, new, create.hidden)
 }
@@ -2831,10 +2867,12 @@ fn read_asking() -> Response {
 /// Goes to what is most urgently asking for somebody, the way clicking its banner does, and
 /// says which: a pane, or a group where a message waits for the human, whose conversation it
 /// shows. Nothing asking is an answer naming nothing rather than a refusal: nothing failed.
-fn focus_asking(window: WindowId) -> Response {
+fn focus_asking(window: WindowId, since: Option<u64>) -> Response {
     let went = match session::most_urgent_asking() {
         Some(Asker::Pane(pane)) => {
-            if let Err(refusal) = session::focus(window, &pane.daemon, &pane.pane) {
+            if let Err(refusal) =
+                session::focus_unless_moved(window, &pane.daemon, &pane.pane, since)
+            {
                 return relayed(Err(refusal));
             }
             proto::Asking {
@@ -2845,7 +2883,8 @@ fn focus_asking(window: WindowId) -> Response {
         }
         Some(Asker::Group(group)) => {
             let daemon = group.daemon.to_string();
-            let opened = session::conversation::show(window, &daemon, &group.group, "", "", "");
+            let opened =
+                session::conversation::show(window, &daemon, &group.group, "", "", "", since);
             if !matches!(opened.payload, Some(response::Payload::Opened(_))) {
                 return opened;
             }
@@ -3405,7 +3444,7 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
     if let Err(refusal) = session::address_panes(&mut payload) {
         return Response::failure(refusal);
     }
-    route(window, payload, &asked.pane)
+    route(window, payload, &asked.pane, None)
 }
 
 fn run_plugin_action(
@@ -3718,7 +3757,12 @@ pub(crate) fn announce_appearance() {
 }
 
 /// Splits a pane, putting the new one on the named side of it.
-fn split_pane(window: WindowId, split: &proto::SplitPane, from_pane: &str) -> Response {
+fn split_pane(
+    window: WindowId,
+    split: &proto::SplitPane,
+    from_pane: &str,
+    since: Option<u64>,
+) -> Response {
     if split.hidden && split.take_focus {
         return Response::failure(zeno_core::making::HIDDEN_AND_FOCUSED);
     }
@@ -3727,7 +3771,7 @@ fn split_pane(window: WindowId, split: &proto::SplitPane, from_pane: &str) -> Re
     {
         return *refusal;
     }
-    let keyboard = if split.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
+    let keyboard = Keyboard::asked(split.take_focus, since);
     // Empty is the daemon's own rule rather than this process's directory, and for a split
     // that rule is "wherever the pane you split was".
     let parent = match parent_of(split) {
@@ -4233,6 +4277,7 @@ pub(crate) fn open_conversation_pane(
     placement: &str,
     pane_id: &str,
     new_pane_daemon_id: &str,
+    keyboard: Keyboard,
 ) -> Response {
     let new = NewPane { body: NewPaneBody::Conversation(group), ..NewPane::default() };
     if placement == "hidden" {
@@ -4244,11 +4289,11 @@ pub(crate) fn open_conversation_pane(
             Ok(target) => target,
             Err(refusal) => return *refusal,
         };
-        return make_float(window, &target, new_pane_daemon_id, Keyboard::Follows, new);
+        return make_float(window, &target, new_pane_daemon_id, keyboard, new);
     }
     if placement == "tab" || (pane_id.is_empty() && session::focused_daemon(window).is_none()) {
         let anchor = if new_pane_daemon_id.is_empty() { pane_id } else { "" };
-        return make_tab(window, new_pane_daemon_id, anchor, Keyboard::Follows, new, false);
+        return make_tab(window, new_pane_daemon_id, anchor, keyboard, new, false);
     }
     let side = match placement {
         "" => Side::Right,
@@ -4258,16 +4303,9 @@ pub(crate) fn open_conversation_pane(
         },
     };
     match target(window, "", pane_id) {
-        Ok(target) => make_beside(
-            window,
-            &target,
-            new_pane_daemon_id,
-            side,
-            0.0,
-            Keyboard::Follows,
-            new,
-            false,
-        ),
+        Ok(target) => {
+            make_beside(window, &target, new_pane_daemon_id, side, 0.0, keyboard, new, false)
+        }
         Err(refusal) => *refusal,
     }
 }

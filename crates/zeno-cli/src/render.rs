@@ -610,6 +610,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasForwarding(_) => "where a URL canvas loads its page from",
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
         response::Payload::CopyModeResult(_) => "a copy-mode step's outcome",
+        response::Payload::KeyboardMoves(_) => "how often the keyboard was moved by hand",
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::ContextMenuActions(_) => "the plugin actions for a context menu",
         response::Payload::PaneCapture(_) => "a pane's screen captured",

@@ -142,6 +142,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadDaemons(_)
             | request::Payload::WatchPanes(_)
             | request::Payload::ReadAsking(_)
+            | request::Payload::ReadKeyboardMoves(_)
             | request::Payload::SearchOmniBar(_)
             | request::Payload::ReadContextMenuActions(_)
             | request::Payload::SearchPluginPrompt(_)

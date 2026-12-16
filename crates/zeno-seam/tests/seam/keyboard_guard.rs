@@ -1,0 +1,181 @@
+//! A request answered late takes the keyboard only if nobody moved it by hand since the press,
+//! against a real daemon.
+//!
+//! The shell sends Split, New Tab and the rest off its main thread, so their daemon's answer can
+//! arrive after a click. The core moves the keyboard as that answer lands, so the guard has to
+//! be the core's. A late answer is modeled here without timing: the count is read, the keyboard
+//! is moved by hand, and the request then carries the count from before the move, which is what
+//! it would carry had the move happened while its daemon was slow.
+
+use std::sync::Mutex;
+
+use prost::Message;
+use zeno::proto::{
+    CreateTab, Event, FocusPane, OpenWindow, ReadKeyboardMoves, Request, Response, RosterChanged,
+    SplitPane, Startup, ViewChanged, event, request, response,
+};
+use zeno::testing::assert_ok;
+use zeno_harness::{Daemon, until};
+
+#[test]
+fn a_split_answered_after_a_click_leaves_the_keyboard_where_the_click_put_it() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let second = made(answer(split(), None));
+    assert_eq!(keyboard().as_deref(), Some(second.as_str()), "an unguarded split took no keyboard");
+
+    let pressed = moves();
+    focus(&first);
+    let late = made(answer(split(), Some(pressed)));
+    assert!(panes().contains(&late), "the late split made no pane");
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()), "the late split took the keyboard");
+
+    let current = made(answer(split(), Some(moves())));
+    assert_eq!(keyboard().as_deref(), Some(current.as_str()), "an unmoved split did not follow");
+}
+
+#[test]
+fn a_tab_made_after_a_click_is_made_behind_the_one_on_screen() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let shown = on_screen();
+
+    let pressed = moves();
+    focus(&first);
+    let tab = made(answer(
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+        Some(pressed),
+    ));
+    assert!(panes().contains(&tab), "the late tab is not listed");
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()), "the late tab took the keyboard");
+    assert_eq!(on_screen(), shown, "the late tab came on screen");
+}
+
+#[test]
+fn a_late_focus_moves_nothing_after_a_click_and_counts_as_no_move_by_hand() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let second = made(answer(split(), None));
+
+    let pressed = moves();
+    focus(&second);
+    assert_eq!(moves(), pressed + 1, "a focus by hand was not counted");
+
+    let late = moves();
+    assert_ok(&answer(focus_pane(&first), Some(pressed)));
+    assert_eq!(keyboard().as_deref(), Some(second.as_str()), "a stale focus moved the keyboard");
+    assert_ok(&answer(focus_pane(&first), Some(late)));
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()), "an unmoved focus did not go");
+    assert_eq!(moves(), late, "a guarded focus was counted as a move by hand");
+}
+
+fn split() -> request::Payload {
+    request::Payload::SplitPane(SplitPane {
+        side: "right".to_string(),
+        take_focus: true,
+        ..SplitPane::default()
+    })
+}
+
+fn focus_pane(pane: &str) -> request::Payload {
+    request::Payload::FocusPane(FocusPane { pane_id: pane.to_string(), ..FocusPane::default() })
+}
+
+/// A click on a pane: a move by hand.
+fn focus(pane: &str) {
+    assert_ok(&answer(focus_pane(pane), None));
+    assert_eq!(keyboard().as_deref(), Some(pane), "a click did not move the keyboard");
+}
+
+fn moves() -> u64 {
+    match answer(request::Payload::ReadKeyboardMoves(ReadKeyboardMoves {}), None).payload {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("the core answered a ReadKeyboardMoves with {other:?}"),
+    }
+}
+
+fn made(response: Response) -> String {
+    match response.payload {
+        Some(response::Payload::Made(made)) => made.pane_id,
+        other => panic!("a request that makes a pane answered {other:?}"),
+    }
+}
+
+/// A daemon, and a window open onto its one pane with the keyboard on it.
+fn a_window() -> Daemon {
+    let daemon = Daemon::start_built();
+    *ROSTER.lock().expect("a panicking test poisoned the roster") = None;
+    *VIEW.lock().expect("a panicking test poisoned the view") = None;
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    assert_ok(&answer(
+        request::Payload::Startup(Startup {
+            config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        None,
+    ));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default()), None));
+    until(
+        "the window to open onto a pane with the keyboard on it",
+        || keyboard().is_some(),
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    daemon
+}
+
+fn panes() -> Vec<String> {
+    latest_roster()
+        .map(|roster| {
+            roster
+                .tabs
+                .iter()
+                .flat_map(|tab| tab.panes.iter().map(|pane| pane.pane_id.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn on_screen() -> Option<String> {
+    latest_roster()?.tabs.into_iter().find(|tab| tab.on_screen).map(|tab| tab.tab_id)
+}
+
+fn keyboard() -> Option<String> {
+    crate::view::keyboard_pane(&latest_view()?)
+}
+
+static ROSTER: Mutex<Option<RosterChanged>> = Mutex::new(None);
+static VIEW: Mutex<Option<ViewChanged>> = Mutex::new(None);
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    match event.payload {
+        Some(event::Payload::RosterChanged(roster)) => {
+            *ROSTER.lock().expect("a panicking test poisoned the roster") = Some(roster);
+        }
+        Some(event::Payload::ViewChanged(view)) => {
+            *VIEW.lock().expect("a panicking test poisoned the view") = Some(view);
+        }
+        _ => {}
+    }
+}
+
+fn latest_roster() -> Option<RosterChanged> {
+    ROSTER.lock().expect("a panicking test poisoned the roster").clone()
+}
+
+fn latest_view() -> Option<ViewChanged> {
+    VIEW.lock().expect("a panicking test poisoned the view").clone()
+}
+
+fn answer(payload: request::Payload, since: Option<u64>) -> Response {
+    let mut request = Request::new(payload);
+    request.keyboard_unless_moved_since = since;
+    let reply = zeno::dispatch(&request.encode_to_vec());
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
+}

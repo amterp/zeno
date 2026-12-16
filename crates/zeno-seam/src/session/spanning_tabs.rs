@@ -1267,7 +1267,7 @@ pub(crate) fn arrive(
     if let spanning::Spot::Beside { pane: near, .. } = &spot {
         take_in_the_part_holding(window, tab, near);
     }
-    let join_zoom = matches!(arriving, Arriving::Made { keyboard: Keyboard::Follows, .. })
+    let join_zoom = matches!(arriving, Arriving::Made { keyboard, .. } if keyboard.wants_to_follow())
         && matches!(spot, spanning::Spot::Beside { .. });
     let lock = join_zoom.then(|| super::zoom::write_lock(tab));
     let _zoom_write = lock.as_ref().map(|lock| poison::lock(lock, "tab zoom write"));

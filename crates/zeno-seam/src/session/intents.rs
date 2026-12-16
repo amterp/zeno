@@ -30,7 +30,36 @@ use super::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Keyboard {
     Follows,
+    /// Follows unless a request has moved the keyboard by hand since this count, read at the
+    /// press: an answer arriving after somebody clicked elsewhere leaves them there.
+    FollowsUnlessMoved(u64),
     StaysPut,
+}
+
+impl Keyboard {
+    /// `Follows` when `take_focus` asks for it, guarded by `since` when the request carries one.
+    pub(crate) fn asked(take_focus: bool, since: Option<u64>) -> Self {
+        match (take_focus, since) {
+            (false, _) => Self::StaysPut,
+            (true, None) => Self::Follows,
+            (true, Some(since)) => Self::FollowsUnlessMoved(since),
+        }
+    }
+
+    /// Whether the request means the keyboard to go with what it makes, before the answer says
+    /// whether it still may.
+    pub(crate) fn wants_to_follow(self) -> bool {
+        !matches!(self, Self::StaysPut)
+    }
+
+    /// Whether the keyboard follows now, in the same hold of the session as the move.
+    pub(crate) fn follows_now(self, session: &super::Session) -> bool {
+        match self {
+            Self::Follows => true,
+            Self::FollowsUnlessMoved(since) => session.keyboard_unmoved_since(Some(since)),
+            Self::StaysPut => false,
+        }
+    }
 }
 
 /// A submission's refusal and its unanswered detail, as two log fields of which at most one is
@@ -83,7 +112,7 @@ pub(crate) fn submit_from(
     keyboard: Keyboard,
     split: Option<&Beside>,
 ) -> Result<Outcome, Refusal> {
-    if keyboard == Keyboard::Follows
+    if keyboard.wants_to_follow()
         && let BackendIntent::CreatePane {
             placement: PanePlacement::Beside { pane, side, ratio, .. },
             new,
@@ -239,6 +268,7 @@ pub(crate) fn submit_from(
     };
 
     let mut session = poison::lock(&SESSION, "session");
+    let follows = keyboard.follows_now(&session);
     // A tab this request made is this window's, and comes on screen only when the keyboard goes
     // with it - the tab on screen is where the keyboard is, so showing it is moving the keyboard.
     // cmd+T asks for that; a script does not, and an agent making three tabs must not drag
@@ -252,13 +282,12 @@ pub(crate) fn submit_from(
     {
         let composition = &mut session.windows[window].composition;
         composition.hold(tab.clone());
-        let shown =
-            keyboard == Keyboard::Follows && !matches!(intent, BackendIntent::MovePane { .. });
+        let shown = follows && !matches!(intent, BackendIntent::MovePane { .. });
         if shown || composition.showing().is_none() {
             composition.surface(daemon, tab);
         }
     }
-    if created.is_some() && keyboard == Keyboard::Follows {
+    if created.is_some() && follows {
         // A pane made to take the keyboard takes it from a pane floating over the window too.
         session.windows[window].float_keyboard = None;
     }
@@ -311,7 +340,7 @@ pub(crate) fn submit_from(
             } => composition.region_of(daemon, tab),
             _ => None,
         });
-        if let (Some(region), Keyboard::Follows) = (region, keyboard) {
+        if let (Some(region), true) = (region, follows) {
             composition.focus_pane(region, created.clone());
             if let Some((_, tab)) = session.locate(created) {
                 session.windows[window].presentation.folded_tabs.remove(&tab);
@@ -1079,7 +1108,7 @@ fn helpers_tabs(parent: &PaneId) -> Vec<HelpersTab> {
 pub(crate) fn show_helpers(
     window: WindowId,
     parent: &PaneId,
-    take_focus: bool,
+    keyboard: Keyboard,
 ) -> Result<(), Refusal> {
     let tabs = helpers_tabs(parent);
     if tabs.is_empty() {
@@ -1100,9 +1129,16 @@ pub(crate) fn show_helpers(
     }
     settle_what_the_window_shows(window);
     let first = tabs.iter().find(|part| part.hidden).or(tabs.first());
-    match first.and_then(|part| Some((&part.daemon, part.first.as_ref()?))) {
-        Some((daemon, pane)) if take_focus => focus(window, daemon, pane),
-        _ => Ok(()),
+    let Some((daemon, pane)) = first.and_then(|part| Some((&part.daemon, part.first.as_ref()?)))
+    else {
+        return Ok(());
+    };
+    match keyboard {
+        Keyboard::Follows => focus(window, daemon, pane),
+        Keyboard::FollowsUnlessMoved(since) => {
+            super::focus_unless_moved(window, daemon, pane, Some(since))
+        }
+        Keyboard::StaysPut => Ok(()),
     }
 }
 

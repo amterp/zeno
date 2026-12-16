@@ -164,6 +164,7 @@ message Request {
     RelayDaemonControl relay_daemon_control = 300;
     CopyMode copy_mode = 310;
     CopyModeStep copy_mode_step = 311;
+    ReadKeyboardMoves read_keyboard_moves = 312;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -180,6 +181,12 @@ message Request {
   // and its tab may since have moved to another; the window holding the pane's tab is the
   // window it is in now, and this is how the core finds it.
   string from_pane = 101;
+
+  // For a request the shell answers late, the count KeyboardMoves gave at the press: a keyboard
+  // move this request makes happens only if no request has moved the keyboard by hand since, so
+  // an answer that arrives after a click leaves the keyboard where the click put it. Absent
+  // moves it whatever happened meanwhile, which is what a script asking for focus means.
+  optional uint64 keyboard_unless_moved_since = 400;
 
   // Find, stepping through its matches, reading where a pane is scrolled to, and scrolling it.
   // Each pane's own libghostty surface holds its history now, so the renderer does all four
@@ -2503,6 +2510,14 @@ message FocusRosterRelative {
   string direction = 1;
 }
 
+// How many times a request has moved a window's keyboard by hand, answered with KeyboardMoves:
+// what a request answered late carries as `keyboard_unless_moved_since`. Waits on no daemon.
+message ReadKeyboardMoves {}
+
+message KeyboardMoves {
+  uint64 by_hand = 1;
+}
+
 // Puts one pane where another one is: what dropping a row on a row means, and what
 // `zeno pane move` asks for.
 //
@@ -2991,6 +3006,7 @@ message Response {
     TerminalLinkPreview terminal_link_preview = 135;
     TerminalLinkUrl terminal_link_url = 145;
     CopyModeResult copy_mode_result = 150;
+    KeyboardMoves keyboard_moves = 151;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

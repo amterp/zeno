@@ -394,9 +394,59 @@ struct WindowLaneTests {
     core.releaseAll()
     await until("\(action.name) being answered") { answered }
   }
+
+  @Test(
+    "an action the core moves the keyboard for carries the moves counted at its press",
+    arguments: Guarded.all)
+  func aLateMoveCarriesItsPress(action: Guarded) async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.compactPane(daemonID: "remote", paneID: "slow")
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    core.movesByHand = 7
+    action.act()
+    // A click while it waits its turn: the core counts it, and the press is what decides.
+    core.movesByHand = 8
+    core.release()
+
+    await until("\(action.name) being sent") { core.sent.count == 2 }
+    let sent = core.sent[1]
+    #expect(action.isIt(sent))
+    #expect(sent.hasKeyboardUnlessMovedSince)
+    #expect(sent.keyboardUnlessMovedSince == 7)
+  }
 }
 
 // MARK: - what the tests do
+
+/// An action the core moves the keyboard for once its daemon has answered.
+struct Guarded: Sendable, CustomTestStringConvertible {
+  let name: String
+  let act: @MainActor @Sendable () -> Void
+  let isIt: @Sendable (Zeno_Request) -> Bool
+
+  var testDescription: String { name }
+
+  static let all: [Guarded] = [
+    Guarded(
+      name: "Split", act: { Core.split(side: "right") },
+      isIt: { if case .splitPane(let split) = $0.payload { split.takeFocus } else { false } }),
+    Guarded(
+      name: "New Floating Pane", act: { Core.newFloating { _ in } },
+      isIt: { if case .splitPane(let split) = $0.payload { split.hasFloating } else { false } }),
+    Guarded(
+      name: "New Tab", act: { Core.createTab() },
+      isIt: { if case .createTab(let create) = $0.payload { create.takeFocus } else { false } }),
+    Guarded(
+      name: "Go to What Is Asking", act: { Core.focusAsking { _ in } },
+      isIt: { if case .focusAsking = $0.payload { true } else { false } }),
+    Guarded(
+      name: "Open Conversation", act: { Core.openConversation(daemonID: "local", group: "g") },
+      isIt: { if case .showConversation = $0.payload { true } else { false } }),
+  ]
+}
 
 /// An action sent for "the keyboard's" pane or tab, and where the request names it.
 struct Relative: Sendable, CustomTestStringConvertible {
@@ -616,6 +666,13 @@ private final class HeldCore: Dispatcher, @unchecked Sendable {
     set { lock.withLock { place = newValue } }
   }
 
+  /// What the core answers a `ReadKeyboardMoves` with.
+  var movesByHand: UInt64 {
+    get { lock.withLock { moves } }
+    set { lock.withLock { moves = newValue } }
+  }
+  private var moves: UInt64 = 0
+
   /// Everything asked that is neither a log record nor a read.
   var sent: [Zeno_Request] {
     lock.withLock { recorded }.filter { !$0.payload.isRead && !$0.payload.isLog }
@@ -635,6 +692,12 @@ private final class HeldCore: Dispatcher, @unchecked Sendable {
     response.ok = Zeno_Ok()
     guard let request = try? Zeno_Request(serializedBytes: bytes) else { return [] }
     lock.withLock { recorded.append(request) }
+    if case .readKeyboardMoves = request.payload {
+      var moves = Zeno_KeyboardMoves()
+      moves.byHand = movesByHand
+      response.keyboardMoves = moves
+      return (try? response.serializedBytes()) ?? []
+    }
     if case .readWindow = request.payload {
       if let (pane, tab) = keyboard {
         response.payload = windowShowing(keyboard: pane, tab: tab, hidden: hidden)
@@ -674,13 +737,13 @@ extension Zeno_Request.OneOf_Payload? {
     case .quietPane: "quiet"
     case .closePane: "close pane"
     case .splitPane: "split"
-    case .readWindow: "read window"
+    case .readWindow, .readKeyboardMoves: "read"
     case .logRecord: "log"
     default: "other"
     }
   }
 
-  fileprivate var isRead: Bool { kind == "read window" }
+  fileprivate var isRead: Bool { kind == "read" }
   fileprivate var isLog: Bool { kind == "log" }
   fileprivate var isCompact: Bool { kind == "compact" }
   fileprivate var isRestart: Bool { kind == "restart" }

@@ -1439,7 +1439,16 @@ checks whether the keyboard moved, and skips the focus if the person moved it si
 the answer to a request sent later has moved it: a reopen answered after a later split leaves
 the keyboard on the split's pane, and a pane shown after a reopen takes it whichever answers
 first. A click on a pane counts for every window, because the
-core focuses a named pane in whichever window holds it. Show Helpers' answer names no pane, so
+core focuses a named pane in whichever window holds it.
+
+Split, New Tab, floating panes, Go to What Is Asking and Open Conversation keep `take_focus`,
+because the keyboard following is what makes a split join a zoomed tab's zoom and a new tab come
+on screen. The core moves the keyboard as their answer lands, before the shell hears it, so the
+check is the core's: the core counts every request that moves a keyboard by hand (a click, a
+chord, a script's focus), the shell reads that count at the press (`ReadKeyboardMoves`, which
+waits on no daemon) and sends it as `keyboard_unless_moved_since`, and the core makes the move
+only if the count is unchanged, in the same hold of its session. These requests do not add to
+the count, so two quick splits still end on the second. Show Helpers' answer names no pane, so
 its focus is the same request again with `take_focus` on, which by then has nothing to bring
 back unless a helper was hidden in between.
 
@@ -1456,11 +1465,9 @@ a restart is sent without waiting for the program to exit, so the core can hear 
 order. A reopen still holds back a later request for "the keyboard's" pane, which is the pane it
 brings back.
 
-Four gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
+Three gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
 inline, stepping the agent list onto a hidden helper row brings its tab back inline, and so does
-Show Helpers' second request when a helper was hidden after the first. Split, New Tab, Focus Asking
-and Open Conversation put the keyboard on what they made or
-found when their own slow answer arrives, whatever was clicked meanwhile. And when helpers sit
+Show Helpers' second request when a helper was hidden after the first. And when helpers sit
 in several tabs, some already shown, Show Helpers focuses the first tab's helper where it used
 to focus the first one it brought back.
 

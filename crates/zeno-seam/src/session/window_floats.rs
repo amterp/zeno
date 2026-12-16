@@ -187,17 +187,21 @@ fn tile(pane: &PaneKey) -> Result<(), Refusal> {
 }
 
 /// Puts the keyboard on a pane floating over a window open here, restored and in front, and
-/// answers which window that is. `None` when the pane floats over none.
-pub(super) fn focus(pane: &PaneKey) -> Option<WindowId> {
+/// answers which window that is and whether it moved: not when a request has moved the keyboard
+/// by hand since `since` (`super::focus_unless_moved`). `None` when the pane floats over none.
+pub(super) fn focus(pane: &PaneKey, since: Option<u64>) -> Option<(WindowId, bool)> {
     let mut session = poison::lock(&SESSION, "session");
     let window = session.window_floating(pane)?;
+    if !session.keyboard_unmoved_since(since) {
+        return Some((window, false));
+    }
     let held = &mut session.windows[window];
     let at = held.floating.iter().position(|float| &float.pane == pane)?;
     let mut float = held.floating.remove(at);
     float.minimized = false;
     held.floating.push(float);
     held.float_keyboard = Some(pane.clone());
-    Some(window)
+    Some((window, true))
 }
 
 /// What each daemon is owed for the two accounts of every floating pane to agree, with whom

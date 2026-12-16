@@ -108,8 +108,9 @@ pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
 pub(crate) use navigation::{
     Resolved, a_window_is_open, address, address_panes, ask_for_window, cannot_open_onto, disarm,
-    focus, focus_pane_at, focus_tab, going_to, press_numbered_chord, raise, resolve, step,
-    step_in_roster, step_tab, walk_focus,
+    focus, focus_pane_at, focus_tab, focus_unless_moved, going_to, keyboard_moves_by_hand,
+    note_keyboard_moved_by_hand, press_numbered_chord, raise, resolve, step, step_in_roster,
+    step_tab, walk_focus,
 };
 pub(crate) mod arrangements;
 mod partners;
@@ -418,6 +419,11 @@ pub(crate) struct Session {
     /// endings with a replacement would spend its last moments starting bridges it is about to
     /// kill - and end its run log on seven lines that read as a fault.
     quitting: bool,
+
+    /// How many requests have moved a window's keyboard by hand: a click, a chord, a script's
+    /// focus. One count for every window, since a count too high only skips a late focus where
+    /// one too low takes the keyboard from somebody (`Keyboard::FollowsUnlessMoved`).
+    keyboard_moves_by_hand: u64,
 
     /// Which agents have been seen, and so which are `done`.
     ///
@@ -1014,6 +1020,12 @@ impl Session {
         let backend = self.backends.get(daemon)?;
         let held = poison::lock(&backend.mirror, "mirror");
         Some(held.pane(pane)?.tab.clone())
+    }
+
+    /// Whether no request has moved the keyboard by hand since `since`, the count read at a
+    /// press. True with nothing to compare.
+    fn keyboard_unmoved_since(&self, since: Option<u64>) -> bool {
+        since.is_none_or(|since| self.keyboard_moves_by_hand == since)
     }
 
     /// Where a window's keyboard is, as the pane it feeds.

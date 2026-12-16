@@ -296,6 +296,7 @@ pub(crate) fn show(
     placement: &str,
     pane_id: &str,
     new_pane_daemon_id: &str,
+    since: Option<u64>,
 ) -> Response {
     if group.is_empty() {
         return Response::failure(
@@ -347,7 +348,7 @@ pub(crate) fn show(
     };
     let _opening = poison::lock(&OPENING, "conversation-open");
     if let Some((pane, callsign)) = open_pane(&target) {
-        if let Err(refusal) = super::focus(window, &pane.daemon, &pane.pane) {
+        if let Err(refusal) = super::focus_unless_moved(window, &pane.daemon, &pane.pane, since) {
             return crate::handler::relayed(Err(refusal));
         }
         let holder = {
@@ -365,6 +366,7 @@ pub(crate) fn show(
         placement,
         pane_id,
         new_pane_daemon_id,
+        super::Keyboard::asked(true, since),
     );
     match response.payload {
         Some(response::Payload::Made(made)) => {

@@ -31,6 +31,7 @@ mod holding;
 mod image_paste;
 mod inherited;
 mod just_made;
+mod keyboard_guard;
 mod late_daemon;
 mod link_rules;
 mod lua_relay;

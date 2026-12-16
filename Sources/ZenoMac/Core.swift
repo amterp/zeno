@@ -744,7 +744,7 @@ public enum Core {
     split.takeFocus = true
     var request = Zeno_Request()
     request.splitPane = split
-    act("Split", request, movesKeyboard: true) { then(refusal($0)) }
+    act("Split", request, movesKeyboard: true, guardsKeyboard: true) { then(refusal($0)) }
   }
 
   enum FloatingAction: Sendable {
@@ -764,7 +764,9 @@ public enum Core {
     split.takeFocus = true
     var request = Zeno_Request()
     request.splitPane = split
-    act("New Floating Pane", request, movesKeyboard: true) { then(refusal($0)) }
+    act("New Floating Pane", request, movesKeyboard: true, guardsKeyboard: true) {
+      then(refusal($0))
+    }
   }
 
   @MainActor
@@ -837,7 +839,7 @@ public enum Core {
     create.takeFocus = true
     var request = Zeno_Request()
     request.createTab = create
-    act("New Tab", request, movesKeyboard: true) { then(refusal($0)) }
+    act("New Tab", request, movesKeyboard: true, guardsKeyboard: true) { then(refusal($0)) }
   }
 
   /// Calls a pane what somebody wants to call it, and answers why not if it was refused - a name
@@ -2199,7 +2201,7 @@ public enum Core {
     show.group = group
     var request = Zeno_Request()
     request.showConversation = show
-    act("Open Conversation", request, movesKeyboard: true) { _ in }
+    act("Open Conversation", request, movesKeyboard: true, guardsKeyboard: true) { _ in }
   }
 
   static func openFold(_ group: ConversationGroup, first: UInt64) {
@@ -2560,7 +2562,7 @@ public enum Core {
   static func focusAsking(then: @escaping @MainActor @Sendable (Bool) -> Void) {
     var request = Zeno_Request()
     request.focusAsking = Zeno_FocusAsking()
-    act("Go to What Is Asking", request, movesKeyboard: true) { outcome in
+    act("Go to What Is Asking", request, movesKeyboard: true, guardsKeyboard: true) { outcome in
       guard case .answered(.asking(let went), _) = outcome else { return then(true) }
       then(!went.paneID.isEmpty || !went.group.isEmpty)
     }
@@ -2877,17 +2879,25 @@ public enum Core {
   /// Sends a request that can wait on a daemon through its window's lane (`WindowLane`).
   ///
   /// `pin` is for a request that means the keyboard's pane or tab: it names that pane or tab in
-  /// the request before the request leaves the main actor.
+  /// the request before the request leaves the main actor. `guardsKeyboard` is for one the core
+  /// moves the keyboard for once its daemon answers: it carries the count of moves by hand at
+  /// the press, and the core leaves the keyboard alone if somebody has moved it since. The
+  /// lane's own check comes too late for these, since the core has moved the keyboard by the
+  /// time the answer reaches the main actor.
   @MainActor
   private static func act(
     _ title: String, _ request: Zeno_Request,
     pin: ((inout Zeno_Request, WindowLane.KeyboardPlace) -> Void)? = nil,
-    movesKeyboard: Bool = false, detached: Bool = false, locatesOnly: Bool = false,
+    movesKeyboard: Bool = false, guardsKeyboard: Bool = false, detached: Bool = false,
+    locatesOnly: Bool = false,
     then: @escaping @MainActor @Sendable (WindowLane.Outcome) -> Void
   ) {
     var named = request
     address(&named)
     let (window, dispatcher) = (named.window, self.dispatcher)
+    if guardsKeyboard, let moves = keyboardMovesByHand(through: dispatcher) {
+      named.keyboardUnlessMovedSince = moves
+    }
     let lane = lane(for: window)
     let animationWindow: PaneAnimatingWindow? =
       if PaneAnimationAction(named) != nil,
@@ -2979,6 +2989,15 @@ public enum Core {
     let contents = WindowContents(shown.view)
     guard let pane = contents.keyboard, let tab = contents.tab else { return nil }
     return WindowLane.KeyboardPlace(pane: pane, tab: tab)
+  }
+
+  /// How many requests have moved a keyboard by hand, as the core counts them now. Waits on no
+  /// daemon.
+  private static func keyboardMovesByHand(through dispatcher: Dispatcher) -> UInt64? {
+    var request = Zeno_Request()
+    request.readKeyboardMoves = Zeno_ReadKeyboardMoves()
+    guard case .keyboardMoves(let moves) = send(request, through: dispatcher) else { return nil }
+    return moves.byHand
   }
 
   private static func isHidden(_ pane: String, window: String) -> Bool {
@@ -3146,6 +3165,7 @@ public enum Core {
     case .focusPane: return "focus_pane"
     case .focusAsking: return "focus_asking"
     case .readAsking: return "read_asking"
+    case .readKeyboardMoves: return "read_keyboard_moves"
     case .closeWindow: return "close_window"
     case .askToCloseWindow: return "ask_to_close_window"
     case .stillOpen: return "still_open"

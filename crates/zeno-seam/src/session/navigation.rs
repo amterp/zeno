@@ -176,10 +176,26 @@ fn asks_a_closed_window(payload: &request::Payload) -> bool {
 /// forward: ⌘⇧A and a pane's banner pick a pane wherever it is, and showing it here would take
 /// its terminals from the window showing them.
 pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result<(), Refusal> {
-    if let Some(over) = super::window_floats::focus(&PaneKey::new(daemon, pane)) {
-        publish("focus");
-        if over != asked {
-            raise(over);
+    focus_unless_moved(asked, daemon, pane, None)
+}
+
+/// [`focus`], for a request answered late: what reaching the pane asks of its daemon is done
+/// either way, and the keyboard moves only if no request has moved it by hand since `since`, the
+/// count read at the press. That check and the move are one hold of the session, so no click
+/// can fall between them.
+pub(crate) fn focus_unless_moved(
+    asked: WindowId,
+    daemon: &DaemonId,
+    pane: &PaneId,
+    since: Option<u64>,
+) -> Result<(), Refusal> {
+    let key = PaneKey::new(daemon, pane);
+    if let Some((over, moved)) = super::window_floats::focus(&key, since) {
+        if moved {
+            publish("focus");
+            if over != asked {
+                raise(over);
+            }
         }
         return Ok(());
     }
@@ -188,38 +204,11 @@ pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result
     if is_hidden(daemon, pane) {
         bring_back_tab_of(asked, daemon, pane)?;
     }
-    let (tab, window) = {
-        let session = poison::lock(&SESSION, "session");
-        let tab = session.locate(pane).map(|(_, tab)| tab);
-        let holder = tab.as_ref().and_then(|tab| session.window_holding(tab));
-        (tab, holder.unwrap_or(asked))
-    };
-    let key = PaneKey::new(daemon, pane);
-    let (minimized, raise_float) = {
-        let session = poison::lock(&SESSION, "session");
-        let view = session.view(window);
-        let active = view.floating.iter().position(|float| float.key == key);
-        if let Some(active) = active {
-            let float = &view.floating[active];
-            (float.minimized, view.floating[active + 1..].iter().any(|above| !above.minimized))
-        } else {
-            let parked = session.backends.get(daemon).and_then(|backend| {
-                let mirror = poison::lock(&backend.mirror, "mirror");
-                let tab = mirror.tab(tab.as_ref()?)?;
-                tab.float(pane).map(|float| {
-                    (
-                        float.minimized,
-                        tab.copy.floating.last().is_some_and(|last| last.pane != *pane),
-                    )
-                })
-            });
-            parked.unwrap_or_default()
-        }
-    };
+    let Reaching { tab, window, minimized, lowered } = reaching(asked, &key);
     if minimized {
         set_floating(window, &key, tab.as_ref(), zeno_core::floating::Change::Minimized(false))?;
     }
-    if raise_float {
+    if lowered {
         use zeno_core::floating::{Change, StackPosition};
         set_floating(window, &key, tab.as_ref(), Change::StackPosition(StackPosition::Front))?;
     }
@@ -228,12 +217,62 @@ pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result
     {
         return Ok(());
     }
-    poison::lock(&SESSION, "session").point_keyboard_at(window, daemon, pane)?;
+    {
+        let mut session = poison::lock(&SESSION, "session");
+        if !session.keyboard_unmoved_since(since) {
+            return Ok(());
+        }
+        session.point_keyboard_at(window, daemon, pane)?;
+    }
     publish("focus");
     if window != asked {
         raise(window);
     }
     Ok(())
+}
+
+/// Counts a request that moves a window's keyboard by hand, for a late answer to compare with
+/// the count at its own press ([`focus_unless_moved`]).
+pub(crate) fn note_keyboard_moved_by_hand() {
+    poison::lock(&SESSION, "session").keyboard_moves_by_hand += 1;
+}
+
+pub(crate) fn keyboard_moves_by_hand() -> u64 {
+    poison::lock(&SESSION, "session").keyboard_moves_by_hand
+}
+
+/// Where a pane is shown, and what its daemon must change for the keyboard to reach it there.
+struct Reaching {
+    tab: Option<TabId>,
+    /// The window holding the pane's tab, or the one that asked when none does.
+    window: WindowId,
+    minimized: bool,
+    /// Whether it floats under a float that is not minimized.
+    lowered: bool,
+}
+
+fn reaching(asked: WindowId, key: &PaneKey) -> Reaching {
+    let PaneKey { daemon, pane } = key;
+    let session = poison::lock(&SESSION, "session");
+    let tab = session.locate(pane).map(|(_, tab)| tab);
+    let window = tab.as_ref().and_then(|tab| session.window_holding(tab)).unwrap_or(asked);
+    let view = session.view(window);
+    let (minimized, lowered) = if let Some(active) =
+        view.floating.iter().position(|float| &float.key == key)
+    {
+        let float = &view.floating[active];
+        (float.minimized, view.floating[active + 1..].iter().any(|above| !above.minimized))
+    } else {
+        let parked = session.backends.get(daemon).and_then(|backend| {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            let tab = mirror.tab(tab.as_ref()?)?;
+            tab.float(pane).map(|float| {
+                (float.minimized, tab.copy.floating.last().is_some_and(|last| last.pane != *pane))
+            })
+        });
+        parked.unwrap_or_default()
+    };
+    Reaching { tab, window, minimized, lowered }
 }
 
 /// Puts the keyboard back on the pane it was on before, or forward again after going back.
