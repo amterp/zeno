@@ -258,7 +258,7 @@ fn pane_animation_reloads_an_include_and_keeps_the_last_valid_settings() {
     };
     assert_eq!(take_settings(), [style(pane_animation_settings::Style::Bloom, 100)]);
 
-    let reload = || answer(&Request::new(request::Payload::ReloadConfig(ReloadConfig {})));
+    let reload = || answer(&Request::new(request::Payload::ReloadConfig(ReloadConfig::default())));
     std::fs::write(&included, "[animation]\nstyle = 'bounce'").unwrap();
     assert!(is_ok(&reload()));
     assert!(take_settings().is_empty());
