@@ -271,6 +271,7 @@ pub struct Local {
     pub stale_adapter_copies: Vec<crate::harness::copies::Stale>,
     /// The plugins each daemon, by its socket, reported failed, stopped or degraded.
     pub troubled_plugins: BTreeMap<String, Vec<TroubledPlugin>>,
+    pub daemons_without_scoped_compaction: BTreeSet<String>,
     /// The app macOS charges each daemon's panes to, by the daemon's socket, where it is gone.
     pub gone_apps: BTreeMap<String, PathBuf>,
 }
@@ -1551,6 +1552,13 @@ fn daemon_lines(machine: &zeno_proto::Machine, local: &Local) -> Vec<String> {
     lines.push(styled(&format!("  {}", machine.socket), QUIET));
     for stale in local.stale_copies_on(machine) {
         lines.push(styled(&format!("  {}", stale.warning), QUIET));
+    }
+    if local.daemons_without_scoped_compaction.contains(&machine.socket) {
+        lines.push(styled(
+            "  Update Zeno on this daemon's machine to apply compaction nudges and thresholds \
+             set by harness or directory.",
+            WARNING,
+        ));
     }
     // A built-in plugin stopping costs what Zeno ships, compaction among it, so it is drawn as
     // a warning; one the person added is said quietly.

@@ -711,8 +711,7 @@ pub(crate) fn here(environment: &BTreeMap<String, String>) -> render::Local {
     render::Local {
         daemon_socket: daemon::socket(environment).map(|socket| socket.display().to_string()),
         stale_adapter_copies: harness::stale_copies(environment),
-        troubled_plugins: BTreeMap::new(),
-        gone_apps: BTreeMap::new(),
+        ..render::Local::default()
     }
 }
 
@@ -733,10 +732,11 @@ fn answer_from(
     socket: Option<&str>,
 ) -> Result<String, Trouble> {
     let local = match &response.payload {
-        Some(zeno_proto::response::Payload::Window(window)) if !json => render::Local {
-            troubled_plugins: plugins::troubled(window, socket, environment),
-            ..here(environment)
-        },
+        Some(zeno_proto::response::Payload::Window(window)) if !json => {
+            let mut local = here(environment);
+            plugins::inspect_window(window, socket, environment, &mut local);
+            local
+        }
         Some(zeno_proto::response::Payload::Window(_)) => here(environment),
         Some(zeno_proto::response::Payload::Daemons(daemons)) if !json => {
             render::Local { gone_apps: daemon::gone_apps(daemons), ..render::Local::default() }

@@ -10,7 +10,7 @@ mod show;
 pub(crate) use commands::{command, command_catalog, root_help};
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -197,14 +197,16 @@ fn selected_targets(
 /// How long `zeno window` waits on every daemon's plugins together.
 const TROUBLE_PATIENCE: Duration = Duration::from_millis(500);
 
-/// The plugins each of `daemons` reports failed, stopped or degraded, by the daemon's socket. A
-/// daemon that has not answered within [`TROUBLE_PATIENCE`] adds nothing: the window's own answer
-/// is what `zeno window` is for, and a slow daemon must not hold it up.
-pub(crate) fn troubled(
+// Scoped compaction first shipped before the daemon ran plugins.
+const SCOPED_COMPACTION_MINOR: u32 = 14;
+
+/// Adds plugin problems and compaction compatibility notices within [`TROUBLE_PATIENCE`].
+pub(crate) fn inspect_window(
     window: &zeno_proto::Window,
     socket: Option<&str>,
     environment: &BTreeMap<String, String>,
-) -> BTreeMap<String, Vec<crate::render::TroubledPlugin>> {
+    local: &mut crate::render::Local,
+) {
     let deadline = Instant::now() + TROUBLE_PATIENCE;
     let (found, heard) = mpsc::channel();
     let far = socket.and_then(|_| dial::far_pane(window, environment));
@@ -216,37 +218,69 @@ pub(crate) fn troubled(
         // A thread each, since a socket's own timeout starts again at every read: a daemon that
         // stalls part way through is left to it.
         std::thread::spawn(move || {
-            let troubled = troubled_at(&target);
-            let _ = found.send((socket, troubled));
+            if let Ok((stream, welcome)) = target.connect(TROUBLE_PATIENCE) {
+                let protocol = welcome.protocol;
+                let plugins = if protocol
+                    .is_some_and(|version| version.minor < daemon_proto::version::PLUGINS)
+                {
+                    Vec::new()
+                } else {
+                    troubled_at(stream, &target.socket)
+                };
+                let _ = found.send((socket, protocol, plugins));
+            }
         });
     }
     drop(found);
-    let mut troubled = BTreeMap::new();
-    while let Ok((socket, plugins)) =
+    let mut old = BTreeSet::new();
+    while let Ok((socket, protocol, plugins)) =
         heard.recv_timeout(deadline.saturating_duration_since(Instant::now()))
     {
+        if protocol.is_some_and(|version| version.minor < SCOPED_COMPACTION_MINOR) {
+            old.insert(socket.clone());
+        }
         if !plugins.is_empty() {
-            troubled.insert(socket, plugins);
+            local.troubled_plugins.insert(socket, plugins);
         }
     }
-    troubled
+    if !old.is_empty() && scoped_compaction_config(environment).unwrap_or(false) {
+        local.daemons_without_scoped_compaction = old;
+    }
 }
 
-/// The plugins the daemon at `socket` reports failed, stopped or degraded; none when it does not
-/// say.
-fn troubled_at(target: &Target) -> Vec<crate::render::TroubledPlugin> {
-    use daemon_proto::PluginHealth as H;
-    let Ok((stream, _)) = target.connect(TROUBLE_PATIENCE) else {
-        return Vec::new();
+fn scoped_compaction_config(environment: &BTreeMap<String, String>) -> Option<bool> {
+    let path = crate::config_check::this_installs(environment)?;
+    let home = crate::environment::zeno_home(environment).map(PathBuf::from);
+    let config = crate::reload::read_config(&path, home.as_deref(), environment).ok()?;
+    let settings: Value = serde_json::from_str(&config.panes.plugin_settings).ok()?;
+    let has =
+        |compaction: &Value, keys: &[&str]| keys.iter().any(|key| compaction.get(*key).is_some());
+    let scoped = |compaction: &Value| {
+        has(compaction, &["compact_at", "compact_at_tokens", "nudge_at", "nudge_at_tokens"])
     };
+    Some(
+        has(&settings["plugins"]["compaction"], &["nudge_at", "nudge_at_tokens"])
+            || settings["harness"].as_object().is_some_and(|harnesses| {
+                harnesses.values().any(|plugins| scoped(&plugins["compaction"]))
+            })
+            || settings["directory"].as_array().is_some_and(|directories| {
+                directories.iter().any(|block| scoped(&block["plugins"]["compaction"]))
+            }),
+    )
+}
+
+fn troubled_at(
+    stream: std::os::unix::net::UnixStream,
+    socket: &Path,
+) -> Vec<crate::render::TroubledPlugin> {
+    use daemon_proto::PluginHealth as H;
     let request = daemon_proto::session_request::Request::ListPlugins(
         daemon_proto::session_request::ListPlugins {},
     );
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(request),
     });
-    let Ok(answer) = windowless::answered_within(stream, &target.socket, service, TROUBLE_PATIENCE)
-    else {
+    let Ok(answer) = windowless::answered_within(stream, socket, service, TROUBLE_PATIENCE) else {
         return Vec::new();
     };
     let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else {
@@ -1153,13 +1187,62 @@ mod tests {
         let socket = directory.join(name);
         let listener = UnixListener::bind(&socket).unwrap();
         std::thread::spawn(move || serve(listener.accept().unwrap().0));
-        zeno_proto::Machine { socket: socket.display().to_string(), ..Default::default() }
+        zeno_proto::Machine {
+            daemon_id: name.to_string(),
+            socket: socket.display().to_string(),
+            ..Default::default()
+        }
     }
 
     fn welcome(stream: &mut UnixStream) {
         let _hello: Option<daemon_proto::Hello> = receive(stream).unwrap();
         let welcome = daemon_proto::hello_answer::Answer::Welcome(daemon_proto::Welcome::default());
         send(stream, &daemon_proto::HelloAnswer { answer: Some(welcome) }).unwrap();
+    }
+
+    #[test]
+    fn window_warns_about_scoped_compaction_only_on_pre_1_14_daemons() {
+        let directory = PathBuf::from(format!("/tmp/zeno-compact-window-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("config.toml");
+        let environment = BTreeMap::from([("ZENO_CONFIG".into(), path.display().to_string())]);
+        let config_cases = [
+            ("", false),
+            ("[plugins.compaction]\ncompact_at = 85", false),
+            ("[plugins.compaction]\nnudge_at = 60", true),
+            ("[harness.claude]\nplugins.compaction.compact_at = 75", true),
+            ("[[directory]]\npath = '/work'\nplugins.compaction.nudge_at_tokens = 8000", true),
+        ];
+        for (index, (config, expected)) in config_cases.into_iter().enumerate() {
+            std::fs::write(&path, config).unwrap();
+            let daemon = |minor| {
+                fake_daemon(&directory, &format!("d-{minor}-{index}"), move |mut stream| {
+                    let _: daemon_proto::Hello = receive(&mut stream).unwrap().unwrap();
+                    let protocol = Some(daemon_proto::Version { major: 1, minor });
+                    let welcome = daemon_proto::Welcome { protocol, ..Default::default() };
+                    let answer = daemon_proto::hello_answer::Answer::Welcome(welcome);
+                    send(&mut stream, &daemon_proto::HelloAnswer { answer: Some(answer) }).unwrap();
+                    let _ = receive::<daemon_proto::Request>(&mut stream);
+                })
+            };
+            let window =
+                zeno_proto::Window { daemons: vec![daemon(13), daemon(14)], ..Default::default() };
+            let response = zeno_proto::Response {
+                payload: Some(zeno_proto::response::Payload::Window(window)),
+            };
+            let text = crate::answer_here(&response, false, &environment).unwrap();
+            let mut blocks = text.split("\n\n");
+            let old = blocks.next().unwrap();
+            let new = blocks.next().unwrap();
+            assert!(old.contains("d-13-"), "{text}");
+            assert!(new.contains("d-14-"), "{text}");
+            assert_eq!(old.contains("Update Zeno"), expected, "{config:?}: {text}");
+            assert!(!new.contains("Update Zeno"), "{text}");
+
+            let json = crate::answer_here(&response, true, &environment).unwrap();
+            assert_eq!(json, crate::answer_here(&response, true, &BTreeMap::new()).unwrap());
+        }
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     /// `zeno window` is not held up by a daemon that accepts and then stalls, before its
@@ -1201,7 +1284,9 @@ mod tests {
             daemons: vec![silent, welcoming, answering.clone()],
             ..zeno_proto::Window::default()
         };
-        let found = troubled(&window, None, &BTreeMap::new());
+        let mut local = crate::render::Local::default();
+        inspect_window(&window, None, &BTreeMap::new(), &mut local);
+        let found = local.troubled_plugins;
         let took = began.elapsed();
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(found.keys().collect::<Vec<_>>(), [&answering.socket]);

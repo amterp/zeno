@@ -206,7 +206,7 @@ fn located(name: &str, problem: &str, directory: Option<&Path>) -> String {
     }
 }
 
-fn read_config(
+pub(crate) fn read_config(
     path: &Path,
     zeno_home: Option<&Path>,
     environment: &BTreeMap<String, String>,
