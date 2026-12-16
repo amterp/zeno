@@ -20,3 +20,33 @@ Setup gives a new install a place to explain optional integrations. The Help ent
 the same controls available after first launch, when a person adds a coding agent or
 moves from another terminal. The Ghostty tab imports compatible settings directly.
 The agent tab provides a copyable prompt for migrations that need interpretation.'''
+
+[[revisions]]
+id = "tj0363h8"
+base = "t4j8z9px"
+date = 2026-12-16
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Show a native sheet on a fresh interactive launch, styled with the active theme. People
+can skip it, reopen it from Help at any time, and resume their current step if macOS
+restarts the app while granting a permission. Permissions stay in one flat list with
+optional grants marked "(optional)". The sheet also covers appearance, coding agents,
+importing terminal settings (an expanded mechanical Ghostty importer beside a copyable
+agent prompt), and the shortcuts in effect. Each step fits in the sheet without scrolling.'''
+why = '''
+Setup gives a new install a place to explain optional integrations without feeling
+like a generic modal or hiding permissions behind extra toggles. Persisting the active
+step keeps macOS's Quit & Reopen prompt from throwing a newcomer back to Welcome. The
+expanded Ghostty importer migrates common settings directly without assuming every user
+wants an agent to edit config, while the agent tab still handles settings that need
+interpretation.'''
+change = "Record owner decisions from first-run testing: keep permissions in a single flat list with optional items marked (optional), resume the active step across Quit & Reopen, style the sheet with the live theme, and expand the mechanical Ghostty importer beside the agent migration prompt."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-16
+  quote = "For number two, I don't know that I would actually hide these ... Yeah, I would just like put parentheses next to the title, which says optional. I don't know that I want to complicate it with more sections and stuff. For number three, agreed."
+  note = "Chosen over collapsing Developer Tools and Screen Recording into a disclosure section (question 2) and choosing to expand the mechanical Ghostty importer while keeping Ask an Agent beside it (question 3)."
