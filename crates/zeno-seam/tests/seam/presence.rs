@@ -35,15 +35,15 @@ fn a_window_tells_its_daemon_of_the_person_at_the_desk() {
         focused: true,
         ..Default::default()
     })));
-    until_presence(&mut client, "Zeno to be in front", |presence| presence.in_front);
+    let focused = until_presence(&mut client, "Zeno to be in front", |presence| presence.in_front);
+    assert_eq!(focused.last_input_at_ms, None, "{focused:?}");
 
-    let before = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_millis();
+    let before_ms = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_millis();
     press("KeyA", "a");
-    let used = until_presence(&mut client, "the keystroke to be reported", |presence| {
-        presence.last_input_at_ms.is_some()
+    let keystroke = format!("a keystroke at or after {before_ms} ms since the Unix epoch");
+    until_presence(&mut client, &keystroke, |presence| {
+        presence.last_input_at_ms.is_some_and(|at_ms| u128::from(at_ms) >= before_ms)
     });
-    let at = used.last_input_at_ms.expect("waited for");
-    assert!(u128::from(at) >= before, "used at {at}, typed after {before}");
 
     let subscribed = control.ask(subscribe_request());
     assert_eq!(subscribed.outcome(), daemon_proto::Outcome::Done);
