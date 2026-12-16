@@ -2,8 +2,6 @@
 # against. One artifact serves both, so the environment developed against and the one
 # the tests assert on cannot drift.
 #
-# Build context is the repo root, for the entrypoint.
-#
 # **No daemon is installed here, and that absence is the fixture.** Zeno puts its own
 # zeno-daemon on a machine it attaches to, so a devenv that arrived with one would test
 # the adopt path and never the install path - and a person setting up a real devenv installs
@@ -53,7 +51,7 @@ RUN printf '%s\n' \
     && chmod 0440 /etc/sudoers.d/devenv-terminfo \
     && visudo -cf /etc/sudoers.d/devenv-terminfo
 
-COPY devenv/entrypoint /usr/local/bin/devenv-entrypoint
+COPY entrypoint /usr/local/bin/devenv-entrypoint
 RUN chmod 0755 /usr/local/bin/devenv-entrypoint
 
 EXPOSE 22

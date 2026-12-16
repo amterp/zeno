@@ -175,7 +175,7 @@ fn cli_in_a_devenv_pane_reaches_plugins_actions_daemons_and_schedules() {
     let zeno = "~/.zeno/bin/zeno";
     let plugins =
         checked_shell(&socket, &pane, "SSH_PLUGINS", &format!("{zeno} plugin status user"));
-    assert!(plugins.contains(&format!("{host}\nuser  init.lua")), "{plugins}");
+    assert!(plugins.contains(&format!("{host}\nuser  running · init.lua")), "{plugins}");
     let remote_home = over_ssh(&host, &options, "printenv HOME");
     assert_eq!(
         checked_shell(

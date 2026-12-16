@@ -75,7 +75,7 @@ build() {
     ensure_key
     docker build \
         --build-arg DEV_PUBKEY="$(cat "$KEY.pub")" \
-        -t "$IMAGE" -f "$REPO_ROOT/devenv/Dockerfile" "$@" "$REPO_ROOT"
+        -t "$IMAGE" "$@" "$REPO_ROOT/devenv"
 }
 
 build_fixture() {

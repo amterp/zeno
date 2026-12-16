@@ -20,7 +20,7 @@
 //! `ZENO_HOME` at a scratch home before anything reads it.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use prost::Message;
@@ -66,7 +66,6 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
         .to_string_lossy()
         .into_owned();
     let _cleaned = Finally(Box::new(|| {
-        let _ = over_ssh(&host, &options, "pkill -CONT -f '[m]uster-daemon'");
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", zeno_ssh::quoted(&far_home)));
     }));
     let laptop = Daemon::start_built();
@@ -114,12 +113,14 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     // While the devenv's daemon is stopped and the link is down, an agent there makes a group,
     // which its daemon does once it runs again, before the window links the two again.
     let mut making = None;
+    let daemon_pid = agents.welcome().pid;
     let events = lose_the_answer(
         &mut client,
         lost(),
         &host,
         &options,
         Path::new(&link.control_socket),
+        daemon_pid,
         || {
             let later = msg_request::Request::GroupNew(msg_request::GroupNew {
                 group: "later".to_string(),
@@ -265,9 +266,9 @@ fn drive_a_devenv_shell(client: &mut Api, devenv_machine: &str) -> String {
     shell
 }
 
-/// Stops the devenv's daemons, sends `request` to it through the laptop's, and drops the ssh
+/// Stops the devenv's daemon, sends `request` through the laptop's, and drops the ssh
 /// connection once the request has had time to cross, so its answer cannot come back. Checks
-/// that the answer is unknown, starts the daemons again, and returns the events that came
+/// that the answer is unknown, resumes the daemon, and returns the events that came
 /// before the answer.
 fn lose_the_answer(
     client: &mut Api,
@@ -275,9 +276,15 @@ fn lose_the_answer(
     host: &str,
     options: &[String],
     control: &Path,
+    daemon_pid: u32,
     while_stopped: impl FnOnce(),
 ) -> Vec<api::Event> {
-    over_ssh(host, options, "pkill -STOP -f '[m]uster-daemon'");
+    assert_ne!(daemon_pid, 0, "the devenv's daemon did not report its PID");
+    let _resumed = Finally(Box::new(|| {
+        let _ = over_ssh(host, options, &format!("kill -CONT {daemon_pid}"));
+    }));
+    let stopped = over_ssh(host, options, &format!("kill -STOP {daemon_pid}"));
+    assert!(stopped.status.success(), "the devenv's daemon would not stop: {stopped:?}");
     let correlation = client.send(request);
     // Long enough for the request to reach the stopped daemon's socket through ssh.
     std::thread::sleep(Duration::from_secs(2));
@@ -302,7 +309,6 @@ fn lose_the_answer(
     };
     assert_eq!(answer.outcome(), api::Outcome::Unknown, "{answer:?}");
     while_stopped();
-    over_ssh(host, options, "pkill -CONT -f '[m]uster-daemon'");
     events
 }
 
@@ -550,8 +556,8 @@ fn read_window(socket: &Path) -> Window {
 }
 
 /// A shell script on the devenv over a connection of its own, since the window's may be gone.
-fn over_ssh(host: &str, options: &[String], script: &str) -> String {
-    let output = Command::new("ssh")
+fn over_ssh(host: &str, options: &[String], script: &str) -> Output {
+    Command::new("ssh")
         .args(["-o", "BatchMode=yes"])
         .args(options)
         .arg(host)
@@ -559,12 +565,7 @@ fn over_ssh(host: &str, options: &[String], script: &str) -> String {
         .arg("-c")
         .arg(zeno_ssh::quoted(script))
         .output()
-        .expect("ssh runs");
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
+        .expect("ssh runs")
 }
 
 /// Runs its closure when dropped, so the container is left as it was found even when an
