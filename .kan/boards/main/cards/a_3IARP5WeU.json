@@ -5,13 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IARdztKa",
       "body": "Promoted to agent-approved under the four tests: fixes a defect in c82adaa5 where neighborless panes can inherit a split narrower or shorter than Grid::FALLBACK; overturns no Fencil decision; adds no public interface, persisted format, or dependency; changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797394220919
+    },
+    {
+      "id": "c_3IEzXMGu5",
+      "body": "Implemented in 315b9895a (floor each axis of neighborless implicit pane grid to at least Grid::FALLBACK 80x24 while preserving larger axes and dropping stale pixel extent on clamped axes). Reviewed by Claude Opus medium (glacier); full ./dev gate passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797405056881
     }
   ],
   "created_at_millis": 1797394211799,
@@ -21,7 +27,7 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "b6q",
+  "position": "Yxj",
   "provenance": "agent-approved",
   "related": [
     "a_2izzXwq3v",
@@ -29,8 +35,9 @@
   ],
   "title": "A pane created with no neighbor can inherit an arbitrarily narrow split's size",
   "type": "bug",
-  "updated_at_millis": 1797394220919,
+  "updated_at_millis": 1797405057189,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797394211799}
+    {"field":"column","value":"backlog-lo","at":1797394211799},
+    {"field":"column","value":"review","at":1797405057189}
   ]
 }

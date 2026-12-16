@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3I1UevvqG",
@@ -18,22 +18,29 @@
       "body": "2026-12-15: owner approved coalescing same-daemon verb journal writes into a single transaction so local Lua workspace/canvas toggles feel instant.",
       "author": "Alexander Terp",
       "created_at_millis": 1797395081184
+    },
+    {
+      "id": "c_3IEzUuj0J",
+      "body": "Implemented in 91beef8b6/6f9c64f1c (single foreground journal sync on binding+started for local Lua workspace/canvas verbs, batched terminal sync with clean flush on stop/handoff; canvas show median dropped 115ms -\u003e 42ms). Reviewed by Claude Opus medium (glacier); full ./dev gate passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797405055361
     }
   ],
   "created_at_millis": 1797365547862,
   "creator": "Alexander Terp",
   "description": "A key bound to a Lua action that toggles a floating HTML canvas lags visibly on the local daemon, with no network involved. Plugin logs show each intent taking 30-35 ms: `pane.move` to minimize 32-40 ms; `canvas_write` 35 ms, `pane.move` 31 ms and `pane.focus` 25 ms, about 100 ms in all. A first move into another window adds the web view rebuild of a_3HyPiLZPN.\n\nProfile an intent's round trip from Lua to the daemon, the app and back, looking for a debounce or settle timer, an fsync per workspace change, or a polling wait. A toggle should land within a frame or two.\n\nRaised from tooling feedback a_3HtpYfUSz (2026-12-15).",
   "id": "a_3HyPixIKt",
-  "position": "ZzzV",
+  "position": "Yxm",
   "provenance": "approved",
   "related": [
     "a_3HyPiLZPN"
   ],
   "title": "Each local Lua workspace or canvas intent takes 30-35 ms",
   "type": "bug",
-  "updated_at_millis": 1797395081500,
+  "updated_at_millis": 1797405055689,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365547862},
-    {"field":"column","value":"next","at":1797395081500}
+    {"field":"column","value":"next","at":1797395081500},
+    {"field":"column","value":"review","at":1797405055689}
   ]
 }
