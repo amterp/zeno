@@ -2,16 +2,18 @@
   "_v": 4,
   "alias": "test-the-default",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1794290321246,
   "creator": "Alexander Terp",
   "description": "The default reopen (cmd+shift+T, zeno pane reopen with no --pane) passes over a with-maker pane in zeno-seam newest_closed and zeno-cli windowless reopen_pane (94edf9e8); neither has a test.",
   "id": "a_2xA525Iv4",
-  "position": "b2s",
+  "position": "ZS",
+  "provenance": "agent-approved",
   "title": "Test the default reopen passing over a pane that closed with its maker",
   "type": "enhancement",
-  "updated_at_millis": 1794290321246,
+  "updated_at_millis": 1797434164485,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1794290321246}
+    {"field":"column","value":"backlog-lo","at":1794290321246},
+    {"field":"column","value":"in-progress","at":1797434164485}
   ]
 }

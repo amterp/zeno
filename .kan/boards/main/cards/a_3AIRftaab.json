@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IRCgc97x",
+      "body": "Landed on main: classifies missing close targets as absent so closed/unknown callsigns no longer blame another attached machine's daemon; reviewed clean by Claude Opus medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797434161704
+    }
+  ],
   "created_at_millis": 1796231181520,
   "creator": "Alexander Terp",
   "description": "Seen 2026-12-02 on Zeno 0.29.2-dev: 'zeno pane close unicorn', where unicorn was a local hidden helper that had probably just closed with its maker, answered 'the daemon winbox is not showing that pane or tab in this window, so nothing was asked of anything'. unicorn was never on winbox. The refusal should say the callsign names no open pane (or that it closed), not name an unrelated linked machine's daemon.",
   "id": "a_3AIRftaab",
-  "position": "Zd",
+  "position": "YxL",
   "provenance": "agent-approved",
   "title": "pane close on a callsign that just closed blames another machine's daemon",
   "type": "bug",
-  "updated_at_millis": 1797432503467,
+  "updated_at_millis": 1797434162135,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796231181520},
-    {"field":"column","value":"in-progress","at":1797432503467}
+    {"field":"column","value":"in-progress","at":1797432503467},
+    {"field":"column","value":"review","at":1797434162135}
   ]
 }
