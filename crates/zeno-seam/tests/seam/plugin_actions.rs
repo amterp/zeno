@@ -4,9 +4,9 @@
 
 use prost::Message;
 use zeno::proto::{
-    AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, OpenWindow, PluginPrompt,
-    ReadContextMenuActions, Request, Response, RunAction, SearchOmniBar, SearchPluginPrompt,
-    Startup, omni_bar_item, plugin_prompt, request, response,
+    AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, FocusPane, OpenWindow,
+    PluginPrompt, ReadContextMenuActions, Request, Response, RunAction, SearchOmniBar,
+    SearchPluginPrompt, Startup, omni_bar_item, plugin_prompt, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_harness::requests::{create, in_new_tab, make};
@@ -30,6 +30,16 @@ zeno.action("tab_target", {
   menus = { "tab" }, when = { hidden = false, daemon = "local" },
 }, function(ctx) return ctx.tab .. "@" .. ctx.daemon end)
 zeno.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
+zeno.action("private-panes", { title = "Open scratch panes" }, function()
+  local shell = zeno.pane.new{operation = "scratch", hidden = true, show_in_sidebar = false, await = true}
+  assert(shell.outcome == "done", shell.reason or shell.outcome)
+  local canvas = zeno.canvas.open{
+    operation = "notes", kind = "markdown", body = "Notes", beside = "p1", name = "Scratch notes",
+    show_in_sidebar = false, await = true,
+  }
+  assert(canvas.outcome == "done", canvas.reason or canvas.outcome)
+  return shell.pane .. " " .. canvas.pane
+end)
 "#;
 
 const CANVAS_TOGGLE: &str = r#"
@@ -146,6 +156,42 @@ fn an_action_that_takes_no_pane_hears_the_focused_pane_as_its_caller() {
 }
 
 #[test]
+fn a_lua_action_can_create_excluded_panes_that_the_omni_bar_can_find() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin();
+    let made = note(run("fixture.private-panes"));
+    let (shell, canvas) = made.split_once(' ').expect("created shell and canvas");
+    until(
+        "both new panes to arrive in the window's inventory",
+        || {
+            let window = crate::workspace::read_window("window-1");
+            let roster = window.roster.unwrap_or_default();
+            let panes = roster.tabs.iter().chain(&roster.hidden).flat_map(|tab| &tab.panes);
+            [shell, canvas].iter().all(|id| {
+                panes.clone().any(|pane| pane.pane_id == *id && pane.show_in_sidebar == Some(false))
+            })
+        },
+        || made.clone(),
+    );
+    let result = dispatch(request::Payload::SearchOmniBar(SearchOmniBar {
+        query: "Scratch notes".into(),
+        ..Default::default()
+    }));
+    let Some(response::Payload::OmniBarResults(items)) = result.payload else {
+        panic!("expected omni bar items: {result:?}");
+    };
+    assert!(items.items.iter().any(|item| {
+        matches!(&item.item, Some(omni_bar_item::Item::Pane(pane)) if pane.pane_id == canvas)
+    }));
+    assert_ok(&dispatch(request::Payload::FocusPane(FocusPane {
+        pane_id: canvas.to_string(),
+        ..Default::default()
+    })));
+    let view = crate::workspace::read_window("window-1").view.unwrap();
+    assert_eq!(view.keyboard_pane_id, canvas);
+}
+
+#[test]
 fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
     let _turn = zeno::testing::fresh_session();
     let daemon = window_with_the_plugin();
@@ -197,7 +243,10 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
             _ => None,
         })
         .collect();
-    assert_eq!(plugins, ["fixture.ask".into(), "fixture.whoami".into()].into());
+    assert_eq!(
+        plugins,
+        ["fixture.ask".into(), "fixture.private-panes".into(), "fixture.whoami".into()].into()
+    );
 }
 
 #[test]

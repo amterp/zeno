@@ -421,7 +421,7 @@ an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
-| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `machine`, `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
 | `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
 | `zeno.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |
 | `zeno.pane.focus(pane, {...})` | Focuses a pane, its tab, and its window, restoring and raising it when floating. | |

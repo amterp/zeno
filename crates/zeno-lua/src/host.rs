@@ -1006,6 +1006,8 @@ pub enum Intent {
         /// None is quiet for a helper and not quiet for any other pane.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_in_sidebar: Option<bool>,
         /// Optional workspace placement: tab, window, split, or floating placement.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placement: Option<NewPlacement>,
@@ -1021,6 +1023,8 @@ pub enum Intent {
         /// None is a tab of its own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         beside: Option<Beside>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_in_sidebar: Option<bool>,
         #[serde(flatten)]
         guards: Guards,
     },

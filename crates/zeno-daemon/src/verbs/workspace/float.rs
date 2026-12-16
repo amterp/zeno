@@ -1054,6 +1054,7 @@ fn new_window_float(
         directory: work.directory.clone(),
         name: work.name.clone(),
         quiet: work.quiet.unwrap_or(false),
+        show_in_sidebar: work.show_in_sidebar,
         env: work.env.clone().into_iter().collect(),
         ..Default::default()
     };
@@ -1317,6 +1318,7 @@ fn create_in_spanning_tab(
         directory: work.directory.clone(),
         name: work.name.clone(),
         quiet: work.quiet.unwrap_or(false),
+        show_in_sidebar: work.show_in_sidebar,
         env: work.env.clone().into_iter().collect(),
         ..Default::default()
     };

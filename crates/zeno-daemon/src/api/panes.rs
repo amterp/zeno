@@ -55,6 +55,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         parent: present(record.parent.as_deref()),
         hidden,
         quiet: record.quiet,
+        show_in_sidebar: record.show_in_sidebar,
         adapter: adapter(record).into(),
         context_change: record.context_change.as_ref().map(context_change),
         context_generation: record.context_generation,

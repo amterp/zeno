@@ -1396,6 +1396,7 @@ fn make_pane(
         ratio: (split.ratio > 0.0).then_some(split.ratio),
         hidden: split.hidden,
         quiet: split.quiet,
+        show_in_sidebar: split.show_in_sidebar,
         cwd: said(&split.cwd),
         run: said(&split.run),
         name: said(&split.name),
@@ -1435,6 +1436,12 @@ fn make_pane(
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
+        _ if split.show_in_sidebar == Some(false) => asked_of_one_since(
+            socket,
+            create,
+            daemon_proto::version::PANE_SIDEBAR,
+            "exclude a pane from the sidebar",
+        ),
         // The newest of these, so a daemon that holds a prompt knows every other field too.
         _ if !split.prompt.is_empty() => asked_of_one_since(
             socket,
@@ -1592,14 +1599,21 @@ fn open_canvas(
         name: (!open.name.trim().is_empty()).then(|| open.name.trim().to_string()),
         document: Some(document),
         quiet: false,
+        show_in_sidebar: open.show_in_sidebar,
         opened_by: (!from.is_empty()).then(|| from.to_string()),
         callsigns_elsewhere: Vec::new(),
     };
-    let answer = ask_canvas(
-        socket,
-        daemon_proto::pane_request::Request::CreateCanvas(create),
-        "open a canvas",
-    )
+    let request = daemon_proto::pane_request::Request::CreateCanvas(create);
+    let answer = if open.show_in_sidebar == Some(false) {
+        asked_of_one_since(
+            socket,
+            pane_service(request),
+            daemon_proto::version::PANE_SIDEBAR,
+            "exclude a canvas from the sidebar",
+        )
+    } else {
+        ask_canvas(socket, request, "open a canvas")
+    }
     .map_err(|trouble| uncertain_create(&made, trouble))?;
     Ok(match answer.outcome() {
         daemon_proto::Outcome::Done => made_pane(made, answer.detail),

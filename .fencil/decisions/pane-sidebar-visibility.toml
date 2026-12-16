@@ -1,0 +1,25 @@
+id = "pane-sidebar-visibility"
+question = "Can a pane be absent from the sidebar while remaining part of the workspace?"
+tags = ["sidebar", "panes", "canvas", "durability"]
+paths = ["crates/zeno-core/src/roster.rs", "crates/zeno-daemon/src/persist.rs", "Sources/ZenoMac/Sidebar.swift"]
+
+[[revisions]]
+id = "3zo9vk04"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Terminal and canvas panes appear in the sidebar by default. A creation request can set
+show_in_sidebar to false, including through Lua or the CLI's --no-sidebar option. The daemon
+keeps it on the pane across restart, handoff, and reopen. The pane occupies its place in
+the workspace and stays reachable by callsign and from the omni bar. The sidebar leaves it
+out of the regular and Hidden rows and skips it when stepping or assigning pane chords.
+Quick Terminal keeps its separate opt-in default with the same setting name.
+'''
+why = '''
+A floating plugin scratchpad can be part of a workspace with a specific way to open it.
+Removing its row keeps the sidebar clear without hiding the pane, changing its attention
+settings, or removing it from the pane inventory. Older panes still appear.
+'''

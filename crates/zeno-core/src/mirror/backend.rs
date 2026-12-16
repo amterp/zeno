@@ -70,6 +70,7 @@ id_type!(
 #[derive(Debug, Clone, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "the daemon's record, one fact each")]
 pub struct Pane {
+    pub show_in_sidebar: Option<bool>,
     pub id: PaneId,
     pub quick_terminal: bool,
     /// The window the pane floats over, when it sits in no tab a window shows.

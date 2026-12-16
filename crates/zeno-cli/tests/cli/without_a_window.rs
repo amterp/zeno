@@ -343,6 +343,29 @@ fn made_id(here: &Here, args: &[&str]) -> String {
     said["pane"].as_str().unwrap_or_else(|| panic!("no pane: {said}")).to_string()
 }
 
+#[test]
+fn pane_and_canvas_commands_can_exclude_their_panes_from_the_sidebar() {
+    let here = Here::new(Daemon::start_built());
+    let terminal = made_id(&here, &["--no-sidebar"]);
+    let source = here.home.join("notes.md");
+    std::fs::write(&source, "Notes").unwrap();
+    let canvas = ok(&here.zeno(&[
+        "--json",
+        "canvas",
+        "open",
+        "--tab",
+        "--no-sidebar",
+        source.to_str().unwrap(),
+    ]));
+    let canvas: Value = serde_json::from_str(&canvas).unwrap();
+    let canvas = canvas["pane"].as_str().expect("the canvas's ID");
+    let held = snapshot(&mut here.daemon.connect());
+    for id in [terminal.as_str(), canvas] {
+        let record = held.panes.iter().find(|pane| pane.pane == id).unwrap();
+        assert_eq!(record.show_in_sidebar, Some(false));
+    }
+}
+
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
 /// it saw the agent enter it: the same number a window gives, rather than none.
 fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {

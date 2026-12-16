@@ -799,6 +799,7 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             helper_of,
             hidden,
             quiet,
+            show_in_sidebar,
             placement,
             ..
         } => {
@@ -811,6 +812,7 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 helper_of: helper_of.clone(),
                 hidden: *hidden,
                 quiet: *quiet,
+                show_in_sidebar: *show_in_sidebar,
                 tab: p.and_then(|p| p.tab.clone()),
                 window: p.and_then(|p| p.window.clone()),
                 split: p.and_then(|p| p.split.clone()),
@@ -821,8 +823,8 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 machine: p.and_then(|_| machine.clone()),
             })
         }
-        Intent::CanvasOpen { name, document, beside, .. } => {
-            canvas_open_out(name.as_ref(), document, beside.as_ref())
+        Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => {
+            canvas_open_out(name.as_ref(), document, beside.as_ref(), *show_in_sidebar)
         }
         Intent::CanvasWrite { pane, document, .. } => {
             verb_try::Verb::CanvasWrite(verb_try::CanvasWrite {
@@ -840,9 +842,11 @@ fn canvas_open_out(
     name: Option<&String>,
     document: &CanvasDocument,
     beside: Option<&Beside>,
+    show_in_sidebar: Option<bool>,
 ) -> verb_try::Verb {
     verb_try::Verb::CanvasOpen(verb_try::CanvasOpen {
         name: name.cloned(),
+        show_in_sidebar,
         document: Some(document_out(document)),
         beside: beside.map(|beside| beside.pane.clone()),
         side: beside.and_then(|beside| beside.side).map(|side| side.as_str().to_string()),
@@ -920,6 +924,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             };
             Intent::CanvasOpen {
                 name: open.name,
+                show_in_sidebar: open.show_in_sidebar,
                 document: document_in(open.document)?,
                 beside: open.beside.map(|pane| Beside { pane, side, ratio_percent }),
                 guards,
@@ -979,6 +984,7 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         helper_of: new.helper_of,
         hidden: new.hidden,
         quiet: new.quiet,
+        show_in_sidebar: new.show_in_sidebar,
         placement: placed.then_some(placement),
         guards,
     }
@@ -1252,6 +1258,7 @@ mod tests {
 
         // The machine is who the try is sent to, and is not said again inside it.
         let new = |machine: Option<&str>| Intent::New {
+            show_in_sidebar: None,
             machine: machine.map(str::to_string),
             run: Some("echo 'a b'".into()),
             directory: Some("/tmp".into()),
@@ -1267,6 +1274,7 @@ mod tests {
 
         let document = |kind| CanvasDocument { kind, body: "# Hi".into(), title: "Report".into() };
         let open = |beside| Intent::CanvasOpen {
+            show_in_sidebar: None,
             name: Some("report".into()),
             document: document(CanvasText::Markdown),
             beside,

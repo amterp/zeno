@@ -702,6 +702,8 @@ message PaneRequest {
     optional string opened_by = 6;
     // As Create's: the callsigns the asker's other machines hold.
     repeated string callsigns_elsewhere = 7;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 8;
   }
 
   // Replaces a canvas's document whole. DONE, with CanvasWritten, once the document is on disk
@@ -931,6 +933,8 @@ message PaneRequest {
     // `Send.when_idle` types one. Given up if not typed within 10 minutes. Refused without
     // `command`, and empty or blank.
     optional string prompt = 12;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 13;
   }
 
   // Hangs the pane up: SIGHUP to its process groups, then the PTY closed. Since 1.10 the
@@ -3799,6 +3803,8 @@ message Pane {
   // `WindowFloat.rev` counts them. Kept while it floats over none, so that a request made
   // against an older decision is refused. Zero for a pane that never has.
   uint64 window_float_rev = 61;
+  // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 62;
 }
 
 // Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in
@@ -5571,6 +5577,8 @@ message VerbTry {
     optional bool minimized = 14;
     // Since 1.23. Target machine when forwarded to the workstation for placement.
     optional string machine = 15;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 16;
   }
   // A canvas document as a verb carries one: text, in the verbs' own words.
   message Document {
@@ -5589,6 +5597,8 @@ message VerbTry {
     optional string side = 4;
     // The share of the split `beside` keeps afterwards, in percent. Unset is half.
     optional uint32 ratio_percent = 5;
+    // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
+    optional bool show_in_sidebar = 6;
   }
   // Replaces the document of a canvas the receiving daemon holds.
   message CanvasWrite {

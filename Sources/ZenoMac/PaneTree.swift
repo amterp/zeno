@@ -196,7 +196,8 @@ extension Roster.Pane {
       conversationBody: conversation,
       color: pane.color,
       floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil,
-      zoomSelected: pane.zoomSelected)
+      zoomSelected: pane.zoomSelected,
+      showInSidebar: !pane.hasShowInSidebar || pane.showInSidebar)
   }
 }
 

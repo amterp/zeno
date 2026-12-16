@@ -188,6 +188,7 @@ pub enum PanePlacement {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NewPane {
+    pub show_in_sidebar: Option<bool>,
     pub name: Option<String>,
     pub quiet: bool,
     pub body: NewPaneBody,

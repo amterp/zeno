@@ -634,6 +634,7 @@ pub(super) fn new_pane(
         helper_of: said(&asked.helper_of),
         hidden: asked.hidden,
         quiet: asked.quiet,
+        show_in_sidebar: asked.show_in_sidebar,
         placement: Some(placement),
         guards: Guards::default(),
     });

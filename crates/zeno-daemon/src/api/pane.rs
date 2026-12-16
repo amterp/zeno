@@ -422,6 +422,7 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
     making::NewPane {
         beside: parent.clone(),
         hidden: helper || asked.hidden,
+        show_in_sidebar: asked.show_in_sidebar,
         quiet: asked.quiet.unwrap_or(helper),
         cwd: said(&asked.directory),
         run: said(&asked.run),

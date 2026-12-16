@@ -350,6 +350,11 @@ they land on the rows the list draws, so they step over a folded tab's panes, th
 and helpers shown as pills, and land on each helper an entry lists under it. Landing on a row does
 what clicking it does: a minimized floating pane is restored, and a helper's hidden tab comes back.
 
+Use `zeno pane new --no-sidebar` or `zeno canvas open --no-sidebar` to leave a pane out of the
+sidebar, including its Hidden section. In Lua, pass `show_in_sidebar = false` to
+`zeno.pane.new` or `zeno.canvas.open`. Sidebar stepping skips these panes. You can still find them
+in the omni bar or focus them by callsign. Zeno keeps the setting through a restart or reopen.
+
 The nine actions are `numbered_chord_1` to `numbered_chord_9` in `[keymap]`, and Tab or Pane 1
 to 9 in the Tab menu. `zeno focus --place 3` is not one of them:
 it goes to the pane `zeno window` prints at place 3, counted down the whole window, because a
@@ -1487,7 +1492,7 @@ SSH Quick Terminals are unavailable.
 global_hotkey = "ctrl+shift+space"
 height_fraction = 0.5
 hide_on_focus_loss = true
-show_in_agent_list = false
+show_in_sidebar = false
 ```
 
 Zeno ships with `global_hotkey` unset. Set a chord with Command, Control, or Option using the
@@ -1498,7 +1503,7 @@ Remove `global_hotkey` to release it. To bind a foreground-only shortcut, set
 
 `height_fraction` sets the share of the display's usable height, greater than zero and at most
 one. The panel takes the usable width. `hide_on_focus_loss` hides the panel when you click away.
-Set `show_in_agent_list = true` to show an unnumbered row once the pane exists. Click the row to
+Set `show_in_sidebar = true` to show an unnumbered row once the pane exists. Click the row to
 open the panel. All four settings reload when you save the file.
 
 Run `zeno action run core.toggle_quick_terminal` to toggle the same panel from the CLI.

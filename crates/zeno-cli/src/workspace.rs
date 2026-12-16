@@ -270,6 +270,11 @@ pub(crate) fn new_pane(
         .and_then(|machine| machine.features)
         .map(|features| features.options)
         .unwrap_or_default();
+    if request.show_in_sidebar == Some(false)
+        && !options.iter().any(|opt| opt == "pane.new.show_in_sidebar")
+    {
+        return Err(Trouble::Refused("this daemon cannot exclude a pane from the sidebar".into()));
+    }
     let needed = [
         (request.tab.is_some(), "pane.new.tab"),
         (request.window.is_some(), "pane.new.window"),

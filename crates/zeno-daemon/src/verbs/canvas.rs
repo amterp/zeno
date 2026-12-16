@@ -46,6 +46,7 @@ pub(super) fn open(
     name: Option<&str>,
     content: &CanvasDocument,
     beside: Option<&Beside>,
+    show_in_sidebar: Option<bool>,
 ) -> Carried {
     let mut drawn = Minter::new(Mint::Drawn);
     let pane = drawn.pane().to_string();
@@ -69,6 +70,7 @@ pub(super) fn open(
         placement: Some(proto::Placement { r#where: Some(placement) }),
         name: name.filter(|name| !name.is_empty()).map(str::to_string),
         document: Some(document(content)),
+        show_in_sidebar,
         ..Default::default()
     };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());

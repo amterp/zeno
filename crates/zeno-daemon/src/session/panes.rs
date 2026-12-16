@@ -64,6 +64,7 @@ pub(crate) struct Starting {
     pub(super) command: Option<String>,
     pub(super) quiet: bool,
     pub(super) quick_terminal: bool,
+    pub(super) show_in_sidebar: Option<bool>,
     pub(super) parent: Option<String>,
     pub(super) target: Target,
     pub(super) grid: Grid,
@@ -458,6 +459,7 @@ impl Session {
             callsign,
             command: create.command,
             quiet: create.quiet,
+            show_in_sidebar: create.show_in_sidebar,
             quick_terminal: false,
             parent,
             target,
@@ -499,6 +501,7 @@ impl Session {
             name: create.name,
             callsign: Some(callsign),
             quiet: create.quiet,
+            show_in_sidebar: create.show_in_sidebar,
             ..proto::Pane::default()
         };
         Ok(StartingCanvas { record, target, opened_by: create.opened_by, document })
@@ -816,6 +819,7 @@ impl Session {
             command: starting.command,
             quiet: starting.quiet,
             quick_terminal: starting.quick_terminal,
+            show_in_sidebar: starting.show_in_sidebar,
             parent: starting.parent,
             // It starts with no agent in it, which this daemon sees, and which detection's first
             // look reports as the process's word. Said now, so the pane's announcement already

@@ -39,7 +39,8 @@ fn made(
     asked: api::NewCanvas,
     fingerprint: u64,
 ) -> Result<api::Answer, Box<api::Answer>> {
-    let api::NewCanvas { operation: id, name, document, opened_by, placement } = asked;
+    let api::NewCanvas { operation: id, name, document, opened_by, placement, show_in_sidebar } =
+        asked;
     let operation = Operation {
         client: &caller.client,
         id: &id,
@@ -83,6 +84,7 @@ fn made(
         name: name.filter(|name| !name.is_empty()),
         document: document.map(internal_document),
         opened_by,
+        show_in_sidebar,
         ..Default::default()
     };
     canvas::create(shared, create, Some(&operation.cause), |session, response| {

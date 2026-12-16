@@ -64,6 +64,9 @@ which is what makes the next line possible, and what to tell another agent or th
 it. `--json` adds its id, `{"pane": "p1w3r0ab2n", "callsign": "otter"}`, which a script that
 holds on to the pane after it closes should keep:
 
+Pass `--no-sidebar` to leave the pane out of the sidebar and its Hidden section. Commands can
+still address it by callsign.
+
     B=$(zeno pane new --down --run claude)
     zeno msg post --to "$A" --file parser-brief.md
     zeno msg post --to "$B" 'read AGENTS.md, then write the tests'

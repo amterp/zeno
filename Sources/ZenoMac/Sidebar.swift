@@ -90,6 +90,7 @@ public struct Roster: Equatable {
     public let floatingMinimized: Bool?
     public let color: String
     public let zoomSelected: Bool
+    public let showInSidebar: Bool
 
     public init(
       key: PaneKey, place: Int = 0, tabPress: Int = 0, press: Int = 0, label: String,
@@ -100,7 +101,7 @@ public struct Roster: Equatable {
       parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
       canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, color: String = "",
-      floatingMinimized: Bool? = nil, zoomSelected: Bool = false
+      floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true
     ) {
       self.key = key
       self.place = place
@@ -128,6 +129,7 @@ public struct Roster: Equatable {
       self.color = color
       self.floatingMinimized = floatingMinimized
       self.zoomSelected = zoomSelected
+      self.showInSidebar = showInSidebar
     }
   }
 
@@ -759,7 +761,7 @@ public enum SidebarModel {
     var under: [String: [Helper]] = [:]
     let tabs = roster.tabs.map { ($0, false) } + roster.hidden.map { ($0, true) }
     for (tab, hidden) in tabs {
-      for pane in tab.panes where !pane.under.isEmpty {
+      for pane in tab.panes where pane.showInSidebar && !pane.under.isEmpty {
         under[pane.under, default: []].append(
           Helper(pane: pane, tab: tab.id, hidden: hidden))
       }
@@ -827,8 +829,9 @@ public enum SidebarModel {
       }
     }
     for tab in roster.tabs where !tab.nestedHelpers {
+      if !tab.panes.isEmpty && !tab.panes.contains(where: \.showInSidebar) { continue }
       let first = rows.count
-      let panes = tab.panes.filter { $0.under.isEmpty }
+      let panes = tab.panes.filter { $0.showInSidebar && $0.under.isEmpty }
       let foldedHelpers =
         tab.folded
         ? panes.flatMap { everyHelper(of: $0).map { $0.helper.pane } }
@@ -866,7 +869,7 @@ public enum SidebarModel {
       }
     }
     // After every tab, because no tab holds one: it stays over whichever the window shows.
-    for pane in roster.windowFloating {
+    for pane in roster.windowFloating where pane.showInSidebar {
       rows.append(
         paneRow(
           pane, in: "", agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
@@ -882,7 +885,7 @@ public enum SidebarModel {
           onScreen: false,
           hasKeyboard: false, reservedPresses: 0, machine: mark(machine.id), isSecondPress: false))
     }
-    let hiddenRows = roster.hiddenPanes.filter { $0.under.isEmpty }
+    let hiddenRows = roster.hiddenPanes.filter { $0.showInSidebar && $0.under.isEmpty }
     if !hiddenRows.isEmpty {
       let states = hiddenRows.map { (agents[$0.key] ?? "unknown").displayState }
       let urgent = hiddenCollapsed ? mostUrgent(states) : nil
@@ -896,7 +899,7 @@ public enum SidebarModel {
           hasKeyboard: false, reservedPresses: 0, machine: nil, isSecondPress: false))
     }
     for tab in roster.hidden where !hiddenCollapsed {
-      for pane in tab.panes where pane.under.isEmpty {
+      for pane in tab.panes where pane.showInSidebar && pane.under.isEmpty {
         appendHidden(pane, tab: tab.id)
       }
     }

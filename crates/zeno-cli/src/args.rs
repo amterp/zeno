@@ -1414,6 +1414,10 @@ enum Doing {
         #[arg(long)]
         quiet: bool,
 
+        /// Omit this pane from the sidebar
+        #[arg(long)]
+        no_sidebar: bool,
+
         /// Make it a helper of the pane this runs in: an agent you start for your own work,
         /// listed under you, hidden in a tab your helpers share unless --shown, and quiet unless
         /// --notify, since you are told when it needs somebody
@@ -2245,6 +2249,9 @@ enum WithCanvas {
         document: CanvasInput,
         #[command(flatten)]
         placement: NewPlacement,
+        /// Omit this canvas from the sidebar
+        #[arg(long)]
+        no_sidebar: bool,
         /// Move the keyboard to the new canvas
         #[arg(long, conflicts_with = "hidden")]
         focus: bool,
@@ -2866,7 +2873,7 @@ fn canvas(
 ) -> Result<Asking, Failure> {
     use zeno_proto::open_canvas::{Beside, NewTab, Placement};
     let (from, payload) = match doing {
-        WithCanvas::Open { document, placement, focus } => {
+        WithCanvas::Open { document, placement, focus, no_sidebar } => {
             let (from, document) = document.read_from(here)?;
             let proto_placement = if placement.tab {
                 if placement.pane.is_some() && placement.daemon.is_some() {
@@ -2898,6 +2905,7 @@ fn canvas(
                     placement: Some(proto_placement),
                     document: Some(document),
                     take_focus: *focus,
+                    show_in_sidebar: no_sidebar.then_some(false),
                     hidden: placement.hidden,
                     floating: placement.floating.then_some(zeno_proto::CenteredFloat {}),
                     ..OpenCanvas::default()
@@ -3116,6 +3124,7 @@ fn pane(
             name,
             focus,
             quiet,
+            no_sidebar,
             helper,
             helper_of,
             shown,
@@ -3153,6 +3162,7 @@ fn pane(
                         helper_of: String::new(),
                         hidden: false,
                         quiet: (*quiet).then_some(true),
+                        show_in_sidebar: no_sidebar.then_some(false),
                         env: HashMap::new(),
                         tab: None,
                         window: None,
@@ -3200,6 +3210,7 @@ fn pane(
                 run: run.clone().unwrap_or_default(),
                 name: name.clone().unwrap_or_default(),
                 take_focus: *focus,
+                show_in_sidebar: no_sidebar.then_some(false),
                 quiet,
                 hidden,
                 floating: placement.floating.then_some(zeno_proto::CenteredFloat {}),

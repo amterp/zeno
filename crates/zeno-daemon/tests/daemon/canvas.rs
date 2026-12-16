@@ -303,6 +303,36 @@ fn saved_state(daemon: &Daemon) -> serde_json::Value {
 }
 
 #[test]
+fn terminal_and_canvas_sidebar_exclusion_survives_restart_and_reopen() {
+    use crate::persistence::{stop, until_restored};
+    use crate::reopen::{close, reopened};
+
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("ordinary", in_new_tab("t1")));
+    let mut terminal = create("scratch", beside("ordinary", proto::Side::Down));
+    terminal.show_in_sidebar = Some(false);
+    make(&mut control, terminal);
+    let p::Request::CreateCanvas(mut canvas) =
+        opening("paper", beside("ordinary", proto::Side::Right), markdown("Plan", "notes"))
+    else {
+        unreachable!()
+    };
+    canvas.show_in_sidebar = Some(false);
+    expect(&mut control, pane(p::Request::CreateCanvas(canvas)), Outcome::Done);
+    close(&mut control, "paper");
+    stop(&mut daemon, &mut control);
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    let after = until_restored(&mut control, 2);
+    assert_eq!(record(&after, "ordinary").show_in_sidebar, None);
+    assert_eq!(record(&after, "scratch").show_in_sidebar, Some(false));
+    assert_eq!(reopened(&mut control, "paper", "fresh").pane, "paper");
+    assert_eq!(record(&snapshot(&mut control), "paper").show_in_sidebar, Some(false));
+}
+
+#[test]
 fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     use crate::persistence::{stop, until_restored, until_saved};
     use crate::reopen::{close, reopened};

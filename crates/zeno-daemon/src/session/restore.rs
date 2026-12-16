@@ -320,6 +320,7 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
     persist::Pane {
         name: pane.record.pane.clone(),
         quick_terminal: pane.record.quick_terminal,
+        show_in_sidebar: pane.record.show_in_sidebar,
         label: pane.record.name.clone(),
         color: pane.record.color.clone(),
         label_from_session: pane.record.name_from_session,
@@ -359,6 +360,7 @@ pub(super) fn saved_canvas_record(saved: &persist::Pane, document: &Document) ->
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
+        show_in_sidebar: saved.show_in_sidebar,
         state_since_ms: saved.episodes.state_since_ms,
         reopened_after: saved.episodes.reopened_after(),
         kind: Some(proto::pane::Kind::Canvas(document.metadata(canvas.opened_by.clone()))),
@@ -375,6 +377,7 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
+        show_in_sidebar: saved.show_in_sidebar,
         state_since_ms: saved.episodes.state_since_ms,
         reopened_after: saved.episodes.reopened_after(),
         title: conversation.group.clone(),
@@ -835,6 +838,7 @@ impl Session {
         let record = proto::Pane {
             pane: name.clone(),
             quick_terminal: saved.quick_terminal,
+            show_in_sidebar: saved.show_in_sidebar,
             window_float: saved.window_float.map(|float| proto::WindowFloat {
                 workstation_daemon: float.workstation_daemon,
                 window_id: float.window_id,

@@ -42,6 +42,7 @@ struct NewPaneWork {
     helper_of: Option<String>,
     hidden: bool,
     quiet: Option<bool>,
+    show_in_sidebar: Option<bool>,
     placement: NewPlacement,
 }
 
@@ -165,6 +166,7 @@ pub(super) fn carry_new(
         helper_of,
         hidden,
         quiet,
+        show_in_sidebar,
         placement: Some(placement),
         guards,
     } = intent
@@ -184,6 +186,7 @@ pub(super) fn carry_new(
             helper_of: helper_of.clone(),
             hidden: *hidden,
             quiet: *quiet,
+            show_in_sidebar: *show_in_sidebar,
             placement: placement.clone(),
         })),
         guards: guards.clone(),
@@ -569,6 +572,15 @@ impl Owner {
         ask: TabPartRequest,
         writes: bool,
     ) -> Result<TabPartReply, Ending> {
+        if let (Some(link), Some(Request::Create(create))) = (&self.link, &ask.request)
+            && create.show_in_sidebar == Some(false)
+            && link.speaks.minor < proto::version::PANE_SIDEBAR
+        {
+            return Err(refused(
+                Reason::PeerTooOld,
+                format!("{} is too old to exclude a pane from the sidebar", self.id),
+            ));
+        }
         let got = match &self.link {
             None => local_part(shared, ask),
             Some(link) => link.tab_part(ask, PART_WAIT).ok_or_else(|| {

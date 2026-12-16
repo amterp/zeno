@@ -281,7 +281,7 @@ impl Session {
         for pane in in_tabs.chain(&mut roster.window_floating) {
             pane.helpers_open = held.helpers_open.contains(&pane.key);
         }
-        if self.quick_terminal.settings.show_in_agent_list
+        if self.quick_terminal.settings.show_in_sidebar
             && let Some((daemon, pane)) =
                 self.quick_terminal_record(|id| mirrors.get(id).map(|held| &**held))
         {

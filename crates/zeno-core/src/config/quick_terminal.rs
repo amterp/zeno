@@ -5,7 +5,7 @@ pub struct QuickTerminal {
     pub global_hotkey: Option<Chord>,
     pub height_fraction: f64,
     pub hide_on_focus_loss: bool,
-    pub show_in_agent_list: bool,
+    pub show_in_sidebar: bool,
 }
 
 impl Default for QuickTerminal {
@@ -14,14 +14,14 @@ impl Default for QuickTerminal {
             global_hotkey: None,
             height_fraction: 0.5,
             hide_on_focus_loss: true,
-            show_in_agent_list: false,
+            show_in_sidebar: false,
         }
     }
 }
 
 pub(super) fn read(root: &toml::Table) -> Result<QuickTerminal, String> {
     const KEYS: [&str; 4] =
-        ["global_hotkey", "height_fraction", "hide_on_focus_loss", "show_in_agent_list"];
+        ["global_hotkey", "height_fraction", "hide_on_focus_loss", "show_in_sidebar"];
     const TABLE: &str = "[quick_terminal]";
     let mut quick = QuickTerminal::default();
     let Some(table) = super::block(root, "quick_terminal", &KEYS)? else { return Ok(quick) };
@@ -36,7 +36,7 @@ pub(super) fn read(root: &toml::Table) -> Result<QuickTerminal, String> {
     }
     for (name, setting) in [
         ("hide_on_focus_loss", &mut quick.hide_on_focus_loss),
-        ("show_in_agent_list", &mut quick.show_in_agent_list),
+        ("show_in_sidebar", &mut quick.show_in_sidebar),
     ] {
         if let Some(value) = table.get(name) {
             *setting =
@@ -90,7 +90,7 @@ mod tests {
             global_hotkey = "ctrl+shift+space"
             height_fraction = 0.4
             hide_on_focus_loss = false
-            show_in_agent_list = true
+            show_in_sidebar = true
             "#,
         )
         .unwrap();
@@ -100,7 +100,7 @@ mod tests {
                 global_hotkey: Some(Chord::parse("ctrl+shift+space").unwrap()),
                 height_fraction: 0.4,
                 hide_on_focus_loss: false,
-                show_in_agent_list: true,
+                show_in_sidebar: true,
             }
         );
     }

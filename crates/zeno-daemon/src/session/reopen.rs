@@ -222,6 +222,7 @@ impl Session {
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
             quiet: saved.quiet,
             quick_terminal: false,
+            show_in_sidebar: saved.show_in_sidebar,
             parent: saved.parent.clone(),
             target,
             grid: saved.grid.expect("the state file checked this terminal's grid"),

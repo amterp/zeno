@@ -364,6 +364,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
 
 fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::RosterPane {
     proto::RosterPane {
+        show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(&pane.kind),
         floating: pane.floating.map(float_placement),
         daemon_id: pane.key.daemon.to_string(),

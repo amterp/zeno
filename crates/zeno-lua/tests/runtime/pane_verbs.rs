@@ -212,6 +212,7 @@ fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
     assert_eq!(
         asked(&bench),
         [Intent::New {
+            show_in_sidebar: None,
             machine: Some("devenv".into()),
             run: Some("acc --model 'big one'".into()),
             directory: Some("/work".into()),
@@ -289,6 +290,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
     let otter = bench.pane("otter");
     bench.facts(&otter, serde_json::json!({}));
     let open = Intent::CanvasOpen {
+        show_in_sidebar: None,
         name: Some("report".into()),
         document: CanvasDocument {
             kind: CanvasText::Markdown,
@@ -780,6 +782,7 @@ end)
     assert_eq!(
         intents[3],
         Intent::New {
+            show_in_sidebar: None,
             machine: None,
             run: None,
             directory: None,
@@ -808,6 +811,7 @@ end)
     assert_eq!(
         intents[4],
         Intent::New {
+            show_in_sidebar: None,
             machine: None,
             run: None,
             directory: None,

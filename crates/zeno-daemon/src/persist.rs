@@ -72,7 +72,8 @@ const WORK_HISTORY_VERSION: u32 = 6;
 const MULTI_PANE_ZOOM_VERSION: u32 = 7;
 const QUICK_TERMINAL_VERSION: u32 = 8;
 const WINDOW_FLOAT_VERSION: u32 = 9;
-pub(crate) const VERSION: u32 = WINDOW_FLOAT_VERSION;
+const PANE_SIDEBAR_VERSION: u32 = 10;
+pub(crate) const VERSION: u32 = PANE_SIDEBAR_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -129,7 +130,14 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self.panes.iter().any(|pane| pane.window_float.is_some()) {
+        if self
+            .panes
+            .iter()
+            .chain(self.closed_panes.iter().map(|closed| &closed.pane))
+            .any(|pane| pane.show_in_sidebar == Some(false))
+        {
+            PANE_SIDEBAR_VERSION
+        } else if self.panes.iter().any(|pane| pane.window_float.is_some()) {
             WINDOW_FLOAT_VERSION
         } else if self.panes.iter().any(|pane| pane.quick_terminal) {
             QUICK_TERMINAL_VERSION
@@ -400,6 +408,8 @@ pub(crate) struct Pane {
     pub(crate) name: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) quick_terminal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) show_in_sidebar: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -817,6 +827,12 @@ fn validate_window_floats(state: &State) -> Result<(), String> {
 
 fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
     validate_return(&pane.name, pane.hidden_from.as_ref())?;
+    if pane.show_in_sidebar == Some(false) && version < PANE_SIDEBAR_VERSION {
+        return Err(format!(
+            "excluding pane {} from the sidebar requires state format {PANE_SIDEBAR_VERSION}",
+            pane.name
+        ));
+    }
     if let Some(conversation) = &pane.conversation {
         if version < CONVERSATION_VERSION {
             return Err(format!(
@@ -1600,6 +1616,7 @@ mod tests {
         Pane {
             name: name.to_string(),
             quick_terminal: false,
+            show_in_sidebar: None,
             label: None,
             color: None,
             label_from_session: false,

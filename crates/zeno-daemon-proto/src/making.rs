@@ -17,6 +17,7 @@ pub struct NewPane {
     /// In a hidden tab of its own, or for a helper in the tab its parent's helpers share.
     pub hidden: bool,
     pub quiet: bool,
+    pub show_in_sidebar: Option<bool>,
     pub cwd: Option<String>,
     pub run: Option<String>,
     pub name: Option<String>,
@@ -96,6 +97,7 @@ pub fn create<E>(
         prompt: new.prompt,
         name: new.name,
         quiet: new.quiet,
+        show_in_sidebar: new.show_in_sidebar,
         parent: parent.map(|(pane, _)| pane),
         // Nothing that asks without a window sees another machine's panes.
         callsigns_elsewhere: Vec::new(),

@@ -9,6 +9,29 @@ import Testing
 
 @Suite("the sidebar lists what exists")
 struct SidebarTests {
+  @Test("panes excluded from the sidebar stay in the pane inventory")
+  func excludedPanes() {
+    let first = pane("local", "w1:p1", callsign: "otter")
+    let excluded = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "w1:p2"),
+      label: "Scratchpad", onScreen: true, showInSidebar: false)
+    let floating = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "w1:p4"),
+      label: "Overlay", onScreen: true, showInSidebar: false)
+    let hidden = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "w1:p3"),
+      label: "Notes", onScreen: false, showInSidebar: false)
+    let current = Roster(
+      tabs: [tab("local", panes: [first]), tab("scratch", panes: [excluded])],
+      hidden: [tab("local", panes: [hidden])],
+      windowFloating: [floating])
+    let rows = SidebarModel.rows(roster: current, agents: [:], hiddenCollapsed: false)
+    #expect(rows.filter(\.isPane).compactMap(\.pane) == [first.key])
+    #expect(rows.count == 2)
+    #expect(current.pane(excluded.key) == excluded)
+    #expect(current.pane(hidden.key) == hidden)
+  }
+
   @Test("program status describes a failure on a pane with no agent")
   func programStatusOnPane() throws {
     let terminal = pane("local", "w1:p1", callsign: "otter")

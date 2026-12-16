@@ -198,6 +198,9 @@ the new pane in an existing tab or float it over a tab or window. `tab` takes a 
 pane's id to put the new pane wherever that pane is: in its tab, or over its window with `scope`
 `window`.
 
+Since 0.12, use `show_in_sidebar = false` to leave the pane out of the sidebar. The daemon
+advertises this option as `pane.new.show_in_sidebar`.
+
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
 the client chooses, a UUID will do, which the daemon making the pane remembers for 24 hours by the
@@ -430,6 +433,8 @@ the existing pane's share, strictly between 0 and 1, with half as the default.
 The answer gives the pane id and callsign. Repeating the same operation id and request returns
 the original result as ALREADY_SO. An optional `opened_by` pane id lets that pane find its canvas
 with `zeno canvas write` and no pane argument. A canvas stays open after its opener closes.
+Since 0.12, `show_in_sidebar = false` omits the canvas from the sidebar. The daemon advertises
+`pane.new_canvas.show_in_sidebar`.
 
 Supply the document kind and up to 4 MiB of body bytes. Markdown and HTML use UTF-8. Images name
 their media type, which must match the bytes. The daemon supports PNG, JPEG, GIF, WebP, and SVG.

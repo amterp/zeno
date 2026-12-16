@@ -582,6 +582,19 @@ fn the_list_walk_goes_down_every_tab_and_wraps() {
 }
 
 #[test]
+fn the_list_walk_skips_panes_excluded_from_the_sidebar() {
+    let mut roster = list_roster();
+    roster.tabs[0].panes[1].show_in_sidebar = Some(false);
+    roster.tabs[1].panes[0].helpers_open = true;
+    roster.tabs[2].panes[1].show_in_sidebar = Some(false);
+    let mut floating = list_pane("floating", None, 0);
+    floating.show_in_sidebar = Some(false);
+    roster.window_floating.push(floating);
+    assert_eq!(walked(&roster, "a", TabStep::Next), ["c", "h2", "g1", "d", "a"]);
+    assert_eq!(walked(&roster, "a", TabStep::Previous), ["d", "g1", "h2", "c", "a"]);
+}
+
+#[test]
 fn the_list_walk_lands_on_helpers_only_where_the_list_shows_them() {
     let mut roster = list_roster();
     roster.tabs[1].panes[0].helpers_open = true;

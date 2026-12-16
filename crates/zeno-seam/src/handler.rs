@@ -2235,7 +2235,8 @@ fn create_tab(window: WindowId, create: &proto::CreateTab) -> Response {
     if create.hidden && create.take_focus {
         return Response::failure(zeno_core::making::HIDDEN_AND_FOCUSED);
     }
-    let new = new_terminal(&create.cwd, &create.run, &create.name, create.quiet, None);
+    let mut new = new_terminal(&create.cwd, &create.run, &create.name, create.quiet, None);
+    new.show_in_sidebar = create.show_in_sidebar;
     let keyboard = if create.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
 
     make_tab(window, &create.daemon_id, &create.pane_id, keyboard, new, create.hidden)
@@ -2289,6 +2290,7 @@ fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Pa
     NewPane {
         name: (!name.is_empty()).then(|| name.to_string()),
         quiet,
+        show_in_sidebar: None,
         body: NewPaneBody::Terminal {
             cwd: (!cwd.is_empty()).then(|| Directory::Named(cwd.to_string())),
             run: (!run.is_empty()).then(|| run.to_string()),
@@ -3727,6 +3729,7 @@ fn split_pane(window: WindowId, split: &proto::SplitPane, from_pane: &str) -> Re
         Err(refusal) => return *refusal,
     };
     let mut new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
+    new.show_in_sidebar = split.show_in_sidebar;
     if let NewPaneBody::Terminal { prompt, .. } = &mut new.body {
         *prompt = (!split.prompt.is_empty()).then(|| split.prompt.clone());
     }
@@ -4149,6 +4152,7 @@ fn place_canvas(
     use proto::open_canvas::Placement;
     let new = NewPane {
         name: wanted_name(&open.name),
+        show_in_sidebar: open.show_in_sidebar,
         body: NewPaneBody::Canvas {
             document,
             opened_by: (!from.is_empty()).then(|| PaneId::new(from)),

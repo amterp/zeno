@@ -251,9 +251,15 @@ fn act(
         }
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),
-        Intent::CanvasOpen { name, document, beside, .. } => {
-            super::canvas::open(verbs, shared, use_id, name.as_deref(), document, beside.as_ref())
-        }
+        Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => super::canvas::open(
+            verbs,
+            shared,
+            use_id,
+            name.as_deref(),
+            document,
+            beside.as_ref(),
+            *show_in_sidebar,
+        ),
         Intent::CanvasWrite { pane, document, .. } => {
             super::canvas::write(verbs, shared, use_id, pane, document)
         }
@@ -318,7 +324,10 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
 /// for the shell to change directory and exec, so once the pane is checked and its names are
 /// reserved that runs on a thread of its own.
 fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
-    let Intent::New { run, directory, env, name, helper_of, hidden, quiet, .. } = intent else {
+    let Intent::New {
+        run, directory, env, name, helper_of, hidden, quiet, show_in_sidebar, ..
+    } = intent
+    else {
         return Carried::Ended(Ending::refused(Reason::Invalid));
     };
     let refused = |reason: Reason, why: &str| {
@@ -338,6 +347,7 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         beside: helper_of.clone(),
         hidden: helper || *hidden,
         quiet: quiet.unwrap_or(helper),
+        show_in_sidebar: *show_in_sidebar,
         cwd: directory.clone(),
         run: run.clone(),
         name: name.clone(),

@@ -1431,6 +1431,7 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         helper_of: opts.string("helper_of")?,
         hidden: opts.flag("hidden")?,
         quiet: opts.said("quiet")?,
+        show_in_sidebar: opts.said("show_in_sidebar")?,
         placement: (!placement.is_empty()).then_some(placement),
         guards: opts.guards(now_ms)?,
     })
@@ -1460,6 +1461,7 @@ fn canvas_open(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         name: opts.string("name")?,
         document: opts.canvas_document()?,
         beside,
+        show_in_sidebar: opts.said("show_in_sidebar")?,
         guards: opts.guards(now_ms)?,
     })
 }

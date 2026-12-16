@@ -81,6 +81,9 @@ command reaches a daemon with no window open, which does not know the setting.
 Markdown and image canvases never run scripts and never load from the network, under every
 setting.
 
+Use `--no-sidebar` when opening a canvas to leave it out of the sidebar and its Hidden section.
+The omni bar and commands that name the canvas still reach it.
+
 ## Script errors
 
 `open` and `write` do not wait for the page to load, so they exit 0 for an HTML document whose

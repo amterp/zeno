@@ -1830,6 +1830,8 @@ message SplitPane {
   // The CLI's original relative --cwd. It resolved cwd on its own machine, so the window
   // must check which machine will start the split.
   string relative_cwd = 45;
+  // Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 46;
 }
 
 enum CanvasKind {
@@ -1881,6 +1883,8 @@ message OpenCanvas {
   bool take_focus = 5;
   bool hidden = 35;
   CenteredFloat floating = 36;
+  // Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 37;
 }
 
 // Replaces the whole document and answers CanvasWritten. An empty pane waits for no
@@ -2396,6 +2400,8 @@ message CreateTab {
   // refused with `take_focus`.
   bool quiet = 7;
   bool hidden = 8;
+  // Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 9;
 }
 
 message ClosePane {
@@ -4854,6 +4860,8 @@ message RosterPane {
     ConversationTarget conversation = 25;
     Terminal terminal = 27;
   }
+  // Defaults to true. False excludes the pane from the sidebar.
+  optional bool show_in_sidebar = 30;
 }
 
 message Terminal {}

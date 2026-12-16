@@ -178,7 +178,7 @@ impl RosterTab {
     /// [`Numbering::chord_on_pane`] decides what the sidebar draws beside the pane. A tab that
     /// armed by one rule and drew by the other would show a chord that does not reach it.
     pub fn arms(&self) -> bool {
-        self.panes.len() > 1
+        self.panes.iter().filter(|pane| pane.shown_in_sidebar()).take(2).count() > 1
     }
 }
 
@@ -186,6 +186,7 @@ impl RosterTab {
 #[derive(Debug, Clone, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about a pane, one each")]
 pub struct RosterPane {
+    pub show_in_sidebar: Option<bool>,
     pub color: Option<String>,
     pub key: PaneKey,
     pub kind: PaneKind<crate::canvas::CanvasInfo>,
@@ -410,6 +411,9 @@ impl Numbering {
     /// nobody is looking at has a readable address, and the address does not change under
     /// somebody reading it.
     pub fn chord_on_pane(&self, tab: &RosterTab, pane: &RosterPane) -> Chord {
+        if !pane.shown_in_sidebar() {
+            return Chord::none();
+        }
         match self {
             Numbering::Panes => Chord::naming_pane(Numbering::Panes.on_pane(tab, pane)),
             Numbering::Tabs | Numbering::PanesIn(_) => {
@@ -603,6 +607,7 @@ impl Roster {
                         let key = PaneKey::new(&daemon, &pane.id);
                         let label = pane_label(pane);
                         RosterPane {
+                            show_in_sidebar: pane.show_in_sidebar,
                             kind: roster_kind(pane),
                             floating: mirror(&daemon)
                                 .and_then(|held| held.tab(&pane.tab))
@@ -738,7 +743,11 @@ impl Roster {
             if numbering.on_tab(tab) == Some(place) {
                 // A tab with no panes has nothing for the keyboard to land on, so the chord
                 // does nothing rather than arming a tab you cannot then get into.
-                return tab.panes.first().map(|pane| Landing::Tab(tab, pane));
+                return tab
+                    .panes
+                    .iter()
+                    .find(|pane| pane.shown_in_sidebar())
+                    .map(|pane| Landing::Tab(tab, pane));
             }
             if let Some(pane) =
                 tab.panes.iter().find(|pane| numbering.on_pane(tab, pane) == Some(place))
@@ -820,26 +829,33 @@ impl Roster {
             helpers.sort_by_key(|helper| helper.helper_order);
         }
         let mut rows = Vec::new();
-        let mut list = |pane, shown: bool| {
-            rows.push((pane, shown));
-            helpers_of(pane, &under, shown && pane.helpers_open, &mut rows);
-        };
         for tab in self.numbered_tabs() {
             for pane in tab.panes.iter().filter(|pane| pane.under.is_none()) {
-                list(pane, !tab.folded);
+                list_pane(pane, !tab.folded, &under, &mut rows);
             }
         }
         // After the tabs and before the hidden ones, where the list draws them.
         for pane in &self.window_floating {
-            list(pane, true);
+            list_pane(pane, true, &under, &mut rows);
         }
         for pane in self.hidden.iter().flat_map(|tab| &tab.panes) {
             if pane.under.is_none() {
-                list(pane, false);
+                list_pane(pane, false, &under, &mut rows);
             }
         }
         rows
     }
+}
+
+fn list_pane<'a>(
+    pane: &'a RosterPane,
+    shown: bool,
+    under: &BTreeMap<&PaneId, Vec<&'a RosterPane>>,
+    rows: &mut Vec<(&'a RosterPane, bool)>,
+) {
+    let listed = shown && pane.shown_in_sidebar();
+    rows.push((pane, listed));
+    helpers_of(pane, under, listed && pane.helpers_open, rows);
 }
 
 /// Every helper listed under `parent`, a helper's own after it, in the order they were made.
@@ -850,7 +866,7 @@ fn helpers_of<'a>(
     rows: &mut Vec<(&'a RosterPane, bool)>,
 ) {
     for helper in under.get(&parent.key.pane).into_iter().flatten() {
-        rows.push((helper, listed));
+        rows.push((helper, listed && helper.shown_in_sidebar()));
         helpers_of(helper, under, listed, rows);
     }
 }
@@ -905,6 +921,10 @@ fn hidden_tabs<'a>(
 }
 
 impl RosterPane {
+    pub fn shown_in_sidebar(&self) -> bool {
+        self.show_in_sidebar.unwrap_or(true)
+    }
+
     pub fn quick_terminal(daemon: &DaemonId, pane: &Pane, visible: bool) -> RosterPane {
         let mut row = unplaced_pane(daemon, pane, 0, visible);
         row.label = "Quick Terminal".to_string();
@@ -931,6 +951,7 @@ fn unplaced_pane(
 ) -> RosterPane {
     let label = pane_label(pane);
     RosterPane {
+        show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(pane),
         floating: None,
         key: PaneKey::new(daemon, &pane.id),
@@ -989,7 +1010,14 @@ fn number_tabs(tabs: &mut [RosterTab]) {
     let mut tab_place = 0;
     let mut pane_place = 0;
     for tab in tabs {
-        if !tab.panes.is_empty() && tab.panes.iter().all(|pane| pane.under.is_some()) {
+        let mut shown = tab.panes.iter().filter(|pane| pane.shown_in_sidebar()).peekable();
+        if !tab.panes.is_empty() && shown.peek().is_none() {
+            if tab.label.is_empty() {
+                tab.label = tab.id.to_string();
+            }
+            continue;
+        }
+        if !tab.panes.is_empty() && shown.all(|pane| pane.under.is_some()) {
             if tab.label.is_empty() {
                 tab.label = "Helpers".to_string();
             }
@@ -1000,9 +1028,13 @@ fn number_tabs(tabs: &mut [RosterTab]) {
         if tab.label.is_empty() {
             tab.label = format!("Tab {tab_place}");
         }
-        for pane in tab.panes.iter_mut().filter(|pane| pane.under.is_none()) {
-            pane_place += 1;
-            pane.place = pane_place;
+        for (index, pane) in tab.panes.iter_mut().filter(|pane| pane.shown_in_sidebar()).enumerate()
+        {
+            pane.place_in_tab = index + 1;
+            if pane.under.is_none() {
+                pane_place += 1;
+                pane.place = pane_place;
+            }
         }
     }
 }
@@ -1037,12 +1069,19 @@ fn nest_helpers<'a>(
             .iter()
             .flat_map(|tab| tab.panes.iter())
             .chain(window_floating)
+            .filter(|pane| pane.shown_in_sidebar())
             .map(|pane| &pane.key.pane)
             .collect();
         let listed: Vec<&str> = shown
             .iter()
             .copied()
-            .chain(hidden.iter().flat_map(|tab| &tab.panes).map(|pane| &pane.key.pane))
+            .chain(
+                hidden
+                    .iter()
+                    .flat_map(|tab| &tab.panes)
+                    .filter(|pane| pane.shown_in_sidebar())
+                    .map(|pane| &pane.key.pane),
+            )
             .map(PaneId::as_str)
             .collect();
         let parents: Vec<(&str, Option<&str>)> = tabs

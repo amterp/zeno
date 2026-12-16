@@ -310,7 +310,10 @@ impl DaemonBackend {
     }
 
     fn create(&self, at: PanePlacement, new: NewPane) -> Result<Outcome, Refusal> {
-        let NewPane { name, quiet, body } = new;
+        let NewPane { name, quiet, body, show_in_sidebar } = new;
+        if show_in_sidebar == Some(false) {
+            self.speaks_since(proto::version::PANE_SIDEBAR, "exclude a pane from the sidebar")?;
+        }
         let (pane, placement, created_tab) = self.creation_target(at, &body)?;
         if matches!(&placement, placement::Where::NewTab(new_tab) if new_tab.hidden) {
             self.hides_and_quiets("make a hidden pane")?;
@@ -348,6 +351,7 @@ impl DaemonBackend {
                     prompt,
                     name,
                     quiet,
+                    show_in_sidebar,
                     parent: parent.map(|parent| parent.pane.to_string()),
                     callsigns_elsewhere,
                 })
@@ -363,6 +367,7 @@ impl DaemonBackend {
                     name,
                     document: Some(proto::canvas::encode(document)),
                     quiet,
+                    show_in_sidebar,
                     opened_by: opened_by.map(|pane| pane.to_string()),
                     callsigns_elsewhere,
                 })

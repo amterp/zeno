@@ -336,6 +336,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         }),
         quiet: record.quiet,
         quick_terminal: record.quick_terminal,
+        show_in_sidebar: record.show_in_sidebar,
         window_float: record.window_float.map(|over| zeno_core::window_float::FloatsOver {
             workstation: over.workstation_daemon,
             window: over.window_id,
