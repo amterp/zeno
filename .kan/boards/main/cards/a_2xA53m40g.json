@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-handover-waits-for",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ISYX51TM",
+      "body": "Landed on main: verified the Lua compaction plugin post holds carrying across post+journal+completion so handoff freeze already waits up to 5 s; added regression holding the journal write through the full 5 s freeze and asserting handoff refusal with no duplicate nudge; reviewed by Codex gpt-6.2-sol high.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797437384752
+    }
+  ],
   "created_at_millis": 1794290322291,
   "creator": "Alexander Terp",
   "description": "A handover between a nudge's post and its bookkeeping can send the agent the nudge twice.",
   "id": "a_2xA53m40g",
-  "position": "ZZ",
+  "position": "Yx4",
   "provenance": "agent-approved",
   "title": "A handover waits for an in-flight compaction nudge",
   "type": "enhancement",
-  "updated_at_millis": 1797432505847,
+  "updated_at_millis": 1797437385101,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290322291},
-    {"field":"column","value":"in-progress","at":1797432505847}
+    {"field":"column","value":"in-progress","at":1797432505847},
+    {"field":"column","value":"review","at":1797437385101}
   ]
 }
