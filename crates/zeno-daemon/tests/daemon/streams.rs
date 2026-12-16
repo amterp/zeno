@@ -334,28 +334,55 @@ fn a_bridge_that_stops_acknowledging_falls_behind_and_is_caught_up_with_the_scre
 
 #[test]
 fn a_closed_pane_lets_go_of_its_terminal_even_when_its_bridge_has_stopped_reading() {
-    let daemon = daemon();
+    use std::fs::OpenOptions;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    // A stalled writer timing out would also release the pane if detach were broken.
+    let daemon = daemon_with(&[("ZENO_DAEMON_STALLED_WRITE_MS", "180000")]);
     let mut control = daemon.connect();
-    let done = daemon.root().join("done");
-    // Ignores the hangup a close sends and writes until its terminal is gone for good, which is
-    // when the daemon closes the pane's master. The shell records that itself, with a builtin:
-    // dash, Debian's /bin/sh, never finishes starting another program once its terminal is gone.
+    let mut logging = following(&daemon);
+    let tty_path = daemon.root().join("tty");
+    let go = daemon.root().join("go");
     let flood = format!(
-        "trap '' HUP; while printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'; do :; done; \
-         : > {}",
-        done.display()
+        "trap '' HUP; tty > {}; {}",
+        tty_path.display(),
+        after(&go, "while printf '%4096s' x; do :; done")
     );
     make(&mut control, running("p1", "t1", &flood));
-    // Attached, and never read: its socket fills, and the daemon's writes to it block.
-    let _stream = attached(&daemon, "p1", false);
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    until_file(&tty_path, "the pane's terminal path");
+    let name = std::fs::read_to_string(&tty_path).unwrap();
+    let path = std::path::Path::new(name.trim());
+    // An independent slave descriptor sees the master close even if the pane's program dies.
+    let slave = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(path)
+        .unwrap();
+    let hung_up = || {
+        let mut poll = libc::pollfd { fd: slave.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: poll describes one live descriptor and the call does not keep the pointer.
+        let result = unsafe { libc::poll(&raw mut poll, 1, 0) };
+        // macOS revokes descriptors to a controlling terminal when its session leader
+        // exits. The device still exists if the master is held.
+        (result > 0 && poll.revents & libc::POLLHUP != 0) || matches!(path.try_exists(), Ok(false))
+    };
+    assert!(!hung_up(), "the terminal is still open before close");
+
+    let mut stream = Stream::connect(daemon.socket_path());
+    stream.attach_with_window("p1", None, false, Some(4 << 20));
+    until_replayed(&mut stream);
+    raise(&go);
+    let logged = logging.logged_until("daemon.stream.behind", zeno_harness::PATIENCE);
+    assert!(
+        logged.iter().any(|line| line.line.contains("daemon.stream.behind")),
+        "the unread bridge never filled its credit window"
+    );
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
-    until(
-        "the pane's program to find its terminal closed",
-        || done.exists(),
-        || "the daemon still holds the pane's master".to_string(),
-    );
+    until("the terminal's slave to see the master close", hung_up, || {
+        "the daemon still holds the pane's master".to_string()
+    });
 }
 
 /// A bridge that stops acknowledging holds its program for a grace period and no longer: then it
