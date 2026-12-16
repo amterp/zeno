@@ -459,6 +459,21 @@ struct WindowLaneTests {
     }
   }
 
+  @Test("Show Helpers is one request, taking the keyboard as the core sees fit")
+  func showHelpersIsOneRequest() async {
+    let core = HeldCore(keyboard: a)
+    seam(core)
+    core.movesByHand = 9
+    var answered = false
+    Core.showHelpers(daemonID: "remote", paneID: "parent") { _ in answered = true }
+    await until("Show Helpers being answered") { answered }
+    await settled()
+    #expect(core.sent.count == 1)
+    let sent = core.sent.first
+    #expect(sent?.showHelpers.paneID == "parent" && sent?.showHelpers.takeFocus == true)
+    #expect(sent?.keyboardUnlessMovedSince == 9)
+  }
+
   @Test(
     "an action the core moves the keyboard for carries the moves counted at its press",
     arguments: Guarded.all)
@@ -506,6 +521,13 @@ struct Guarded: Sendable, CustomTestStringConvertible {
     Guarded(
       name: "Go to What Is Asking", act: { Core.focusAsking { _ in } },
       isIt: { if case .focusAsking = $0.payload { true } else { false } }),
+    Guarded(
+      name: "Show Helpers",
+      act: { Core.showHelpers(daemonID: "remote", paneID: "parent") },
+      isIt: { if case .showHelpers(let show) = $0.payload { show.takeFocus } else { false } }),
+    Guarded(
+      name: "Show Helpers", act: { Core.showHelpers(daemonID: "remote", paneID: "parent") },
+      isIt: { if case .showHelpers(let show) = $0.payload { show.takeFocus } else { false } }),
     Guarded(
       name: "Open Conversation", act: { Core.openConversation(daemonID: "local", group: "g") },
       isIt: { if case .showConversation = $0.payload { true } else { false } }),
@@ -572,12 +594,11 @@ struct Relative: Sendable, CustomTestStringConvertible {
 
 /// A way of bringing a pane on screen with the keyboard on it.
 enum Revealing: CaseIterable, Sendable {
-  case showPane, showHelpers, reopen, restoreFloat
+  case showPane, reopen, restoreFloat
 
   @MainActor func act(_ pane: PaneKey) {
     switch self {
     case .showPane: Core.showPane(daemonID: pane.daemon, paneID: pane.pane)
-    case .showHelpers: Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane)
     case .reopen: Core.reopenPane(pane: pane.pane, window: "") { _ in }
     case .restoreFloat: Core.changeFloating(.restore, pane: pane) { _ in }
     }
@@ -588,7 +609,6 @@ enum Revealing: CaseIterable, Sendable {
     case (.showPane, .showPane), (.reopen, .reopenPane),
       (.restoreFloat, .setFloatingPane):
       true
-    case (.showHelpers, .showHelpers(let show)): !show.takeFocus
     default: false
     }
   }
@@ -596,7 +616,6 @@ enum Revealing: CaseIterable, Sendable {
   func takesFocus(_ request: Zeno_Request) -> Bool {
     switch request.payload {
     case .showPane(let show): show.takeFocus
-    case .showHelpers(let show): show.takeFocus
     case .reopenPane(let reopen): reopen.takeFocus
     case .setFloatingPane: false
     default: true
@@ -607,8 +626,6 @@ enum Revealing: CaseIterable, Sendable {
   func focuses(_ pane: PaneKey) -> @Sendable (Zeno_Request) -> Bool {
     { request in
       switch (self, request.payload) {
-      case (.showHelpers, .showHelpers(let show)): show.takeFocus && show.paneID == pane.pane
-      case (.showHelpers, _): false
       case (_, .focusPane(let focus)): focus.paneID == pane.pane && focus.daemonID == pane.daemon
       default: false
       }
@@ -830,7 +847,6 @@ extension Zeno_Request.OneOf_Payload? {
   fileprivate var takesKeyboard: Bool {
     switch self {
     case .focusPane: true
-    case .showHelpers(let show): show.takeFocus
     default: false
     }
   }

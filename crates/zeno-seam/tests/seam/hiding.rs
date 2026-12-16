@@ -777,6 +777,87 @@ fn a_roster_walk_that_may_not_wait_names_a_hidden_helper_rather_than_bringing_it
     assert_eq!(keyboard().as_deref(), Some("p2"), "a walk that waits moved the keyboard");
 }
 
+/// With one helper on screen and another hidden by hand in a tab of its own, Show Helpers taking
+/// the keyboard puts it on the one it brought back, not the one already showing; asked with a
+/// count of moves by hand that a click has since passed, it brings it back and moves nothing.
+#[test]
+fn show_helpers_puts_the_keyboard_on_the_first_helper_it_brings_back() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = two_panes_side_by_side();
+    open_window(&daemon);
+    let helper = || {
+        let made = answer(request::Payload::SplitPane(SplitPane {
+            pane_id: "p1".to_string(),
+            side: "right".to_string(),
+            hidden: true,
+            parent: "p1".to_string(),
+            ..SplitPane::default()
+        }));
+        match made.payload {
+            Some(response::Payload::Made(made)) => made.pane_id,
+            other => panic!("making a helper answered {other:?}"),
+        }
+    };
+    let (shown, hidden_by_hand) = (helper(), helper());
+    until("both helpers to be hidden", || hidden().len() == 2, || format!("{:?}", hidden()));
+    assert_ok(&answer(request::Payload::ShowHelpers(ShowHelpers {
+        pane_id: "p1".to_string(),
+        ..ShowHelpers::default()
+    })));
+    assert_ok(&answer(request::Payload::HidePane(HidePane {
+        pane_id: hidden_by_hand.clone(),
+        ..HidePane::default()
+    })));
+    until(
+        "one helper shown and one hidden",
+        || hidden() == [hidden_by_hand.clone()],
+        || format!("{:?}", hidden()),
+    );
+    let focused = |pane: &str| {
+        assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+            pane_id: pane.to_string(),
+            ..FocusPane::default()
+        })));
+    };
+    focused("p2");
+    let show = |since: Option<u64>| {
+        let mut request = Request::new(request::Payload::ShowHelpers(ShowHelpers {
+            pane_id: "p1".to_string(),
+            take_focus: true,
+            ..ShowHelpers::default()
+        }));
+        request.keyboard_unless_moved_since = since;
+        let reply = zeno::dispatch(&request.encode_to_vec());
+        assert_ok(&Response::decode(reply.as_slice()).expect("a response this build knows"));
+    };
+
+    show(None);
+    until(
+        "the keyboard on the helper brought back",
+        || keyboard().as_deref() == Some(hidden_by_hand.as_str()),
+        || format!("the keyboard is on {:?}, {shown} was already showing", keyboard()),
+    );
+
+    assert_ok(&answer(request::Payload::HidePane(HidePane {
+        pane_id: hidden_by_hand.clone(),
+        ..HidePane::default()
+    })));
+    until(
+        "the helper hidden again",
+        || hidden() == [hidden_by_hand.clone()],
+        || format!("{:?}", hidden()),
+    );
+    focused("p2");
+    let moves = match answer(request::Payload::ReadKeyboardMoves(Default::default())).payload {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("ReadKeyboardMoves answered {other:?}"),
+    };
+    focused("p1");
+    show(Some(moves));
+    until("the helper brought back", || hidden().is_empty(), || format!("{:?}", hidden()));
+    assert_eq!(keyboard().as_deref(), Some("p1"), "a stale Show Helpers took the keyboard");
+}
+
 fn ordinary_chords(roster: &RosterChanged) -> Vec<(String, u32, u32)> {
     roster
         .tabs

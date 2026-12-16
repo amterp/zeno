@@ -1268,7 +1268,8 @@ public enum Core {
   }
 
   /// Brings a pane's hidden helpers into this window together, in the tab they share. The
-  /// keyboard goes to the first of them unless the person has put it somewhere else since asking.
+  /// keyboard goes to the first of them brought back unless the person has put it somewhere else
+  /// since asking, which the core checks as it moves the keyboard.
   @MainActor
   public static func showHelpers(
     daemonID: String, paneID: String,
@@ -1277,16 +1278,11 @@ public enum Core {
     var show = Zeno_ShowHelpers()
     show.daemonID = daemonID
     show.paneID = paneID
+    show.takeFocus = true
     var request = Zeno_Request()
     request.showHelpers = show
-    // Which helper is first is the core's to say, and its answer names none. With the helpers
-    // on screen, asking again only moves the keyboard.
-    var focusing = request
-    focusing.showHelpers.takeFocus = true
-    let keyboard = KeyboardClaim()
-    act("Show Helpers", request, movesKeyboard: true) { [focusing] outcome in
-      if case .answered(.ok, keyboardUnmoved: true) = outcome { keyboard.take(with: focusing) }
-      then(refusal(outcome))
+    act("Show Helpers", request, movesKeyboard: true, guardsKeyboard: true) {
+      then(refusal($0))
     }
   }
 
@@ -3047,6 +3043,9 @@ public enum Core {
   private struct KeyboardClaim: Sendable {
     private let window: String
     private let dispatcher: Dispatcher
+    /// The count of keyboard moves by hand at the press, so that the core makes the move only
+    /// if none came between the lane's check and its own.
+    private let movesAtPress: UInt64?
 
     init(window: String = "") {
       var named = Zeno_Request()
@@ -3054,6 +3053,7 @@ public enum Core {
       Core.address(&named)
       self.window = named.window
       dispatcher = Core.dispatcher
+      movesAtPress = Core.keyboardMovesByHand(through: dispatcher)
     }
 
     func take(_ pane: PaneKey) {
@@ -3062,13 +3062,9 @@ public enum Core {
       focus.paneID = pane.pane
       var request = Zeno_Request()
       request.focusPane = focus
-      take(with: request)
-    }
-
-    func take(with request: Zeno_Request) {
-      var named = request
-      named.window = window
-      Core.send(named, through: dispatcher)
+      request.window = window
+      if let movesAtPress { request.keyboardUnlessMovedSince = movesAtPress }
+      Core.send(request, through: dispatcher)
     }
   }
 

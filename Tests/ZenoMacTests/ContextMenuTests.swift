@@ -621,9 +621,9 @@ struct ContextMenuTests {
     let hidden = recorder.sent(since: mark) {
       if case .hideHelpers = $0.payload { true } else { false }
     }.map(\.hideHelpers)
-    // Shown without the keyboard, then asked again for the keyboard alone.
-    #expect(shown.map(\.paneID) == ["p1w3r07bsd", "p1w3r07bsd"])
-    #expect(shown.map(\.takeFocus) == [false, true])
+    // One request: the core takes the keyboard to the first helper it brings back.
+    #expect(shown.map(\.paneID) == ["p1w3r07bsd"])
+    #expect(shown.map(\.takeFocus) == [true])
     #expect(hidden.map(\.paneID) == ["p1w3r07bsd"] && hidden.allSatisfy { $0.daemonID == "laptop" })
     let plain = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
     #expect(item("Show Helpers", in: plain) == nil)
