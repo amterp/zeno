@@ -2266,7 +2266,7 @@ fn scratchpad_docs_example_toggles_headlessly_across_local_and_remote_daemons() 
             plugins: vec![crate::pushed_plugins::init_lua(lua)],
             settings_json: String::new(),
             pushed_by: "scratchpad test".into(),
-            link_rules_generation: String::new(),
+            ..proto::session_request::SetPlugins::default()
         })),
         proto::Outcome::Done,
     );

@@ -276,8 +276,17 @@ fn push_at(
     let minor = welcome.protocol.unwrap_or_default().minor;
     let mut refused = Vec::new();
     let mut reports = Vec::new();
-    if minor >= version::PLUGINS {
-        let answer = send(pushing::plugins_for_minor(plugins.clone(), minor), 1)?;
+    if !remote && minor == version::PLUGIN_LINK_RULES {
+        refused.push(
+            "this daemon cannot preserve workstation link rules during a disk reload. Use +             `zeno reload` with the window open or update the daemon."
+                .to_string(),
+        );
+    } else if minor >= version::PLUGINS {
+        let mut plugins = pushing::plugins_for_minor(plugins.clone(), minor);
+        if !remote && let Request::SetPlugins(set) = &mut plugins {
+            set.keep_link_rules_generation = minor >= version::KEEP_LINK_RULES_GENERATION;
+        }
+        let answer = send(plugins, 1)?;
         if !matches!(answer.outcome(), Outcome::Done | Outcome::AlreadySo) {
             refused.push(answer.reason);
         } else if let Some(proto::answer::Detail::Plugins(loaded)) = answer.detail {

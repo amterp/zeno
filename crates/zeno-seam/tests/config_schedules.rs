@@ -41,7 +41,7 @@ fn a_reload_pushes_the_schedules_for_each_daemon_and_keeps_the_last_good_config(
              daemon = 'build'\n",
         )
     };
-    let reload = || dispatch(Payload::ReloadConfig(ReloadConfig {}));
+    let reload = || dispatch(Payload::ReloadConfig(ReloadConfig::default()));
     fs::write(&include, schedules("0 3 * * *")).unwrap();
     dispatch(Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),

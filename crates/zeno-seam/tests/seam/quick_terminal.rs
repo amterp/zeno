@@ -120,7 +120,7 @@ fn the_quick_terminal_is_a_separate_local_pane_and_only_opted_in_rosters_list_it
 
     let opted_in = format!("{old_settings}\n[quick_terminal]\nshow_in_agent_list = true\n");
     std::fs::write(&config, opted_in).unwrap();
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     let row = window().roster.unwrap().quick_terminal.unwrap();
     assert_eq!(row.pane_id, quick.pane_id);
     assert_eq!(row.place, 0);

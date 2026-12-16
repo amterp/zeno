@@ -2031,9 +2031,11 @@ public enum Core {
   ///
   /// Nothing comes back on this call: what changed arrives as the events the core sends, the
   /// same way a view does. So the file watcher and the menu item are one path rather than two.
-  public static func reloadConfig() {
+  public static func reloadConfig(automatic: Bool = false) {
     var request = Zeno_Request()
-    request.reloadConfig = Zeno_ReloadConfig()
+    var reload = Zeno_ReloadConfig()
+    reload.automatic = automatic
+    request.reloadConfig = reload
     send(request)
   }
 

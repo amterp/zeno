@@ -376,6 +376,8 @@ message SessionRequest {
     // Since 1.23. Only the app's workstation attachment sends a generation. An SSH
     // attachment leaves this empty even when it pushes the same plugin code.
     string link_rules_generation = 4;
+    // Since 1.24. A local disk reload inherits the generation of the push it replaces.
+    bool keep_link_rules_generation = 5;
   }
 
   message PushedPlugin {

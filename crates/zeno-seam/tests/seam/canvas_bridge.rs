@@ -77,7 +77,7 @@ impl Bench {
     /// Saves `canvas_policy` as `mode` and has the window read it.
     fn set_policy(&self, mode: &str) {
         std::fs::write(&self.config, format!("canvas_policy = \"{mode}\"\n{}", self.base)).unwrap();
-        assert_ok(&dispatch(request::Payload::ReloadConfig(ReloadConfig {})));
+        assert_ok(&dispatch(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 }
 

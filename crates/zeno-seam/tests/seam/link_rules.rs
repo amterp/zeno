@@ -12,7 +12,8 @@ use zeno::proto::{
     terminal_link_click::{Match, Target},
 };
 use zeno::testing::{assert_ok, fresh_session};
-use zeno_harness::requests::{create, in_new_tab, make};
+use zeno_daemon_proto::{self as daemon_proto, session_request};
+use zeno_harness::requests::{create, expect, in_new_tab, make, session, snapshot};
 use zeno_harness::{Daemon, until};
 
 fn answer(payload: Payload) -> Response {
@@ -70,8 +71,24 @@ fn workstation_rules_join_config_rules_and_a_refused_plugin_edit_is_reported() {
         || read().rules.iter().map(|rule| rule.pattern.as_str()).eq(["TOML", "earlier", "later"]),
         || format!("{} rules reached the app", read().rules.len()),
     );
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetPlugins(session_request::SetPlugins::default())),
+        daemon_proto::Outcome::Done,
+    );
+    let rules = |control: &mut zeno_harness::Control| {
+        snapshot(control).plugin_actions.and_then(|actions| actions.link_rules)
+    };
+    assert!(rules(&mut control).is_none());
+    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig::default())));
+    until(
+        "explicit reload of identical files to restore the daemon's workstation rules",
+        || rules(&mut control).is_some_and(|rules| rules.rules.len() == 2),
+        || "the daemon did not republish both rules".into(),
+    );
     fs::write(&init, rule("earlier", 10).replace("docs.example", "$1")).unwrap();
-    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig::default())));
     until(
         "the replacement's refusal to reach the shell",
         || {
@@ -82,7 +99,7 @@ fn workstation_rules_join_config_rules_and_a_refused_plugin_edit_is_reported() {
         || "the app had no refusal for the user link rule".into(),
     );
     fs::write(&init, "-- no link rules").unwrap();
-    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig::default())));
     until(
         "removing a declaration to clear its failure",
         || {
@@ -197,7 +214,7 @@ zeno.link_rule{id = "cards", pattern = "a_[A-Za-z0-9]{9}", action = "card"}
     card.target = published_rule("a_[A-Za-z0-9]{9}").unwrap().action.map(Target::Action);
     let base = fs::read_to_string(&config).unwrap();
     fs::write(&config, format!("open_urls = \"deny\"\n{base}")).unwrap();
-    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig::default())));
     assert!(matches!(click(tracker), Some(response::Payload::Failure(failure))
         if failure.reason.contains("open_urls is set to deny")));
 

@@ -549,7 +549,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             Response::ok()
         }
         request::Payload::AdjustFontSize(adjust) => adjust_font_size(window, &adjust.change),
-        request::Payload::ReloadConfig(_) => reload_config(),
+        request::Payload::ReloadConfig(asked) => reload_config(asked.automatic),
         request::Payload::MoveTab(moved) => relayed(
             session::move_tab(
                 window,
@@ -3364,7 +3364,7 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::ToggleQuickTerminal => {
             request::Payload::SetQuickTerminal(proto::SetQuickTerminal::default())
         }
-        Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig {}),
+        Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig::default()),
         Action::CanvasFocusUrl
         | Action::CanvasReload
         | Action::CanvasBack
@@ -5273,7 +5273,7 @@ fn keep_chord_sections_together(config: &mut config::Config) {
 /// A refused file leaves the running configuration exactly as it was: the alternative is a window
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
 /// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
-fn reload_config() -> Response {
+fn reload_config(automatic: bool) -> Response {
     let path = session::startup::config_path();
     if path.is_empty() {
         log::info("config.reload.none", fields! {});
@@ -5284,7 +5284,11 @@ fn reload_config() -> Response {
         return Response::ok();
     };
 
-    session::set_daemon_settings(daemon_settings(&config, &path), config.links.clone());
+    session::update_daemon_settings(
+        daemon_settings(&config, &path),
+        config.links.clone(),
+        !automatic,
+    );
     // Only attached local daemons may wait for a relaunch.
     let waiting = session::attaching::follow_changed(&config);
     if waiting.is_empty() {

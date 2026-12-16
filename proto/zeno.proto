@@ -1442,7 +1442,9 @@ message AdjustFontSize {
 // An action rather than something that only happens when the file changes, because the file
 // watcher dispatches this rather than being a second path to it. That is what keeps one action
 // path honest: a chord, a menu item, a CLI and a saved file all arrive here.
-message ReloadConfig {}
+message ReloadConfig {
+  bool automatic = 1;
+}
 
 // Shows the roster or puts it away.
 //

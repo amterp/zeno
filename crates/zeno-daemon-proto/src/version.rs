@@ -12,7 +12,10 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/zeno_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 23 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 24 };
+
+/// The first minor that preserves the workstation generation on a disk reload.
+pub const KEEP_LINK_RULES_GENERATION: u32 = 24;
 
 /// The first minor that checks a pane's canonical input limit on an answered send.
 pub const GUARDED_SENDS: u32 = 23;

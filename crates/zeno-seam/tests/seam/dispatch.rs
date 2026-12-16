@@ -149,7 +149,7 @@ fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
 
     std::fs::write(&config, "[keymap]\ncore.zoom = \"cmd+shift+z\"\nsplit_left = \"cmd+l\"\n")
         .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
-    answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())));
 
     assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "the refused [keymap] was replaced");
     let _ = std::fs::remove_file(&config);
@@ -184,8 +184,9 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
         )
         .unwrap();
     };
-    let reload =
-        || answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
     write_config("left");
     std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n").unwrap();
     let _turn = zeno::testing::fresh_session();
@@ -281,8 +282,9 @@ fn a_reload_with_a_refused_text_or_keymap_keeps_both_running_chord_blocks() {
         std::fs::write(&config, text)
             .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
     };
-    let reload =
-        || answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
     let text_sent = || -> Vec<Vec<u8>> { zeno::testing::pane_input().text.into_values().collect() };
     let running = "[keymap]\ncore.zoom = \"cmd+shift+z\"\n[text]\n\"shift+enter\" = \"\\n\"\n";
     write(running);

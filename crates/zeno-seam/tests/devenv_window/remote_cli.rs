@@ -138,7 +138,7 @@ fn a_reopened_devenv_shell_keeps_browser_routing_and_new_shells_get_the_config()
     let config = home.join("config.toml");
     let old = std::fs::read_to_string(&config).unwrap();
     std::fs::write(config, format!("{old}\n[shell]\ncommand = \"/bin/dash\"\n")).unwrap();
-    assert_ok(&dialed(&socket, request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&dialed(&socket, request::Payload::ReloadConfig(ReloadConfig::default())));
     let (new, _) = a_tab_on_the_devenv(&socket, &log);
     assert_eq!(
         checked_shell(&socket, &new, "CONFIGURED_SHELL", "readlink /proc/$$/exe"),

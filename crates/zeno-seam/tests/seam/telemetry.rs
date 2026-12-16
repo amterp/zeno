@@ -48,7 +48,7 @@ impl Scratch {
 
     fn reload(&self, text: &str) {
         self.write(text);
-        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
     fn disabled(&self) -> bool {
@@ -309,10 +309,10 @@ fn a_reload_that_is_refused_is_a_failure() {
     // The whole file refused, then one section of it.
     for text in ["resize_step = [hunter2\n", "[keymap]\ncore.zoom = \"hunter2\"\n"] {
         scratch.write(text);
-        answer(request::Payload::ReloadConfig(ReloadConfig {}));
+        answer(request::Payload::ReloadConfig(ReloadConfig::default()));
     }
     fs::remove_file(scratch.config()).unwrap();
-    answer(request::Payload::ReloadConfig(ReloadConfig {}));
+    answer(request::Payload::ReloadConfig(ReloadConfig::default()));
 
     let failures = || {
         let events = events(&scratch.directory()).into_iter();

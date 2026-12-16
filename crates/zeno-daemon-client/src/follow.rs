@@ -442,12 +442,23 @@ impl Follower {
     /// Tells the daemon these settings now, if connected, and at every connect after. Only
     /// what differs from the last settings is sent, once the daemon has taken those.
     pub fn configure(&self, settings: &DaemonSettings) {
+        self.configure_with_plugin_reload(settings, false);
+    }
+
+    pub fn configure_with_plugin_reload(&self, settings: &DaemonSettings, reload_plugins: bool) {
         let mut current = lock(&self.connection.settings);
         let previous = current.replace(settings.clone());
         if let Some(control) = self.connection.control() {
             let mut sent = lock(&self.connection.settings_sent);
             let previous = previous.filter(|_| sent.iter().all(taken));
-            *sent = send_settings(&control, previous.as_ref(), settings, &self.daemon, self.remote);
+            *sent = send_settings(
+                &control,
+                previous.as_ref(),
+                settings,
+                &self.daemon,
+                self.remote,
+                reload_plugins,
+            );
         }
     }
 }
@@ -656,7 +667,7 @@ fn connect(
         let settings = lock(&connection.settings);
         if let Some(settings) = settings.as_ref() {
             *lock(&connection.settings_sent) =
-                send_settings(&control, None, settings, &following.daemon, following.remote);
+                send_settings(&control, None, settings, &following.daemon, following.remote, false);
         }
     }
     send_presence(connection, &control);
@@ -913,6 +924,7 @@ fn send_settings(
     settings: &DaemonSettings,
     daemon: &str,
     remote: bool,
+    reload_plugins: bool,
 ) -> Vec<Pending> {
     let mut sent = Vec::new();
     if previous.is_none_or(|previous| previous.shell != settings.shell) {
@@ -944,11 +956,13 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
-    if previous.is_none_or(|previous| {
-        previous.plugin_settings != settings.plugin_settings
-            || previous.plugin_code != settings.plugin_code
-            || previous.link_rules_generation != settings.link_rules_generation
-    }) && takes_plugins(control.welcome())
+    if (reload_plugins
+        || previous.is_none_or(|previous| {
+            previous.plugin_settings != settings.plugin_settings
+                || previous.plugin_code != settings.plugin_code
+                || previous.link_rules_generation != settings.link_rules_generation
+        }))
+        && takes_plugins(control.welcome())
     {
         let generation = if remote { "" } else { &settings.link_rules_generation };
         sent.push(control.set_plugins(

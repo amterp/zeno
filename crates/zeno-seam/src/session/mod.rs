@@ -191,8 +191,16 @@ const LOCAL: &str = "local";
 static SETTINGS: Mutex<Option<DaemonSettings>> = Mutex::new(None);
 
 pub(crate) fn set_daemon_settings(
+    settings: DaemonSettings,
+    links: Vec<zeno_core::link_rules::ConfigLinkRule>,
+) {
+    update_daemon_settings(settings, links, false);
+}
+
+pub(crate) fn update_daemon_settings(
     mut settings: DaemonSettings,
     links: Vec<zeno_core::link_rules::ConfigLinkRule>,
+    reload_plugins: bool,
 ) {
     // Stored under the session's lock, which `follow` holds while it reads these: a daemon
     // reached in between is told either by the loop here or by the value it reads.
@@ -214,7 +222,7 @@ pub(crate) fn set_daemon_settings(
     };
     session.link_rules = links;
     for backend in session.backends.values() {
-        backend.follower.configure(&settings);
+        backend.follower.configure_with_plugin_reload(&settings, reload_plugins);
     }
     *previous = Some(settings);
 }

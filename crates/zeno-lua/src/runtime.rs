@@ -975,7 +975,14 @@ impl Runtime {
             != self.workstation;
         let load_all =
             std::mem::replace(&mut self.loaded_under, limits.clone()) != limits || role_changed;
-        if load_all || std::mem::take(&mut self.place_again) || self.sources != sources {
+        if load_all
+            || std::mem::take(&mut self.place_again)
+            || self.sources != sources
+            || self
+                .slots
+                .iter()
+                .any(|slot| matches!(slot.report.outcome, LoadOutcome::Failed { .. }))
+        {
             self.place_new(sources, settings, load_all);
         }
         self.configure(settings);

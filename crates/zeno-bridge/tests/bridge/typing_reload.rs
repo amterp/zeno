@@ -41,7 +41,7 @@ fn reading_the_config_again_reaches_a_pane_that_was_already_open() {
         .daemon
         .zeno_config_with("option_as_alt = \"left\"\n\n[text]\n\"ctrl+g\" = \"zeno\"\n");
     assert!(path.exists(), "the harness wrote the config somewhere else on the second call");
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
 
     // Now the same chord, into the same pane, with no relaunch and no new surface.
     Press::new("KeyT", "†").modifiers(&["alt"], &["alt"]).without_option("t").send();

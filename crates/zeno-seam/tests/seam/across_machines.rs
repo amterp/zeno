@@ -233,7 +233,7 @@ fn a_machine_added_to_the_config_is_attached_and_one_taken_out_waits_for_a_relau
     );
 
     std::fs::write(&config, &both).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())));
     until(
         "the devenv added to the config to be attached, with its pane",
         || pane_on("devenv").is_some(),
@@ -241,7 +241,7 @@ fn a_machine_added_to_the_config_is_attached_and_one_taken_out_waits_for_a_relau
     );
 
     std::fs::write(&config, &devenv_only).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())));
     let waiting = PROBLEMS
         .lock()
         .expect("a panicking reader poisoned the problems")
@@ -282,9 +282,9 @@ fn a_machine_that_never_attached_is_attached_once_its_block_is_corrected() {
     );
 
     std::fs::write(&config, &mistyped).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())));
     std::fs::write(&config, &both).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())));
     until(
         "the corrected devenv to be attached, with its pane",
         || pane_on("devenv").is_some(),

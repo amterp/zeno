@@ -231,7 +231,7 @@ impl Machines {
 
     fn reload(&self, settings: &str) {
         self.write(settings);
-        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
     /// A window showing both machines, with `settings` in its config.

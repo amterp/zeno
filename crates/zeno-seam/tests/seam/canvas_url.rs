@@ -52,7 +52,7 @@ fn from_socket(payload: request::Payload, from: &str) -> response::Payload {
 
 fn reload(config: &std::path::Path, file: String) {
     std::fs::write(config, file).unwrap();
-    let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+    let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()), "");
     assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
 }
 

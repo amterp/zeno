@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // an OS question - which is why the pid in the name is decided here.
     let config = configPath()
     if let config {
-      let watcher = ConfigWatcher(path: config) { Core.reloadConfig() }
+      let watcher = ConfigWatcher(path: config) { Core.reloadConfig(automatic: true) }
       self.watcher = watcher
       Core.configRead = { [weak watcher] paths in watcher?.updateConfigPaths(paths) }
     }

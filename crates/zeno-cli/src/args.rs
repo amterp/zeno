@@ -2733,7 +2733,9 @@ pub fn parse(
             }))
         }
         What::Reload { all } => Asking::Reload {
-            request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {}))),
+            request: Box::new(Request::new(
+                request::Payload::ReloadConfig(ReloadConfig::default()),
+            )),
             all: *all,
         },
         What::Sidebar => send(request::Payload::ToggleSidebar(ToggleSidebar {})),
@@ -2795,7 +2797,9 @@ pub fn parse(
         }),
         What::Plugin { doing: WithPlugin::Reload { from_disk: false, all, .. } } => {
             Asking::Reload {
-                request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {}))),
+                request: Box::new(Request::new(request::Payload::ReloadConfig(
+                    ReloadConfig::default(),
+                ))),
                 all: *all,
             }
         }

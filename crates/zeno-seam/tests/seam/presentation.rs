@@ -55,7 +55,7 @@ fn a_roster_put_away_stays_away_for_an_error_it_already_showed() {
     let original = std::fs::read_to_string(&config).unwrap_or_default();
     let refuse = |line: &str| {
         std::fs::write(&config, format!("{original}\n{line}\n")).expect("the config is writable");
-        let _ = answer(request::Payload::ReloadConfig(ReloadConfig {}));
+        let _ = answer(request::Payload::ReloadConfig(ReloadConfig::default()));
     };
     until(
         "the core to say what the window shows of itself",
@@ -253,18 +253,18 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
         "[colors]\nbackground = \"#333366\"\n[chrome.header]\ntext = \"#eeeeff\"",
     )
     .unwrap();
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     let accepted = read();
     assert_eq!(accepted.background, "#333366");
     assert_eq!(accepted.header_colors.as_ref().unwrap().text, "#eeeeff");
     assert_eq!(APPEARANCE.lock().unwrap().as_ref(), Some(accepted.as_ref()));
 
     std::fs::write(&theme, "[colors]\nbackground = \"wrong\"\n").unwrap();
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     assert_eq!(read(), accepted);
 
     daemon.zeno_config();
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     let cleared = read();
     assert_eq!(cleared.background, "#1a1b26", "no theme named is Tokyo Night");
     assert!(cleared.header_colors.is_none());
@@ -294,7 +294,7 @@ fn the_renderer_is_told_the_scrollback_limit_in_force() {
     daemon.zeno_config_with("scrollback_bytes = 2000000");
     *APPEARANCE.lock().unwrap() = None;
     zeno::ffi::zeno_set_event_callback(Some(note_presentation));
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     assert_eq!(read(), Some(2_000_000));
     let announced =
         APPEARANCE.lock().unwrap().as_ref().and_then(|appearance| appearance.scrollback_bytes);

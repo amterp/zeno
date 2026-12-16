@@ -140,7 +140,7 @@ impl Machines {
 
     pub(crate) fn reload(&self, limits: &str) {
         self.write(limits);
-        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
     fn signal_far(&self, signal: libc::c_int) {

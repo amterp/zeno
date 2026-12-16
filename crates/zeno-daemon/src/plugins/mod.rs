@@ -582,6 +582,7 @@ impl Plugins {
         if !self.started() {
             return Reply::refused(NOT_STARTED);
         }
+        let keep_link_rules_generation = set.keep_link_rules_generation;
         let (push, rejected) = match pushed::check(set) {
             Ok(checked) => checked,
             Err(why) => return Reply::refused(why),
@@ -599,7 +600,7 @@ impl Plugins {
                 },
             );
         }
-        match self.write_and_send(push, rejected) {
+        match self.write_and_send(push, rejected, keep_link_rules_generation) {
             Ok(answer) => {
                 answer.recv_timeout(ASKING).unwrap_or_else(|_| Reply::refused(ASK_TIMED_OUT))
             }
@@ -611,13 +612,17 @@ impl Plugins {
     /// worker loads pushes in the order they were written.
     fn write_and_send(
         &self,
-        push: pushed::Push,
+        mut push: pushed::Push,
         rejected: Vec<pushed::Rejected>,
+        keep_link_rules_generation: bool,
     ) -> Result<Receiver<Reply>, String> {
         let mut code = self.code.hold_open();
         // Stopped while this waited, perhaps for a daemon that has read the code by now.
         if !self.started() {
             return Err(STOPPED.to_string());
+        }
+        if keep_link_rules_generation {
+            push.link_rules_generation = code.link_rules_generation().to_string();
         }
         if let Err(error) = code.install(&push) {
             log::error(

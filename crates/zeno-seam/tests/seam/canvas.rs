@@ -146,7 +146,7 @@ fn each_canvas_policy_reaches_the_shell_whole_and_decides_the_authors_note() {
     ];
     for (mode, row, noted) in rows {
         std::fs::write(&config, format!("canvas_policy = \"{mode}\"\n{base}")).unwrap();
-        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()), "");
         assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
         assert_eq!(permissions(&page(&html.pane_id)), row, "HTML under {mode}");
         assert_eq!(permissions(&page(&markdown)), [false; 6], "Markdown under {mode}");
@@ -226,7 +226,7 @@ fn canvas_policy_decides_html_page_scripts_and_reaches_open_canvases_on_save() {
 
     let reload = |file: String| {
         std::fs::write(&config, file).unwrap();
-        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()), "");
         assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
         std::mem::take(&mut *RESETS.lock().unwrap())
     };

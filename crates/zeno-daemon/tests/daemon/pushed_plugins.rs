@@ -38,7 +38,7 @@ fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::
         plugins,
         settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
         pushed_by: "a test".to_string(),
-        link_rules_generation: String::new(),
+        ..SetPlugins::default()
     }))
 }
 
@@ -131,6 +131,19 @@ fn link_rules_come_from_the_workstation_push_and_report_rejected_edits() {
     assert_eq!(published.rules.len(), 1);
     assert_eq!(published.rules[0].id, "issue");
 
+    expect(
+        &mut control,
+        session(S::SetPlugins(SetPlugins {
+            plugins: vec![init_lua(&rule.replace("REF-", "BUG-"))],
+            keep_link_rules_generation: true,
+            ..SetPlugins::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let published = link_rules(&mut control).unwrap();
+    assert_eq!(published.generation, "first");
+    assert_eq!(published.rules[0].pattern, "BUG-[0-9]+");
+
     crate::persistence::stop(&mut daemon, &mut control);
     daemon.restart();
     let mut control = daemon.connect();
@@ -205,7 +218,7 @@ fn a_push_refused_whole_changes_nothing() {
         plugins: vec![init_lua("-- replaced\n")],
         settings_json: "{".to_string(),
         pushed_by: "a test".to_string(),
-        link_rules_generation: String::new(),
+        ..SetPlugins::default()
     };
     let answer = control.ask(session(S::SetPlugins(set))).answer;
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);

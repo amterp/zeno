@@ -401,6 +401,10 @@ pub(crate) struct HeldCode<'a> {
 }
 
 impl HeldCode<'_> {
+    pub(crate) fn link_rules_generation(&self) -> &str {
+        self.running.as_ref().map_or("", |push| &push.link_rules_generation)
+    }
+
     /// Notes that the worker is to run `push`, and says which plugins it replaces.
     pub(crate) fn run(&mut self, push: Arc<Push>) -> Vec<PluginId> {
         let replaced =
@@ -627,7 +631,7 @@ mod tests {
             plugins,
             settings_json: String::new(),
             pushed_by: "test".to_string(),
-            link_rules_generation: String::new(),
+            ..proto::session_request::SetPlugins::default()
         }
     }
 

@@ -189,7 +189,7 @@ fn a_machine_not_yet_reached_may_hold_a_helpers_parent() {
     assert_helper_kept(&laptop);
 
     std::fs::write(&config, reachable).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     until_the_helper_is_quiet();
     assert_helper_kept(&laptop);
 }
@@ -218,7 +218,7 @@ fn a_machine_taken_out_of_the_config_no_longer_holds_a_helpers_parent() {
     assert_helper_kept(&laptop);
 
     std::fs::write(&config, laptop_alone).expect("the config can be written");
-    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     until_told_its_parent_closed(&laptop);
 }
 
