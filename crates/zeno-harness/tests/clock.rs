@@ -144,11 +144,14 @@ fn everything_an_advance_leads_to_is_done_when_it_returns() {
         let quiet = daemon.advance(QUIET);
         assert_eq!(rung(&mut log, quiet, "p1"), round, "the agent posted to, the {round}th time");
         assert_eq!(rung(&mut log, quiet, "p2"), round - 1);
+        // The PTY write has finished. The agent can still repaint on its own time.
+        until_text(&mut control, "p1", &format!("tick {round}"));
 
         let stalled = daemon.advance(STALLED);
         let told = log.count_logged(stalled, &[r#""event":"plugin.stalls.told""#]);
         assert_eq!(told, round, "whoever posted is told, the {round}th time");
         assert_eq!(rung(&mut log, stalled, "p2"), round, "and rung for it, the {round}th time");
+        until_text(&mut control, "p2", &format!("tick {round}"));
 
         read(&mut control, in_pane("p1"));
         read(&mut control, in_pane("p2"));
