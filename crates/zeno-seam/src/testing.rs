@@ -22,7 +22,7 @@
 //! `include/zeno.h` declares rather than everything this crate happens to make public.
 
 use std::sync::{Mutex, MutexGuard, Once};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zeno_core::composition::DaemonId;
 use zeno_core::mirror::backend::PaneId;
@@ -66,6 +66,11 @@ const PATIENCE: Duration = Duration::from_mins(1);
 /// the person's messages calls this before the window starts.
 pub fn use_product_patience() {
     session::patience::set(None);
+}
+
+/// Holds the canvas bridge's rate-limit clock until the next session reset.
+pub fn hold_canvas_rate_time(now: Instant) {
+    session::canvas_bridge::hold_rate_time_for_test(now);
 }
 
 /// Waits for snapshots already queued for disk by the arrangement writer.

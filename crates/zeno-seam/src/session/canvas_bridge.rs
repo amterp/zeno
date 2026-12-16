@@ -6,10 +6,13 @@
 //! setting here, whatever the shell that forwarded the call believed, and so is the pane that
 //! opened it. The daemon repeats the checks that are its own to make.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
+use zeno_core::call_rate::CallRate;
 use zeno_core::canvas::{CanvasDocumentKind, CanvasKind, CanvasPolicy};
-use zeno_core::composition::DaemonId;
+use zeno_core::composition::{DaemonId, PaneKey};
 use zeno_core::diagnostics::poison;
 use zeno_core::intent::{ActionCaller, BackendChannel, CanvasPosted, PluginActionStep, Refusal};
 use zeno_core::mirror::backend::{Pane, PaneId, PluginPaneUse};
@@ -22,6 +25,32 @@ use super::{SESSION, workspace_sync};
 const LARGEST_BODY_BYTES: usize = 1024 * 1024;
 /// The most arguments a page may hand an action.
 const LARGEST_ARGS_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Default)]
+pub(super) struct CallRates {
+    buckets: HashMap<PaneKey, CallRate<Instant>>,
+    time_for_test: Option<Instant>,
+}
+
+impl CallRates {
+    fn admit(&mut self, daemon: &DaemonId, pane: &PaneId) -> Result<(), Refusal> {
+        let now = self.time_for_test.unwrap_or_else(Instant::now);
+        let key = PaneKey::new(daemon, pane);
+        if !self.buckets.contains_key(&key) {
+            let refill = CallRate::<Instant>::refill_time();
+            self.buckets.retain(|_, rate| now.saturating_duration_since(rate.last_call()) < refill);
+        }
+        let rate = self.buckets.entry(key).or_insert_with(|| CallRate::new(now));
+        if !rate.admit(now, |now, last| now.saturating_duration_since(last), || true) {
+            return Err(declined("canvas bridge rate limit exceeded. Try again later."));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn hold_rate_time_for_test(now: Instant) {
+    poison::lock(&SESSION, "session").canvas_call_rates.time_for_test = Some(now);
+}
 
 fn declined(why: impl Into<String>) -> Refusal {
     Refusal::Declined(why.into())
@@ -111,12 +140,14 @@ pub(crate) fn post(
         )));
     }
     let channel = {
-        let session = poison::lock(&SESSION, "session");
+        let mut session = poison::lock(&SESSION, "session");
         let Some(backend) = session.backends.get(daemon) else {
             return Err(declined(format!("{daemon} is no longer attached")));
         };
         check_bridged(&poison::lock(&backend.mirror, "mirror"), pane, session.canvas_policy)?;
-        Arc::clone(&backend.channel)
+        let channel = Arc::clone(&backend.channel);
+        session.canvas_call_rates.admit(daemon, pane)?;
+        channel
     };
     channel.post_from_canvas(pane, body, group, delivery)
 }
@@ -181,7 +212,7 @@ pub(crate) fn run_action(
         )));
     }
     let (channel, target): (Arc<dyn BackendChannel>, Option<PaneId>) = {
-        let session = poison::lock(&SESSION, "session");
+        let mut session = poison::lock(&SESSION, "session");
         let Some(source) = session.backends.get(daemon) else {
             return Err(declined(format!("{daemon} is no longer attached")));
         };
@@ -236,7 +267,10 @@ pub(crate) fn run_action(
                 return Err(declined("canvas has no opening pane"));
             }
         };
-        (Arc::clone(&backend.channel), target)
+        let channel = Arc::clone(&backend.channel);
+        drop(mirror);
+        session.canvas_call_rates.admit(daemon, canvas)?;
+        (channel, target)
     };
     workspace_sync::caught_up();
     channel.run_plugin_action(

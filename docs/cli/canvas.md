@@ -286,6 +286,9 @@ that starts `core.` is refused.
 The Promise resolves with `text`, what the action printed, and `json`, the data its handler
 returned, or `null`.
 
+Each canvas shares a burst of 40 calls across `post` and `action`, with room for 20 more calls per
+second. Zeno rejects calls over the limit before posting a message or running an action.
+
 A call Zeno refuses rejects its Promise with an `Error` whose `message` says why:
 
 | `message` | When |
@@ -302,6 +305,7 @@ A call Zeno refuses rejects its Promise with an `Error` whose `message` says why
 | `the action's arguments are <n> bytes, over the 65536 a canvas may pass` | `action` with larger `args` |
 | `no pane called <name>` | `action` named a pane that is not open |
 | `pane <name> is on <machine>, outside this canvas's reach` | both the canvas and its opener are on other machines |
+| `canvas bridge rate limit exceeded. Try again later.` | the canvas has used its current allowance for `post` and `action` |
 | `this document is no longer the canvas's page` | the call came from a document a later `write` is replacing |
 
 An action that fails rejects with the action's own error.

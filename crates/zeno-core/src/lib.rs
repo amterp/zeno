@@ -9,6 +9,7 @@ pub mod agent_state;
 pub mod attention;
 pub mod banners;
 pub mod bridge_link;
+pub mod call_rate;
 pub mod callsigns;
 pub mod canvas;
 pub mod color;

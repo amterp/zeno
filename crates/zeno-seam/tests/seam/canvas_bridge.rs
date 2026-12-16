@@ -281,11 +281,52 @@ fn a_page_posts_as_its_canvas_to_the_pane_that_opened_it() {
 }
 
 #[test]
+fn a_runaway_page_shares_one_burst_between_posts_and_actions() {
+    use std::time::{Duration, Instant};
+
+    let _turn = zeno::testing::fresh_session();
+    let bench = bench();
+    let canvas = &bench.canvas.pane_id;
+    let other = open_from("p1", CanvasKind::Html).pane_id;
+    let now = Instant::now();
+    zeno::testing::hold_canvas_rate_time(now);
+    let post_from = |canvas| post(canvas, "picked: blue", None, None);
+    let run = || action(canvas, "fixture.who", None, "");
+    let limited = "canvas bridge rate limit exceeded. Try again later.";
+
+    for _ in 0..3 {
+        assert_eq!(result(dispatch(run()))["caller"], json!("canvas"));
+    }
+    for _ in 0..37 {
+        assert!(matches!(
+            dispatch(post_from(canvas)).payload,
+            Some(response::Payload::CanvasBridgePosted(_))
+        ));
+    }
+    for _ in 0..10 {
+        assert_eq!(refused(post_from(canvas)), limited);
+        assert_eq!(refused(run()), limited);
+    }
+    assert_eq!(kept(&bench.daemon).len(), 37);
+    assert!(matches!(
+        dispatch(post_from(&other)).payload,
+        Some(response::Payload::CanvasBridgePosted(_))
+    ));
+
+    zeno::testing::hold_canvas_rate_time(now + Duration::from_millis(50));
+    assert_eq!(result(dispatch(run()))["caller"], json!("canvas"));
+    assert_eq!(refused(post_from(canvas)), limited);
+    assert_eq!(kept(&bench.daemon).len(), 38);
+}
+
+#[test]
 fn a_page_reaches_its_opener_on_another_machine() {
+    use std::time::{Duration, Instant};
+
     let _turn = zeno::testing::fresh_session();
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
     let opener = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
-    let other = Daemon::start_built();
+    let other = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     make(&mut opener.connect(), create("p1", in_new_tab("t1")));
     let mut link = opener.connect();
     link.send(daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
@@ -331,6 +372,8 @@ fn a_page_reaches_its_opener_on_another_machine() {
         call.daemon_id = "devenv".into();
         dispatch(request::Payload::CanvasBridgeCall(call))
     };
+    let now = Instant::now();
+    zeno::testing::hold_canvas_rate_time(now);
     let posted = bridge(post(&canvas.pane_id, "picked: blue", None, None));
     let Some(response::Payload::CanvasBridgePosted(posted)) = posted.payload else {
         panic!("the post answered {posted:?}")
@@ -358,6 +401,20 @@ fn a_page_reaches_its_opener_on_another_machine() {
             "args": { "word": "hi" },
         })
     );
+
+    let on_canvas_machine = || bridge(action(&canvas.pane_id, "fixture.apart", None, ""));
+    until(
+        "the canvas's daemon to list the local action",
+        || matches!(on_canvas_machine().payload, Some(response::Payload::Ok(_))),
+        || format!("it answers {:?}", on_canvas_machine().payload),
+    );
+    zeno::testing::hold_canvas_rate_time(now + Duration::from_secs(2));
+    for _ in 0..39 {
+        assert_eq!(result(on_canvas_machine())["pane"], Value::Null);
+    }
+    let on_opener = || bridge(action(&canvas.pane_id, "fixture.who", None, ""));
+    assert_eq!(result(on_opener())["pane"], json!("p1"));
+    assert_eq!(reason_of(&on_opener()), "canvas bridge rate limit exceeded. Try again later.");
 }
 
 /// A page's action runs as the canvas, about the pane that opened it unless the page names

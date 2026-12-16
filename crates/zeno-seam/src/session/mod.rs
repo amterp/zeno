@@ -392,6 +392,7 @@ pub(crate) struct Session {
 
     /// What an HTML canvas may do (`canvas_policy` in `config.toml`).
     canvas_policy: CanvasPolicyMode,
+    canvas_call_rates: canvas_bridge::CallRates,
 
     /// Nested rather than keyed by a pair, so that finding the pane a keystroke is for costs
     /// two lookups and no allocation - a pair key would have to be built, and building one

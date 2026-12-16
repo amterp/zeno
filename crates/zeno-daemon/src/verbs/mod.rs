@@ -35,6 +35,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use zeno_core::call_rate::CallRate;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_lua::host::{self, Intent, PluginId, PluginIdentity};
@@ -59,9 +60,6 @@ const PERSON: &str = "@person";
 /// The daemon that acts, as a binding names it, when it is this one.
 const HERE: &str = "";
 
-/// How many intents a plugin may call each second once its burst is spent.
-const PER_SECOND: f64 = 20.0;
-const BURST: f64 = 40.0;
 /// How many intents that type into one pane a plugin may call each minute.
 const TYPING_PER_MINUTE: usize = 4;
 const MINUTE: Duration = Duration::from_mins(1);
@@ -719,7 +717,7 @@ enum Job {
 #[derive(Debug, Default)]
 struct Rates {
     /// Each plugin's tokens and when they were last topped up.
-    buckets: HashMap<PluginId, (f64, Moment)>,
+    buckets: HashMap<PluginId, CallRate<Moment>>,
     /// When each plugin last called an intent that types to each pane.
     typed: HashMap<(PluginId, String), VecDeque<Moment>>,
 }
@@ -728,25 +726,20 @@ impl Rates {
     /// Takes one call's room, unless the plugin is past its rate or past what one pane may be
     /// sent.
     fn admit(&mut self, plugin: &PluginId, typing_to: Option<&str>, now: Moment) -> bool {
-        let (tokens, topped) = self.buckets.entry(plugin.clone()).or_insert((BURST, now));
-        let refill = now.saturating_duration_since(*topped).as_secs_f64() * PER_SECOND;
-        *tokens = (*tokens + refill).min(BURST);
-        *topped = now;
-        if *tokens < 1.0 {
-            return false;
-        }
-        if let Some(pane) = typing_to {
-            let sent = self.typed.entry((plugin.clone(), pane.to_string())).or_default();
-            while sent.front().is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE) {
-                sent.pop_front();
+        let bucket = self.buckets.entry(plugin.clone()).or_insert_with(|| CallRate::new(now));
+        bucket.admit(now, Moment::saturating_duration_since, || {
+            if let Some(pane) = typing_to {
+                let sent = self.typed.entry((plugin.clone(), pane.to_string())).or_default();
+                while sent.front().is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE) {
+                    sent.pop_front();
+                }
+                if sent.len() >= TYPING_PER_MINUTE {
+                    return false;
+                }
+                sent.push_back(now);
             }
-            if sent.len() >= TYPING_PER_MINUTE {
-                return false;
-            }
-            sent.push_back(now);
-        }
-        *tokens -= 1.0;
-        true
+            true
+        })
     }
 }
 
