@@ -18,6 +18,16 @@ fn workstation_with(environment: &[(&str, &str)]) -> Daemon {
     daemon
 }
 
+/// Links `remote` to the workstation `local`, returning once both ends have the link up. The
+/// remote daemon can introduce itself before it registers the workstation link, and refuses a
+/// workspace verb asked of it in between.
+fn link_to_workstation(local: &Daemon, remote: &Daemon, near_log: &mut Control) -> Control {
+    let mut far_log = following(remote);
+    let link = crate::linked::link(local, remote, near_log, 1);
+    crate::linked::wait_for_links(&mut far_log, 1);
+    link
+}
+
 fn configure(control: &mut Control) {
     let links = S::SetMachineLinks(proto::SetMachineLinks::default());
     expect(control, session(links), proto::Outcome::Done);
@@ -1221,7 +1231,7 @@ fn a_linked_window_request_changes_only_its_workstation() {
     let mut remote_control = remote.connect();
     put(&mut home, "window-1", &[]);
     let mut near_log = following(&local);
-    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
     let mut client = remote.api();
     let created = workspace_verb(
         &mut client,
@@ -1288,7 +1298,7 @@ fn window_verbs_refuse_an_older_workstation_link() {
     let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.22")]);
     let mut control = local.connect();
     let before = put(&mut control, "window-1", &[]);
-    let _link = crate::linked::link(&local, &remote, &mut following(&local), 1);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
     let refused = workspace_verb(
         &mut remote.api(),
         "old-link",
@@ -1320,7 +1330,7 @@ fn pane_move_floats_minimizes_switches_windows_demotes_and_tiles_across_daemons(
     let mut events = local.api();
     events.subscribe(&[api::Topic::Panes]);
     let mut near_log = following(&local);
-    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
     events.event_matching("far panes linked", |event| {
         matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-b"))
@@ -1612,7 +1622,7 @@ fn placed_pane_new_creates_window_and_tab_floats_and_tiled_panes_locally_and_rem
     let mut events = local.api();
     events.subscribe(&[api::Topic::Panes]);
     let mut near_log = following(&local);
-    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
     events.event_matching("far pane linked", |event| {
         matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-a"))
@@ -1846,7 +1856,7 @@ fn a_new_pane_placed_by_a_panes_id_goes_where_that_pane_is() {
     let mut events = local.api();
     events.subscribe(&[api::Topic::Panes]);
     let mut near_log = following(&local);
-    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
     events.event_matching("far panes linked", |event| {
         matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-b"))
