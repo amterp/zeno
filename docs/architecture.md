@@ -1426,9 +1426,10 @@ The second case cannot tell what the person meant if they moved the keyboard by 
 waiting. The lane counts those moves per window, and a request whose count changed between its
 press and its turn is not sent: the person gets the usual refusal sheet saying why, and the run
 log gets `action.dropped`. A request made while the keyboard is on no pane is dropped the same
-way. Rename pins when its sheet opens, to the pane or tab whose name the sheet shows. The
-window's own Close Pane and Close Tab ask the lane where the keyboard is in their turn, before
-the sheet that confirms closing an agent, instead of reading the pane the window last drew. A
+way. The window's own pane and tab actions that name their target before sending - Close Pane,
+Close Tab, Rename Pane, Rename Tab, Restart Agent and the floating pane items - ask the lane where
+the keyboard is in their turn, before any sheet that names it, instead of reading the pane the
+window last drew. A
 window that closes takes its waiting requests with it. Creation is the exception: a split or new tab keeps its empty target for the core to resolve, because a
 split that lands beside the pane clicked meanwhile destroys nothing.
 

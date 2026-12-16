@@ -262,7 +262,7 @@ public enum Core {
     request.moveTab = moved
     act(
       "Move Tab", request,
-      pin: tab.isEmpty ? { $0.moveTab.tabID = $1.tab } : nil,
+      pin: tab.isEmpty ? { $0.moveTab.tabID = $1.tab } : nil, pinsTab: true,
       movesKeyboard: true
     ) { then(refusal($0)) }
   }
@@ -1355,7 +1355,7 @@ public enum Core {
     request.renameTab = rename
     act(
       "Rename Tab", request,
-      pin: tabID.isEmpty ? { $0.renameTab.tabID = $1.tab } : nil
+      pin: tabID.isEmpty ? { $0.renameTab.tabID = $1.tab } : nil, pinsTab: true
     ) { then(refusal($0)) }
   }
 
@@ -2643,7 +2643,7 @@ public enum Core {
     request.closeTab = close
     act(
       "Close Tab", request,
-      pin: tabID.isEmpty ? { $0.closeTab.tabID = $1.tab } : nil,
+      pin: tabID.isEmpty ? { $0.closeTab.tabID = $1.tab } : nil, pinsTab: true,
       movesKeyboard: true
     ) { then(refusal($0)) }
   }
@@ -2660,7 +2660,7 @@ public enum Core {
     request.hideTab = hide
     act(
       "Hide Tab", request,
-      pin: tabID.isEmpty ? { $0.hideTab.tabID = $1.tab } : nil,
+      pin: tabID.isEmpty ? { $0.hideTab.tabID = $1.tab } : nil, pinsTab: true,
       movesKeyboard: true
     ) { then(refusal($0)) }
   }
@@ -2883,14 +2883,15 @@ public enum Core {
 
   /// Where a window's keyboard is once the actions before this one have been answered, for an
   /// action that must ask the person about that pane before sending anything. `then` gets the
-  /// place, or why it cannot be known.
+  /// place, or why it cannot be known. `forTab` is for an action about the keyboard's tab, which
+  /// a pane floating over the window with no tab on screen does not have.
   @MainActor
   static func keyboardPlace(
-    for title: String,
+    for title: String, forTab: Bool = false,
     then: @escaping @MainActor @Sendable (WindowLane.KeyboardPlace?, String?) -> Void
   ) {
     act(
-      title, Zeno_Request(), pin: { _, _ in }, locatesOnly: true,
+      title, Zeno_Request(), pin: { _, _ in }, pinsTab: forTab, locatesOnly: true,
       then: { outcome in
         if case .located(let place) = outcome {
           then(place, nil)
@@ -2917,7 +2918,7 @@ public enum Core {
   @MainActor
   private static func act(
     _ title: String, _ request: Zeno_Request,
-    pin: ((inout Zeno_Request, WindowLane.KeyboardPlace) -> Void)? = nil,
+    pin: ((inout Zeno_Request, WindowLane.KeyboardPlace) -> Void)? = nil, pinsTab: Bool = false,
     movesKeyboard: Bool = false, guardsKeyboard: Bool = false, detached: Bool = false,
     locatesOnly: Bool = false,
     then: @escaping @MainActor @Sendable (WindowLane.Outcome) -> Void
@@ -2952,7 +2953,8 @@ public enum Core {
     }
     lane.enqueue(
       WindowLane.Action(
-        request: named, pin: pin, movesKeyboard: movesKeyboard, detached: detached,
+        request: named, pin: pin, pinsTab: pinsTab, movesKeyboard: movesKeyboard,
+        detached: detached,
         locatesOnly: locatesOnly,
         onSend: { [weak animationWindow] sent in
           if let animationID, let action = PaneAnimationAction(sent) {
@@ -3017,8 +3019,8 @@ public enum Core {
   {
     guard let shown = read(window: window, through: dispatcher), shown.hasView else { return nil }
     let contents = WindowContents(shown.view)
-    guard let pane = contents.keyboard, let tab = contents.tab else { return nil }
-    return WindowLane.KeyboardPlace(pane: pane, tab: tab)
+    guard let pane = contents.keyboard else { return nil }
+    return WindowLane.KeyboardPlace(pane: pane, tab: contents.tab ?? "")
   }
 
   /// How many requests have moved a keyboard by hand, as the core counts them now. Waits on no

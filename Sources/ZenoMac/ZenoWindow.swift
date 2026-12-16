@@ -1616,24 +1616,26 @@ extension ZenoWindow {
   }
 
   @objc public func floatPane(_ sender: Any?) {
-    if let keyboardKey { changeFloating(.float, pane: keyboardKey) }
+    changeKeyboardFloating(.float, title: "Float Pane")
   }
 
   @objc public func floatPaneInWindow(_ sender: Any?) {
-    guard let keyboardKey else { return }
-    speaking {
-      Core.floatInWindow(keyboardKey) { [weak self] why in
-        if let why { self?.tell("Could not float pane in window", why) }
+    let refused = "Could not float pane in window"
+    atKeyboard("Float Pane in Window", refused: refused) { [weak self] place in
+      self?.speaking {
+        Core.floatInWindow(place.pane) { [weak self] why in
+          if let why { self?.tell(refused, why) }
+        }
       }
     }
   }
 
   @objc public func tilePane(_ sender: Any?) {
-    if let keyboardKey { changeFloating(.tile, pane: keyboardKey) }
+    changeKeyboardFloating(.tile, title: "Return to Splits")
   }
 
   @objc public func minimizeFloatingPane(_ sender: Any?) {
-    if let keyboardKey { changeFloating(.minimize, pane: keyboardKey) }
+    changeKeyboardFloating(.minimize, title: "Minimize Floating Pane")
   }
 
   @objc public func restoreFloatingPane(_ sender: Any?) {
@@ -1641,17 +1643,39 @@ extension ZenoWindow {
   }
 
   @objc public func raiseFloatingPane(_ sender: Any?) {
-    if let keyboardKey { changeFloating(.front, pane: keyboardKey) }
+    changeKeyboardFloating(.front, title: "Bring to Front")
   }
 
   @objc public func lowerFloatingPane(_ sender: Any?) {
-    if let keyboardKey { changeFloating(.back, pane: keyboardKey) }
+    changeKeyboardFloating(.back, title: "Send to Back")
+  }
+
+  private func changeKeyboardFloating(_ action: Core.FloatingAction, title: String) {
+    atKeyboard(title, refused: "Could not change floating pane") { [weak self] place in
+      self?.changeFloating(action, pane: place.pane)
+    }
   }
 
   private func changeFloating(_ action: Core.FloatingAction, pane: PaneKey) {
     speaking {
       Core.changeFloating(action, pane: pane) { [weak self] why in
         if let why { self?.tell("Could not change floating pane", why) }
+      }
+    }
+  }
+
+  /// Acts on the keyboard's pane and tab as the core places them once the actions before this
+  /// one are answered, not as this window last drew them: a navigation or split just before
+  /// this has not been drawn yet. For an action that names its pane before it sends, because it
+  /// asks the person about that pane first or sends it by name.
+  private func atKeyboard(
+    _ title: String, refused: String, forTab: Bool = false,
+    _ act: @escaping @MainActor @Sendable (WindowLane.KeyboardPlace) -> Void
+  ) {
+    speaking {
+      Core.keyboardPlace(for: title, forTab: forTab) { [weak self] place, why in
+        if let place { act(place) }
+        if let why { self?.tell(refused, why) }
       }
     }
   }
@@ -1689,13 +1713,8 @@ extension ZenoWindow {
   /// Closes the tab the keyboard is in, and every pane in it - after asking, when one of them
   /// runs an agent, on the same terms as Close Pane (`CloseQuestion`).
   @objc public func closeTab(_ sender: Any?) {
-    // Asked of the core in the action's turn, not read from what this window last drew: a
-    // navigation or split just before this has not been drawn yet.
-    speaking {
-      Core.keyboardPlace(for: "Close Tab") { [weak self] place, why in
-        if let place { self?.close(tab: place.tab) }
-        if let why { self?.tell(TabRefusal.close, why) }
-      }
+    atKeyboard("Close Tab", refused: TabRefusal.close, forTab: true) { [weak self] place in
+      self?.close(tab: place.tab)
     }
   }
 
@@ -1764,16 +1783,10 @@ extension ZenoWindow {
   /// Names the pane the keyboard is on, having asked what to call it.
   ///
   /// The pane is the one whose name the sheet starts with, so moving the keyboard while the
-  /// sheet is up cannot send the name to another. A window that knows no keyboard pane asks for
-  /// a name from empty, and the core says which pane it is when the name is given.
+  /// sheet is up cannot send the name to another.
   @objc public func renamePane(_ sender: Any?) {
-    if let pane = keyboardKey { return rename(pane: pane) }
-    askToName(subject: "pane", current: "") { [weak self] name in
-      self?.speaking {
-        Core.renamePane(name: name) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.rename, why) }
-        }
-      }
+    atKeyboard("Rename Pane", refused: PaneRefusal.rename) { [weak self] place in
+      self?.rename(pane: place.pane)
     }
   }
 
@@ -1796,10 +1809,12 @@ extension ZenoWindow {
     }
   }
 
-  /// Restarts the agent in the pane the keyboard is on, once asked. The window's own idea of
-  /// which pane that is, unlike compacting's, because the sheet has to name it.
+  /// Restarts the agent in the pane the keyboard is on, once asked. Named before it is sent,
+  /// unlike compacting, because the sheet has to name it.
   @objc public func restartAgent(_ sender: Any?) {
-    confirmRestart(keyboardKey)
+    atKeyboard("Restart Agent", refused: PaneRefusal.restart) { [weak self] place in
+      self?.confirmRestart(place.pane)
+    }
   }
 
   @objc public func markUnread(_ sender: Any?) {
@@ -1855,13 +1870,8 @@ extension ZenoWindow {
 
   /// Names the tab the keyboard's pane is in, having asked what to call it.
   @objc public func renameTab(_ sender: Any?) {
-    if let tab = tabHolding(keyboardKey)?.id { return rename(tab: tab) }
-    askToName(subject: "tab", current: "") { [weak self] name in
-      self?.speaking {
-        Core.renameTab(name: name) { [weak self] why in
-          if let why { self?.tell(TabRefusal.rename, why) }
-        }
-      }
+    atKeyboard("Rename Tab", refused: TabRefusal.rename, forTab: true) { [weak self] place in
+      self?.rename(tab: place.tab)
     }
   }
 
@@ -2227,25 +2237,13 @@ extension ZenoWindow {
     key.flatMap(roster.pane)
   }
 
-  /// The tab holding a pane, as the roster listed it.
-  func tabHolding(_ key: PaneKey?) -> Roster.Tab? {
-    guard let key else { return nil }
-    return roster.tabs.first { tab in tab.panes.contains { $0.key == key } }
-  }
-
   /// Closes the pane the keyboard is on, after asking when it runs an agent (`CloseQuestion`).
   ///
-  /// Which pane that is is the window's own idea here, unlike most items, because the question
-  /// has to name it and the close has to go to it. With no keyboard pane there is nothing to ask
-  /// about, and the core's relative close answers.
+  /// The pane is named before anything is sent, unlike most items, because the question has to
+  /// name it and the close has to go to it.
   @objc public func closePane(_ sender: Any?) {
-    // Asked of the core in the action's turn, not read from what this window last drew: a
-    // navigation or split just before this has not been drawn yet.
-    speaking {
-      Core.keyboardPlace(for: "Close Pane") { [weak self] place, why in
-        if let place { self?.close(pane: place.pane) }
-        if let why { self?.tell(PaneRefusal.close, why) }
-      }
+    atKeyboard("Close Pane", refused: PaneRefusal.close) { [weak self] place in
+      self?.close(pane: place.pane)
     }
   }
 

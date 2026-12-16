@@ -370,6 +370,106 @@ extension SurfaceGUITests {
   }
 
   @MainActor
+  @Test(
+    "the window's pane actions act where the core puts the keyboard, not where it was drawn",
+    .ownsTheSeam)
+  func paneActionsFollowTheCoresKeyboard() async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer()
+    let drawn = PaneKey(daemon: "laptop", pane: "p-drawn")
+    let moved = PaneKey(daemon: "laptop", pane: "p-moved")
+    // The core has already moved the keyboard, as a navigation chord does before the window
+    // draws the view it leads to.
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .readWindow = request.payload else { return nil }
+        return windowShowing(keyboard: moved, tab: "t-moved")
+      })
+    let previousWindow = Core.windowInFront
+    let shell = ZenoWindow(renderer: renderer, executable: "/unused")
+    shell.name = "window-origin"
+    defer {
+      Windows.remove(shell)
+      shell.window.delegate = nil
+      shell.window.close()
+      Core.windowInFront = previousWindow
+    }
+    shell.apply(
+      Roster(
+        tabs: [
+          Roster.Tab(
+            id: "t-drawn", place: 1, label: "drawn", onScreen: true, givenName: "drawn tab",
+            panes: [
+              Roster.Pane(
+                key: drawn, label: "drawn pane", givenName: "drawn pane", onScreen: true,
+                agent: "claude", resumesAs: "claude --resume drawn")
+            ]),
+          Roster.Tab(
+            id: "t-moved", place: 2, label: "moved", onScreen: false, givenName: "moved tab",
+            panes: [
+              Roster.Pane(
+                key: moved, label: "moved pane", givenName: "moved pane", onScreen: false,
+                agent: "claude", resumesAs: "claude --resume moved")
+            ]),
+        ], machines: [], numbering: .panes))
+    shell.apply(WindowContents(tab: "t-drawn", tree: nil, keyboard: drawn))
+
+    let before = recording.requests.count
+    shell.floatPane(nil)
+    shell.tilePane(nil)
+    shell.minimizeFloatingPane(nil)
+    shell.raiseFloatingPane(nil)
+    shell.lowerFloatingPane(nil)
+    shell.floatPaneInWindow(nil)
+    await settled()
+    let sent = recording.sent(since: before) {
+      switch $0.payload {
+      case .setFloatingPane, .runAction: true
+      default: false
+      }
+    }
+    #expect(sent.count == 6)
+    #expect(
+      sent.map { request -> PaneKey? in
+        switch request.payload {
+        case .setFloatingPane(let set): PaneKey(daemon: set.daemonID, pane: set.paneID)
+        case .runAction(let run): PaneKey(daemon: run.daemonID, pane: run.pane)
+        default: nil
+        }
+      } == Array(repeating: moved, count: 6))
+
+    func field() -> NSTextField? {
+      func find(_ view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap(find).first
+      }
+      return find(shell.window.attachedSheet?.contentView)
+    }
+    func dismiss() {
+      if let sheet = shell.window.attachedSheet { shell.window.endSheet(sheet) }
+    }
+
+    shell.renamePane(nil)
+    #expect(field()?.stringValue == "moved pane")
+    dismiss()
+    shell.renameTab(nil)
+    #expect(field()?.stringValue == "moved tab")
+    dismiss()
+
+    shell.restartAgent(nil)
+    #expect(
+      shell.window.attachedSheet.map { sheet in
+        func labels(_ view: NSView) -> [String] {
+          ((view as? NSTextField).map { [$0.stringValue] } ?? [])
+            + view.subviews.flatMap(labels)
+        }
+        return sheet.contentView.map(labels) ?? []
+      }?.contains("Restart the agent in moved pane?") == true)
+    dismiss()
+  }
+
+  @MainActor
   @Test("reports a web link with remote terminal state", arguments: [false, true], [false, true])
   func aRemoteWebLinkIsReported(hyperlink: Bool, mouseReporting: Bool) async throws {
     let renderer = try sharedRenderer()

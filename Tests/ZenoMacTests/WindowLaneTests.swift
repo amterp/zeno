@@ -354,6 +354,27 @@ struct WindowLaneTests {
     #expect(!core.sent.contains { $0.payload.isClosePane })
   }
 
+  @Test("a pane floating over the window in no tab can be acted on, but has no tab to act on")
+  func aFloatInNoTabHasAPaneButNoTab() async {
+    let core = HeldCore(keyboard: a, tab: "")
+    seam(core)
+    var places: [WindowLane.KeyboardPlace?] = []
+    var refusals: [String] = []
+    let note: @MainActor @Sendable (WindowLane.KeyboardPlace?, String?) -> Void = { place, why in
+      places.append(place)
+      if let why { refusals.append(why) }
+    }
+
+    Core.keyboardPlace(for: "Return to Splits", then: note)
+    Core.keyboardPlace(for: "Rename Tab", forTab: true, then: note)
+    Core.closeTab()
+    await settled()
+
+    #expect(places.map { $0?.pane } == [a, nil])
+    #expect(refusals.count == 1 && refusals.first?.contains("no tab") == true)
+    #expect(!core.sent.contains { $0.payload.isCloseTab })
+  }
+
   @Test("a closed window's waiting actions are not carried out")
   func aClosedWindowForgetsItsActions() async {
     let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })

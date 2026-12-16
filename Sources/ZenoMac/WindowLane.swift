@@ -14,6 +14,7 @@ final class WindowLane {
   /// Where a window's keyboard is.
   struct KeyboardPlace: Equatable, Sendable {
     let pane: PaneKey
+    /// Empty when the keyboard is on a pane floating over the window with no tab on screen.
     let tab: String
   }
 
@@ -34,6 +35,8 @@ final class WindowLane {
     /// Writes the keyboard's place into the request. Nil for a request that names its target, or
     /// that is safe to resolve in the core.
     var pin: ((inout Zeno_Request, KeyboardPlace) -> Void)?
+    /// Whether the pin names the keyboard's tab, so a keyboard in no tab drops the action.
+    var pinsTab = false
     /// Whether the keyboard can be somewhere else once this is answered.
     var movesKeyboard = false
     /// Whether later actions start without waiting for this one's answer.
@@ -143,6 +146,13 @@ final class WindowLane {
         .dropped(
           "\(action.title) was not carried out: this window's keyboard is on no pane, so there "
             + "was nothing for it to act on."))
+      return nil
+    }
+    guard !action.pinsTab || !place.tab.isEmpty else {
+      action.then(
+        .dropped(
+          "\(action.title) was not carried out: this window's keyboard is on a pane floating "
+            + "over the window, in no tab, so there was no tab for it to act on."))
       return nil
     }
     pin(&action.request, place)
