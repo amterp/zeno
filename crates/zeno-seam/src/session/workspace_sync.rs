@@ -175,6 +175,17 @@ pub(super) fn workstation(session: &Session) -> Option<DaemonId> {
 
 /// The identity of the daemon keeping the workspace, which a pane floating over one of its
 /// windows names. None from a daemon that does not say.
+/// Whether the daemon's workspace, as last confirmed, still has a window open. One it does not
+/// name, or no workspace at all, has nothing against it.
+pub(super) fn keeps_open(session: &Session, name: &WindowName) -> bool {
+    session
+        .workspace
+        .confirmed
+        .as_ref()
+        .and_then(|confirmed| confirmed.window(name))
+        .is_none_or(|window| window.open)
+}
+
 pub(super) fn identity(session: &Session) -> Option<String> {
     let confirmed = session.workspace.confirmed.as_ref()?;
     Some(confirmed.daemon_identity.clone()).filter(|identity| !identity.is_empty())
@@ -1232,11 +1243,17 @@ fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<
             .holders()
             .window(&said.name)
             .is_some_and(|row| row.pid == 0 && row.install == install::INSTALL);
-        if closed && !open_here && session.holding.ask_to_reopen(&said.name) {
+        if !closed || open_here {
+            continue;
+        }
+        let moves = session.keyboard_moves_by_hand;
+        let reask = crate::holding::Reask { show: String::new(), by_workspace: true };
+        if let Some(reask) = session.holding.ask_to_reopen(&said.name, None, moves, reask) {
             log::info("workspace.window_opened", fields! { "window" => said.name.to_string() });
             events.push(Event::new(event::Payload::ReopenWindow(ReopenWindow {
                 name: said.name.to_string(),
-                by_workspace: true,
+                show: reask.show,
+                by_workspace: reask.by_workspace,
                 ..ReopenWindow::default()
             })));
         }
@@ -1249,8 +1266,11 @@ fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<
             session.workspace.raising = None;
         } else if session.workspace.raise_sent.as_ref() != Some(name) {
             events.push(
-                Event::new(event::Payload::RaiseWindow(RaiseWindow { by_workspace: true }))
-                    .for_window(name.to_string()),
+                Event::new(event::Payload::RaiseWindow(RaiseWindow {
+                    by_workspace: true,
+                    ..RaiseWindow::default()
+                }))
+                .for_window(name.to_string()),
             );
             session.workspace.raise_sent = Some(name.clone());
         }

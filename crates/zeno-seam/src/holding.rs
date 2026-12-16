@@ -41,11 +41,11 @@ pub(crate) struct Holding {
     /// The machines this process follows, as it last wrote them into its windows' rows. Every
     /// window here follows the same ones.
     daemons: BTreeSet<DaemonId>,
-    /// Closed windows this process has asked the shell to reopen, and when.
+    /// Closed windows this process has asked the shell to reopen.
     ///
     /// Remembered so that two requests close together - a double click on a notification - ask
     /// once. The second arrives before the shell has opened the window and said so.
-    reopening: BTreeMap<WindowName, Instant>,
+    reopening: BTreeMap<WindowName, Reopening>,
     /// The windows this process shows, by name.
     here: BTreeMap<WindowName, Here>,
 }
@@ -62,6 +62,35 @@ struct Here {
     /// whether a window is, as a window always has itself, including in the moment before it
     /// has said so.
     closed: bool,
+}
+
+/// An ask for a closed window that the shell has not answered yet.
+#[derive(Debug, Clone)]
+struct Reopening {
+    asked: Instant,
+    /// The count of moves by hand the asking request carried, if it carried one: the shell drops
+    /// the ask once the count has moved on.
+    since: Option<u64>,
+    /// A later ask carrying no count, held back by this one: asked in its place if the shell
+    /// drops this one.
+    wanted: Option<Reask>,
+}
+
+/// What an ask that carries no count wants the reopened window to show, and whether the
+/// workspace made it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reask {
+    pub(crate) show: String,
+    pub(crate) by_workspace: bool,
+}
+
+/// Which of two asks carrying no count to keep: one naming a pane to show over one naming none,
+/// whose open it also carries out, and otherwise the later.
+fn preferred(earlier: Option<Reask>, later: Reask) -> Reask {
+    match earlier {
+        Some(earlier) if later.show.is_empty() && !earlier.show.is_empty() => earlier,
+        _ => later,
+    }
 }
 
 impl Default for Holding {
@@ -253,15 +282,71 @@ impl Holding {
     ///
     /// Ten seconds is far longer than the shell takes to open a window, which then says it is open
     /// and is asked nothing more.
-    pub(crate) fn ask_to_reopen(&mut self, window: &WindowName) -> bool {
+    ///
+    /// `since` is the count of moves by hand the asking request carried, and `moves` the count
+    /// now. An ask whose count is no longer `moves` is one the shell will drop (`NotReopened`), so
+    /// it holds back no later ask. An ask carrying no count that one carrying a count holds back
+    /// is kept as `reask`, for [`Holding::not_reopening`] to ask in its place.
+    ///
+    /// Answers the ask to send, or `None` when it is held back. That is `reask` itself, unless an
+    /// outdated ask it replaces held back one naming a pane to show and `reask` names none:
+    /// opening onto that pane opens the window too.
+    pub(crate) fn ask_to_reopen(
+        &mut self,
+        window: &WindowName,
+        since: Option<u64>,
+        moves: u64,
+        reask: Reask,
+    ) -> Option<Reask> {
         const STARTING: Duration = Duration::from_secs(10);
         let now = Instant::now();
-        self.reopening.retain(|_, asked| now.duration_since(*asked) < STARTING);
-        if self.reopening.contains_key(window) {
-            return false;
+        let outdated = |held: &Reopening| held.since.is_some_and(|carried| carried != moves);
+        // An outdated ask still waits for the shell's `NotReopened`, which asks for what it held
+        // back.
+        self.reopening.retain(|_, held| {
+            now.duration_since(held.asked) < STARTING && (!outdated(held) || held.wanted.is_some())
+        });
+        let (wanted, reask) = match self.reopening.get_mut(window) {
+            Some(held) if !outdated(held) => {
+                if held.since.is_some() && since.is_none() {
+                    held.wanted = Some(preferred(held.wanted.take(), reask));
+                }
+                return None;
+            }
+            // This ask takes the outdated one's place. One carrying a count keeps what that one
+            // held back, for its own drop to ask for; one carrying none asks for the window
+            // itself, onto the held-back ask's pane if it names none.
+            Some(held) => match (since, held.wanted.take()) {
+                (Some(_), wanted) => (wanted, reask),
+                (None, wanted) => (None, preferred(wanted, reask)),
+            },
+            None => (None, reask),
+        };
+        self.reopening.insert(window.clone(), Reopening { asked: now, since, wanted });
+        Some(reask)
+    }
+
+    /// Says the shell did not reopen a window it was asked for by a request carrying `since`, so
+    /// the next request for it asks again rather than waiting for the first to go stale. An ask
+    /// made since, with another count, is left alone. Answers the ask it held back, if one did
+    /// and `still_wanted` accepts it, which is now asked for in its place.
+    pub(crate) fn not_reopening(
+        &mut self,
+        window: &WindowName,
+        since: u64,
+        still_wanted: impl Fn(&Reask) -> bool,
+    ) -> Option<Reask> {
+        let held = self.reopening.get(window).filter(|held| held.since == Some(since))?.clone();
+        if let Some(reask) = held.wanted.filter(|reask| still_wanted(reask)) {
+            self.reopening.insert(
+                window.clone(),
+                Reopening { asked: Instant::now(), since: None, wanted: None },
+            );
+            Some(reask)
+        } else {
+            self.reopening.remove(window);
+            None
         }
-        self.reopening.insert(window.clone(), now);
-        true
     }
 
     /// Enters a window no process of this install has shown in the record, closed, and answers
@@ -546,4 +631,91 @@ fn unreadable(detail: &str) {
                         safe, and costs only which closed window held which tab",
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Holding, Reask};
+    use zeno_core::composition::WindowName;
+
+    fn script(show: &str) -> Reask {
+        Reask { show: show.to_string(), by_workspace: false }
+    }
+
+    fn workspace() -> Reask {
+        Reask { show: String::new(), by_workspace: true }
+    }
+
+    /// An ask carrying no count, held back by one the shell then drops, is handed back to be
+    /// asked in its place, even after an ask for another window has pruned what went stale.
+    #[test]
+    fn a_held_back_ask_outlives_a_prune_until_its_drop_is_answered() {
+        let mut holding = Holding::default();
+        let (eight, nine) = (WindowName::new("window-8"), WindowName::new("window-9"));
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert!(holding.ask_to_reopen(&nine, None, 4, script("p2")).is_some());
+
+        assert_eq!(holding.not_reopening(&eight, 3, |_| true), Some(script("p1")));
+        assert!(
+            holding.ask_to_reopen(&eight, None, 4, script("p1")).is_none(),
+            "the replay was not kept"
+        );
+    }
+
+    /// A guarded ask that replaces an outdated one carries what it held back, and an unguarded
+    /// one, which asks for the window itself, does not; the outdated ask's drop then withdraws
+    /// nothing.
+    #[test]
+    fn an_ask_replacing_an_outdated_one_takes_over_what_it_held_back() {
+        let mut holding = Holding::default();
+        let eight = WindowName::new("window-8");
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert!(holding.ask_to_reopen(&eight, Some(4), 4, script("p2")).is_some());
+        assert_eq!(holding.not_reopening(&eight, 3, |_| true), None);
+        assert_eq!(holding.not_reopening(&eight, 4, |_| true), Some(script("p1")));
+
+        let mut holding = Holding::default();
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert_eq!(holding.ask_to_reopen(&eight, None, 4, script("p3")), Some(script("p3")));
+        assert_eq!(holding.not_reopening(&eight, 3, |_| true), None);
+    }
+
+    /// A replay the caller turns down leaves no reservation behind, so the next ask goes out.
+    #[test]
+    fn a_turned_down_replay_holds_back_nothing() {
+        let mut holding = Holding::default();
+        let eight = WindowName::new("window-8");
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert_eq!(holding.not_reopening(&eight, 3, |_| false), None);
+        assert!(holding.ask_to_reopen(&eight, None, 4, script("p1")).is_some());
+    }
+
+    /// An ask naming a pane to show is not displaced by a later one naming none, and of two
+    /// naming a pane the later wins.
+    #[test]
+    fn the_latest_pane_to_show_wins_over_none() {
+        let mut holding = Holding::default();
+        let eight = WindowName::new("window-8");
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p2")).is_none());
+        assert!(holding.ask_to_reopen(&eight, None, 3, workspace()).is_none());
+        assert_eq!(holding.not_reopening(&eight, 3, |_| true), Some(script("p2")));
+    }
+
+    /// An ask naming no pane that replaces an outdated one is sent onto the pane the outdated
+    /// one held back.
+    #[test]
+    fn a_replacing_ask_naming_no_pane_opens_onto_the_held_back_one() {
+        let mut holding = Holding::default();
+        let eight = WindowName::new("window-8");
+        assert!(holding.ask_to_reopen(&eight, Some(3), 3, script("p1")).is_some());
+        assert!(holding.ask_to_reopen(&eight, None, 3, script("p1")).is_none());
+        assert_eq!(holding.ask_to_reopen(&eight, None, 4, workspace()), Some(script("p1")));
+        assert_eq!(holding.not_reopening(&eight, 3, |_| true), None);
+    }
 }

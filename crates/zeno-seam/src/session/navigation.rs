@@ -225,7 +225,7 @@ fn go_to(
         if moved {
             publish("focus");
             if over != asked {
-                raise(over);
+                raise(over, since);
             }
         }
         return Ok(false);
@@ -253,7 +253,7 @@ fn go_to(
         return Ok(false);
     }
     if let Some(tab) = tab
-        && reopened_for(window, &tab, pane.as_str())
+        && reopened_for(window, &tab, pane.as_str(), since)
     {
         return Ok(false);
     }
@@ -266,7 +266,7 @@ fn go_to(
     }
     publish("focus");
     if window != asked {
-        raise(window);
+        raise(window, since);
     }
     Ok(false)
 }
@@ -439,7 +439,7 @@ pub(crate) fn step_in_roster(
 /// The mouse's half of what `next_tab` does with the keyboard, through the same [`landing`]
 /// rule so that the two agree about where a tab is entered.
 pub(crate) fn focus_tab(window: WindowId, tab: &TabId) -> Result<(), String> {
-    if reopened_for(window, tab, tab.as_str()) {
+    if reopened_for(window, tab, tab.as_str(), None) {
         return Ok(());
     }
     let found = {
@@ -559,7 +559,10 @@ pub(crate) fn going_to(name: &str) -> request::Payload {
 /// asked. An open window's tab never reaches here from a caller - [`resolve`] sends it to that
 /// window - and one that does is refused further on, since showing it here would take its
 /// terminals.
-fn reopened_for(window: WindowId, tab: &TabId, show: &str) -> bool {
+///
+/// `since` is the count of moves by hand the request carried, handed on for the shell to check
+/// again when it would open the window (`ReopenWindow`).
+fn reopened_for(window: WindowId, tab: &TabId, show: &str, since: Option<u64>) -> bool {
     let holder = {
         let session = poison::lock(&SESSION, "session");
         let Some(holder) = session.holding.elsewhere(&session.windows[window].name, tab).cloned()
@@ -571,20 +574,27 @@ fn reopened_for(window: WindowId, tab: &TabId, show: &str) -> bool {
         }
         holder
     };
-    if !poison::lock(&SESSION, "session").holding.ask_to_reopen(&holder.name) {
+    let asked = {
+        let mut session = poison::lock(&SESSION, "session");
+        let moves = session.keyboard_moves_by_hand;
+        let reask = crate::holding::Reask { show: show.to_string(), by_workspace: false };
+        session.holding.ask_to_reopen(&holder.name, since, moves, reask)
+    };
+    let Some(asked) = asked else {
         log::info(
             "window.reopen.already_asked",
             fields! { "window" => holder.name.to_string(), "show" => show },
         );
         return true;
-    }
+    };
     log::info(
         "window.reopen.asked",
-        fields! { "window" => holder.name.to_string(), "show" => show },
+        fields! { "window" => holder.name.to_string(), "show" => &asked.show },
     );
     ffi::emit(&Event::new(event::Payload::ReopenWindow(ReopenWindow {
         name: holder.name.to_string(),
-        show: show.to_string(),
+        show: asked.show,
+        keyboard_unless_moved_since: since,
         ..ReopenWindow::default()
     })));
     true
@@ -776,8 +786,34 @@ pub(crate) fn address(typed: &mut [&mut String]) -> Result<(), String> {
 }
 
 /// Brings one of this process's windows to the front, because somebody went to one of its tabs
-/// from somewhere else.
-pub(crate) fn raise(window: WindowId) {
+/// from somewhere else. `since` is the count of moves by hand the request carried, which the
+/// shell checks again before raising: a click after the core's own check keeps the window where
+/// it is.
+pub(crate) fn raise(window: WindowId, since: Option<u64>) {
     let name = window_name(window);
-    ffi::emit(&Event::new(event::Payload::RaiseWindow(RaiseWindow::default())).for_window(name));
+    let raise = RaiseWindow { keyboard_unless_moved_since: since, ..RaiseWindow::default() };
+    ffi::emit(&Event::new(event::Payload::RaiseWindow(raise)).for_window(name));
+}
+
+/// The shell did not reopen a window the core asked for ([`reopened_for`]), because the keyboard
+/// moved after the core asked.
+pub(crate) fn not_reopened(name: &str, since: u64) {
+    log::info("window.reopen.not_reopened", fields! { "window" => name });
+    let window = WindowName::new(name);
+    let reask = {
+        let mut session = poison::lock(&SESSION, "session");
+        // The workspace may have closed the window since it asked for it.
+        let keeps_open = super::workspace_sync::keeps_open(&session, &window);
+        session.holding.not_reopening(&window, since, |reask| !reask.by_workspace || keeps_open)
+    };
+    // An ask carrying no count was held back by the one dropped, and still wants the window.
+    if let Some(reask) = reask {
+        log::info("window.reopen.asked", fields! { "window" => name, "show" => &reask.show });
+        ffi::emit(&Event::new(event::Payload::ReopenWindow(ReopenWindow {
+            name: name.to_string(),
+            show: reask.show,
+            by_workspace: reask.by_workspace,
+            ..ReopenWindow::default()
+        })));
+    }
 }

@@ -299,7 +299,7 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         && is_ok(&response)
         && session::keyboard_unmoved_since(request.keyboard_unless_moved_since)
     {
-        session::raise(resolved.to);
+        session::raise(resolved.to, request.keyboard_unless_moved_since);
     }
     response
 }
@@ -357,6 +357,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::BridgeExited(_)
             | request::Payload::BridgeStarted(_)
             | request::Payload::ReadReopening(_)
+            | request::Payload::NotReopened(_)
             | request::Payload::AskForWindow(_)
             | request::Payload::ClaimApp(_)
             | request::Payload::AdoptOldState(_)
@@ -409,6 +410,10 @@ fn route(
         }
         request::Payload::StillOpen(_) => {
             session::lifecycle::still_open(window);
+            Response::ok()
+        }
+        request::Payload::NotReopened(not) => {
+            session::not_reopened(&not.name, not.keyboard_unless_moved_since);
             Response::ok()
         }
         request::Payload::ReadReopening(read) => Response {
@@ -797,8 +802,11 @@ fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
         || match payload {
             // A canvas page's script calling, or failing, is not the person doing something
             // else.
+            // Nor is the shell dropping a reopen that a move by hand outdated: that move is
+            // what arms or spends a chord, not the shell saying so afterwards.
             request::Payload::PressNumberedChord(_)
             | request::Payload::KeyUp(_)
+            | request::Payload::NotReopened(_)
             | request::Payload::CanvasBridgeCall(_)
             | request::Payload::ReportCanvasScriptErrors(_) => true,
             request::Payload::CopyModeStep(step) => matches!(

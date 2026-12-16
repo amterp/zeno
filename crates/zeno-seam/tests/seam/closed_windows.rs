@@ -12,8 +12,9 @@ use std::sync::Mutex;
 use prost::Message;
 use std::os::unix::net::UnixStream;
 use zeno::proto::{
-    AttentionChanged, CloseTab, CreateTab, Event, FocusAsking, FocusTab, MoveTab, OpenWindow,
-    ReadWindow, ReopenWindow, Request, Response, Startup, event, request, response,
+    AttentionChanged, CloseTab, CreateTab, Event, FocusAsking, FocusPane, FocusTab, MoveTab,
+    NotReopened, OpenWindow, ReadKeyboardMoves, ReadWindow, ReopenWindow, Request, Response,
+    Startup, event, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_core::composition::holding::{from_toml, to_toml};
@@ -198,6 +199,150 @@ fn going_to_an_agent_asking_in_a_closed_window_reopens_that_window() {
         "going to the agent asking did not ask for its window back onto it"
     );
     assert!(!listed().contains(&closed), "the closed window's tab was brought here instead");
+}
+
+/// A late focus that asks for a closed window back hands the shell the count it was checked
+/// against, and a shell that then drops the ask because of a click leaves the window free to be
+/// asked for again at once, rather than after the ask has gone stale.
+#[test]
+fn a_reopen_the_shell_dropped_can_be_asked_for_again_at_once() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let ours = open_beside_closed(&daemon, "window-1", "window-8");
+    let theirs = a_second_tab_given_to(&ours, "window-8");
+    let pane = pane_of(&theirs);
+    REOPENED.lock().expect("a panicking test poisoned the log").clear();
+
+    let pressed = match answer(request::Payload::ReadKeyboardMoves(ReadKeyboardMoves {})).payload {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("ReadKeyboardMoves answered {other:?}"),
+    };
+    let mut late = Request::new(request::Payload::FocusPane(FocusPane {
+        pane_id: pane.clone(),
+        ..FocusPane::default()
+    }));
+    late.keyboard_unless_moved_since = Some(pressed);
+    let answered = zeno::dispatch(&late.encode_to_vec());
+    let answered = Response::decode(answered.as_slice()).expect("the core answers");
+    assert!(matches!(answered.payload, Some(response::Payload::Ok(_))), "{answered:?}");
+    assert_ok(&answer(request::Payload::NotReopened(NotReopened {
+        name: "window-8".to_string(),
+        keyboard_unless_moved_since: pressed,
+    })));
+    let again = ask(
+        &ours,
+        request::Payload::FocusTab(FocusTab { tab_id: theirs.clone(), ..FocusTab::default() }),
+    );
+    assert!(matches!(again.payload, Some(response::Payload::Ok(_))), "{again:?}");
+
+    let reopened = REOPENED.lock().expect("a panicking test poisoned the log").clone();
+    assert_eq!(
+        reopened
+            .iter()
+            .map(|asked| (asked.name.as_str(), asked.keyboard_unless_moved_since))
+            .collect::<Vec<_>>(),
+        vec![("window-8", Some(pressed)), ("window-8", None)],
+        "the late focus's ask did not carry its count, or the dropped ask held back the next"
+    );
+}
+
+/// A request for a closed window made after a late focus asked for it, but before the shell
+/// dropped that ask, is not held back by it: the late ask is outdated by then, and the shell's
+/// `NotReopened` for it withdraws only that ask, not the newer one.
+#[test]
+fn a_newer_ask_for_a_closed_window_outlives_the_outdated_one() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let ours = open_beside_closed(&daemon, "window-1", "window-8");
+    let theirs = a_second_tab_given_to(&ours, "window-8");
+    let pane = pane_of(&theirs);
+    REOPENED.lock().expect("a panicking test poisoned the log").clear();
+
+    let pressed = match answer(request::Payload::ReadKeyboardMoves(ReadKeyboardMoves {})).payload {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("ReadKeyboardMoves answered {other:?}"),
+    };
+    let mut late = Request::new(request::Payload::FocusPane(FocusPane {
+        pane_id: pane.clone(),
+        ..FocusPane::default()
+    }));
+    late.keyboard_unless_moved_since = Some(pressed);
+    let answered = zeno::dispatch(&late.encode_to_vec());
+    let answered = Response::decode(answered.as_slice()).expect("the core answers");
+    assert!(matches!(answered.payload, Some(response::Payload::Ok(_))), "{answered:?}");
+    let focus_tab =
+        || request::Payload::FocusTab(FocusTab { tab_id: theirs.clone(), ..FocusTab::default() });
+    let fresh = ask(&ours, focus_tab());
+    assert!(matches!(fresh.payload, Some(response::Payload::Ok(_))), "{fresh:?}");
+    assert_ok(&answer(request::Payload::NotReopened(NotReopened {
+        name: "window-8".to_string(),
+        keyboard_unless_moved_since: pressed,
+    })));
+    let again = ask(&ours, focus_tab());
+    assert!(matches!(again.payload, Some(response::Payload::Ok(_))), "{again:?}");
+
+    let reopened = REOPENED.lock().expect("a panicking test poisoned the log").clone();
+    assert_eq!(
+        reopened
+            .iter()
+            .map(|asked| (asked.name.as_str(), asked.keyboard_unless_moved_since))
+            .collect::<Vec<_>>(),
+        vec![("window-8", Some(pressed)), ("window-8", None)],
+        "the outdated ask held back the fresh one, or its withdrawal let a third ask through"
+    );
+}
+
+/// An ask that carries no count, such as a script going to the agent asking, is held back by a
+/// late focus's ask still waiting on the shell, and is asked in its place if the shell drops that
+/// one: otherwise neither would open the window.
+#[test]
+fn an_ask_held_back_by_a_dropped_one_is_asked_in_its_place() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    let ours = open_beside_closed(&daemon, "window-1", "window-8");
+    let closed = a_second_tab_given_to(&ours, "window-8");
+    let pane = pane_of(&closed);
+    daemon.run_agent(&pane);
+    block(&daemon, &pane);
+    REOPENED.lock().expect("a panicking test poisoned the log").clear();
+
+    let pressed = match answer(request::Payload::ReadKeyboardMoves(ReadKeyboardMoves {})).payload {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("ReadKeyboardMoves answered {other:?}"),
+    };
+    let mut late = Request::new(request::Payload::FocusPane(FocusPane {
+        pane_id: pane.clone(),
+        ..FocusPane::default()
+    }));
+    late.keyboard_unless_moved_since = Some(pressed);
+    let answered = zeno::dispatch(&late.encode_to_vec());
+    let answered = Response::decode(answered.as_slice()).expect("the core answers");
+    assert!(matches!(answered.payload, Some(response::Payload::Ok(_))), "{answered:?}");
+    let asking = ask(&ours, request::Payload::FocusAsking(FocusAsking {}));
+    assert!(matches!(asking.payload, Some(response::Payload::Asking(_))), "{asking:?}");
+    assert_eq!(
+        REOPENED.lock().expect("a panicking test poisoned the log").len(),
+        1,
+        "the script's ask was not held back by the one still waiting on the shell"
+    );
+
+    assert_ok(&answer(request::Payload::NotReopened(NotReopened {
+        name: "window-8".to_string(),
+        keyboard_unless_moved_since: pressed,
+    })));
+    let reopened = REOPENED.lock().expect("a panicking test poisoned the log").clone();
+    assert_eq!(
+        reopened
+            .iter()
+            .map(|asked| (
+                asked.name.as_str(),
+                asked.show.as_str(),
+                asked.keyboard_unless_moved_since
+            ))
+            .collect::<Vec<_>>(),
+        vec![("window-8", pane.as_str(), Some(pressed)), ("window-8", pane.as_str(), None)],
+        "the ask held back was lost when the shell dropped the one ahead of it"
+    );
 }
 
 /// A window opened to show something shows it.

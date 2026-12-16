@@ -281,6 +281,52 @@ struct WindowsTests {
     #expect(reports.map { $0.windowFocus.byWorkspace } == [true, false])
   }
 
+  @Test("a window the core asked to open or raise stays put once a click outdates the ask")
+  func aClickOutdatesARaiseOrReopen() {
+    Windows.forgetAll()
+    defer { Windows.forgetAll() }
+    let before = Core.openWindowAsked
+    defer { Core.openWindowAsked = before }
+    var asked: [Core.WindowAsked] = []
+    Core.openWindowAsked = { asked.append($0) }
+    let behind = StandIn("window-2")
+    Windows.register(behind)
+    // The core counted 7 when it checked; the click that came after makes it 8.
+    let recorder = seam(
+      RecordingDispatcher { request in
+        guard case .readKeyboardMoves = request.payload else { return nil }
+        var moves = Zeno_KeyboardMoves()
+        moves.byHand = 8
+        return .keyboardMoves(moves)
+      })
+
+    var raise = Zeno_Event()
+    raise.window = "window-2"
+    raise.raiseWindow.keyboardUnlessMovedSince = 7
+    Core.deliver(raise)
+    var outdated = Zeno_Event()
+    outdated.reopenWindow.name = "window-8"
+    outdated.reopenWindow.show = "p1w3r07bsd"
+    outdated.reopenWindow.keyboardUnlessMovedSince = 7
+    Core.deliver(outdated)
+
+    #expect(!behind.applied.contains("raise"))
+    #expect(asked.isEmpty)
+    let dropped = recorder.requests.compactMap {
+      if case .notReopened(let not) = $0.payload { not } else { nil }
+    }
+    #expect(
+      dropped.map(\.name) == ["window-8"],
+      "the core was not told, so it would not ask again for 10s")
+    #expect(dropped.map(\.keyboardUnlessMovedSince) == [7], "it withdrew some other ask")
+
+    var current = Zeno_Event()
+    current.reopenWindow.name = "window-8"
+    current.reopenWindow.keyboardUnlessMovedSince = 8
+    Core.deliver(current)
+    #expect(asked.map(\.name) == ["window-8"])
+  }
+
   /// A second launch and the Dock's reopen ask for any window, which the app answers by bringing
   /// one forward rather than opening one; what reaches the app says so.
   @Test("a request for any window says so to the app")

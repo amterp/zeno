@@ -3032,6 +3032,15 @@ public enum Core {
     return moves.byHand
   }
 
+  /// Whether nobody has moved a keyboard by hand since the core counted `since`, for an event the
+  /// core sent once its own check passed: a click can still land before the event reaches the
+  /// main actor. No count, or a core that cannot say, is unmoved.
+  @MainActor
+  private static func keyboardUnmoved(since: UInt64?) -> Bool {
+    guard let since, let now = keyboardMovesByHand(through: dispatcher) else { return true }
+    return now == since
+  }
+
   /// Sends, at once, a request by which the person moves a window's keyboard themselves.
   @MainActor
   @discardableResult
@@ -3193,6 +3202,7 @@ public enum Core {
     case .focusAsking: return "focus_asking"
     case .readAsking: return "read_asking"
     case .readKeyboardMoves: return "read_keyboard_moves"
+    case .notReopened: return "not_reopened"
     case .closeWindow: return "close_window"
     case .askToCloseWindow: return "ask_to_close_window"
     case .stillOpen: return "still_open"
@@ -3591,6 +3601,17 @@ public enum Core {
     case .reopenWindow(let reopen):
       // Going to a tab a closed window holds is going to that window, and opening one is
       // starting an app.
+      guard
+        keyboardUnmoved(
+          since: reopen.hasKeyboardUnlessMovedSince ? reopen.keyboardUnlessMovedSince : nil)
+      else {
+        info("window.reopen.outdated", ["window": reopen.name, "show": reopen.show])
+        var notReopened = Zeno_Request()
+        notReopened.notReopened.name = reopen.name
+        notReopened.notReopened.keyboardUnlessMovedSince = reopen.keyboardUnlessMovedSince
+        send(notReopened)
+        break
+      }
       info("window.reopen", ["window": reopen.name, "show": reopen.show])
       applyWindowChange(byWorkspace: reopen.byWorkspace) {
         openWindowAsked?(
@@ -3641,6 +3662,13 @@ public enum Core {
       // The deprecated call on purpose. macOS 14's `activate()` succeeds only when the active app
       // yields, and a terminal running `zeno tab focus` never does - so the tab changed inside
       // this window while it stayed behind. This one still forces it forward.
+      guard
+        keyboardUnmoved(
+          since: change.hasKeyboardUnlessMovedSince ? change.keyboardUnlessMovedSince : nil)
+      else {
+        info("window.raise.outdated", ["window": event.window])
+        break
+      }
       info("window.raised", ["window": event.window])
       applyWindowChange(byWorkspace: change.byWorkspace) {
         NSApp.activate(ignoringOtherApps: true)

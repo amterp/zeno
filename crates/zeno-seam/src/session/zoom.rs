@@ -398,7 +398,7 @@ pub(crate) fn change(
         return Err(refusal);
     }
     if write.window != asked {
-        raise(write.window);
+        raise(write.window, None);
     }
     Ok(())
 }

@@ -165,6 +165,7 @@ message Request {
     CopyMode copy_mode = 310;
     CopyModeStep copy_mode_step = 311;
     ReadKeyboardMoves read_keyboard_moves = 312;
+    NotReopened not_reopened = 313;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1624,6 +1625,16 @@ message AskToCloseWindow {}
 // one the request names. A window the core counted as closing counts as open again, so it can be
 // asked to close once more and a close of the window beside it is not refused as the last.
 message StillOpen {}
+
+// The shell was asked to reopen a window (ReopenWindow) and did not, because the keyboard was
+// moved by hand after the core asked. The core stops counting that window as asked for, so the
+// next request to go to one of its tabs asks for it again at once.
+message NotReopened {
+  // The window, by name, as ReopenWindow named it.
+  string name = 1;
+  // The count ReopenWindow carried, so that this withdraws that ask and not a later one.
+  uint64 keyboard_unless_moved_since = 2;
+}
 
 // Which windows the next launch should open: the arrangements of this install's windows that were
 // open when Zeno last quit or was killed.
@@ -4383,6 +4394,12 @@ message ReopenWindow {
   string tab = 6;
 
   bool by_workspace = 7;
+
+  // The count of moves by hand that the request asking for this window carried
+  // (Request.keyboard_unless_moved_since). The shell opens the window only if the count is still
+  // that when the event reaches it, and says NotReopened otherwise: a click after the core's own
+  // check must not be answered by a window opening over it. Absent opens it whatever happened.
+  optional uint64 keyboard_unless_moved_since = 8;
 }
 
 // Bring a window to the front.
@@ -4398,6 +4415,11 @@ message RaiseWindow {
   // The process to hand activation to, while windows were processes of their own.
   reserved 1;
   bool by_workspace = 2;
+
+  // The count of moves by hand that the request going to the tab carried
+  // (Request.keyboard_unless_moved_since). The shell brings the window forward only if the count
+  // is still that when the event reaches it. Absent raises it whatever happened.
+  optional uint64 keyboard_unless_moved_since = 3;
 }
 
 // Close a window as its close button does (AskToCloseWindow).

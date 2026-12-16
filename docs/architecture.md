@@ -1449,7 +1449,11 @@ click, a chord, a script's focus), the shell reads that count at the press (`Rea
 which waits on no daemon) and sends it as `keyboard_unless_moved_since`, and the core makes the move
 only if the count is unchanged, in the same hold of its session. These requests do not add to the
 count, so two quick splits still end on the second. The focus Show Pane and Reopen send from their
-completion carries the count from their press too.
+completion carries the count from their press too. A guarded request that brings another window
+forward or asks for a closed one back hands the count on in `RaiseWindow` or `ReopenWindow`, and the
+shell checks it again as the event reaches the main thread, since a click can land between the
+core's check and that. An outdated raise is skipped; an outdated reopen is answered `NotReopened`,
+so the core can ask for that window again at once.
 
 **Navigation stays synchronous**, because typed input after a navigation must reach the pane
 navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a click

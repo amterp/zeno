@@ -17,9 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prost::Message;
 use zeno::proto::{
-    EndNumberedChord, Event, FocusPaneAt, KeyEvent, KeyUp, Mouse, OpenWindow, PressNumberedChord,
-    Request, Response, RosterChanged, Startup, ViewChanged, WindowFocus, event, request, response,
-    roster_changed::Counting,
+    EndNumberedChord, Event, FocusPaneAt, KeyEvent, KeyUp, Mouse, NotReopened, OpenWindow,
+    PressNumberedChord, Request, Response, RosterChanged, Startup, ViewChanged, WindowFocus, event,
+    request, response, roster_changed::Counting,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::{Placement, Side};
@@ -343,8 +343,17 @@ fn pointer_motion_and_a_key_release_leave_the_first_press_armed() {
         }),
         ..KeyUp::default()
     }));
+    // Nor is the shell dropping a window reopen that an earlier move outdated.
+    let _ = answer(request::Payload::NotReopened(NotReopened {
+        name: "window-8".into(),
+        keyboard_unless_moved_since: 0,
+    }));
     once_quiet();
-    assert_eq!(armed_tabs(), vec![2], "pointer motion or a key release took the first press back");
+    assert_eq!(
+        armed_tabs(),
+        vec![2],
+        "pointer motion, a key release or a dropped reopen took the first press back"
+    );
 
     assert_ok(&answer(request::Payload::PressNumberedChord(PressNumberedChord { press: 2 })));
     until(

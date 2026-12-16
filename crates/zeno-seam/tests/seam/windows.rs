@@ -664,6 +664,49 @@ fn a_pane_in_the_other_window_is_gone_to_there() {
     );
 }
 
+/// A late focus that may still move the keyboard brings the other window forward with the count
+/// it was checked against, so the shell can check it again: a click can land between the core's
+/// check and the window coming forward.
+#[test]
+fn a_late_focus_in_the_other_window_raises_it_with_its_count() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    two_windows(&daemon);
+    let theirs = keyboard_in("window-2").expect("the second window opened onto a pane");
+    split_in("window-2");
+    let pressed = match answer(&Request::new(request::Payload::ReadKeyboardMoves(
+        ReadKeyboardMoves::default(),
+    )))
+    .payload
+    {
+        Some(response::Payload::KeyboardMoves(moves)) => moves.by_hand,
+        other => panic!("ReadKeyboardMoves answered {other:?}"),
+    };
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+
+    let mut late = in_window(
+        "window-1",
+        request::Payload::FocusPane(FocusPane { pane_id: theirs.clone(), ..FocusPane::default() }),
+    );
+    late.keyboard_unless_moved_since = Some(pressed);
+    assert_ok(&answer(&late));
+
+    assert_eq!(keyboard_in("window-2").as_deref(), Some(theirs.as_str()));
+    let raised: Vec<_> = EVENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::RaiseWindow(raise)) => {
+                Some((event.window.clone(), raise.keyboard_unless_moved_since))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(raised, vec![("window-2".to_string(), Some(pressed))]);
+}
+
 /// A focus answered after a click elsewhere leaves the other window where it was: neither its
 /// keyboard moves nor does it come forward over the window the person clicked in.
 #[test]
