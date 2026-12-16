@@ -5,29 +5,36 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IP0Dkt5u",
       "body": "Owner direction (2026-12-16): keep all 4 permissions in a single flat list (no collapsed extra sections); mark optional ones with '(optional)' in parentheses next to the title; keep copy short and approachable (no XProtect/20-34s jargon).",
       "author": "Alexander Terp",
       "created_at_millis": 1797428915960
+    },
+    {
+      "id": "c_3IPR2TSYS",
+      "body": "Landed in 5b4db1153: keeps all four permissions in a flat list, marks Screen Recording and Developer Tools as optional in parentheses, and keeps copy short and approachable. Reviewed by Claude Opus medium (LGTM).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797429946853
     }
   ],
   "created_at_millis": 1797426768338,
   "creator": "Alexander Terp",
   "description": "Follow-on from first-run testing of `a_3B9id6Zkq`. Needs a second-pass design discussion before implementing.\n\nAsking new users upfront for Full Disk Access, Screen Recording, and Developer Tools risks raising eyebrows if the benefits feel weak or niche:\n\n- **Screen Recording:** Feels odd as a top-level terminal onboarding request. Worth checking whether it should move into a collapsed/optional section (or be prompted only when needed) and comparing with what peers like Rex do.\n- **Developer Tools:** The current copy (\"Can shorten the first run of freshly compiled programs.\") sounds weak relative to macOS's scary framing (\"run software locally that does not meet the system's security policy\"). Sanity-check the concrete benefit (avoiding 20-34s XProtect first-run stalls on freshly compiled local binaries) and decide whether it belongs upfront with stronger justification or in an optional developer section.\n- **General bar:** Audit every permission on this step so each one has a clear, credible reason a first-time user immediately understands.",
   "id": "a_3IO6LesTZ",
-  "position": "Zy",
+  "position": "Yxd",
   "provenance": "approved",
   "related": [
     "a_3B9id6Zkq"
   ],
   "title": "setup: Revisit which permissions onboarding asks for and how they are justified",
   "type": "enhancement",
-  "updated_at_millis": 1797428915960,
+  "updated_at_millis": 1797429947176,
   "history": [
     {"field":"column","value":"ideas","at":1797426768338},
-    {"field":"column","value":"in-progress","at":1797428912974}
+    {"field":"column","value":"in-progress","at":1797428912974},
+    {"field":"column","value":"review","at":1797429947176}
   ]
 }

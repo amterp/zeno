@@ -5,21 +5,30 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IPR3Jsvn",
+      "body": "Landed in 5b4db1153: onboarding sheet follows Zeno's active theme palette live (defaulting to Tokyo Night, updating immediately on tile click including light Catppuccin Latte) with polished layout verified scrollbar-free by stepsFit() at 680 and 624pt. Reviewed by Claude Opus medium (LGTM).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797429947375
+    }
+  ],
   "created_at_millis": 1797426768720,
   "creator": "Alexander Terp",
   "description": "Follow-on from first-run testing of `a_3B9id6Zkq`.\n\nThe shipped onboarding sheet uses stock macOS neutral window styling and feels noticeably flatter and more basic than the HTML canvas mock we designed against.\n\nBecause onboarding is a new user's first impression of Zeno:\n\n- Style the sheet so it follows the active Zeno theme (defaulting to Tokyo Night) and updates live when the user picks another theme in the Appearance step.\n- Do a visual polish pass over spacing, typography, step navigation, cards, and buttons so it feels intentional and cohesive with the rest of Zeno's chrome.",
   "id": "a_3IO6MHDHp",
-  "position": "Zx",
+  "position": "Yxc",
   "provenance": "approved",
   "related": [
     "a_3B9id6Zkq"
   ],
   "title": "setup: Polish onboarding sheet styling and follow the active theme",
   "type": "enhancement",
-  "updated_at_millis": 1797428913399,
+  "updated_at_millis": 1797429947704,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797426768720},
-    {"field":"column","value":"in-progress","at":1797428913399}
+    {"field":"column","value":"in-progress","at":1797428913399},
+    {"field":"column","value":"review","at":1797429947704}
   ]
 }
