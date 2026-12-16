@@ -5,25 +5,32 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3I3panYdx",
       "body": "Promoted to agent-approved: it fixes a defect, in a test or in what it tests; it overturns no decision, adds no interface, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378458530
+    },
+    {
+      "id": "c_3I4b1yJbF",
+      "body": "2026-12-15: not a lost wake. Two retained timeouts were still making progress when the gate killed them (1,256 and 5,531 of 9,600 requests, views in every 10 s interval); under background load the requests queue at PUBLISHING behind a synchronous arrangement save held under SESSION and PUBLISHING (212 ms wall on 1.1 ms CPU), filed as a_3I4If2UAh. Landed 03ff9db84: the test keeps its workload, ordering checks and deadline, and while waiting prints requests returned, views received and the last font offset to stderr, so a gate kill shows how far it got. To check: the next slow run's captured output names its progress.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797380282067
     }
   ],
   "created_at_millis": 1797378453846,
   "creator": "Alexander Terp",
   "description": "2026-12-15, full ./dev on main at f3aae878d (only a Swift canvas change over a green gate): muster-seam publish_order::the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last hung (the gate's 180 s hang limit) at load 44, and hung again in the gate's one-test rerun at load ~30. Alone at load ~8 it passed three times in 2.7-3.1 s. A wait that never ends, rather than a slow one, points at a lost wake or an ordering the test cannot see; find which, in the test or in the core's publish path. Record: target/gate/failed-tests-bc7d7772-*.jsonl in ~/src/muster.",
   "id": "a_3I3pT2m8O",
-  "position": "b4J",
+  "position": "Yxy",
   "provenance": "agent-approved",
   "title": "A seam publish-order test hung for 180 s under load and passes alone in 3 s",
   "type": "bug",
-  "updated_at_millis": 1797378458530,
+  "updated_at_millis": 1797380282346,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797378453846}
+    {"field":"column","value":"backlog-hi","at":1797378453846},
+    {"field":"column","value":"review","at":1797380282346}
   ]
 }
