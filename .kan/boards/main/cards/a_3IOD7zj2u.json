@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "chrome-dragging-the",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797427028952,
+  "creator": "Alexander Terp",
+  "description": "Regression spotted in Zeno 0.35.0 after Option C (`a_3HyPsBjbH`) removed the top titlebar strip above the pane area.\n\nBecause the top pane header now sits where the macOS window titlebar used to be, grabbing the top of the window to reposition it hits `PaneHeader` instead of a window drag strip. `PaneHeader.mouseDragged` immediately starts a pane-rearrange drag session (`beginDraggingSession`), showing the blue pane-drop preview square while dragging instead of moving the window.\n\nWork out how window dragging and pane dragging should coexist at the top edge - for example, giving the window a clear drag region or drag behavior at the top (especially when there is only one pane, or separating a grip handle / modifier / empty-space drag from pane dragging).",
+  "id": "a_3IOD7zj2u",
+  "position": "b4N",
+  "provenance": "human-raised",
+  "related": [
+    "a_3HyPsBjbH"
+  ],
+  "title": "chrome: Dragging the top pane header triggers pane drag instead of moving the window",
+  "type": "bug",
+  "updated_at_millis": 1797427029213,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797427028952}
+  ]
+}
