@@ -6,6 +6,7 @@
 //! libghostty's own encoders configured from a terminal fed the same modes, never written
 //! out by hand, except where the decision is Ghostty's rather than an encoder's.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::support::*;
@@ -28,10 +29,16 @@ const GRID: proto::Grid = proto::Grid { cols: 80, rows: 24, width_px: 800, heigh
 /// A pane whose program sets `modes` and then saves what it receives.
 fn receiving(control: &mut Control, daemon: &Daemon, name: &str, modes: &[u8]) -> PathBuf {
     let out = daemon.root().join(name);
+    // Exec keeps the shell's foreground process group, avoiding macOS's SIGTTIN race on fork.
+    // The marker comes from Perl so the daemon already sees a program when it encodes keys.
+    let mut modes_hex = String::with_capacity(modes.len() * 2);
+    for byte in modes {
+        write!(modes_hex, "{byte:02x}").unwrap();
+    }
     let command = format!(
-        "{}; printf '{}'; echo ready; cat > {}",
+        "{} && exec perl -e 'syswrite STDERR, pack(\"H*\", shift) . \"ready\\n\"; exec \"cat\"' \
+         '{modes_hex}' > {}",
         zeno_harness::stty("raw -echo"),
-        printf_format(modes),
         out.display()
     );
     make(
@@ -44,10 +51,6 @@ fn receiving(control: &mut Control, daemon: &Daemon, name: &str, modes: &[u8]) -
     );
     until_text(control, name, "ready");
     out
-}
-
-fn printf_format(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).replace('\x1b', "\\033").replace('%', "%%")
 }
 
 /// A terminal in the modes a pane's program set, for the encoders to be configured from.
