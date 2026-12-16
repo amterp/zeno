@@ -1620,6 +1620,23 @@ mod tests {
         assert_eq!(seen, b"a<r>bcdz", "{:?}", String::from_utf8_lossy(&seen));
     }
 
+    #[test]
+    fn a_wake_return_queued_behind_a_paced_send_is_skipped_after_its_keys() {
+        let mut writing = Writing::new();
+        let ring_typed_at = clock::now();
+        writing.send(crate::input::input_of(send("", &["a", "b", "c", "d"], false)).unwrap());
+        writing.send(Input::RingReturn { ring_typed_at });
+        writing.send(crate::input::input_of(key("z")).unwrap());
+
+        let mut seen = Vec::new();
+        let mut byte = [0];
+        while !seen.ends_with(b"z") {
+            writing.written.read_exact(&mut byte).expect("the writer wrote");
+            seen.push(byte[0]);
+        }
+        assert_eq!(seen, b"abcdz", "{:?}", String::from_utf8_lossy(&seen));
+    }
+
     /// Replies arriving one after another, as from a program that asks its next query once it
     /// has its last answer, do not hold a send's next key back: each key waits its gap from the
     /// last write before its wait began, and no longer.
