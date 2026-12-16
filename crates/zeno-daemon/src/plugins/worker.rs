@@ -408,6 +408,19 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     worker.serve(receiver, &round);
 }
 
+/// Hands the session `pushed` placed on this machine. Placing follows each `[[directory]]`'s
+/// symbolic links, so it runs with the session unlocked: a mount that does not answer would
+/// otherwise stall every request the daemon serves.
+fn place_pushed_settings(
+    shared: &Shared,
+    pushed: &super::PushedPluginSettings,
+    physical: impl Fn(PathBuf) -> PathBuf,
+) {
+    let home = shared.lock().home().to_path_buf();
+    let placed = pushed.placed(&home, physical);
+    shared.lock().set_pushed_plugin_settings(placed);
+}
+
 fn machine_of(shared: &Weak<Shared>) -> Machine {
     let Some(shared) = shared.upgrade() else { return Machine::default() };
     let machine = shared.api.machine();
@@ -564,7 +577,7 @@ impl Worker {
 
     fn pushed_settings(&self, push: &Push) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.lock().set_pushed_plugin_settings(&push.settings);
+            place_pushed_settings(&shared, &push.settings, super::settings::physical);
         }
     }
 
@@ -1890,6 +1903,38 @@ mod tests {
         ) -> Result<(), zeno_lua::host::Refused> {
             Ok(())
         }
+    }
+
+    /// A `[[directory]]` is placed with the session unlocked, since following its links can wait
+    /// on a mount that does not answer, and the session takes the placed paths.
+    #[test]
+    fn pushed_directories_are_placed_with_the_session_unlocked() {
+        let scratch =
+            std::env::temp_dir().join(format!("zeno-placed-unlocked-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let (shared, _events) = crate::session::tests::session(&scratch.join("state.json"));
+        let pushed = super::super::PushedPluginSettings::parse(
+            r#"{ "directory": [ { "path": "/src/link", "plugins": { "tidy": { "after": "2m" } } } ] }"#,
+        )
+        .unwrap();
+        let placed = std::cell::RefCell::new(Vec::new());
+        place_pushed_settings(&shared, &pushed, |path| {
+            assert!(
+                shared.session.try_lock().is_ok(),
+                "{path:?} was placed under the session lock"
+            );
+            placed.borrow_mut().push(path);
+            PathBuf::from("/src/real")
+        });
+        assert_eq!(placed.into_inner(), [PathBuf::from("/src/link")]);
+        let pane = zeno_lua::host::PanePlacement {
+            pane: "far".to_string(),
+            harness: None,
+            directory: "/src/real/x".to_string(),
+        };
+        let settings = shared.lock().linked_pane_settings(&pane).unwrap();
+        assert_eq!(settings["tidy"]["after"], "2m");
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

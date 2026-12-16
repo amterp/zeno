@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use proto::event::Event as Payload;
 use zeno_core::compaction::{Resolved, Withheld};
@@ -60,28 +60,6 @@ fn whole_percent(value: &serde_json::Value) -> Option<u8> {
         reason = "between 1 and 100"
     )]
     (1.0..=100.0).contains(&percent).then_some(percent as u8)
-}
-
-/// `path` as this machine names it, with its symbolic links followed. A directory that does not
-/// exist yet has the part of its path that does followed, so a rule for `/tmp/scratch` written
-/// before anybody makes `scratch` still holds the pane later started in `/private/tmp/scratch`.
-fn physical(path: PathBuf) -> PathBuf {
-    let mut missing = Vec::new();
-    let mut existing = path.as_path();
-    let found = loop {
-        if let Ok(real) = std::fs::canonicalize(existing) {
-            break Some(real);
-        }
-        let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
-            break None;
-        };
-        missing.push(name.to_owned());
-        existing = parent;
-    };
-    match found {
-        Some(real) => missing.iter().rev().fold(real, |path, name| path.join(name)),
-        None => path,
-    }
 }
 
 impl Session {
@@ -279,13 +257,18 @@ impl Session {
         (usable, unusable)
     }
 
-    /// Takes the plugin settings an app pushed. The worker loads with them next, so it is not
-    /// told.
+    /// This machine's home directory, which a `[[directory]]` path under `~` is under.
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// Takes the plugin settings an app pushed, already placed on this machine. The worker loads
+    /// with them next, so it is not told.
     pub(crate) fn set_pushed_plugin_settings(
         &mut self,
-        pushed: &crate::plugins::PushedPluginSettings,
+        placed: crate::plugins::PlacedPluginSettings,
     ) {
-        self.pushed_plugin_settings = pushed.placed(&self.home, physical);
+        self.pushed_plugin_settings = placed;
         self.plugin_placements.clear();
         for index in 0..self.panes.len() {
             self.refresh_compaction(index);
@@ -529,19 +512,5 @@ impl Session {
             self.plugins.settings_changed();
         }
         self.pending_changed(index);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_directory_not_made_yet_is_named_through_the_part_of_its_path_that_exists() {
-        let scratch = std::env::temp_dir();
-        let real = std::fs::canonicalize(&scratch).expect("the temporary directory exists");
-        let later = Path::new("zeno-not-made-yet").join("inside");
-        assert_eq!(physical(scratch.join(&later)), real.join(&later));
-        assert_eq!(physical(scratch), real);
     }
 }

@@ -137,6 +137,28 @@ impl Pushed {
     }
 }
 
+/// `path` as this machine names it, with its symbolic links followed. A directory that does not
+/// exist yet has the part of its path that does followed, so a rule for `/tmp/scratch` written
+/// before anybody makes `scratch` still holds the pane later started in `/private/tmp/scratch`.
+pub(crate) fn physical(path: PathBuf) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path.as_path();
+    let found = loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            break Some(real);
+        }
+        let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+            break None;
+        };
+        missing.push(name.to_owned());
+        existing = parent;
+    };
+    match found {
+        Some(real) => missing.iter().rev().fold(real, |path, name| path.join(name)),
+        None => path,
+    }
+}
+
 /// [`Pushed`] with its directories placed on this machine.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Placed {
@@ -342,6 +364,29 @@ mod tests {
         record.harness = Some("codex".to_string());
         assert_eq!(settings_harness(&record), Some("codex"), "an agent in the pane wins");
         assert_eq!(settings_harness(&proto::Pane::default()), None);
+    }
+
+    #[test]
+    fn a_directory_not_made_yet_is_named_through_the_part_of_its_path_that_exists() {
+        let scratch = std::env::temp_dir();
+        let real = std::fs::canonicalize(&scratch).expect("the temporary directory exists");
+        let later = Path::new("zeno-not-made-yet").join("inside");
+        assert_eq!(physical(scratch.join(&later)), real.join(&later));
+        assert_eq!(physical(scratch), real);
+    }
+
+    #[test]
+    fn a_directory_is_named_through_its_symbolic_links() {
+        let scratch =
+            std::env::temp_dir().join(format!("zeno-physical-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let real = scratch.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, scratch.join("link")).unwrap();
+        let real = std::fs::canonicalize(&real).unwrap();
+        assert_eq!(physical(scratch.join("link")), real);
+        assert_eq!(physical(scratch.join("link").join("later")), real.join("later"));
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     fn pushed(json: &str) -> Placed {
