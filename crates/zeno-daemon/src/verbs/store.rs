@@ -4,8 +4,8 @@
 //! A journal is one JSON line for each change, appended and synced before the step the change
 //! covers (a person's request excepted, whose lines are synced before anything is typed for it), so a daemon that goes down between the two finds the line when it starts again. A
 //! line holds the whole binding or record as it stood after the change, and the last line for a
-//! use wins. The file is rewritten with what is still kept at each start, and while the daemon
-//! runs once it has grown (`Journal::needs_rewrite`).
+//! use wins. Existing stores are rewritten at startup, and a journal is rewritten while the
+//! daemon runs once it has grown (`Journal::needs_rewrite`).
 
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, OpenOptions};

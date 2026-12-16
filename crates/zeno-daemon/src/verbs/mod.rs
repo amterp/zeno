@@ -485,7 +485,10 @@ impl State {
             state.landed.remove(use_id);
         }
         let mut journals = Journals { asked, acting, sync_at: None };
-        journals.rewrite(&state.whole());
+        // A fresh store has nothing to recover. Its first append creates and syncs the journal.
+        if !matches!(directory.try_exists(), Ok(false)) {
+            journals.rewrite(&state.whole());
+        }
         (state, journals, told)
     }
 
@@ -2399,14 +2402,13 @@ mod tests {
         let (verbs, directory) = serving("local-start");
         let asked = verbs.directory.join("asked.log");
         let acting = verbs.directory.join("acting.log");
-        let before = std::fs::read_to_string(&asked).unwrap();
-        let actor_before = std::fs::read_to_string(&acting).unwrap();
+        assert!(!verbs.directory.exists());
         let (call, intent, arrival) = a_local_canvas_try(&verbs);
-        assert_eq!(std::fs::read_to_string(&asked).unwrap(), before);
+        assert!(!asked.exists());
         assert!(verbs.begin(&arrival.use_id).is_ok());
         let started = std::fs::read_to_string(&asked).unwrap();
-        assert_eq!(started.strip_prefix(&before).unwrap().lines().count(), 1);
-        assert_eq!(std::fs::read_to_string(&acting).unwrap(), actor_before);
+        assert_eq!(started.lines().count(), 1);
+        assert!(!acting.exists());
 
         let told = verbs.end_record(&arrival.use_id, Ending::done()).unwrap();
         verbs.changed("ending", |state| {
@@ -2587,7 +2589,6 @@ mod tests {
         assert_eq!(verbs.changed("sent", |state| state.bindings.send(&use_id)).len(), 1);
 
         let acting = verbs.directory.join("acting.log");
-        std::fs::remove_file(&acting).unwrap();
         std::fs::create_dir(&acting).unwrap();
         verbs.bind_for_person("other", Verb::Compact, "p2");
         let cancel = |state: &mut State| state.bindings.cancel_try(&use_id, 1, now_ms());
@@ -2600,8 +2601,6 @@ mod tests {
     #[test]
     fn a_request_whose_lines_could_not_be_written_is_written_whole_with_the_next() {
         let (verbs, directory) = serving("behind");
-        let aside = directory.join("aside");
-        std::fs::rename(&verbs.directory, &aside).unwrap();
         std::fs::write(&verbs.directory, "").unwrap();
         let Bound::Began(lost) = verbs.bind_for_person("lost", Verb::Compact, "p1") else {
             panic!("the request began nothing");
@@ -2609,7 +2608,6 @@ mod tests {
         verbs.catch_up();
         assert!(!verbs.started(&lost, false), "nothing is typed for what is not on the disk");
         std::fs::remove_file(&verbs.directory).unwrap();
-        std::fs::rename(&aside, &verbs.directory).unwrap();
 
         let Bound::Began(next) = verbs.bind_for_person("next", Verb::Compact, "p2") else {
             panic!("the request began nothing");

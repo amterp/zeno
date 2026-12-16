@@ -253,8 +253,6 @@ fn a_handoff_is_refused_while_a_journal_cannot_be_written() {
     let mut daemon = with_agent(&[], proto::AgentState::Idle);
     let instance = daemon.connect().welcome().instance;
     let journals = daemon.socket_path().with_extension("verbs");
-    let aside = daemon.root().join("verbs-aside");
-    std::fs::rename(&journals, &aside).unwrap();
     // A file where the directory goes, so that a line can be neither appended nor rewritten.
     std::fs::write(&journals, "").unwrap();
     let asked = daemon.api().ask(line("p1", "carry on", guards("carry-on")));
@@ -267,7 +265,6 @@ fn a_handoff_is_refused_while_a_journal_cannot_be_written() {
     assert_eq!(daemon.connect().welcome().instance, instance, "the same daemon serves");
 
     std::fs::remove_file(&journals).unwrap();
-    std::fs::rename(&aside, &journals).unwrap();
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
     let read = daemon.api().ask(read_operation("carry-on"));
@@ -426,7 +423,6 @@ fn a_persons_request_still_queued_when_the_daemon_stops_is_given_up_at_the_resta
 fn a_persons_request_that_cannot_be_written_is_given_up_with_nothing_typed() {
     let daemon = with_agent(&[], proto::AgentState::Idle);
     let journals = daemon.socket_path().with_extension("verbs");
-    std::fs::rename(&journals, daemon.root().join("verbs-aside")).unwrap();
     std::fs::write(&journals, "").unwrap();
     expect(&mut daemon.connect(), compact_as_a_person("tidy"), proto::Outcome::Done);
     assert_eq!(ended(&daemon, "tidy"), ending("gave_up", "cannot", "", "line"));
