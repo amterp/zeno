@@ -9,7 +9,7 @@
 use std::sync::{Arc, RwLock};
 
 use super::{InputEvent, InputSink, KeyEvent, Keymap, NotSent, PaneInputSettings, Resolution};
-use crate::diagnostics::log;
+use crate::diagnostics::log::{self, LogLevel};
 use crate::fields;
 use crate::mirror::backend::PaneId;
 
@@ -63,37 +63,43 @@ impl PaneInput {
         };
         match resolution {
             Resolution::Text(bytes) => {
-                log::debug(
-                    "input.bound.text",
-                    fields! {
-                        "key" => key.key.as_str(),
-                        "mods" => key.modifiers.names().join("+"),
-                        "bytes" => bytes.len(),
-                    },
-                );
+                if log::enabled(LogLevel::Debug) {
+                    log::debug(
+                        "input.bound.text",
+                        fields! {
+                            "key" => key.key.as_str(),
+                            "mods" => key.modifiers.names().join("+"),
+                            "bytes" => bytes.len(),
+                        },
+                    );
+                }
                 self.send_event(InputEvent::Bytes(bytes));
                 true
             }
             Resolution::Action(_) => {
-                log::debug(
-                    "input.bound",
-                    fields! {
-                        "key" => key.key.as_str(),
-                        "mods" => key.modifiers.names().join("+"),
-                    },
-                );
+                if log::enabled(LogLevel::Debug) {
+                    log::debug(
+                        "input.bound",
+                        fields! {
+                            "key" => key.key.as_str(),
+                            "mods" => key.modifiers.names().join("+"),
+                        },
+                    );
+                }
                 false
             }
             Resolution::Unbound => {
                 let key = as_alt.unwrap_or_else(|| key.clone());
-                log::debug(
-                    "input.key",
-                    fields! {
-                        "key" => key.key.as_str(),
-                        "mods" => key.modifiers.names().join("+"),
-                        "action" => key.action.as_str(),
-                    },
-                );
+                if log::enabled(LogLevel::Debug) {
+                    log::debug(
+                        "input.key",
+                        fields! {
+                            "key" => key.key.as_str(),
+                            "mods" => key.modifiers.names().join("+"),
+                            "action" => key.action.as_str(),
+                        },
+                    );
+                }
                 self.send_event(InputEvent::Key { key, option_as_alt });
                 true
             }

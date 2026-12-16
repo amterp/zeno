@@ -77,6 +77,10 @@ impl<K: Ord + Clone, V> Ordered<K, V> {
         self.ordered().map(|(_, value)| value)
     }
 
+    pub(super) fn values_by_key(&self) -> impl ExactSizeIterator<Item = &V> {
+        self.held.values().map(|(_, value)| value)
+    }
+
     /// Every key, in the order they arrived, so a caller walking both sees one order.
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.ordered().map(|(key, _)| key)

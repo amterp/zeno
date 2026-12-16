@@ -505,6 +505,10 @@ impl Mirror {
         self.panes.values()
     }
 
+    pub(crate) fn panes_by_id(&self) -> impl ExactSizeIterator<Item = &Pane> {
+        self.panes.values_by_key()
+    }
+
     pub fn tab(&self, id: &TabId) -> Option<&Tab> {
         self.tabs.get(id)
     }

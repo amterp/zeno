@@ -604,46 +604,22 @@ impl Roster {
                     .into_iter()
                     .enumerate()
                     .map(|(at, (daemon, pane))| {
-                        let key = PaneKey::new(&daemon, &pane.id);
-                        let label = pane_label(pane);
-                        RosterPane {
-                            show_in_sidebar: pane.show_in_sidebar,
-                            kind: roster_kind(pane),
-                            floating: mirror(&daemon)
-                                .and_then(|held| held.tab(&pane.tab))
-                                .and_then(|tab| {
-                                    tab.copy.floating.iter().enumerate().find(|(_, float)| {
-                                        float.daemon.is_none() && float.pane == pane.id
-                                    })
+                        let mut row = pane_row(&daemon, pane, at + 1, false);
+                        row.on_screen = showing.contains(&row.key);
+                        row.zoom_selected = composition.zoom_selection.contains(&pane.id);
+                        row.floating = mirror(&daemon)
+                            .and_then(|held| held.tab(&pane.tab))
+                            .and_then(|tab| {
+                                tab.copy.floating.iter().enumerate().find(|(_, float)| {
+                                    float.daemon.is_none() && float.pane == pane.id
                                 })
-                                .map(|(stack_index, float)| crate::floating::Placement {
-                                    bounds: float.bounds,
-                                    minimized: float.minimized,
-                                    stack_index,
-                                }),
-                            place: 0,
-                            place_in_tab: at + 1,
-                            subtitle: pane_subtitle(pane, &label),
-                            label,
-                            given_name: given_name(pane.name.as_deref()),
-                            color: pane.color.clone(),
-                            name: pane_name(pane).map(str::to_string),
-                            callsign: pane_callsign(pane).map(str::to_string),
-                            beside_callsign: pane_beside_callsign(pane),
-                            directory: pane.cwd.clone(),
-                            on_screen: showing.contains(&key),
-                            compactable: pane.compactable,
-                            clearable: pane.clearable,
-                            agent: detected_harness(pane),
-                            resumes_as: resumes_as(pane),
-                            quiet: pane.quiet,
-                            parent: pane.parent.clone(),
-                            under: None,
-                            helper_order: 0,
-                            helpers_open: false,
-                            zoom_selected: composition.zoom_selection.contains(&pane.id),
-                            key,
-                        }
+                            })
+                            .map(|(stack_index, float)| crate::floating::Placement {
+                                bounds: float.bounds,
+                                minimized: float.minimized,
+                                stack_index,
+                            });
+                        row
                     })
                     .collect();
                 // A tab spanning two machines holds its name on each, and the part with the
@@ -680,7 +656,7 @@ impl Roster {
                 RosterMachine {
                     id: daemon.id.clone(),
                     health: held.map_or(Health::Disconnected, Mirror::health),
-                    panes: held.map_or(0, |held| held.panes().count()),
+                    panes: held.map_or(0, |held| held.panes_by_id().len()),
                     restarted: held
                         .filter(|held| held.restart_outstanding())
                         .and_then(Mirror::last_restart)
@@ -693,8 +669,10 @@ impl Roster {
         let mut hidden = hidden_tabs(composition, &mirror);
         nest_helpers(&mut tabs, &mut hidden, &window_floating, &mirror);
         let helper_order = helper_order(composition, &mirror);
-        for pane in tabs.iter_mut().chain(hidden.iter_mut()).flat_map(|tab| &mut tab.panes) {
-            pane.helper_order = helper_order.get(pane.key.pane.as_str()).copied().unwrap_or(0);
+        if !helper_order.is_empty() {
+            for pane in tabs.iter_mut().chain(hidden.iter_mut()).flat_map(|tab| &mut tab.panes) {
+                pane.helper_order = helper_order.get(pane.key.pane.as_str()).copied().unwrap_or(0);
+            }
         }
 
         number_tabs(&mut tabs);
@@ -910,7 +888,7 @@ fn hidden_tabs<'a>(
             let tab = &mut hidden[at];
             tab.daemons.push(daemon.id.clone());
             for pane in panes {
-                tab.panes.push(unplaced_pane(&daemon.id, pane, tab.panes.len() + 1, false));
+                tab.panes.push(pane_row(&daemon.id, pane, tab.panes.len() + 1, false));
             }
         }
     }
@@ -926,7 +904,7 @@ impl RosterPane {
     }
 
     pub fn quick_terminal(daemon: &DaemonId, pane: &Pane, visible: bool) -> RosterPane {
-        let mut row = unplaced_pane(daemon, pane, 0, visible);
+        let mut row = pane_row(daemon, pane, 0, visible);
         row.label = "Quick Terminal".to_string();
         row
     }
@@ -937,19 +915,16 @@ impl RosterPane {
         pane: &Pane,
         placement: crate::floating::Placement,
     ) -> RosterPane {
-        let mut row = unplaced_pane(daemon, pane, 0, !placement.minimized);
+        let mut row = pane_row(daemon, pane, 0, !placement.minimized);
         row.floating = Some(placement);
         row
     }
 }
 
-fn unplaced_pane(
-    daemon: &DaemonId,
-    pane: &Pane,
-    place_in_tab: usize,
-    on_screen: bool,
-) -> RosterPane {
-    let label = pane_label(pane);
+fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool) -> RosterPane {
+    let beside_callsign = pane_beside_callsign(pane);
+    let label =
+        label_with_callsign(pane, &beside_callsign).unwrap_or_else(|| beside_callsign.clone());
     RosterPane {
         show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(pane),
@@ -963,7 +938,7 @@ fn unplaced_pane(
         color: pane.color.clone(),
         name: pane_name(pane).map(str::to_string),
         callsign: pane_callsign(pane).map(str::to_string),
-        beside_callsign: pane_beside_callsign(pane),
+        beside_callsign,
         directory: pane.cwd.clone(),
         on_screen,
         compactable: pane.compactable,
@@ -993,7 +968,7 @@ fn helper_order<'a>(
     for daemon in composition.daemons() {
         let Some(held) = mirror(&daemon.id) else { continue };
         let tabs: BTreeSet<_> =
-            held.panes().filter(|pane| pane.parent.is_some()).map(|pane| &pane.tab).collect();
+            held.panes_by_id().filter(|pane| pane.parent.is_some()).map(|pane| &pane.tab).collect();
         for tab in tabs {
             helpers.extend(
                 ordered_panes(held, tab)
@@ -1063,6 +1038,14 @@ fn nest_helpers<'a>(
     window_floating: &[RosterPane],
     mirror: &impl Fn(&DaemonId) -> Option<&'a Mirror>,
 ) {
+    if !tabs
+        .iter()
+        .chain(hidden.iter())
+        .flat_map(|tab| &tab.panes)
+        .any(|pane| pane.parent.is_some())
+    {
+        return;
+    }
     let under: BTreeMap<PaneId, PaneId> = {
         // A pane floating over the window is on its screen as much as one in a tab.
         let shown: BTreeSet<&PaneId> = tabs
@@ -1154,7 +1137,11 @@ fn tab_name(tab: &crate::mirror::backend::Tab) -> Option<&str> {
 
 /// Trims a backend's answer and reads blank as absent, so "has a name" is one question.
 fn given_name(name: Option<&str>) -> Option<String> {
-    name.map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
+    trimmed_name(name).map(str::to_string)
+}
+
+fn trimmed_name(name: Option<&str>) -> Option<&str> {
+    name.map(str::trim).filter(|name| !name.is_empty())
 }
 
 /// The command a pane's agent would be restarted with, for a person to read rather than to run:
@@ -1213,18 +1200,18 @@ fn tab_panes<'a>(
 /// nobody has described yet is not a reason to hide them (`architecture.md`, a tree that
 /// disagrees with its tab is not an arrangement).
 fn ordered_panes<'a>(mirror: &'a Mirror, tab: &TabId) -> Vec<&'a Pane> {
-    let held: Vec<&Pane> = mirror.panes_in_tab(tab).collect();
-    let Some(layout) = mirror.tab(tab) else { return held };
+    let in_arrival_order = || mirror.panes_in_tab(tab).collect();
+    let Some(layout) = mirror.tab(tab) else { return in_arrival_order() };
     let arranged = layout.local_members();
-    if arranged.len() != held.len() {
-        return held;
+    if arranged.len() != mirror.panes_by_id().filter(|pane| &pane.tab == tab).count() {
+        return in_arrival_order();
     }
-    let mut ordered = Vec::with_capacity(held.len());
+    let mut ordered = Vec::with_capacity(arranged.len());
     for id in arranged {
-        match held.iter().find(|pane| &pane.id == id) {
-            Some(pane) => ordered.push(*pane),
-            None => return held,
-        }
+        let Some(pane) = mirror.pane(id).filter(|pane| &pane.tab == tab) else {
+            return in_arrival_order();
+        };
+        ordered.push(pane);
     }
     ordered
 }
@@ -1252,11 +1239,12 @@ fn ordered_panes<'a>(mirror: &'a Mirror, tab: &TabId) -> Vec<&'a Pane> {
 /// about the work and those are what tell fifteen rows apart.
 pub fn pane_label(pane: &Pane) -> String {
     let beside = pane_beside_callsign(pane);
-    match pane_callsign(pane).filter(|_| given_name(pane.name.as_deref()).is_none()) {
-        Some(callsign) if beside.is_empty() => callsign.to_string(),
-        Some(callsign) => format!("{callsign} · {beside}"),
-        None => beside,
-    }
+    label_with_callsign(pane, &beside).unwrap_or(beside)
+}
+
+fn label_with_callsign(pane: &Pane, beside: &str) -> Option<String> {
+    let callsign = pane_callsign(pane).filter(|_| trimmed_name(pane.name.as_deref()).is_none())?;
+    Some(if beside.is_empty() { callsign.to_string() } else { format!("{callsign} · {beside}") })
 }
 
 /// What a row draws beside the callsign. An unnamed pane uses its canvas title, conversation
@@ -1280,7 +1268,11 @@ pub fn pane_beside_callsign(pane: &Pane) -> String {
     if pane_callsign(pane).is_some() && pane.cwd.trim_end_matches('/').is_empty() {
         return harness.unwrap_or_default().to_string();
     }
-    format!("{}{}", pane_directory(pane), harness_suffix(pane))
+    let directory = pane_directory(pane);
+    match harness {
+        Some(agent) => format!("{directory} · {agent}"),
+        None => directory.to_string(),
+    }
 }
 
 /// A pane's callsign, if it has one.
@@ -1292,20 +1284,12 @@ fn pane_callsign(pane: &Pane) -> Option<&str> {
 /// own reading of a record (`zeno_daemon_proto::Pane::name`)
 /// says the same, which it has to: a name is an address.
 pub fn pane_name(pane: &Pane) -> Option<&str> {
-    pane.name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .or_else(|| pane.callsign.as_deref().filter(|word| !word.is_empty()))
+    trimmed_name(pane.name.as_deref()).or_else(|| pane_callsign(pane))
 }
 
 fn pane_directory(pane: &Pane) -> &str {
     let directory = pane.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
     if directory.is_empty() { pane.id.as_str() } else { directory }
-}
-
-fn harness_suffix(pane: &Pane) -> String {
-    detected_harness(pane).map_or_else(String::new, |agent| format!(" · {agent}"))
 }
 
 /// The harness detected in a pane, when its daemon has named one.
