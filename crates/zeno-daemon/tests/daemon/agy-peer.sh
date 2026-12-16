@@ -91,7 +91,8 @@ while read -r action sequence conversation command; do
             frame=compacting
             ;;
         carry-on)
-            printf '%s\t%s\n' "$frame" "$action" >> "$work/queued-prompts"
+            printf '%s\t%s %s\n' "$frame" "$action" "$sequence" >> "$work/queued-prompts"
+            if [ "$sequence" = immediate ]; then frame=working; fi
             ;;
         /rename)
             if [ "${1-}" = startup-prompt-test ]; then

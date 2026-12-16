@@ -367,7 +367,11 @@ fn second_look<L: Line>(
         AtPrompt::Holds(_) => Second::Ended(format!("its prompt holds more than the {}", L::NOUN)),
         // Its screen at work while its state is not yet: an agent's idle report outranks its
         // screen until the screen has said otherwise for a moment longer than this look waits.
-        AtPrompt::Not(Unseen::AtWork, _) if taken_at_work => Second::Taken,
+        AtPrompt::Not(Unseen::AtWork, _)
+            if taken_at_work || (typed.queued_at_work && output_seq != typed.output_seq) =>
+        {
+            Second::Taken
+        }
         AtPrompt::Not(Unseen::AtWork, _) if typed.queued_at_work => {
             pending("the compaction queue did not show whether it took the prompt")
         }
