@@ -61,7 +61,11 @@ fn json_stream_matches_the_recording() {
     let source = Some(api::Source { daemon: "d1".into(), instance: 7 });
     let linked = Some(api::Source { daemon: "d2".into(), instance: 8 });
     let snapshot = recorded_snapshot(epoch, through, source.as_ref(), linked.as_ref());
-    let pane = api::Pane { harness: Some("sprocket".into()), ..sample_pane() };
+    let pane = api::Pane {
+        harness: Some("sprocket".into()),
+        show_in_sidebar: Some(false),
+        ..sample_pane()
+    };
     let events = [
         PaneAppeared(api::PaneAppeared {
             pane: Some(Box::new(api::Pane { name: None, ..pane.clone() })),
