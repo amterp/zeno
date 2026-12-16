@@ -2,7 +2,7 @@
 // zeno_api.proto to. A copy, never edited by hand; zeno_api.proto's header says when it is
 // replaced.
 //
-// Version: 0.12
+// Version: 0.13
 //
 // Zeno's API for other programs, served by zeno-daemon (MIP-10).
 //
@@ -1022,8 +1022,9 @@ enum CanvasKind {
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
   // Since 0.11. A page on the web: `body` is its URL, which a window loads in the canvas. The
-  // daemon does not read `open_urls` or `canvas_policy` from config.toml, so a client decides
-  // for itself whether to make one.
+  // window pushes `open_urls` to the daemon, which refuses new URL creates and writes with
+  // POLICY when `open_urls = "deny"`; the daemon does not read `canvas_policy` from config.toml,
+  // which each window enforces when loading the page.
   CANVAS_KIND_URL = 4;
 }
 
@@ -1034,6 +1035,33 @@ message CanvasWritten {
 message CanvasRead {
   uint64 revision = 1;
   CanvasDocument document = 2;
+  // Since 0.13. Absent until a window reports on this revision of an HTML canvas.
+  CanvasScriptErrors script_errors = 3;
+  // Since 0.13. For a URL canvas, the address stored in document.body.
+  optional string url = 4;
+}
+
+// Since 0.13. An empty list means the window reported no errors.
+message CanvasScriptErrors {
+  // At most 20 distinct errors, oldest first.
+  repeated CanvasScriptError errors = 1;
+  bool truncated = 2;
+}
+
+message CanvasScriptError {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PARSE = 1;
+    KIND_EXCEPTION = 2;
+    KIND_REJECTION = 3;
+  }
+  Kind kind = 1;
+  string message = 2;
+  // One-based position in the script, or zero when unavailable.
+  uint32 line = 3;
+  uint32 column = 4;
+  // The script URL, or empty for the canvas document itself.
+  string source = 5;
 }
 
 // What a pane.new made.
@@ -1051,6 +1079,7 @@ message MadePane {
 message SendToPane {
   // The pane's id.
   string pane = 1;
+  // A line exceeding the receiving terminal's canonical input limit refuses the entire send.
   string text = 2;
   // Keys pressed after the text as keystrokes rather than pasted, so a dialog or menu reads
   // them, each named as a keybinding in Zeno's config is: "down", "esc", "shift+tab",

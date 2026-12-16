@@ -2,7 +2,7 @@
 // zeno-daemon-proto holds zeno_daemon.proto to. A copy, never edited by hand;
 // zeno_daemon.proto's header says when it is replaced.
 //
-// Version: 1.24
+// Version: 1.25
 //
 // What Zeno says to zeno-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -19,8 +19,9 @@
 // the daemon answers with a HelloAnswer before anything else. There are five kinds:
 //
 // - control, one per app per daemon: Request in, ControlMessage (answers and events) out;
-// - input, one per app per daemon: InputEvent in, nothing out. Never acknowledged, and never
-//   queued behind a large answer on the control connection;
+// - input, one per app per daemon: InputEvent in, optional InputWritten out. The client sends
+//   without waiting for keystrokes, and `pane send` answers travel on the same connection as
+//   the input that precedes them;
 // - stream, one per bridge: StreamRequest in, StreamMessage out, for one pane's bytes;
 // - peer, one per pair of linked daemons on different machines: PeerFrame both ways, so that
 //   either can call the other over a connection only one of them could dial;
@@ -276,6 +277,8 @@ message SessionRequest {
     ReopenAt reopen_at = 260;
     // Since 1.24. Read the source and registrations of a loaded plugin.
     ShowPlugin show_plugin = 261;
+    // Since 1.25. Sets whether the public API accepts new URL documents for canvases.
+    SetOpenUrls set_open_urls = 262;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1308,6 +1311,11 @@ message SetResumeAgents {
 // Since 1.22.
 message SetPersistScrollback {
   bool persist = 1;
+}
+
+// Since 1.25.
+message SetOpenUrls {
+  bool allowed = 1;
 }
 
 // Whether this daemon, and the `zeno` commands run on its machine, record which of Zeno's
@@ -4362,10 +4370,12 @@ message Settings {
   optional bool persist_scrollback = 13;
   // Since 1.23. Absent: no app has said yet, and nothing is recorded until one does.
   optional SetTelemetry telemetry = 14;
+  // Since 1.25. Absent: allowed.
+  optional bool open_urls = 15;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Input: client to daemon, never answered
+// Input
 
 // A keystroke, click or paste for one pane. The daemon encodes it against the pane's own
 // terminal modes and is the only writer to the pane's PTY.
@@ -4379,7 +4389,12 @@ message InputEvent {
     Send send = 6;
     Focus focus = 7;
     Perform perform = 8;
+    // Since 1.25. Answers after the daemon tries to queue the send, like a control send.
+    AnsweredSend answered_send = 10;
   }
+  // Since 1.25. Request a receipt carrying this client monotonic timestamp. The daemon echoes
+  // it after the first successful PTY write, or after performing a terminal reset.
+  optional uint64 sent_at_ns = 9;
 
   // The event libghostty carries for a key.
   message Key {
@@ -4441,6 +4456,13 @@ message InputEvent {
     repeated string keys = 3;
   }
 
+  // Since 1.25. Carries an immediate send that must stay in order with keyboard input.
+  message AnsweredSend {
+    uint64 request_id = 1;
+    Send send = 2;
+    bool check_canonical = 3;
+  }
+
   // Focus in or out, reported to a program that asked (mode 1004).
   message Focus {
     bool focused = 1;
@@ -4475,6 +4497,14 @@ enum OptionAsAlt {
   OPTION_AS_ALT_ALWAYS = 2;
   OPTION_AS_ALT_LEFT = 3;
   OPTION_AS_ALT_RIGHT = 4;
+}
+
+// Since 1.25. Sent on the same input connection that requested the receipt.
+message InputWritten {
+  string pane = 1;
+  uint64 sent_at_ns = 2;
+  // Since 1.25. When present, this is a send answer and sent_at_ns is unused.
+  Answer send_answer = 3;
 }
 
 enum KeyAction {
