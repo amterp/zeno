@@ -1,7 +1,7 @@
 id = "harness-directory-sync"
 question = "How do a person's harness directories reach the SSH machines a window attaches, and how do they sit beside that machine's own?"
 tags = ["harnesses", "detection", "ssh", "config"]
-paths = ["crates/zeno-daemon-client/src/harness_sync.rs", "crates/zeno-daemon/src/machine_links.rs", "crates/zeno-detect/src/manifests.rs", "crates/zeno-core/src/config.rs"]
+paths = ["crates/zeno-daemon-client/src/directory_sync.rs", "crates/zeno-daemon/src/machine_links.rs", "crates/zeno-detect/src/manifests.rs", "crates/zeno-core/src/config.rs"]
 
 [[revisions]]
 id = "ggkl79wa"

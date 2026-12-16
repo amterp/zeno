@@ -1,7 +1,7 @@
 id = "open-urls-setting"
 question = "Can a user disable zeno open URL launches from panes and attached SSH machines?"
 tags = ["config", "security", "ssh", "open-url"]
-paths = ["crates/zeno-core/src/config.rs", "crates/zeno-seam/src/handler.rs", "crates/zeno-seam/src/session.rs", "docs/configuration.md", "docs/cli/limits.md", "docs/cli/ssh.md", "docs/cli/packages.md"]
+paths = ["crates/zeno-core/src/config.rs", "crates/zeno-seam/src/handler.rs", "crates/zeno-seam/src/session/", "docs/configuration.md", "docs/cli/limits.md", "docs/cli/ssh.md", "docs/cli/packages.md"]
 
 [[revisions]]
 id = "qvkqlfu9"

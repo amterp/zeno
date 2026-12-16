@@ -1,7 +1,7 @@
 id = "floating-spanning-layout"
 question = "How do spanning tabs reconcile floating panes?"
 tags = ["daemon", "panes", "layout"]
-paths = ["crates/zeno-core/src/spanning.rs", "crates/zeno-seam/src/session.rs", "proto/zeno_daemon.proto"]
+paths = ["crates/zeno-core/src/spanning.rs", "crates/zeno-seam/src/session/", "proto/zeno_daemon.proto"]
 
 [[revisions]]
 id = "zq55jksi"

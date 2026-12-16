@@ -1,7 +1,7 @@
 id = "scheduled-wake-delivery"
 question = "What does a scheduled wake follow, and when will it try to deliver a prompt?"
 tags = ["lua", "plugins", "wake", "timers"]
-paths = ["plugins/wake/init.lua", "docs/lua-plugins.md"]
+paths = ["docs/lua-plugins.md"]
 
 [[revisions]]
 id = "ldfzwgog"
