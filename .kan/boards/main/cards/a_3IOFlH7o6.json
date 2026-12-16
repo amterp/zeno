@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IOcNZCH1",
       "body": "2026-12-16: agent-approved - clear defect fix (reproduced in 0.35.0 run log); overturns no owner decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797427999498
+    },
+    {
+      "id": "c_3IPDLun8x",
+      "body": "Landed in aa484530c: added optional InputWritten receipt on daemon protocol 1.25 so the 10s painting watchdog arms only after bytes actually write to the PTY (preserving Kitty mode, restoring moved-tab paint tracking, and keeping unread-input full-PTY diagnostics; \u003c=1.24 daemons keep queue-based fallback). Reviewed and re-reviewed by Claude Opus medium; ./dev --changed passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797429420740
     }
   ],
   "created_at_millis": 1797427130191,
   "creator": "Alexander Terp",
   "description": "Spotted in Zeno 0.35.0 right after pressing `⌘,` in a live pane running `agy`. Everything in the pane was working normally, yet the yellow warning appeared 10s later:\n\n\u003e Input reached the pane local/p2w591dkn6 over 10s ago and it has painted nothing since...\n\nFrom the run log (`~/Library/Logs/zeno/zeno-2026-12-16_07-15-33-39073.jsonl`):\n\n- `13:15:35.863Z` `input.key` `action=press key=Comma mods=super`\n- `13:15:45.866Z` `problem.raised` `key=pane:local/p2w591dkn6:painting`\n\nIn `crates/zeno-core/src/input/pane_input.rs`, an unbound key press (including `super`-modified keys like `⌘,`) calls `self.deliver(event)`, which arms the 10s `painting` watchdog even if the key encodes to zero bytes on the daemon or produces no terminal output.\n\nThe watchdog should not fire on key events that never actually write bytes to the PTY (such as unbound `super` chords that libghostty-vt drops).",
   "id": "a_3IOFlH7o6",
-  "position": "a0",
+  "position": "Yxf",
   "provenance": "agent-approved",
   "title": "core: False-positive 'stopped painting' warning after unbound Cmd shortcut",
   "type": "bug",
-  "updated_at_millis": 1797427999752,
+  "updated_at_millis": 1797429421068,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797427130191},
-    {"field":"column","value":"in-progress","at":1797427999752}
+    {"field":"column","value":"in-progress","at":1797427999752},
+    {"field":"column","value":"review","at":1797429421068}
   ]
 }
