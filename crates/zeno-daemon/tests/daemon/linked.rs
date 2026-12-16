@@ -1324,6 +1324,46 @@ fn a_post_to_a_pane_on_the_linked_machine_rings_it_there() {
     assert_eq!(msg_answer(&refused).refusal, "no_such_participant", "{}", refused.answer.reason);
 }
 
+#[test]
+fn a_qualified_remote_pane_id_stops_taking_posts_when_it_closes() {
+    let (near, far) = (daemon(), Daemon::start_detecting());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    let builder = named("builder");
+    join(&mut near_control, &builder, "builder", "review");
+    expect(
+        &mut far_control,
+        msg(
+            &in_pane("p1"),
+            Asked::Join(msg_request::Join { name: None, group: Some("review".to_string()) }),
+        ),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut far_control,
+        post(&in_pane("p1"), Some("review"), &[], "review ready"),
+        proto::Outcome::Done,
+    );
+    read(&mut near_control, &builder);
+    expect(
+        &mut near_control,
+        post(&builder, Some("review"), &["p1@far"], "thanks"),
+        proto::Outcome::Done,
+    );
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+
+    let late = post(&builder, Some("review"), &["p1@far"], "too late");
+    let refused = expect(&mut near_control, late, proto::Outcome::Refused);
+    assert_eq!(msg_answer(&refused).refusal, "no_such_participant");
+
+    let log = Asked::Log(msg_request::Log { group: "review".to_string(), ..Default::default() });
+    let history = expect(&mut near_control, msg(&builder, log), proto::Outcome::Done);
+    assert_eq!(messages_of(&history), ["review p1@far: review ready", "review builder: thanks"]);
+}
+
 /// A post to a pane on the linked machine whose wake waits there says so, as it does for a pane
 /// here: what the wake waits for, and what the agent is doing.
 #[test]

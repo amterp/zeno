@@ -2261,6 +2261,7 @@ fn posting(
     let operation = post.operation.clone().map(operation_from);
     // A program's repeat is answered before anything that could refuse it, a handoff included:
     // a post that happened is never told it did not.
+    let mut sent = false;
     if let Some(operation) = &operation {
         let repeat = shared.messages().service.repeat(operation, now_ms());
         match repeat {
@@ -2268,7 +2269,8 @@ fn posting(
                 let posted = msg_answer::Posted { group, seq, already: true, ..Default::default() };
                 return answered(String::new(), Answer::Posted(posted));
             }
-            Ok(_) => {}
+            Ok(Some(Repeat::Sent(_))) => sent = true,
+            Ok(None) => {}
             Err(refusal) => return refused("", &refusal),
         }
     }
@@ -2277,6 +2279,9 @@ fn posting(
         Err(reason) => return refused("", &reason),
     };
     let post = resolved.as_ref().unwrap_or(post);
+    if !sent && let Err(reason) = validate_remote_recipients(shared, panes, &post.to) {
+        return refused("", &reason);
+    }
     let routed = finding(shared, panes, &post.to, |found| {
         let mut messages = shared.messages();
         if messages.handing_over {
@@ -2504,7 +2509,7 @@ fn finding<T>(
         if !asked.insert(name.clone()) {
             return Err(refusal);
         }
-        let Whom { found: there, renamed, canvas } = whom(shared, name)?;
+        let Whom { found: there, renamed, canvas, .. } = whom(shared, name)?;
         if there.is_empty() {
             if let Some(canvas) = canvas {
                 return Err(canvas);
@@ -2524,6 +2529,7 @@ pub(crate) struct Whom {
     /// ([`zeno_msg::renamed_on`]).
     pub(crate) renamed: Vec<String>,
     canvas: Option<Refusal>,
+    absent: bool,
 }
 
 /// A refusal of a name nobody here goes by, with the panes linked machines said went by it
@@ -2559,6 +2565,7 @@ pub(crate) fn whom(shared: &Shared, name: &str) -> Result<Whom, Refusal> {
         let (settle, _) = peer::call_away(shared, &away);
         match settle.result {
             Ok(Settled::Named(Some(there))) => whom.found.push(there),
+            Ok(Settled::Named(None)) => whom.absent = true,
             Err(Refusal::WhichParticipant { candidates, .. }) => whom.found.extend(candidates),
             Err(shadowed @ Refusal::Shadowed { .. }) => return Err(shadowed),
             Err(Refusal::AddressedCanvas { name }) => {
@@ -2573,6 +2580,34 @@ pub(crate) fn whom(shared: &Shared, name: &str) -> Result<Whom, Refusal> {
         }
     }
     Ok(whom)
+}
+
+/// A cached member can outlive its pane. Only its own daemon can still answer for its address.
+fn validate_remote_recipients(
+    shared: &Shared,
+    panes: &Panes,
+    recipients: &[String],
+) -> Result<(), Refusal> {
+    for name in recipients {
+        let Some((_, machine)) = zeno_msg::split_machine(name) else { continue };
+        if zeno_msg::is_human(name)
+            || panes.pane_named(name).is_some()
+            || shared.peers.to(machine).is_none()
+        {
+            continue;
+        }
+        let whom = whom(shared, name)?;
+        if let Some(canvas) = whom.canvas {
+            return Err(canvas);
+        }
+        if whom.found.is_empty() && (whom.absent || !whom.renamed.is_empty()) {
+            return Err(with_renamed(
+                Refusal::NoSuchParticipant { name: name.clone() },
+                whom.renamed,
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn between_on_linked_machines(
