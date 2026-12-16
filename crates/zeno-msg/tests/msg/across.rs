@@ -3216,6 +3216,8 @@ fn a_join_through_another_machine_says_when_it_took_over_a_name() {
 fn a_rename_while_a_groups_home_is_unreachable_reaches_it_when_the_link_returns() {
     for restarting in [false, true] {
         let (mut wire, agent) = devenv_pane_in_a_laptop_group();
+        wire.post(Side::Laptop, &session("director"), Some("review"), &[], "unread").unwrap();
+        let place = wire.devenv.participant("p9").unwrap().cursors["review@lap"];
         wire.cut();
         let now = wire.tick();
         let (devenv, sessions) = wire.split(Side::Devenv);
@@ -3232,7 +3234,8 @@ fn a_rename_while_a_groups_home_is_unreachable_reaches_it_when_the_link_returns(
         assert_eq!(members_on(&wire, Side::Devenv, "review@lap"), ["director@lap", "tracer"]);
         let tracer = wire.devenv.participant("tracer").unwrap();
         assert!(tracer.folds_owed.is_empty(), "asked once: {:?}", tracer.folds_owed);
-        assert!(tracer.cursors.contains_key("review@lap"), "the pane's place is the name's");
+        assert_eq!(tracer.cursors["review@lap"], place, "the pane's place is the name's");
+        assert_eq!(wire.read(Side::Devenv, &agent, None), ["review@lap director@lap: unread"]);
     }
 }
 

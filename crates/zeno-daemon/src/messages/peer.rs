@@ -841,8 +841,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
     over_link::follow(shared, link);
     let (link, shared) = (Arc::clone(link), Arc::clone(shared));
     let _ = std::thread::Builder::new().name("peer-refetch".to_string()).spawn(move || {
-        refold(&shared, &link);
-        refetch(&shared, &link);
+        catch_up(&shared, &link);
         let kept = shared.messages().service.kept_for_members_at(&link.peer.name);
         tell(&shared, &kept);
         super::banner_answers::ask(&shared, &link.peer.name);
@@ -959,22 +958,44 @@ pub(super) fn banner_answers(
     }
 }
 
-/// Sends the machine at the other end the joins owed it for panes folded into names while it
-/// could not be asked. First, since each answer catches its group's copy up as a refetch would,
-/// and a refetch first would find the name in no group there and let go of its place.
+/// Retries the joins and leaves owed to this peer. A failed connection leaves the rest for
+/// the next link instead of waiting for each one to time out.
 fn refold(shared: &Shared, link: &Link) {
     let owed = shared.messages().service.folds_owed_to(&link.peer.name);
-    for away in owed {
-        super::send_fold(shared, &away);
+    for away in &owed {
+        if link.is_closed() {
+            break;
+        }
+        let (settle, holding) = settle_with(shared, link, away, None, false);
+        super::fold_answered(shared, away, settle, holding);
     }
 }
 
-/// Refetches every group this daemon replicates from the machine at the other end: a link that
-/// comes up may follow a restart here, which kept no replica, or a cut, which kept some behind.
-fn refetch(shared: &Shared, link: &Link) {
+fn catch_up(shared: &Shared, link: &Link) {
+    let owed = shared.messages().service.folds_owed_to(&link.peer.name);
+    let joining: HashSet<_> = owed
+        .iter()
+        .filter(|away| matches!(away.call, Call::Join { .. }))
+        .map(|away| away.call.group())
+        .collect();
+    // A fold's join reply catches up its own group after the home accepts the name. Fetch
+    // other groups first, and check the folded groups at the end in case a reply was lost.
+    refetch(shared, link, |group| !joining.contains(group));
+    refold(shared, link);
+    if !joining.is_empty() {
+        refetch(shared, link, |group| joining.contains(group));
+    }
+}
+
+fn refetch(shared: &Shared, link: &Link, include: impl Fn(&str) -> bool) {
     let replicas = shared.messages().service.replicas_of(&link.peer.name);
     for (group, head) in replicas {
-        let _ = fetch(shared, link, &group, head);
+        if link.is_closed() {
+            break;
+        }
+        if include(&group) {
+            let _ = fetch(shared, link, &group, head);
+        }
     }
 }
 
@@ -992,7 +1013,7 @@ fn fetch(
     loop {
         let call = Call::Since { group: group.to_string(), after: head };
         let away = Away { machine: link.peer.name.clone(), call };
-        let (settle, holding) = settle_with(shared, link, &away, None);
+        let (settle, holding) = settle_with(shared, link, &away, None, true);
         rang.add(super::ring(shared, holding));
         reached.extend(settle.applied.reached);
         match (settle.result, settle.applied.more) {
@@ -1025,7 +1046,7 @@ fn call_away_for(shared: &Shared, away: &Away, caller: Option<&Caller>) -> (Sett
     let Some(link) = shared.peers.to(&away.machine) else {
         return (unreachable(away), Holding::default());
     };
-    settle_with(shared, &link, away, caller)
+    settle_with(shared, &link, away, caller, true)
 }
 
 /// The group and number of a post at the home it was sent to, which is asked and makes none. None
@@ -1051,6 +1072,7 @@ fn settle_with(
     link: &Link,
     away: &Away,
     joining: Option<&Caller>,
+    fetch_if_unanswered: bool,
 ) -> (Settle, Holding) {
     let posts = matches!(away.call, Call::Post { .. } | Call::Zeno { .. });
     let patience = if posts { POSTING } else { CALLING };
@@ -1090,7 +1112,7 @@ fn settle_with(
             if let Some(caller) = joining {
                 rename_unanswered(shared, away, caller);
             }
-            return (unanswered(shared, link, away), Holding::default());
+            return (unanswered(shared, link, away, fetch_if_unanswered), Holding::default());
         }
         Err(error) => {
             log::warn(
@@ -1200,13 +1222,15 @@ fn misnamed(machine: &str, refusal: &Refusal) {
 }
 
 /// A change sent to `away`'s machine that was never answered: the replica may lack it, so it
-/// says so until it is fetched, which is tried at once in case only the one reply was lost.
-fn unanswered(shared: &Shared, link: &Link, away: &Away) -> Settle {
+/// says so until it is fetched. Ordinary calls try at once in case only the reply was lost.
+fn unanswered(shared: &Shared, link: &Link, away: &Away, fetch_now: bool) -> Settle {
     let group = format!("{}@{}", away.call.group(), away.machine);
     shared.messages().service.unanswered(&group);
-    let head = shared.messages().service.replicas_of(&away.machine);
-    let head = head.iter().find(|(base, _)| base == away.call.group()).map_or(0, |(_, at)| *at);
-    fetch(shared, link, away.call.group(), head);
+    if fetch_now && !link.is_closed() {
+        let head = shared.messages().service.replicas_of(&away.machine);
+        let head = head.iter().find(|(base, _)| base == away.call.group()).map_or(0, |(_, at)| *at);
+        fetch(shared, link, away.call.group(), head);
+    }
     let machine = away.machine.clone();
     Settle {
         result: Err(Refusal::Unanswered { group, machine }),

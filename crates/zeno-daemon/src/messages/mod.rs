@@ -2058,30 +2058,29 @@ fn send_folded(shared: &Arc<Shared>) {
     };
     peer::tell(shared, &folded.tell);
     for away in folded.away {
-        send_fold(shared, &away);
+        let (settle, holding) = peer::call_away(shared, &away);
+        fold_answered(shared, &away, settle, holding);
     }
 }
 
-/// Asks a group's home to put a name in the place of the pane it was folded in from. One that
-/// cannot be reached is asked again when the link to it comes up.
-pub(super) fn send_fold(shared: &Shared, away: &Away) {
-    let (settle, holding) = peer::call_away(shared, away);
+fn fold_answered(shared: &Shared, away: &Away, settle: zeno_msg::Settle, holding: Holding) {
     ring(shared, holding);
     match settle.result {
         Ok(_) => {}
         Err(refusal @ (Refusal::Unreachable { .. } | Refusal::Unanswered { .. })) => {
-            let zeno_msg::Call::Join { name, was, .. } = &away.call else { return };
-            log::info(
-                "msg.fold.owed",
-                fields! {
-                    "machine" => away.machine,
-                    "group" => away.call.group(),
-                    "name" => name,
-                    "pane" => was.clone().unwrap_or_default(),
-                    "why" => words(&refusal),
-                    "then" => "asked again when the link to that machine comes up",
-                },
-            );
+            if let zeno_msg::Call::Join { name, was, .. } = &away.call {
+                log::info(
+                    "msg.fold.owed",
+                    fields! {
+                        "machine" => away.machine,
+                        "group" => away.call.group(),
+                        "name" => name,
+                        "pane" => was.clone().unwrap_or_default(),
+                        "why" => words(&refusal),
+                        "then" => "asked again when the link to that machine comes up",
+                    },
+                );
+            }
         }
         Err(refusal) => log::warn(
             "msg.fold.refused",

@@ -1805,8 +1805,15 @@ impl<S: Store> Messaging<S> {
     /// replica replayed from nothing does not let go of a member who left and came back.
     fn let_go_of(&mut self, key: &str) -> Vec<u64> {
         let members = &self.groups[key].members;
-        let gone: Vec<String> =
-            self.participants.keys().filter(|name| !members.contains(*name)).cloned().collect();
+        // The home may send entries before it knows the name that holds the pane's cursor.
+        let gone: Vec<String> = self
+            .participants
+            .iter()
+            .filter(|(name, participant)| {
+                !members.contains(*name) && !participant.folds_owed.contains_key(key)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
         let ended = gone.iter().filter_map(|name| self.let_go(name, key)).collect();
         self.drop_unheld_replica(key);
         ended
@@ -1841,9 +1848,10 @@ impl<S: Store> Messaging<S> {
             return;
         };
         let member_here = group.members.iter().any(|member| split_machine(member).is_none());
-        let left_to_read =
-            self.participants.values().any(|participant| participant.removed.contains_key(key));
-        if !member_here && !left_to_read {
+        let held_here = self.participants.values().any(|participant| {
+            participant.removed.contains_key(key) || participant.folds_owed.contains_key(key)
+        });
+        if !member_here && !held_here {
             self.groups.remove(key);
         }
     }

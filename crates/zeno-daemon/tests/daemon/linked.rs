@@ -25,7 +25,7 @@ pub(crate) const LINKING: Duration = zeno_harness::PATIENCE;
 /// of `releases` hears. With none left, frames pass.
 pub(crate) struct HoldPeerFrame {
     pub(crate) matches: fn(&proto::peer_frame::Frame) -> bool,
-    pub(crate) held: std::sync::mpsc::Sender<()>,
+    pub(crate) held: std::sync::mpsc::Sender<proto::peer_frame::Frame>,
     pub(crate) releases: std::sync::Mutex<VecDeque<std::sync::mpsc::Receiver<()>>>,
 }
 
@@ -219,14 +219,18 @@ impl zeno_harness::Pump for HoldPeerFrame {
         while let Ok(Some(frame)) =
             zeno_frame::read_frame_or_end(&mut upstream, proto::connection::LARGEST_MESSAGE)
         {
-            let held = welcomed
-                && proto::PeerFrame::decode(frame.as_slice())
-                    .is_ok_and(|frame| frame.frame.as_ref().is_some_and(self.matches));
-            let release = held.then(|| self.releases.lock().unwrap().pop_front()).flatten();
-            if let Some(release) = release {
-                let _ = self.held.send(());
-                if release.recv_timeout(LINKING).is_err() {
-                    break;
+            if welcomed
+                && let Some(held) = proto::PeerFrame::decode(frame.as_slice())
+                    .ok()
+                    .and_then(|frame| frame.frame)
+                    .filter(self.matches)
+            {
+                let release = self.releases.lock().unwrap().pop_front();
+                if let Some(release) = release {
+                    let _ = self.held.send(held);
+                    if release.recv_timeout(LINKING).is_err() {
+                        break;
+                    }
                 }
             }
             welcomed = true;
@@ -2786,6 +2790,92 @@ fn an_agent_named_while_the_link_is_down_takes_its_panes_place_once_it_is_back()
     expect(&mut far_control, post(&in_pane("p2"), Some(&there), &[], "done"), proto::Outcome::Done);
     let (messages, _) = read(&mut near_control, &named("builder"));
     assert!(messages.contains(&"review critic@far: done".to_string()), "{messages:?}");
+}
+
+#[test]
+fn an_unrelated_replica_catches_up_before_an_owed_fold_is_retried() {
+    use proto::peer_call::Call;
+    use proto::peer_frame::Frame;
+    use std::sync::{Arc, Mutex, mpsc};
+
+    let (near, far) = (daemon(), Daemon::start_detecting());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("agents")));
+    far.run_agent("p1");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    let builder = named("builder");
+    let critic = named("critic");
+    join(&mut near_control, &builder, "builder", "review");
+    let replica = join(&mut far_control, &critic, "critic", "review");
+    let posted =
+        expect(&mut near_control, post(&builder, None, &["p1"], "brief"), proto::Outcome::Done);
+    let Some(Answer::Posted(posted)) = &msg_answer(&posted).answer else { panic!("posted") };
+    let pair = posted.group.clone();
+    join(&mut near_control, &builder, "builder", "staff");
+    let members = Asked::GroupMembers(msg_request::GroupMembers {
+        group: "staff".into(),
+        add: vec!["p1".into()],
+        remove: Vec::new(),
+    });
+    expect(&mut near_control, msg(&builder, members), proto::Outcome::Done);
+    cut(holding, &mut near_log, &mut far_log, 1);
+
+    let rename = Asked::Join(msg_request::Join { name: Some("tracer".into()), group: None });
+    expect(&mut far_control, msg(&in_pane("p1"), rename), proto::Outcome::Done);
+    expect(&mut near_control, post(&builder, Some("review"), &[], "missed"), proto::Outcome::Done);
+
+    let (held, holds) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (fold, fold_held) = mpsc::channel();
+    let (later_fold, later_fold_held) = mpsc::channel();
+    let relay = zeno_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        Arc::new(HoldPeerFrame {
+            matches: |frame| match frame {
+                Frame::Call(call) => match &call.call {
+                    Some(Call::Since(since)) => since.group == "review",
+                    Some(Call::Join(join)) => join.was.is_some(),
+                    _ => false,
+                },
+                _ => false,
+            },
+            held,
+            releases: Mutex::new([released, fold_held, later_fold_held].into()),
+        }),
+    );
+    let holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let first = holds.recv_timeout(LINKING).expect("a catch-up or fold reached the link");
+    assert!(
+        matches!(&first, Frame::Call(call) if matches!(call.call, Some(Call::Since(_)))),
+        "the first call was {first:?}"
+    );
+    release.send(()).unwrap();
+    let next_fold = || match holds.recv_timeout(LINKING).expect("the fold reached the link") {
+        Frame::Call(proto::PeerCall { call: Some(Call::Join(join)), .. }) => join.group,
+        other => panic!("expected a fold, got {other:?}"),
+    };
+    let first_fold_group = next_fold();
+    let host = replica.trim_start_matches("review@");
+    assert_eq!(read(&mut far_control, &critic).0, [format!("{replica} builder@{host}: missed")]);
+
+    let owed_event = r#""event":"msg.fold.owed""#;
+    let logs = far_log.logged_times_until(owed_event, 3, LINKING);
+    assert_eq!(logs.iter().filter(|line| line.line.contains(owed_event)).count(), 3);
+    fold.send(()).unwrap();
+    let later_fold_group = next_fold();
+    assert_ne!(first_fold_group, later_fold_group);
+
+    cut(holding, &mut near_log, &mut far_log, 2);
+    drop(later_fold);
+    let _holding = link(&near, &far, &mut near_log, 3);
+    for group in [pair.as_str(), "staff"] {
+        until_some("the fold to be retried on the next link", || {
+            who(&mut near_control, group).iter().any(|(name, _)| name == "tracer@far").then_some(())
+        });
+    }
 }
 
 /// A program reading the API of a daemon holding a replica sees the group under the name it has

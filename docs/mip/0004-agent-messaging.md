@@ -784,8 +784,8 @@ this adds a connection, not a tunnel.
 machine. It is not queued: a queued post would land behind messages its author never saw. Groups
 homed on this machine keep working, and `read` and `log` on a replica say it may be behind. A pane
 folded into a name meanwhile still owes each remote home the join that puts the name in its place:
-the participant keeps it, across a restart, and its daemon sends it when the link comes up, before
-refetching.
+the participant keeps it across a restart. On reconnect, its daemon refetches other replicas
+before sending the join, then refetches the fold's group to catch any missed reply.
 
 A group or participant name is unique on its home daemon, and a verb accepts `review@devenv` when
 two attached machines use the same name.
