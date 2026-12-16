@@ -1002,7 +1002,8 @@ fn run_ssh_tier():
     // --no-fail-fast, because cargo otherwise stops at the first test binary with a failure, and
     // the seam's remote tests come after the daemon's: one failure there hid every one of them
     // from this tier from 2026-10-28, when MACOS_ONLY_IGNORED landed, until it was skipped.
-    $`ZENO_DEVENV_HOST=dev@localhost ZENO_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude zeno-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
+    // Exec so the fixture guard's parent is this process and it can see ./dev being killed.
+    $`exec env ZENO_DEVENV_HOST=dev@localhost ZENO_DEVENV_SSH_OPTIONS={options} ./devenv/devenv _test-run python3 tools/test_environment.py cargo test --workspace --exclude zeno-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
 
     // Said here because this is where it matters and nothing else says it. The container is
     // left up deliberately - a devenv is a thing you keep - but it goes on costing the machine

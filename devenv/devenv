@@ -186,6 +186,10 @@ case "${1:-}" in
         shift
         exec ssh "${SSH_OPTS[@]}" dev@localhost "$@"
         ;;
+    _test-run)
+        shift
+        exec python3 "$REPO_ROOT/devenv/run-tests.py" "$CONTAINER" "$@"
+        ;;
     status)
         need_docker
         if [[ -z "$(docker ps -q -f "name=^${CONTAINER}$")" ]]; then
