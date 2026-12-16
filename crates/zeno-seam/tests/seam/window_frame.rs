@@ -167,10 +167,9 @@ fn quitting_after_publish_saves_the_latest_arrangement_for_the_next_launch() {
     }
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
     let saved = std::fs::read_to_string(&state).expect("quitting flushed the window's arrangement");
-    assert_eq!(
-        zeno_core::composition::saved::from_toml(&saved).unwrap().presentation.sidebar_width,
-        265.0
-    );
+    let width =
+        zeno_core::composition::saved::from_toml(&saved).unwrap().presentation.sidebar_width;
+    assert!((width - 265.0).abs() < f64::EPSILON);
     drop(turn);
 
     let _turn = zeno::testing::fresh_session();
@@ -178,10 +177,9 @@ fn quitting_after_publish_saves_the_latest_arrangement_for_the_next_launch() {
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     zeno::testing::flush_arrangements();
     let restored = std::fs::read_to_string(&state).unwrap();
-    assert_eq!(
-        zeno_core::composition::saved::from_toml(&restored).unwrap().presentation.sidebar_width,
-        265.0
-    );
+    let width =
+        zeno_core::composition::saved::from_toml(&restored).unwrap().presentation.sidebar_width;
+    assert!((width - 265.0).abs() < f64::EPSILON);
 }
 
 /// What the core says about where to open, given these screens.

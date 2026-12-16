@@ -179,11 +179,13 @@ mod tests {
                 });
                 written
             });
-            assert_eq!(holding.recv_timeout(Duration::from_secs(5)).unwrap(), 210.0);
+            let width = holding.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!((width - 210.0).abs() < f64::EPSILON);
             queue(235.0);
             queue(260.0);
             resume.send(()).unwrap();
-            assert_eq!(worker.join().unwrap(), Some(260.0));
+            let width = worker.join().unwrap().expect("the latest snapshot was written");
+            assert!((width - 260.0).abs() < f64::EPSILON);
             writer.drain();
         });
     }
