@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use zeno_harness::{Relay, VerbFrame, VerbPump};
+use zeno_harness::{PATIENCE, Relay, VerbFrame, VerbPump};
 
 use crate::linked::{cut, in_pane, join, link, link_at, link_named, msg, named, read};
 use crate::plugins::saved_when;
@@ -210,7 +210,14 @@ fn linked_as(
     far_environment: &[(&str, &str)],
     pump: Option<&Arc<VerbPump>>,
 ) -> (Linked, Option<Relay>) {
-    let far = Daemon::start_detecting_with(far_environment);
+    link_daemons(near, Daemon::start_detecting_with(far_environment), pump)
+}
+
+fn link_daemons(
+    near: Daemon,
+    far: Daemon,
+    pump: Option<&Arc<VerbPump>>,
+) -> (Linked, Option<Relay>) {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("f1", in_new_tab("t1")));
     far.run_agent("f1");
@@ -887,8 +894,9 @@ fn a_banner_whose_answer_is_lost_is_raised_once() {
 #[test]
 fn a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once() {
     let pump = VerbPump::new();
-    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
-        linked_through(&pump);
+    let near = Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[CARRIER]);
+    let (Linked { near, far, mut near_control, mut near_log, holding: _holding, .. }, _relay) =
+        link_daemons(near, Daemon::start_held(), Some(&pump));
     make(&mut near_control, create("n1", in_new_tab("n")));
     near.run_agent("n1");
     make(&mut far.connect(), helper("h1", "n1", among_helpers("th", "n1's helpers")));
@@ -899,9 +907,20 @@ fn a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once() {
     });
     pump.lose(VerbFrame::Ended, 1);
     tell(&mut near_control, "patiently between h1 told n1");
+    until_some("the first ending to be dropped", || {
+        (pump.seen(VerbFrame::Ended) == 1).then_some(())
+    });
+    // Expire the lost try, then give the plugin's store time to save its ending.
+    let save_delay = Duration::from_secs(1);
+    near.advance(Duration::from_secs(3));
+    near.advance(save_delay);
     assert_eq!(heard(&near, 1), ["told:line:unknown:no_answer"]);
 
     tell(&mut near_control, "patiently between h1 told n1");
+    let ended = r#""event":"verb.ended""#;
+    let logged = near_log.logged_times_until(ended, 2, PATIENCE);
+    assert_eq!(logged.iter().filter(|line| line.line.contains(ended)).count(), 2);
+    near.advance(save_delay);
     assert_eq!(heard(&near, 2)[1], "told:line:done::already");
     let (messages, _) = read(&mut near_control, &in_pane("n1"));
     let told: Vec<&String> =
