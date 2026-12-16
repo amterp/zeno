@@ -18,6 +18,12 @@
       "body": "2026-12-15: landed 4629b4f49 (regression) and 532d59831 (fix). During a failed handoff the old daemon restores ordinary service, defers a stop and further handoffs while the refusal is pending, and flushes the refusal before honoring the stop. 40 handoff tests green on macOS and arm64 Linux. To check: an upgrade whose successor fails while Muster is being quit reports why the handoff failed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378483664
+    },
+    {
+      "id": "c_3I557nIYs",
+      "body": "2026-12-15 follow-up to the cross-feature review (a refused control Stop still shut the daemon down after the refusal flushed): landed the regression and fix (- first two). A control Stop now schedules shutdown only when it is answered Done; the regression sends only the control Stop, with no earlier SIGTERM, and checks the same connection still serves and both shells keep their PIDs.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797381438877
     }
   ],
   "created_at_millis": 1797376353486,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "A stop signal during a failed handoff can lose the refusal reply",
   "type": "bug",
-  "updated_at_millis": 1797378483987,
+  "updated_at_millis": 1797381438877,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797376353486},
     {"field":"column","value":"review","at":1797378483987}

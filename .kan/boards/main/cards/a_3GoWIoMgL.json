@@ -165,6 +165,12 @@
       "body": "2026-12-15: landed a4e4b08e5 and 8ee45e018: three more seam fixtures (a_workspace_close_waits_for_the_shell_to_accept_it, local_focus_supersedes_an_unacknowledged_workspace_raise, window_floats a_place_made_at_the_daemon_is_drawn_here_and_not_erased) reproduced NotThere with PutWindow held and now wait for the daemon's open window and tab. Other quiet-then-daemon callers were traced and already wait on something registered after the window.",
       "author": "Alexander Terp",
       "created_at_millis": 1797380838397
+    },
+    {
+      "id": "c_3I558JLy1",
+      "body": "2026-12-15 gate on ff23e16b7: plugins::a_plugin_hears_what_a_member_holds_unread_until_it_reads failed once more (second today) and passed twice alone.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797381439192
     }
   ],
   "created_at_millis": 1797194204754,
@@ -175,7 +181,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797380838397,
+  "updated_at_millis": 1797381439193,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},
