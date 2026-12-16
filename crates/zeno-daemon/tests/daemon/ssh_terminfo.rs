@@ -13,7 +13,12 @@ use crate::support::daemon_data;
 const FAKE_SSH: &str = r#"#!/bin/sh
 printf '%s\n' "$(printf '%s ' "$@" | tr '\n' ' ')" >> "$FAKE_SSH_DIR/runs"
 if [ "$1" = "-G" ]; then
-    printf 'user dev\nhostname devbox\nport 2222\n'
+    port=22
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = -p ]; then shift; port=$1; fi
+        shift
+    done
+    printf 'user dev\nhostname devbox\nport %s\n' "$port"
     exit 0
 fi
 case "$*" in
@@ -22,6 +27,7 @@ case "$*" in
         [ -n "$FAKE_SSH_INSTALL_FAILS" ] && exit 1
         exit 0 ;;
 esac
+printf '%s\n' "$TERM" > "$FAKE_SSH_DIR/term"
 exit 0
 "#;
 
@@ -66,6 +72,7 @@ impl Scratch {
             .arg("--")
             .args(arguments)
             .env("PATH", path)
+            .env("TERM", "inherited-term")
             .env("ZENO_HOME", self.0.join("home"))
             .env("ZENO_DAEMON", daemon)
             .env("FAKE_SSH_DIR", &self.0);
@@ -74,6 +81,14 @@ impl Scratch {
         }
         assert!(command.status().unwrap().success());
         std::fs::read_to_string(self.0.join("runs")).unwrap().lines().map(str::to_string).collect()
+    }
+
+    fn term(&self) -> String {
+        std::fs::read_to_string(self.0.join("term")).unwrap().trim_end().to_string()
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.0.join("home/state/ssh-terminfo")
     }
 }
 
@@ -95,14 +110,67 @@ fn the_first_ssh_to_a_host_installs_the_entry_and_the_next_does_not() {
     assert_eq!(runs.len(), 3, "{runs:?}");
     assert!(runs[0].starts_with("-G -p 2222 devbox"), "{runs:?}");
     assert!(runs[1].starts_with("-o ControlMaster=yes -o ControlPersist=no -o ControlPath="));
-    assert!(runs[1].contains("-p 2222 devbox infocmp xterm-ghostty"), "{runs:?}");
-    assert_eq!(runs[2], format!("-o SetEnv=TERM=xterm-ghostty {FORWARDED}"));
+    assert!(runs[1].contains("-p 2222 devbox sh -c '"));
+    assert!(runs[1].contains("tic -x -o ~/.terminfo -"));
+    assert_eq!(runs[2], FORWARDED);
+    assert_eq!(scratch.term(), "xterm-ghostty");
     let source = std::fs::read(Path::new(daemon_data()).join("terminfo/ghostty.terminfo")).unwrap();
     assert_eq!(std::fs::read(scratch.0.join("installed")).unwrap(), source);
 
     let runs = scratch.ssh(&[], false);
     assert_eq!(runs.len(), 2, "installed once is enough: {runs:?}");
-    assert_eq!(runs[1], format!("-o SetEnv=TERM=xterm-ghostty {FORWARDED}"));
+    assert_eq!(runs[1], FORWARDED);
+    assert_eq!(scratch.term(), "xterm-ghostty");
+}
+
+#[test]
+fn the_install_can_use_existing_terminfo_on_a_host_without_tic() {
+    let scratch = Scratch::new("without-tic");
+    let runs = scratch.ssh(&[], false);
+    let (_, install) = runs[1].split_once(" devbox ").unwrap();
+    let bin = scratch.0.join("bin");
+    std::os::unix::fs::symlink("/bin/sh", bin.join("sh")).unwrap();
+    zeno_harness::write_script(
+        &bin.join("infocmp"),
+        "[ \"$*\" = '-x xterm-ghostty' ] && [ \"$ENTRY_EXISTS\" = yes ]\n",
+    );
+
+    for (exists, success) in [("yes", true), ("no", false)] {
+        let status = Command::new("/bin/sh")
+            .args(["-c", install])
+            .env("PATH", &bin)
+            .env("ENTRY_EXISTS", exists)
+            .status()
+            .unwrap();
+        assert_eq!(status.success(), success);
+    }
+}
+
+#[test]
+fn the_cache_uses_the_latest_terminfo_version_for_each_port() {
+    use sha2::{Digest, Sha256};
+
+    let scratch = Scratch::new("cache-version");
+    let cache = scratch.cache();
+    let source = std::fs::read(Path::new(daemon_data()).join("terminfo/ghostty.terminfo")).unwrap();
+    let hash = format!("{:x}", Sha256::digest(source));
+    std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    std::fs::write(
+        &cache,
+        format!("dev@devbox\ndev@devbox:2222\n{hash} dev@devbox:2223\nold dev@devbox:2223\n"),
+    )
+    .unwrap();
+
+    for port in ["2222", "2223"] {
+        let args = &["devbox", "-p", port];
+        let runs = scratch.ssh_with(&[], args, false);
+        assert_eq!(runs.len(), 3, "{runs:?}");
+        let entries = std::fs::read_to_string(&cache).unwrap();
+        assert_eq!(entries.lines().last(), Some(format!("{hash} dev@devbox:{port}").as_str()));
+        assert_eq!(scratch.ssh_with(&[], args, false).len(), 2);
+    }
+    assert_eq!(scratch.ssh(&[], false).len(), 2);
+    assert_eq!(scratch.ssh_with(&[], &["devbox", "-p", "2224"], false).len(), 3);
 }
 
 /// A host that will not take the entry is reached as xterm-256color, and not remembered.
@@ -110,9 +178,26 @@ fn the_first_ssh_to_a_host_installs_the_entry_and_the_next_does_not() {
 fn a_host_that_will_not_take_the_entry_is_reached_as_xterm_256color() {
     let scratch = Scratch::new("refused");
     let runs = scratch.ssh(&[], true);
-    assert_eq!(runs.last().unwrap(), &format!("-o SetEnv=TERM=xterm-256color {FORWARDED}"));
+    assert_eq!(runs.last().unwrap(), FORWARDED);
+    assert_eq!(scratch.term(), "xterm-256color");
     let runs = scratch.ssh(&[], true);
     assert!(runs.iter().any(|run| run.contains("ControlMaster=yes")), "tried again: {runs:?}");
+}
+
+#[test]
+fn ssh_keeps_the_users_setenv() {
+    let scratch = Scratch::new("setenv");
+    let runs = scratch.ssh_with(
+        &["--terminfo=false"],
+        &["-o", "SetEnv=EDITOR=vim VISUAL=nvim", "devbox"],
+        false,
+    );
+    assert_eq!(
+        runs,
+        ["-o SendEnv=COLORTERM -o SendEnv=TERM_PROGRAM -o SendEnv=TERM_PROGRAM_VERSION \
+          -o SetEnv=EDITOR=vim VISUAL=nvim devbox "]
+    );
+    assert_eq!(scratch.term(), "xterm-256color");
 }
 
 /// The wrapper passes `--forward-env=false` without `ssh-env` and `--terminfo=false` without
@@ -122,8 +207,16 @@ fn either_feature_off_leaves_its_part_out() {
     let scratch = Scratch::new("features");
     let runs = scratch.ssh(&["--forward-env=false"], false);
     assert_eq!(runs.last().unwrap(), "-p 2222 devbox ");
+    assert_eq!(scratch.term(), "xterm-ghostty");
+    let runs = scratch.ssh(&["--forward-env=false", "--cache=false"], true);
+    assert_eq!(runs.last().unwrap(), "-p 2222 devbox ");
+    assert_eq!(scratch.term(), "xterm-256color");
     let runs = scratch.ssh(&["--terminfo=false"], false);
-    assert_eq!(runs, [format!("-o SetEnv=TERM=xterm-256color {FORWARDED}")]);
+    assert_eq!(runs, [FORWARDED]);
+    assert_eq!(scratch.term(), "xterm-256color");
+    let runs = scratch.ssh(&["--terminfo=false", "--forward-env=false"], false);
+    assert_eq!(runs, ["-p 2222 devbox "]);
+    assert_eq!(scratch.term(), "inherited-term");
 }
 
 /// ssh that opens no terminal, or asks ssh rather than a host, is run exactly as given: an
@@ -149,7 +242,7 @@ fn ssh_that_opens_no_terminal_is_run_as_given() {
     for arguments in cases {
         let runs = scratch.ssh_with(&[], arguments, false);
         assert_eq!(runs, [format!("{} ", arguments.join(" "))], "{arguments:?}");
-        assert!(!scratch.0.join("home/state/ssh-terminfo").exists(), "{arguments:?} was cached");
+        assert!(!scratch.cache().exists(), "{arguments:?} was cached");
     }
 }
 
@@ -164,10 +257,7 @@ fn the_install_gets_the_destination_without_the_remote_command() {
         false,
     );
     assert_eq!(runs.len(), 3, "{runs:?}");
-    assert!(
-        runs[1].contains("-o ControlMaster=no -p 2222 devbox infocmp xterm-ghostty"),
-        "{runs:?}"
-    );
+    assert!(runs[1].contains("-o ControlMaster=no -p 2222 devbox sh -c "), "{runs:?}");
     assert!(!runs[1].contains("ls -la"), "the command went with the install: {runs:?}");
     assert!(runs[2].ends_with("-o ControlMaster=no -p 2222 devbox ls -la "), "{runs:?}");
 }
@@ -180,7 +270,7 @@ fn the_install_gets_the_options_after_the_destination() {
     let runs = scratch.ssh_with(&[], &["devbox", "-p", "2222", "-J", "jump", "ls"], false);
     assert_eq!(runs.len(), 3, "{runs:?}");
     assert!(runs[0].starts_with("-G devbox -p 2222 -J jump"), "{runs:?}");
-    assert!(runs[1].contains("devbox -p 2222 -J jump infocmp xterm-ghostty"), "{runs:?}");
+    assert!(runs[1].contains("devbox -p 2222 -J jump sh -c "), "{runs:?}");
     assert!(runs[2].ends_with("devbox -p 2222 -J jump ls "), "{runs:?}");
 }
 

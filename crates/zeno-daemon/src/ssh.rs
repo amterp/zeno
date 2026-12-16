@@ -19,6 +19,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 
+use sha2::{Digest, Sha256};
 use zeno_daemon_proto::install;
 
 const USAGE: &str = "usage: zeno-daemon ssh [--terminfo-source FILE] [--forward-env=BOOL] \
@@ -27,12 +28,9 @@ const USAGE: &str = "usage: zeno-daemon ssh [--terminfo-source FILE] [--forward-
     xterm-ghostty terminfo entry on the host unless it is known to have it, then runs ssh with \
     TERM set to xterm-ghostty, or xterm-256color when the entry could not be installed.";
 
-/// What Ghostty's install runs on the host: nothing if the entry is there already, and
-/// otherwise `tic` into `~/.terminfo`, from the source on stdin.
-const INSTALL: &str = "infocmp xterm-ghostty >/dev/null 2>&1 && exit 0\n\
-    command -v tic >/dev/null 2>&1 || exit 1\n\
-    mkdir -p ~/.terminfo 2>/dev/null && tic -x - 2>/dev/null && exit 0\n\
-    exit 1";
+// Keep the command on one line for login shells that cannot parse POSIX shell scripts.
+const INSTALL: &str = "sh -c 'if command -v tic >/dev/null 2>&1; then \
+    tic -x -o ~/.terminfo - || exit 1; fi; infocmp -x xterm-ghostty >/dev/null'";
 
 const FALLBACK: &str = "xterm-256color";
 const TERM: &str = crate::spawn::TERM;
@@ -66,15 +64,18 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
         .flatten()
         .map(|home| home.join("state").join("ssh-terminfo"));
     let read = Arguments::read(&options.ssh);
-    let (term, to_cache) = if read.opens_terminal {
+    let (term, to_cache) = if read.opens_terminal && options.terminfo {
         session(&options, read.to_host(&options.ssh), cache.as_deref())
     } else {
         (FALLBACK, None)
     };
 
     let mut ssh = Command::new("ssh");
+    if read.opens_terminal && (options.terminfo || options.forward_env) {
+        // OpenSSH sends TERM when it requests a PTY. A command-line SetEnv overrides the user's.
+        ssh.env("TERM", term);
+    }
     if options.forward_env && read.opens_terminal {
-        ssh.args(["-o", &format!("SetEnv=TERM={term}")]);
         for name in ["COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"] {
             ssh.args(["-o", &format!("SendEnv={name}")]);
         }
@@ -100,9 +101,9 @@ pub(crate) fn run(arguments: impl Iterator<Item = String>) -> ExitCode {
         }
     };
     if status.success()
-        && let (Some(cache), Some(host)) = (&cache, to_cache)
+        && let (Some(cache), Some(entry)) = (&cache, to_cache)
     {
-        remember(cache, &host);
+        remember(cache, &entry);
     }
     ExitCode::from(exit_code(status))
 }
@@ -181,51 +182,58 @@ impl Arguments {
     }
 }
 
-/// The terminal ssh is to say it is, and the host to remember once ssh ends well. `to_host` is
+/// The terminal ssh is to say it is, and the cache entry to write once ssh ends well. `to_host` is
 /// ssh's arguments without a remote command, which the install is not to run.
 fn session(
     options: &Options,
     to_host: &[String],
     cache: Option<&Path>,
 ) -> (&'static str, Option<String>) {
-    if !options.terminfo {
-        return (FALLBACK, None);
-    }
     let Some(host) = destination(to_host) else {
         warn("could not resolve the ssh destination; not installing terminfo");
         return (FALLBACK, None);
     };
-    if cache.is_some_and(|cache| remembered(cache, &host)) {
-        return (TERM, None);
-    }
     let Some(source) = options.source.as_deref().and_then(|path| std::fs::read(path).ok()) else {
         warn("the xterm-ghostty entry's source is missing from zeno-daemon-data");
         return (FALLBACK, None);
     };
+    let entry = format!("{:x} {host}", Sha256::digest(&source));
+    if cache.is_some_and(|cache| remembered(cache, &host, &entry)) {
+        return (TERM, None);
+    }
     eprintln!("Setting up xterm-ghostty terminfo on {host}...");
     if let Err(problem) = install(to_host, &source, options.verbose) {
         warn(&format!("failed to install terminfo: {problem}"));
         return (FALLBACK, None);
     }
-    (TERM, Some(host))
+    (TERM, Some(entry))
 }
 
 fn warn(what: &str) {
     eprintln!("Warning: {what}");
 }
 
-/// `user@hostname`, as `ssh -G` resolves the arguments.
+/// User, host and port as `ssh -G` resolves them, including options set in config.
 fn destination(ssh: &[String]) -> Option<String> {
     let output = Command::new("ssh").arg("-G").args(ssh).stderr(Stdio::null()).output().ok()?;
     if !output.status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let value = |key: &str| {
-        text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(' ').map(str::to_string))
-    };
+    destination_from_config(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn destination_from_config(text: &str) -> Option<String> {
+    let value = |key: &str| text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(' '));
     let (user, host) = (value("user")?, value("hostname")?);
-    (!user.is_empty() && !host.is_empty()).then(|| format!("{user}@{host}"))
+    let port = value("port")?.parse::<std::num::NonZeroU16>().ok()?;
+    if user.is_empty() || host.is_empty() {
+        return None;
+    }
+    if host.contains(':') {
+        Some(format!("{user}@[{host}]:{port}"))
+    } else {
+        Some(format!("{user}@{host}:{port}"))
+    }
 }
 
 /// Pipes the entry's source to [`INSTALL`] on the host, over a connection that is its own
@@ -249,17 +257,23 @@ fn install(ssh: &[String], source: &[u8], verbose: bool) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("ssh exited {}", exit_code(status))) }
 }
 
-fn remembered(cache: &Path, host: &str) -> bool {
-    std::fs::read_to_string(cache).is_ok_and(|hosts| hosts.lines().any(|line| line == host))
+fn remembered(cache: &Path, host: &str, entry: &str) -> bool {
+    std::fs::read_to_string(cache).is_ok_and(|entries| {
+        let latest = entries
+            .lines()
+            .rev()
+            .find(|line| line.split_once(' ').is_some_and(|(_, destination)| destination == host));
+        latest == Some(entry)
+    })
 }
 
-fn remember(cache: &Path, host: &str) {
+fn remember(cache: &Path, entry: &str) {
     if let Some(dir) = cache.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let file = std::fs::OpenOptions::new().create(true).append(true).open(cache);
     if let Ok(mut file) = file {
-        let _ = writeln!(file, "{host}");
+        let _ = file.write_all(format!("{entry}\n").as_bytes());
     }
 }
 
@@ -322,6 +336,19 @@ mod tests {
         Arguments::read(
             &arguments.iter().map(|argument| (*argument).to_string()).collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn destinations_include_the_resolved_port() {
+        for (host, port, key) in [
+            ("devbox", "22", "dev@devbox:22"),
+            ("devbox", "2222", "dev@devbox:2222"),
+            ("::1", "2222", "dev@[::1]:2222"),
+        ] {
+            let config = format!("user dev\nhostname {host}\nport {port}\n");
+            assert_eq!(destination_from_config(&config).as_deref(), Some(key));
+        }
+        assert_eq!(destination_from_config("user dev\nhostname devbox\n"), None);
     }
 
     #[test]

@@ -82,25 +82,32 @@ fn ssh_from_a_pane_installs_the_entry_on_a_host_once() {
     let (local, remote) = ("local>", ":~$");
     shown(&mut control, local, 1);
 
-    let ssh = format!("ssh {} -o LogLevel=ERROR {host}", options.join(" "));
+    let config = daemon.root().join("ssh_config");
+    std::fs::write(&config, "Host localhost\n    SetEnv ZENO_TERMINFO_TEST=preserved\n").unwrap();
+    let ssh =
+        format!("ssh -F '{}' {} -o LogLevel=ERROR {host}", config.display(), options.join(" "));
     // Linux, so a line that reached the local shell instead cannot pass for the host's answer.
-    let report = "[ \"$(uname -s)\" = Linux ] && echo \"host-$TERM-$TERM_PROGRAM-$(infocmp \
+    let report = "[ \"$(uname -s)\" = Linux ] && echo \"host-$ZENO_TERMINFO_TEST-$TERM-$TERM_PROGRAM-$(infocmp \
                   xterm-ghostty >/dev/null 2>&1 && echo has || echo lacks)\"; exit";
 
     typed(&ssh);
     shown(&mut control, remote, 1);
     typed(report);
-    shown(&mut control, "host-xterm-ghostty-ghostty-has", 1);
+    shown(&mut control, "host-preserved-xterm-ghostty-ghostty-has", 1);
     shown(&mut control, local, 2);
 
     let cache = daemon.root().join("home/.zeno/state/ssh-terminfo");
-    assert_eq!(std::fs::read_to_string(&cache).unwrap(), "dev@localhost\n");
+    let port = options.windows(2).find(|args| args[0] == "-p").map_or("22", |args| &args[1]);
+    let entries = std::fs::read_to_string(&cache).unwrap();
+    let (version, destination) = entries.trim_end().split_once(' ').unwrap();
+    assert_eq!(version.len(), 64);
+    assert_eq!(destination, format!("dev@localhost:{port}"));
 
     assert!(on_host("rm -rf ~/.terminfo", b"").status.success());
     typed(&ssh);
     shown(&mut control, remote, 2);
     typed(report);
-    let text = shown(&mut control, "host-xterm-ghostty-ghostty-lacks", 1);
+    let text = shown(&mut control, "host-preserved-xterm-ghostty-ghostty-lacks", 1);
     let installs = text.matches("Setting up xterm-ghostty terminfo on dev@localhost").count();
     assert_eq!(installs, 1, "{text}");
 }
