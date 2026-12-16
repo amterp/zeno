@@ -157,7 +157,7 @@ impl Wire {
     }
 
     /// The link comes up, and each side sends the folds it owes, refetches the replicas it
-    /// holds, and then sends what it kept for the other's person, as a daemon does.
+    /// holds, and then sends what it kept for the other's members, as a daemon does.
     fn mend(&mut self) {
         self.up = true;
         self.laptop.linked(&Side::Laptop.peer());
@@ -171,7 +171,7 @@ impl Wire {
                 let call = Call::Since { group, after: head };
                 self.send(side, &call).expect("the link is up");
             }
-            let kept = self.service(side).kept_for_the_person_at(&machine);
+            let kept = self.service(side).kept_for_members_at(&machine);
             self.tell(side, &kept);
         }
     }
@@ -2207,6 +2207,35 @@ fn a_notice_kept_for_the_person_is_told_once_when_the_link_returns() {
     let messages = told.iter().filter(|entry| matches!(entry.what, What::Message { .. }));
     assert_eq!(messages.count(), 2, "{told:?}");
 
+    wire.cut();
+    wire.mend();
+    assert_eq!(wire.wakes.len(), 1, "{:?}", wire.wakes);
+}
+
+#[test]
+fn a_group_made_during_an_outage_reaches_its_remote_member_on_relink() {
+    let mut wire = Wire::new();
+    let (builder, critic) = (session("builder"), session("critic"));
+    wire.join(Side::Devenv, &critic, Some("critic"), "desk");
+    let names = ["critic@devenv".to_string()];
+    let found = wire.found(Side::Laptop, &names).unwrap();
+    wire.cut();
+
+    let now = wire.tick();
+    let (laptop, sessions) = wire.split(Side::Laptop);
+    laptop.join(&builder, Some("builder"), None, sessions, now).unwrap();
+    laptop.group_new(&builder, "review", None, sessions, now).unwrap();
+    laptop.group_members(&builder, "review", &names, &[], &found, sessions, now).unwrap();
+    assert!(laptop.kept_for_members_at("unrelated").is_empty());
+    assert!(wire.devenv.log("review@lap", 0).is_err());
+
+    wire.mend();
+    let group = wire.devenv.groups().into_iter().find(|group| group.name == "review@lap");
+    let group = group.expect("the group arrived without a post");
+    assert_eq!(group.members, ["builder@lap", "critic"]);
+
+    wire.post(Side::Laptop, &builder, Some("review"), &[], "ready").unwrap();
+    assert_eq!(wire.wakes.len(), 1, "{:?}", wire.wakes);
     wire.cut();
     wire.mend();
     assert_eq!(wire.wakes.len(), 1, "{:?}", wire.wakes);
