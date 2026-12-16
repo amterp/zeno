@@ -6,7 +6,7 @@
     "shell",
     "renderer"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_2vh1UIXSr",
@@ -19,19 +19,26 @@
       "body": "2026-12-16: agent-approved - fixes missing ghostty_surface_set_display_id on creation and screen changes (safe since vt-1.0.0); overturns no owner decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797429985345
+    },
+    {
+      "id": "c_3IPmDMzGW",
+      "body": "Landed in 90edd6f14: SurfaceView now calls ghostty_surface_set_display_id on attach, screen changes, and moves between windows (with offscreen unit tests for same-scale displays and nil screens). Reviewed clean by Claude Opus medium; ./dev --changed passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797430760841
     }
   ],
   "created_at_millis": 1792208553664,
   "creator": "Alexander Terp",
   "description": "Raised 2026-10-16 while fixing a surface's scale across displays (a_2ZMgETdtq). Ghostty calls ghostty_surface_set_display_id whenever its window changes screen, and libghostty uses it to drive redraws from that display's refresh. Zeno never sends it, so with displays of different refresh rates its redraw timing may follow the wrong one. A fix has to send it when a surface is made, not only on a screen change. Not measured.",
   "id": "a_2j4akUvWH",
-  "position": "Zp",
+  "position": "YxZ",
   "provenance": "agent-approved",
   "title": "Zeno never tells a surface which display it is on",
   "type": "bug",
-  "updated_at_millis": 1797429985746,
+  "updated_at_millis": 1797430761335,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792208553664},
-    {"field":"column","value":"in-progress","at":1797429985746}
+    {"field":"column","value":"in-progress","at":1797429985746},
+    {"field":"column","value":"review","at":1797430761335}
   ]
 }
