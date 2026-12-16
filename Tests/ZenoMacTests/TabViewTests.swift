@@ -164,15 +164,20 @@ struct TabViewTests {
     let (view, _, store) = tabViewAndStore()
     let key = local("zoomed")
     let pane = leaf(key.pane)
+    let unzoomed = contents(
+      .split(axis: .columns, ratio: 0.5, first: pane, second: leaf("other")),
+      keyboard: key.pane)
     let zoomed = WindowContents(
-      tab: "w1:t1", tree: pane, keyboard: key, zoomedCount: 1, tabTileCount: 2,
+      tab: "w1:t1", tree: pane, keyboard: key, machines: unzoomed.machines,
+      zoomedCount: 1, tabTileCount: 2,
       zoomedPaneIDs: [key.pane])
     show(view, zoomed, in: store)
     let chrome = try #require(view.chrome(for: key))
     chrome.apply(header: testHeaderRow(key.pane, state: "idle"))
     #expect(chrome.header.showsZoom)
-    #expect(chrome.header.toolTip?.contains("zoomed") == true)
-    show(view, contents(pane, keyboard: key.pane), in: store)
+    #expect(chrome.header.toolTip?.hasSuffix(", zoomed") == true)
+    show(view, unzoomed, in: store)
+    #expect(view.chrome(for: key) === chrome)
     #expect(!chrome.header.showsZoom)
   }
 
