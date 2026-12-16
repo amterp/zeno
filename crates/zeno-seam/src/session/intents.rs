@@ -1397,6 +1397,18 @@ pub(crate) fn closed_panes(window: WindowId) -> Vec<(DaemonId, ClosedPane)> {
     closed
 }
 
+/// The callsign of a pane open on any attached machine, or one its daemon can still reopen,
+/// looked for on `daemon` first: a helper's parent can be on another machine.
+pub(crate) fn callsign(daemon: &DaemonId, pane: &PaneId) -> Option<String> {
+    let now_ms = now_ms();
+    let session = poison::lock(&SESSION, "session");
+    let own = session.backends.get_key_value(daemon);
+    let others = session.backends.iter().filter(|(id, _)| *id != daemon);
+    own.into_iter().chain(others).find_map(|(_, backend)| {
+        poison::lock(&backend.mirror, "mirror").callsign(pane, now_ms).map(str::to_string)
+    })
+}
+
 /// The home directory on `daemon`'s machine, once it has said.
 pub(crate) fn home(daemon: &DaemonId) -> Option<String> {
     let session = poison::lock(&SESSION, "session");

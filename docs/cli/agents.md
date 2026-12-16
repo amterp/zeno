@@ -930,7 +930,11 @@ It prints the pane's callsign, as `pane new` does, and `--json` adds its id, whe
 was resumed, and the callsign or name it could not have back. It gets both back unless an open pane
 holds either now: no pane is drawn the callsign or the name of a closed pane that can still be
 reopened, but a pane can be renamed to one. `--focus` puts the keyboard on it. `--list` lists what
-can be reopened, newest first, with what each ran, where, and for how much longer.
+can be reopened, newest first, with what each ran, where, and for how much longer. A helper that
+closed with its parent says so, as Recently Closed does: `closed with otter`, or `closed with its
+parent` once the parent can no longer be reopened, or with no window open when the parent was on
+another machine. `--json` gives `closed_with_parent`, and the parent's callsign as `parent` for
+any helper whose parent can be named, `null` otherwise.
 
 A reopen starts the pane only once whatever ran in it has ended, so an agent closed a moment ago is
 never resumed beside itself. That takes a few seconds at most: a closed pane's programs are killed

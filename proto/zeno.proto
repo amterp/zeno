@@ -932,6 +932,14 @@ message ClosedPane {
 
   // Its machine's home directory, as RosterMachine.home.
   string home = 10;
+
+  // Its daemon closed it because its parent had closed, so reopening the parent brings it back
+  // and a reopen naming no pane passes over it while a pane somebody closed is remembered.
+  bool closed_with_parent = 11;
+
+  // The callsign of the pane that made it, while that pane is open on an attached machine or its
+  // daemon can still reopen it; empty otherwise.
+  string parent_callsign = 12;
 }
 
 // Takes a pane out of every window, its agent still running, into the list of hidden panes.

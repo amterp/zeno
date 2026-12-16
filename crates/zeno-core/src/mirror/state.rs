@@ -480,6 +480,14 @@ impl Mirror {
         self.panes.get(id)
     }
 
+    /// The callsign of a pane open on this daemon, or of one it can still reopen at `now_ms`.
+    pub fn callsign(&self, id: &PaneId, now_ms: u64) -> Option<&str> {
+        let open = self.panes.get(id).and_then(|pane| pane.callsign.as_deref());
+        let closed = || self.closed(now_ms).find(|closed| closed.id == *id);
+        open.or_else(|| closed().map(|closed| closed.callsign.as_str()))
+            .filter(|callsign| !callsign.is_empty())
+    }
+
     /// Whether the daemon may still reopen this closed pane: it is on the daemon's own list, as
     /// sent, with no clock of this machine's applied, since the deadline is on the daemon's clock;
     /// or the list has been trimmed since the last snapshot, so its absence proves nothing. A

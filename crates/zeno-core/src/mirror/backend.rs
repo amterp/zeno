@@ -874,6 +874,8 @@ pub struct ClosedPane {
     pub until_ms: u64,
     /// Its daemon closed it with its parent, so a reopen that names no pane passes over it.
     pub closed_with_parent: bool,
+    /// The pane that made it.
+    pub parent: Option<PaneId>,
     pub conversation: Option<crate::attention::ConversationTarget>,
     pub former_placement: Option<ClosedPlacement>,
 }

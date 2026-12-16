@@ -89,6 +89,7 @@ pub(crate) fn read_closed(given: &Value) -> ClosedPane {
         closing: None,
         until_ms: number("untilMs"),
         closed_with_parent: given.get("closedWithParent").and_then(Value::as_bool).unwrap_or(false),
+        parent: None,
         conversation: None,
         former_placement: None,
     }

@@ -183,6 +183,23 @@ struct OmniBarTests {
     #expect(title(NSHomeDirectory()) == "otter - shell in \(NSHomeDirectory())")
   }
 
+  @Test("Recently Closed names the parent a helper closed with")
+  func closedWithParentTitle() {
+    func title(withParent: Bool, parent: String) -> String {
+      Core.ClosedPane(
+        id: "p2", callsign: "heron", label: "", agent: "claude", cwd: "/home/me/src",
+        home: "/home/me", closedWithParent: withParent, parentCallsign: parent
+      ).title
+    }
+    #expect(
+      title(withParent: true, parent: "otter") == "heron - claude in ~/src, closed with otter")
+    #expect(
+      title(withParent: true, parent: "") == "heron - claude in ~/src, closed with its parent")
+    #expect(
+      title(withParent: false, parent: "otter") == "heron - claude in ~/src",
+      "a helper somebody closed comes back on its own, so its title says nothing of its parent")
+  }
+
   @MainActor
   @Test("an action reads as its menu title with its chord, or alone when it has none")
   func actionRow() {

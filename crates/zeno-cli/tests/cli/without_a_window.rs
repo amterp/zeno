@@ -940,6 +940,17 @@ fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
     let list = snapshot(&mut control).closed;
     assert_eq!(list.len(), 3, "{list:?}");
     assert!(list[0].closed_with_parent && list[1].closed_with_parent, "{list:?}");
+    assert_eq!(list[2].pane, "parent", "{list:?}");
+    let parent = &list[2].callsign;
+    let listed = ok(&here.zeno(&["pane", "reopen", "--list"]));
+    let marked: Vec<bool> =
+        listed.lines().map(|row| row.contains(&format!("closed with {parent} "))).collect();
+    assert_eq!(marked, [true, true, false], "only the helpers name their parent:\n{listed}");
+    let listed: Value =
+        serde_json::from_str(&ok(&here.zeno(&["--json", "pane", "reopen", "--list"]))).unwrap();
+    assert_eq!(listed["closed"][0]["parent"], json!(parent), "{listed}");
+    assert_eq!(listed["closed"][0]["closed_with_parent"], json!(true), "{listed}");
+    assert_eq!(listed["closed"][2]["closed_with_parent"], json!(false), "{listed}");
     assert_eq!(reopen(Some(&list[0].callsign)), list[0].pane);
     assert_eq!(reopen(None), "parent");
     until_some("the parent to bring back its remaining closed helper", || {

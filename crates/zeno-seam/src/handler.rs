@@ -1272,6 +1272,11 @@ fn read_closed_panes(window: WindowId) -> Response {
         .into_iter()
         .map(|(daemon, pane)| proto::ClosedPane {
             pane_id: pane.id.to_string(),
+            parent_callsign: pane
+                .parent
+                .as_ref()
+                .and_then(|parent| session::callsign(&daemon, parent))
+                .unwrap_or_default(),
             daemon_id: daemon.to_string(),
             callsign: pane.callsign,
             label: pane.label.unwrap_or_default(),
@@ -1280,6 +1285,7 @@ fn read_closed_panes(window: WindowId) -> Response {
             resumes: pane.resumes,
             closed_at_ms: pane.closed_at_ms,
             until_ms: pane.until_ms,
+            closed_with_parent: pane.closed_with_parent,
             home: session::home(&daemon).unwrap_or_default(),
         })
         .collect();

@@ -214,7 +214,9 @@ fn pane_thresholds(thresholds: &zeno_proto::PaneThresholds, json: bool) -> Strin
 }
 
 /// The closed panes that can be reopened, newest first: a row each, with its callsign first since
-/// that is what `--pane` takes, then its name, what it ran, where, and for how much longer.
+/// that is what `--pane` takes, then its name, what it ran, where, and for how much longer. A
+/// helper that closed with its parent says so, since a reopen naming no pane passes over it while
+/// a pane somebody closed is remembered.
 fn closed_panes(closed: &zeno_proto::ClosedPanes, now_ms: i64, json: bool) -> String {
     let ms = |ms: u64| i64::try_from(ms).unwrap_or(i64::MAX);
     if json {
@@ -231,6 +233,8 @@ fn closed_panes(closed: &zeno_proto::ClosedPanes, now_ms: i64, json: bool) -> St
                     "cwd": pane.cwd,
                     "agent": said(&pane.agent),
                     "resumes": pane.resumes,
+                    "parent": said(&pane.parent_callsign),
+                    "closed_with_parent": pane.closed_with_parent,
                     "closed_at": since_json(ms(pane.closed_at_ms)),
                     "until": since_json(ms(pane.until_ms)),
                 })
@@ -254,7 +258,12 @@ fn closed_panes(closed: &zeno_proto::ClosedPanes, now_ms: i64, json: bool) -> St
                 if pane.label.is_empty() { String::new() } else { format!("{}  ", pane.label) };
             let closed_ago = held_for(ms(pane.closed_at_ms), now_ms);
             let left = held_for(now_ms, ms(pane.until_ms));
-            let when = styled(&format!("closed {closed_ago} ago, {left} left"), QUIET);
+            let with = match (pane.closed_with_parent, pane.parent_callsign.as_str()) {
+                (false, _) => String::new(),
+                (true, "") => " with its parent".to_string(),
+                (true, parent) => format!(" with {parent}"),
+            };
+            let when = styled(&format!("closed{with} {closed_ago} ago, {left} left"), QUIET);
             format!("{}  {name}{ran}  {}  {when}", pane.callsign, pane.cwd)
         })
         .collect::<Vec<_>>()
@@ -2711,8 +2720,8 @@ fn daemons_json(daemons: &zeno_proto::Daemons) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        Local, Others, QUIET, agent_notes, agent_style, daemons_json, daemons_text, held_for,
-        pane_state, window_json, window_text, windows, with_pane,
+        Local, Others, QUIET, agent_notes, agent_style, closed_panes, daemons_json, daemons_text,
+        held_for, pane_state, window_json, window_text, windows, with_pane,
     };
     use anstyle::{AnsiColor, Color, Style};
 
@@ -2736,6 +2745,50 @@ mod tests {
         );
         let away = PaneStateChanged { state: "unreachable".to_string(), ..held };
         assert!(agent_notes(&away).is_empty());
+    }
+
+    /// A helper that closed with its parent is passed over by a reopen naming no pane, so the list
+    /// says which entries closed that way, by the parent's callsign where it is known.
+    #[test]
+    fn reopen_list_marks_a_pane_that_closed_with_its_parent() {
+        let minute_ms: u64 = 60_000;
+        let closed = |callsign: &str, with_parent: bool, parent: &str| zeno_proto::ClosedPane {
+            pane_id: format!("{callsign}-id"),
+            callsign: callsign.to_string(),
+            cwd: "/src".to_string(),
+            closed_at_ms: minute_ms,
+            until_ms: 60 * minute_ms,
+            closed_with_parent: with_parent,
+            parent_callsign: parent.to_string(),
+            ..zeno_proto::ClosedPane::default()
+        };
+        let list = zeno_proto::ClosedPanes {
+            panes: vec![
+                closed("heron", true, "otter"),
+                closed("wren", true, ""),
+                closed("otter", false, ""),
+                closed("finch", false, "otter"),
+            ],
+        };
+        let now_ms = i64::try_from(3 * minute_ms).unwrap();
+        let text = unstyled(&closed_panes(&list, now_ms, false));
+        let rows: Vec<&str> = text.lines().collect();
+        assert!(rows[0].contains("closed with otter 2m ago"), "{text}");
+        assert!(rows[1].contains("closed with its parent 2m ago"), "{text}");
+        assert!(rows[2].contains("  closed 2m ago"), "{text}");
+        assert!(
+            rows[3].contains("  closed 2m ago"),
+            "a helper closed by hand is not marked: {text}"
+        );
+
+        let json: serde_json::Value =
+            serde_json::from_str(&closed_panes(&list, now_ms, true)).unwrap();
+        let entries = json["closed"].as_array().unwrap();
+        assert_eq!(entries[0]["closed_with_parent"], true);
+        assert_eq!(entries[0]["parent"], "otter");
+        assert_eq!(entries[1]["parent"], serde_json::Value::Null);
+        assert_eq!(entries[2]["closed_with_parent"], false);
+        assert_eq!(entries[3]["parent"], "otter");
     }
 
     #[test]

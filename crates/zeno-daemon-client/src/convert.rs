@@ -91,6 +91,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         closing: record.closing,
         until_ms: record.until_ms,
         closed_with_parent: record.closed_with_parent,
+        parent: record.parent.map(PaneId::new),
         conversation: record.conversation.map(read_conversation),
         former_placement,
     }

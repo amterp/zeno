@@ -984,7 +984,7 @@ public enum Core {
     return answer.panes.map {
       ClosedPane(
         id: $0.paneID, callsign: $0.callsign, label: $0.label, agent: $0.agent, cwd: $0.cwd,
-        home: $0.home)
+        home: $0.home, closedWithParent: $0.closedWithParent, parentCallsign: $0.parentCallsign)
     }
   }
 
@@ -1204,12 +1204,20 @@ public enum Core {
     public let cwd: String
     /// The home directory on its machine; empty when its daemon has not said.
     public let home: String
+    /// Its daemon closed it because its parent had closed, so Reopen Closed Pane passes over it
+    /// while a pane somebody closed is remembered.
+    public var closedWithParent = false
+    /// The callsign of the pane that made it; empty when its daemon does not remember that pane.
+    public var parentCallsign = ""
 
-    /// How a menu says it: by its name and callsign, then what it ran and where.
+    /// How a menu says it: by its name and callsign, then what it ran and where, and the parent
+    /// it closed with.
     public var title: String {
       let called = label.isEmpty ? callsign : "\(label) (\(callsign))"
       let ran = agent.isEmpty ? "shell" : agent
-      return "\(called) - \(ran) in \(SidebarModel.abbreviated(cwd, home: home))"
+      let title = "\(called) - \(ran) in \(SidebarModel.abbreviated(cwd, home: home))"
+      guard closedWithParent else { return title }
+      return "\(title), closed with \(parentCallsign.isEmpty ? "its parent" : parentCallsign)"
     }
   }
 

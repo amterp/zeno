@@ -64,6 +64,11 @@ fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
     );
     let list = closed();
     assert!(list[0].pane_id.starts_with("helper-"), "{list:?}");
+    assert_eq!(list[2].pane_id, "parent", "{list:?}");
+    let parent = list[2].callsign.clone();
+    let named: Vec<(bool, &str)> =
+        list.iter().map(|pane| (pane.closed_with_parent, pane.parent_callsign.as_str())).collect();
+    assert_eq!(named, [(true, parent.as_str()), (true, parent.as_str()), (false, "")], "{list:?}");
     assert_eq!(reopened(&list[0].callsign), list[0].pane_id);
     until("the explicit reopen to leave two closed panes", || closed().len() == 2, ());
     assert!(closed()[0].pane_id.starts_with("helper-"));
@@ -84,6 +89,56 @@ fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
     until("the window to have no closed panes left", || closed().is_empty(), ());
     assert!(matches!(request_reopen("").payload, Some(response::Payload::Failure(failure))
         if failure.reason.contains("no pane closed")));
+}
+
+/// A helper's parent can be on another machine, and the window names it all the same: the helper's
+/// own daemon remembers the parent only by its id.
+#[test]
+fn a_helper_closed_with_a_parent_on_another_machine_names_it() {
+    let _turn = zeno::testing::fresh_session();
+    let laptop = Daemon::start_held();
+    let devenv = Daemon::start_held();
+    make(&mut devenv.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
+    make(&mut laptop.connect(), create("keeper", in_new_tab("t0")));
+    make(&mut laptop.connect(), helper("helper", "p1devenv00", among_helpers("t2", "helpers")));
+    let parent = snapshot(&mut devenv.connect())
+        .panes
+        .into_iter()
+        .find(|pane| pane.pane == "p1devenv00")
+        .and_then(|pane| pane.callsign)
+        .expect("the parent has a callsign");
+    super::surface_input::open_at(&laptop.zeno_config_naming("laptop", &[("devenv", &devenv)]));
+    let closed = || match answer(request::Payload::ReadClosedPanes(ReadClosedPanes {})).payload {
+        Some(response::Payload::ClosedPanes(list)) => list.panes,
+        other => panic!("closed pane list answered {other:?}"),
+    };
+
+    expect(&mut devenv.connect(), close_request("p1devenv00"), Outcome::Done);
+    until(
+        "the window to tell the laptop that the helper's parent closed",
+        || {
+            snapshot(&mut laptop.connect())
+                .panes
+                .iter()
+                .any(|pane| pane.pane == "helper" && pane.parent_closed)
+        },
+        || format!("{:?}", snapshot(&mut laptop.connect()).panes),
+    );
+    laptop.advance(std::time::Duration::from_secs(30));
+    until(
+        "the helper to come to rest",
+        || snapshot(&mut laptop.connect()).panes.iter().all(|pane| pane.rest.is_some()),
+        (),
+    );
+    laptop.advance(std::time::Duration::from_secs(20));
+    until(
+        "the helper to close with its parent",
+        || closed().iter().any(|pane| pane.pane_id == "helper"),
+        || format!("{:?}", closed()),
+    );
+    let helper = closed().into_iter().find(|pane| pane.pane_id == "helper").expect("listed");
+    assert!(helper.closed_with_parent, "{helper:?}");
+    assert_eq!(helper.parent_callsign, parent, "{helper:?}");
 }
 
 #[test]

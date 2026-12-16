@@ -993,10 +993,27 @@ fn reopen_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
 
 /// The closed panes this machine's daemon can still reopen, newest first.
 fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
+    let callsign_of = |pane: &str| {
+        let open = snapshot
+            .panes
+            .iter()
+            .find(|open| open.pane == pane)
+            .and_then(|open| open.callsign.clone());
+        let closed = || {
+            snapshot
+                .closed
+                .iter()
+                .find(|closed| closed.pane == pane)
+                .map(|closed| closed.callsign.clone())
+        };
+        open.or_else(closed).filter(|callsign| !callsign.is_empty())
+    };
     let panes = snapshot
         .closed
         .iter()
         .map(|closed| zeno_proto::ClosedPane {
+            closed_with_parent: closed.closed_with_parent,
+            parent_callsign: closed.parent.as_deref().and_then(callsign_of).unwrap_or_default(),
             pane_id: closed.pane.clone(),
             daemon_id: String::new(),
             callsign: closed.callsign.clone(),
