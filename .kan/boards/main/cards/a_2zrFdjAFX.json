@@ -5,18 +5,27 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IT2nbwKj",
+      "body": "Landed 7b6e57874 on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): added devenv/run-tests.py container guard invoked via devenv _test-run; stops sshd (container PID 1) when ./dev --ssh is killed (including SIGKILL or lost Docker exec client via 60s silence timeout), while leaving the container up on normal test pass or failure. Verified with Docker lifecycle probes and ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797438548197
+    }
+  ],
   "created_at_millis": 1794688736776,
   "creator": "Alexander Terp",
   "description": "Filed by another project's orchestrator (an agent), from the review of the test leak fix (a_2jV1pAiFU).\n\nTest daemons on the Mac now stop when their test process exits, through ZENO_DAEMON_ENDS_WITH=\u003cpid\u003e. Daemons that `./dev --ssh` starts inside the devenv container get no such variable, so a run killed part way can still leave them there. The Mac fix does not carry over as it is: the pid would name a process on the Mac, which the container's daemon cannot watch. Not reproduced.",
   "id": "a_2zrFdjAFX",
-  "position": "Z5",
+  "position": "Ywx",
   "provenance": "agent-approved",
   "title": "A killed ./dev --ssh run can leave daemons in the devenv container",
   "type": "bug",
-  "updated_at_millis": 1797437774399,
+  "updated_at_millis": 1797438548580,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794688736776},
-    {"field":"column","value":"in-progress","at":1797437774399}
+    {"field":"column","value":"in-progress","at":1797437774399},
+    {"field":"column","value":"review","at":1797438548580}
   ]
 }

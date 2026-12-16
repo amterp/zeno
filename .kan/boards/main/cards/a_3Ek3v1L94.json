@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IUEtwOEv",
+      "body": "Landed on main (a824e1aa3 + review fix f6cc8e4e3; Claude Opus medium, 3 rounds of independent Codex gpt-6.2-sol high review): focusing a minimized, lowered, or hidden pane is sent without_waiting and returns FocusWaits carrying the probe's own keyboard move count so the shell retries off the main thread through WindowLane. Verified with seam + Swift WindowLaneTests + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797441396682
+    }
+  ],
   "created_at_millis": 1796888053657,
   "creator": "Alexander Terp",
   "description": "Follow-up from a_2pO7VjFVp: inline focus that must raise or un-minimize a floating pane on a stalled daemon still asks its daemon synchronously on the main thread.",
   "id": "a_3Ek3v1L94",
-  "position": "ZQ",
+  "position": "Ywf",
   "provenance": "agent-approved",
   "title": "Inline focus of a minimized/lowered floating pane still waits on its daemon on main",
   "type": "bug",
-  "updated_at_millis": 1797434187975,
+  "updated_at_millis": 1797441397047,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796888053657},
-    {"field":"column","value":"in-progress","at":1797434187975}
+    {"field":"column","value":"in-progress","at":1797434187975},
+    {"field":"column","value":"review","at":1797441397047}
   ]
 }

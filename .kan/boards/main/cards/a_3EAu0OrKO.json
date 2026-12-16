@@ -6,15 +6,23 @@
     "shell"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3IU4fJUqn",
+      "body": "Promoted to agent-approved: completes a direct follow-on to cross-window pane dragging (a_3E1uj7pon) by reusing the existing arrange requests on agent list rows and tab captions; overturns no owner decision, adds no public interface, persisted format, or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797441003214
+    }
+  ],
   "created_at_millis": 1796804257787,
   "creator": "Alexander Terp",
   "description": "Cross-window pane drops now work onto pane edges (a_3E1uj7pon), while SidebarModel.acceptsPane still refuses drags from another window. Accepting them onto agent list rows and tab captions would reuse the same arrange requests. Follow-on from a_3E1uj7pon.",
   "id": "a_3EAu0OrKO",
   "position": "b5R",
-  "provenance": "ai-proposed",
+  "provenance": "agent-approved",
   "title": "Support cross-window pane drags onto agent list rows and tab captions",
   "type": "enhancement",
-  "updated_at_millis": 1796804257787,
+  "updated_at_millis": 1797441003214,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796804257787}
   ]

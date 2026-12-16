@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IUEvh6pk",
+      "body": "Landed on main (121087eff; Claude Opus medium, 3 rounds of independent Codex gpt-6.2-sol high review): Show Helpers sends a single guarded ShowHelpers(take_focus: true) request that focuses the first helper brought back instead of issuing a second ShowHelpers round-trip. Verified with hiding seam test + Swift WindowLaneTests + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797441397773
+    }
+  ],
   "created_at_millis": 1796888054462,
   "creator": "Alexander Terp",
   "description": "Follow-up from a_2uUdK8oOe: Show Helpers' two-step focus sends a second ShowHelpers(take_focus: true) inline, which can wait on a daemon on main if a helper is hidden between requests and focuses the first helper tab's pane rather than the first brought back. Naming the focused pane in the answer fixes both.",
   "id": "a_3Ek3wIBhn",
-  "position": "ZO",
+  "position": "Ywd",
   "provenance": "agent-approved",
   "title": "Show Helpers follow-up focus should use pane id from answer instead of second ShowHelpers request",
   "type": "bug",
-  "updated_at_millis": 1797434189008,
+  "updated_at_millis": 1797441398091,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796888054462},
-    {"field":"column","value":"in-progress","at":1797434189008}
+    {"field":"column","value":"in-progress","at":1797434189008},
+    {"field":"column","value":"review","at":1797441398091}
   ]
 }

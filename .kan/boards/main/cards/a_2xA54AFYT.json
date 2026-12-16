@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "zeno-skill-mention",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_2xeuZwehz",
       "body": "From tooling feedback a_2xOHTiIPT, 2026-11-10: a Codex worker read extras/skill/SKILL.md lines 90-94 ('To compact yourself and carry on, run zeno pane compact ...') as applying to any agent, ran it, and got a refusal, since pane compact types /compact for Claude Code only (docs/cli/harnesses.md, 'Compacted when asked'). It spent a turn before falling back on Codex's own compaction. When the skill mentions compaction, say it is Claude Code only for now and that Codex compacts itself; pane compact --help could say the same. Supporting Codex's /compact is codex-and-opencode.",
       "author": "Alexander Terp",
       "created_at_millis": 1794363801009
+    },
+    {
+      "id": "c_3IT5RjsKp",
+      "body": "Landed de8d6696a on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): updated extras/skill/SKILL.md and docs/cli/harnesses.md to cover pane compaction, nudge_at (formerly compact_nudge_at), and Antigravity focus support. Verified with ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797438649956
     }
   ],
   "created_at_millis": 1794290322532,
   "creator": "Alexander Terp",
   "description": "extras/skill/SKILL.md says nothing about compact_nudge_at or zeno pane compaction (65cf8a80).",
   "id": "a_2xA54AFYT",
-  "position": "Z8",
+  "position": "Ywu",
   "provenance": "agent-approved",
   "title": "Zeno skill: mention the compaction nudge and zeno pane compaction",
   "type": "enhancement",
-  "updated_at_millis": 1797437432021,
+  "updated_at_millis": 1797438650338,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290322532},
-    {"field":"column","value":"in-progress","at":1797437432021}
+    {"field":"column","value":"in-progress","at":1797437432021},
+    {"field":"column","value":"review","at":1797438650338}
   ]
 }

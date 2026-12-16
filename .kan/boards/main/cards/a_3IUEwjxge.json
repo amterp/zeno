@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "shell-drops-a",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797441398549,
+  "creator": "Alexander Terp",
+  "description": "Follow-up from Slot 2 Codex review (a_3Ek3vd81c / f6cc8e4e3): close the millisecond race where a click arrives after the core's keyboard_unless_moved_since check passes but before AppKit applies RaiseWindow or ReopenWindow. Carry the move count on those events and let the shell discard an outdated reopen without waiting out holding.rs's reservation.",
+  "id": "a_3IUEwjxge",
+  "position": "b6l",
+  "provenance": "agent-approved",
+  "title": "Shell drops a RaiseWindow/ReopenWindow that a click outdated",
+  "type": "bug",
+  "updated_at_millis": 1797441409359,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797441398549}
+  ]
+}

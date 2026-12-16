@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "four-daemon-tests-failed",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GoklNPok",
@@ -171,20 +171,27 @@
       "body": "2026-12-15 gate on ff23e16b7: plugins::a_plugin_hears_what_a_member_holds_unread_until_it_reads failed once more (second today) and passed twice alone.",
       "author": "Alexander Terp",
       "created_at_millis": 1797381439192
+    },
+    {
+      "id": "c_3ITxSBjGi",
+      "body": "Landed four flake fixes on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium with no findings): 4ed759cf6 (plugins::a_plugin_hears_what_a_member_holds_unread_until_it_reads - held clock past quiet + explicit WhenIdle), 2a5cc7b73 (carried_intents::a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once - relay drops first ending before advancing held clocks), 782800f73 (clock::everything_an_advance_leads_to_is_done_when_it_returns - wait for fake agent repaint after checking advance log), c7af125ec (CanvasURLWebKitTests.navigatesInPlace - keep loopback connections open until closed/stopped and require fresh navigation commit). Also verified app_lock::tests::one_claim_per_install_per_home already fixed in e421b02dc7. All 5 tests + inherited-descriptor regression passed 24/24 under concurrent load (peak load 31.6) + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797440725990
     }
   ],
   "created_at_millis": 1797194204754,
   "creator": "Alexander Terp",
   "description": "2026-12-13, each in a ./dev --changed run while four worktrees built: handoff::every_pane_survives_a_handoff_with_its_process_screen_and_place; terminal::clear_screen_away_from_a_prompt_keeps_the_cursor_row_and_tells_nobody; a_shell_without_integration_has_its_command_read_from_the_foreground (saw dash in place of sleep); a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person (saw stty in place of cargo test). Each passed twice alone.",
   "id": "a_3GoWIoMgL",
-  "position": "ZV",
+  "position": "Ywm",
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797381439193,
+  "updated_at_millis": 1797440726295,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},
-    {"field":"column","value":"backlog-lo","at":1797282172898}
+    {"field":"column","value":"backlog-lo","at":1797282172898},
+    {"field":"column","value":"review","at":1797440726295}
   ]
 }

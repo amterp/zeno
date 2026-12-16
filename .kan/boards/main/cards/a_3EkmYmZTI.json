@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "route-roster-step",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IUEurvWP",
+      "body": "Landed on main (647823fc6 + review fixes 0233ae3f2, dd3fd2de8; Claude Opus medium, 3 rounds of independent Codex gpt-6.2-sol high review): roster-step bring-back of hidden helper tabs routes through WindowLane off the main thread, queues a fast follow-up step behind a waiting step, and drops queued steps once the keyboard is moved by hand. Verified with seam + Swift WindowLaneTests + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797441397257
+    }
+  ],
   "created_at_millis": 1796889769671,
   "creator": "Alexander Terp",
   "description": "Stepping the agent list with cmd+ctrl+up/down (Core.focus(rosterStep:)) runs inline on the main thread; when it lands on a helper row whose tab is hidden, FocusRosterRelative calls bring_back_tab_of and waits on SetTabHidden from its daemon inline, outside WindowLane. Keep synchronous navigation for visible rows while moving hidden-tab bring-back onto WindowLane.",
   "id": "a_3EkmYmZTI",
-  "position": "ZN",
+  "position": "Ywe",
   "provenance": "agent-approved",
   "title": "Route roster-step bring-back of hidden helper tabs through WindowLane",
   "type": "bug",
-  "updated_at_millis": 1797434189545,
+  "updated_at_millis": 1797441397585,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796889769671},
-    {"field":"column","value":"in-progress","at":1797434189545}
+    {"field":"column","value":"in-progress","at":1797434189545},
+    {"field":"column","value":"review","at":1797441397585}
   ]
 }

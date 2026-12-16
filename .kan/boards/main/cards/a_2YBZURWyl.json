@@ -2,16 +2,26 @@
   "_v": 4,
   "alias": "an-alternate-screen",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ITz4OHod",
+      "body": "Landed b4ae585a6 on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): keep terminal read pages on one screen - end the page when a batch comes from a different screen than the first batch so a program leaving alternate screen between lock holds cannot append primary history onto an alternate-screen answer. Added regression test that failed on old reader; 25/25 nice-10 repeats + ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797440788126
+    }
+  ],
   "created_at_millis": 1790599791261,
   "creator": "Alexander Terp",
   "description": "terminal::a_program_on_the_alternate_screen_is_read_without_the_history_beneath_it (crates/zeno-daemon/tests/daemon/terminal.rs:124) failed 1 of 3 alone under x86_64 emulation: the read after the program left the alternate screen still held its two lines, with history only from row24. It passed 6 of 6 on native aarch64 Linux and on macOS. Likely an existing race emulation exposes.",
   "id": "a_2YBZURWyl",
-  "position": "b00",
+  "position": "Ywl",
+  "provenance": "agent-approved",
   "title": "An alternate-screen read test fails under x86_64 emulation",
   "type": "bug",
-  "updated_at_millis": 1790599791261,
+  "updated_at_millis": 1797440788524,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1790599791261}
+    {"field":"column","value":"backlog-lo","at":1790599791261},
+    {"field":"column","value":"review","at":1797440788524}
   ]
 }

@@ -5,16 +5,25 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IU1cuOpX",
+      "body": "Already resolved on main: corpus/conformance/backend-events.json (and the orphaned term_6593e52635a081 case) was deleted in 0df5ead98 when herdr and herdr-harness were removed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797440886405
+    }
+  ],
   "created_at_millis": 1789256868655,
   "creator": "Alexander Terp",
   "description": "`corpus/conformance/backend-events.json` has a case whose payload carries the terminal id `term_6593e52635a081`, and no recording under `corpus/` contains that id. So the case cannot be traced back to a transcript, which is what the corpus exists for. It was already orphaned before the 2026-09-12 re-records.\n\nMinor. Re-derive the case from a current recording, or say in its `why` where it came from.",
   "id": "a_2P65wEv9Y",
-  "position": "aG",
+  "position": "Ywh",
   "title": "backend-events.json quotes a terminal id no recording holds",
   "type": "chore",
-  "updated_at_millis": 1789256868655,
+  "updated_at_millis": 1797440886739,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1789256868655}
+    {"field":"column","value":"backlog-lo","at":1789256868655},
+    {"field":"column","value":"review","at":1797440886739}
   ]
 }

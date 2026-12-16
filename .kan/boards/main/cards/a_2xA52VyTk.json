@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "restore-the-end-to",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IT5VR9Gi",
+      "body": "Landed 705adaab5 on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): extended the handoff compaction test in crates/zeno-daemon/tests/daemon/compactions.rs so the pane's own hook drives context reports across handoff and a new crossing, verifying nested-report refusal before handoff and successor re-learning. Verified with ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797438652252
+    }
+  ],
   "created_at_millis": 1794290321508,
   "creator": "Alexander Terp",
   "description": "The test was removed in 8d016653: after a handover the new daemon refused the test's context reports as from another claude outside the pane's process group (foreign_report seeing the Claude Code the suite ran under, unconfirmed). A unit test covers the carried flag only.",
   "id": "a_2xA52VyTk",
-  "position": "ZA",
+  "position": "Ywr",
   "provenance": "agent-approved",
   "title": "Restore the end-to-end test that a handover carries a pane's nudged flag",
   "type": "enhancement",
-  "updated_at_millis": 1797437430924,
+  "updated_at_millis": 1797438652602,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290321508},
-    {"field":"column","value":"in-progress","at":1797437430924}
+    {"field":"column","value":"in-progress","at":1797437430924},
+    {"field":"column","value":"review","at":1797438652602}
   ]
 }

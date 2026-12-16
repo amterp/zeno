@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "mark-panes-that",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ITbZwhn4",
+      "body": "Landed 1accf7931 on main (Claude Opus medium, independently reviewed by Codex gpt-6.2-sol high): pane reopen --list, Recently Closed menu, and --json now mark helpers closed with their parent (e.g. 'closed with otter 2m ago', searching all attached mirrors with expiry check, falling back to 'closed with its parent'). Codex review caught missing cross-machine lookup and expiry check; fixed and guarded with a two-daemon seam test. Verified with ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797439885129
+    }
+  ],
   "created_at_millis": 1794290320982,
   "creator": "Alexander Terp",
   "description": "Since 94edf9e8 a helper closes with its maker and the default reopen passes over it, but zeno pane reopen --list and the Recently Closed menu do not say which entries closed with their maker.",
   "id": "a_2xA51e2ZX",
-  "position": "ZC",
+  "position": "Ywn",
   "provenance": "agent-approved",
   "title": "Mark panes that closed with their maker in pane reopen --list and Recently Closed",
   "type": "enhancement",
-  "updated_at_millis": 1797437184457,
+  "updated_at_millis": 1797439885476,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290320982},
-    {"field":"column","value":"in-progress","at":1797437184457}
+    {"field":"column","value":"in-progress","at":1797437184457},
+    {"field":"column","value":"review","at":1797439885476}
   ]
 }

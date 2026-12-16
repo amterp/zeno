@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IT5T02im",
+      "body": "Landed 05b3bdc0c on main (Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): verified doorbell press_again queues non-blocking behind paced send keys and is vetoed by the writer guard from 377fd9b71 once newer keys land; added unit test in crates/zeno-daemon/src/writer.rs. Verified with ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797438650742
+    }
+  ],
   "created_at_millis": 1794593120977,
   "creator": "Alexander Terp",
   "description": "Carried over from a_2cbxHzMtk on 2026-11-13, unverified: while a send paces its keys, the doorbell's press_again and its someone_typed_at check may wait behind the pacing, since other input is held until the send's keys are out. Measure before changing anything.",
   "id": "a_2zD8ElJoV",
-  "position": "Z9",
+  "position": "Ywt",
   "provenance": "agent-approved",
   "title": "The doorbell's press_again may queue behind a send's key gaps",
   "type": "chore",
-  "updated_at_millis": 1797437431474,
+  "updated_at_millis": 1797438651071,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794593120977},
-    {"field":"column","value":"in-progress","at":1797437431474}
+    {"field":"column","value":"in-progress","at":1797437431474},
+    {"field":"column","value":"review","at":1797438651071}
   ]
 }
