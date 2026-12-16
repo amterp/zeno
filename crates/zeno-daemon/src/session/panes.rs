@@ -369,17 +369,24 @@ impl Session {
         }
     }
 
-    /// The size for a pane made beside nothing: its parent's, or else that of the terminal pane
-    /// resized most recently, which is the nearest thing to the size of a window. A pane nobody
-    /// shows is never resized, and one left at 80x24 has its agent redraw in full far more often
-    /// than its parent does.
+    /// A hidden pane may keep its initial grid for its entire life. Give it at least the
+    /// fallback size, while keeping the extra rows or columns its parent or last resize offers.
     fn grid_with_no_neighbour(&self, parent: Option<&str>) -> Grid {
         let terminals = || self.panes.iter().filter_map(|pane| pane.body.terminal());
-        parent
+        let mut grid = parent
             .and_then(|parent| self.pane_index(parent))
             .and_then(|index| self.panes[index].body.terminal())
             .or_else(|| terminals().max_by_key(|terminal| terminal.io.resized()))
-            .map_or(Grid::FALLBACK, |terminal| terminal.io.grid())
+            .map_or(Grid::FALLBACK, |terminal| terminal.io.grid());
+        if grid.cols < Grid::FALLBACK.cols {
+            grid.cols = Grid::FALLBACK.cols;
+            grid.width_px = 0;
+        }
+        if grid.rows < Grid::FALLBACK.rows {
+            grid.rows = Grid::FALLBACK.rows;
+            grid.height_px = 0;
+        }
+        grid
     }
 
     fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {

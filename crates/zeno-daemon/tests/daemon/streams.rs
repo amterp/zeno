@@ -260,6 +260,20 @@ fn a_pane_made_beside_nothing_takes_a_size_a_window_gave() {
     assert_eq!(size_of(&mut control, "h1"), Some((132, 43)), "its parent's size");
     make(&mut control, create("p3", in_new_tab("t4")));
     assert_eq!(size_of(&mut control, "p3"), Some((100, 30)), "the size given most recently");
+
+    resized(&mut control, "p1", 54, 70);
+    expect(&mut control, close_request("h1"), proto::Outcome::Done);
+    make(&mut control, helper("h2", "p1", among_helpers("t7", "p1's helpers")));
+    assert_eq!(size_of(&mut control, "h2"), Some((80, 70)), "a narrow parent");
+    make(&mut control, create("p4", in_new_tab("t5")));
+    assert_eq!(size_of(&mut control, "p4"), Some((80, 70)), "a narrow last resize");
+    make(&mut control, create("p5", beside("p1", proto::Side::Right)));
+    assert_eq!(size_of(&mut control, "p5"), Some((54, 70)), "a real neighbor");
+
+    let mut explicit = create("p6", in_new_tab("t6"));
+    explicit.grid = Some(proto::Grid { cols: 40, rows: 10, width_px: 0, height_px: 0 });
+    make(&mut control, explicit);
+    assert_eq!(size_of(&mut control, "p6"), Some((40, 10)), "an explicit grid");
 }
 
 /// The daemon keeps what a pane no window shows has printed, as it does for any other.
