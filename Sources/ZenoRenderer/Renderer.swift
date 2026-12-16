@@ -673,6 +673,10 @@ public final class Surface {
     ghostty_surface_set_content_scale(surface, scale, scale)
   }
 
+  public func setDisplayID(_ id: CGDirectDisplayID) {
+    ghostty_surface_set_display_id(surface, id)
+  }
+
   public func setFocus(_ focused: Bool) {
     ghostty_surface_set_focus(surface, focused)
   }

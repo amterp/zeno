@@ -19,6 +19,8 @@ public protocol PaneSurface: AnyObject {
   /// window moves to a display of another scale.
   func setContentScale(_ scale: Double)
 
+  func setDisplayID(_ id: CGDirectDisplayID)
+
   func setFocus(_ focused: Bool)
 
   /// Whether the window holding this surface can be seen. A surface that cannot stops drawing,

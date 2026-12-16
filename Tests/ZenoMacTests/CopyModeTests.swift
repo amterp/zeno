@@ -101,6 +101,7 @@ private final class CopyFakeSurface: PaneSurface {
 
   func setSize(width: UInt32, height: UInt32) {}
   func setContentScale(_ scale: Double) {}
+  func setDisplayID(_ id: CGDirectDisplayID) {}
   func setFocus(_ focused: Bool) {}
   func setOcclusion(visible: Bool) {}
   @discardableResult func setFontSizeOffset(_ points: Int32) -> [String] { [] }

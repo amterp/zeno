@@ -1,5 +1,11 @@
 import AppKit
 
+extension NSScreen {
+  var directDisplayID: CGDirectDisplayID? {
+    deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+  }
+}
+
 /// Converts a rectangle between AppKit's coordinates and the workspace's.
 ///
 /// AppKit measures from the primary display's bottom left with y going up. The workstation's
@@ -132,9 +138,7 @@ public enum Displays {
   }
 
   private static func identity(of screen: NSScreen) -> String {
-    let number =
-      screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
-    guard let number else { return screen.localizedName }
+    guard let number = screen.directDisplayID else { return screen.localizedName }
     guard let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else {
       // A display the platform gives no UUID for is still told apart from the others while
       // it is plugged in, which is all fitting a frame needs.

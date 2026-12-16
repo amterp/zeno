@@ -62,6 +62,8 @@ final class RecordingSurface: PaneSurface {
   /// Every content scale it was told, in order.
   var contentScales: [Double] = []
   func setContentScale(_ scale: Double) { contentScales.append(scale) }
+  var displayIDs: [CGDirectDisplayID] = []
+  func setDisplayID(_ id: CGDirectDisplayID) { displayIDs.append(id) }
   /// Every focus it was given, in order.
   var focuses: [Bool] = []
   func setFocus(_ focused: Bool) { focuses.append(focused) }

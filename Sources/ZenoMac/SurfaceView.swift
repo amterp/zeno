@@ -256,6 +256,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       self?.pointerHidden = !visible
     }
     attach(typeable: typeable)
+    updateDisplayID()
     // The whole match rather than a size alone: a surface made before its view was in a window
     // took the main screen's scale, which need not be this window's.
     matchBackingScale()
@@ -287,6 +288,27 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     matchBackingScale()
+  }
+
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    let center = NotificationCenter.default
+    center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
+    guard let window else { return }
+    center.addObserver(
+      self, selector: #selector(screenChanged(_:)), name: NSWindow.didChangeScreenNotification,
+      object: window)
+    updateDisplayID()
+  }
+
+  // Two screens can have the same backing scale and different refresh rates.
+  @objc private func screenChanged(_ notification: Notification) {
+    updateDisplayID()
+  }
+
+  private func updateDisplayID() {
+    guard let surface, let displayID = window?.screen?.directDisplayID else { return }
+    surface.setDisplayID(displayID)
   }
 
   private func sizeSurface(to size: NSSize) {
