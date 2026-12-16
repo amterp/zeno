@@ -632,7 +632,9 @@ fn route(
         }
         request::Payload::FocusRelative(step) => focus_relative(window, &step.direction),
         request::Payload::FocusTabRelative(step) => step_tab(window, &step.direction),
-        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step, pressed),
+        request::Payload::FocusRosterRelative(step) => {
+            step_in_roster(window, &step, pressed, since)
+        }
         request::Payload::FocusPaneAt(at) => focus_pane_at(window, at.place),
         request::Payload::PressNumberedChord(chord) => press_numbered_chord(window, chord.press),
         request::Payload::FocusAsking(_) => focus_asking(window, since),
@@ -2602,14 +2604,17 @@ fn step_in_roster(
     window: WindowId,
     step: &proto::FocusRosterRelative,
     pressed: Option<u64>,
+    since: Option<u64>,
 ) -> Response {
     let direction = &step.direction;
     match TabStep::parse(direction) {
-        Some(direction) => match session::step_in_roster(window, direction, step.without_waiting) {
-            Ok(Some(waits)) => focus_waits(&waits.daemon, &waits.pane, pressed),
-            Ok(None) => Response::ok(),
-            Err(refusal) => Response::failure(refusal),
-        },
+        Some(direction) => {
+            match session::step_in_roster(window, direction, step.without_waiting, since) {
+                Ok(Some(waits)) => focus_waits(&waits.daemon, &waits.pane, pressed),
+                Ok(None) => Response::ok(),
+                Err(refusal) => Response::failure(refusal),
+            }
+        }
         None => Response::failure(format!(
             "the core does not know a step along the agent list called {direction:?}, so the \
              keyboard stayed where it was. Only next and previous exist. The shell and the CLI \

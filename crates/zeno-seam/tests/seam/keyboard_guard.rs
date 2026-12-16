@@ -11,9 +11,9 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CenteredFloat, CreateTab, Event, FocusPane, FocusWaits, HidePane, OpenWindow,
-    ReadKeyboardMoves, Request, Response, RosterChanged, SetFloatingPane, SplitPane, Startup,
-    ViewChanged, event, request, response, set_floating_pane,
+    CenteredFloat, CreateTab, Event, FocusPane, FocusRosterRelative, FocusWaits, HidePane,
+    OpenWindow, ReadKeyboardMoves, Request, Response, RosterChanged, SetFloatingPane, SplitPane,
+    Startup, ViewChanged, event, request, response, set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_harness::{Daemon, until};
@@ -112,6 +112,29 @@ fn a_focus_that_waits_answers_its_own_count_which_a_later_click_outdates() {
     assert_ok(&answer(focus_pane(&float), Some(waits.keyboard_unless_moved_since)));
     assert_eq!(keyboard().as_deref(), Some(first.as_str()), "the retry took back a later click");
     assert_eq!(minimized(&float), Some(false), "the retry did not restore the float");
+}
+
+#[test]
+fn a_roster_step_that_waited_its_turn_goes_nowhere_after_a_click() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let second = made(answer(split(), None));
+    let pressed = moves();
+    focus(&first);
+    let step = || {
+        request::Payload::FocusRosterRelative(FocusRosterRelative {
+            direction: "next".to_string(),
+            ..FocusRosterRelative::default()
+        })
+    };
+
+    assert_ok(&answer(step(), Some(pressed)));
+    assert_eq!(keyboard().as_deref(), Some(first.as_str()), "a stale step moved the keyboard");
+    assert_eq!(moves(), pressed + 1, "a step waiting its turn was counted as a move by hand");
+
+    assert_ok(&answer(step(), Some(moves())));
+    assert_eq!(keyboard().as_deref(), Some(second.as_str()), "a current step did not go");
 }
 
 #[test]

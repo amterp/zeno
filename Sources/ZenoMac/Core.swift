@@ -2552,7 +2552,9 @@ public enum Core {
     let lane = lane(for: request.window)
     if lane.rosterStepsWaiting > 0 {
       lane.rosterStepsWaiting += 1
-      act("Step in Roster", request, movesKeyboard: true) { _ in lane.rosterStepsWaiting -= 1 }
+      act("Step in Roster", request, movesKeyboard: true, guardsKeyboard: true) { _ in
+        lane.rosterStepsWaiting -= 1
+      }
       return true
     }
     request.focusRosterRelative.withoutWaiting = true

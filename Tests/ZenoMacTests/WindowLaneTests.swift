@@ -480,13 +480,16 @@ struct WindowLaneTests {
 
     #expect(Core.focus(rosterStep: "next"))
     await until("the helper being gone to") { core.sent.count == 2 }
+    core.movesByHand = 4
     #expect(Core.focus(rosterStep: "next"))
+    core.movesByHand = 5
     #expect(core.sent.count == 2, "the second step was sent before the first had landed")
 
     core.release()
     await until("the second step being sent") { core.sent.count == 3 }
     #expect(core.sent[2].focusRosterRelative.direction == "next")
     #expect(!core.sent[2].focusRosterRelative.withoutWaiting)
+    #expect(core.sent[2].keyboardUnlessMovedSince == 4, "the step did not carry its press's count")
     await until("the second step being answered") { core.answered == 3 }
     await settled()
 

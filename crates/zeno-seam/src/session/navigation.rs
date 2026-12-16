@@ -400,13 +400,20 @@ pub(crate) fn step_tab(window: WindowId, direction: TabStep) -> Result<(), Strin
 /// Unlike [`step`], it reaches panes no region shows; unlike [`step_tab`], it lands on every pane
 /// of a tab in turn. A helper whose tab is hidden comes back with it, as clicking its row brings
 /// it.
+///
+/// A step carrying `since` waited its turn behind another and goes nowhere once the keyboard has
+/// been moved by hand since its press: it would step from wherever that move put the keyboard.
 pub(crate) fn step_in_roster(
     window: WindowId,
     direction: TabStep,
     without_waiting: bool,
+    since: Option<u64>,
 ) -> Result<Option<PaneKey>, String> {
     let stepped = {
         let session = poison::lock(&SESSION, "session");
+        if !session.keyboard_unmoved_since(since) {
+            return Ok(None);
+        }
         let from = session.keyboard_key(window);
         session
             .roster(window, &session.view(window))
@@ -422,7 +429,7 @@ pub(crate) fn step_in_roster(
     let waits = if without_waiting {
         focus_without_waiting(window, &daemon, &pane)
     } else {
-        focus(window, &daemon, &pane).map(|()| false)
+        go_to(window, &PaneKey::new(&daemon, &pane), since, true)
     };
     Ok(waits.map_err(|refusal| refusal.to_string())?.then_some(PaneKey { daemon, pane }))
 }
