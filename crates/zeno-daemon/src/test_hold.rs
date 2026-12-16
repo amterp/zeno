@@ -13,6 +13,8 @@ pub(crate) const RESTORE: &str = "ZENO_DAEMON_RESTORE_HOLD";
 pub(crate) const STOP: &str = "ZENO_DAEMON_STOP_HOLD";
 /// Names a file that keeps the doorbell, having typed for a line left in a prompt, from ringing.
 pub(crate) const RING: &str = "ZENO_DAEMON_RING_HOLD";
+/// Names a file that holds a queued command just before the typist writes it.
+pub(crate) const TYPING: &str = "ZENO_DAEMON_TYPING_HOLD";
 /// Names a file that holds a peer registration after the accepting daemon sends its introduction.
 pub(crate) const PEER_REGISTRATION: &str = "ZENO_DAEMON_PEER_REGISTRATION_HOLD";
 

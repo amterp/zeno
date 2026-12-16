@@ -665,6 +665,30 @@ fn a_renamed_pane_is_posted_to_by_its_callsign() {
     agent.until_rung(1);
 }
 
+#[test]
+fn a_post_waits_for_the_typist_to_write_a_rename_first() {
+    let hold = std::env::temp_dir().join(format!("zeno-typist-{}.hold", std::process::id()));
+    let mut agent = Agent::in_a_pane_with(&[("ZENO_DAEMON_TYPING_HOLD", hold.to_str().unwrap())]);
+    std::fs::write(&hold, "").unwrap();
+    let rename =
+        proto::pane_request::Rename { pane: "p1".to_string(), name: Some("builder".to_string()) };
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Rename(rename)),
+        proto::Outcome::Done,
+    );
+    until_some("the typist to reach the rename", || {
+        (std::fs::read_to_string(&hold).as_deref().ok() == Some("held")).then_some(())
+    });
+    let posted = agent.post("p1", "a brief");
+    std::fs::remove_file(&hold).unwrap();
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+    agent.until_heard("/rename builder");
+    agent.pass(QUIET, 2);
+    agent.until_rung(1);
+    assert_eq!(agent.heard_to_here(), ["/rename builder", RING]);
+}
+
 /// Something typed into a pane may be a person's prompt half written; the ring waits until
 /// nothing has been typed for the quiet period.
 #[test]

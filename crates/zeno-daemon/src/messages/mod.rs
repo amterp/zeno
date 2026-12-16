@@ -223,6 +223,7 @@ pub(crate) struct Messages {
     delegated_waits: HashMap<u64, u64>,
     /// Wakes for agents in panes that could not be rung yet, which the doorbell rings.
     pending: Vec<Wake>,
+    initial_rings: Vec<doorbell::RingRequest>,
     /// Wakes not tried because the manifests had not loaded, by participant and group, which the
     /// doorbell has made once they have.
     untried: BTreeSet<(String, String)>,
@@ -232,7 +233,7 @@ pub(crate) struct Messages {
     /// does so without this lock: on their way, though nothing else records them until each is
     /// rung or put back.
     in_hand: HashSet<(String, String)>,
-    /// The panes a ring is being typed into right now, by the doorbell's thread or a post's own:
+    /// The panes a ring is being typed into right now:
     /// between its prompt being read as empty and the ring being kept in `rung`, when nothing else
     /// says the prompt is about to be filled.
     ringing: HashSet<String>,
@@ -343,6 +344,7 @@ impl Messages {
             // it rang cannot be told from one it did not, so each is rung again once its pane
             // allows: at worst a wake too many.
             pending: service.outstanding(),
+            initial_rings: Vec::new(),
             untried: BTreeSet::new(),
             rung: Vec::new(),
             in_hand: HashSet::new(),
@@ -590,6 +592,7 @@ impl Messages {
             self.waits.clear();
             self.delegated_waits.clear();
             self.hook_leases.clear();
+            self.initial_rings.clear();
         } else {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds. The plugins'
@@ -1669,7 +1672,8 @@ fn ended_by_handover() -> Reply {
 #[derive(Debug, Default)]
 pub(crate) struct Holding {
     sending: Vec<Wake>,
-    ringing: Vec<(Wake, presence::Seen)>,
+    ringing: Vec<String>,
+    ring_reply: Option<mpsc::Receiver<Vec<doorbell::Came>>>,
     deferred: Vec<Deferral>,
     /// What waits for the human now, for the windows attending this daemon.
     told: Told,
@@ -1758,6 +1762,11 @@ impl Messages {
     /// taken.
     fn delivering(&self, name: &str, group: &str) -> bool {
         self.in_hand.contains(&(name.to_string(), group.to_string()))
+            || self
+                .initial_rings
+                .iter()
+                .flat_map(|request| &request.wakes)
+                .any(|wake| wake.name == name && wake.notice.group == group)
             || self.rung.iter().any(|rung| rung.is_for(name, group))
     }
 
@@ -1823,6 +1832,7 @@ impl Messages {
         self.end_waits(answered);
         let now = clock::now();
         let mut holding = Holding::default();
+        let mut ready = Vec::new();
         for wake in wakes {
             let pane = match &wake.via {
                 Via::Pane(pane) => pane,
@@ -1849,21 +1859,26 @@ impl Messages {
                 earlier.name != wake.name || earlier.notice.group != wake.notice.group
             });
             // A pane whose agent has not been found yet waits for it like a busy one.
-            let ringing =
-                panes.get(pane).map(|seen| (doorbell::may_ring(seen, now, urgent, None), seen));
+            let ringing = panes.get(pane).map(|seen| doorbell::may_ring(seen, now, urgent, None));
             let until = match ringing {
-                Some((Now::Ring, seen)) => {
-                    holding.ringing.push((wake.clone(), seen.clone()));
+                Some(Now::Ring) => {
+                    holding.ringing.push(wake.name.clone());
+                    ready.push(wake.clone());
                     continue;
                 }
-                Some((Now::AtIdle, _)) => msg_answer::Until::Idle,
-                Some((Now::Unblocked, _)) => msg_answer::Until::Unblocked,
-                Some((Now::Reading, _)) => msg_answer::Until::Reading,
-                Some((Now::At(_), _)) => msg_answer::Until::Prompt,
+                Some(Now::AtIdle) => msg_answer::Until::Idle,
+                Some(Now::Unblocked) => msg_answer::Until::Unblocked,
+                Some(Now::Reading) => msg_answer::Until::Reading,
+                Some(Now::At(_)) => msg_answer::Until::Prompt,
                 None => msg_answer::Until::Agent,
             };
             holding.deferred.push(Deferral::until(&wake.name, until));
             self.pending.push(wake.clone());
+        }
+        if !ready.is_empty() {
+            let (reply, receive) = mpsc::channel();
+            self.initial_rings.push(doorbell::RingRequest { wakes: ready, reply });
+            holding.ring_reply = Some(receive);
         }
         self.appended();
         holding.told = self.take_told();
@@ -1873,27 +1888,29 @@ impl Messages {
 
 /// Delivers what [`Messages::hold`] sorted, with the service's lock let go.
 fn ring(shared: &Shared, holding: Holding) -> Rang {
-    let Holding { sending, ringing, mut deferred, told, elsewhere } = holding;
+    let Holding { sending, ringing, ring_reply, mut deferred, told, elsewhere } = holding;
     tell_human(shared, told);
-    let names: Vec<(String, String)> =
-        ringing.iter().map(|(wake, _)| (wake.name.clone(), wake.notice.group.clone())).collect();
-    let came = doorbell::ring_all(shared, ringing);
-    let mut refused_rings: Vec<(String, String)> = Vec::new();
-    for ((name, group), came) in names.into_iter().zip(came) {
-        match came {
-            doorbell::Came::Rang | doorbell::Came::Dropped => {}
-            doorbell::Came::Waits(held) => deferred.push(Deferral {
+    shared.doorbell.nudge();
+    let came = ring_reply.as_ref().and_then(|reply| shared.doorbell.initial_outcomes(reply));
+    let mut failed_rings = Vec::new();
+    for (index, name) in ringing.into_iter().enumerate() {
+        match came.as_ref().and_then(|came| came.get(index)) {
+            Some(doorbell::Came::Rang | doorbell::Came::Dropped) => {}
+            Some(doorbell::Came::Refused) => failed_rings.push(name),
+            came => deferred.push(Deferral {
                 name,
                 until: msg_answer::Until::Prompt,
-                held: held.map(|held| held.why().into_owned()),
+                held: match came {
+                    Some(doorbell::Came::Waits(held)) => {
+                        held.as_ref().map(|held| held.why().into_owned())
+                    }
+                    _ => None,
+                },
             }),
-            doorbell::Came::Refused => refused_rings.push((name, group)),
         }
     }
-    // Rung, or left for the doorbell: either way it has something to look at.
-    shared.doorbell.nudge();
     let (failed, untried) = wake(shared, &sending);
-    if !failed.is_empty() || !untried.is_empty() || !refused_rings.is_empty() {
+    if !failed.is_empty() || !untried.is_empty() {
         let mut messages = shared.messages();
         if !messages.handing_over {
             for wake in &untried {
@@ -1907,13 +1924,6 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
                     kept_nothing(&refusal);
                 }
             }
-            // A pane that would not take the ring is no reason to think its agent gone, but
-            // the agent was not woken, and the next post should try again.
-            for (name, group) in &refused_rings {
-                if let Some(error) = messages.service.unwake(name, group) {
-                    kept_nothing(&Refusal::Store { error });
-                }
-            }
         }
     }
     if !untried.is_empty() {
@@ -1923,11 +1933,7 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
         held: Some("the daemon is still starting".to_string()),
         ..Deferral::until(&wake.name, msg_answer::Until::Agent)
     }));
-    let failed = failed
-        .iter()
-        .map(|wake| wake.name.clone())
-        .chain(refused_rings.into_iter().map(|(name, _)| name))
-        .collect();
+    let failed = failed.iter().map(|wake| wake.name.clone()).chain(failed_rings).collect();
     Rang { failed, deferred, elsewhere }
 }
 

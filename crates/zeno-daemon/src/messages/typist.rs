@@ -25,6 +25,7 @@ use super::presence::{Panes, Seen};
 use super::prompt::{self, AtPrompt, Unseen};
 use crate::clock::{self, Moment};
 use crate::session::Shared;
+use crate::test_hold;
 use crate::writer::Input;
 
 /// One kind of line, and what becomes of it.
@@ -161,6 +162,11 @@ pub(crate) fn look<L: Line>(
         if matches!(&input, Input::BracketedPrompt(_)) && !seen.io.bracketed_paste() {
             L::given_up(shared, pane, &what, "its prompt did not enable bracketed paste");
             continue;
+        }
+        if cfg!(debug_assertions)
+            && let Some(hold) = std::env::var_os(test_hold::TYPING)
+        {
+            test_hold::mark_and_wait(std::path::Path::new(&hold));
         }
         let output_seq = seen.io.screen().content_seq();
         let mut input = Some(input);
