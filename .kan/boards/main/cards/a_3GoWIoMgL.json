@@ -183,6 +183,12 @@
       "body": "New sighting on 8e04c07bd (with c7af125ec already present) at load_1m=21.2 during parallel Slot 1 ./dev --changed: CanvasURLWebKitTests.navigatesInPlace timed out after 15.0s waiting for navigation to finish at /next (WebKit URL: http://127.0.0.1:55470/next, isLoading: true, Notices since last arrival: []). Passed twice in isolation.",
       "author": "Alexander Terp",
       "created_at_millis": 1797442880344
+    },
+    {
+      "id": "c_3IVQn406S",
+      "body": "Root cause of the 8e04c07bd CanvasURLWebKitTests.navigatesInPlace timeout diagnosed and fixed on main (0edb877c3 + b6052c7d5, Codex gpt-6.2-sol high, independently reviewed by Claude Opus medium): keeping speculative WebKit connections open in blocking recv() on DispatchQueue.global saturated the 64-thread GCD pool under parallel Swift tests (reproduced deterministically with 101 idle sockets timing out on /ready). Replaced blocking per-connection recv with nonblocking read/write DispatchSources on a serial queue; passed 5/5 full 97-test Canvas/WebKit runs, 20/20 navigatesInPlace runs, ulimit -n 256, and ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797444236984
     }
   ],
   "created_at_millis": 1797194204754,
@@ -193,7 +199,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797442880344,
+  "updated_at_millis": 1797444236984,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},
