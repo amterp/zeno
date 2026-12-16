@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Testing
 
 @testable import ZenoMac
@@ -61,6 +62,11 @@ private func show(_ view: TabView, _ described: WindowContents, in store: PaneSu
 
 private func local(_ pane: String) -> PaneKey { PaneKey(daemon: "local", pane: pane) }
 
+@MainActor
+private func tiledChromes(in view: TabView) -> [PaneChrome] {
+  view.subviews.compactMap { ($0 as? PaneClipView)?.subviews.first as? PaneChrome }
+}
+
 private func leaf(
   _ id: String, on daemon: String = "local", socket: String? = "/tmp/\(0).sock",
   restarts: UInt32 = 0
@@ -95,14 +101,17 @@ struct TabViewTests {
     func showing(_ floats: [FloatingPane]) -> WindowContents {
       WindowContents(tab: "w1:t1", tree: tiled, keyboard: tile, floating: floats)
     }
+    func visibleTileFrame() -> CGRect? {
+      view.chrome(for: tile).map { view.convert($0.bounds, from: $0) }
+    }
     show(view, showing([]), in: store)
-    let tileFrame = try #require(view.chrome(for: tile)).frame
+    let tileFrame = try #require(visibleTileFrame())
     show(view, showing([float(one, 0.125), float(two, 0.25)]), in: store)
     let first = try #require(view.chrome(for: one))
     let second = try #require(view.chrome(for: two))
     #expect(first.frame == CGRect(x: 100, y: 150, width: 400, height: 300))
     #expect(first.superview?.subviews.last === second)
-    #expect(view.chrome(for: tile)?.frame == tileFrame)
+    #expect(visibleTileFrame() == tileFrame)
 
     show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
     #expect(first.superview?.subviews.last === first)
@@ -110,7 +119,7 @@ struct TabViewTests {
     #expect(view.chrome(for: one) == nil)
     show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
     #expect(view.chrome(for: one) === first)
-    #expect(view.chrome(for: tile)?.frame == tileFrame)
+    #expect(visibleTileFrame() == tileFrame)
     #expect(started.panes.count == 3)
   }
 
@@ -234,7 +243,7 @@ struct TabViewTests {
 
     #expect(view.chrome(for: local("w1:p2")) == nil)
     #expect(view.panes.map(\.pane) == ["w1:p1"])
-    #expect(view.subviews.compactMap { ($0 as? PaneChrome)?.paneID } == ["w1:p1"])
+    #expect(tiledChromes(in: view).compactMap(\.paneID) == ["w1:p1"])
     #expect(store.parked == [PaneKey(daemon: "local", pane: "w1:p2")])
   }
 
@@ -451,10 +460,10 @@ struct TabViewTests {
     view.apply(contents(tree))
     view.layoutSubtreeIfNeeded()
 
-    let chromes = view.subviews.compactMap { $0 as? PaneChrome }
-    #expect(chromes.count == 3)
-    #expect(chromes.allSatisfy { view.bounds.contains($0.frame) })
-    #expect(chromes.allSatisfy { $0.frame.width > 0 && $0.frame.height > 0 })
+    let frames = tiledChromes(in: view).map { view.convert($0.bounds, from: $0) }
+    #expect(frames.count == 3)
+    #expect(frames.allSatisfy { view.bounds.contains($0) })
+    #expect(frames.allSatisfy { $0.width > 0 && $0.height > 0 })
     // Three panes need two dividers, and every one of them is a grab handle: a missing one
     // is a split nobody can resize.
     #expect(view.subviews.filter { $0 is DividerView }.count == 2)
@@ -529,6 +538,7 @@ private final class RecordingPaneContent: NSView, PaneContent {
   var onMenu: (@MainActor () -> NSMenu?)?
   var parked = false
   var teardowns = 0
+  var frameSizes: [CGSize] = []
 
   override var acceptsFirstResponder: Bool { true }
 
@@ -540,6 +550,295 @@ private final class RecordingPaneContent: NSView, PaneContent {
 
   func apply(parked: Bool) { self.parked = parked }
   func tearDown() { teardowns += 1 }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    if newSize != frame.size { frameSizes.append(newSize) }
+    super.setFrameSize(newSize)
+  }
+}
+
+@Suite("pane animations", .ownsTheSeam)
+@MainActor
+struct PaneAnimationTests {
+  @Test("a split sets both terminal sizes once, then moves the clips", arguments: DropSide.allCases)
+  func splitAndClip(_ side: DropSide) throws {
+    let fixture = AnimationFixture()
+    fixture.show(leaf("a"))
+    let original = try fixture.clip("a").frame
+    let action = UUID()
+    fixture.tab.beginPaneAnimation(.split(side), id: action)
+    let second = side == .right || side == .down
+    let axis: SplitAxis = side == .left || side == .right ? .columns : .rows
+    let split = PaneTree.split(
+      axis: axis, ratio: 0.5, first: leaf(second ? "a" : "b"), second: leaf(second ? "b" : "a"))
+    let targets = split.frames(in: fixture.tab.bounds).panes
+    fixture.recordings["a"]?.frameSizes = []
+
+    fixture.show(split)
+    fixture.tab.endPaneAnimation(id: action)
+
+    let staying = try fixture.clip("a")
+    let opening = try fixture.clip("b")
+    let stayingTarget = targets[second ? 0 : 1].frame
+    let openingTarget = targets[second ? 1 : 0].frame
+    let a = try #require(fixture.recordings["a"])
+    let b = try #require(fixture.recordings["b"])
+    #expect(staying.frame == original)
+    #expect(staying.layer?.backgroundColor != nil)
+    #expect(opening.frame == side.collapsed(in: original))
+    #expect(fixture.tab.chrome(for: local("a"))?.frame.size == stayingTarget.size)
+    #expect(fixture.tab.chrome(for: local("b"))?.frame.size == openingTarget.size)
+    #expect(a.frameSizes == [a.frame.size])
+    #expect(b.frameSizes == [b.frame.size])
+
+    fixture.advance(by: 0.1)
+    let easing: CGFloat = 15.0 / 16
+    #expect(
+      staying.frame
+        == PaneAnimationFrame(rect: original).interpolate(
+          to: PaneAnimationFrame(rect: stayingTarget), progress: easing
+        ).rect)
+    fixture.advance(by: 0.11)
+    #expect(staying.frame == stayingTarget)
+    #expect(staying.layer?.backgroundColor == nil)
+    #expect(opening.frame == openingTarget)
+    #expect(a.frameSizes.count == 1)
+    #expect(b.frameSizes.count == 1)
+  }
+
+  @Test("repeated keyboard resize starts from the drawn frames, including a nested divider")
+  func retargets() throws {
+    let fixture = AnimationFixture()
+    func split(_ ratio: CGFloat) -> PaneTree {
+      .split(
+        axis: .rows, ratio: 0.5, first: leaf("parent"),
+        second: .split(axis: .columns, ratio: ratio, first: leaf("a"), second: leaf("b")))
+    }
+    fixture.show(split(0.4))
+    let action = UUID()
+    fixture.tab.beginPaneAnimation(.resize(local("a")), id: action)
+    fixture.show(split(0.5))
+    fixture.tab.endPaneAnimation(id: action)
+    fixture.advance(by: 0.05)
+    let clip = try fixture.clip("a")
+    let drawn = clip.frame
+    #expect(drawn != split(0.5).frames(in: fixture.tab.bounds).panes[1].frame)
+    let next = UUID()
+    fixture.tab.beginPaneAnimation(.resize(local("a")), id: next)
+    fixture.show(split(0.6))
+    fixture.tab.endPaneAnimation(id: next)
+    #expect(clip.frame == drawn)
+    fixture.advance(by: 0.21)
+    #expect(clip.frame == split(0.6).frames(in: fixture.tab.bounds).panes[1].frame)
+  }
+
+  @Test("closing detaches the content while its noninteractive snapshot animates")
+  func closingReleasesContent() throws {
+    let fixture = AnimationFixture(style: .bloom)
+    weak var closing: PaneChrome?
+    let former = try autoreleasepool {
+      fixture.show(.split(axis: .columns, ratio: 0.5, first: leaf("a"), second: leaf("b")))
+      closing = fixture.tab.chrome(for: local("b"))
+      return try fixture.clip("b").frame
+    }
+    let action = UUID()
+    fixture.tab.beginPaneAnimation(.close(local("b")), id: action)
+    autoreleasepool { fixture.show(leaf("a")) }
+    fixture.tab.endPaneAnimation(id: action)
+
+    #expect(fixture.recordings["b"]?.teardowns == 1)
+    #expect(closing == nil)
+    #expect(try fixture.clip("a").frame == fixture.tab.bounds)
+    let snapshot = try #require(fixture.departures.first)
+    #expect(snapshot.frame == former)
+    #expect(snapshot.hitTest(former.origin) == nil)
+    fixture.advance(by: 0.05)
+    #expect(abs(snapshot.alphaValue - 0.125) < 0.001)
+    #expect(snapshot.frame.width < former.width)
+    #expect(snapshot.frame.minX == former.minX)
+    fixture.advance(by: 0.06)
+    #expect(fixture.departures.isEmpty)
+  }
+
+  @Test("a blooming split anchors the incoming pane at the divider")
+  func bloomsAtDivider() throws {
+    let fixture = AnimationFixture(style: .bloom)
+    fixture.show(leaf("a"))
+    fixture.tab.beginPaneAnimation(.split(.left), id: UUID())
+    let split = PaneTree.split(axis: .columns, ratio: 0.5, first: leaf("b"), second: leaf("a"))
+    fixture.show(split)
+    let target = split.frames(in: fixture.tab.bounds).panes[0].frame
+    let new = try fixture.clip("b")
+    #expect(abs(new.frame.maxX - target.maxX) < 0.001)
+    #expect(abs(new.frame.width - target.width * 0.96) < 0.001)
+    #expect(fixture.tab.chrome(for: local("b"))?.frame.size == target.size)
+    #expect(new.alphaValue == 0)
+    #expect(try fixture.clip("a").frame == split.frames(in: fixture.tab.bounds).panes[1].frame)
+    fixture.advance(by: 0.05)
+    #expect(abs(new.alphaValue - 0.875) < 0.001)
+    fixture.advance(by: 0.06)
+    #expect(new.frame == target)
+  }
+
+  @Test("a newer resize does not extend the life of an outgoing snapshot")
+  func snapshotKeepsItsEndTime() throws {
+    let fixture = AnimationFixture()
+    let a = leaf("a")
+    let b = leaf("b")
+    let old = PaneTree.split(
+      axis: .rows, ratio: 0.5,
+      first: .split(axis: .columns, ratio: 0.5, first: a, second: leaf("closing")), second: b)
+    fixture.show(old)
+    fixture.tab.beginPaneAnimation(.close(local("closing")), id: UUID())
+    fixture.show(.split(axis: .rows, ratio: 0.5, first: a, second: b))
+    #expect(fixture.departures.count == 2)
+    fixture.advance(by: 0.15)
+    fixture.tab.beginPaneAnimation(.resize(local("a")), id: UUID())
+    fixture.show(.split(axis: .rows, ratio: 0.6, first: a, second: b))
+    fixture.advance(by: 0.06)
+    #expect(fixture.departures.isEmpty)
+    #expect(try fixture.clip("a").frame.height < fixture.tab.bounds.height * 0.6)
+  }
+
+  @Test("an outgoing terminal draws the IOSurface without keeping its source view")
+  func carriesTerminalPixels() throws {
+    let pixels = try #require(
+      IOSurfaceCreate(
+        [
+          kIOSurfaceWidth as String: 8,
+          kIOSurfaceHeight as String: 8,
+          kIOSurfaceBytesPerElement as String: 4,
+          kIOSurfacePixelFormat as String: 0x4247_5241,
+        ] as CFDictionary))
+    let terminal = SurfaceView(frame: .zero)
+    terminal.wantsLayer = true
+    terminal.layer?.contents = pixels
+    let chrome = PaneChrome(frame: CGRect(x: 0, y: 0, width: 160, height: 110), content: terminal)
+    chrome.layoutSubtreeIfNeeded()
+    let outgoing = DepartingPaneView(snapshotOf: chrome)
+    terminal.layer?.contents = nil
+    let layer = try #require(outgoing.subviews.first?.layer?.sublayers?.first)
+    #expect(layer.contents as AnyObject === pixels)
+    #expect(layer.frame == chrome.convert(terminal.bounds, from: terminal))
+  }
+
+  @Test("only requested geometry animates, and dragging, Reduce Motion, and instant settle")
+  func skipsImmediateLayouts() throws {
+    let fixture = AnimationFixture()
+    func split(_ ratio: CGFloat) -> PaneTree {
+      .split(axis: .columns, ratio: ratio, first: leaf("a"), second: leaf("b"))
+    }
+    let action = UUID()
+    fixture.tab.beginPaneAnimation(.split(.right), id: action)
+    fixture.show(split(0.4))
+    let clip = try fixture.clip("a")
+    func frame(_ ratio: CGFloat) -> CGRect {
+      split(ratio).frames(in: fixture.tab.bounds).panes[0].frame
+    }
+    #expect(clip.frame == frame(0.4))
+    fixture.tab.endPaneAnimation(id: action)
+    fixture.show(split(0.5))
+    #expect(clip.frame == frame(0.5))
+
+    fixture.tab.beginPaneAnimation(.resize(local("a")), id: action)
+    fixture.show(split(0.6))
+    #expect(clip.frame == frame(0.5))
+    fixture.tab.dividerDrag(true)
+    #expect(clip.frame == frame(0.6))
+    fixture.show(split(0.65))
+    #expect(clip.frame == frame(0.65))
+    fixture.tab.dividerDrag(false)
+
+    fixture.show(split(0.7))
+    #expect(clip.frame == frame(0.65))
+    fixture.tab.reduceMotion = { true }
+    fixture.tab.respectReduceMotion()
+    #expect(clip.frame == frame(0.7))
+    fixture.show(split(0.75))
+    #expect(clip.frame == frame(0.75))
+    fixture.tab.reduceMotion = { false }
+    fixture.tab.animationSettings.style = .instant
+    fixture.show(split(0.8))
+    #expect(clip.frame == frame(0.8))
+
+    fixture.tab.animationSettings.style = .push
+    fixture.show(split(0.4), tab: "switched")
+    #expect(try fixture.clip("a").frame == frame(0.4))
+  }
+
+  @Test("the Mac adopts the settings carried by a reload")
+  func adoptsAnimationSettings() {
+    let previous = Core.paneAnimationSettings
+    let previousStyle: Zeno_PaneAnimationSettings.Style =
+      switch previous.style {
+      case .push: .push
+      case .bloom: .bloom
+      case .instant: .instant
+      }
+    defer {
+      Core.deliver(
+        animationSettings(previousStyle, pushMs: previous.pushMs, bloomMs: previous.bloomMs))
+    }
+    Core.deliver(animationSettings(.bloom, pushMs: 180, bloomMs: 72))
+    #expect(Core.paneAnimationSettings.style == .bloom)
+    #expect(Core.paneAnimationSettings.timing(reduceMotion: false)?.durationSeconds == 0.072)
+    Core.deliver(animationSettings(.instant, pushMs: 180, bloomMs: 72))
+    #expect(Core.paneAnimationSettings.timing(reduceMotion: false) == nil)
+  }
+
+  private func animationSettings(
+    _ style: Zeno_PaneAnimationSettings.Style, pushMs: UInt32, bloomMs: UInt32
+  ) -> Zeno_Event {
+    var settings = Zeno_PaneAnimationSettings()
+    settings.style = style
+    settings.pushMs = pushMs
+    settings.bloomMs = bloomMs
+    var event = Zeno_Event()
+    event.paneAnimationSettings = settings
+    return event
+  }
+}
+
+@MainActor
+private final class AnimationFixture {
+  private let parking = NSView()
+  private lazy var store = PaneSurfaces(
+    parkedIn: parking,
+    makeContent: { [unowned self] leaf in
+      let view = RecordingPaneContent()
+      recordings[leaf.paneID] = view
+      return view
+    }, startPane: { _, _, _ in })
+  private(set) var recordings: [String: RecordingPaneContent] = [:]
+  private var timeSeconds: TimeInterval = 0
+  private let style: PaneAnimationSettings.Style
+  lazy var tab: TabView = {
+    let tab = TabView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), surfaces: store)
+    tab.reduceMotion = { false }
+    tab.animationTimeSeconds = { [unowned self] in timeSeconds }
+    tab.animationSettings.style = style
+    return tab
+  }()
+
+  init(style: PaneAnimationSettings.Style = .push) { self.style = style }
+
+  func show(_ tree: PaneTree, tab name: String = "animation-tab") {
+    let contents = WindowContents(tab: name, tree: tree, keyboard: nil)
+    let keys = Set(tree.leaves.map(\.key))
+    store.release(everythingBut: keys)
+    tab.apply(contents) { store.park(everythingBut: keys) }
+  }
+
+  func clip(_ pane: String) throws -> PaneClipView {
+    try #require(tab.chrome(for: local(pane))?.superview as? PaneClipView)
+  }
+
+  var departures: [DepartingPaneView] { tab.subviews.compactMap { $0 as? DepartingPaneView } }
+
+  func advance(by seconds: TimeInterval) {
+    timeSeconds += seconds
+    tab.animate(at: timeSeconds)
+  }
 }
 
 @Suite("a tab view says which daemon its panes come from")

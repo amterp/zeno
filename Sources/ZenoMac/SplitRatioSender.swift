@@ -28,6 +28,7 @@ public final class SplitRatioSender {
   /// drag that cannot move its divider sends a position for every few points it travels.
   public var onRefused: @MainActor () -> Void = { NSSound.beep() }
   private var refusing = false
+  var hasPendingRequests: Bool { sender.hasPendingRequests }
 
   public init(dispatcher: Dispatcher = Core.dispatcher) {
     sender = LatestRequestSender(

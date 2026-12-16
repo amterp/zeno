@@ -19,6 +19,7 @@ public enum Core {
     label: "zeno.conversationActions", qos: .userInitiated)
   @MainActor private static var lanes: [String: WindowLane] = [:]
   @MainActor public static var configRead: (@MainActor ([String]) -> Void)?
+  @MainActor private(set) static var paneAnimationSettings = PaneAnimationSettings()
   /// Swapped for a recorder in tests. Background requests capture it before leaving the main
   /// thread, so changing it cannot redirect an in-flight request or its diagnostic records.
   nonisolated(unsafe) public static var dispatcher: Dispatcher = CoreDispatcher()
@@ -2876,6 +2877,18 @@ public enum Core {
     address(&named)
     let (window, dispatcher) = (named.window, self.dispatcher)
     let lane = lane(for: window)
+    let animationWindow: PaneAnimatingWindow? =
+      if PaneAnimationAction(named) != nil,
+        let candidate = Windows.named(window) as? PaneAnimatingWindow,
+        paneAnimationSettings.timing(
+          reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+          != nil
+      {
+        candidate
+      } else {
+        nil
+      }
+    let animationID = animationWindow.map { _ in UUID() }
     // This request reaches the core later than the press it follows, so the chord that press
     // began is ended here, in the order the person made them.
     if lane.numberedChordMayBeArmed {
@@ -2888,10 +2901,22 @@ public enum Core {
     lane.enqueue(
       WindowLane.Action(
         request: named, pin: pin, movesKeyboard: movesKeyboard, detached: detached,
-        locatesOnly: locatesOnly, title: title,
+        locatesOnly: locatesOnly,
+        onSend: { [weak animationWindow] sent in
+          if let animationID, let action = PaneAnimationAction(sent) {
+            animationWindow?.beginPaneAnimation(action, id: animationID)
+          }
+        },
+        title: title,
         keyboard: { keyboardPlace(window: window, through: dispatcher) },
-        dispatch: { send($0, through: dispatcher) },
-        then: { outcome in
+        dispatch: { request in
+          let answer = send(request, through: dispatcher)
+          // The view resolving this request must run before the lane clears its animation.
+          if animationID != nil { views.preserve(for: window) }
+          return answer
+        },
+        then: { [weak animationWindow] outcome in
+          if let animationID { animationWindow?.endPaneAnimation(id: animationID) }
           if case .dropped(let why) = outcome {
             record(
               "warn", "action.dropped",
@@ -3309,6 +3334,11 @@ public enum Core {
     switch event.payload {
     case .configRead(let read):
       configRead?(read.watchedConfigPaths)
+    case .paneAnimationSettings(let settings):
+      paneAnimationSettings = PaneAnimationSettings(settings)
+      for case let window as PaneAnimatingWindow in Windows.all {
+        window.apply(paneAnimationSettings)
+      }
     case .quickTerminalChanged(let changed):
       QuickTerminalController.current?.apply(changed)
     case .quickTerminalSettings(let settings):

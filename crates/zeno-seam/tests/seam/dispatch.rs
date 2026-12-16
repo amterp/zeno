@@ -218,6 +218,57 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     let _ = std::fs::remove_file(&included);
 }
 
+#[test]
+fn pane_animation_reloads_an_include_and_keeps_the_last_valid_settings() {
+    use std::sync::Mutex;
+
+    use zeno::proto::{Event, PaneAnimationSettings, ReloadConfig, event, pane_animation_settings};
+
+    static SETTINGS: Mutex<Vec<PaneAnimationSettings>> = Mutex::new(Vec::new());
+
+    extern "C" fn record_animation(bytes: *const u8, len: usize) {
+        // SAFETY: The event buffer is valid for the duration of this callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        if let Ok(Event {
+            payload: Some(event::Payload::PaneAnimationSettings(settings)), ..
+        }) = Event::decode(bytes)
+        {
+            SETTINGS.lock().unwrap().push(settings);
+        }
+    }
+
+    let config = std::env::temp_dir().join(format!("zeno-animation-{}.toml", std::process::id()));
+    let included = config.with_extension("layer.toml");
+    let include_name = included.file_name().unwrap().to_str().unwrap();
+    std::fs::write(&config, format!("include = [{include_name:?}]\n[animation]\npush_ms = 225"))
+        .unwrap();
+    std::fs::write(&included, "[animation]\nstyle = 'bloom'").unwrap();
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(record_animation));
+    assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })))));
+    let take_settings = || std::mem::take(&mut *SETTINGS.lock().unwrap());
+    let style = |style: pane_animation_settings::Style, bloom_ms| PaneAnimationSettings {
+        style: style.into(),
+        push_ms: 225,
+        bloom_ms,
+    };
+    assert_eq!(take_settings(), [style(pane_animation_settings::Style::Bloom, 100)]);
+
+    let reload = || answer(&Request::new(request::Payload::ReloadConfig(ReloadConfig {})));
+    std::fs::write(&included, "[animation]\nstyle = 'bounce'").unwrap();
+    assert!(is_ok(&reload()));
+    assert!(take_settings().is_empty());
+
+    std::fs::write(&included, "[animation]\nstyle = 'instant'\nbloom_ms = 60").unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(take_settings(), [style(pane_animation_settings::Style::Instant, 60)]);
+    std::fs::remove_file(&config).unwrap();
+    std::fs::remove_file(&included).unwrap();
+}
+
 /// A save that breaks `[text]` keeps the running `[keymap]` as well as the running `[text]`, and the
 /// other way round, since the file's two blocks were checked for chords both take only against
 /// each other. The rest of the file still applies.

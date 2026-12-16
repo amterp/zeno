@@ -73,6 +73,7 @@ pub struct Config {
     pub feel: Feel,
     /// What the window looks like, pane and chrome alike.
     pub appearance: Appearance,
+    pub animation: PaneAnimation,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
     /// Which agent states are worth interrupting somebody for.
@@ -112,6 +113,27 @@ pub struct Config {
     /// The blocks that were refused on their own while the rest of the file applied, each in its
     /// defaults' place. Empty for a file that applies whole.
     pub refused_sections: Vec<RefusedSection>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PaneAnimationStyle {
+    #[default]
+    Push,
+    Bloom,
+    Instant,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PaneAnimation {
+    pub style: PaneAnimationStyle,
+    pub push_ms: u32,
+    pub bloom_ms: u32,
+}
+
+impl Default for PaneAnimation {
+    fn default() -> Self {
+        Self { style: PaneAnimationStyle::Push, push_ms: 200, bloom_ms: 100 }
+    }
 }
 
 impl Config {
@@ -687,7 +709,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 38] = [
+const ROOT_KEYS: [&str; 39] = [
     "theme",
     "chrome",
     "daemon",
@@ -724,6 +746,7 @@ const ROOT_KEYS: [&str; 38] = [
     "shell",
     "notifications",
     "ssh_latency",
+    "animation",
     "telemetry",
     "packages",
 ];
@@ -779,6 +802,7 @@ const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages"
 
 /// The keys `[ssh_latency]` may carry.
 const SSH_LATENCY_KEYS: [&str; 3] = ["warn_above_ms", "clear_below_ms", "measure_every_seconds"];
+const ANIMATION_KEYS: [&str; 3] = ["style", "push_ms", "bloom_ms"];
 
 /// The keys `[telemetry]` may carry.
 const TELEMETRY_KEYS: [&str; 3] = ["enabled", "retain_days", "max_disk_mb"];
@@ -879,6 +903,7 @@ fn config_from_table(
         input: PaneInputSettings { option_as_alt: read_option_as_alt(root)?, text },
         feel: read_feel(root)?,
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
+        animation: read_animation(block(root, "animation", &ANIMATION_KEYS)?.as_ref())?,
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
@@ -1056,6 +1081,38 @@ fn read_ssh_latency(block: Option<&toml::Table>) -> Result<SshLatency, String> {
         ));
     }
     Ok(limits)
+}
+
+fn read_animation(block: Option<&toml::Table>) -> Result<PaneAnimation, String> {
+    let defaults = PaneAnimation::default();
+    let Some(block) = block else { return Ok(defaults) };
+    let style = match string(block, "style", "the config file's [animation]")?.as_deref() {
+        None | Some("push") => PaneAnimationStyle::Push,
+        Some("bloom") => PaneAnimationStyle::Bloom,
+        Some("instant") => PaneAnimationStyle::Instant,
+        Some(style) => {
+            return Err(format!(
+                "The config file's [animation] style is {style:?}. Use \"push\", \"bloom\", or \
+                 \"instant\". None of the file was applied."
+            ));
+        }
+    };
+    let duration_ms = |key, default| {
+        let Some(value) = block.get(key) else { return Ok(default) };
+        value.as_integer().and_then(|number| u32::try_from(number).ok()).ok_or_else(|| {
+            format!(
+                "{key:?} in the config file's [animation] is {}, and it has to be a whole \
+                 number of milliseconds from 0 to {}. None of the file was applied.",
+                written(value),
+                u32::MAX
+            )
+        })
+    };
+    Ok(PaneAnimation {
+        style,
+        push_ms: duration_ms("push_ms", defaults.push_ms)?,
+        bloom_ms: duration_ms("bloom_ms", defaults.bloom_ms)?,
+    })
 }
 
 /// `[telemetry]`.

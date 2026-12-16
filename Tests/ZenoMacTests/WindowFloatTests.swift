@@ -135,7 +135,8 @@ struct WindowFloatTests {
       keyboard: nil)
     show(view, tiled, in: store)
     #expect(view.chrome(for: local("over")) === chrome)
-    #expect(chrome.superview === view)
+    #expect(chrome.superview is PaneClipView)
+    #expect(chrome.superview?.superview === view)
     #expect(!chrome.isFloating)
     #expect(started.count == 2)
   }

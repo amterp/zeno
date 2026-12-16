@@ -278,6 +278,10 @@ public final class ZenoWindow: NSObject {
         self?.startTerminal(terminal, on: machine, pane: pane)
       })
     tabView = TabView(frame: NSRect(x: 0, y: 0, width: 960, height: 600), surfaces: surfaces)
+    tabView.animationSettings = Core.paneAnimationSettings
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(accessibilityDisplayChanged(_:)),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     split.attach(sidebar: sidebar, strip: tabView)
     tabView.attach(empty: empty)
     tabView.refused = { [weak self] in self?.tell($0, $1) }
@@ -497,10 +501,11 @@ public final class ZenoWindow: NSObject {
     // which is what makes returning to a tab free rather than the half-second its machine takes
     // to open another ssh session. A tree not described yet keeps what the tab has.
     let keeping = contents.tab == nil ? [] : tabView.onScreenInTab
-    surfaces.park(
-      everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes))
     machines = contents.machines
-    tabView.apply(contents)
+    tabView.apply(contents) {
+      surfaces.park(
+        everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes))
+    }
     // After the surfaces exist, because a surface is what carries a size. Every pane every
     // time: the core sends the whole view, so this is idempotent by the same argument the rest
     // of this function is - and the surface itself skips a number it already has, which is what
@@ -1222,6 +1227,24 @@ extension ZenoWindow: ConversationWindow {
   }
 }
 
+extension ZenoWindow: PaneAnimatingWindow {
+  func beginPaneAnimation(_ action: PaneAnimationAction, id: UUID) {
+    tabView.beginPaneAnimation(action, id: id)
+  }
+
+  func endPaneAnimation(id: UUID) {
+    tabView.endPaneAnimation(id: id)
+  }
+
+  func apply(_ settings: PaneAnimationSettings) {
+    tabView.animationSettings = settings
+  }
+
+  @objc private func accessibilityDisplayChanged(_ notification: Notification) {
+    tabView.respectReduceMotion()
+  }
+}
+
 extension ZenoWindow: CopyModeWindow {
   func toggleCopyMode(pane: PaneKey) {
     guard let chrome = surfaces.chrome(for: pane), let terminal = chrome.terminal else { return }
@@ -1391,6 +1414,8 @@ extension ZenoWindow: NSWindowDelegate {
     CustomColorPanel.shared.sourceClosed(window)
     pluginPrompts.windowClosed()
     minute.stop()
+    tabView.finishAnimation()
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
     surfaces.releaseAll()
     onClosed?(self)
   }
@@ -1423,6 +1448,8 @@ extension ZenoWindow: NSWindowDelegate {
     surfaces.window(visible: visible)
     if visible {
       openUrlNotice.windowBecameVisible()
+    } else {
+      tabView.finishAnimation()
     }
   }
 

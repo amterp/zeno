@@ -20,6 +20,8 @@ public final class TabView: NSView {
   private let surfaces: PaneSurfaces
   private var showing: [PaneKey] = []
   private var dividers: [DividerView] = []
+  private var dividerPaths: [[Bool]] = []
+  private var tiles: [PaneKey: PaneClipView] = [:]
   /// One per pane drawn unreachable, by pane, so a placeholder that stays is not rebuilt.
   private var placeholders: [PaneKey: PlaceholderView] = [:]
   private var tree: PaneTree?
@@ -37,6 +39,18 @@ public final class TabView: NSView {
   /// What a placeholder's refused Remove from Tab shows the person.
   public var refused: ContextMenus.Refused = { _, _ in }
   private var tab: String?
+  private var zoomedPaneIDs: Set<String> = []
+  private var layoutBounds: CGRect?
+  private var paneAction: (id: UUID, action: PaneAnimationAction)?
+  private var animation: TabAnimation?
+  private var animationLink: CADisplayLink?
+  private var draggingDivider = false
+  private var lastDividerDragTab: String?
+  var animationTimeSeconds: () -> TimeInterval = CACurrentMediaTime
+  var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  var animationSettings = PaneAnimationSettings() {
+    didSet { respectReduceMotion() }
+  }
 
   /// What fills the tab when it has no panes. Behind them rather than beside them, so a pane
   /// drawn over it hides it.
@@ -80,6 +94,11 @@ public final class TabView: NSView {
   /// one inversion away from a window that renders every stack upside down.
   public override var isFlipped: Bool { true }
 
+  public override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil { finishAnimation() }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
   func attach(empty: NSView) {
     self.empty = empty
     addSubview(empty, positioned: .below, relativeTo: nil)
@@ -118,13 +137,34 @@ public final class TabView: NSView {
   /// Nothing is let go here. The window parks whatever the view stops showing before this
   /// applies, so a pane that moved is named once.
   public func apply(_ contents: WindowContents) {
+    apply(contents, parkDepartures: {})
+  }
+
+  func apply(_ contents: WindowContents, parkDepartures: () -> Void) {
     let sameTab = contents.tab == tab
+    let nextTree = contents.tree ?? (sameTab && contents.floating.isEmpty ? tree : nil)
+    let prepared = prepareAnimation(for: contents, tree: nextTree, sameTab: sameTab)
+    if prepared != nil {
+      animation = nil
+    } else if animation != nil,
+      !sameTab || zoomedPaneIDs != contents.zoomedPaneIDs
+        || tileFrames(tree) != tileFrames(nextTree)
+        || tree?.frames(in: bounds).dividers != nextTree?.frames(in: bounds).dividers
+    {
+      finishAnimation()
+    }
+    parkDepartures()
     tab = contents.tab
+    zoomedPaneIDs = contents.zoomedPaneIDs
     topFloat = contents.windowFloating.last ?? contents.floating.last
     lastMinimizedFloat =
       contents.windowFloating.last(where: \.minimized)
       ?? contents.floating.last(where: \.minimized)
-    if !sameTab { floatingLayer.cancelDrag() }
+    if !sameTab {
+      floatingLayer.cancelDrag()
+      paneAction = nil
+      draggingDivider = false
+    }
     let overWindow = contents.windowFloating.filter { !$0.minimized }
     let described = contents.tree != nil || !contents.floating.isEmpty
     guard described || !overWindow.isEmpty || !windowFloatingLayer.floats.isEmpty else {
@@ -133,8 +173,11 @@ public final class TabView: NSView {
         floatingLayer.show([])
         showing = []
         takePlaceholders([], layers: [:])
+        keepTiles([])
         needsLayout = true
+        layoutSubtreeIfNeeded()
       }
+      if let prepared { startAnimation(prepared) }
       return
     }
     // A tab no machine has described keeps its tiles while the window's floats change over it.
@@ -151,6 +194,7 @@ public final class TabView: NSView {
     let fresh = takePanes(
       (tree?.leaves ?? []) + floats.flatMap { $0.leaf.leaves }, machines: contents.machines,
       layers: layers, zoomed: contents.zoomedCount > 0)
+    keepTiles(Set((tree?.leaves.map(\.key) ?? []) + (tree?.placeholders.map(\.key) ?? [])))
     floatingLayer.restack()
     windowFloatingLayer.restack()
     // Laid out before the surfaces are made, so each one is handed a view that already has
@@ -164,6 +208,7 @@ public final class TabView: NSView {
     // A view that did not describe the tab names no keyboard on a tile, which is not the same
     // as the keyboard having left it.
     if described || contents.keyboard != nil { apply(keyboard: contents.keyboard) }
+    if let prepared { startAnimation(prepared) }
   }
 
   /// Puts the tab's panes in it, and says which of them still need a surface.
@@ -187,15 +232,10 @@ public final class TabView: NSView {
       let layer = layers[leaf.key]
       let floating = layer != nil
       taken.chrome.header.allowsZoomSelection = !floating && !zoomed
-      let parent: NSView = layer ?? self
+      let parent: NSView = layer ?? tile(for: leaf.key)
       let moved = taken.chrome.superview !== parent
       if moved {
-        taken.chrome.frame = bounds
-        if let layer {
-          layer.addSubview(taken.chrome)
-        } else {
-          addSubview(taken.chrome, positioned: .below, relativeTo: floatingLayer)
-        }
+        parent.addSubview(taken.chrome)
       }
       if moved || taken.chrome.isFloating != floating {
         taken.chrome.isFloating = floating
@@ -235,7 +275,7 @@ public final class TabView: NSView {
         added = true
       }
       view.show(placeholder)
-      let parent: NSView = layers[placeholder.key] ?? self
+      let parent: NSView = layers[placeholder.key] ?? tile(for: placeholder.key)
       if view.superview !== parent {
         parent.addSubview(view, positioned: .below, relativeTo: nil)
       }
@@ -261,6 +301,10 @@ public final class TabView: NSView {
 
   public override func layout() {
     super.layout()
+    if layoutBounds != bounds {
+      finishAnimation()
+      layoutBounds = bounds
+    }
     empty?.frame = bounds
     for layer in [floatingLayer, windowFloatingLayer] {
       layer.frame = bounds
@@ -268,13 +312,17 @@ public final class TabView: NSView {
     }
     guard let tree, let tab else {
       while let divider = dividers.popLast() { divider.removeFromSuperview() }
+      dividerPaths = []
+      draggingDivider = false
       return
     }
     let frames = tree.frames(in: bounds)
+    dividerPaths = frames.dividers.map(\.path)
 
     while dividers.count < frames.dividers.count {
       let divider = DividerView(frame: .zero)
       addSubview(divider, positioned: .below, relativeTo: floatingLayer)
+      divider.onDragState = { [weak self] active in self?.dividerDrag(active) }
       dividers.append(divider)
     }
     while dividers.count > frames.dividers.count {
@@ -284,25 +332,331 @@ public final class TabView: NSView {
     // Placed in the tree's reading order, which is the order of its leaves.
     for (placement, key) in zip(frames.panes, tree.leaves.map(\.key)) {
       guard let chrome = chrome(for: key) else { continue }
-      chrome.frame = placement.frame
-      chrome.needsLayout = true
+      place(chrome, key: key, in: placement.frame)
     }
     for (placement, key) in zip(frames.placeholders, tree.placeholders.map(\.key)) {
-      placeholders[key]?.frame = placement.frame
+      if let placeholder = placeholders[key] { place(placeholder, key: key, in: placement.frame) }
     }
     for (divider, placement) in zip(dividers, frames.dividers) {
       // Rebound every pass rather than once at pooling, because what a divider is named by is a
       // property of where it landed this time - the pool holds views and nothing else.
       let path = placement.path
       divider.onDrag = { [weak self] ratio in
-        self?.dividerPositions.send(tab: tab, path: path, ratio: ratio)
+        guard let self else { return }
+        lastDividerDragTab = tab
+        dividerPositions.send(tab: tab, path: path, ratio: ratio)
       }
       divider.axis = placement.axis
       divider.area = placement.area
-      divider.frame = placement.frame
+      if animation?.dividers[path] == nil { divider.frame = placement.frame }
       // Cursor rectangles are cached against the frame they were set from, so a divider that
       // moved shows the wrong resize cursor - or none - until this is asked for.
       window?.invalidateCursorRects(for: divider)
     }
+  }
+
+  private func tile(for key: PaneKey) -> PaneClipView {
+    if let tile = tiles[key] { return tile }
+    let tile = PaneClipView(frame: .zero)
+    let above: NSView = dividers.first.map { $0 as NSView } ?? floatingLayer
+    addSubview(tile, positioned: .below, relativeTo: above)
+    tiles[key] = tile
+    return tile
+  }
+
+  private func keepTiles(_ keys: Set<PaneKey>) {
+    for (key, tile) in tiles where !keys.contains(key) {
+      tile.removeFromSuperview()
+      tiles[key] = nil
+    }
+  }
+
+  private func place(_ view: NSView, key: PaneKey, in frame: CGRect) {
+    if view.frame.size != frame.size {
+      view.setFrameSize(frame.size)
+      view.needsLayout = true
+    }
+    if animation?.panes[key] == nil {
+      tiles[key]?.show(PaneAnimationFrame(rect: frame))
+    }
+  }
+
+  private func tileFrames(_ tree: PaneTree?) -> [PaneKey: CGRect] {
+    guard let tree else { return [:] }
+    let frames = tree.frames(in: bounds)
+    return Dictionary(
+      uniqueKeysWithValues: zip(
+        tree.leaves.map(\.key) + tree.placeholders.map(\.key),
+        (frames.panes + frames.placeholders).map(\.frame)))
+  }
+}
+
+extension TabView {
+  func beginPaneAnimation(_ action: PaneAnimationAction, id: UUID) {
+    paneAction = (id, action)
+  }
+
+  func endPaneAnimation(id: UUID) {
+    if paneAction?.id == id { paneAction = nil }
+  }
+
+  func dividerDrag(_ active: Bool) {
+    draggingDivider = active
+    if active { finishAnimation() }
+  }
+
+  func respectReduceMotion() {
+    if animationSettings.timing(reduceMotion: reduceMotion()) == nil { finishAnimation() }
+  }
+
+  private func prepareAnimation(
+    for contents: WindowContents, tree nextTree: PaneTree?, sameTab: Bool
+  ) -> TabAnimation? {
+    guard let action = paneAction?.action, layoutBounds == bounds,
+      zoomedPaneIDs == contents.zoomedPaneIDs, !bounds.isEmpty,
+      let timing = animationSettings.timing(reduceMotion: reduceMotion())
+    else { return nil }
+    if case .resize = action,
+      draggingDivider || (lastDividerDragTab == tab && dividerPositions.hasPendingRequests)
+    {
+      return nil
+    }
+    let closingFloat: (PaneKey, FloatingLayer)? =
+      if case .close(let key) = action, sameTab,
+        let former = [floatingLayer, windowFloatingLayer].first(where: {
+          $0.floats.contains(where: { $0.key == key })
+        }),
+        !(contents.floating + contents.windowFloating).contains(where: { $0.key == key }),
+        !tileFrames(nextTree).keys.contains(key)
+      {
+        (key, former)
+      } else {
+        nil
+      }
+    let edit: PaneLayoutEdit?
+    if let (key, _) = closingFloat {
+      edit = PaneLayoutEdit(closingFloat: key)
+    } else if sameTab || (contents.tab == nil && nextTree == nil) {
+      edit = PaneLayoutEdit(action: action, old: tree, new: nextTree, in: bounds)
+    } else {
+      edit = nil
+    }
+    guard let edit else { return nil }
+
+    let style = timing.style
+    let oldTiles = tileFrames(tree)
+    let newTiles = tileFrames(nextTree)
+    let oldDividers = tree?.frames(in: bounds).dividers ?? []
+    let newDividers = nextTree?.frames(in: bounds).dividers ?? []
+    let currentDividers = Dictionary(
+      uniqueKeysWithValues: zip(oldDividers.map(\.path), dividers.map(\.frame)))
+    let startedSeconds = animationTimeSeconds()
+    var panes: [PaneKey: PaneTrack] = [:]
+    var dividerTracks: [[Bool]: PaneTrack] = [:]
+    var departures = animation?.departures.filter { $0.view.superview != nil } ?? []
+
+    for (key, destination) in newTiles {
+      let to = PaneAnimationFrame(rect: destination)
+      if let tile = tiles[key], style == .push || tile.alphaValue < 1 {
+        let from = tile.drawn
+        if from != to { panes[key] = PaneTrack(from: from, to: to, scale: style == .bloom) }
+      }
+    }
+    if style == .push {
+      for divider in newDividers {
+        if let path = edit.previousDividerPath(for: divider.path),
+          let from = currentDividers[path], from != divider.frame
+        {
+          dividerTracks[divider.path] = PaneTrack(from: from, to: divider.frame)
+        }
+      }
+    }
+
+    switch edit.change {
+    case .split(let key, let beside, let side, let path):
+      guard let to = newTiles[key] else { return nil }
+      let original = tiles[beside]?.frame ?? to
+      let from =
+        style == .push
+        ? PaneAnimationFrame(
+          rect: side.collapsed(in: original), contentOrigin: side.drawerOffset(for: to.size))
+        : .bloom(in: to, anchor: side.dividerAnchor)
+      panes[key] = PaneTrack(from: from, to: PaneAnimationFrame(rect: to), scale: style == .bloom)
+      if style == .push, let divider = newDividers.first(where: { $0.path == path }) {
+        dividerTracks[path] = PaneTrack(
+          from: side.collapsed(in: original, keeping: divider.frame.size), to: divider.frame)
+      }
+
+    case .close(let key, let side, let parent):
+      if let pane: NSView = chrome(for: key) ?? placeholders[key] {
+        let tile = tiles[key]
+        let from = tile?.drawn ?? PaneAnimationFrame(rect: pane.frame)
+        let original = oldTiles[key] ?? pane.frame
+        let drawer = side ?? .left
+        let to =
+          style == .push
+          ? PaneAnimationFrame(
+            rect: drawer.collapsed(in: original),
+            contentOrigin: drawer.drawerOffset(for: original.size))
+          : .bloom(in: original, anchor: side?.dividerAnchor ?? CGPoint(x: 0.5, y: 0.5))
+        departures.append(
+          PaneDeparture(
+            view: DepartingPaneView(snapshotOf: pane),
+            track: PaneTrack(from: from, to: to, scale: style == .bloom),
+            timing: timing, startedSeconds: startedSeconds,
+            contentSize: pane.bounds.size, layer: closingFloat?.1,
+            above: closingFloat.flatMap { key, layer in
+              layer.floats.drop(while: { $0.key != key }).dropFirst().first?.key
+            }))
+      }
+      if style == .push, let parent, let side, let former = currentDividers[parent],
+        let original = oldTiles[key],
+        let index = oldDividers.firstIndex(where: { $0.path == parent }),
+        dividers.indices.contains(index)
+      {
+        let view = DepartingPaneView(snapshotOf: dividers[index])
+        let track = PaneTrack(from: former, to: side.collapsed(in: original, keeping: former.size))
+        departures.append(
+          PaneDeparture(
+            view: view, track: track, timing: timing, startedSeconds: startedSeconds,
+            contentSize: former.size))
+      }
+
+    case .resize:
+      break
+    }
+    guard !panes.isEmpty || !dividerTracks.isEmpty || !departures.isEmpty else { return nil }
+    return TabAnimation(
+      timing: timing, startedSeconds: startedSeconds, panes: panes,
+      dividers: dividerTracks, departures: departures,
+      paneBackground: ChromePalette.current(for: effectiveAppearance).pane.background.color.cgColor)
+  }
+
+  private func startAnimation(_ prepared: TabAnimation) {
+    animation = prepared
+    for departure in prepared.departures where departure.view.superview == nil {
+      if let layer = departure.layer {
+        let upper: NSView? = departure.above.flatMap { chrome(for: $0) ?? placeholders[$0] }
+        layer.addSubview(
+          departure.view, positioned: upper == nil ? .above : .below, relativeTo: upper)
+      } else {
+        addSubview(departure.view, positioned: .below, relativeTo: floatingLayer)
+      }
+    }
+    drawAnimation(progress: 0, at: prepared.startedSeconds, prepared)
+    if animationLink == nil, window != nil {
+      let clock = PaneAnimationClock(tab: self)
+      let link = displayLink(target: clock, selector: #selector(PaneAnimationClock.tick(_:)))
+      animationLink = link
+      link.add(to: .main, forMode: .common)
+    }
+  }
+
+  func animate(at timeSeconds: TimeInterval) {
+    guard let animation else { return }
+    let progress = animation.timing.progress(at: timeSeconds - animation.startedSeconds)
+    if progress == 1 || reduceMotion() {
+      finishAnimation()
+    } else {
+      drawAnimation(progress: progress, at: timeSeconds, animation)
+    }
+  }
+
+  func finishAnimation() {
+    if let animation {
+      drawAnimation(progress: 1, at: .infinity, animation)
+      for departure in animation.departures { departure.view.removeFromSuperview() }
+      self.animation = nil
+    }
+    animationLink?.invalidate()
+    animationLink = nil
+  }
+
+  private func drawAnimation(
+    progress: CGFloat, at timeSeconds: TimeInterval, _ animation: TabAnimation
+  ) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (key, track) in animation.panes {
+      let image = track.frame(at: progress)
+      let final = track.to.rect
+      let exposesBackground =
+        !track.scale
+        && (image.rect.width > final.width || image.rect.height > final.height)
+      tiles[key]?.show(
+        image, scaledFrom: track.scale ? final.size : nil,
+        background: exposesBackground ? animation.paneBackground : nil)
+    }
+    for (divider, path) in zip(dividers, dividerPaths) {
+      guard let track = animation.dividers[path] else { continue }
+      divider.frame = track.frame(at: progress).rect
+      window?.invalidateCursorRects(for: divider)
+    }
+    for departure in animation.departures {
+      let progress = departure.timing.progress(at: timeSeconds - departure.startedSeconds)
+      if progress == 1 {
+        departure.view.removeFromSuperview()
+        continue
+      }
+      departure.view.show(
+        departure.track.frame(at: progress),
+        scaledFrom: departure.track.scale ? departure.contentSize : nil)
+    }
+    CATransaction.commit()
+  }
+}
+
+private struct PaneTrack {
+  let from: PaneAnimationFrame
+  let to: PaneAnimationFrame
+  var scale = false
+
+  init(from: PaneAnimationFrame, to: PaneAnimationFrame, scale: Bool = false) {
+    self.from = from
+    self.to = to
+    self.scale = scale
+  }
+
+  init(from: CGRect, to: CGRect) {
+    self.init(from: PaneAnimationFrame(rect: from), to: PaneAnimationFrame(rect: to))
+  }
+
+  func frame(at progress: CGFloat) -> PaneAnimationFrame {
+    from.interpolate(to: to, progress: progress)
+  }
+}
+
+@MainActor
+private struct PaneDeparture {
+  let view: DepartingPaneView
+  let track: PaneTrack
+  let timing: PaneAnimationTiming
+  let startedSeconds: TimeInterval
+  let contentSize: CGSize
+  weak var layer: FloatingLayer?
+  var above: PaneKey?
+}
+
+private struct TabAnimation {
+  let timing: PaneAnimationTiming
+  let startedSeconds: TimeInterval
+  let panes: [PaneKey: PaneTrack]
+  let dividers: [[Bool]: PaneTrack]
+  let departures: [PaneDeparture]
+  let paneBackground: CGColor
+}
+
+@MainActor
+private final class PaneAnimationClock: NSObject {
+  weak var tab: TabView?
+
+  init(tab: TabView) { self.tab = tab }
+
+  @objc func tick(_ link: CADisplayLink) {
+    guard let tab else {
+      link.invalidate()
+      return
+    }
+    tab.animate(at: link.targetTimestamp)
   }
 }

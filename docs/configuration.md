@@ -132,6 +132,11 @@ messages = true                # a message for you from an agent (`zeno docs msg
 done = true                    # an agent that finished while nobody was looking
 muted = false                  # silences all five, without forgetting which you wanted
 
+[animation]                    # pane splits, closes, and keyboard resizes on macOS
+style = "push"                  # "push", "bloom", or "instant"
+push_ms = 200
+bloom_ms = 100
+
 [ssh_latency]                  # when to warn that an SSH machine is slow to answer
 warn_above_ms = 500            # three answers in a row slower than this raise the warning
 clear_below_ms = 300           # two in a row within this clear it
@@ -774,6 +779,16 @@ Zeno asks for permission once, on the launch after you first install it, and mac
 remembers the answer - System Settings > Notifications > Zeno is where to change it. A
 Zeno run as a bare binary out of `.build` has no bundle identifier to be granted permission
 against and notifies nothing; it says so in the run log, and `./dev --bundle` is the fix.
+
+`[animation]` sets how pane splits, closes, and keyboard resizes look on macOS. `push` slides
+pane edges and carries the text with each pane's top-left corner. `bloom` applies the layout
+immediately and fades a pane in or out while scaling between 96% and full size. `instant` applies
+the change immediately.
+
+`push_ms` and `bloom_ms` take whole milliseconds from 0 to 4,294,967,295. A zero duration makes
+that style immediate. Saving the file applies the settings without restarting. With macOS
+Reduce Motion on, all changes are immediate. Divider drags, window resizes, tab switches, and
+initial placement are immediate in every style.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
 small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it

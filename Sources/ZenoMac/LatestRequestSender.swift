@@ -79,6 +79,7 @@ final class LatestRequestSender<Answer: Sendable> {
 
   /// What came back, on the main thread.
   var onAnswer: (@MainActor (Result<Answer, Refused>) -> Void)?
+  var hasPendingRequests: Bool { inFlight || pending != nil }
 
   init(
     what: String,

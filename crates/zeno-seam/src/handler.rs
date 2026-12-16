@@ -4976,6 +4976,7 @@ fn apply_config(path: &str) {
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
+    announce_pane_animation(config.animation);
     session::set_open_urls(config.open_urls);
     session::set_canvas_policy(config.canvas_policy);
     session::quick_terminal::configure(config.quick_terminal);
@@ -5342,6 +5343,7 @@ fn reload_config() -> Response {
     );
     announce_bindings();
     announce_appearance();
+    announce_pane_animation(config.animation);
     // The roster too, because a machine's color is on it and the file may have just chosen
     // one. Announced here rather than left to the next publish, so the agent list is right
     // when the save returns rather than whenever a daemon next says something.
@@ -5350,6 +5352,24 @@ fn reload_config() -> Response {
         older if older.is_empty() => Response::ok(),
         older => Response::noted(older.join("\n")),
     }
+}
+
+fn announce_pane_animation(animation: config::PaneAnimation) {
+    use config::PaneAnimationStyle;
+    use proto::pane_animation_settings::Style;
+
+    let style = match animation.style {
+        PaneAnimationStyle::Push => Style::Push,
+        PaneAnimationStyle::Bloom => Style::Bloom,
+        PaneAnimationStyle::Instant => Style::Instant,
+    };
+    crate::ffi::emit(&proto::Event::new(event::Payload::PaneAnimationSettings(
+        proto::PaneAnimationSettings {
+            style: style.into(),
+            push_ms: animation.push_ms,
+            bloom_ms: animation.bloom_ms,
+        },
+    )));
 }
 
 fn write(record: proto::LogRecord) -> Response {

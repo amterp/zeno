@@ -15,6 +15,38 @@ use zeno_core::link_latency::SshLatency;
 use zeno_core::telemetry::TelemetrySettings;
 
 #[test]
+fn pane_animation_defaults_and_overrides() {
+    use config::{PaneAnimation, PaneAnimationStyle};
+
+    let defaults = PaneAnimation { style: PaneAnimationStyle::Push, push_ms: 200, bloom_ms: 100 };
+    assert_eq!(config::parse("").unwrap().animation, defaults);
+    assert_eq!(
+        config::parse("[animation]\nstyle = 'bloom'\nbloom_ms = 350").unwrap().animation,
+        PaneAnimation { style: PaneAnimationStyle::Bloom, bloom_ms: 350, ..defaults }
+    );
+    assert_eq!(
+        config::parse("[animation]\nstyle = 'instant'\npush_ms = 0").unwrap().animation,
+        PaneAnimation { style: PaneAnimationStyle::Instant, push_ms: 0, ..defaults }
+    );
+}
+
+#[test]
+fn invalid_animation_fields_name_the_problem() {
+    for (line, field) in [
+        ("style = 'bounce'", "style"),
+        ("style = true", "style"),
+        ("push_ms = -1", "push_ms"),
+        ("push_ms = 4294967296", "push_ms"),
+        ("bloom_ms = 0.5", "bloom_ms"),
+        ("bloom_ms = '100'", "bloom_ms"),
+        ("duration_ms = 400", "duration_ms"),
+    ] {
+        let refusal = config::parse(&format!("[animation]\n{line}")).unwrap_err();
+        assert!(refusal.contains(field) && refusal.contains("animation"), "{refusal}");
+    }
+}
+
+#[test]
 fn invalid_schedule_fields_name_the_problem() {
     let valid = "[[schedule]]\nid = 'nightly'\ncron = '0 3 * * *'\ncommand = ['run']\n";
     for (text, field) in [

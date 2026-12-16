@@ -71,6 +71,13 @@ protocol CopyModeWindow: AnyObject {
   func toggleCopyMode(pane: PaneKey)
 }
 
+@MainActor
+protocol PaneAnimatingWindow: AnyObject {
+  func beginPaneAnimation(_ action: PaneAnimationAction, id: UUID)
+  func endPaneAnimation(id: UUID)
+  func apply(_ settings: PaneAnimationSettings)
+}
+
 /// Every window this process has open, by the name the core gave each (mip/0006-one-process.md,
 /// Fencil: one-process-for-all-windows).
 ///

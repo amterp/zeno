@@ -41,6 +41,7 @@ final class WindowLane {
     /// Whether this sends nothing and only reports the keyboard's place, in its turn. For a
     /// caller that has to ask the person something about that pane before it sends.
     var locatesOnly = false
+    var onSend: (@MainActor (Zeno_Request) -> Void)?
     /// What the person asked for, for the sentence that says it was dropped.
     let title: String
     let keyboard: @MainActor () -> KeyboardPlace?
@@ -156,6 +157,7 @@ final class WindowLane {
     lastSent &+= 1
     let sent = lastSent
     let (request, dispatch) = (action.request, action.dispatch)
+    action.onSend?(request)
     let finish: @MainActor @Sendable (Zeno_Response.OneOf_Payload?) -> Void = {
       [weak self, then = action.then, detached = action.detached, moves = action.movesKeyboard]
       answer in

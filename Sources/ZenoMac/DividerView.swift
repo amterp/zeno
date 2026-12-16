@@ -25,6 +25,7 @@ final class DividerView: NSView {
   /// split is named by the turns down to it, a region boundary by the region on its left -
   /// and this view has no use for either, so whoever pools it closes over its own answer.
   var onDrag: ((_ ratio: CGFloat) -> Void)?
+  var onDragState: ((Bool) -> Void)?
 
   /// The last ratio asked for, so that a pointer moving along the divider rather than across
   /// it does not send a request per frame for a position that has not changed.
@@ -83,6 +84,11 @@ final class DividerView: NSView {
 
   override func mouseDown(with event: NSEvent) {
     asked = nil
+    onDragState?(true)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    onDragState?(false)
   }
 
   override func mouseDragged(with event: NSEvent) {

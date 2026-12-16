@@ -149,6 +149,11 @@ optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fenci
 `lua-agent-plugins`, `package-fetching-and-pinning`), and an optional `resume.toml` beside `config.toml` that each
 daemon reads itself for OSC 7577 program-resume trust rules (`osc-7501-and-7577-adoption`).
 
+On macOS, `[animation]` sets how splits, closes, and keyboard resizes appear. The default `push`
+slides pane edges, `bloom` fades and scales panes as they open or close, and `instant` applies the
+layout immediately. Saving the file updates the settings, and macOS Reduce Motion makes those
+actions immediate.
+
 The app, each daemon and the `zeno` command record how Zeno is used, in files on their own machine, and the app
 copies those of each SSH machine it is attached to, which `zeno telemetry` adds up. No event or copy's file name may
 hold text a person typed, a path, or a name they gave to anything but a plugin or a harness

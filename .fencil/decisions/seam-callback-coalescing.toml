@@ -32,3 +32,30 @@ event queue with backpressure before non-view lag requires it.'''
   date = 2026-08-13
   source = "docs/mip/0001-portable-core.md"
   note = "MIP-1 left callback backpressure open with the note that view = f(daemon state) allows coalescing; later macOS shell fixes implemented per-window stale-view skipping while keeping the core callback synchronous and unbounded. No verbatim owner quote exists in the MIP, its card, or its commits."
+
+[[revisions]]
+id = "mbajmytn"
+base = "okz6rjye"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The core calls the registered event callback synchronously on the thread that noticed the change.
+The callback copies, decodes, and posts the event to the UI thread without waiting for the UI
+thread to apply it. There is no core-side queue or serialization across concurrent emitters.
+
+The shell can skip a full-window view that a newer view for the same window already replaces.
+It keeps the last queued view at a conversation update so the pane can mount, and at the end of
+a Mac pane action that can animate so the window can use the action while applying the layout.
+Other queued events run in main-queue submission order. The callback has no bounded backpressure.
+'''
+why = '''
+Every view is a complete window snapshot. Drawing superseded snapshots wastes UI-thread work and
+can rebuild surfaces against stale bridge restart counts. Skipping them in place preserves the
+submission order of the remaining events. A conversation update needs its pane mounted. The
+completion of an animated pane action retires the action's animation intent, so the last view
+queued before that completion must have a chance to use it.
+'''
+change = "Preserve the view already queued when an animated pane action returns."
