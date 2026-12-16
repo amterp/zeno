@@ -1,57 +1,49 @@
 #!/usr/bin/env bash
 #
-# Renders packaging/Zeno.icns and packaging/readme-icon.png from packaging/icon.svg.
-#
-# Run this when the drawing changes, and commit what it produces. The .icns is
-# checked in for the same reason licenses/herdr/LICENSE is: assembling a bundle
-# has to stay offline and must not need a tool the project does not otherwise
-# require. ImageMagick is that tool, and nobody should have to install it to run
-# ./dev --bundle.
-#
-# The one bitmap that does not come from icon.svg is the 16x16, which comes from
-# icon-16.svg instead - at that size a pane's outline and its interior land on
-# the same pixel. Every entry at 32 and above renders the full drawing.
+# Regenerate the app icon and brand PNGs after editing the SVGs. The bundle
+# uses the checked-in .icns so it can build offline without an SVG renderer.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+if ! command -v rsvg-convert >/dev/null; then
+  echo "Install librsvg to render the Fold gradients, clips, and shadow: brew install librsvg" >&2
+  exit 1
+fi
+
 svg=packaging/icon.svg
 small=packaging/icon-16.svg
+brand=packaging/brand
 out=packaging/Zeno.icns
 set=$(mktemp -d)/Zeno.iconset
 trap 'rm -rf "$(dirname "$set")"' EXIT
 
-if ! command -v magick >/dev/null; then
-  echo "make-icns.sh needs ImageMagick, and there is none on this PATH." >&2
-  echo "Impact: packaging/Zeno.icns cannot be regenerated, so a change to" >&2
-  echo "packaging/icon.svg will not reach the app bundle - which reads the" >&2
-  echo ".icns and never the SVG. Install it with: brew install imagemagick" >&2
-  exit 1
-fi
-
 mkdir -p "$set"
-# name:pixels, the ten entries iconutil expects. @2x is twice the points, so
-# 16x16@2x and 32x32 are both 32-pixel images of different drawings on purpose:
-# one is read at 16 points on a retina display and can carry the detail.
-render() { magick -background none "$1" -resize "$2x$2" "$set/icon_$3.png"; }
-render "$small" 16   16x16
-render "$svg"   32   16x16@2x
-render "$svg"   32   32x32
-render "$svg"   64   32x32@2x
-render "$svg"   128  128x128
-render "$svg"   256  128x128@2x
-render "$svg"   256  256x256
-render "$svg"   512  256x256@2x
-render "$svg"   512  512x512
-render "$svg"   1024 512x512@2x
+
+render() {
+  rsvg-convert --width "$2" --output "$3" "$1"
+}
+
+# Both the 16-point Retina icon and the 32-point standard icon are 32 px,
+# so they share the full drawing. Only the 16 px entry needs the simplified SVG.
+render "$small" 16   "$set/icon_16x16.png"
+render "$svg"   32   "$set/icon_16x16@2x.png"
+cp "$set/icon_16x16@2x.png" "$set/icon_32x32.png"
+render "$svg"   64   "$set/icon_32x32@2x.png"
+render "$svg"   128  "$set/icon_128x128.png"
+render "$svg"   256  "$set/icon_128x128@2x.png"
+cp "$set/icon_128x128@2x.png" "$set/icon_256x256.png"
+render "$svg"   512  "$set/icon_256x256@2x.png"
+cp "$set/icon_256x256@2x.png" "$set/icon_512x512.png"
+render "$svg"   1024 "$set/icon_512x512@2x.png"
 
 iconutil -c icns "$set" -o "$out"
-echo "wrote $out ($(wc -c < "$out" | tr -d ' ') bytes)"
+cp "$set/icon_256x256.png" packaging/readme-icon.png
+cp "$svg" "$brand/zeno-icon.svg"
+cp "$set/icon_512x512@2x.png" "$brand/zeno-icon-1024.png"
+render "$brand/zeno-icon.svg"           2048 "$brand/zeno-icon-2048.png"
+render "$brand/zeno-mark.svg"           1024 "$brand/zeno-mark-1024.png"
+render "$brand/zeno-wordmark-dark.svg"  2048 "$brand/zeno-wordmark-dark-2048.png"
+render "$brand/zeno-wordmark-light.svg" 2048 "$brand/zeno-wordmark-light-2048.png"
 
-# The README's mark, rendered here so it cannot drift from the app's. A PNG
-# rather than the SVG itself because this one is read by GitHub, whose markdown
-# renderer proxies images and is choosier about SVG than a browser is - and the
-# front door failing to draw is a worse trade than a checked-in bitmap.
-# 256 for a mark shown at 128, so it stays sharp on a retina display.
-readme=packaging/readme-icon.png
-magick -background none "$svg" -resize 256x256 "$readme"
-echo "wrote $readme ($(wc -c < "$readme" | tr -d ' ') bytes)"
+echo "Wrote $out, packaging/readme-icon.png, and brand renders in $brand."

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="192 192 640 640" width="1024" height="1024">
+  <title>Zeno Fold mark</title>
+  <defs>
+    <linearGradient id="fold-top" gradientUnits="userSpaceOnUse" x1="319" y1="268" x2="648" y2="389">
+      <stop offset="0" stop-color="#b8e6ff"/>
+      <stop offset=".34" stop-color="#7dcfff" stop-opacity=".99"/>
+      <stop offset="0.5" stop-color="#548df8"/>
+      <stop offset=".87" stop-color="#2542c3" stop-opacity=".99"/>
+      <stop offset="1" stop-color="#2436a3"/>
+    </linearGradient>
+
+    <linearGradient id="fold-base" gradientUnits="userSpaceOnUse" x1="418" y1="608" x2="710" y2="742">
+      <stop offset="0" stop-color="#323b9d"/>
+      <stop offset=".25" stop-color="#4e5acc"/>
+      <stop offset=".64" stop-color="#9788fc"/>
+      <stop offset="1" stop-color="#c7a9ff"/>
+    </linearGradient>
+
+    <linearGradient id="fold-front" gradientUnits="userSpaceOnUse" x1="625" y1="259" x2="394" y2="763">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".22" stop-color="#d6f5ff"/>
+      <stop offset=".49" stop-color="#8fe4ff"/>
+      <stop offset=".76" stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#8193ff"/>
+    </linearGradient>
+
+    <g id="paper">
+      <path d="M246 408L333 280Q345 262 368 262H742Q785 262 785 302V355Q785 377 766 396L524 613H788L694 748Q683 763 661 763H280Q238 763 238 723V670Q238 645 257 628L500 410H248Q245 410 246 408Z" fill="#30399d"/>
+      <path d="M246 408L333 280Q345 262 368 262H742Q776 262 784 293Q774 276 749 276Q721 276 692 302L572 410H248Q245 410 246 408Z" fill="url(#fold-top)"/>
+      <path d="M788 613L694 748Q683 763 661 763H280Q243 763 239 731Q247 748 274 748Q302 748 332 721L453 613Z" fill="url(#fold-base)"/>
+      <path d="M238 711V670Q238 645 257 628L628 295Q664 262 706 262H742Q785 262 785 302V355Q785 377 766 396L395 729Q357 763 316 763H280Q238 763 238 723Z" fill="url(#fold-front)"/>
+      <path d="M248 408H500M525 615H785" fill="none" stroke="white" stroke-width="2" opacity=".3"/>
+      <path d="M334 282Q346 264 367 264H742Q783 264 783 302" fill="none" stroke="white" stroke-width="3" opacity=".7"/>
+      <path d="M239 674Q239 646 258 630L629 297Q665 264 706 264" fill="none" stroke="white" stroke-width="4" opacity=".65"/>
+      <path d="M783 343V355Q783 377 764 394L393 727Q366 751 343 757" fill="none" stroke="#344fc2" stroke-width="3" opacity=".32"/>
+    </g>
+
+  </defs>
+  <use transform="translate(0 5)" xlink:href="#paper"/>
+  <use xlink:href="#paper"/>
+</svg>
