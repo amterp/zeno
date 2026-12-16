@@ -269,10 +269,16 @@ impl Agent {
         self.until_painted();
     }
 
-    /// Waits until a ring sits in the agent's prompt.
+    /// Waits until the whole ring sits in the agent's prompt.
     fn until_ring_shows(&mut self) {
         let pair = self.pair("p1");
-        self.until_shows(&format!("PROBE-PROMPT> [zeno] {pair}"));
+        let start = format!("[zeno] {pair}");
+        let end = format!("--group {pair}");
+        until_some("the whole ring to sit in the agent's prompt", || {
+            self.prompt_holds()
+                .filter(|held| held.starts_with(&start) && held.contains(&end))
+                .map(|_| ())
+        });
     }
 
     /// Has `wait` pass on a held daemon `times` over, the daemon looking each time, and returns
