@@ -7,11 +7,10 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto::{msg_answer, msg_request};
 
-use super::{SESSION, announce_groups, answer_as_human, conversation};
+use super::{SESSION, Session, announce_groups, answer_as_human, conversation};
 
 #[derive(Debug, Clone)]
 pub(super) struct Partner {
-    name: String,
     pub(super) pane: Option<PaneKey>,
 }
 
@@ -66,7 +65,7 @@ fn wake() {
                 "partners.worker_failed",
                 fields! {
                     "error" => error.to_string(),
-                    "impact" => "conversation partner placement cannot refresh until Zeno restarts",
+                    "impact" => "conversation member panes cannot refresh until Zeno restarts",
                     "check" => "whether the machine has run out of threads",
                 },
             );
@@ -136,35 +135,11 @@ fn run() {
                 })
                 .collect();
             session.partners.retain(|group, _| current.contains(group));
+            session.member_panes.retain(|group, _| current.contains(group));
             generation.notices.retain(|group, _| current.contains(group));
             for (group, members) in answers {
-                if !current.contains(&group) {
-                    continue;
-                }
-                let human = |name: &str| name == "@human" || name.starts_with("@human@");
-                let partner = if members.len() == 2
-                    && members.iter().filter(|member| human(&member.name)).count() == 1
-                {
-                    members.into_iter().find(|member| !human(&member.name))
-                } else {
-                    None
-                };
-                if let Some(member) = partner {
-                    let pane = if member.liveness() == msg_answer::Liveness::Unreachable {
-                        session
-                            .partners
-                            .get(&group)
-                            .filter(|old| old.name == member.name)
-                            .and_then(|old| old.pane.clone())
-                    } else {
-                        member
-                            .pane
-                            .as_deref()
-                            .and_then(|pane| conversation::pane_of(&session, &group, pane))
-                    };
-                    session.partners.insert(group, Partner { name: member.name, pane });
-                } else {
-                    session.partners.remove(&group);
+                if current.contains(&group) {
+                    record_members(&mut session, group, &members);
                 }
             }
         }
@@ -175,4 +150,34 @@ fn run() {
         conversation::announce(&windows);
         poison::lock(&WAKE.0, "message-partners").completed = reading;
     }
+}
+
+fn record_members(session: &mut Session, group: GroupKey, members: &[msg_answer::Member]) {
+    let human = |name: &str| name == "@human" || name.starts_with("@human@");
+    let partner =
+        if members.len() == 2 && members.iter().filter(|member| human(&member.name)).count() == 1 {
+            members.iter().find(|member| !human(&member.name))
+        } else {
+            None
+        };
+    let previous = session.member_panes.get(&group);
+    let panes: BTreeMap<_, _> = members
+        .iter()
+        .filter(|member| !human(&member.name))
+        .filter_map(|member| {
+            let pane = if member.liveness() == msg_answer::Liveness::Unreachable {
+                previous.and_then(|old| old.get(&member.name)).cloned()
+            } else {
+                member.pane.as_deref().and_then(|pane| conversation::pane_of(session, &group, pane))
+            }?;
+            Some((member.name.clone(), pane))
+        })
+        .collect();
+    if let Some(member) = partner {
+        let pane = panes.get(&member.name).cloned();
+        session.partners.insert(group.clone(), Partner { pane });
+    } else {
+        session.partners.remove(&group);
+    }
+    session.member_panes.insert(group, panes);
 }

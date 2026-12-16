@@ -3903,8 +3903,10 @@ message MessageGroup {
   uint64 unread = 3;
   // How many of those were addressed to the human.
   uint64 to_you = 4;
-  // The other member's pane, which may be on a different daemon than this group.
+  // The partner's pane in a one-to-one conversation.
   MessageGroupPane partner_pane = 5;
+  // Panes of the group's members, which may be on different daemons than the group.
+  repeated MessageGroupPane member_panes = 6;
 }
 
 message MessageGroupPane {

@@ -454,6 +454,7 @@ pub(crate) struct Session {
     /// The human's groups as the shell was last told them, so it is told only of a change.
     groups_sent: Vec<MessageGroup>,
     partners: BTreeMap<GroupKey, partners::Partner>,
+    member_panes: BTreeMap<GroupKey, BTreeMap<String, PaneKey>>,
 
     /// The banners for messages to the human (`banners`), and what the shell was last told of
     /// them.

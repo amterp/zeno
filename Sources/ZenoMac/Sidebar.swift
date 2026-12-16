@@ -470,15 +470,18 @@ public enum SidebarModel {
     public let unread: Int
     public let toYou: Int
     public let partnerPane: PaneKey?
+    public let memberPanes: [PaneKey]
 
     public init(
-      daemon: String, group: String, unread: Int, toYou: Int, partnerPane: PaneKey? = nil
+      daemon: String, group: String, unread: Int, toYou: Int, partnerPane: PaneKey? = nil,
+      memberPanes: [PaneKey] = []
     ) {
       self.daemon = daemon
       self.group = group
       self.unread = unread
       self.toYou = toYou
       self.partnerPane = partnerPane
+      self.memberPanes = memberPanes
     }
   }
 

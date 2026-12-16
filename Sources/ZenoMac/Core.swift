@@ -3601,7 +3601,8 @@ public enum Core {
         SidebarModel.MessageGroup(
           daemon: $0.daemonID, group: $0.group, unread: Int($0.unread), toYou: Int($0.toYou),
           partnerPane: $0.hasPartnerPane
-            ? PaneKey(daemon: $0.partnerPane.daemonID, pane: $0.partnerPane.paneID) : nil)
+            ? PaneKey(daemon: $0.partnerPane.daemonID, pane: $0.partnerPane.paneID) : nil,
+          memberPanes: $0.memberPanes.map { PaneKey(daemon: $0.daemonID, pane: $0.paneID) })
       }
       info("groups.received", ["count": String(messageGroups.count)])
       for window in windows(for: event) {

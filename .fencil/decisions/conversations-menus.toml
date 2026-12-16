@@ -30,3 +30,23 @@ larger groups there needs the daemon to send each group's members.'''
   date = 2026-11-09
   quote = "if I want to enter a conversation or bring back that kind of window with a given agent, I wonder if I can just right-click on the pane or we can come up with some sort of other control for viewing the conversation of the group with that agent"
   note = "Said when asking for the Messages section to be removed. He wondered about a right-click and left the control open; the Window menu and the per-group submenus were proposed afterwards and he has not ruled on them."
+
+[[revisions]]
+id = "s5y7xfhu"
+base = "ej3sngz1"
+date = 2026-12-16
+recorded_by = "other"
+discussion = "sidebar-entries-2026-11"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Right-click an agent's row or pane and open Conversations to see every group you share with that
+agent. Open Conversations in the Window menu to see every group you are in. Each group offers
+Open Conversation, Leave Group and Delete Group. The envelope on an agent's row
+(one-to-one-on-agent-row) still opens its one-to-one conversation.'''
+why = '''
+The agent menu lets you find a conversation from a pane you know is involved. Zeno can now match
+members to panes for any group using the membership response it already fetches. The Window menu
+keeps groups reachable when their members have no pane.'''
+change = "List shared groups of any size on each member's agent menu."

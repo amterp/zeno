@@ -109,18 +109,30 @@ struct OneToOneTests {
     #expect(inWindowMenu([pair], holding) == inWindowMenu([pair], without))
   }
 
-  @Test("a group with several members is on no row, and in the window's menu under its name")
+  @Test("an agent's menu lists its pair and multi-member group, with one envelope on its row")
   func aGroupOfSeveralIsInTheMenu() {
-    let here = roster([pane("w1:p1", callsign: "otter")])
-    let groups = [group("review", unread: 4)]
+    let remote = pane("w9:p1", callsign: "lynx", daemon: "devenv")
+    let here = roster([pane("w1:p1", callsign: "otter"), remote])
+    let groups = [
+      group("human+lynx", unread: 1, partner: remote.key),
+      SidebarModel.MessageGroup(
+        daemon: "local", group: "review", unread: 4, toYou: 2, memberPanes: [otter, remote.key]),
+    ]
     let rows = SidebarModel.rows(roster: here, agents: [:], groups: groups)
-    #expect(rows.allSatisfy { $0.conversation == nil })
+    #expect(onRows(rows) == ["human+lynx"])
     #expect(
       ConversationsMenu.entries(groups: groups, roster: here).map(\.title)
-        == ["review (4 unread)"])
+        == ["lynx (1 unread)", "review (4 unread)"])
     #expect(
-      ConversationsMenu.entries(groups: groups, roster: here, pane: otter).isEmpty,
-      "the core names no members of a group of several, so no agent's menu can list it")
+      ConversationsMenu.entries(groups: groups, roster: here, pane: remote.key).map(\.title)
+        == ["human+lynx (1 unread)", "review (4 unread)"])
+    #expect(
+      ConversationsMenu.entries(groups: groups, roster: here, pane: otter).map(\.title)
+        == ["review (4 unread)"])
+    let sameIDOnAnotherDaemon = PaneKey(daemon: "local", pane: remote.key.pane)
+    #expect(
+      ConversationsMenu.entries(groups: groups, roster: here, pane: sameIDOnAnotherDaemon)
+        .isEmpty)
   }
 
   @Test("the window's menu names a one-to-one conversation after its agent, an agent's by group")

@@ -78,8 +78,15 @@ pub(super) fn announce_groups() {
         );
         for group in &mut groups {
             let key = GroupKey { daemon: group.daemon.clone(), group: group.group.clone() };
-            group.partner_pane =
-                session.partners.get(&key).and_then(|partner| partner.pane.clone());
+            group.set_members(
+                session.partners.get(&key).and_then(|partner| partner.pane.clone()),
+                session
+                    .member_panes
+                    .get(&key)
+                    .into_iter()
+                    .flat_map(|panes| panes.values())
+                    .cloned(),
+            );
         }
         if groups == session.groups_sent {
             return;
@@ -93,15 +100,17 @@ pub(super) fn announce_groups() {
 }
 
 pub(super) fn group_message(group: MessageGroup) -> GroupMessage {
+    let pane_message = |pane: PaneKey| crate::proto::MessageGroupPane {
+        daemon_id: pane.daemon.to_string(),
+        pane_id: pane.pane.to_string(),
+    };
     GroupMessage {
         daemon_id: group.daemon.to_string(),
         group: group.group,
         unread: group.unread,
         to_you: group.to_you,
-        partner_pane: group.partner_pane.map(|pane| crate::proto::MessageGroupPane {
-            daemon_id: pane.daemon.to_string(),
-            pane_id: pane.pane.to_string(),
-        }),
+        partner_pane: group.partner_pane.map(pane_message),
+        member_panes: group.member_panes.into_iter().map(pane_message).collect(),
     }
 }
 

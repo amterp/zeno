@@ -265,6 +265,7 @@ fn a_remote_groups_replica_tracks_membership_at_its_keeper() {
     let mut there = far.connect();
     make(&mut here, create("homepane", in_new_tab("hometab")));
     make(&mut there, create("partner", in_new_tab("partnertab")));
+    home.run_agent("homepane");
     far.run_agent("partner");
     let mut logs = home.connect();
     let follow = daemon_proto::session_request::Request::FollowLog(
@@ -285,6 +286,25 @@ fn a_remote_groups_replica_tracks_membership_at_its_keeper() {
     assert_eq!(group, "g@far");
     read_group(&mut here, &the_human(), &group);
     until_group_partner(&group, Some(("far", "partner")));
+
+    join_group(&mut there, "review", &partner, "partner");
+    join_group(&mut there, "review", &named("observer"), "observer");
+    let review = join_group(&mut here, "review", &the_human(), "@human");
+    let local = msg_request::Caller { pane: Some("homepane".into()), ..Default::default() };
+    join_group(&mut here, &review, &local, "local-agent");
+    until_group_member_panes(&review, &[("far", "partner"), ("home", "homepane")]);
+    until_group_partner(&review, None);
+    until_group_member_panes(&group, &[("far", "partner")]);
+    until_group_partner(&group, Some(("far", "partner")));
+
+    expect(
+        &mut here,
+        msg(&local, Asked::Leave(msg_request::Leave { group: Some(review.clone()) })),
+        daemon_proto::Outcome::Done,
+    );
+    until_group_member_panes(&review, &[("far", "partner")]);
+    until_group_partner(&review, None);
+
     join_pair(&mut there, &named("third"), "third");
     until_group_partner(&group, None);
     expect(
@@ -626,7 +646,17 @@ fn remote_human(control: &mut Control, caller: &msg_request::Caller) -> String {
 }
 
 fn join_pair(control: &mut Control, caller: &msg_request::Caller, name: &str) -> String {
-    let join = Asked::Join(msg_request::Join { name: Some(name.into()), group: Some("g".into()) });
+    join_group(control, "g", caller, name)
+}
+
+fn join_group(
+    control: &mut Control,
+    group: &str,
+    caller: &msg_request::Caller,
+    name: &str,
+) -> String {
+    let join =
+        Asked::Join(msg_request::Join { name: Some(name.into()), group: Some(group.into()) });
     let joined = expect(control, msg(caller, join), daemon_proto::Outcome::Done);
     let Some(daemon_proto::answer::Detail::Msg(daemon_proto::MsgAnswer {
         answer: Some(Answer::Joined(joined)),
@@ -660,6 +690,27 @@ fn until_group_partner(name: &str, expected: Option<(&str, &str)>) {
                 })
         },
         || format!("wanted {expected:?}, groups: {:?}", GROUPS.lock().expect("groups")),
+    );
+}
+
+fn until_group_member_panes(name: &str, expected: &[(&str, &str)]) {
+    until(
+        "the group's member panes",
+        || {
+            GROUPS
+                .lock()
+                .expect("groups")
+                .as_ref()
+                .and_then(|groups| groups.groups.iter().find(|group| group.group == name))
+                .is_some_and(|group| {
+                    group
+                        .member_panes
+                        .iter()
+                        .map(|pane| (pane.daemon_id.as_str(), pane.pane_id.as_str()))
+                        .eq(expected.iter().copied())
+                })
+        },
+        || format!("wanted {expected:?} for {name}, groups: {:?}", GROUPS.lock().expect("groups")),
     );
 }
 

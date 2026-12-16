@@ -718,15 +718,14 @@ one's, and Space or Return picks one, which fills the box as the banner's pick f
 ⌘↩ posts the answer with anything written. An answered question says who answered it and with
 which answer, or that they answered in words.
 
-The agent list has no list of your groups. A conversation between you and one agent whose pane
-the window shows is an envelope on the agent's row, with what is unread, and pressing it opens
-the conversation. A group holding something for you has a card in the Needs you strip. Every
-group you are in is under Conversations in the Window menu, and right-clicking an agent's row or
-its pane offers Conversations too, listing your one-to-one conversations with that agent. Each
-group there offers Open Conversation, Leave Group, which is `zeno msg leave --group G`, and
-Delete Group, which is `zeno msg group delete G` and asks first. A group kept on a devenv is
-deleted there. A group of several members is in the Window menu only: an agent's menu cannot list
-it, because the window is told who a group's other member is only for a group of two.
+Open Conversations in the Window menu to see every group you're in. Right-click an agent's row
+or pane and open Conversations to see the groups you share with that agent. Each group offers
+Open Conversation, Leave Group (`zeno msg leave --group G`), and Delete Group
+(`zeno msg group delete G`), which asks first. For a group kept on a devenv, Zeno sends the delete
+request to that daemon.
+
+An envelope on an agent's row shows what's unread in your one-to-one conversation and opens it
+on click. A group holding something for you has a card in the Needs you strip.
 
 `who`, `read` and `log` show the human by name beside the address, `Alex (@human)`: the name is
 `human_name` in `~/.zeno/config.toml`, or else your login name. The address an agent writes is

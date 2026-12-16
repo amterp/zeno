@@ -19,19 +19,14 @@ public enum ConversationsMenu {
   /// The groups to list, in the core's order: every one the person is in, or with `pane` only
   /// those that are a conversation with that pane's agent.
   ///
-  /// The core says who a group's other member is only for a group of two, so a pane's list is its
-  /// one-to-one conversations. There can be more than one: a pair left over from an earlier pane
-  /// with the same callsign stays a group of its own.
-  ///
-  /// A conversation with an agent this window has a pane for is titled with that agent's name
-  /// when the whole list is drawn, where the group's own name (`@human+otter`) says less. In a
-  /// pane's own list every entry is with the same agent, so the group's name is what tells two
-  /// apart, and the whole list adds it after the agent's name for the same reason. A group on a
-  /// machine other than the only one holding that name says which.
+  /// An agent's menu uses group names to tell its conversations apart. The Window menu uses
+  /// callsigns for one-to-one conversations and adds the group name when an agent has several.
   public static func entries(
     groups: [SidebarModel.MessageGroup], roster: Roster, pane: PaneKey? = nil
   ) -> [Entry] {
-    let listed = pane.map { pane in groups.filter { $0.partnerPane == pane } } ?? groups
+    let listed =
+      pane.map { pane in groups.filter { $0.partnerPane == pane || $0.memberPanes.contains(pane) } }
+      ?? groups
     return listed.map { group in
       var title = group.group
       if pane == nil, let partner = group.partnerPane.flatMap(roster.pane) {

@@ -37,8 +37,8 @@ struct WindowsTests {
     }
   }
 
-  @Test("a group keeps the partner pane on another daemon")
-  func aGroupKeepsItsPartnerPane() {
+  @Test("groups keep both partner and member panes on other daemons")
+  func groupsKeepTheirMemberPanes() {
     Windows.forgetAll()
     defer {
       var cleared = Zeno_Event()
@@ -53,12 +53,30 @@ struct WindowsTests {
     group.daemonID = "home"
     group.group = "g"
     group.partnerPane = pane
+    group.memberPanes = [pane]
+    let local = Zeno_MessageGroupPane.with {
+      $0.daemonID = "home"
+      $0.paneID = "p1"
+    }
+    let review = Zeno_MessageGroup.with {
+      $0.daemonID = "home"
+      $0.group = "review"
+      $0.memberPanes = [local, pane]
+    }
     var groups = Zeno_GroupsChanged()
-    groups.groups = [group]
+    groups.groups = [group, review]
     var event = Zeno_Event()
     event.groupsChanged = groups
     Core.deliver(event)
-    #expect(Core.messageGroups.first?.partnerPane == PaneKey(daemon: "far", pane: "p2"))
+    let remote = PaneKey(daemon: "far", pane: "p2")
+    #expect(Core.messageGroups.map(\.partnerPane) == [remote, nil])
+    #expect(
+      Core.messageGroups.map(\.memberPanes) == [
+        [remote],
+        [
+          PaneKey(daemon: "home", pane: "p1"), remote,
+        ],
+      ])
   }
 
   @Test("a request names the window in front, or the window it was sent for")
