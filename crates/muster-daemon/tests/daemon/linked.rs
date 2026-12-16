@@ -2492,11 +2492,11 @@ fn a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one() {
 
 fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
     let near = Daemon::start_detecting();
-    let hold = near.root().join("hold-far-peer-registration");
-    std::fs::write(&hold, "").unwrap();
+    let registration_hold = near.root().join("hold-far-peer-registration");
+    std::fs::write(&registration_hold, "").unwrap();
     let far = Daemon::start_detecting_with(&[(
         "MUSTER_DAEMON_PEER_REGISTRATION_HOLD",
-        hold.to_str().unwrap(),
+        registration_hold.to_str().unwrap(),
     )]);
     configure_policies(&near, serde_json::json!({"stalls": {"after": "500ms"}}));
     let (mut home, mut author) = (near.connect(), far.connect());
@@ -2531,9 +2531,10 @@ fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
     let mut logging = following(&near);
     let mut far_log = following(&far);
     let _link = link(&near, &far, &mut logging, 1);
-    let replica = join(&mut author, &poster, "poster", "crew");
-    std::fs::remove_file(&hold).unwrap();
+    std::fs::remove_file(&registration_hold).unwrap();
     wait_for_links(&mut far_log, 1);
+    let replica = join(&mut author, &poster, "poster", "crew");
+    assert!(replica.starts_with("crew@"), "poster joined local group {replica}");
     near.set_agent_state("p1", proto::AgentState::Blocked);
     far.set_agent_state("p2", proto::AgentState::Working);
     let tool_read = || {
