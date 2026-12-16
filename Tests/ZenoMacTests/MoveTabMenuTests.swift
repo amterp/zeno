@@ -27,14 +27,4 @@ struct MoveTabMenuTests {
 
     #expect(ReopenWindowMenu.listed(windows).map(\.title) == ["window-3 (closed, 1 tab)"])
   }
-
-  /// A tab row can be dropped within its own window to reorder or into another window of this app
-  /// to move there, while a pane row stays within one window.
-  @Test("a tab is accepted from any window of this app, and a pane only from this one")
-  func whatMayBeDroppedWhere() {
-    #expect(SidebarModel.acceptsTab(fromThisApp: true))
-    #expect(!SidebarModel.acceptsTab(fromThisApp: false))
-    #expect(SidebarModel.acceptsPane(fromThisWindow: true))
-    #expect(!SidebarModel.acceptsPane(fromThisWindow: false))
-  }
 }

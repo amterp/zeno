@@ -1806,18 +1806,6 @@ struct SidebarTests {
       rows.map { SidebarModel.draggedTab(of: $0) } == ["w1:t1", nil, "w1:t2", nil])
   }
 
-  @Test("a row carrying a pane and its tab is a pane at home and the tab elsewhere")
-  func whereADragCameFromDecidesWhatItIs() {
-    let key = PaneKey(daemon: "local", pane: "w1:p1")
-
-    #expect(SidebarModel.drop(tab: "w1:t1", pane: key, fromThisWindow: true) == .pane(key))
-    #expect(SidebarModel.drop(tab: "w1:t1", pane: key, fromThisWindow: false) == .tab("w1:t1"))
-    #expect(SidebarModel.drop(tab: "w1:t1", pane: nil, fromThisWindow: true) == .tab("w1:t1"))
-    #expect(
-      SidebarModel.drop(tab: "w1:t1", pane: nil, fromThisWindow: false, fromThisApp: false) == nil)
-    #expect(SidebarModel.drop(tab: nil, pane: key, fromThisWindow: false) == nil)
-  }
-
   @Test("a focus change moves the marker in the rows already drawn, rather than rebuilding them")
   @MainActor func aFocusChangeReusesTheRows() {
     let sidebar = SidebarView(
@@ -3185,6 +3173,72 @@ struct SidebarTests {
     #expect(arrangedPanes.count == 1)
     #expect(arrangedPanes[0].0 == p1.key)
     #expect(arrangedPanes[0].1 == p2.key)
+
+    #expect(sidebar.tableView(table, acceptDrop: paneDrag, row: 0, dropOperation: .on))
+    #expect(groupedPanes.count == 1, "dropping a pane on its own tab does nothing")
+  }
+
+  @Test(
+    "a pane from another window highlights and drops onto a pane row or tab caption",
+    arguments: ["local", "devenv"])
+  @MainActor func dropsAPaneFromAnotherWindow(daemon: String) throws {
+    let frame = NSRect(x: 0, y: 0, width: 300, height: 400)
+    let destination = NSWindow(
+      contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+    let sidebar = SidebarView(frame: frame)
+    destination.contentView = sidebar
+    let target = pane("local", "p2")
+    sidebar.apply(roster: roster([tab("local", "t2", panes: [target])]), agents: [:])
+    let paneRow = try #require(sidebar.rows.firstIndex { $0.pane == target.key })
+    let caption = try #require(sidebar.rows.firstIndex { $0.isTab })
+    let table = DropHighlightTable(frame: frame)
+
+    let origin = NSWindow(
+      contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+    let source = NSView(frame: frame)
+    origin.contentView = source
+    let dragged = PaneKey(daemon: daemon, pane: "p1")
+    let items = [(SidebarView.draggedPane, PaneDrop.payload(dragged))]
+    let paneDrag = FakeDraggingInfo(source: source, items: items)
+    let externalDrag = FakeDraggingInfo(source: nil, items: items)
+
+    var arrangedPanes: [PaneKey] = []
+    var groupedPanes: [PaneKey] = []
+    sidebar.onPaneArranged = { pane, onto in
+      #expect(onto == target.key)
+      arrangedPanes.append(pane)
+    }
+    sidebar.onPaneGrouped = { pane, tab in
+      #expect(tab == "t2")
+      groupedPanes.append(pane)
+    }
+
+    for row in [paneRow, caption] {
+      #expect(
+        sidebar.tableView(
+          table, validateDrop: paneDrag, proposedRow: row,
+          proposedDropOperation: .above) == .move)
+      #expect(table.highlightedRow == row)
+      #expect(table.highlightOperation == .on)
+      #expect(sidebar.tableView(table, acceptDrop: paneDrag, row: row, dropOperation: .on))
+      #expect(
+        sidebar.tableView(
+          table, validateDrop: externalDrag, proposedRow: row,
+          proposedDropOperation: .on) == [])
+      #expect(!sidebar.tableView(table, acceptDrop: externalDrag, row: row, dropOperation: .on))
+    }
+    #expect(arrangedPanes == [dragged])
+    #expect(groupedPanes == [dragged])
+  }
+}
+
+private final class DropHighlightTable: NSTableView {
+  var highlightedRow: Int?
+  var highlightOperation: DropOperation?
+
+  override func setDropRow(_ row: Int, dropOperation: DropOperation) {
+    highlightedRow = row
+    highlightOperation = dropOperation
   }
 }
 

@@ -1318,22 +1318,6 @@ public enum SidebarModel {
     return row.pane != nil && !row.hidden && !row.quickTerminal
   }
 
-  /// Whether a tab dragged from somewhere may be dropped on this window's list.
-  ///
-  /// Any window of this app: within the same window to reorder, or from another window to move
-  /// the tab here at the dropped place. A drag from another app is refused.
-  public static func acceptsTab(fromThisApp: Bool) -> Bool {
-    fromThisApp
-  }
-
-  /// Whether a pane dragged from somewhere may be dropped on this window's list.
-  ///
-  /// Only from this window's own. A pane from another window can be dropped on a pane's edge
-  /// (`PaneDrop.accepts`), but the list does not take one yet.
-  public static func acceptsPane(fromThisWindow: Bool) -> Bool {
-    fromThisWindow
-  }
-
   /// A tab's caption takes the tab with it to reorder or move to another window.
   public static func draggedTab(of row: Row) -> String? {
     row.isTab ? row.tab : nil
@@ -1429,17 +1413,14 @@ public enum SidebarModel {
   public enum Drop: Equatable {
     /// A tab from this window or another, to reorder or move here.
     case tab(String)
-    /// A pane from this window, to arrange onto the row it was dropped on.
+    /// A pane from this window or another, to arrange onto the row it was dropped on.
     case pane(PaneKey)
   }
 
-  /// Which of the things a drag carries a drop means, or nil for nothing.
-  public static func drop(
-    tab: String?, pane: PaneKey?, fromThisWindow: Bool, fromThisApp: Bool = true
-  ) -> Drop? {
-    if let pane, acceptsPane(fromThisWindow: fromThisWindow) { return .pane(pane) }
-    if let tab, acceptsTab(fromThisApp: fromThisApp) { return .tab(tab) }
-    return nil
+  public static func drop(tab: String?, pane: PaneKey?, fromThisApp: Bool) -> Drop? {
+    guard fromThisApp else { return nil }
+    if let pane { return .pane(pane) }
+    return tab.map(Drop.tab)
   }
 
   /// The dot beside a row, and whether to draw one at all.
@@ -1664,8 +1645,7 @@ public final class SidebarView: NSView {
   /// Called when somebody drags an agent's row onto a tab caption, meaning they want it in that
   /// tab - which may be a tab holding panes on another machine.
   ///
-  /// Its own callback rather than the one above, because the request behind it is a different
-  /// one: that names two panes and this names a tab, and only this one may cross machines.
+  /// This request names the destination tab.
   public var onPaneGrouped: ((PaneKey, String) -> Void)?
 
   /// Called when somebody drops a tab caption on this list, to reorder within this window or
@@ -1751,11 +1731,7 @@ public final class SidebarView: NSView {
       }
       return self.onRowMenu?(self.rows[row])
     }
-    // A move rather than a copy: there is no second copy of an agent to make. Offered outside
-    // this window too, because a tab row goes to another window - which is another process, so
-    // to AppKit another application. The types are Zeno's own, so nothing else accepts one,
-    // and which of them may land where is `SidebarModel.acceptsTab` and `acceptsPane`.
-    table.setDraggingSourceOperationMask(.move, forLocal: false)
+    // All Zeno windows share one process, so AppKit treats moves between them as local.
     table.setDraggingSourceOperationMask(.move, forLocal: true)
 
     scroll.documentView = table
@@ -2148,14 +2124,14 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
       tableView.setDropRow(target.dropRow, dropOperation: target.dropOperation)
       return .move
     case .pane(let pane):
-      // On a row rather than between two. The card's rule is that a drag exchanges two panes,
-      // and an arrangement has no "between" to insert into - so the row you drop on is the
-      // place you are asking for, and retargeting an above-row drop keeps the highlight honest.
-      guard rows.indices.contains(row) else { return [] }
+      // Highlight the row itself because dropping a pane arranges it relative to that row.
+      guard rows.indices.contains(row), SidebarModel.canArrange(pane, onto: rows[row]) else {
+        return []
+      }
       if operation == .above {
         tableView.setDropRow(row, dropOperation: .on)
       }
-      return SidebarModel.canArrange(pane, onto: rows[row]) ? .move : []
+      return .move
     case nil:
       return []
     }
@@ -2180,7 +2156,12 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
         return false
       }
       if rows[row].isTab {
-        onPaneGrouped?(pane, rows[row].tab)
+        let tab = rows[row].tab
+        let alreadyInTab =
+          inputs?.roster.tabs.contains { held in
+            held.id == tab && held.panes.contains { $0.key == pane }
+          } ?? false
+        if !alreadyInTab { onPaneGrouped?(pane, tab) }
         return true
       }
       guard let onto = rows[row].pane else { return false }
@@ -2194,8 +2175,7 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
   /// What a drag means here, from what it carries and where it came from.
   private func drop(_ info: NSDraggingInfo) -> SidebarModel.Drop? {
     SidebarModel.drop(
-      tab: draggedTab(info), pane: dragged(info), fromThisWindow: cameFromThisWindow(info),
-      fromThisApp: cameFromThisApp(info))
+      tab: draggedTab(info), pane: dragged(info), fromThisApp: cameFromThisApp(info))
   }
 
   /// The tab a drag is carrying, or nil when it is carrying something else.

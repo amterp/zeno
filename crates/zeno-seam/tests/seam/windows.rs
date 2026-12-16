@@ -916,6 +916,39 @@ fn a_windows_last_pane_dropped_in_the_other_window_leaves_it_empty() {
     assert_eq!(listed("window-2"), vec![second]);
 }
 
+#[test]
+fn a_windows_last_pane_can_be_dropped_on_the_other_windows_tab_caption() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let (_, second) = two_windows(&daemon);
+    let moved = keyboard_in("window-1").expect("the first window opened onto a pane");
+    let theirs = keyboard_in("window-2").expect("the second window opened onto a pane");
+
+    assert_ok(&answer(&in_window(
+        "window-2",
+        request::Payload::ArrangePane(ArrangePane {
+            pane_id: moved.clone(),
+            tab_id: second.clone(),
+            ..ArrangePane::default()
+        }),
+    )));
+
+    let joined = format!("columns({theirs},{moved})");
+    until(
+        "the dropped pane to join the second window's tab",
+        || tree_in("window-2") == joined && listed("window-1").is_empty(),
+        || {
+            format!(
+                "window-2 shows {}, window-1 lists {:?}",
+                tree_in("window-2"),
+                listed("window-1")
+            )
+        },
+    );
+    assert_eq!(listed("window-2"), vec![second]);
+}
+
 /// ⌘⇧A in one window goes to an agent waiting in the other window's tab, in that window, which
 /// comes forward.
 #[test]
