@@ -166,8 +166,9 @@ fn a_config_created_after_startup_takes_effect_on_reload() {
         config_may_be_absent: true,
         ..Startup::default()
     })));
-    let reload =
-        || answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig {})));
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
     assert!(is_ok(&opened));
     assert!(is_ok(&reload()));
     assert_eq!(zoom_chord().as_deref(), Some("Enter"));
