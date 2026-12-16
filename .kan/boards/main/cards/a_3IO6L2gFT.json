@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3IOD7WRDz",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "Follow-on from first-run testing of `a_3B9id6Zkq`.\n\nThree rough edges showed up while walking through the Permissions step in Zeno 0.35.0:\n\n1. **macOS Quit \u0026 Reopen mid-onboarding.** Toggling Full Disk Access prompts \"Zeno.app will not have full disk access until it is quit\" with a \"Quit \u0026 Reopen\" button. That modal effectively becomes part of onboarding, and clicking it restarts Zeno back at the Welcome step instead of returning to Permissions (or guiding the user through the relaunch).\n2. **Notifications Settings lands on the root list.** Clicking Open Settings opens `x-apple.systempreferences:com.apple.Notifications-Settings.extension`, leaving the user to scroll for Zeno. Check whether macOS 26.4+ supports deep-linking directly to Zeno's own notifications pane (e.g. appending `?id=dev.amterp.zeno`).\n3. **Screen Recording stays \"Off\" after being toggled on.** `SetupSheet.swift` checks `CGPreflightScreenCaptureAccess()`, which macOS caches per process until the app restarts, so clicking Refresh permissions still shows \"Off\" even when Zeno.app is enabled in System Settings. Investigate whether TCC status can be reflected accurately or whether the UI should indicate a restart is needed.",
   "id": "a_3IO6L2gFT",
-  "position": "b4L",
-  "provenance": "human-raised",
+  "position": "Zz",
+  "provenance": "approved",
   "related": [
     "a_3B9id6Zkq"
   ],
   "title": "setup: Handle Quit \u0026 Reopen, deep-link Notifications, and fix Screen Recording status",
   "type": "bug",
-  "updated_at_millis": 1797427028549,
+  "updated_at_millis": 1797428912524,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797426767955}
+    {"field":"column","value":"backlog-hi","at":1797426767955},
+    {"field":"column","value":"in-progress","at":1797428912524}
   ]
 }
