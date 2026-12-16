@@ -268,14 +268,59 @@ struct GhosttyImport: Decodable {
   let settings: Settings
   let skipped: [String]
 
+  private enum CodingKeys: String, CodingKey {
+    case sources, settings, skipped, rows
+  }
+
+  init(sources: [String], settings: Settings, skipped: [String]) {
+    self.sources = sources
+    self.settings = settings
+    self.skipped = skipped
+  }
+
+  init(from decoder: any Decoder) throws {
+    let box = try decoder.container(keyedBy: CodingKeys.self)
+    var settings = try box.decode(Settings.self, forKey: .settings)
+    settings.previewRows = try box.decode([Row].self, forKey: .rows)
+    self.init(
+      sources: try box.decode([String].self, forKey: .sources), settings: settings,
+      skipped: try box.decode([String].self, forKey: .skipped))
+  }
+
+  struct Row: Decodable {
+    let title: String
+    let detail: String
+  }
+
   struct Settings: Codable {
     var fontFamily: String?
     var fontSizePoints: Double?
     var optionAsAlt: String?
     var scrollbackBytes: Int64?
     var theme: String?
+    var cursorStyle: String?
+    var cursorBlink: Bool?
+    var panePaddingPoints: UInt16?
+    var hidePointerWhileTyping: Bool?
+    var scrollMultiplier: Double?
+    var clipboardWrite: String?
+    var colors: [String: String]?
+    var palette: [String: String]?
+    var keymap: [String: String]?
+    var resizeStepPoints: UInt16?
+    var shell: [String: Bool]?
+    var previewRows: [Row]?
+
+    private enum CodingKeys: String, CodingKey {
+      case fontFamily, fontSizePoints, optionAsAlt, scrollbackBytes, theme
+      case cursorStyle, cursorBlink, panePaddingPoints, hidePointerWhileTyping, scrollMultiplier
+      case clipboardWrite, colors, palette, keymap, resizeStepPoints, shell
+    }
 
     var rows: [SetupShortcut] {
+      if let previewRows {
+        return previewRows.map { .init(title: $0.title, detail: $0.detail) }
+      }
       var rows: [SetupShortcut] = []
       if let fontFamily { rows.append(.init(title: "Font", detail: fontFamily)) }
       if let fontSizePoints {

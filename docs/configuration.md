@@ -11,9 +11,11 @@ opens the sheet again. Setup shows optional macOS permissions, previews themes, 
 agents, and lists your current shortcuts. Drag the running Zeno app into the privacy pane macOS
 opens for you. The Developer Tools row opens System Settings so you can check the grant there.
 
-The Ghostty import previews compatible font, Option key, scrollback, and built-in theme settings
-before writing them into Zeno's config. It checks both XDG and macOS Application Support paths.
-Choose **Ask an Agent** to copy a migration prompt for keyboard shortcuts or another terminal.
+The Ghostty import reads the XDG and macOS Application Support config paths and previews compatible
+fonts, built-in themes, hex colors, cursor settings, terminal behavior, and keyboard shortcuts.
+Partial ANSI palettes override the corresponding entries in your Zeno config or selected theme.
+Zeno reports skipped shortcuts, including chords that conflict with bindings in your Zeno config.
+Choose **Ask an Agent** to copy a migration prompt for skipped settings or another terminal.
 
 One directory rather than a file in each of the XDG trees, because Zeno's surface is meant
 to be discovered rather than taught - an agent that can list one directory needs no
