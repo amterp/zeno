@@ -852,6 +852,10 @@ impl Verbs {
     }
 
     fn flush(&self, journals: &mut Journals) -> bool {
+        if let Some(state) = self.state().as_mut() {
+            let pending: Vec<_> = state.batched.iter().cloned().collect();
+            state.keep_asked(&pending, "checkpoint");
+        }
         let written =
             self.write(journals).acting && !journals.is_behind() && journals.sync_endings();
         written || self.rewrite(journals).acting
@@ -2051,6 +2055,9 @@ impl Verbs {
     /// could not be written.
     fn begin(&self, use_id: &UseId) -> Result<(), Ending> {
         let start = |state: &mut State| {
+            if self.frozen.load(Ordering::SeqCst) {
+                return Err(Ending::gave_up(Reason::Restarted));
+            }
             if !state.records.started(use_id) {
                 return Err(Ending::cancelled());
             }
@@ -2313,6 +2320,20 @@ mod tests {
         let (cached, began) = state.bind(call, intent, false, true);
         assert!(began.is_none());
         assert_eq!(cached.called.ending, Some(ending));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_local_try_waiting_to_start_is_saved_as_queued_at_handoff() {
+        let (verbs, directory) = serving("local-handoff");
+        let (_, _, arrival) = a_local_canvas_try(&verbs);
+        assert!(verbs.freeze(zeno_harness::PATIENCE));
+        let ending = Ending::gave_up(Reason::Restarted);
+        assert_eq!(verbs.begin(&arrival.use_id), Err(ending.clone()));
+        let (_, _, told) = State::open(&verbs.directory);
+        let [stopped] = told.as_slice() else { panic!("expected a queued try: {told:?}") };
+        assert_eq!(stopped.use_id, arrival.use_id);
+        assert_eq!(stopped.ending, ending);
         let _ = std::fs::remove_dir_all(directory);
     }
 
