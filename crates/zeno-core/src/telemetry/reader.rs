@@ -122,7 +122,7 @@ impl Header {
 mod tests {
     use super::*;
 
-    const HEADER: &str = r#"{"header":1,"file_id":"ab","role":"cli","install":"release"}"#;
+    const HEADER: &str = r#"{"header":1,"file_id":"ab","role":"cli"}"#;
     const GOOD: &str = r#"{"v":1,"ts_ms":5,"event":{"kind":"feature_error","subsystem":"canvas","code":"failed"}}"#;
 
     fn contents(text: &str) -> Contents {
@@ -145,11 +145,20 @@ mod tests {
         ]
         .join("\n");
         let contents = contents(&text);
-        assert_eq!(contents.header.unwrap().install, "release");
+        assert_eq!(contents.header.unwrap().file_id, "ab");
         assert_eq!(contents.events.len(), 2);
         let skipped = Skipped { unknown_version: 1, unknown_event: 2, malformed: 2, truncated: 1 };
         assert_eq!(contents.skipped, skipped);
         assert_eq!(skipped.total(), 6);
+    }
+
+    #[test]
+    fn an_old_header_with_an_install_name_is_still_readable() {
+        let old_header = r#"{"header":1,"file_id":"ab","role":"cli","install":"my-checkout"}"#;
+        assert_eq!(
+            contents(&format!("{old_header}\n{GOOD}\n")),
+            contents(&format!("{HEADER}\n{GOOD}\n"))
+        );
     }
 
     #[test]

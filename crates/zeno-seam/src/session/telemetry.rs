@@ -12,7 +12,6 @@ use zeno_core::telemetry::event::{
     ActionRef, ActionSource, CoreAction, ErrorCode, Outcome, Setup, Subsystem,
 };
 use zeno_core::telemetry::{Files, Recorder, Role, TelemetryEvent};
-use zeno_daemon_proto::install::INSTALL;
 
 /// How long a quit waits for what was recorded to reach the disk.
 const LAST_WRITE: Duration = Duration::from_millis(100);
@@ -39,7 +38,7 @@ pub(crate) fn configured(config: &Config) {
         recorder.configure(config.telemetry);
     } else {
         let Some(directory) = &telemetry.directory else { return };
-        let files = Files::new(directory, Role::App, INSTALL);
+        let files = Files::new(directory, Role::App);
         match Recorder::start(files, config.telemetry, super::now_ms) {
             Ok(recorder) => telemetry.recorder = Some(recorder),
             Err(error) => log::warn(

@@ -282,7 +282,7 @@ impl Machines {
 
     /// Records what the `zeno` commands over there would.
     fn far_records(&self, ts_ms: u64, events: u64) {
-        let files = Files::new(&self.far_directory(), Role::Cli, "dev-test");
+        let files = Files::new(&self.far_directory(), Role::Cli);
         for _ in 0..events {
             let event = TelemetryEvent::FeatureError {
                 subsystem: Subsystem::Canvas,

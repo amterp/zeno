@@ -287,7 +287,7 @@ mod tests {
     }
 
     fn started(scratch: &Scratch, settings: TelemetrySettings) -> Recorder {
-        Recorder::start(Files::new(scratch.path(), Role::App, "dev-test"), settings, now).unwrap()
+        Recorder::start(Files::new(scratch.path(), Role::App), settings, now).unwrap()
     }
 
     fn lines(scratch: &Scratch) -> usize {
@@ -322,7 +322,7 @@ mod tests {
         let directory = scratch.path().join("telemetry");
         fs::write(&directory, "in the way").unwrap();
         let off = TelemetrySettings { enabled: false, ..TelemetrySettings::default() };
-        let files = Files::new(&directory, Role::App, "dev-test");
+        let files = Files::new(&directory, Role::App);
         let recorder = Recorder::start(files, off, now).unwrap();
         assert!(recorder.flush(PATIENCE));
         fs::remove_file(&directory).unwrap();
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn a_stalled_disk_drops_the_newest_events_and_never_holds_up_the_caller() {
         let scratch = Scratch::new("stalled");
-        let files = Files::new(scratch.path(), Role::App, "dev-test");
+        let files = Files::new(scratch.path(), Role::App);
         let (entered, writing) = mpsc::channel();
         let (release, released) = mpsc::channel::<()>();
         let (written, count) = mpsc::channel();
@@ -415,7 +415,7 @@ mod tests {
         fs::create_dir_all(scratch.path()).unwrap();
         let file = scratch.path().join("in-the-way");
         fs::write(&file, "").unwrap();
-        let files = Files::new(&file, Role::App, "dev-test");
+        let files = Files::new(&file, Role::App);
         let recorder = Recorder::start(files, TelemetrySettings::default(), now).unwrap();
         recorder.record(event());
         recorder.record(event());

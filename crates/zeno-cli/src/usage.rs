@@ -28,7 +28,7 @@ const UNREADABLE: i32 = 2;
 /// command it describes has already answered.
 pub fn record(argv: &[String], environment: &BTreeMap<String, String>, exit: i32, took: Duration) {
     let Some(socket) = daemon::socket(environment) else { return };
-    let files = Files::new(&install::telemetry_directory(&socket), Role::Cli, install::INSTALL);
+    let files = Files::new(&install::telemetry_directory(&socket), Role::Cli);
     if !files.directory().is_dir() || files.is_disabled() {
         return;
     }

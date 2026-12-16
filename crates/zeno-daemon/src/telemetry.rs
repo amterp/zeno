@@ -58,7 +58,7 @@ impl Telemetry {
     pub(crate) fn beside(socket: &Path, settings: TelemetrySettings) -> Telemetry {
         let directory = install::telemetry_directory(socket);
         Telemetry {
-            files: Files::new(&directory, Role::Daemon, install::INSTALL),
+            files: Files::new(&directory, Role::Daemon),
             recorder: OnceLock::new(),
             known: Mutex::new(Known { settings, ..Known::default() }),
         }

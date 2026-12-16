@@ -595,7 +595,7 @@ fn a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at(
 
 /// A file beside the daemon's own, such as the `zeno` commands write, with `events` in it.
 fn written_by_commands(daemon: &Daemon, events: u64) -> (String, PathBuf) {
-    let files = Files::new(&directory(daemon), Role::Cli, "dev-test");
+    let files = Files::new(&directory(daemon), Role::Cli);
     let now_ms = u64::try_from(
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
     )

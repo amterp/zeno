@@ -51,7 +51,6 @@ pub struct Header {
     /// Random, so that a file deleted and begun again is never taken for the one before it.
     pub file_id: String,
     pub role: Role,
-    pub install: String,
 }
 
 impl Header {
@@ -161,12 +160,11 @@ fn delete(path: &Path) -> io::Result<()> {
 pub struct Files {
     directory: PathBuf,
     role: Role,
-    install: String,
 }
 
 impl Files {
-    pub fn new(directory: &Path, role: Role, install: &str) -> Files {
-        Files { directory: directory.to_path_buf(), role, install: install.to_string() }
+    pub fn new(directory: &Path, role: Role) -> Files {
+        Files { directory: directory.to_path_buf(), role }
     }
 
     pub fn directory(&self) -> &Path {
@@ -214,7 +212,7 @@ impl Files {
     fn begin(&self, path: &Path) -> io::Result<()> {
         let file_id = random_hex()?;
         let temporary = self.directory.join(format!(".new-{file_id}"));
-        let header = Header { header: 1, file_id, role: self.role, install: self.install.clone() };
+        let header = Header { header: 1, file_id, role: self.role };
         let mut line = serde_json::to_vec(&header)?;
         line.push(b'\n');
         let linked = OpenOptions::new()
@@ -357,7 +355,7 @@ mod tests {
     }
 
     fn files(scratch: &Scratch, role: Role) -> Files {
-        Files::new(scratch.path(), role, "dev-test")
+        Files::new(scratch.path(), role)
     }
 
     fn contents(path: &Path) -> Contents {
@@ -374,8 +372,15 @@ mod tests {
         assert_eq!((mode(scratch.path()), mode(&path)), (0o700, 0o600));
         let contents = contents(&path);
         let header = contents.header.expect("the first line is a header");
-        assert_eq!((header.role, header.install.as_str()), (Role::Daemon, "dev-test"));
+        assert_eq!(header.role, Role::Daemon);
         assert_eq!(header.file_id.len(), 32);
+        let written = fs::read_to_string(&path).unwrap();
+        let first_line: serde_json::Value =
+            serde_json::from_str(written.lines().next().unwrap()).unwrap();
+        assert_eq!(
+            first_line,
+            serde_json::json!({ "header": 1, "file_id": header.file_id, "role": "daemon" })
+        );
         assert_eq!(contents.events, [error_at(NOVEMBER)]);
         assert_eq!(scratch.names(), ["daemon-2026-11.jsonl"], "nothing temporary is left");
     }
