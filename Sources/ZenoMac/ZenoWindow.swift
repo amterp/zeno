@@ -120,6 +120,7 @@ public final class ZenoWindow: NSObject {
   /// devenv row for a laptop pane.
   private var keyboardKey: PaneKey?
 
+  private var tabTileCount = 0
   private var problem: String?
 
   /// Everything the core says is wrong with this window. Held so the title can count them when
@@ -518,6 +519,7 @@ public final class ZenoWindow: NSObject {
     }
     keyboardKey = contents.keyboard
     sidebar.activeZoom = contents.tab.map { ($0, contents.zoomedPaneIDs) }
+    tabTileCount = contents.tabTileCount
     applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
