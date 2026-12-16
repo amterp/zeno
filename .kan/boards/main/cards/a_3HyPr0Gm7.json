@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "ideas",
+  "column": "next",
   "comments": [
     {
       "id": "c_3I9rrcTBM",
       "body": "2026-12-15 re-triage (from tooling feedback a_3HtB53aBK): hit again with a floating HTML explainer popup canvas opened by a link_rule action, which shows up as a stray unnumbered row at the bottom of the sidebar roster.",
       "author": "Alexander Terp",
       "created_at_millis": 1797392845525
+    },
+    {
+      "id": "c_3IB6sBreE",
+      "body": "2026-12-15: owner approved for tonight using `show_in_sidebar = false` (instead of `show_in_roster`). Also rename `[quick_terminal] show_in_roster` to `show_in_sidebar` for consistency, and document that sidebar-excluded panes are also skipped by sidebar stepping and HIDDEN.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797395805755
     }
   ],
   "created_at_millis": 1797365552854,
   "creator": "Alexander Terp",
   "description": "Only the quick terminal can stay out of the agent list (`show_in_roster = false`). Every other pane or canvas appears as a row or under HIDDEN, so a plugin's floating scratchpad or other utility pane clutters the list. An option on `pane.new` and `canvas.open` could keep such a pane out of both, reachable through its own action or the CLI (`crates/muster-core/src/roster.rs`).\n\nRaised from tooling feedback a_3HtB53aBK (2026-12-15).",
   "id": "a_3HyPr0Gm7",
-  "position": "b11",
-  "provenance": "ai-proposed",
+  "position": "Zzzzl",
+  "provenance": "approved",
   "title": "A pane or canvas that stays out of the sidebar",
   "type": "feature",
-  "updated_at_millis": 1797392845525,
+  "updated_at_millis": 1797395805755,
   "history": [
-    {"field":"column","value":"ideas","at":1797365552854}
+    {"field":"column","value":"ideas","at":1797365552854},
+    {"field":"column","value":"next","at":1797395805591}
   ]
 }

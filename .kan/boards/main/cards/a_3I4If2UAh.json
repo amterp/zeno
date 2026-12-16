@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "next",
   "comments": [
     {
       "id": "c_3I4InUep0",
       "body": "Left ai-proposed: it fixes a defect (test 1 holds), but the fix changes when the saved arrangement catches up with what was published, which is the durability guarantee the owner set (test 2). Recommendation is in the description.",
       "author": "Alexander Terp",
       "created_at_millis": 1797379581163
+    },
+    {
+      "id": "c_3IAo2Lov2",
+      "body": "2026-12-15: owner approved moving arrangement saves off the SESSION+PUBLISHING lock path (async after publish).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797395081694
     }
   ],
   "created_at_millis": 1797379576047,
   "creator": "Alexander Terp",
   "description": "2026-12-15, found diagnosing a_3I3pT2m8O (a seam publish-order test that ran past the gate's 180 s at load 44, and passes alone in 3 s). Stack samples under load show request workers queued at PUBLISHING while the publisher opens, writes and renames the saved arrangement under SESSION and PUBLISHING. One sampled save held both locks for 212 ms of wall time on 1.1 ms of thread CPU. Matched runs of the full 9,600-request test: 46 s and 15 s as is, 38 s and 9 s with only the arrangement file operations skipped; sending the run log to /dev/null changed little. So one slow save stalls every publish queued behind it, and background scheduling makes a slow save common. Moving the save out from under the locks changes when the arrangement on disk catches up with what was published, which touches the durability guarantee (docs/architecture.md, durability); related to a_3HyPixIKt, whose journal-append latency waits on the same kind of decision. Recommendation: save from a copy taken under the lock, written after releasing it, with a test that a crash right after publish still restores the published arrangement; owner to confirm that ordering is acceptable.",
   "id": "a_3I4If2UAh",
-  "position": "b6p",
-  "provenance": "ai-proposed",
+  "position": "Zzzl",
+  "provenance": "approved",
   "related": [
     "a_3HyPixIKt",
     "a_3I3pT2m8O"
   ],
   "title": "Publishing holds SESSION and PUBLISHING through a synchronous arrangement save",
   "type": "bug",
-  "updated_at_millis": 1797379581163,
+  "updated_at_millis": 1797395082049,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797379576047}
+    {"field":"column","value":"backlog-lo","at":1797379576047},
+    {"field":"column","value":"next","at":1797395082049}
   ]
 }

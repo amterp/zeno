@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "ideas",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IBIFQCEz",
+      "body": "2026-12-15: owner picked Option C from chrome mock: remove zoom text and raw pane ID from the titlebar completely, and adopt the merged full-height sidebar chrome (traffic lights in top of sidebar when expanded, inline at left of top-left pane header when collapsed). Implement together with a_3HyPklJHM.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797396243008
+    }
+  ],
   "created_at_millis": 1797365553584,
   "creator": "Alexander Terp",
   "description": "With a pane zoomed, the titlebar reads `muster · \u003cpane-id\u003e · zoomed (2 of 3)`, which the person found neither useful nor good-looking. Decide what belongs there, if anything: other metadata, or a minimal titlebar merged into the chrome (`Sources/MusterMac/MusterWindow.swift`).\n\nRaised from tooling feedback a_3HwmPIQ3E (2026-12-15).",
   "id": "a_3HyPsBjbH",
-  "position": "b13",
-  "provenance": "ai-proposed",
+  "position": "Zzzzz",
+  "provenance": "approved",
   "title": "Rethink what the window titlebar shows",
   "type": "enhancement",
-  "updated_at_millis": 1797365553584,
+  "updated_at_millis": 1797396243008,
   "history": [
-    {"field":"column","value":"ideas","at":1797365553584}
+    {"field":"column","value":"ideas","at":1797365553584},
+    {"field":"column","value":"next","at":1797396242845}
   ]
 }

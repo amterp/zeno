@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "build-a-human",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797395806603,
+  "creator": "Alexander Terp",
+  "description": "Ahead of demoing Zeno (later this week or next week), build a clean, human-friendly website or walkthrough page that lets someone new quickly understand what Zeno is, why it exists, and how it works without wading through repo docs. Not for the overnight build; scope after the Zeno rename and core demo features land.",
+  "id": "a_3IB6tM0bs",
+  "position": "b17",
+  "provenance": "human-raised",
+  "title": "Build a human-friendly website or interactive walkthrough explaining Zeno",
+  "type": "docs",
+  "updated_at_millis": 1797395806603,
+  "history": [
+    {"field":"column","value":"ideas","at":1797395806603}
+  ]
+}

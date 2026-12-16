@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "a-pane-created-with",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3IARdztKa",
+      "body": "Promoted to agent-approved under the four tests: fixes a defect in c82adaa5 where neighborless panes can inherit a split narrower or shorter than Grid::FALLBACK; overturns no Fencil decision; adds no public interface, persisted format, or dependency; changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797394220919
+    }
+  ],
+  "created_at_millis": 1797394211799,
+  "creator": "Alexander Terp",
+  "description": "`Session::grid_with_no_neighbour` in `crates/muster-daemon/src/session/panes.rs` gives a pane created without a neighbor or explicit grid the dimensions of its parent, or else the terminal pane resized most recently. Commit `c82adaa5` added this so a headless pane gets something closer to a window size instead of `80x24`, avoiding frequent full redraws.\n\nWhen the most recently resized terminal pane happens to be a narrow or short split, every headless pane created next inherits that split's size. On 2026-12-15, two Antigravity panes started from the phone client (`urchin` and `birch`) were born at `54x70` because a 54-column split had been resized last. Neither pane was attached to a window until hours later, so both stayed at 54 columns, where Antigravity clipped its prompt placeholder before `(shift+` and an older manifest held their wakes as drafts for 7.5 hours.\n\nEven after the Antigravity placeholder fix (`a_3GeyXIFyF`), inheriting a small split leaves headless agents (such as the phone client launches or hidden helpers without a full-size parent) running in an accidentally cramped PTY for their entire lifetime, where TUI harnesses wrap aggressively or hit narrow-width edge cases.\n\nPossible directions:\n- Enforce a minimum width and height floor (for example, at least `Grid::FALLBACK` / `80x24`, or a wider floor like 100 columns) when `grid_with_no_neighbour` copies another pane's grid.\n- Pick the widest or largest-area terminal pane rather than the most recently resized one, or fall back to it when the most recently resized pane is below a reasonable floor.",
+  "id": "a_3IARP5WeU",
+  "labels": [
+    "ai-hi"
+  ],
+  "position": "b6q",
+  "provenance": "agent-approved",
+  "related": [
+    "a_2izzXwq3v",
+    "a_3GeyXIFyF"
+  ],
+  "title": "A pane created with no neighbor can inherit an arbitrarily narrow split's size",
+  "type": "bug",
+  "updated_at_millis": 1797394220919,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797394211799}
+  ]
+}

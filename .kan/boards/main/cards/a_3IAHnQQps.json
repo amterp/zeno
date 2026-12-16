@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "make-tokyo-night-the",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IBIDsHbu",
+      "body": "2026-12-15: owner picked Rosé Pine as the 6th built-in theme after live previewing all 8 themes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797396242045
+    }
+  ],
+  "created_at_millis": 1797393842478,
+  "creator": "Alexander Terp",
+  "description": "Set `tokyo-night` as the default theme, add **Rosé Pine** (`rose-pine.toml`) as the 6th built-in theme (for a balanced 2x3 theme picker), and delete `muster-legacy.toml` (plus any references in tests, docs, and theme lists).",
+  "id": "a_3IAHnQQps",
+  "position": "Zzz",
+  "provenance": "approved",
+  "title": "Make Tokyo Night the default theme and remove muster-legacy",
+  "type": "enhancement",
+  "updated_at_millis": 1797396242045,
+  "history": [
+    {"field":"column","value":"next","at":1797393842478}
+  ]
+}

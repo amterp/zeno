@@ -5,20 +5,29 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IBIEjacR",
+      "body": "2026-12-15: owner picked Option C from chrome mock (merged full-height sidebar with traffic lights over the sidebar when expanded and inline at the left of the top-left pane header when collapsed, uniform chrome shade with zero grey step, and no zoom text in the titlebar). Implement together with a_3HyPsBjbH.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797396242576
+    }
+  ],
   "created_at_millis": 1797365548981,
   "creator": "Alexander Terp",
   "description": "Under `onedark-pro` there is a visible step in shade between the window titlebar and the pane header directly below it. a_3E3dCTdnr (in 0.34.0) drew the titlebar in the sidebar's chrome color, so the step is now between the sidebar color and the pane header's. Either draw them as one color or derive the header's from the theme so the two never sit a shade apart (`WindowLook.swift`, `PaneHeader.swift`).\n\nStays ai-proposed: which color wins is a design choice.\n\nRaised from tooling feedback a_3HwmScnY2 (2026-12-15).",
   "id": "a_3HyPklJHM",
-  "position": "b6m",
-  "provenance": "ai-proposed",
+  "position": "Zzzzx",
+  "provenance": "approved",
   "related": [
     "a_3E3dCTdnr"
   ],
   "title": "The titlebar and the pane header beneath it are different greys",
   "type": "enhancement",
-  "updated_at_millis": 1797365568285,
+  "updated_at_millis": 1797396242576,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797365548981}
+    {"field":"column","value":"backlog-lo","at":1797365548981},
+    {"field":"column","value":"next","at":1797396242401}
   ]
 }
