@@ -36,7 +36,7 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     if let Some(settings) = settings.as_ref() {
         if !settings.plugin_code.unread.is_empty() {
             refusal = "Some plugin files could not be read. See the configuration log.".into();
-        } else if !settings.link_rules_generation.is_empty()
+        } else if !settings.plugin_code.plugins.is_empty()
             && let Some((_, backend)) = workstation(&session)
         {
             let supports_rules = backend.follower.connection().control().is_none_or(|control| {

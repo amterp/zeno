@@ -342,6 +342,16 @@ fn a_launch_with_no_config_file_tells_the_daemons_the_default_themes_palette() {
     let _turn = zeno::testing::fresh_session();
     assert_ok(&answer(request::Payload::Startup(Startup::default())));
     let settings = zeno::testing::daemon_settings().expect("the daemons are told something");
-    assert_eq!(settings, zeno_core::daemon_settings::DaemonSettings::default());
+    assert!(
+        !settings.link_rules_generation.is_empty(),
+        "with no plugin code the push still makes this machine's daemon the workstation"
+    );
+    assert_eq!(
+        settings,
+        zeno_core::daemon_settings::DaemonSettings {
+            link_rules_generation: settings.link_rules_generation.clone(),
+            ..zeno_core::daemon_settings::DaemonSettings::default()
+        }
+    );
     assert!(settings.palette.is_some(), "the default theme names its colors");
 }

@@ -66,6 +66,7 @@ mod surface_input;
 mod telemetry;
 mod telemetry_gather;
 mod text_size;
+mod tour_end_to_end;
 mod unanswered;
 mod unreachable;
 mod untypeable;

@@ -212,20 +212,18 @@ pub(crate) fn update_daemon_settings(
     // reached in between is told either by the loop here or by the value it reads.
     let mut session = poison::lock(&SESSION, "session");
     let mut previous = poison::lock(&SETTINGS, "daemon-settings");
-    settings.link_rules_generation = if settings.plugin_code.plugins.is_empty() {
-        String::new()
-    } else {
-        previous
-            .as_ref()
-            .filter(|previous| {
-                previous.plugin_code == settings.plugin_code
-                    && previous.plugin_settings == settings.plugin_settings
-            })
-            .map_or_else(
-                || poison::lock(&session.minter, "names").plugin_push(),
-                |previous| previous.link_rules_generation.clone(),
-            )
-    };
+    // Minted even with no plugin code of the person's own: a push carrying one is how this
+    // machine's daemon knows it is the workstation, which its built-in plugins need too.
+    settings.link_rules_generation = previous
+        .as_ref()
+        .filter(|previous| {
+            previous.plugin_code == settings.plugin_code
+                && previous.plugin_settings == settings.plugin_settings
+        })
+        .map_or_else(
+            || poison::lock(&session.minter, "names").plugin_push(),
+            |previous| previous.link_rules_generation.clone(),
+        );
     session.link_rules = links;
     let plugins = session
         .backends

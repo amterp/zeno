@@ -1,0 +1,333 @@
+//! The built-in tour against a real daemon: its practice window opened by the daemon and then by
+//! the shell, its cards anchored to panes it names by the daemon's own identity, a person's split
+//! credited back to it across the socket, and its card withdrawn when the window closes. The
+//! person has no plugin of their own here, as on a fresh install, so the daemon's built-in
+//! plugins are the workstation's only because the app said so. The tour's own suite
+//! (`plugins/tour/tests/`) runs it against a stand-in that already speaks the window's daemon
+//! alias; this is the path that translates between the two.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use prost::Message;
+use zeno::proto::{
+    CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays, OpenWindow, OverlayCardView,
+    OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect,
+    OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged, Request, Response,
+    RunAction, Startup, WindowFocus, event, overlay_response, request, response,
+};
+use zeno::testing::assert_ok;
+use zeno_daemon_proto as daemon_proto;
+use zeno_harness::{Daemon, PATIENCE, until};
+
+use crate::workspace::{answer, in_window, quiet_session, until_open_window, until_workspace};
+
+#[test]
+fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    open_first_window(&daemon);
+
+    let started = run_in("window-1", "tour.start");
+    assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
+    let practice = until_some("the shell to be asked for the practice window", asked_to_open);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, &practice),
+        ..OpenWindow::default()
+    }))));
+    let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
+    bring_forward(&practice);
+
+    let welcome = until_cards(&practice, |cards| has(cards, "Make this window your own"));
+    show(&practice, &welcome);
+    let begin = card(&welcome, "Make this window your own");
+    assert_ok(&press(&practice, &welcome, begin, "begin"));
+
+    // Bound to the pane the person was on, which the plugin names by the daemon's identity and
+    // the window by its alias: a card whose anchor stayed untranslated would have no target here.
+    let split = until_cards(&practice, |cards| has(cards, "1/7  Split your workspace"));
+    let target = split.targets.first().expect("the step is anchored to a pane");
+    assert_eq!(target.daemon_id, "local", "{target:?}");
+    assert_eq!(target.pane_id, pane, "{target:?}");
+    show(&practice, &split);
+
+    assert_made(&gesture(&practice, "i1", &pane));
+    until_cards(&practice, |cards| has(cards, "2/7  Find your pane"));
+
+    // Closing the practice window pauses the tour, which lets its card go: Toggle Tour Spotlight
+    // has a card to change only while the tour shows one.
+    assert_ok(&answer(&in_window(&practice, request::Payload::CloseWindow(CloseWindow {}))));
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to close the practice window", |workspace| {
+        workspace.windows.iter().any(|window| window.window_id == practice && !window.open)
+    });
+    until(
+        "the tour to pause with its window",
+        || refused_with(&run_in("window-1", "tour.spotlight"), "Resume the tour first."),
+        || format!("{:?}", run_in("window-1", "tour.spotlight")),
+    );
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, &practice),
+        ..OpenWindow::default()
+    }))));
+    until_some("the practice window to open again", || keyboard_in(&practice));
+    until_workspace(&mut control, "the daemon to open the practice window again", |workspace| {
+        workspace.windows.iter().any(|window| window.window_id == practice && window.open)
+    });
+    assert!(
+        last_changed(&practice).is_none_or(|changed| changed.cards.is_empty()),
+        "the reopened window still holds a card: {:?}",
+        last_changed(&practice)
+    );
+
+    // The pause kept the tour's progress: resuming picks up at the step the split reached.
+    let resumed = run_in(&practice, "tour.resume");
+    assert!(matches!(resumed.payload, Some(response::Payload::Ok(_))), "{resumed:?}");
+    until_cards(&practice, |cards| has(cards, "2/7  Find your pane"));
+}
+
+// --- the window and its daemon --------------------------------------------------------------
+
+static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which is
+    // the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(event);
+}
+
+fn events() -> Vec<Event> {
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+fn arrangement(daemon: &Daemon, window: &str) -> String {
+    daemon.root().join(format!("windows/{window}.toml")).to_string_lossy().into_owned()
+}
+
+/// `window-1` on the daemon's first tab, once the daemon holds it, has taken the app's plugin
+/// push and serves the app the overlay stream it will keep.
+fn open_first_window(daemon: &Daemon) {
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    let mut log = daemon.connect();
+    let follow = daemon_proto::session_request::Request::FollowLog(
+        daemon_proto::session_request::FollowLog { after: None },
+    );
+    let followed = log.ask(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+        request: Some(follow),
+    }));
+    assert_eq!(followed.outcome(), daemon_proto::Outcome::Done);
+    assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        state_path: arrangement(daemon, "window-1"),
+        tab_holders_path: daemon.root().join("holding/tabs.toml").to_string_lossy().into_owned(),
+        ..Startup::default()
+    }))));
+    // In front before the daemon is followed: coming forward later follows its overlays again,
+    // and a press reported on the stream that replaced would be refused as stale.
+    bring_forward("window-1");
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    until_some("the first window to show a pane", || keyboard_in("window-1"));
+    let tab = until_some("the first window to show a tab", || tab_in("window-1"));
+    until_open_window(&mut daemon.connect(), "window-1", &tab);
+    // Only a push makes the tour's plugin the workstation's, and the overlays are followed for
+    // good once the app has asked the daemon its identity.
+    log.logged_until("session.set_plugins", PATIENCE);
+    let identified = |lines: &[daemon_proto::LogLine]| {
+        let asked = lines.iter().position(|line| line.line.contains("session.pull_telemetry"));
+        asked.is_some_and(|at| lines[at..].iter().any(|line| line.line.contains("overlay.follow")))
+    };
+    let began = Instant::now();
+    while !identified(log.logged_matching_until(|_| false, Duration::from_millis(50))) {
+        assert!(
+            began.elapsed() < PATIENCE,
+            "the app never followed the daemon's overlays after asking its identity"
+        );
+    }
+}
+
+fn bring_forward(window: &str) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::WindowFocus(WindowFocus { focused: true, by_workspace: false }),
+    )));
+}
+
+fn refused_with(response: &Response, reason: &str) -> bool {
+    matches!(&response.payload, Some(response::Payload::Failure(failure))
+        if failure.reason.contains(reason))
+}
+
+fn run_in(window: &str, action: &str) -> Response {
+    answer(&in_window(
+        window,
+        request::Payload::RunAction(RunAction { action: action.into(), ..RunAction::default() }),
+    ))
+}
+
+fn asked_to_open() -> Option<String> {
+    events().into_iter().find_map(|event| match event.payload {
+        Some(event::Payload::ReopenWindow(asked)) if !asked.name.is_empty() => Some(asked.name),
+        _ => None,
+    })
+}
+
+fn tab_in(window: &str) -> Option<String> {
+    events().into_iter().rev().find_map(|event| match event.payload {
+        Some(event::Payload::ViewChanged(view))
+            if event.window == window && view.tree.is_some() =>
+        {
+            Some(view.tab_id)
+        }
+        _ => None,
+    })
+}
+
+fn keyboard_in(window: &str) -> Option<String> {
+    events().into_iter().rev().find_map(|event| match event.payload {
+        Some(event::Payload::ViewChanged(view)) if event.window == window => {
+            crate::view::keyboard_pane(&view)
+        }
+        _ => None,
+    })
+}
+
+fn last_changed(window: &str) -> Option<OverlaysChanged> {
+    events().into_iter().rev().find_map(|event| match event.payload {
+        Some(event::Payload::OverlaysChanged(changed)) if event.window == window => Some(changed),
+        _ => None,
+    })
+}
+
+fn until_some<T>(what: &str, read: impl Fn() -> Option<T>) -> T {
+    until(what, || read().is_some(), String::new);
+    read().expect("just waited for it")
+}
+
+fn until_cards(window: &str, holds: impl Fn(&[OverlayCardView]) -> bool) -> OverlaysChanged {
+    until(
+        &format!("{window} to be told its overlays"),
+        || last_changed(window).is_some_and(|changed| holds(&changed.cards)),
+        || format!("it was last told {:?}", last_changed(window)),
+    );
+    last_changed(window).expect("checked above")
+}
+
+fn title(card: &OverlayCardView) -> &str {
+    card.content.as_ref().map_or("", |content| content.title.as_str())
+}
+
+fn has(cards: &[OverlayCardView], wanted: &str) -> bool {
+    cards.iter().any(|card| title(card) == wanted)
+}
+
+fn card<'a>(changed: &'a OverlaysChanged, wanted: &str) -> &'a OverlayCardView {
+    changed.cards.iter().find(|card| title(card) == wanted).expect("the card is in the window")
+}
+
+/// Lays the window's cards out with every target visible, and reports them drawn, as the shell
+/// does once it mounts them.
+fn show(window: &str, changed: &OverlaysChanged) {
+    let asked = LayoutOverlays {
+        revision: changed.revision,
+        layout_epoch: 1,
+        safe_rect: Some(OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 }),
+        targets: changed
+            .targets
+            .iter()
+            .map(|target| OverlayTargetGeometry {
+                id: target.id.clone(),
+                visibility: OverlayVisibility::Visible.into(),
+                visible_rect: Some(OverlayRect {
+                    x_pt: 0.0,
+                    y_pt: 0.0,
+                    width_pt: 500.0,
+                    height_pt: 24.0,
+                }),
+            })
+            .collect(),
+        measured: changed
+            .cards
+            .iter()
+            .map(|card| OverlayMeasuredCard {
+                id: card.id.clone(),
+                width_pt: 240.0,
+                height_pt: 80.0,
+            })
+            .collect(),
+        backing_scale: 2.0,
+        ..LayoutOverlays::default()
+    };
+    let placed = match answer(&in_window(window, request::Payload::LayoutOverlays(asked))).payload {
+        Some(response::Payload::OverlayLayout(layout)) => layout,
+        other => panic!("a layout pass was answered {other:?}"),
+    };
+    assert!(shown(&placed), "{placed:?}");
+    for card in &changed.cards {
+        let drawn = overlay_response::Response::Presented(OverlayPresented {
+            visible: true,
+            because: OverlayVisibility::Unspecified.into(),
+        });
+        assert_ok(&respond(window, changed, card, drawn));
+    }
+}
+
+fn shown(placed: &OverlayLayout) -> bool {
+    !placed.placements.is_empty()
+        && placed
+            .placements
+            .iter()
+            .all(|placement| placement.presentation() == OverlayPresentation::Shown)
+}
+
+fn respond(
+    window: &str,
+    changed: &OverlaysChanged,
+    card: &OverlayCardView,
+    response: overlay_response::Response,
+) -> Response {
+    answer(&in_window(
+        window,
+        request::Payload::OverlayResponse(OverlayResponse {
+            card: card.id.clone(),
+            generation: card.generation,
+            revision: changed.revision,
+            response: Some(response),
+        }),
+    ))
+}
+
+fn press(
+    window: &str,
+    changed: &OverlaysChanged,
+    card: &OverlayCardView,
+    button: &str,
+) -> Response {
+    respond(window, changed, card, overlay_response::Response::Button(button.into()))
+}
+
+/// Split Right on `pane`, as a person's keystroke sends it.
+fn gesture(window: &str, invocation: &str, pane: &str) -> Response {
+    let mut asked = in_window(
+        window,
+        request::Payload::RunAction(RunAction {
+            action: "core.split_right".into(),
+            pane: pane.into(),
+            daemon_id: "local".into(),
+            ..RunAction::default()
+        }),
+    );
+    asked.invocation =
+        Some(HumanInvocation { id: invocation.into(), input: HumanInput::Keyboard.into() });
+    answer(&asked)
+}
+
+fn assert_made(response: &Response) {
+    assert!(
+        matches!(response.payload, Some(response::Payload::Made(_) | response::Payload::Ok(_))),
+        "the split answered {response:?}"
+    );
+}
