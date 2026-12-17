@@ -36,8 +36,8 @@ pub struct Plugin {
 }
 
 /// The plugins every daemon carries in its data directory, from the repository's `plugins/`.
-pub const BUILTIN_PLUGINS: [&str; 6] =
-    ["compaction", "conversation", "helpers", "models", "stalls", "watch"];
+pub const BUILTIN_PLUGINS: [&str; 7] =
+    ["compaction", "conversation", "helpers", "models", "stalls", "tour", "watch"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {

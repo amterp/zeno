@@ -15,6 +15,8 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   agent list and in its header, in its family's color from `[plugins.models]`.
 - `stalls` checks when a group is held up on a member, and tells the person about a long dialog, a long wait and a crashed agent in a pane nobody made.
   `zeno docs configuration` lists its timing settings.
+- `tour` runs an interactive walkthrough in a dedicated practice window (`Start Zeno Tour`, `Resume
+  Zeno Tour`, and `Toggle Tour Spotlight` in the omni bar and Help menu).
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and

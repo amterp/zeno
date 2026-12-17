@@ -1,0 +1,236 @@
+local t = require("zeno.test")
+
+local function begin_at_step_one(opts)
+  opts = opts or {}
+  local pane = opts.pane or t.pane { callsign = "otter" }
+  local ran = t.run_action("start", {}, { interactive = true })
+  t.eq(ran.waits, true)
+  local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice" } } },
+    },
+    focused_window = "window-2",
+    focused_pane = pane,
+  }
+  t.finish(asked, "done", { window = "window-2" })
+  t.eq(t.resumed().exit, 0)
+  t.overlay_action("guide", "begin")
+  t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+  return pane
+end
+
+local function resume_ok()
+  local ran = t.run_action("resume", {}, { interactive = true })
+  t.eq(ran.waits, true)
+  local focus = t.expect_intent { intent = "window.focus", window = "window-2" }
+  t.finish(focus, "done")
+  local done = t.resumed()
+  t.eq(done.exit, 0, done.stderr)
+end
+
+t.case("pause, dismiss, reload, and restart preserve progress for resume", function()
+  begin_at_step_one()
+  t.overlay_applied("guide") -- advance to step 2
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+
+  -- Dismiss pauses without losing progress.
+  t.overlay_feedback("guide", { signal = "dismissed" })
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+
+  -- Reload clears live overlays; Resume restores step 2.
+  t.reload()
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+
+  -- Restart flushes store and clears live overlays; Resume restores step 2.
+  t.restart()
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+end)
+
+t.case("window.closed and resync pause cleanly while ignoring other windows", function()
+  begin_at_step_one()
+
+  -- Closing a different window leaves the practice overlay untouched.
+  t.window_closed("window-1")
+  t.eq(#t.overlays(), 1)
+
+  -- Closing the practice window pauses the tour without deleting progress.
+  t.window_closed("window-2")
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+
+  -- Resync pauses cleanly; Resume restores the step.
+  t.overlay_feedback("guide", { signal = "resync" })
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+end)
+
+t.case("closing the practice pane offers recovery and rebinds on continue here", function()
+  local first = begin_at_step_one()
+  local second = t.pane { callsign = "finch" }
+  t.overlay_applied("guide") -- step 2
+
+  -- Target disappears while active -> recovery card.
+  t.close(first)
+  t.overlay_feedback("guide", { signal = "ended", reason = "target_gone" })
+  local recovery = t.overlays()[1]
+  t.eq(recovery.spec.card.title, "Pick up where you left off")
+  t.eq(recovery.spec.tab, t.null)
+
+  -- Continue here rebinds to the currently focused tile in the practice window.
+  t.workspace { focused_window = "window-2", focused_pane = second }
+  t.overlay_action("guide", "begin")
+  local resumed = t.overlays()[1]
+  t.eq(resumed.spec.observe, "pane.selected")
+  t.eq(resumed.spec.at.pane, second.id)
+
+  -- Closing the pane while paused makes Resume enter recovery automatically.
+  t.overlay_action("guide", "pause")
+  t.close(second)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.card.title, "Pick up where you left off")
+
+  -- Leave tour removes the card and deletes saved state.
+  t.overlay_action("guide", "leave")
+  t.eq(#t.overlays(), 0)
+  t.eq(t.run_action("resume", {}, { interactive = true }).exit, 1)
+end)
+
+t.case("moving the practice tab out of the practice window offers to bring it back", function()
+  local pane = begin_at_step_one()
+  t.overlay_applied("guide") -- step 2
+
+  -- Move tab-practice into window-1; practice window stays open with another tab.
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" }, { id = "tab-practice" } } },
+      { id = "window-2", tabs = { { id = "tab-other" } } },
+    },
+    focused_window = "window-1",
+    focused_pane = pane,
+  }
+  t.tab_reordered("window-1", { "tab-work", "tab-practice" })
+
+  -- Tour stays in window-2 and never follows into window-1.
+  local moved = t.overlays()[1]
+  t.eq(moved.spec.window, "window-2")
+  t.eq(moved.spec.card.title, "Practice tab moved")
+
+  -- Clicking Bring tab back moves and focuses the tab in window-2 via workspace.batch.
+  t.overlay_action("guide", "bring_back")
+  local batch = t.expect_intent { intent = "workspace.batch" }
+  t.eq(batch.changes, {
+    { verb = "tab.reorder", tab = "tab-practice", window = "window-2" },
+    { verb = "tab.focus", tab = "tab-practice" },
+  })
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-other" }, { id = "tab-practice" } }, active_tab = "tab-practice" },
+    },
+    focused_window = "window-2",
+    focused_pane = pane,
+  }
+  t.finish(batch, "done")
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+  t.eq(t.overlays()[1].spec.tab, "tab-practice")
+end)
+
+t.case("concurrent start is blocked and active tour refuses clobbering", function()
+  local first = t.run_action("start", {}, { interactive = true })
+  t.eq(first.waits, true)
+  local second = t.run_action("start", {}, { interactive = true })
+  t.eq(second.exit, 1)
+  assert(second.stderr:find("already starting", 1, true), second.stderr)
+
+  local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice" } } },
+    },
+  }
+  t.finish(asked, "done", { window = "window-2" })
+  t.eq(t.resumed().exit, 0)
+
+  -- Starting again while window-2 still exists points to Resume without clobbering.
+  local again = t.run_action("start", {}, { interactive = true })
+  t.eq(again.exit, 1)
+  assert(again.stderr:find("Resume Zeno Tour", 1, true), again.stderr)
+  t.eq(#t.overlays(), 1)
+end)
+
+t.case("discarded practice window offers start over on start and resume", function()
+  begin_at_step_one()
+  t.overlay_action("guide", "pause")
+
+  -- Practice window-2 is discarded; only window-1 remains.
+  t.workspace {
+    windows = { { id = "window-1", tabs = { { id = "tab-work" } } } },
+    focused_window = "window-1",
+    focused_pane = t.null,
+  }
+
+  -- Cancel leaves saved tour untouched.
+  local cancel_prompt = t.run_action("start", {}, { interactive = true })
+  assert(cancel_prompt.prompt, "expected Start over prompt")
+  t.eq(cancel_prompt.prompt.options, { "Start over", "Cancel" })
+  t.eq(t.answer_prompt("Cancel", cancel_prompt).exit, 0)
+  t.expect_no_intent()
+
+  -- Start over opens a fresh practice window.
+  local restart_prompt = t.run_action("start", {}, { interactive = true })
+  assert(restart_prompt.prompt, "expected Start over prompt")
+  local waiting = t.answer_prompt("Start over", restart_prompt)
+  t.eq(waiting.waits, true)
+  local asked = t.expect_intent { intent = "window.new" }
+  t.finish(asked, "done", { window = "window-3" })
+  t.eq(t.resumed().exit, 0)
+  t.eq(t.overlays()[1].spec.window, "window-3")
+  t.eq(t.overlays()[1].spec.card.title, "Make this window your own")
+
+  -- Resume when window.focus is refused offers Start over or Leave tour.
+  t.overlay_feedback("guide", { signal = "dismissed" })
+  local resuming = t.run_action("resume", {}, { interactive = true })
+  t.eq(resuming.waits, true)
+  local focus = t.expect_intent { intent = "window.focus", window = "window-3" }
+  t.finish(focus, "refused", { reason = "no_pane" })
+  local prompt = t.resumed()
+  assert(prompt.prompt, "expected Resume recovery prompt")
+  t.eq(prompt.prompt.options, { "Start over", "Leave tour" })
+  t.eq(t.answer_prompt("Leave tour", prompt).exit, 0)
+  t.eq(t.run_action("resume", {}, { interactive = true }).exit, 1)
+end)
+
+t.case("failed store saves keep reload working and leave restart clean", function()
+  begin_at_step_one()
+  -- Persist step 1 to disk first.
+  t.advance("1s")
+
+  -- Fail saves before advancing to step 2.
+  t.fail_saves(true)
+  t.overlay_applied("guide") -- step 2 in memory only
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+
+  -- Reload keeps in-memory step 2 even while saves fail.
+  t.reload()
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.selected")
+
+  -- Restart drops unsaved step 2 cleanly back to last persisted step 1.
+  t.restart()
+  t.fail_saves(false)
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+end)
