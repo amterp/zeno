@@ -696,3 +696,49 @@ fn a_focused_message_editor_holds_still_while_cards_flood_every_corner() {
         assert!(!fold.rect.overlaps(&before), "{fold:?} covers the editor");
     }
 }
+
+fn at(mut card: CardRequest, position: Position) -> CardRequest {
+    let Placement::Inside { inset_pt, .. } = card.placement else { unreachable!() };
+    card.placement = Placement::Inside { position, inset_pt };
+    card
+}
+
+#[test]
+fn a_tall_message_keeps_its_height_once_its_field_has_the_keyboard() {
+    // 400 points is past the 35% a plugin's stack may take of an 800-point window.
+    let mut measured = geometry(vec![], &[("long", 380.0, 400.0)]);
+    let mut placer = Placer::default();
+    let before = rect(&placer.place(&measured, &[message("long", 1)], &Limits::default()), "long");
+    assert_eq!(before.height_pt, 400.0);
+    measured.focused_card = Some("long".into());
+    let after = placer.place(&measured, &[message("long", 1)], &Limits::default());
+    assert_eq!(rect(&after, "long"), before);
+}
+
+#[test]
+fn a_focused_message_in_a_centered_stack_holds_still_as_a_card_arrives() {
+    let mut measured = geometry(vec![], &[("reply", 380.0, 100.0), ("hud", 300.0, 80.0)]);
+    let mut placer = Placer::default();
+    let reply = at(message("reply", 1), Position::CenterRight);
+    let before =
+        rect(&placer.place(&measured, std::slice::from_ref(&reply), &Limits::default()), "reply");
+
+    measured.focused_card = Some("reply".into());
+    let hud = at(inside("hud", WINDOW_TARGET, Position::CenterRight, 5), Position::CenterRight);
+    let after = placer.place(&measured, &[reply, hud], &Limits::default());
+    assert_eq!(rect(&after, "reply"), before);
+    assert!(!rect(&after, "hud").overlaps(&before));
+}
+
+#[test]
+fn a_plugin_card_beside_a_centered_message_keeps_to_the_plugin_budget() {
+    // 35% of 800 points is 280: the message's 100 and a gap leave no room for 200 more.
+    let measured = geometry(vec![], &[("note", 380.0, 100.0), ("hud", 300.0, 200.0)]);
+    let cards = [
+        at(message("note", 1), Position::CenterRight),
+        at(inside("hud", WINDOW_TARGET, Position::CenterRight, 5), Position::CenterRight),
+    ];
+    let layout = place(&measured, &cards);
+    assert_eq!(placement(&layout, "note").presentation, Presentation::Shown);
+    assert_eq!(placement(&layout, "hud").presentation, Presentation::Folded);
+}

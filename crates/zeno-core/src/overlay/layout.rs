@@ -840,9 +840,7 @@ impl<'a> Pass<'a> {
         let interior = interior_of(&container, stack.inset_pt);
         let frame = Frame {
             // An expanded stack shows what its container holds; the rest stays counted.
-            // So does the message stack: `[plugin_ui]` budgets what plugins take of a window, and
-            // the person's messages are Zeno's own.
-            budget_pt: if stack.expanded || layer == Layer::Messages {
+            budget_pt: if stack.expanded {
                 interior.height_pt
             } else {
                 container.height_pt * f64::from(self.limits.max_stack_height_pct) / 100.0
@@ -885,7 +883,8 @@ impl<'a> Pass<'a> {
         if !card.has_content {
             return emphasis_only(card, interior);
         }
-        let Some((size, clamped)) = self.stacked_size(card, interior, frame.budget_pt) else {
+        let budget = frame.budget_for(card);
+        let Some((size, clamped)) = self.stacked_size(card, interior, budget) else {
             return CardPlacement::suspended(&card.id, Visibility::Hidden);
         };
         if state.folding && !editor {
@@ -915,10 +914,10 @@ impl<'a> Pass<'a> {
             rect = stacked_rect(stack.position, interior, cursor, size);
         }
         let area = size.width_pt * size.height_pt;
-        let within_coverage = layer == Layer::Messages
-            || self.covered_pt2 + area <= frame.coverage_budget_pt2 + EPSILON;
+        let within_coverage =
+            is_message(card) || self.covered_pt2 + area <= frame.coverage_budget_pt2 + EPSILON;
         let fits = editor
-            || (cursor + size.height_pt <= frame.budget_pt + EPSILON
+            || (cursor + size.height_pt <= budget + EPSILON
                 && within_coverage
                 && interior.contains(&rect)
                 && self.is_clear(&rect, layer));
@@ -951,7 +950,7 @@ impl<'a> Pass<'a> {
         layer_of: &dyn Fn(&CardRequest) -> Layer,
         state: &mut StackState,
     ) -> Vec<(usize, CardPlacement)> {
-        let (interior, budget, gap) = (&frame.interior, frame.budget_pt, frame.gap_pt);
+        let (interior, gap) = (&frame.interior, frame.gap_pt);
         let coverage_budget = frame.coverage_budget_pt2;
         let mut placed = Vec::with_capacity(stack.members.len());
         let mut shown: Vec<(usize, Size, bool)> = Vec::new();
@@ -962,18 +961,17 @@ impl<'a> Pass<'a> {
                 placed.push((index, emphasis_only(card, interior)));
                 continue;
             }
+            let budget = frame.budget_for(card);
             let Some((size, clamped)) = self.stacked_size(card, interior, budget) else {
                 placed.push((index, CardPlacement::suspended(&card.id, Visibility::Hidden)));
                 continue;
             };
             let extra = if shown.is_empty() { 0.0 } else { gap };
             let area = size.width_pt * size.height_pt;
-            let messages = layer_of(card) == Layer::Messages;
             let fits = editor
                 || (!state.folding
-                    && state.used_pt + extra + size.height_pt
-                        <= if messages { interior.height_pt } else { budget } + EPSILON
-                    && (messages || self.covered_pt2 + area <= coverage_budget + EPSILON));
+                    && state.used_pt + extra + size.height_pt <= budget + EPSILON
+                    && (is_message(card) || self.covered_pt2 + area <= coverage_budget + EPSILON));
             if !fits {
                 state.folding = true;
                 state.hidden += 1;
@@ -986,14 +984,14 @@ impl<'a> Pass<'a> {
             }
             shown.push((index, size, clamped));
         }
-        let mut y = interior.center_y() - state.used_pt / 2.0;
-        for (index, size, clamped) in shown {
+        let tops = self.centered_tops(&shown, cards, interior, gap, state.used_pt, layer_of);
+        for ((index, size, clamped), y) in shown.into_iter().zip(tops) {
             let card = &cards[index];
             let layer = layer_of(card);
             let x = horizontal(stack.position, interior, size.width_pt);
             let rect = Rect::new(x, y, size.width_pt, size.height_pt);
-            y += size.height_pt + gap;
-            if layer != Layer::Editor && !self.is_clear(&rect, layer) {
+            if layer != Layer::Editor && (!self.is_clear(&rect, layer) || !interior.contains(&rect))
+            {
                 state.hidden += 1;
                 placed.push((index, CardPlacement::folded(&card.id)));
                 continue;
@@ -1003,6 +1001,50 @@ impl<'a> Pass<'a> {
             placed.push((index, self.shown(card, &rect, clamped)));
         }
         placed
+    }
+
+    /// The top of each card a centered stack shows: around the interior's midpoint, or around
+    /// the focused editor where it was last drawn, so that typing into it never chases a card
+    /// that moved. Cards before the editor stand above it and cards after it below.
+    fn centered_tops(
+        &self,
+        shown: &[(usize, Size, bool)],
+        cards: &[CardRequest],
+        interior: &Rect,
+        gap: f64,
+        used_pt: f64,
+        layer_of: &dyn Fn(&CardRequest) -> Layer,
+    ) -> Vec<f64> {
+        let held = shown.iter().enumerate().find_map(|(at, &(index, size, _))| {
+            let card = &cards[index];
+            let last = self.last_rect.get(&card.id).filter(|_| layer_of(card) == Layer::Editor)?;
+            let rect = Rect::new(last.x_pt, last.y_pt, size.width_pt, size.height_pt);
+            interior.contains(&rect).then_some((at, last.y_pt))
+        });
+        let Some((at, held_y)) = held else {
+            let mut y = interior.center_y() - used_pt / 2.0;
+            return shown
+                .iter()
+                .map(|&(_, size, _)| {
+                    let top = y;
+                    y += size.height_pt + gap;
+                    top
+                })
+                .collect();
+        };
+        let mut tops = vec![0.0; shown.len()];
+        tops[at] = held_y;
+        let mut above = held_y;
+        for i in (0..at).rev() {
+            above -= gap + shown[i].1.height_pt;
+            tops[i] = above;
+        }
+        let mut below = held_y + shown[at].1.height_pt + gap;
+        for i in at + 1..shown.len() {
+            tops[i] = below;
+            below += shown[i].1.height_pt + gap;
+        }
+        tops
     }
 
     /// The cursor that puts a card of `rect`'s size just past whatever it collides with, in
@@ -1206,9 +1248,23 @@ impl<'a> Pass<'a> {
 struct Frame {
     /// The container less the stack's inset on every side.
     interior: Rect,
+    /// How far into the stack a plugin's card may reach.
     budget_pt: f64,
     coverage_budget_pt2: f64,
     gap_pt: f64,
+}
+
+impl Frame {
+    /// How far into the stack `card` may reach. `[plugin_ui]` budgets what plugins take of a
+    /// window, and the person's messages are Zeno's own, so a message, focused or not, may reach
+    /// across the whole interior.
+    fn budget_for(&self, card: &CardRequest) -> f64 {
+        if is_message(card) { self.interior.height_pt } else { self.budget_pt }
+    }
+}
+
+fn is_message(card: &CardRequest) -> bool {
+    card.layer == Layer::Messages
 }
 
 fn interior_of(container: &Rect, inset_pt: f64) -> Rect {
