@@ -1114,17 +1114,15 @@ fn helpers_tabs(parent: &PaneId) -> Vec<HelpersTab> {
 /// Whole tabs rather than one pane each, so that a helper hidden by hand comes forward in its own
 /// tab and the shared one keeps its shape. Each is renamed for the parent as [`bring_back`] says,
 /// and several come forward in the order they were found, each after the one before.
+/// Returns false if the window found no helpers to show.
 pub(crate) fn show_helpers(
     window: WindowId,
     parent: &PaneId,
     keyboard: Keyboard,
-) -> Result<(), Refusal> {
+) -> Result<bool, Refusal> {
     let tabs = helpers_tabs(parent);
     if tabs.is_empty() {
-        return Err(Refusal::NotThere(format!(
-            "no machine this window follows holds a helper of {parent}, so nothing was shown. \
-             `zeno window` lists each helper under the pane that made it."
-        )));
+        return Ok(false);
     }
     let mut after = tab_of_pane(parent);
     let mut brought: Vec<&TabId> = Vec::new();
@@ -1140,7 +1138,7 @@ pub(crate) fn show_helpers(
     let first = tabs.iter().find(|part| part.hidden).or(tabs.first());
     let Some((daemon, pane)) = first.and_then(|part| Some((&part.daemon, part.first.as_ref()?)))
     else {
-        return Ok(());
+        return Ok(true);
     };
     match keyboard {
         Keyboard::Follows => focus(window, daemon, pane),
@@ -1148,7 +1146,8 @@ pub(crate) fn show_helpers(
             super::focus_unless_moved(window, daemon, pane, Some(since))
         }
         Keyboard::StaysPut => Ok(()),
-    }
+    }?;
+    Ok(true)
 }
 
 /// Sends every tab that holds nothing but helpers of `parent` back out of every window, their

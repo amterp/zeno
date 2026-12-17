@@ -138,7 +138,7 @@ pub struct HumanNotice {
     /// The words of the one message waiting, when it is Zeno's own, for a banner to say:
     /// empty otherwise.
     pub said: String,
-    /// The closed parent whose helpers the latest message brings forward.
+    /// The closed parent whose helpers the notice's lone message brings forward.
     pub helpers_of: Option<String>,
     /// The questions waiting that have their answer already, given away from the window.
     pub answered: Vec<u64>,

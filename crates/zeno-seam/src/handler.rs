@@ -1475,14 +1475,27 @@ fn show_helpers(window: WindowId, show: &proto::ShowHelpers, since: Option<u64>)
         return nobody_named("shown");
     };
     match session::show_helpers(window, &parent, Keyboard::asked(show.take_focus, since)) {
-        Ok(()) => {
+        Ok(true) => {
             if let Some(notice) = &show.notice {
                 session::banners::helpers_shown(notice);
             }
             Response::ok()
         }
-        // Found by the window, before any daemon was asked.
-        Err(Refusal::NotThere(detail)) => Response::failure(detail),
+        Ok(false) => match &show.notice {
+            Some(notice) => session::conversation::show(
+                window,
+                &notice.daemon_id,
+                &notice.group,
+                "",
+                "",
+                "",
+                since,
+            ),
+            None => Response::failure(format!(
+                "no machine this window follows holds a helper of {parent}, so nothing was shown. \
+                 `zeno window` lists each helper under the pane that made it."
+            )),
+        },
         Err(refusal) => relayed(Err(refusal)),
     }
 }

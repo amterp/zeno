@@ -903,21 +903,33 @@ fn a_closed_parents_notice_carries_its_words_to_the_banner() {
 
 #[test]
 fn a_closed_parents_banner_brings_its_helpers_forward_and_keeps_them() {
-    show_helpers_from_closed_parent_notice(false);
+    show_helpers_from_closed_parent_notice(HelperAtClick::HiddenByDefault);
 }
 
 #[test]
 fn a_closed_parents_banner_keeps_a_helper_hidden_by_hand() {
-    show_helpers_from_closed_parent_notice(true);
+    show_helpers_from_closed_parent_notice(HelperAtClick::HiddenByHand);
 }
 
-fn show_helpers_from_closed_parent_notice(hidden_by_hand: bool) {
+#[test]
+fn a_closed_parents_banner_opens_the_conversation_after_its_helpers_close() {
+    show_helpers_from_closed_parent_notice(HelperAtClick::Closed);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HelperAtClick {
+    HiddenByDefault,
+    HiddenByHand,
+    Closed,
+}
+
+fn show_helpers_from_closed_parent_notice(helper_at_click: HelperAtClick) {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     make(&mut control, create("p2", beside("p1", Side::Right)));
-    let placement = if hidden_by_hand {
+    let placement = if helper_at_click == HelperAtClick::HiddenByHand {
         beside("p2", Side::Right)
     } else {
         among_helpers("t2", "p2's helpers")
@@ -926,7 +938,7 @@ fn show_helpers_from_closed_parent_notice(hidden_by_hand: bool) {
     daemon.run_agent("worker");
     daemon.set_agent_state("worker", zeno_daemon_proto::AgentState::Working);
     open_window(&daemon);
-    if hidden_by_hand {
+    if helper_at_click == HelperAtClick::HiddenByHand {
         assert_ok(&answer(request::Payload::HidePane(HidePane {
             pane_id: "worker".to_string(),
             ..HidePane::default()
@@ -949,7 +961,13 @@ fn show_helpers_from_closed_parent_notice(hidden_by_hand: bool) {
     assert_eq!(banner.seq, notice.message_seq);
     assert_eq!(banner.helpers_of.as_deref(), Some("p2"));
 
-    assert_ok(&answer(request::Payload::ShowHelpers(ShowHelpers {
+    if helper_at_click == HelperAtClick::Closed {
+        daemon.set_agent_state("worker", zeno_daemon_proto::AgentState::Idle);
+        daemon.advance(Duration::from_secs(30));
+        until("the last helper to close", || hidden().is_empty(), || format!("{:?}", hidden()));
+        assert!(!snapshot(&mut control).panes.iter().any(|pane| pane.pane == "worker"));
+    }
+    let activated = answer(request::Payload::ShowHelpers(ShowHelpers {
         pane_id: banner.helpers_of.unwrap(),
         take_focus: true,
         notice: Some(DismissBanner {
@@ -958,7 +976,15 @@ fn show_helpers_from_closed_parent_notice(hidden_by_hand: bool) {
             seq: banner.seq,
         }),
         ..ShowHelpers::default()
-    })));
+    }));
+    if helper_at_click == HelperAtClick::Closed {
+        let Some(response::Payload::Opened(opened)) = activated.payload else {
+            panic!("activating an expired notice answered {activated:?}");
+        };
+        assert_eq!(keyboard().as_deref(), Some(opened.pane_id.as_str()));
+        return;
+    }
+    assert_ok(&activated);
     until(
         "the helper's tab to be focused and the banner to be down",
         || {

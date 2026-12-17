@@ -231,7 +231,8 @@ parent closed. They stay listed under the closed parent's name.
 
 Click **Show Helpers** on the banner in Zeno or click the macOS notification to bring the closed
 parent's helpers forward. Bringing the helpers forward keeps them open until you close them.
-`zeno pane show --helpers-of <parent-id>` does the same. The notice names the parent's ID.
+If the helpers have already closed, the notice opens the conversation. While they are open,
+`zeno pane show --helpers-of <parent-id>` works with the parent ID from the notice.
 
 The window tells a helper's daemon when its parent on another machine closes. If no window is
 open, the next window to open tells the daemon.

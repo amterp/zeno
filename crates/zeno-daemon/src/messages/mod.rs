@@ -422,11 +422,12 @@ impl Messages {
         };
         let zeno_alone =
             notice.count == 1 && matches!(notice.from.as_slice(), [only] if zeno(only));
-        let (said, helpers_of) = match self.service.what_at(&notice.group, notice.last) {
-            Some(What::Message { body, helpers_of, .. }) => (
-                if zeno_alone { body.clone() } else { String::new() },
-                helpers_of.as_deref().map(str::to_string),
-            ),
+        let message =
+            zeno_alone.then(|| self.service.what_at(&notice.group, notice.last)).flatten();
+        let (said, helpers_of) = match message {
+            Some(What::Message { body, helpers_of, .. }) => {
+                (body.clone(), helpers_of.as_deref().map(str::to_string))
+            }
             _ => (String::new(), None),
         };
         msg_answer::Notice {

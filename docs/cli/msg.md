@@ -552,7 +552,8 @@ notice in the person's group with the parent, creating the group if needed:
     @zeno: 🤖 integrator closed; 3 of its helpers are still running, and each closes once it is idle: 🤖 1, 🤖 2, 🤖 3. `zeno pane show --helpers-of p1w3r07bsd` brings them forward, and they then stay open until you close them.
 
 Click **Show Helpers** on the banner in Zeno or click the macOS notification to bring the helpers
-forward and keep them open until you close them.
+forward and keep them open until you close them. If the helpers have already closed, the notice
+opens the conversation.
 
 The notice comes from the helpers' daemon, which on a devenv is the laptop's human's, and arrives
 on the laptop from `@zeno@devenv`. A devenv holds it until the laptop is linked, since a group

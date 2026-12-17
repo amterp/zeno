@@ -889,8 +889,9 @@ is disabled or fails to run, orphaned helpers stay open and can ask for you like
 `zeno plugin status helpers` says what the plugin is doing.
 
 Click **Show Helpers** on Zeno's banner or click the macOS notification to bring the helpers
-forward and keep them open until you close them. You can also run `pane show --helpers-of` with
-the closed parent's ID from the notice. To take over a single helper, bring it forward with
+forward and keep them open until you close them. If the helpers have already closed, the notice
+opens the conversation. You can also run `pane show --helpers-of` with the closed parent's ID
+from the notice. To take over a single helper, bring it forward with
 `pane show --pane` or reopen it by itself while its parent is closed. The window tells the helpers'
 daemon when their parent on another machine closes. If no window is open, the next window to
 open tells the daemon when it finds the parent absent.

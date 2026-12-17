@@ -2297,7 +2297,7 @@ message MsgAnswer {
     repeated uint64 answered = 11;
     // Since 1.20. The group's home, when its identity is known to this daemon.
     ConversationTarget target = 12;
-    // Since 1.26. On a notice to the windows, the closed parent named by the latest message.
+    // Since 1.26. On a notice to the windows, the closed parent named by a lone message.
     optional string helpers_of = 13;
   }
 }

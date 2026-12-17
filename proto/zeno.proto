@@ -1012,7 +1012,8 @@ message ShowHelpers {
   // Whether this window's keyboard goes to the first of them, which brings its tab on screen.
   bool take_focus = 3;
 
-  // The closed-parent notice to take down after the helpers are shown.
+  // The closed-parent notice to take down after the helpers are shown. Opens its conversation
+  // when there are no helpers left to show.
   DismissBanner notice = 4;
 }
 
