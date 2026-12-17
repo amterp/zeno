@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgbYSNXQ",
+      "body": "Landed on main as 31644cc42: resolves explicit about callsigns in Lua posts (root cause of silent refusal), logs held/waiting cross-daemon posts and plugin intent endings, documents waits, and surfaces pending intents in zeno plugin status (text and JSON, daemon protocol 1.26 additive). Passed ./dev --changed and Claude Opus review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797470866840
+    }
+  ],
   "created_at_millis": 1797468384790,
   "creator": "Alexander Terp",
   "description": "When a Lua plugin calls `ui.banner{ operation=..., about=\"\u003cworking pane\u003e\", options={...} }` while the `about` pane's agent is working, the plugin log records `plugin.intent intent=post ...` and then nothing: no `msg.plugin.posted`, no refusal, no banner, and nothing in `zeno msg log`.\n\nMake held posts observable: log a clear `plugin.intent.held` event with the reason, document in `ui.banner` / `zeno.post` docs when an `about`-targeted post waits, and show pending/held intents in `zeno plugin status`.\n\nRaised from tooling feedback a_3IRfGBZZM (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYyxeEa",
-  "position": "a4",
+  "position": "YwJ",
   "provenance": "approved",
   "title": "Log, document, and surface held ui.banner posts tied to a working pane",
   "type": "enhancement",
-  "updated_at_millis": 1797468384790,
+  "updated_at_millis": 1797470867200,
   "history": [
-    {"field":"column","value":"next","at":1797468384790}
+    {"field":"column","value":"next","at":1797468384790},
+    {"field":"column","value":"review","at":1797470867200}
   ]
 }

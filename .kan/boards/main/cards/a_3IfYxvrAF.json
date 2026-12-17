@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgbZRMJk",
+      "body": "Landed on main as 8bbfcd13a: routes unqualified zeno action run through the same shared catalog as action list (unique owner or workstation copy), reporting owning daemon IDs on ambiguity. Passed ./dev --changed and Claude Opus review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797470867454
+    }
+  ],
   "created_at_millis": 1797468384151,
   "creator": "Alexander Terp",
   "description": "From a pane on an SSH devenv, `zeno action list` prints `demo_scratch.scratchpad  Toggle scratchpad  (local)`, but `zeno action run demo_scratch.scratchpad` fails with \"There is no action `demo_scratch.scratchpad`. `zeno action list` names them.\" Passing `--daemon local` works.\n\nWhen an action ID is unique in the shared action catalog (or declares `run_on`), `zeno action run` should route the run to the daemon that owns it instead of failing on the calling pane's daemon; if ambiguous across multiple daemons, report which daemons own it and suggest `--daemon`.\n\nRaised from tooling feedback a_3IRd0nowg (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYxvrAF",
-  "position": "a3",
+  "position": "YwI",
   "provenance": "approved",
   "title": "zeno action run misses a plugin action on another daemon that action list shows",
   "type": "bug",
-  "updated_at_millis": 1797468384151,
+  "updated_at_millis": 1797470867837,
   "history": [
-    {"field":"column","value":"next","at":1797468384151}
+    {"field":"column","value":"next","at":1797468384151},
+    {"field":"column","value":"review","at":1797470867837}
   ]
 }

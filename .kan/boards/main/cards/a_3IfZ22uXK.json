@@ -6,17 +6,26 @@
     "backend",
     "testing"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgbXQpuZ",
+      "body": "Landed on main as fa36580e8: zeno plugin test t.pane and t.update_pane now accept program_status, compute live display_state fields, and deliver pane.changed events. Passed ./dev --changed and Claude Opus review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797470866202
+    }
+  ],
   "created_at_millis": 1797468386707,
   "creator": "Alexander Terp",
   "description": "In `zeno plugin test`, `t.pane{ program_status = {...} }` and `t.update_pane(pane, { program_status = {...} })` fail with \"`program_status` is not a field\", even though `program_status` is in the Lua Pane reference and readable live. This prevents writing offline unit tests for Lua plugins that react to OSC 7501 program status.\n\nSupport `program_status` in `t.pane` and `t.update_pane` and deliver `pane.changed` events just as a live daemon does.\n\nRaised from tooling feedback a_3ITVQF4zC (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfZ22uXK",
-  "position": "a7",
+  "position": "YwK",
   "provenance": "approved",
   "title": "Let zeno plugin test (t.pane and t.update_pane) set program_status",
   "type": "enhancement",
-  "updated_at_millis": 1797468386707,
+  "updated_at_millis": 1797470866588,
   "history": [
-    {"field":"column","value":"next","at":1797468386707}
+    {"field":"column","value":"next","at":1797468386707},
+    {"field":"column","value":"review","at":1797470866588}
   ]
 }

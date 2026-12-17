@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgbWPKJP",
+      "body": "Landed on main as 2f8dd6365: clears finished OSC 7501 done/error records on focus, later input, and next shell command while keeping active records and agent lifecycle intact. Passed ./dev --changed and Claude Opus review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797470865571
+    }
+  ],
   "created_at_millis": 1797468385431,
   "creator": "Alexander Terp",
   "description": "Running a CLI script in a plain shell pane that emits OSC 7501 `state=working` and `state=done` on exit leaves the pane header stuck on green `Done` even after focusing the pane, typing, or starting the next shell command.\n\nUnlike `@command` (which clears on focus/seen), an OSC 7501 `done` or `error` record has no focus/seen, typing, or next-command lifecycle to clear it. Clear finished OSC 7501 `done`/`error` records on a plain shell pane when the pane is focused/seen, when the user types in the pane, or when the next shell command starts, matching how finished agent and `@command` states clear.\n\nRaised from tooling feedback a_3IbwGcGcP (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYzzQb9",
-  "position": "a5",
+  "position": "YwL",
   "provenance": "approved",
   "title": "OSC 7501 done/error program_status never clears on focus, typing, or next command",
   "type": "bug",
-  "updated_at_millis": 1797468385431,
+  "updated_at_millis": 1797470865958,
   "history": [
-    {"field":"column","value":"next","at":1797468385431}
+    {"field":"column","value":"next","at":1797468385431},
+    {"field":"column","value":"review","at":1797470865958}
   ]
 }
