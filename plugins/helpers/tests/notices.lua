@@ -552,27 +552,43 @@ t.case("a screen's wait that ran out is named as the screen's", function()
     1, true), asked.body)
 end)
 
-t.case("a helper waiting with a future deadline names that deadline to its parent", function()
-  local pane = helper()
+local function declare_until(pane, reason, deadline_ms)
   local now_ms = t.now_ms()
   state(pane, "waiting", {
-    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = "soak",
-             deadline_ms = now_ms + 3 * 3600 * 1000 },
+    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = reason,
+             deadline_ms = deadline_ms },
   })
+end
+
+t.case("a helper waiting with a deadline is not reported before the deadline", function()
+  local pane = helper()
+  declare_until(pane, "the suite", t.now_ms() + 50 * 60 * 1000)
   t.advance("10m")
-  local asked = t.expect_intent{ intent = "post", pane = pane }
-  assert(asked.body:find("Zeno ends the wait and wakes it in 170 minutes, at the deadline it gave.",
-    1, true), asked.body)
-  t.finish(asked, "done")
+  t.expect_no_intent()
+  t.advance("40m")
+  t.expect_no_intent()
 end)
 
-t.case("a helper whose wait deadline has passed is not reported to its parent", function()
+t.case("a helper whose wait Zeno ends at its deadline is not reported to its parent", function()
   local pane = helper()
-  local now_ms = t.now_ms()
-  state(pane, "waiting", {
-    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = "deploy",
-             deadline_ms = now_ms + 10 * 60 * 1000 },
-  })
+  declare_until(pane, "deploy", t.now_ms() + 10 * 60 * 1000)
   t.advance("10m")
+  state(pane, "working", { wait = t.null })
+  t.advance("10m")
+  t.expect_no_intent()
+end)
+
+t.case("a helper still waiting past its deadline is reported once the settle has passed", function()
+  local pane = helper()
+  declare_until(pane, "soak", t.now_ms() + 50 * 60 * 1000)
+  t.advance("50m")
+  t.expect_no_intent()
+  t.advance("10s")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("had been waiting on soak for 50 minutes", 1, true), asked.body)
+  assert(asked.body:find("It is 10s past the deadline it gave, and the wait still stands.",
+    1, true), asked.body)
+  t.finish(asked, "done")
+  t.advance("1h")
   t.expect_no_intent()
 end)

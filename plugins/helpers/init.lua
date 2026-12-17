@@ -24,9 +24,9 @@ local function note(pane, need, now_ms, called)
   local held = span(now_ms - since_ms)
   if kind == "waiting" then
     local deadline = ""
-    if pane.wait.deadline_ms and pane.wait.deadline_ms > now_ms then
-      deadline = " Zeno ends the wait and wakes it in "
-        .. span(pane.wait.deadline_ms - now_ms) .. ", at the deadline it gave."
+    if pane.wait.deadline_ms then
+      deadline = " It is " .. span(now_ms - pane.wait.deadline_ms)
+        .. " past the deadline it gave, and the wait still stands."
     end
     return string.format(
       "%s had been waiting on %s for %s at %s.%s "
@@ -184,10 +184,14 @@ local function need(pane, now_ms)
   elseif pane.state == "waiting" and wait then
     -- As today: a declared wait, unless nothing but its own limit ends it.
     if wait.source == "declared" and (wait.ends_on or not wait.limit_ms) then
-      -- Zeno is ending the wait at its deadline, and tells the helper itself.
-      if wait.deadline_ms and wait.deadline_ms <= now_ms then return end
+      -- A deadline is when the helper said to worry. Zeno ends the wait there and wakes the
+      -- helper itself, so its parent hears only of a wait still standing a settle later.
+      if wait.deadline_ms then
+        return { kind = "waiting", episode = wait.number, guard = { "wait" },
+                 since_ms = wait.since_ms, from_ms = wait.deadline_ms, after = "settle" }
+      end
       return { kind = "waiting", episode = wait.number, guard = { "wait" },
-               since_ms = wait.since_ms, from_ms = wait.since_ms }
+               since_ms = wait.since_ms, from_ms = wait.since_ms, after = "wait_after" }
     end
   elseif pane.rest and pane.work and not pane.work.reported then
     -- A parent told that the wait ran long is not told again when it runs out.
@@ -209,7 +213,7 @@ end
 local function watch_helper(pane, now_ms)
   local cfg, needs = pane:config(), need(pane, now_ms)
   if not needs then return end
-  local wait_ms = zeno.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
+  local wait_ms = zeno.duration_ms(cfg[needs.after or "settle"])
   local parent = zeno.pane(pane.parent)
 
   if now_ms < needs.from_ms + wait_ms then

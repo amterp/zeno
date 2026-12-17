@@ -840,7 +840,9 @@ is noticed once, naming what it waits on and how to inspect the helper. The wait
 a long build may still be progressing. This includes waits on a process or another sender and
 plain waits a harness's jobs are expected to end. An unrelated wake or compaction does not
 restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
-expire earlier and use the expiry notice below.
+expire earlier and use the expiry notice below. A wait given a deadline with `--until-time` is
+the helper saying when to worry: Zeno ends it and wakes the helper there, so its parent hears of
+it only if it still stands 10 seconds past the deadline.
 
 A helper whose agent crashed (`zeno docs window`) is told to its parent once, 10 seconds after
 the crash. The notice gives the exit status and signal, the path to a macOS crash report or a systemd

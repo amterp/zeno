@@ -1018,7 +1018,8 @@ the file as any key nobody reads does. `zeno-daemon --no-scripts`, or `ZENO_NO_S
 environment, runs the built-in plugins only, for an `init.lua` that broke.
 
 The built-in `helpers` plugin waits 10 seconds before it tells a parent about a blocked, stuck or
-unreported helper. It tells the parent about a declared wait after 10 minutes. A blocked helper
+unreported helper. It tells the parent about a declared wait after 10 minutes, or about one given a
+deadline (`report --until-time`) only if it still stands 10 seconds past it. A blocked helper
 gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
 after 10 seconds at rest. A helper whose agent crashed is told to its parent once, 10 seconds
 after the crash, with the exit status, the signal, and the command that resumes its session.
