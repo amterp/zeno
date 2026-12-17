@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqN2BXG",
       "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - a defect: window-release-*.sock paths pile up in a daemon's directory. Remove a window's path when the window leaves, and sweep paths nothing listens on at daemon start, keeping any a current window holds. No interface changes.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476202925
+    },
+    {
+      "id": "c_3IjtZp719",
+      "body": "Implemented in f04577b17, bd42cac32, eaf242ddf (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478709451
     }
   ],
   "created_at_millis": 1795150423186,
   "creator": "Alexander Terp",
   "description": "Seen with a_32xp8grzh: a devenv's daemon directory held about 30 window-release-*.sock files from windows long gone. Remove a window's socket path when the window leaves, or sweep paths nothing listens on at daemon start, keeping any that belong to a current window. Raised by factory run zeno-1119-iris while building a_32xp8grzh.",
   "id": "a_32yyDF2c0",
-  "position": "Zu",
+  "position": "Yw3",
   "provenance": "agent-approved",
   "title": "Stale window-release-*.sock paths pile up in an SSH machine's daemon directory",
   "type": "bug",
-  "updated_at_millis": 1797476202925,
+  "updated_at_millis": 1797478709760,
   "history": [
     {"field":"column","value":"uncommitted","at":1795150423186},
-    {"field":"column","value":"next","at":1797476202763}
+    {"field":"column","value":"next","at":1797476202763},
+    {"field":"column","value":"review","at":1797478709760}
   ]
 }

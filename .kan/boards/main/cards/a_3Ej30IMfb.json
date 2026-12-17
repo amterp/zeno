@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqTIYY1",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - small and unambiguous: zeno_core::duration::parse takes `d` as 24h. Add the unit, its tests, and the docs that list the units (docs/lua-plugins.md and wherever the CLI names them).",
       "author": "Alexander Terp",
       "created_at_millis": 1797476206808
+    },
+    {
+      "id": "c_3IjtY6iiO",
+      "body": "Implemented in 24113ac8f (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478708383
     }
   ],
   "created_at_millis": 1796885635236,
   "creator": "Alexander Terp",
   "description": "zeno_core::duration::parse currently refuses '1d' (e.g. --catch-up 1d) while accepting '24h'. Consider adding 'd' unit cleanly.",
   "id": "a_3Ej30IMfb",
-  "position": "Zl",
+  "position": "Yw5",
   "provenance": "approved",
   "title": "Support d (days) unit in Zeno duration parser",
   "type": "enhancement",
-  "updated_at_millis": 1797476206808,
+  "updated_at_millis": 1797478708732,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796885635236},
-    {"field":"column","value":"next","at":1797476206638}
+    {"field":"column","value":"next","at":1797476206638},
+    {"field":"column","value":"review","at":1797478708732}
   ]
 }

@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqMLY3x",
       "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - a defect in what the API already promises: `Pane.name_from_session` is true for a name a person chose with /rename. Read Claude Code's transcript records (`custom-title` is the person's, `ai-title` is its own) and set the flag only for the latter. Add a corpus recording of both records for the current Claude Code and a test on it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476202497
+    },
+    {
+      "id": "c_3IjtadBTq",
+      "body": "Implemented in f5849ab76, 9d200bb10, 81f4df61d, 18ba608d5, dcd0b31cb (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478709950
     }
   ],
   "created_at_millis": 1794030391058,
   "creator": "Alexander Terp",
   "description": "**Wanted:** `Pane.name_from_session` stays false for a name a person chose. Today a person's `/rename` in Claude Code is marked as taken from the session, so a client that hides those names, as the phone client does, hides the person's. A rename in Zeno is not affected.\n\nClaude Code's transcript tells the two apart: `custom-title` for a person's rename and `ai-title` for its own. Nothing reads them yet.",
   "id": "a_2vP13sLsc",
-  "position": "Zv",
+  "position": "Yw2",
   "provenance": "agent-approved",
   "title": "Tell a person's /rename from Claude Code's own title",
   "type": "enhancement",
-  "updated_at_millis": 1797476202497,
+  "updated_at_millis": 1797478710259,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794030391058},
-    {"field":"column","value":"next","at":1797476202341}
+    {"field":"column","value":"next","at":1797476202341},
+    {"field":"column","value":"review","at":1797478710259}
   ]
 }
