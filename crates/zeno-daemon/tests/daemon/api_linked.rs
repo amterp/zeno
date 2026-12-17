@@ -363,6 +363,28 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
     reopen_and_make_a_helper_there(&mut client, &far, &far_pane, &there.pane);
 }
 
+/// A program subscribed to machines alone, before a link comes up, hears the new machine and its
+/// name before anything else about it: without that event the far daemon's panes, which name it
+/// only by its identity, would have no machine name until the next snapshot.
+#[test]
+fn a_machine_linked_after_a_subscription_to_machines_is_announced_with_its_name() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let mut client = near.api();
+    let subscribed = client.subscribe(&[api::Topic::Machines]);
+    assert_eq!(subscribed.snapshot().machines.len(), 1, "only the near daemon, before the link");
+    let mut near_log = following(&near);
+    let _logs = LogsOnFailure(&[&near, &far]);
+    let _holding = link(&near, &far, &mut near_log, 1);
+
+    let Some(Event::MachineChanged(changed)) = client.next_event().event else {
+        panic!("the first event about the linked machine announces it");
+    };
+    let machine = changed.machine.unwrap();
+    assert_eq!(machine.source.unwrap().daemon, far_machine);
+    assert_eq!(machine.name, "far");
+}
+
 /// Another machine's daemon reads this one's panes over a channel of the link, and a channel is
 /// never a way to post as this machine's participants: the link for messages checks every name
 /// it carries, and a channel does not.
