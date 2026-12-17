@@ -1739,6 +1739,7 @@ public final class SidebarView: NSView {
 
     scroll.documentView = table
     scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
     scroll.scrollerStyle = .overlay
     scroll.drawsBackground = false
     scroll.frame = bounds

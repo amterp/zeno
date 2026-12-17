@@ -1770,6 +1770,7 @@ struct SidebarTests {
     scroll.tile()
     #expect(scroll.scrollerStyle == .overlay)
     #expect(scroll.hasVerticalScroller)
+    #expect(scroll.autohidesScrollers)
     #expect(sidebar.listFrame.width == SidebarModel.width)
     #expect(sidebar.rowSpace == SidebarModel.width)
     let drawn = sidebar.drawnRows
