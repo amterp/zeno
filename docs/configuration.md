@@ -148,6 +148,15 @@ style = "push"                  # "push", "bloom", or "instant"
 push_ms = 200
 bloom_ms = 100
 
+[plugin_ui]                    # how much of a window plugin overlays may take
+allow_spotlight = true         # false draws no spotlight, and no ring in its place
+stack_gap_pt = 8               # between cards in one corner's stack, 0 to 64
+max_stack_height_pct = 35      # of the container's height, before a stack folds
+max_window_coverage_pct = 25   # of the window's area, across every stack in it
+max_overlays_per_publisher = 8 # 1 to 64
+max_card_bytes = 4096          # text in one card, 256 to 65536
+max_updates_per_second = 20    # each publisher's, 1 to 1000
+
 [ssh_latency]                  # when to warn that an SSH machine is slow to answer
 warn_above_ms = 500            # three answers in a row slower than this raise the warning
 clear_below_ms = 300           # two in a row within this clear it
@@ -814,6 +823,14 @@ the change immediately.
 that style immediate. Saving the file applies the settings without restarting. With macOS
 Reduce Motion on, all changes are immediate. Divider drags, window resizes, tab switches, and
 initial placement are immediate in every style.
+
+`[plugin_ui]` limits the overlays plugins, `zeno ui overlay` and API clients put over a window.
+Cards inside a window or pane share a stack per corner or edge. A stack taller than
+`max_stack_height_pct` of its container folds the rest into a count with a Show button, and so does
+any card that would take the window's stacked cards past `max_window_coverage_pct` of its area. The
+card whose editor has the keyboard never folds. `max_overlays_per_publisher`, `max_card_bytes` and
+`max_updates_per_second` bound what each publisher sends; a daemon refuses anything past them and
+keeps the last version it accepted. Removing an overlay is never refused. Saving the file is enough.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
 small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it

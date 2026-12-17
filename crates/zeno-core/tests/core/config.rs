@@ -581,6 +581,21 @@ fn ssh_latency(limits: SshLatency) -> Vec<String> {
     ]
 }
 
+fn plugin_ui(limits: &zeno_core::overlay::Limits) -> Vec<String> {
+    if *limits == zeno_core::overlay::Limits::default() {
+        return Vec::new();
+    }
+    vec![
+        format!("allow_spotlight={}", limits.allow_spotlight),
+        format!("stack_gap_pt={}", limits.stack_gap_pt),
+        format!("max_stack_height_pct={}", limits.max_stack_height_pct),
+        format!("max_window_coverage_pct={}", limits.max_window_coverage_pct),
+        format!("max_overlays_per_publisher={}", limits.max_overlays_per_publisher),
+        format!("max_card_bytes={}", limits.max_card_bytes),
+        format!("max_updates_per_second={}", limits.max_updates_per_second),
+    ]
+}
+
 fn telemetry(settings: TelemetrySettings) -> Vec<String> {
     if settings == TelemetrySettings::default() {
         return Vec::new();
@@ -715,6 +730,10 @@ fn config_conformance() {
                 (
                     "ssh_latency",
                     Some(json!(ssh_latency(parsed.ssh_latency))).filter(|set| set != &json!([])),
+                ),
+                (
+                    "plugin_ui",
+                    Some(json!(plugin_ui(&parsed.plugin_ui))).filter(|set| set != &json!([])),
                 ),
                 (
                     "telemetry",

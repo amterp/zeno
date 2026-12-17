@@ -1205,7 +1205,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, telemetry, packages."
+        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, plugin_ui, telemetry, packages."
       }
     },
     {
@@ -2282,6 +2282,63 @@
       },
       "expect": {
         "refused": "[ssh_latency] in the config file clears its warning below 600 ms and raises it above 400 ms, so a connection between the two would be slow and quick at once. None of the file was applied. `clear_below_ms` has to be no more than `warn_above_ms`."
+      }
+    },
+    {
+      "name": "overlay limits are read in the units their names carry",
+      "why": "A plugin's overlays share a window with the person's own work, and how much of it they may take is the owner's to say. The table's names carry their units, so a number never has to be guessed at.",
+      "given": {
+        "file": [
+          "[plugin_ui]",
+          "allow_spotlight = false",
+          "stack_gap_pt = 4.5",
+          "max_stack_height_pct = 50",
+          "max_window_coverage_pct = 20",
+          "max_overlays_per_publisher = 4",
+          "max_card_bytes = 2048",
+          "max_updates_per_second = 10"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "plugin_ui": [
+          "allow_spotlight=false",
+          "stack_gap_pt=4.5",
+          "max_stack_height_pct=50",
+          "max_window_coverage_pct=20",
+          "max_overlays_per_publisher=4",
+          "max_card_bytes=2048",
+          "max_updates_per_second=10"
+        ]
+      }
+    },
+    {
+      "name": "an overlay budget of no window at all is refused",
+      "why": "0% would fold every card into a count nobody can open, which is what turning plugins off is for.",
+      "given": {
+        "file": [
+          "[plugin_ui]",
+          "max_window_coverage_pct = 0"
+        ]
+      },
+      "expect": {
+        "refused": "`max_window_coverage_pct` in the config file's [plugin_ui] is 0, and it has to be a whole percentage from 1 to 100. None of the file was applied."
+      }
+    },
+    {
+      "name": "a gap between stacked cards past 64 points is refused",
+      "why": "The gap separates cards in one stack. Past a few dozen points they stop reading as one stack.",
+      "given": {
+        "file": [
+          "[plugin_ui]",
+          "stack_gap_pt = 100"
+        ]
+      },
+      "expect": {
+        "refused": "`stack_gap_pt` in the config file's [plugin_ui] is 100, and it has to be a number of points from 0 to 64. None of the file was applied."
       }
     },
     {

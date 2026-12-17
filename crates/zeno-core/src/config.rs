@@ -80,6 +80,9 @@ pub struct Config {
     pub appearance: Appearance,
     pub theme: Option<String>,
     pub animation: PaneAnimation,
+    /// How much of a window plugin overlays may take, and how fast and how much they may
+    /// publish (`[plugin_ui]`).
+    pub plugin_ui: crate::overlay::Limits,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
     /// Which agent states are worth interrupting somebody for.
@@ -714,7 +717,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 40] = [
+const ROOT_KEYS: [&str; 41] = [
     "theme",
     "chrome",
     "daemon",
@@ -753,6 +756,7 @@ const ROOT_KEYS: [&str; 40] = [
     "notifications",
     "ssh_latency",
     "animation",
+    "plugin_ui",
     "telemetry",
     "packages",
 ];
@@ -809,6 +813,15 @@ const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages"
 /// The keys `[ssh_latency]` may carry.
 const SSH_LATENCY_KEYS: [&str; 3] = ["warn_above_ms", "clear_below_ms", "measure_every_seconds"];
 const ANIMATION_KEYS: [&str; 3] = ["style", "push_ms", "bloom_ms"];
+const PLUGIN_UI_KEYS: [&str; 7] = [
+    "allow_spotlight",
+    "stack_gap_pt",
+    "max_stack_height_pct",
+    "max_window_coverage_pct",
+    "max_overlays_per_publisher",
+    "max_card_bytes",
+    "max_updates_per_second",
+];
 
 /// The keys `[telemetry]` may carry.
 const TELEMETRY_KEYS: [&str; 3] = ["enabled", "retain_days", "max_disk_mb"];
@@ -913,6 +926,7 @@ fn config_from_table(
         feel: read_feel(root)?,
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         animation: read_animation(block(root, "animation", &ANIMATION_KEYS)?.as_ref())?,
+        plugin_ui: read_plugin_ui(block(root, "plugin_ui", &PLUGIN_UI_KEYS)?.as_ref())?,
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
@@ -1122,6 +1136,63 @@ fn read_animation(block: Option<&toml::Table>) -> Result<PaneAnimation, String> 
         push_ms: duration_ms("push_ms", defaults.push_ms)?,
         bloom_ms: duration_ms("bloom_ms", defaults.bloom_ms)?,
     })
+}
+
+/// The widest gap `[plugin_ui]` takes between stacked cards.
+const MAX_STACK_GAP_PT: f64 = 64.0;
+
+/// `[plugin_ui]`: what plugin overlays may take of a window and how much they may publish.
+fn read_plugin_ui(block: Option<&toml::Table>) -> Result<crate::overlay::Limits, String> {
+    let mut limits = crate::overlay::Limits::default();
+    let Some(block) = block else { return Ok(limits) };
+    let refused = |key: &str, value: &Value, wanted: &str| {
+        format!(
+            "`{key}` in the config file's [plugin_ui] is {}, and it has to be {wanted}. None of \
+             the file was applied.",
+            written(value)
+        )
+    };
+    let whole = |key: &str, low: u32, high: u32, unit: &str| -> Result<Option<u32>, String> {
+        let Some(value) = block.get(key) else { return Ok(None) };
+        value
+            .as_integer()
+            .and_then(|number| u32::try_from(number).ok())
+            .filter(|number| (low..=high).contains(number))
+            .map(Some)
+            .ok_or_else(|| refused(key, value, &format!("a whole {unit} from {low} to {high}")))
+    };
+    if let Some(value) = block.get("allow_spotlight") {
+        limits.allow_spotlight =
+            value.as_bool().ok_or_else(|| refused("allow_spotlight", value, "true or false"))?;
+    }
+    if let Some(value) = block.get("stack_gap_pt") {
+        #[allow(clippy::cast_precision_loss, reason = "the range check below bounds it")]
+        let number = value.as_float().or_else(|| value.as_integer().map(|whole| whole as f64));
+        limits.stack_gap_pt =
+            number.filter(|gap| (0.0..=MAX_STACK_GAP_PT).contains(gap)).ok_or_else(|| {
+                refused(
+                    "stack_gap_pt",
+                    value,
+                    &format!("a number of points from 0 to {MAX_STACK_GAP_PT}"),
+                )
+            })?;
+    }
+    if let Some(pct) = whole("max_stack_height_pct", 1, 100, "percentage")? {
+        limits.max_stack_height_pct = pct;
+    }
+    if let Some(pct) = whole("max_window_coverage_pct", 1, 100, "percentage")? {
+        limits.max_window_coverage_pct = pct;
+    }
+    if let Some(count) = whole("max_overlays_per_publisher", 1, 64, "number of overlays")? {
+        limits.max_overlays_per_publisher = count as usize;
+    }
+    if let Some(bytes) = whole("max_card_bytes", 256, 65_536, "number of bytes")? {
+        limits.max_card_bytes = bytes as usize;
+    }
+    if let Some(rate) = whole("max_updates_per_second", 1, 1000, "number of updates")? {
+        limits.max_updates_per_second = rate;
+    }
+    Ok(limits)
 }
 
 /// `[telemetry]`.
