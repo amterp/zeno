@@ -513,28 +513,32 @@ fn parse(
     derive_context_used(&mut report);
     validate(&report)?;
     let reading = reading(read_messages, print_as, &report.harness)?;
-    if report.harness == "claude"
-        && let (Some(title), Some(session), Some(path)) = (
-            report.session_name.as_deref().filter(|title| !title.is_empty()),
-            report.context_session.as_deref(),
-            transcript_path.as_deref(),
-        )
-        && claude_custom_title(Path::new(path), session, title) == Some(true)
-    {
-        facts.insert(CLAUDE_CUSTOM_TITLE.to_string(), title.to_string());
-    }
+    report.facts = facts;
+    add_claude_title_evidence(&mut report, transcript_path.as_deref());
     if let (Some(session_id), Some(path), Some(directory)) =
         (report.session.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
     {
         report.session_transcript =
             Some(proto::SessionTranscript { session_id: session_id.clone(), path, directory });
     }
-    report.facts = facts;
     // Distinguish unset from present-but-empty: an empty ZENO_PANE_TOKEN is sent as Some("") so
     // the protocol check and daemon refuse it rather than silently falling back to ZENO_PANE.
     report.token = token.or_else(|| environment("ZENO_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("ZENO_PANE"), report.token.is_some())?;
     Ok(Parsed::Report { report: Box::new(report), reading })
+}
+
+fn add_claude_title_evidence(report: &mut pane_request::Report, transcript_path: Option<&str>) {
+    if report.harness == "claude"
+        && let (Some(title), Some(session), Some(path)) = (
+            report.session_name.as_deref().filter(|title| !title.is_empty()),
+            report.context_session.as_deref(),
+            transcript_path,
+        )
+        && claude_custom_title(Path::new(path), session, title) == Some(true)
+    {
+        report.facts.insert(CLAUDE_CUSTOM_TITLE.to_string(), title.to_string());
+    }
 }
 
 fn claude_custom_title(path: &Path, session: &str, title: &str) -> Option<bool> {
