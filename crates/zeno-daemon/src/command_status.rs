@@ -25,6 +25,9 @@ use crate::program_status::Shell;
 /// What a command ended with when the person interrupted it: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
 
+/// How long to associate a nonzero exit with Ctrl-C, allowing for interrupt cleanup.
+const INTERRUPT_WINDOW_MS: u64 = 2_000;
+
 /// How long a command runs, by default, before its end is worth showing.
 pub(crate) const DONE_AFTER_MS: u64 = 5_000;
 
@@ -130,6 +133,7 @@ enum Phase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Running {
     started_ms: u64,
+    interrupted_at_ms: Option<u64>,
     command: String,
     source: StateSource,
     /// The process it was read from, where the shell did not say.
@@ -144,6 +148,7 @@ impl Command {
         let phase = match record.state() {
             State::Working => Phase::Running(Running {
                 started_ms: record.since_ms,
+                interrupted_at_ms: None,
                 command: record.title.clone(),
                 source: record.source(),
                 process: None,
@@ -264,6 +269,12 @@ impl Command {
         }
     }
 
+    pub(crate) fn interrupted(&mut self, at_ms: u64) {
+        if let Phase::Running(running) = &mut self.phase {
+            running.interrupted_at_ms = Some(at_ms);
+        }
+    }
+
     pub(crate) fn seen(&mut self, seen: &ProgramStatus) {
         if matches!(&self.phase, Phase::Finished(record) if record == seen) {
             self.phase = Phase::Idle;
@@ -315,6 +326,7 @@ impl Command {
         self.exit = None;
         self.phase = Phase::Running(Running {
             started_ms: now_ms,
+            interrupted_at_ms: None,
             command: command.to_string(),
             source,
             process,
@@ -326,10 +338,15 @@ impl Command {
     fn end(&mut self, exit_code: Option<i32>, now_ms: u64) {
         let Phase::Running(running) = &self.phase else { return };
         let ran_ms = now_ms.saturating_sub(running.started_ms);
+        let interrupted = running
+            .interrupted_at_ms
+            .and_then(|at_ms| now_ms.checked_sub(at_ms))
+            .is_some_and(|elapsed_ms| elapsed_ms <= INTERRUPT_WINDOW_MS);
         let state = match exit_code {
             _ if !running.shown || ran_ms < self.settings.done_after_ms => None,
             Some(INTERRUPTED) => None,
             Some(0) | None => Some(State::Done),
+            Some(_) if interrupted => None,
             Some(_) => Some(State::Error),
         };
         self.phase = state.map_or(Phase::Idle, |state| {
@@ -402,6 +419,29 @@ mod tests {
             end(&mut command, exit, ran_ms);
             assert_eq!(state(&command), None, "{exit:?} after {ran_ms} ms");
         }
+    }
+
+    #[test]
+    fn ctrl_c_only_suppresses_failures_of_the_command_it_interrupted() {
+        let mut command = Command::default();
+        command.interrupted(999);
+        start(&mut command, 1_000);
+        command.interrupted(7_000);
+        end(&mut command, Some(2), 7_000 + INTERRUPT_WINDOW_MS);
+        assert_eq!(state(&command), None);
+        assert_eq!(command.take_exit().map(|exit| exit.status), Some(2));
+
+        start(&mut command, 10_000);
+        command.interrupted(16_000);
+        end(&mut command, Some(2), 16_001 + INTERRUPT_WINDOW_MS);
+        assert_eq!(state(&command), Some(State::Error));
+
+        start(&mut command, 20_000);
+        command.interrupted(26_000);
+        start(&mut command, 26_001);
+        command.settle(&CommandSettings { done_after_ms: 0, ..Default::default() });
+        end(&mut command, Some(2), 26_002);
+        assert_eq!(state(&command), Some(State::Error));
     }
 
     #[test]

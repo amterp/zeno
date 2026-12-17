@@ -221,6 +221,10 @@ impl Statuses {
         }
     }
 
+    pub(crate) fn interrupted(&mut self, at_ms: u64) {
+        self.command.interrupted(at_ms);
+    }
+
     pub(crate) fn seen(&mut self, seen: &[ProgramStatus]) {
         if let Some(command) = seen.iter().find(|record| record.is_command()) {
             self.command(|current| current.seen(command));

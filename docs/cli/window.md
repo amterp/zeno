@@ -579,11 +579,10 @@ Shell integration's OSC 133 marks say when a command starts, with its command li
 ends, with its exit status. In a shell without integration, the daemon reads the terminal's
 foreground process instead. The command shows `working` while it runs. If it ran at least
 `[shell] command_done_after_seconds` (five by default), its end shows `done` on exit 0 or `error`
-on any other, with the exit status as its message, and notifies you as a finished agent does. A
-quicker command, or one interrupted with Ctrl-C (exit 130), leaves nothing behind: the pane shows
-what it showed before the command, which on a pane nothing else reports for is `unknown`, to
-`pane wait` too. Focusing the pane, typing in it, or starting the next command clears a finished
-one. A command
+on any other, with the exit status as its message, and notifies you as a finished agent does.
+A quicker command, exit 130, or another nonzero exit within two seconds of Ctrl-C leaves the
+pane in its previous state. For a pane with no other report, `pane wait` sees `unknown`.
+Focusing the pane, typing in it, or starting the next command clears a finished one. A command
 that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows,
 and nor does a program named in `[shell] ignore_commands`, matched by the first word of the
 command without its directory.

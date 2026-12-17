@@ -687,13 +687,11 @@ impl Writer {
         if self.skip_wake_key(&input) {
             return true;
         }
-        let mut notify_written = None;
-        let input = match input {
+        let (input, notify_written) = match input {
             Input::RestartLine { text, written } => {
-                notify_written = written;
-                Input::RestartLine { text, written: None }
+                (Input::RestartLine { text, written: None }, written)
             }
-            other => other,
+            other => (other, None),
         };
         let typed = input.is_typed();
         let counts_unread = typed && !input.is_pointer();
@@ -732,6 +730,9 @@ impl Writer {
         let abandoned = || self.discards.is_flushed(seq) || shell_away.get();
         let write = |bytes: &[u8]| {
             let io = self.io.upgrade().ok_or(io::ErrorKind::BrokenPipe)?;
+            // Hold the screen through this nonblocking write so a fast exit cannot be
+            // read before the accepted interrupt is recorded.
+            let interrupt = (typed && bytes == b"\x03").then(|| io.screen());
             let mut written = io.written_input();
             if io.is_closed() {
                 return Err(io::ErrorKind::BrokenPipe.into());
@@ -754,6 +755,9 @@ impl Writer {
                 return Err(io::Error::last_os_error());
             }
             let took = took.cast_unsigned();
+            if let Some(mut screen) = interrupt.filter(|_| took > 0) {
+                screen.program_status.interrupted(clock::now_ms());
+            }
             written.written(&bytes[..took], counts_unread);
             if counts_accepted && took > 0 {
                 io.record_accepted_input(clock::now_ms());
