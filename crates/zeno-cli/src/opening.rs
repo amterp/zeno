@@ -172,6 +172,35 @@ pub(crate) fn live_socket(environment: &BTreeMap<String, String>) -> Option<Stri
     })
 }
 
+/// A daemon can commit the workspace before the app has opened the window or placed its tab.
+/// Confirm the exact window through the same command socket a follow-up command will use.
+pub(crate) fn await_daemon_window(
+    environment: &BTreeMap<String, String>,
+    socket: &str,
+    name: &str,
+) -> Result<(), Trouble> {
+    let request = crate::read_window().for_window(name);
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        if let Ok(Response { payload: Some(response::Payload::Window(window)) }) =
+            dial::ask_within(&request, Some(socket), environment, remaining / 2)
+            && window.name == name
+            && window.view.is_some_and(|view| !view.tab_id.is_empty())
+        {
+            return Ok(());
+        }
+        std::thread::sleep(INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
+    }
+    Err(Trouble::Unanswered(format!(
+        "the daemon created {name}, but the Zeno at {socket} did not make it addressable \
+         within {PATIENCE:?}. Run `zeno window list` to see whether it has opened."
+    )))
+}
+
 /// The apps to ask, the one this command is running in first.
 fn apps(environment: &BTreeMap<String, String>) -> Vec<String> {
     let mut apps: Vec<String> = environment

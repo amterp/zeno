@@ -656,6 +656,7 @@ fn about_a_window(
         }
         args::Asking::MakeWindow(onto) => {
             if no_window || socket.is_none() {
+                let app = (!no_window).then(|| opening::live_socket(environment)).flatten();
                 let request = Verb::WindowNew(wire::WindowNew {
                     tab: onto.tab.clone(),
                     machine: onto.daemon.clone(),
@@ -670,12 +671,12 @@ fn about_a_window(
                             "the daemon did not name the new window".into(),
                         ));
                     };
-                    let socket = if no_window {
-                        String::new()
-                    } else {
-                        opening::live_socket(environment).unwrap_or_default()
-                    };
-                    return Ok(serde_json::json!({ "window": opened.name, "socket": socket }));
+                    if let Some(app) = &app {
+                        opening::await_daemon_window(environment, app, &opened.name)?;
+                    }
+                    return Ok(serde_json::json!({
+                        "window": opened.name, "socket": app.unwrap_or_default()
+                    }));
                 }
             }
             opening::another_window(environment, &onto)
