@@ -613,6 +613,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::ImagePastePrepared(_) => "a prepared image paste",
         response::Payload::CanvasWritten(_) => "a canvas write",
         response::Payload::CanvasRead(_) => "a canvas document",
+        response::Payload::CanvasScreenshot(_) => "a canvas screenshot",
         response::Payload::CanvasRendered(_) => "a rendered canvas",
         response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",
         response::Payload::CanvasForwarding(_) => "where a URL canvas loads its page from",

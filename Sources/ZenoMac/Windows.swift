@@ -51,6 +51,8 @@ protocol ConversationWindow: AnyObject {
 protocol CanvasWindow: AnyObject {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool)
   func deliver(canvas pane: PaneKey, event: CanvasPageEvent)
+  /// The canvas this window draws for `pane`, or nil when it draws none.
+  func shownCanvas(_ pane: PaneKey) -> CanvasView?
   /// A step asked of a URL canvas, for the window drawing it. Any other window ignores it.
   func step(canvas pane: PaneKey, _ step: CanvasStep)
   /// How a forward a URL canvas asked for went, for the window drawing it.

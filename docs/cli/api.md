@@ -484,6 +484,17 @@ order and says whether more were dropped. A URL canvas returns the address store
 `pane.read_canvas.url`. Since 0.14, an error's kind may be `KIND_LOAD`, a `<script src>` that
 did not load, with the script's URL as `source`.
 
+### pane.screenshot_canvas
+
+Since 0.14. Returns a PNG of a canvas's page with its `width_px` and `height_px`, taken by the Zeno
+window that draws it: the part in view, at the display's pixel scale. The window needs no Screen
+Recording permission. The daemon asks the app attached to the canvas's daemon and waits up to 10
+seconds for the picture. It refuses a missing pane as NOT_FOUND, a terminal as INVALID, no attached
+app as NEEDS_WINDOW, and a window that cannot be reached or does not answer in time as
+UNAVAILABLE. A window that cannot take the picture, because the canvas is hidden or still loading,
+is refused with its reason. A request naming a pane on another machine is carried to the daemon
+running it. Welcome advertises `pane.screenshot_canvas`.
+
 ### workspace.get
 
 Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, described under

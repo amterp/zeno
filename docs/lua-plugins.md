@@ -639,6 +639,24 @@ In an offline plugin test, make an HTML canvas with
 captured events in order with `t.canvas_events()`. Each record contains `pane` (the ID), `name`
 and `data`. JSON null appears as `t.null`.
 
+`zeno.canvas.screenshot(pane)` takes a PNG of a canvas this daemon runs, as the Zeno window
+drawing it shows it: the part in view, at the display's pixel scale. Pass a pane record, ID or
+callsign. It returns `{ png, width_px, height_px }`, where `png` is the file's bytes as a string,
+and waits up to 10 seconds for the window, so call it from a handler rather than on every event.
+
+```lua
+local shot, reason = zeno.canvas.screenshot("sage")
+if shot then
+  zeno.log.info("canvas_pictured", { width_px = shot.width_px, height_px = shot.height_px })
+end
+```
+
+A refusal returns `nil, reason`: `no_pane` for a pane this daemon does not run, `invalid` for a
+pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it,
+`cannot` when the window could not (the canvas is hidden or still loading), and `no_answer` when
+the window did not answer in time. An offline plugin test has no window, so the call returns
+`nil, "needs_window"` there.
+
 ## 6. Observations and intents
 
 ### 6.1 Observations

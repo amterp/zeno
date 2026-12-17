@@ -1,7 +1,9 @@
 //! The verbs under `zeno.pane` and `zeno.canvas`: each reaches the host as its intent, under the operation and
 //! the guards every verb takes.
 
-use zeno_lua::host::{Beside, CanvasDocument, CanvasRead, CanvasText, Guards, Intent, Side};
+use zeno_lua::host::{
+    Beside, CanvasDocument, CanvasRead, CanvasScreenshot, CanvasText, Guards, Intent, Side,
+};
 use zeno_lua::runtime::{Call, Caller};
 use zeno_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
@@ -396,6 +398,32 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
     );
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
     assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
+}
+
+#[test]
+fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
+    let mut bench = Bench::running(
+        "zeno.action('shoot', { title = 'Shoot' }, function()
+           local shot = zeno.canvas.screenshot('otter')
+           local none, why = zeno.canvas.screenshot('heron')
+           local kept = pcall(function() shot.png = 'x' end)
+           return table.concat({ #shot.png, shot.png:sub(2, 4), shot.width_px, shot.height_px,
+             tostring(none), why, tostring(kept) }, '|')
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.pane("heron");
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    bench.host.recorded().canvas_screenshots.insert(
+        otter.id.clone(),
+        CanvasScreenshot { png: png.clone(), width_px: 800, height_px: 600 },
+    );
+    let outcome = bench.runtime.run_action("subject.shoot", &Call::from(Caller::Cli));
+    assert_eq!(
+        outcome.stdout.trim(),
+        format!("{}|PNG|800|600|nil|needs_window|false", png.len()),
+        "{outcome:?}"
+    );
 }
 
 #[test]

@@ -125,7 +125,7 @@ fn close_in_shell(shared: &Shared, window: &WindowName) -> Result<bool, Ending> 
             CoreActionEnding::Refused => Err(refused(Reason::Cannot, ran.reason)),
             _ => Err(uncertain(ran.reason)),
         },
-        Heard::TimedOut | Heard::RunnerLeft => {
+        Heard::TimedOut | Heard::RunnerLeft | Heard::Screenshot(_) => {
             Err(uncertain(format!("the workstation app did not confirm whether {window} closed")))
         }
     }

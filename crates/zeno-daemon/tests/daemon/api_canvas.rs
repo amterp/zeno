@@ -507,3 +507,88 @@ fn the_api_refuses_when_the_canvas_file_cannot_be_read() {
     assert!(refused.answer.reason.contains("could not read canvas"), "{:?}", refused.answer);
     refusal(refused, Refusal::Unspecified);
 }
+
+fn screenshot_canvas(pane: &str) -> api::request::Request {
+    on_pane(Request::ScreenshotCanvas(api::ScreenshotCanvas { pane: pane.into() }))
+}
+
+/// Subscribes `control` as an app that runs `core.` actions, which is the app a canvas's
+/// picture is asked of.
+fn runs_core_actions(control: &mut Control) {
+    let asked = control.ask(session(proto::session_request::Request::Subscribe(
+        proto::session_request::Subscribe { runs_core_actions: true, ..Default::default() },
+    )));
+    assert_eq!(asked.answer.outcome(), proto::Outcome::Done, "{:?}", asked.answer);
+}
+
+#[test]
+fn a_canvas_screenshot_is_asked_of_the_attached_app_and_only_it_answers() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut client = daemon.api();
+    let opened = client.ask(new_canvas(opening("shot")));
+    let canvas = made(&opened.answer, Outcome::Done).pane.clone();
+
+    // With no app attached there is no window to take it.
+    refusal(client.ask(screenshot_canvas(&canvas)), Refusal::NeedsWindow);
+    refusal(client.ask(screenshot_canvas("p1")), Refusal::Invalid);
+    refusal(client.ask(screenshot_canvas("p9nothere")), Refusal::NotFound);
+
+    let mut app = daemon.connect();
+    runs_core_actions(&mut app);
+    let mut bystander = daemon.connect();
+    let asking = std::thread::spawn({
+        let mut client = daemon.api();
+        let canvas = canvas.clone();
+        move || client.ask(screenshot_canvas(&canvas))
+    });
+    let asked = app.next_canvas_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
+    assert_eq!(asked.pane, canvas);
+    let taken = |png: &[u8]| {
+        session(proto::session_request::Request::CanvasScreenshotTaken(
+            proto::CanvasScreenshotTaken {
+                asked: asked.asked,
+                png: png.to_vec(),
+                width_px: 640,
+                height_px: 480,
+                refusal: String::new(),
+            },
+        ))
+    };
+    // Another connection cannot answer an ask it was not sent, and the asker keeps waiting.
+    let forged = bystander.ask(taken(b"\x89PNG\r\n\x1a\nforged"));
+    assert_eq!(forged.answer.outcome(), proto::Outcome::Refused, "{:?}", forged.answer);
+    assert!(forged.answer.reason.contains("was not asked of this connection"));
+    let answered = app.ask(taken(PNG));
+    assert_eq!(answered.answer.outcome(), proto::Outcome::Done, "{:?}", answered.answer);
+
+    let shot = asking.join().unwrap();
+    assert_eq!(shot.outcome(), Outcome::Done, "{:?}", shot.answer);
+    assert_eq!(
+        shot.answer.detail,
+        Some(Detail::CanvasScreenshot(api::CanvasScreenshot {
+            png: PNG.to_vec(),
+            width_px: 640,
+            height_px: 480,
+        }))
+    );
+
+    // The window's refusal reaches the program in the window's words.
+    let asking = std::thread::spawn({
+        let mut client = daemon.api();
+        move || client.ask(screenshot_canvas(&canvas))
+    });
+    let asked = app.next_canvas_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
+    app.ask(session(proto::session_request::Request::CanvasScreenshotTaken(
+        proto::CanvasScreenshotTaken {
+            asked: asked.asked,
+            refusal: "the canvas is still loading its page".into(),
+            ..Default::default()
+        },
+    )));
+    let refused = asking.join().unwrap();
+    assert_eq!(refused.outcome(), Outcome::Refused, "{:?}", refused.answer);
+    assert_eq!(refused.answer.reason, "the canvas is still loading its page");
+}

@@ -642,6 +642,45 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       in: nil, in: .page, completionHandler: nil)
   }
 
+  func screenshot() async throws -> CanvasScreenshot {
+    guard let webView, displayed != nil else {
+      throw CanvasScreenshotRefusal(reason: "the canvas shows no page yet")
+    }
+    guard webView.window != nil, !webView.bounds.isEmpty else {
+      throw CanvasScreenshotRefusal(
+        reason: "the canvas is not on screen in any window, so it has no picture to take")
+    }
+    let configuration = WKSnapshotConfiguration()
+    configuration.afterScreenUpdates = true
+    let image: NSImage = try await withCheckedThrowingContinuation { continuation in
+      webView.takeSnapshot(with: configuration) { image, error in
+        if let image {
+          continuation.resume(returning: image)
+        } else {
+          let why = error?.localizedDescription ?? "it gave no reason"
+          continuation.resume(
+            throwing: CanvasScreenshotRefusal(reason: "the web view took no picture: \(why)"))
+        }
+      }
+    }
+    return try Self.png(of: image)
+  }
+
+  /// The image at its full pixel size, which `NSImage.size` in points would halve on a Retina
+  /// display.
+  static func png(of image: NSImage) throws -> CanvasScreenshot {
+    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+      throw CanvasScreenshotRefusal(reason: "the web view's picture had no pixels")
+    }
+    let bitmap = NSBitmapImageRep(cgImage: cgImage)
+    guard let png = bitmap.representation(using: .png, properties: [:]) else {
+      throw CanvasScreenshotRefusal(reason: "the picture could not be encoded as PNG")
+    }
+    return CanvasScreenshot(
+      png: png, widthPx: UInt32(clamping: cgImage.width), heightPx: UInt32(clamping: cgImage.height)
+    )
+  }
+
   func cancelLoad() {
     guard let load = takePending() else { return }
     tearDownWebView(load.webView)

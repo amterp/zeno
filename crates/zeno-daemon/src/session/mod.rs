@@ -730,6 +730,10 @@ impl Reply {
         Reply { outcome: Outcome::Refused, reason: why.into(), detail: None }
     }
 
+    fn ended(result: Result<(), String>) -> Reply {
+        result.map_or_else(Reply::refused, |()| Reply::done())
+    }
+
     pub(crate) fn unsupported() -> Reply {
         Reply::refused(
             "this daemon does not know that request: it is empty, or newer than the protocol \
@@ -921,10 +925,10 @@ impl Session {
                     return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
-                S::CoreActionRan(ran) => match self.core_actions.ran(asker.id, ran) {
-                    Ok(()) => Reply::done(),
-                    Err(why) => Reply::refused(why),
-                },
+                S::CoreActionRan(ran) => Reply::ended(self.core_actions.ran(asker.id, ran)),
+                S::CanvasScreenshotTaken(taken) => {
+                    Reply::ended(self.core_actions.screenshot_taken(asker.id, taken))
+                }
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::WindowFloat(float) => self.window_float(float),

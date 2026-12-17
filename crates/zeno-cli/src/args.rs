@@ -89,6 +89,10 @@ pub enum Asking {
         request: Box<Request>,
         output: Option<PathBuf>,
     },
+    ScreenshotCanvas {
+        request: Box<Request>,
+        out: PathBuf,
+    },
     /// What detection makes of a screen: a live pane's, captured by `request`, or the one saved
     /// at `screen`, which asks nobody.
     Detect {
@@ -2284,6 +2288,18 @@ enum WithCanvas {
         #[arg(long, value_name = "FILE", value_parser = reference)]
         output: Option<String>,
     },
+    /// Save a PNG of a canvas's page as its window shows it
+    Screenshot {
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long, value_parser = reference)]
+        pane: Option<String>,
+        /// The canvas, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+        /// Write the PNG to this local file, replacing it
+        #[arg(long, value_name = "FILE", value_parser = reference)]
+        out: String,
+    },
     /// Send an event to an HTML canvas
     Emit {
         /// Event name
@@ -2976,6 +2992,14 @@ fn canvas(
             });
             return Ok(Asking::ReadCanvas { request: Box::new(Request::new(payload)), output });
         }
+        WithCanvas::Screenshot { pane, bare_pane, out } => {
+            let out = local_path(out, here, "--out")?;
+            let payload = request::Payload::ScreenshotCanvas(zeno_proto::ScreenshotCanvas {
+                pane_id: pane.as_ref().or(bare_pane.as_ref()).cloned().unwrap_or_default(),
+                ..zeno_proto::ScreenshotCanvas::default()
+            });
+            return Ok(Asking::ScreenshotCanvas { request: Box::new(Request::new(payload)), out });
+        }
         WithCanvas::Reload { pane } | WithCanvas::Back { pane } | WithCanvas::Forward { pane } => {
             let step = match doing {
                 WithCanvas::Reload { .. } => zeno_proto::CanvasStep::Reload,
@@ -3094,6 +3118,12 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
             return Ok(Asking::ReadCanvas {
                 request: Box::new(request.for_window(window)),
                 output,
+            });
+        }
+        Asking::ScreenshotCanvas { request, out } => {
+            return Ok(Asking::ScreenshotCanvas {
+                request: Box::new(request.for_window(window)),
+                out,
             });
         }
         Asking::OpenForward(request) => {

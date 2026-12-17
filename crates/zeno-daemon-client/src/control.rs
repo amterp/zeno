@@ -48,6 +48,9 @@ pub enum Delivered {
     /// A `core.` action a program asked the daemon for, on a connection that subscribed as
     /// running them.
     RunCoreAction(CoreActionAsked),
+    /// A program asked for a picture of a canvas, on a connection that subscribed as running
+    /// `core.` actions.
+    TakeCanvasScreenshot(CanvasScreenshotAsked),
     CanvasEvent(proto::CanvasEvent),
     Overlays(Box<proto::OverlayStream>),
     OverlayFeedback(zeno_core::overlay::Notice),
@@ -73,6 +76,44 @@ impl CoreActionAsked {
         drop(self.answer_on.send(session(session_request::Request::CoreActionRan(ran)), false));
     }
 }
+
+/// A program's ask for a picture of a canvas, which the window takes and answers on the
+/// connection it came in on, as a [`CoreActionAsked`] is answered.
+#[derive(Debug, Clone)]
+pub struct CanvasScreenshotAsked {
+    pub ask: proto::TakeCanvasScreenshot,
+    answer_on: Requests,
+}
+
+impl CanvasScreenshotAsked {
+    /// Sends the picture, or why there is none.
+    pub fn answer(self, taken: Result<(Vec<u8>, u32, u32), String>) {
+        let answer = match taken {
+            Ok((png, width_px, height_px)) => proto::CanvasScreenshotTaken {
+                asked: self.ask.asked,
+                png,
+                width_px,
+                height_px,
+                refusal: String::new(),
+            },
+            Err(refusal) => proto::CanvasScreenshotTaken {
+                asked: self.ask.asked,
+                refusal,
+                ..Default::default()
+            },
+        };
+        let request = session(session_request::Request::CanvasScreenshotTaken(answer));
+        drop(self.answer_on.send(request, false));
+    }
+}
+
+impl PartialEq for CanvasScreenshotAsked {
+    fn eq(&self, other: &CanvasScreenshotAsked) -> bool {
+        self.ask == other.ask
+    }
+}
+
+impl Eq for CanvasScreenshotAsked {}
 
 impl PartialEq for CoreActionAsked {
     fn eq(&self, other: &CoreActionAsked) -> bool {
@@ -792,6 +833,10 @@ fn read_messages(
             Some(control_message::Message::RunCoreAction(ask)) => {
                 let asked = CoreActionAsked { ask, answer_on: requests.clone() };
                 deliver(Delivered::RunCoreAction(asked), requests);
+            }
+            Some(control_message::Message::TakeCanvasScreenshot(ask)) => {
+                let asked = CanvasScreenshotAsked { ask, answer_on: requests.clone() };
+                deliver(Delivered::TakeCanvasScreenshot(asked), requests);
             }
             Some(control_message::Message::Overlays(stream)) => {
                 deliver(Delivered::Overlays(Box::new(stream)), requests);

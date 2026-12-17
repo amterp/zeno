@@ -827,6 +827,32 @@ struct CanvasViewTests {
     #expect(browser.delivered == [whileLoading, afterLoad])
   }
 
+  @Test("a screenshot is refused until the page shows, then is the browser's picture")
+  func screenshotWaitsForThePage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
+    canvas.request(1)
+    await until("the fetch") { source.requested.contains(1) }
+    browser.holdNavigation = true
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to load") { browser.isLoading }
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
+    #expect(browser.screenshots == 0)
+
+    try browser.finishNavigation()
+    await until("the page to show") { canvas.title == "Page 1" }
+    #expect(try await canvas.screenshot() == browser.shot)
+    #expect(browser.screenshots == 1)
+
+    canvas.tearDown()
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
+    #expect(browser.screenshots == 1)
+  }
+
   @Test("the browser sees only the latest HTML when a revision arrives during rule installation")
   func supersedesPendingRuleInstall() async throws {
     let source = TestCanvasSource()
@@ -1776,6 +1802,13 @@ private final class TestCanvasBrowser: CanvasBrowser {
   func step(_ step: CanvasStep) { steps.append(step) }
 
   func deliver(_ event: CanvasPageEvent) { delivered.append(event) }
+
+  var shot = CanvasScreenshot(png: Data([0x89, 0x50, 0x4E, 0x47]), widthPx: 2, heightPx: 1)
+  var screenshots = 0
+  func screenshot() async throws -> CanvasScreenshot {
+    screenshots += 1
+    return shot
+  }
 
   var holdRules = false
   private var ruleReply: CheckedContinuation<Void, any Error>?

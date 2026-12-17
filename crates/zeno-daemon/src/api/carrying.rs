@@ -91,6 +91,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
             Pane::WriteCanvas(asked) => Some(("pane.write_canvas", About::Pane(&asked.pane))),
             Pane::ReadCanvas(asked) => Some(("pane.read_canvas", About::Pane(&asked.pane))),
+            Pane::ScreenshotCanvas(asked) => {
+                Some(("pane.screenshot_canvas", About::Pane(&asked.pane)))
+            }
             Pane::NewCanvas(api::NewCanvas {
                 placement: Some(api::new_canvas::Placement::Beside(beside)),
                 ..

@@ -86,6 +86,12 @@ impl Control {
                 Some(control_message::Message::RunCoreAction(asked)) => {
                     panic!("core action {} arrived while waiting for request {id}", asked.asked)
                 }
+                Some(control_message::Message::TakeCanvasScreenshot(asked)) => {
+                    panic!(
+                        "canvas screenshot {} arrived while waiting for request {id}",
+                        asked.asked
+                    )
+                }
                 Some(control_message::Message::CanvasEvent(_)) => {
                     panic!("a canvas event arrived while waiting for request {id}")
                 }
@@ -118,6 +124,9 @@ impl Control {
             Some(control_message::Message::RunCoreAction(asked)) => {
                 panic!("expected an event and got core action {}", asked.asked)
             }
+            Some(control_message::Message::TakeCanvasScreenshot(asked)) => {
+                panic!("expected an event and got canvas screenshot {}", asked.asked)
+            }
             Some(control_message::Message::CanvasEvent(_)) => {
                 panic!("expected a numbered event and got a canvas event")
             }
@@ -146,6 +155,34 @@ impl Control {
                 control_message::Message::Event(_)
                 | control_message::Message::LogLine(_)
                 | control_message::Message::CanvasEvent(_)
+                | control_message::Message::TakeCanvasScreenshot(_)
+                | control_message::Message::Overlays(_)
+                | control_message::Message::OverlayFeedback(_) => {}
+            }
+        }
+    }
+
+    /// The next ask for a canvas's picture handed to this connection, passing over the events
+    /// before it, or `None` if none arrives within `within`.
+    pub fn next_canvas_screenshot(
+        &mut self,
+        within: Duration,
+    ) -> Option<proto::TakeCanvasScreenshot> {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.next_message(left)? {
+                control_message::Message::TakeCanvasScreenshot(asked) => return Some(asked),
+                control_message::Message::Answer(answer) => {
+                    panic!(
+                        "an answer to request {} arrived while waiting for a canvas screenshot",
+                        answer.id
+                    )
+                }
+                control_message::Message::Event(_)
+                | control_message::Message::LogLine(_)
+                | control_message::Message::CanvasEvent(_)
+                | control_message::Message::RunCoreAction(_)
                 | control_message::Message::Overlays(_)
                 | control_message::Message::OverlayFeedback(_) => {}
             }

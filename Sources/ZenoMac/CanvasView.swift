@@ -64,6 +64,18 @@ struct CanvasPageEvent: Equatable {
   let dataJSON: String
 }
 
+/// A PNG of what a canvas's web view shows, at the display's scale.
+struct CanvasScreenshot: Equatable, Sendable {
+  let png: Data
+  let widthPx: UInt32
+  let heightPx: UInt32
+}
+
+/// Why no picture of a canvas was taken, in words for the program that asked.
+struct CanvasScreenshotRefusal: Error, Equatable {
+  let reason: String
+}
+
 struct CanvasDocumentVersion {
   let revision: UInt64
   let generation: UInt64
@@ -230,6 +242,9 @@ protocol CanvasBrowser: AnyObject {
   func prepare(_ policy: CanvasPolicy) async throws
   func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
   func deliver(_ event: CanvasPageEvent)
+  /// A picture of the page shown, taken in this process: it needs no Screen Recording
+  /// permission, and works while the window is behind others.
+  func screenshot() async throws -> CanvasScreenshot
   /// Cancels an in-flight `load` without disturbing the page already shown.
   func cancelLoad()
   func scrollPosition() async -> NSPoint?
@@ -579,6 +594,18 @@ final class CanvasView: NSView, PaneContent {
     pendingEvents.removeAll { $0.revision < revision }
     if loading { browser.cancelLoad() }
     fetchIfIdle()
+  }
+
+  /// A picture of the page this canvas shows, once it shows one.
+  func screenshot() async throws -> CanvasScreenshot {
+    guard !closed else { throw CanvasScreenshotRefusal(reason: "the canvas closed") }
+    guard displayed != nil else {
+      throw CanvasScreenshotRefusal(
+        reason: readFailed
+          ? "the canvas could not show its page, so there is nothing to picture"
+          : "the canvas is still loading its page; ask again once it shows")
+    }
+    return try await browser.screenshot()
   }
 
   func receive(_ event: CanvasPageEvent) {

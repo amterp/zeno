@@ -16,6 +16,7 @@ zeno canvas open http://localhost:5173/
 zeno canvas write revised.md --title "Test results"
 zeno canvas read --pane otter --json
 zeno canvas read --pane otter --output report.md
+zeno canvas screenshot --pane otter --out page.png
 zeno pane close --pane otter
 ```
 
@@ -154,6 +155,33 @@ canvas to check whether it arrived before sending another.
 If a directory sync fails after the daemon replaces the document file, the daemon rereads the
 file and publishes the revision it finds. With daemon protocol 1.26 or later, `write` prints
 the durability error and exits 4. Older daemons report this as exit 1.
+
+## Screenshots
+
+```sh
+zeno canvas screenshot --out page.png
+zeno canvas screenshot --pane otter --out page.png --json
+```
+
+`screenshot` saves a PNG of what a canvas shows: the visible part of the page, at the display's
+pixel scale, so a 400 by 300 point canvas on a Retina display gives an 800 by 600 picture. It
+works for every kind of canvas, a URL canvas included. Without `--pane` it pictures the one canvas
+the calling pane opened, as `write` and `read` do. `--out FILE` is required, and a successful
+screenshot replaces that file with a private one. Text output prints nothing; `--json` prints
+`out`, `width_px`, `height_px` and `size_bytes`.
+
+The window that draws the canvas takes the picture from its web view, so it needs no Screen
+Recording permission and works while Zeno is behind other windows. It does need a window: the
+canvas must be shown, in a tab some window has open, and with no window the command exits saying
+`canvas screenshot needs a window`. A hidden canvas, or one in a tab no window shows, is refused
+until `zeno pane show` brings it back.
+
+The window sends the PNG back with its answer, and `zeno` writes the file on the machine where
+the command runs. From an SSH pane, the file lands on that machine, with nothing to copy back.
+
+A screenshot is refused when the pane is not a canvas, when the canvas is still loading or could
+not show its page, and when the window sends no picture within 10 seconds. A picture over 15 MiB
+is refused rather than written.
 
 ## Sending events to HTML canvases
 

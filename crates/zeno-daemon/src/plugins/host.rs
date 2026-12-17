@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use zeno_core::diagnostics::poison;
+use zeno_core::diagnostics::{log, poison};
+use zeno_core::fields;
 
 use zeno_lua::host::{
     Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
@@ -253,6 +254,20 @@ impl Host for DaemonHost {
             Some(shared) => crate::verbs::canvas::read(&shared, pane),
             None => Err(zeno_verbs::Reason::Cannot),
         }
+    }
+
+    fn screenshot_canvas(
+        &self,
+        pane: &str,
+    ) -> Result<zeno_lua::host::CanvasScreenshot, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        crate::verbs::canvas::screenshot(&shared, pane).map_err(|(reason, why)| {
+            log::info(
+                "plugin.canvas_screenshot_refused",
+                fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
     }
 
     fn emit_canvas(

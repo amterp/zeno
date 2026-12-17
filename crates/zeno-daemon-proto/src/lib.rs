@@ -180,82 +180,7 @@ impl Pane {
 pub fn service_name(service: &request::Service) -> &'static str {
     use request::Service;
     match service {
-        Service::Session(asked) => match &asked.request {
-            Some(session_request::Request::Snapshot(_)) => "session.snapshot",
-            Some(session_request::Request::Subscribe(_)) => "session.subscribe",
-            Some(session_request::Request::SetShell(_)) => "session.set_shell",
-            Some(session_request::Request::SetScrollback(_)) => "session.set_scrollback",
-            Some(session_request::Request::SetPalette(_)) => "session.set_palette",
-            Some(session_request::Request::SendManifests(_)) => "session.send_manifests",
-            Some(session_request::Request::Stop(_)) => "session.stop",
-            Some(session_request::Request::SetClipboardWrite(_)) => "session.set_clipboard_write",
-            Some(session_request::Request::SetCursor(_)) => "session.set_cursor",
-            Some(session_request::Request::FollowLog(_)) => "session.follow_log",
-            Some(session_request::Request::Replace(_)) => "session.replace",
-            Some(session_request::Request::SetScrollMultiplier(_)) => {
-                "session.set_scroll_multiplier"
-            }
-            Some(session_request::Request::ReadGrids(_)) => "session.read_grids",
-            Some(session_request::Request::SetNameSessions(_)) => "session.set_name_sessions",
-            Some(session_request::Request::SetHumanName(_)) => "session.set_human_name",
-            Some(session_request::Request::SetResumeAgents(_)) => "session.set_resume_agents",
-            Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
-            Some(session_request::Request::Shown(_)) => "session.shown",
-            Some(session_request::Request::EnsureQuickTerminal(_)) => {
-                "session.ensure_quick_terminal"
-            }
-            Some(session_request::Request::WindowFloat(_)) => "session.window_float",
-            Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
-            Some(session_request::Request::SetPersistScrollback(_)) => {
-                "session.set_persist_scrollback"
-            }
-            Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
-            Some(session_request::Request::SetOpenUrls(_)) => "session.set_open_urls",
-            Some(session_request::Request::PullTelemetry(_)) => "session.pull_telemetry",
-            Some(session_request::Request::PostFromCanvas(_)) => "session.post_from_canvas",
-            Some(session_request::Request::ReopenAt(_)) => "session.reopen_at",
-            Some(session_request::Request::ReportCanvasScriptErrors(_)) => {
-                "session.report_canvas_script_errors"
-            }
-            Some(session_request::Request::SetCallsignsElsewhere(_)) => {
-                "session.set_callsigns_elsewhere"
-            }
-            Some(session_request::Request::SetMachineLinks(_)) => "session.set_machine_links",
-            Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
-            Some(session_request::Request::ListMachineLinks(_)) => "session.list_machine_links",
-            Some(session_request::Request::ReconnectMachineLink(_)) => {
-                "session.reconnect_machine_link"
-            }
-            Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
-            Some(session_request::Request::ReadHarnesses(_)) => "session.read_harnesses",
-            Some(session_request::Request::ListPlugins(_)) => "session.list_plugins",
-            Some(session_request::Request::ListPluginActions(_)) => "session.list_plugin_actions",
-            Some(session_request::Request::RunPluginAction(_)) => "session.run_plugin_action",
-            Some(session_request::Request::AnswerPluginPrompt(_)) => "session.answer_plugin_prompt",
-            Some(session_request::Request::ListPluginCommands(_)) => "session.list_plugin_commands",
-            Some(session_request::Request::RunPluginCommand(_)) => "session.run_plugin_command",
-            Some(session_request::Request::ReadPluginLog(_)) => "session.read_plugin_log",
-            Some(session_request::Request::Schedule(asked)) => {
-                schedule_service_name(asked.ask.as_ref())
-            }
-            Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
-            Some(session_request::Request::ShowPlugin(_)) => "session.show_plugin",
-            Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
-            Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
-            Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",
-            Some(session_request::Request::SetPlugins(_)) => "session.set_plugins",
-            Some(session_request::Request::RunLua(_)) => "session.run_lua",
-            Some(session_request::Request::WatchLua(_)) => "session.watch_lua",
-            Some(session_request::Request::StopPlugin(_)) => "session.stop_plugin",
-            Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
-            Some(session_request::Request::Forward(_)) => "session.forward",
-            Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
-            Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
-            Some(session_request::Request::Workspace(asked)) => {
-                workspace_service_name(asked.ask.as_ref())
-            }
-            None => "session",
-        },
+        Service::Session(asked) => session_service_name(asked.request.as_ref()),
         Service::Tab(asked) => match &asked.request {
             Some(tab_request::Request::Close(_)) => "tab.close",
             Some(tab_request::Request::Rename(_)) => "tab.rename",
@@ -276,6 +201,80 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(overlay_request::Request::Ack(_)) => "overlay.ack",
             None => "overlay",
         },
+    }
+}
+
+fn session_service_name(request: Option<&session_request::Request>) -> &'static str {
+    match request {
+        Some(session_request::Request::Snapshot(_)) => "session.snapshot",
+        Some(session_request::Request::Subscribe(_)) => "session.subscribe",
+        Some(session_request::Request::SetShell(_)) => "session.set_shell",
+        Some(session_request::Request::SetScrollback(_)) => "session.set_scrollback",
+        Some(session_request::Request::SetPalette(_)) => "session.set_palette",
+        Some(session_request::Request::SendManifests(_)) => "session.send_manifests",
+        Some(session_request::Request::Stop(_)) => "session.stop",
+        Some(session_request::Request::SetClipboardWrite(_)) => "session.set_clipboard_write",
+        Some(session_request::Request::SetCursor(_)) => "session.set_cursor",
+        Some(session_request::Request::FollowLog(_)) => "session.follow_log",
+        Some(session_request::Request::Replace(_)) => "session.replace",
+        Some(session_request::Request::SetScrollMultiplier(_)) => "session.set_scroll_multiplier",
+        Some(session_request::Request::ReadGrids(_)) => "session.read_grids",
+        Some(session_request::Request::SetNameSessions(_)) => "session.set_name_sessions",
+        Some(session_request::Request::SetHumanName(_)) => "session.set_human_name",
+        Some(session_request::Request::SetResumeAgents(_)) => "session.set_resume_agents",
+        Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
+        Some(session_request::Request::Shown(_)) => "session.shown",
+        Some(session_request::Request::EnsureQuickTerminal(_)) => "session.ensure_quick_terminal",
+        Some(session_request::Request::WindowFloat(_)) => "session.window_float",
+        Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
+        Some(session_request::Request::SetPersistScrollback(_)) => "session.set_persist_scrollback",
+        Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
+        Some(session_request::Request::SetOpenUrls(_)) => "session.set_open_urls",
+        Some(session_request::Request::PullTelemetry(_)) => "session.pull_telemetry",
+        Some(session_request::Request::PostFromCanvas(_)) => "session.post_from_canvas",
+        Some(session_request::Request::ReopenAt(_)) => "session.reopen_at",
+        Some(session_request::Request::ReportCanvasScriptErrors(_)) => {
+            "session.report_canvas_script_errors"
+        }
+        Some(session_request::Request::SetCallsignsElsewhere(_)) => {
+            "session.set_callsigns_elsewhere"
+        }
+        Some(session_request::Request::SetMachineLinks(_)) => "session.set_machine_links",
+        Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
+        Some(session_request::Request::ListMachineLinks(_)) => "session.list_machine_links",
+        Some(session_request::Request::ReconnectMachineLink(_)) => "session.reconnect_machine_link",
+        Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
+        Some(session_request::Request::ReadHarnesses(_)) => "session.read_harnesses",
+        Some(session_request::Request::ListPlugins(_)) => "session.list_plugins",
+        Some(session_request::Request::ListPluginActions(_)) => "session.list_plugin_actions",
+        Some(session_request::Request::RunPluginAction(_)) => "session.run_plugin_action",
+        Some(session_request::Request::AnswerPluginPrompt(_)) => "session.answer_plugin_prompt",
+        Some(session_request::Request::ListPluginCommands(_)) => "session.list_plugin_commands",
+        Some(session_request::Request::RunPluginCommand(_)) => "session.run_plugin_command",
+        Some(session_request::Request::ReadPluginLog(_)) => "session.read_plugin_log",
+        Some(session_request::Request::Schedule(asked)) => {
+            schedule_service_name(asked.ask.as_ref())
+        }
+        Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
+        Some(session_request::Request::ShowPlugin(_)) => "session.show_plugin",
+        Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
+        Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
+        Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",
+        Some(session_request::Request::SetPlugins(_)) => "session.set_plugins",
+        Some(session_request::Request::RunLua(_)) => "session.run_lua",
+        Some(session_request::Request::WatchLua(_)) => "session.watch_lua",
+        Some(session_request::Request::StopPlugin(_)) => "session.stop_plugin",
+        Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
+        Some(session_request::Request::Forward(_)) => "session.forward",
+        Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
+        Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
+        Some(session_request::Request::CanvasScreenshotTaken(_)) => {
+            "session.canvas_screenshot_taken"
+        }
+        Some(session_request::Request::Workspace(asked)) => {
+            workspace_service_name(asked.ask.as_ref())
+        }
+        None => "session",
     }
 }
 

@@ -28,7 +28,9 @@ use zeno_core::reconnect::Attempts;
 use zeno_daemon_proto::version::PANE_KINDS;
 use zeno_daemon_proto::{self as proto, answer};
 
-use crate::control::{Control, CoreActionAsked, Delivered, Pending, Requests};
+use crate::control::{
+    CanvasScreenshotAsked, Control, CoreActionAsked, Delivered, Pending, Requests,
+};
 use crate::convert;
 use crate::input::Input;
 
@@ -78,6 +80,9 @@ pub enum Notice {
     /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
     /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
     RunCoreAction(CoreActionAsked),
+    /// A program asked the daemon for a picture of a canvas, delivered as
+    /// [`Notice::RunCoreAction`] is.
+    TakeCanvasScreenshot(CanvasScreenshotAsked),
     CanvasEvent {
         pane: PaneId,
         revision: u64,
@@ -853,6 +858,7 @@ fn delivery(
             drop(requests.subscribe_with_overlays(!remote, runs_core_actions, overlays.is_some()));
         }
         Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
+        Delivered::TakeCanvasScreenshot(asked) => notify(Notice::TakeCanvasScreenshot(asked)),
         Delivered::Overlays(stream) => {
             if let Some(overlays) = &overlays {
                 overlays(*stream);

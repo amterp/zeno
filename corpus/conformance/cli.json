@@ -5,6 +5,41 @@
   "why": "What `zeno pane new --down --run claude` becomes is the whole contract between an agent and the window it is sitting in, and it is the part that outlives this implementation - a `zeno` rewritten in anything else has to turn the same words into the same requests. Three shapes of outcome are pinned: the request a line becomes, the refusal a line earns from us, and the *kind* of complaint clap makes about a line it cannot read. The kind rather than the wording, because the wording is clap's and would change under a version bump, while `an unknown flag is refused rather than swallowed` is the promise. Fields left at their protobuf default are absent here, so a case reads as what somebody actually said: `side` and a rename's `name` are the exceptions, the first because every split has a side and the default is the point, and the second because an empty name is what takes a name away.",
   "cases": [
     {
+      "name": "canvas screenshot keeps its local output path out of the request",
+      "why": "The window takes the picture and sends its bytes back, so the file is written on the machine the command runs on, an SSH machine included, and the window never sees the path.",
+      "given": {
+        "argv": ["canvas", "screenshot", "--pane", "otter", "--out", "shots/page.png", "--json"],
+        "cwd": "/project"
+      },
+      "expect": {
+        "request": {"screenshot_canvas": {"pane_id": "otter"}},
+        "writes_to": "/project/shots/page.png",
+        "json": true
+      }
+    },
+    {
+      "name": "canvas screenshot with no pane means the canvas this pane opened",
+      "why": "The same opener lookup as `canvas write` and `canvas read`, so an agent pictures the canvas it just wrote without naming it.",
+      "given": {
+        "argv": ["canvas", "screenshot", "--out", "/tmp/page.png"],
+        "env": {"ZENO_PANE": "p1"}
+      },
+      "expect": {
+        "request": {"screenshot_canvas": {}},
+        "writes_to": "/tmp/page.png"
+      }
+    },
+    {
+      "name": "canvas screenshot needs somewhere to write",
+      "why": "A PNG printed to a terminal is noise, so `--out` is required rather than defaulting to stdout.",
+      "given": {
+        "argv": ["canvas", "screenshot", "--pane", "otter"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
       "name": "canvas read keeps its local output path out of the request",
       "why": "The document comes from the daemon, but the output file belongs to the invoking machine.",
       "given": {

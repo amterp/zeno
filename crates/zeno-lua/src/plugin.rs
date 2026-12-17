@@ -2891,6 +2891,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "screenshot_canvas",
+        located(lua, move |lua, pane: String| match this.env.host().screenshot_canvas(&pane) {
+            Ok(shot) => {
+                let table = lua.create_table()?;
+                table.set("png", lua.create_string(&shot.png)?)?;
+                table.set("width_px", shot.width_px)?;
+                table.set("height_px", shot.height_px)?;
+                Ok((Value::Table(table), Value::Nil))
+            }
+            Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "read_canvas",
         located(lua, move |lua, pane: String| match this.env.host().read_canvas(&pane) {
             Ok(read) => {

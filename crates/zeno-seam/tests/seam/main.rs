@@ -10,6 +10,7 @@ mod background_tab;
 mod banners;
 mod canvas;
 mod canvas_bridge;
+mod canvas_screenshot;
 mod canvas_url;
 mod closed_windows;
 mod cold_start;

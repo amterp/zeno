@@ -177,6 +177,14 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
     if matches!(payload, request::Payload::CanvasPage(_)) {
         return Some(Response::failure("canvas pages are for the shell. Use `zeno canvas read`"));
     }
+    // Every pane can reach this socket, and an answer it sent would be handed to whoever asked
+    // for a picture as the window's own.
+    if matches!(payload, request::Payload::CanvasScreenshotTaken(_)) {
+        return Some(Response::failure(
+            "a canvas screenshot is sent by the window that draws it. Ask for one with \
+             `zeno canvas screenshot`",
+        ));
+    }
     // Every pane can reach this socket, and a call that says it is a canvas's page would post
     // and act as that canvas. Only the window, for the web view that drew the page, may say so.
     if matches!(payload, request::Payload::CanvasBridgeCall(_)) {
@@ -242,6 +250,16 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         && let Some(refusal) = shell_only(&request)
     {
         return Response::failure(refusal);
+    }
+    // The window's own requests arrive on its main thread, which is the one that would take the
+    // picture this waits for.
+    if origin == Origin::Window
+        && matches!(request.payload, Some(request::Payload::ScreenshotCanvas(_)))
+    {
+        return Response::failure(
+            "a canvas screenshot is asked for from outside the window, with `zeno canvas \
+             screenshot`",
+        );
     }
     if let Some(payload) = request.payload.as_mut()
         && let Err(ambiguous) = session::address_panes(payload)
@@ -407,6 +425,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::PauseGroup(_)
             | request::Payload::AnswerPluginPrompt(_)
             | request::Payload::SearchPluginPrompt(_)
+            | request::Payload::CanvasScreenshotTaken(_)
     )
 }
 
@@ -531,6 +550,11 @@ fn route(
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
         request::Payload::EmitCanvas(asked) => emit_canvas(window, asked, from_pane),
+        request::Payload::ScreenshotCanvas(asked) => screenshot_canvas(window, &asked, from_pane),
+        request::Payload::CanvasScreenshotTaken(answer) => {
+            crate::canvas_screenshots::taken(answer);
+            Response::ok()
+        }
         request::Payload::CanvasPage(page) => canvas_page(&page),
         request::Payload::CanvasBridgeCall(call) => canvas_bridge_call(call),
         request::Payload::ReportCanvasScriptErrors(report) => report_canvas_script_errors(report),
@@ -4722,6 +4746,24 @@ fn emit_canvas(window: WindowId, asked: proto::EmitCanvas, from: &str) -> Respon
     let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
     let sent = session::emit_canvas(&target.daemon, pane, asked.name, asked.data_json);
     placed(sent.map(|()| Response::ok()), &target)
+}
+
+/// Asks the window drawing a canvas for a picture of its page, and waits for it.
+fn screenshot_canvas(window: WindowId, asked: &proto::ScreenshotCanvas, from: &str) -> Response {
+    let target = match canvas_target(window, &asked.daemon_id, &asked.pane_id, from) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
+    if let Err(refusal) = session::canvas_navigation::require_canvas(&target.daemon, pane) {
+        return Response::failure(refusal);
+    }
+    match crate::canvas_screenshots::take(&target.daemon, pane) {
+        Ok(screenshot) => {
+            Response { payload: Some(response::Payload::CanvasScreenshot(screenshot)) }
+        }
+        Err(refusal) => Response::failure(refusal),
+    }
 }
 
 fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Response {

@@ -7,7 +7,7 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, pane_request};
-use zeno_lua::host::{Beside, CanvasDocument, CanvasRead, CanvasText, Side};
+use zeno_lua::host::{Beside, CanvasDocument, CanvasRead, CanvasScreenshot, CanvasText, Side};
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::Verbs;
@@ -151,6 +151,43 @@ pub(super) fn write(
         });
         verbs.ended(use_id, ending);
     })
+}
+
+/// A picture of the canvas `pane` as its window draws it, taken by the app this daemon hands
+/// `core.` actions to. Only a canvas this daemon runs: the app knows each pane by its daemon,
+/// and an ask carried over a link would need the far daemon's app to draw the canvas anyway.
+pub(crate) fn screenshot(
+    shared: &Shared,
+    pane: &str,
+) -> Result<CanvasScreenshot, (Reason, String)> {
+    use crate::core_actions::{CORE_ACTION_WAIT, Heard};
+
+    let handed = shared.lock().hand_canvas_screenshot(pane)?;
+    match handed.wait() {
+        Heard::Screenshot(taken) if taken.refusal.is_empty() => {
+            zeno_core::canvas::check_screenshot(&taken.png).map_err(|why| (Reason::Cannot, why))?;
+            Ok(CanvasScreenshot {
+                png: taken.png,
+                width_px: taken.width_px,
+                height_px: taken.height_px,
+            })
+        }
+        Heard::Screenshot(taken) => Err((Reason::Cannot, taken.refusal)),
+        Heard::Ran(_) | Heard::RunnerLeft => Err((
+            Reason::NoAnswer,
+            "the Zeno window taking the picture closed its connection before sending it; \
+             nothing was taken"
+                .to_string(),
+        )),
+        Heard::TimedOut => Err((
+            Reason::NoAnswer,
+            format!(
+                "the Zeno window taking the picture did not send it within {} ms; the window \
+                 may be stuck, and nothing was taken",
+                CORE_ACTION_WAIT.as_millis()
+            ),
+        )),
+    }
 }
 
 /// Sends to the daemon that owns the canvas, with no operation or retry.

@@ -155,6 +155,10 @@ message Request {
     CanvasNavigate canvas_navigate = 210;
     CanvasForward canvas_forward = 211;
     EmitCanvas emit_canvas = 212;
+    // Asked by the CLI and answered with CanvasScreenshot. Refused from the window.
+    ScreenshotCanvas screenshot_canvas = 340;
+    // The shell's answer to a TakeCanvasScreenshot event.
+    CanvasScreenshotTaken canvas_screenshot_taken = 341;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
@@ -1958,6 +1962,36 @@ message EmitCanvas {
   string data_json = 4;
 }
 
+// Takes a PNG of a canvas's page as its window draws it, viewport only. An empty pane uses the
+// opener lookup as WriteCanvas does. The shell takes it in process, which needs no Screen
+// Recording permission and works while the window is behind others.
+message ScreenshotCanvas {
+  string daemon_id = 1;
+  string pane_id = 2;
+}
+
+message CanvasScreenshot {
+  bytes png = 1;
+  uint32 width_px = 2;
+  uint32 height_px = 3;
+}
+
+// Asks the shell for a PNG of the canvas it draws. The shell answers each one once, with
+// CanvasScreenshotTaken carrying the same `asked`.
+message TakeCanvasScreenshot {
+  uint64 asked = 1;
+  string daemon_id = 2;
+  string pane_id = 3;
+}
+
+// The shell's answer to TakeCanvasScreenshot: the picture, or why there is none.
+message CanvasScreenshotTaken {
+  uint64 asked = 1;
+  CanvasScreenshot screenshot = 2;
+  // Why there is no picture, written for whoever asked. Empty when `screenshot` is set.
+  string refusal = 3;
+}
+
 // Reads the original document. An empty pane uses the opener lookup as WriteCanvas does.
 message ReadCanvas {
   string pane_id = 1;
@@ -3082,6 +3116,7 @@ message Response {
     UpgradeCommand upgrade_command = 153;
     PaneMatches pane_matches = 154;
     OverlayLayout overlay_layout = 160;
+    CanvasScreenshot canvas_screenshot = 340;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -4288,6 +4323,7 @@ message Event {
     CopyModeRequested copy_mode_requested = 240;
     OverlaysChanged overlays_changed = 250;
     OverlaySubmissionChanged overlay_submission_changed = 251;
+    TakeCanvasScreenshot take_canvas_screenshot = 340;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the

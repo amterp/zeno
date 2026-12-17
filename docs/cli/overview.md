@@ -222,8 +222,8 @@ to the CLI in `/Applications`, either command can drive your pane through `$ZENO
 
 ## With no window
 
-`zeno window` (including `--watch`), the canvas commands, and the pane verbs below work with
-no window open. The pane verbs are `new`, `rename`, `color`, `read`, `send`, `wait`, `compact`,
+`zeno window` (including `--watch`), the canvas commands other than `screenshot`, and the pane
+verbs below work with no window open. The pane verbs are `new`, `rename`, `color`, `read`, `send`, `wait`, `compact`,
 `compaction`, `restart`, `hide`, `show`, `adopt`, `quiet`, and `close`. The daemon owns the panes
 and their contents. A pane shown or made with no window open joins the
 next window that opens. When no window answers, these ask the

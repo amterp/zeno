@@ -60,6 +60,12 @@ pub trait Host: Send {
     fn read_canvas(&self, _pane: &str) -> Result<CanvasRead, Reason> {
         Err(Reason::NoPane)
     }
+    /// A PNG of a canvas's page as the window drawing it shows it. `no_pane` for a pane this
+    /// daemon does not run, `invalid` for one that is not a canvas, `needs_window` with no Zeno
+    /// window to take it, and `cannot` or `no_answer` when the window could not.
+    fn screenshot_canvas(&self, _pane: &str) -> Result<CanvasScreenshot, Reason> {
+        Err(Reason::NeedsWindow)
+    }
     /// Queues an ephemeral event for an HTML canvas, without binding an operation.
     fn emit_canvas(&self, _pane: &str, _name: String, _data_json: String) -> Result<(), Reason> {
         Err(Reason::NoPane)
@@ -1179,6 +1185,14 @@ impl Side {
             _ => None,
         }
     }
+}
+
+/// A picture of a canvas's page, as the window drawing it shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanvasScreenshot {
+    pub png: Vec<u8>,
+    pub width_px: u32,
+    pub height_px: u32,
 }
 
 /// A canvas's document as a plugin reads it. `body` is bytes, since a canvas may hold an image.

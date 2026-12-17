@@ -597,7 +597,8 @@ fn run_in_window(
                  have run; a window newer than this daemon is the likely cause"
             )),
         },
-        Heard::RunnerLeft => unknown(format!(
+        // A picture answers only a picture's ask, so this is the window having left.
+        Heard::RunnerLeft | Heard::Screenshot(_) => unknown(format!(
             "the Zeno window running {action} closed its connection before saying what it did, \
              so it may have run"
         )),

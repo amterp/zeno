@@ -471,6 +471,33 @@ fn run_command<W: Write>(
                 });
             return finish(read, json, out, errors);
         }
+        args::Asking::ScreenshotCanvas { request, out: path } => {
+            let taken = answered_anywhere(&request, named.as_deref(), environment, no_window)
+                .and_then(|(answer, silent)| {
+                    let Some(zeno_proto::response::Payload::CanvasScreenshot(shot)) =
+                        &answer.payload
+                    else {
+                        render::answer(&answer, json)?;
+                        return Err(Trouble::Refused(
+                            "the request did not return a canvas screenshot".into(),
+                        ));
+                    };
+                    canvas::write_file(path.as_path(), &shot.png)?;
+                    let text = if json {
+                        serde_json::json!({
+                            "out": path.display().to_string(),
+                            "width_px": shot.width_px,
+                            "height_px": shot.height_px,
+                            "size_bytes": shot.png.len(),
+                        })
+                        .to_string()
+                    } else {
+                        String::new()
+                    };
+                    Ok(noted_answer(text, &silent, json, errors))
+                });
+            return finish(taken, json, out, errors);
+        }
         args::Asking::Detect { mut request, manifest, screen } => {
             let draft = match manifest.as_deref().map(detection::DraftFile::read).transpose() {
                 Ok(draft) => draft,
@@ -955,8 +982,8 @@ pub(crate) fn neither(window: &str, daemon: Trouble) -> Trouble {
 }
 
 /// What a refusal for want of a window adds, so a caller learns what still works.
-const WITHOUT_A_WINDOW: &str = "Without one, `zeno window`, `zeno daemons`, the canvas commands and the pane \
-    verbs that make, name, read, type into, wait on, compact, clear, restart, mark unread, hide, \
+const WITHOUT_A_WINDOW: &str = "Without one, `zeno window`, `zeno daemons`, the canvas commands other than \
+    `screenshot` and the pane verbs that make, name, read, type into, wait on, compact, clear, restart, mark unread, hide, \
     show, quiet and close panes on this machine still work, answered by its zeno-daemon or the \
     records beside it; the rest is about what only a window holds: its tabs, its keyboard and what \
     it has on screen.";
@@ -1333,8 +1360,11 @@ fn asks_around(
         return false;
     }
     request.payload.as_ref().is_some_and(|payload| {
-        !matches!(payload, zeno_proto::request::Payload::ReadCanvas(_))
-            && zeno_proto::only_reads(payload)
+        !matches!(
+            payload,
+            zeno_proto::request::Payload::ReadCanvas(_)
+                | zeno_proto::request::Payload::ScreenshotCanvas(_)
+        ) && zeno_proto::only_reads(payload)
     })
 }
 

@@ -155,6 +155,41 @@ pub(in crate::api) fn read(
     access(shared, caller, correlation, proto::pane_request::Request::ReadCanvas(read));
 }
 
+/// A picture of a canvas this daemon runs, from the window drawing it. A read, so a window that
+/// never answered changed nothing, and the request is refused rather than left unknown.
+pub(in crate::api) fn screenshot(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::ScreenshotCanvas,
+) {
+    use zeno_verbs::Reason;
+
+    let answer = match crate::verbs::canvas::screenshot(shared, &asked.pane) {
+        Ok(taken) => api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(api::answer::Detail::CanvasScreenshot(api::CanvasScreenshot {
+                png: taken.png,
+                width_px: taken.width_px,
+                height_px: taken.height_px,
+            })),
+            ..Default::default()
+        },
+        Err((reason, why)) => {
+            let refusal = match reason {
+                Reason::NoPane => api::Refusal::NotFound,
+                Reason::Invalid => api::Refusal::Invalid,
+                Reason::NeedsWindow => api::Refusal::NeedsWindow,
+                Reason::Unreachable | Reason::NoAnswer => api::Refusal::Unavailable,
+                _ => api::Refusal::Unspecified,
+            };
+            refused(correlation, refusal, why)
+        }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
 fn access(
     shared: &Shared,
     caller: &Caller,

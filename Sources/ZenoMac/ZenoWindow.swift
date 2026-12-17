@@ -1294,6 +1294,10 @@ extension ZenoWindow: CanvasWindow {
     surfaces.chrome(for: pane)?.canvas?.receive(event)
   }
 
+  func shownCanvas(_ pane: PaneKey) -> CanvasView? {
+    surfaces.chrome(for: pane)?.canvas
+  }
+
   func step(canvas pane: PaneKey, _ step: CanvasStep) {
     (surfaces.chrome(for: pane)?.content as? CanvasView)?.perform(step: step)
   }

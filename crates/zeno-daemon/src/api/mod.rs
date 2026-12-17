@@ -70,6 +70,7 @@ const REQUESTS: &[&str] = &[
     "pane.rename",
     "pane.reopen",
     "pane.restart",
+    "pane.screenshot_canvas",
     "pane.send",
     "pane.set_hidden",
     "pane.set_quiet",
@@ -540,6 +541,9 @@ fn pane_request(
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),
         Pane::WriteCanvas(asked) => pane::canvas::write(shared, caller, correlation, asked),
         Pane::ReadCanvas(asked) => pane::canvas::read(shared, caller, correlation, asked),
+        Pane::ScreenshotCanvas(asked) => {
+            pane::canvas::screenshot(shared, caller, correlation, &asked);
+        }
     }
 }
 

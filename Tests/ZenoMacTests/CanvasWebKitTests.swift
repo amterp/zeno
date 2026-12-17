@@ -427,6 +427,41 @@ struct CanvasWebKitTests {
     }
   }
 
+  @Test("a page is pictured in process as a PNG at full scale, once in a window never shown")
+  func screenshotIsAPngOfThePage() async throws {
+    let canvas = try await LoadedCanvas(
+      html:
+        "<style>html, body { margin: 0; height: 100%; background: #ff0000 !important; }</style>",
+      scripts: false)
+    defer { canvas.close() }
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.browser.screenshot() }
+
+    // Never ordered front, which is as far behind other windows as a window can be.
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let content = try #require(window.contentView)
+    canvas.browser.view.frame = content.bounds
+    content.addSubview(canvas.browser.view)
+
+    let shot = try await canvas.browser.screenshot()
+    #expect(shot.png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+    let bitmap = try #require(NSBitmapImageRep(data: shot.png))
+    #expect(bitmap.pixelsWide == Int(shot.widthPx))
+    #expect(bitmap.pixelsHigh == Int(shot.heightPx))
+    let scale = window.backingScaleFactor
+    #expect(shot.widthPx == UInt32(400 * scale))
+    #expect(shot.heightPx == UInt32(300 * scale))
+    let middle = try #require(
+      bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+    // Red, give or take converting the display's color space back to sRGB.
+    #expect(middle.redComponent > 0.8, "\(middle)")
+    #expect(middle.greenComponent < 0.3, "\(middle)")
+    #expect(middle.blueComponent < 0.3, "\(middle)")
+  }
+
   @Test("the canvas browser exposes the JavaScript dialog callbacks to WebKit")
   func exposesDialogCallbacks() {
     let browser = WKCanvasBrowser(websiteData: nil)

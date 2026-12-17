@@ -277,6 +277,11 @@ local canvas = setmetatable_({
     if document == nil then return nil, reason end
     return readonly(document, "a canvas document")
   end,
+  screenshot = function(reference)
+    local shot, reason = raw.screenshot_canvas(pane_id(reference, "zeno.canvas.screenshot"))
+    if shot == nil then return nil, reason end
+    return readonly(shot, "a canvas screenshot")
+  end,
 }, {
   __newindex = function() error_("zeno.canvas is read-only", 2) end,
   __metatable = false,

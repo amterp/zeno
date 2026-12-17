@@ -1,6 +1,7 @@
 //! A program's `core.` actions, which only a window can run: the daemon hands each to one app
 //! that subscribed as running them, and waits for what the window did (`docs/contracts.md`,
-//! section 5.11).
+//! section 5.11). A program's ask for a picture of a canvas is handed and waited on the same
+//! way, from the same numbers.
 //!
 //! The wait is the API connection's own, on its own thread and with no lock held, as a plugin
 //! action's wait on the plugin worker is. Each ask carries a number of its own, so two asks at
@@ -37,6 +38,8 @@ struct State {
 struct Pending {
     /// The connection the ask was sent on, the only one that may end it.
     runner: u64,
+    /// Whether it asked for a picture rather than an action, which only that answer ends.
+    screenshot: bool,
     reply: Sender<Heard>,
     #[cfg(debug_assertions)]
     deadline: crate::clock::Moment,
@@ -46,6 +49,7 @@ struct Pending {
 #[derive(Debug)]
 pub(crate) enum Heard {
     Ran(proto::CoreActionRan),
+    Screenshot(proto::CanvasScreenshotTaken),
     /// The app's connection closed before it said, so the action may have run.
     RunnerLeft,
     /// Nothing came within [`CORE_ACTION_WAIT`], so the action may have run.
@@ -79,6 +83,31 @@ impl CoreActions {
         runner: &Outbox,
         mut ask: proto::RunCoreAction,
     ) -> Option<Handed> {
+        Self::send(hub, runner, false, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::RunCoreAction(ask)
+        })
+    }
+
+    /// Sends `ask` for a picture of a canvas to `runner`, as [`CoreActions::hand`] sends an
+    /// action.
+    pub(crate) fn hand_screenshot(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::TakeCanvasScreenshot,
+    ) -> Option<Handed> {
+        Self::send(hub, runner, true, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::TakeCanvasScreenshot(ask)
+        })
+    }
+
+    fn send(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        screenshot: bool,
+        numbered: impl FnOnce(u64) -> proto::control_message::Message,
+    ) -> Option<Handed> {
         let (reply, heard) = mpsc::channel();
         let asked = {
             let mut state = hub.lock();
@@ -88,6 +117,7 @@ impl CoreActions {
                 asked,
                 Pending {
                     runner: runner.id,
+                    screenshot,
                     reply,
                     #[cfg(debug_assertions)]
                     deadline: crate::clock::now() + CORE_ACTION_WAIT,
@@ -95,10 +125,7 @@ impl CoreActions {
             );
             asked
         };
-        ask.asked = asked;
-        let message = proto::ControlMessage {
-            message: Some(proto::control_message::Message::RunCoreAction(ask)),
-        };
+        let message = proto::ControlMessage { message: Some(numbered(asked)) };
         if !runner.push(message.encode_to_vec().into()) {
             hub.lock().pending.remove(&asked);
             return None;
@@ -110,18 +137,42 @@ impl CoreActions {
     /// end it; an ending for an ask nobody waits on any more is dropped, as the asker has already
     /// been answered.
     pub(crate) fn ran(&self, connection: u64, ran: proto::CoreActionRan) -> Result<(), String> {
+        let asked = ran.asked;
+        self.end(connection, asked, Heard::Ran(ran)).map_err(|()| {
+            format!(
+                "core action {asked} was not sent to this connection as an action, so this one \
+                 cannot say what came of it; nothing was taken"
+            )
+        })
+    }
+
+    /// Takes the picture `connection` sent for an ask, on the terms [`CoreActions::ran`] takes
+    /// an action's ending.
+    pub(crate) fn screenshot_taken(
+        &self,
+        connection: u64,
+        taken: proto::CanvasScreenshotTaken,
+    ) -> Result<(), String> {
+        let asked = taken.asked;
+        self.end(connection, asked, Heard::Screenshot(taken)).map_err(|()| {
+            format!(
+                "canvas screenshot {asked} was not asked of this connection, so this one cannot \
+                 answer it; nothing was taken"
+            )
+        })
+    }
+
+    fn end(&self, connection: u64, asked: u64, heard: Heard) -> Result<(), ()> {
         let mut state = self.lock();
-        let Some(pending) = state.pending.get(&ran.asked) else { return Ok(()) };
-        if pending.runner != connection {
-            return Err(format!(
-                "core action {} was sent to another connection, so this one cannot say what \
-                 came of it; nothing was taken",
-                ran.asked
-            ));
+        let Some(pending) = state.pending.get(&asked) else { return Ok(()) };
+        if pending.runner != connection
+            || pending.screenshot != matches!(heard, Heard::Screenshot(_))
+        {
+            return Err(());
         }
-        let pending = state.pending.remove(&ran.asked).expect("found above");
+        let pending = state.pending.remove(&asked).expect("found above");
         // An asker that stopped waiting has dropped its receiver.
-        let _ = pending.reply.send(Heard::Ran(ran));
+        let _ = pending.reply.send(heard);
         Ok(())
     }
 

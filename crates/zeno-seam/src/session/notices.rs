@@ -99,6 +99,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return emit_canvas_event(daemon, &pane, revision, name, data_json);
         }
         Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
+        Notice::TakeCanvasScreenshot(asked) => return take_canvas_screenshot(daemon, asked),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {
@@ -203,6 +204,35 @@ fn run_core_action(daemon: &DaemonId, asked: zeno_daemon_client::control::CoreAc
                 "error" => error.to_string(),
                 "impact" => "a program's core action was not run, and the program is \
                              told it may have run once the daemon's wait runs out",
+                "check" => "how many threads this process has; the system refused one",
+            },
+        );
+    }
+}
+
+/// Takes a picture a program asked `daemon` for, off the daemon's reader thread, which waits on
+/// nothing the shell does.
+fn take_canvas_screenshot(
+    daemon: &DaemonId,
+    asked: zeno_daemon_client::control::CanvasScreenshotAsked,
+) {
+    let taking = daemon.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("zeno-canvas-screenshot-{daemon}"))
+        .spawn(move || {
+            let pane = PaneId::new(&asked.ask.pane);
+            let taken = crate::canvas_screenshots::take(&taking, &pane)
+                .map(|shot| (shot.png, shot.width_px, shot.height_px));
+            asked.answer(taken);
+        });
+    if let Err(error) = spawned {
+        log::warn(
+            "canvas_screenshot.unstarted",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "error" => error.to_string(),
+                "impact" => "a program's canvas screenshot was not taken, and the program is \
+                             told so once the daemon's wait runs out",
                 "check" => "how many threads this process has; the system refused one",
             },
         );

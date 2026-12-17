@@ -1319,6 +1319,51 @@ impl Session {
         }
     }
 
+    /// Hands the app that runs `core.` actions an ask for a picture of the canvas `pane`, or
+    /// says why there is nobody to ask, in words for the program that asked.
+    pub(crate) fn hand_canvas_screenshot(
+        &self,
+        pane: &str,
+    ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        use zeno_verbs::Reason;
+
+        if let Some(why) = self.unavailable() {
+            return Err((Reason::Cannot, why.to_string()));
+        }
+        let Some(index) = self.pane_index(pane) else {
+            return Err((Reason::NoPane, format!("no pane {pane} on this daemon")));
+        };
+        if self.panes[index].body.canvas().is_none() {
+            return Err((
+                Reason::Invalid,
+                format!("pane {pane} is not a canvas; only a canvas's page can be pictured"),
+            ));
+        }
+        let runner = self
+            .core_action_runner()
+            .filter(|runner| runner.protocol_minor >= proto::version::CANVAS_SCREENSHOTS);
+        let Some(runner) = runner else {
+            return Err((
+                Reason::NeedsWindow,
+                "a canvas is pictured by the Zeno window that draws it, and no window attached \
+                 to this daemon can; nothing was taken"
+                    .to_string(),
+            ));
+        };
+        let ask =
+            proto::TakeCanvasScreenshot { asked: 0, pane: self.panes[index].record.pane.clone() };
+        crate::core_actions::CoreActions::hand_screenshot(&self.core_actions, &runner, ask)
+            .ok_or_else(|| {
+                (
+                    Reason::Unreachable,
+                    "the Zeno window attached to this daemon could not be sent the ask, as its \
+                     connection had closed or fallen behind; nothing was taken, and asking again \
+                     is safe"
+                        .to_string(),
+                )
+            })
+    }
+
     pub(crate) fn canvas_target(&self, name: &str) -> Result<(u64, Arc<Canvas>), CanvasFailure> {
         if let Some(why) = self.unavailable() {
             return Err(CanvasFailure::unavailable(why));

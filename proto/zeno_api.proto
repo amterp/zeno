@@ -856,6 +856,9 @@ message PaneRequest {
     SetSeen set_seen = 16;
     // "pane.set_hidden", since 0.11.
     SetHidden set_hidden = 17;
+    // "pane.screenshot_canvas", since 0.14: answered with CanvasScreenshot, or REFUSED
+    // NEEDS_WINDOW when no Zeno window is attached to draw the canvas.
+    ScreenshotCanvas screenshot_canvas = 80;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1000,6 +1003,19 @@ message WriteCanvas {
 // a terminal is refused INVALID. A file that cannot be read is refused with the reason.
 message ReadCanvas {
   string pane = 1;
+}
+
+// Since 0.14. A PNG of a canvas's page as the window drawing it shows it: the part in view, at
+// the display's scale. Only a canvas this daemon runs.
+message ScreenshotCanvas {
+  string pane = 1;
+}
+
+// Since 0.14.
+message CanvasScreenshot {
+  bytes png = 1;
+  uint32 width_px = 2;
+  uint32 height_px = 3;
 }
 
 // A canvas document. The daemon refuses an unspecified or unknown kind, a body over 12 MiB,
@@ -1443,6 +1459,8 @@ message Answer {
     OverlayAccepted overlay_accepted = 67;
     // Since 0.14. "api.read_pane" with find.
     PaneMatches pane_matches = 68;
+    // Since 0.14. "pane.screenshot_canvas".
+    CanvasScreenshot canvas_screenshot = 80;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;

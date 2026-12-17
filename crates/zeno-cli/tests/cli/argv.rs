@@ -46,6 +46,7 @@ fn cli_conformance() {
                         | Asking::Reload { request, .. }
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
+                        | Asking::ScreenshotCanvas { request, .. }
                         | Asking::Capture { request, .. }
                         | Asking::Detect { request: Some(request), .. }
                         | Asking::Watch { request, .. }
@@ -63,6 +64,7 @@ fn cli_conformance() {
                         Asking::ReadCanvas { output, .. } | Asking::Capture { output, .. } => {
                             output.as_ref().map(|path| json!(path))
                         }
+                        Asking::ScreenshotCanvas { out, .. } => Some(json!(out)),
                         _ => None,
                     },
                 ),
@@ -83,6 +85,7 @@ fn cli_conformance() {
                         | Asking::Reload { request, .. }
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
+                        | Asking::ScreenshotCanvas { request, .. }
                         | Asking::Capture { request, .. }
                         | Asking::Detect { request: Some(request), .. }
                         | Asking::Watch { request, .. }
@@ -315,6 +318,9 @@ fn described_canvas(payload: &request::Payload) -> Option<Value> {
         }),
         request::Payload::ReadCanvas(read) => json!({
             "read_canvas": fields([("pane_id", said(&read.pane_id))])
+        }),
+        request::Payload::ScreenshotCanvas(asked) => json!({
+            "screenshot_canvas": fields([("pane_id", said(&asked.pane_id))])
         }),
         request::Payload::CanvasNavigate(navigate) => json!({
             "canvas_navigate": fields([
@@ -589,6 +595,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         | Asking::SendFrom { .. }
         | Asking::CanvasFrom { .. }
         | Asking::ReadCanvas { .. }
+        | Asking::ScreenshotCanvas { .. }
         | Asking::Capture { .. }
         | Asking::Detect { request: Some(_), .. }
         | Asking::Watch { .. }

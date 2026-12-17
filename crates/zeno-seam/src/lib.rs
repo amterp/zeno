@@ -17,6 +17,7 @@
 // caller reaches them - `unreachable_pub` cannot see through `extern "C"`.
 mod app_lock;
 mod bridge_link;
+mod canvas_screenshots;
 pub mod command;
 mod convert;
 pub mod ffi;

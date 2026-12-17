@@ -14,6 +14,26 @@ use super::{SESSION, machine_links};
 
 /// Refuses unless `pane` is a URL canvas whose page `canvas_policy` lets load: any other pane
 /// has no page to move, and a URL canvas kept off the network shows a refusal in its place.
+/// Why `pane` cannot have its page pictured, if it cannot: it is not open, or not a canvas.
+pub(crate) fn require_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+    let session = poison::lock(&SESSION, "session");
+    let held = session.backends.get(daemon).and_then(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane).map(|held| {
+            let name = held.callsign.clone().filter(|callsign| !callsign.is_empty());
+            (name, held.kind.canvas().is_some())
+        })
+    });
+    match held {
+        None => Err(format!("no pane called {pane} is open")),
+        Some((name, false)) => Err(format!(
+            "pane {} is not a canvas; only a canvas's page can be pictured",
+            name.unwrap_or_else(|| pane.to_string())
+        )),
+        Some((_, true)) => Ok(()),
+    }
+}
+
 pub(crate) fn require_url_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
     let session = poison::lock(&SESSION, "session");
     let held = session.backends.get(daemon).and_then(|backend| {

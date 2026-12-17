@@ -1582,6 +1582,11 @@ fn made_pane(pane_id: String, detail: Option<daemon_proto::answer::Detail>) -> R
 
 pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
     use open_canvas::Placement;
+    if matches!(request.payload, Some(request::Payload::ScreenshotCanvas(_))) {
+        return Some(
+            "canvas screenshot needs a window: the window that draws the canvas takes the picture",
+        );
+    }
     let Some(request::Payload::OpenCanvas(open)) = &request.payload else { return None };
     if is_url(open.document.as_ref()) {
         return Some(URL_CANVAS_NEEDS_WINDOW);

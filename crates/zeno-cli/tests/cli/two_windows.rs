@@ -348,6 +348,42 @@ fn a_canvas_read_only_reaches_the_app_holding_the_named_pane() {
     assert!(asked(&elsewhere).is_empty());
 }
 
+/// The picture a window takes travels back in its answer, so the file is written where the
+/// command runs - an SSH machine's own disk, for a command run there - privately, and replaces
+/// whatever was at that path.
+#[test]
+fn a_canvas_screenshot_is_written_where_the_command_runs_from_the_app_holding_the_canvas() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new("shot");
+    let home = scratch.home();
+    let elsewhere = holding(&first_socket(home, 333), "p-elsewhere");
+    let holder = holding(&first_socket(home, 444), "p-canvas");
+    let out = home.join("page.png");
+    std::fs::write(&out, "stale").unwrap();
+    let out_arg = out.to_str().unwrap();
+
+    let (code, printed, errors) = run(
+        &["canvas", "screenshot", "--pane", "p-canvas", "--out", out_arg, "--json"],
+        home,
+        None,
+    );
+
+    assert_eq!(code, 0, "{errors}");
+    let png = "\u{89}PNG of p-canvas".as_bytes().to_vec();
+    assert_eq!(std::fs::read(&out).unwrap(), png);
+    assert_eq!(std::fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
+    let printed: serde_json::Value = serde_json::from_str(printed.trim()).unwrap();
+    assert_eq!(
+        printed,
+        serde_json::json!({
+            "out": out_arg, "width_px": 640, "height_px": 480, "size_bytes": png.len(),
+        })
+    );
+    assert_eq!(asked(&holder).len(), 1);
+    assert!(asked(&elsewhere).is_empty());
+}
+
 /// A pane with no `$ZENO_SOCKET` - restored after its daemon restarted, or run under something
 /// that cleared it - still says which pane it is, and reaches the app holding it.
 #[test]
@@ -448,6 +484,13 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                             ..zeno_proto::CanvasDocument::default()
                         }),
                         script_errors: None,
+                    })
+                }
+                (Some(request::Payload::ScreenshotCanvas(_)), _) => {
+                    response::Payload::CanvasScreenshot(zeno_proto::CanvasScreenshot {
+                        png: format!("\u{89}PNG of {pane}").into_bytes(),
+                        width_px: 640,
+                        height_px: 480,
                     })
                 }
                 _ => response::Payload::Ok(Accepted::default()),

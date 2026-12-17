@@ -277,6 +277,9 @@ message SessionRequest {
     ShowPlugin show_plugin = 261;
     // Since 1.25. Sets whether the public API accepts new URL documents for canvases.
     SetOpenUrls set_open_urls = 262;
+    // Since 1.26. What came of a `TakeCanvasScreenshot` this connection was sent. Answered as
+    // `core_action_ran` is.
+    CanvasScreenshotTaken canvas_screenshot_taken = 300;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2313,7 +2316,30 @@ message ControlMessage {
     OverlayStream overlays = 45;
     // Since 1.26. Sent only to the connection that published the overlay it is about.
     OverlayFeedback overlay_feedback = 46;
+    // Since 1.26. Sent to one subscriber that `runs_core_actions`, as `run_core_action` is: a
+    // program asked for a picture of a canvas, which only the window drawing it can take.
+    TakeCanvasScreenshot take_canvas_screenshot = 140;
   }
+}
+
+// Asks the app for a PNG of a canvas this daemon runs, as its window draws it. The app answers
+// with `CanvasScreenshotTaken` carrying the same `asked`. Since 1.26.
+message TakeCanvasScreenshot {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  // The canvas's pane ID here.
+  string pane = 2;
+}
+
+// What came of a `TakeCanvasScreenshot`: the picture, or why there is none. Since 1.26.
+message CanvasScreenshotTaken {
+  uint64 asked = 1;
+  // A PNG of what the page's view shows, at the display's scale.
+  bytes png = 2;
+  uint32 width_px = 3;
+  uint32 height_px = 4;
+  // Why there is no picture, written for the program that asked. Empty when `png` is set.
+  string refusal = 5;
 }
 
 // Send an event to an open HTML canvas. Since 1.26.

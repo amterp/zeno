@@ -1924,6 +1924,19 @@ fn windowless_canvas_open_refuses_placement_that_needs_a_window() {
     assert!(snapshot(&mut here.daemon.connect()).panes.is_empty());
 }
 
+/// Only the window drawing a canvas can picture it, so with none open the command says so and
+/// writes nothing, rather than leaving an empty or stale file behind.
+#[test]
+fn windowless_canvas_screenshot_is_refused_and_writes_nothing() {
+    let here = Here::new(Daemon::start_built());
+    let out = here.daemon.root().join("page.png");
+    let out = out.to_str().unwrap();
+    let reason =
+        refused_with(&here.zeno(&["canvas", "screenshot", "--pane", "p1", "--out", out]), 1);
+    assert!(reason.contains("canvas screenshot needs a window"), "{reason}");
+    assert!(!std::path::Path::new(out).exists());
+}
+
 #[test]
 fn windowless_canvas_commands_gate_on_the_daemon_protocol() {
     let here = Here::new(Daemon::start_built());

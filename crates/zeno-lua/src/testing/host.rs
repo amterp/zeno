@@ -118,6 +118,9 @@ pub struct Recorded {
     pub refuse_with: Option<Reason>,
     /// The canvas documents a read finds, by pane id.
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
+    /// `needs_window`, as a plugin test has no window to take one.
+    pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
     pub canvas_events: Vec<Json>,
     /// The operations a plugin forgot, in order.
     pub forgotten: Vec<String>,
@@ -137,6 +140,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            canvas_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
             world: FixtureWorld::default(),
@@ -541,6 +545,10 @@ impl Host for RecordingHost {
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
         self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
+    }
+
+    fn screenshot_canvas(&self, pane: &str) -> Result<crate::host::CanvasScreenshot, Reason> {
+        self.recorded().canvas_screenshots.get(pane).cloned().ok_or(Reason::NeedsWindow)
     }
 
     fn emit_canvas(&self, pane: &str, name: String, data_json: String) -> Result<(), Reason> {

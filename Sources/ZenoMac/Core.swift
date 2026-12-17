@@ -514,6 +514,28 @@ public enum Core {
 
   /// One at a time: each report replaces the last, so two sent out of order would leave the
   /// daemon holding the older.
+  /// Answers the core's ask for a picture of a canvas, off the main thread.
+  @MainActor
+  static func canvasScreenshotTaken(
+    asked: UInt64, _ taken: Result<CanvasScreenshot, CanvasScreenshotRefusal>
+  ) {
+    var answer = Zeno_CanvasScreenshotTaken()
+    answer.asked = asked
+    switch taken {
+    case .success(let shot):
+      var screenshot = Zeno_CanvasScreenshot()
+      screenshot.png = shot.png
+      screenshot.widthPx = shot.widthPx
+      screenshot.heightPx = shot.heightPx
+      answer.screenshot = screenshot
+    case .failure(let refusal):
+      answer.refusal = refusal.reason
+    }
+    var request = Zeno_Request()
+    request.canvasScreenshotTaken = answer
+    sendLater(request) { _ in }
+  }
+
   private static let canvasScriptErrorReports = DispatchQueue(
     label: "dev.amterp.zeno.canvas-script-errors", qos: .utility)
 
@@ -3458,6 +3480,8 @@ public enum Core {
     case .writeCanvas: return "write_canvas"
     case .readCanvas: return "read_canvas"
     case .emitCanvas: return "emit_canvas"
+    case .screenshotCanvas: return "screenshot_canvas"
+    case .canvasScreenshotTaken: return "canvas_screenshot_taken"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
     case .reportCanvasScriptErrors: return "report_canvas_script_errors"
@@ -3846,6 +3870,28 @@ public enum Core {
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
       for window in Windows.all {
         (window as? CanvasWindow)?.step(canvas: pane, step)
+      }
+    case .takeCanvasScreenshot(let asked):
+      // The event names no window: the pane is drawn by at most one, and only it has the page.
+      let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
+      let canvas = Windows.all.lazy.compactMap { ($0 as? CanvasWindow)?.shownCanvas(pane) }.first
+      Task { @MainActor in
+        let taken: Result<CanvasScreenshot, CanvasScreenshotRefusal>
+        if let canvas {
+          do {
+            taken = .success(try await canvas.screenshot())
+          } catch let refusal as CanvasScreenshotRefusal {
+            taken = .failure(refusal)
+          } catch {
+            taken = .failure(CanvasScreenshotRefusal(reason: error.localizedDescription))
+          }
+        } else {
+          taken = .failure(
+            CanvasScreenshotRefusal(
+              reason: "no window shows canvas \(asked.paneID): it is hidden, or in a tab no "
+                + "window has open. Show it with `zeno pane show` and ask again"))
+        }
+        canvasScreenshotTaken(asked: asked.asked, taken)
       }
     case .copyModeRequested(let asked):
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
