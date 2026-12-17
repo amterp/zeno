@@ -2322,17 +2322,17 @@ fn a_linked_sender_closing_removes_only_that_sender_and_ends_the_wait_quietly() 
         ..Default::default()
     };
     expect(&mut local, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
-    let waiting = |local: &mut Control| snapshot(local).panes[0].facts.clone().unwrap();
-    assert_eq!(waiting(&mut local).waiting_until_messages_from.len(), 2);
+    let waiting = |local: &mut Control| snapshot(local).panes[0].facts.clone();
+    assert_eq!(waiting(&mut local).unwrap().waiting_until_messages_from.len(), 2);
     expect(&mut remote, close_request("p4"), proto::Outcome::Done);
     expect(&mut remote, close_request("p2"), proto::Outcome::Done);
     until_some("only the closed sender to leave the wait", || {
-        let facts = waiting(&mut local);
+        let facts = waiting(&mut local)?;
         (facts.waiting.is_some() && facts.waiting_until_messages_from == ["p3@far"]).then_some(())
     });
     expect(&mut remote, close_request("p3"), proto::Outcome::Done);
     until_some("the last linked sender's close to end the wait", || {
-        waiting(&mut local).waiting.is_none().then_some(())
+        waiting(&mut local).is_none_or(|facts| facts.waiting.is_none()).then_some(())
     });
     assert!(read(&mut local, &in_pane("p1")).0.is_empty());
     assert!(rung(&near).is_empty());
