@@ -146,6 +146,11 @@ final class BannerBoard: ObservableObject {
     core.dismiss(banner.daemonID, banner.group, banner.seq)
   }
 
+  func activate(_ banner: Zeno_Banner) {
+    core.activate(
+      daemon: banner.daemonID, group: banner.group, seq: banner.seq, helpersOf: banner.helpersOf)
+  }
+
   /// Focuses the pane this banner is about, when the core sent a reachable one.
   func focusPane(in banner: Zeno_Banner) {
     guard !banner.aboutPane.isEmpty else { return }
@@ -187,6 +192,7 @@ struct BannerRequests {
   var hold: @MainActor (String, String, UInt64, Bool) -> Void
   var pick: @MainActor (String, String, UInt64, UInt32?) -> Void
   var open: @MainActor (String, String) -> Void
+  var showHelpers: @MainActor (String, Zeno_DismissBanner) -> Void
   /// Focuses the pane a banner is about, on whichever attached machine holds it.
   var focusPane: @MainActor (String) -> Void = { _ in }
   /// A banner came up on a message it was not showing.
@@ -198,10 +204,24 @@ struct BannerRequests {
     hold: { Core.holdBanner(daemonID: $0, group: $1, seq: $2, held: $3) },
     pick: { Core.pickBannerAnswer(daemonID: $0, group: $1, seq: $2, answer: $3) },
     open: { Core.openConversation(daemonID: $0, group: $1) },
+    showHelpers: { Core.showHelpers(daemonID: "", paneID: $0, notice: $1) },
     focusPane: { Core.focus(daemonID: "", paneID: $0) },
     shown: { daemon, group in
       Core.shown(daemonID: daemon, group: group, as: .banner, why: "message")
     })
+
+  @MainActor
+  func activate(daemon: String, group: String, seq: UInt64, helpersOf: String) {
+    guard !helpersOf.isEmpty else {
+      open(daemon, group)
+      return
+    }
+    var notice = Zeno_DismissBanner()
+    notice.daemonID = daemon
+    notice.group = group
+    notice.seq = seq
+    showHelpers(helpersOf, notice)
+  }
 }
 
 /// When a message was posted, as a banner says it: the time of day with seconds, the date in
@@ -556,9 +576,9 @@ struct BannerCard: View {
           .buttonStyle(.link)
           .help("Focus pane")
       }
-      Button("Open") { board.core.open(banner.daemonID, banner.group) }
+      Button(banner.helpersOf.isEmpty ? "Open" : "Show Helpers") { board.activate(banner) }
         .buttonStyle(.link)
-        .help("Open the conversation")
+        .help(banner.helpersOf.isEmpty ? "Open the conversation" : "Bring the helpers forward")
       if board.dismissable(banner) {
         Button(action: { board.dismiss(banner) }) { Image(systemName: "xmark") }
           .buttonStyle(.plain)

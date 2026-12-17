@@ -1011,6 +1011,9 @@ message ShowHelpers {
 
   // Whether this window's keyboard goes to the first of them, which brings its tab on screen.
   bool take_focus = 3;
+
+  // The closed-parent notice to take down after the helpers are shown.
+  DismissBanner notice = 4;
 }
 
 // Sends a pane's helpers back out of every window, their agents still running: every tab on
@@ -4064,6 +4067,8 @@ message Banner {
   // The callsign or name of about_pane as the rest of the banner names panes. Non-empty whenever
   // about_pane is.
   string about_pane_label = 50;
+  // ShowHelpers uses this parent ID even though the parent's pane has closed.
+  optional string helpers_of = 51;
 }
 
 // Where a post the human sent stands (mip/0009-group-conversation.md, section 4).
@@ -4609,8 +4614,8 @@ message AttentionChanged {
   string note_body = 7;
 
   // For `message`, which no pane asks: the group where messages wait for the human, with
-  // `pane_id` empty, how many wait and who wrote them. Choosing the banner is an
-  // ShowConversation for this group, and one banner stands per group, replaced by each message.
+  // `pane_id` empty, how many wait and who wrote them. One notification stands per group,
+  // replaced by each message.
   string group = 8;
   uint64 count = 9;
   repeated string from = 10;
@@ -4618,6 +4623,9 @@ message AttentionChanged {
   // For `message`, the words of the one message waiting when it is Zeno's own (`@zeno`),
   // for the banner to say in place of a count; empty for anyone else's.
   string said = 11;
+  // For a closed-parent notice, choosing the notification shows that parent's helpers.
+  optional string helpers_of = 12;
+  uint64 message_seq = 13;
 }
 
 // What is wrong with this window, whole.

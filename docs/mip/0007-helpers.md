@@ -220,27 +220,21 @@ brings back the helpers' tab whole, so no helper leaves it. That tab, from Show 
 just after the tab holding the maker when the asking window holds that tab, and after the
 window's other tabs otherwise.
 
-### 6. When the maker goes away
+### 6. When the parent pane closes
 
-The relation is to the maker's pane, not to its agent. An agent that exits and is resumed in the
-same pane keeps its helpers: kan `a_2ditnGlQz` settled that what persists is the pane, and Zeno
-resumes an agent into the same pane.
+Helpers belong to the parent's pane. An agent that resumes in the same pane keeps its helpers
+(kan `a_2ditnGlQz`).
 
-When the maker's pane closes:
+When the parent pane closes, its helpers stop being quiet and each closes once it has been at
+rest for 10 seconds. Zeno sends one notice for the helpers still running 10 seconds after their
+parent closed. They stay listed under the closed parent's name.
 
-- (a) Its helpers close with it.
-- (b) They go on running, hidden and quiet, as they are.
-- (c) They go on running, stop being quiet, and the person is told once:
-  `🤖 integrator closed; 3 of its helpers are still running`, and clicking the notification
-  brings them forward as Show Helpers does.
+Click **Show Helpers** on the banner in Zeno or click the macOS notification to bring the closed
+parent's helpers forward. Bringing the helpers forward keeps them open until you close them.
+`zeno pane show --helpers-of <parent-id>` does the same. The notice names the parent's ID.
 
-Recommendation: (c). (a) ends work nobody asked to end, and a maker that crashed is not a decision
-to stop its helpers. (b) leaves agents running that nobody is watching or will hear from, the
-case Context describes. Under (c) their `maker` stays on the record, and the agent list keeps
-them under the closed maker's name until they are closed.
-
-Across machines, a helper's daemon cannot see a maker on another machine close. The window can,
-and tells the helper's daemon; with no window open, it is told when one next opens.
+The window tells a helper's daemon when its parent on another machine closes. If no window is
+open, the next window to open tells the daemon.
 
 ### 7. What the skill tells an agent
 

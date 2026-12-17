@@ -6,19 +6,22 @@
 //! sends what a shell or the CLI sends and reads what a shell renders.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use prost::Message;
 use zeno::proto::{
-    AttentionChanged, ClosePane, Event, FocusHistory, FocusPane, FocusRosterRelative, HideHelpers,
-    HidePane, HideTab, OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadKeyboardMoves,
-    ReadWindow, RenamePane, RenameTab, Request, Response, RosterChanged, SearchOmniBar,
-    SetHelpersOpen, ShowHelpers, ShowPane, SplitPane, Startup, event, omni_bar_item, request,
-    response,
+    AttentionChanged, Banner, BannersChanged, ClosePane, DismissBanner, Event, FocusHistory,
+    FocusPane, FocusRosterRelative, HideHelpers, HidePane, HideTab, OmniBarAction, OmniBarItem,
+    OpenWindow, QuietPane, ReadKeyboardMoves, ReadWindow, RenamePane, RenameTab, Request, Response,
+    RosterChanged, SearchOmniBar, SetHelpersOpen, ShowHelpers, ShowPane, SplitPane, Startup, event,
+    omni_bar_item, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::{Side, input_event};
-use zeno_harness::requests::{beside, create, in_new_tab, make, snapshot, until_text};
-use zeno_harness::{Daemon, Input, until};
+use zeno_harness::requests::{
+    among_helpers, beside, create, helper, in_new_tab, make, snapshot, until_text,
+};
+use zeno_harness::{Daemon, Input, until, until_some};
 
 /// Hiding takes a pane out of the window and into the hidden list, held by its daemon; showing
 /// brings it back where it was, beside the pane it left, with the keyboard on it.
@@ -898,6 +901,86 @@ fn a_closed_parents_notice_carries_its_words_to_the_banner() {
     assert!(banner.said.contains("--helpers-of p2"), "{banner:?}");
 }
 
+#[test]
+fn a_closed_parents_banner_brings_its_helpers_forward_and_keeps_them() {
+    show_helpers_from_closed_parent_notice(false);
+}
+
+#[test]
+fn a_closed_parents_banner_keeps_a_helper_hidden_by_hand() {
+    show_helpers_from_closed_parent_notice(true);
+}
+
+fn show_helpers_from_closed_parent_notice(hidden_by_hand: bool) {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", Side::Right)));
+    let placement = if hidden_by_hand {
+        beside("p2", Side::Right)
+    } else {
+        among_helpers("t2", "p2's helpers")
+    };
+    make(&mut control, helper("worker", "p2", placement));
+    daemon.run_agent("worker");
+    daemon.set_agent_state("worker", zeno_daemon_proto::AgentState::Working);
+    open_window(&daemon);
+    if hidden_by_hand {
+        assert_ok(&answer(request::Payload::HidePane(HidePane {
+            pane_id: "worker".to_string(),
+            ..HidePane::default()
+        })));
+        until("the helper to be hidden", || hidden() == ["worker"], || format!("{:?}", hidden()));
+    }
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: "p2".to_string(),
+        ..ClosePane::default()
+    })));
+    daemon.advance(Duration::from_secs(11));
+
+    let notice = until_some("the closed-parent notification", || {
+        asked().into_iter().find(|notice| notice.said.contains("--helpers-of p2"))
+    });
+    assert_eq!(notice.helpers_of.as_deref(), Some("p2"));
+    let banner = until_some("the banner for the closed-parent notice", || {
+        banners().into_iter().find(|banner| banner.group == notice.group)
+    });
+    assert_eq!(banner.seq, notice.message_seq);
+    assert_eq!(banner.helpers_of.as_deref(), Some("p2"));
+
+    assert_ok(&answer(request::Payload::ShowHelpers(ShowHelpers {
+        pane_id: banner.helpers_of.unwrap(),
+        take_focus: true,
+        notice: Some(DismissBanner {
+            daemon_id: banner.daemon_id,
+            group: banner.group.clone(),
+            seq: banner.seq,
+        }),
+        ..ShowHelpers::default()
+    })));
+    until(
+        "the helper's tab to be focused and the banner to be down",
+        || {
+            hidden().is_empty()
+                && keyboard().as_deref() == Some("worker")
+                && banners().iter().all(|shown| shown.group != banner.group)
+        },
+        || format!("keyboard: {:?}, banners: {:?}", keyboard(), banners()),
+    );
+    daemon.set_agent_state("worker", zeno_daemon_proto::AgentState::Idle);
+    daemon.advance(Duration::from_secs(30));
+    let held = snapshot(&mut control);
+    assert!(held.human.iter().all(|notice| notice.group != banner.group || notice.count == 0));
+    assert!(
+        held.panes
+            .iter()
+            .any(|pane| pane.pane == "worker"
+                && pane.orphan.as_ref().is_some_and(|orphan| orphan.kept)),
+        "{held:?}"
+    );
+}
+
 /// A quiet pane asks for nobody: a program's notification there raises nothing, where the same
 /// notification in a pane that is not quiet does.
 #[test]
@@ -958,6 +1041,7 @@ fn two_panes_side_by_side() -> Daemon {
 fn open_window(daemon: &Daemon) {
     ROSTER.lock().expect("a panicking test poisoned the roster").take();
     ASKED.lock().expect("a panicking test poisoned the log").clear();
+    BANNERS.lock().expect("a panicking test poisoned the banners").clear();
     zeno::ffi::zeno_set_event_callback(Some(note));
     assert_ok(&answer(request::Payload::Startup(Startup {
         config_path: daemon.zeno_config().to_string_lossy().into_owned(),
@@ -987,6 +1071,7 @@ fn tab_holds(tab: &zeno_daemon_proto::Tab, pane: &str) -> bool {
 
 static ROSTER: Mutex<Option<RosterChanged>> = Mutex::new(None);
 static ASKED: Mutex<Vec<AttentionChanged>> = Mutex::new(Vec::new());
+static BANNERS: Mutex<Vec<Banner>> = Mutex::new(Vec::new());
 
 extern "C" fn note(bytes: *const u8, len: usize) {
     // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
@@ -999,6 +1084,9 @@ extern "C" fn note(bytes: *const u8, len: usize) {
         }
         Some(event::Payload::AttentionChanged(asked)) => {
             ASKED.lock().expect("a panicking test poisoned the log").push(asked);
+        }
+        Some(event::Payload::BannersChanged(BannersChanged { shown, .. })) => {
+            *BANNERS.lock().expect("a panicking test poisoned the banners") = shown;
         }
         _ => {}
     }
@@ -1056,6 +1144,10 @@ fn quiet_rows() -> Vec<String> {
 
 fn asked() -> Vec<AttentionChanged> {
     ASKED.lock().expect("a panicking test poisoned the log").clone()
+}
+
+fn banners() -> Vec<Banner> {
+    BANNERS.lock().expect("a panicking test poisoned the banners").clone()
 }
 
 /// Which pane the window's keyboard is on, read off the view.

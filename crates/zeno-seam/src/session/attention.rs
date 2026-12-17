@@ -990,6 +990,8 @@ fn announce_message(group: &GroupKey, attend: Attend) {
         count: notice.count,
         from: notice.from,
         said: notice.said,
+        helpers_of: notice.helpers_of,
+        message_seq: notice.last,
         ..AttentionChanged::default()
     })));
 }

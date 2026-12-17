@@ -74,6 +74,20 @@ struct NotificationsTests {
 
 @Suite("what a notification about a message for the human says")
 struct MessageNotificationsTests {
+  @MainActor
+  @Test("notification activation directs a closed-parent notice to its helpers")
+  func activationUsesTheNoticeTarget() {
+    let recorder = BannerRecorder()
+    let closed = MessageNotification.userInfo(
+      daemon: "local", group: "parent@remote", helpersOf: "parent", seq: 4)
+    let ordinary = MessageNotification.userInfo(
+      daemon: "local", group: "review", helpersOf: "", seq: 5)
+    MessageNotification.activate(closed, requests: recorder.requests)
+    MessageNotification.activate(ordinary, requests: recorder.requests)
+    #expect(
+      recorder.sent == ["show helpers parent from local/parent@remote#4", "open local/review"])
+  }
+
   @Test("it names the group and says who wrote")
   func namesTheGroupAndTheAuthors() {
     #expect(MessageNotification.title(group: "review") == "review")

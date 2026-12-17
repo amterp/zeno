@@ -52,6 +52,7 @@ pub struct Message {
     pub via_pane: Option<String>,
     /// The pane this banner leads to, when the post was raised about one.
     pub about_pane: Option<String>,
+    pub helpers_of: Option<String>,
     /// What kind of author wrote it, when its name does not say.
     pub author_kind: Option<posting::AuthorKind>,
 }
@@ -71,6 +72,7 @@ impl Message {
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(str::to_string),
             about_pane: message.about_pane.clone(),
+            helpers_of: message.helpers_of.clone(),
             author_kind: message.author_kind,
         }
     }

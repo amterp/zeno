@@ -888,11 +888,12 @@ The built-in `helpers` plugin sends these notices and requests orphan closure. I
 is disabled or fails to run, orphaned helpers stay open and can ask for you like other panes.
 `zeno plugin status helpers` says what the plugin is doing.
 
-A helper you take over stays open until you close it. Bringing it forward does that, with `pane
-show --pane`, or `pane show --helpers-of` with the closed parent's id, which the notice names; so
-does reopening it by itself while its parent is closed. A parent on another machine closing is seen
-by the window, which tells the helpers' daemon; one that closed while no window was open is told of
-when one opens and finds the parent on no machine.
+Click **Show Helpers** on Zeno's banner or click the macOS notification to bring the helpers
+forward and keep them open until you close them. You can also run `pane show --helpers-of` with
+the closed parent's ID from the notice. To take over a single helper, bring it forward with
+`pane show --pane` or reopen it by itself while its parent is closed. The window tells the helpers'
+daemon when their parent on another machine closes. If no window is open, the next window to
+open tells the daemon when it finds the parent absent.
 
 An agent that takes over another's work takes its helpers too, so that what they need reaches the
 agent that can act on it:

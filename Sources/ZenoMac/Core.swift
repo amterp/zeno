@@ -1307,12 +1307,14 @@ public enum Core {
   @MainActor
   public static func showHelpers(
     daemonID: String, paneID: String,
+    notice: Zeno_DismissBanner? = nil,
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var show = Zeno_ShowHelpers()
     show.daemonID = daemonID
     show.paneID = paneID
     show.takeFocus = true
+    if let notice { show.notice = notice }
     var request = Zeno_Request()
     request.showHelpers = show
     act("Show Helpers", request, movesKeyboard: true, guardsKeyboard: true) {
@@ -3710,7 +3712,8 @@ public enum Core {
         daemon: changed.daemonID, pane: changed.paneID, state: changed.state,
         label: changed.label, subtitle: changed.subtitle, noteTitle: changed.noteTitle,
         noteBody: changed.noteBody, group: changed.group, count: changed.count,
-        from: changed.from, said: changed.said)
+        from: changed.from, said: changed.said, helpersOf: changed.helpersOf,
+        messageSeq: changed.messageSeq)
     case .presentationChanged(let changed):
       let presentation = Presentation(
         sidebar: changed.sidebar, sidebarWidth: CGFloat(changed.sidebarWidth),

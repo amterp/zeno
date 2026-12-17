@@ -566,6 +566,7 @@ fn banner(banner: &Banner, reachable_pane: &impl Fn(&str) -> Option<String>) -> 
             drawn.answers.clone_from(&message.answers);
             drawn.picked = banner.picked.and_then(|picked| u32::try_from(picked).ok());
             drawn.recommended = message.recommended.and_then(|at| u32::try_from(at).ok());
+            drawn.helpers_of.clone_from(&message.helpers_of);
             if let Some(pane) = message.about_pane.as_deref()
                 && let Some(label) = reachable_pane(pane)
             {

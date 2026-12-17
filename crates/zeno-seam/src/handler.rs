@@ -1475,7 +1475,12 @@ fn show_helpers(window: WindowId, show: &proto::ShowHelpers, since: Option<u64>)
         return nobody_named("shown");
     };
     match session::show_helpers(window, &parent, Keyboard::asked(show.take_focus, since)) {
-        Ok(()) => Response::ok(),
+        Ok(()) => {
+            if let Some(notice) = &show.notice {
+                session::banners::helpers_shown(notice);
+            }
+            Response::ok()
+        }
         // Found by the window, before any daemon was asked.
         Err(Refusal::NotThere(detail)) => Response::failure(detail),
         Err(refusal) => relayed(Err(refusal)),

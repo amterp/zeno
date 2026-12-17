@@ -546,10 +546,13 @@ helper, with the command that brings its pane forward. A helper whose dialog is 
 never mentioned, nor one that has stopped reading, which its parent can restart. This is the only
 rule that tells you of a helper's block, so one block is one notice.
 
-When a parent's pane closes with helpers still open, the person is told once, by `@zeno`, in the
-group they share with the parent, made for it when there is none:
+When helpers are still running 10 seconds after their parent's pane closed, `@zeno` sends one
+notice in the person's group with the parent, creating the group if needed:
 
-    @zeno: 🤖 integrator closed; 3 of its helpers are still running, and are no longer quiet: 🤖 1, 🤖 2, 🤖 3. `zeno pane show --helpers-of p1w3r07bsd` brings them forward.
+    @zeno: 🤖 integrator closed; 3 of its helpers are still running, and each closes once it is idle: 🤖 1, 🤖 2, 🤖 3. `zeno pane show --helpers-of p1w3r07bsd` brings them forward, and they then stay open until you close them.
+
+Click **Show Helpers** on the banner in Zeno or click the macOS notification to bring the helpers
+forward and keep them open until you close them.
 
 The notice comes from the helpers' daemon, which on a devenv is the laptop's human's, and arrives
 on the laptop from `@zeno@devenv`. A devenv holds it until the laptop is linked, since a group

@@ -21,7 +21,7 @@ use zeno_daemon_client::convert::messaging;
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
 
 use super::{PaneId, SESSION, announce_asking, answer_as_human, posting};
-use crate::proto::{Event, Response, event};
+use crate::proto::{DismissBanner, Event, Response, event};
 use crate::{convert, ffi};
 
 /// Fetches the message numbered `seq` from `group`'s log for its banner, off the caller's thread:
@@ -164,8 +164,7 @@ fn older_message_waits(group: &GroupKey, seq: u64) -> bool {
     session.attention.human_notice(group).is_some_and(|notice| notice.first < seq)
 }
 
-/// Moves the human's place in `group` on through message `seq`, so the group stops asking for what
-/// the human has now seen and answered. A kept reply stays kept when this fails.
+/// Moves the human's place in `group` through the message they acted on.
 fn read_through(group: &GroupKey, seq: u64) -> Result<(), String> {
     let ack =
         Asked::Ack(msg_request::Ack { group: group.group.clone(), through: seq, hook: false });
@@ -179,7 +178,7 @@ fn read_through(group: &GroupKey, seq: u64) -> Result<(), String> {
                 "group" => group.group.clone(),
                 "seq" => seq,
                 "error" => why.clone(),
-                "impact" => "the reply was posted and its banner is down, but the group still \
+                "impact" => "the banner is down, but the group still \
                              counts the message as unread, so it stays in the Needs you strip",
                 "check" => "whether the daemon is older than the app (`msg.ack` needs 1.9) or \
                             was unreachable; opening the conversation reads the group",
@@ -187,6 +186,23 @@ fn read_through(group: &GroupKey, seq: u64) -> Result<(), String> {
         );
     }
     acked
+}
+
+/// Settles the clicked notice even if macOS delivered it before Zeno drew a card for it.
+pub(crate) fn helpers_shown(notice: &DismissBanner) {
+    let key = GroupKey { daemon: DaemonId::new(&notice.daemon_id), group: notice.group.clone() };
+    let (dismissed, first) = {
+        let mut session = poison::lock(&SESSION, "session");
+        let dismissed = session.banners.dismiss(&key, notice.seq).is_ok();
+        let first = session.attention.human_notice(&key).map(|waiting| waiting.first);
+        (dismissed, first)
+    };
+    if dismissed {
+        announce();
+    }
+    if first == Some(notice.seq) {
+        let _ = read_through(&key, notice.seq);
+    }
 }
 
 /// Takes down the banner showing `seq`, without reading its group.

@@ -92,6 +92,29 @@ public enum MessageNotification {
 
   /// Where a posted banner carries its group, beside `PaneNotification.daemonKey`.
   public static let groupKey = "group"
+  private static let helpersOfKey = "helpersOf"
+  private static let messageSeqKey = "messageSeq"
+
+  static func userInfo(daemon: String, group: String, helpersOf: String, seq: UInt64)
+    -> [String: Any]
+  {
+    var info: [String: Any] = [PaneNotification.daemonKey: daemon, groupKey: group]
+    if !helpersOf.isEmpty {
+      info[helpersOfKey] = helpersOf
+      info[messageSeqKey] = seq
+    }
+    return info
+  }
+
+  @MainActor
+  static func activate(_ info: [AnyHashable: Any], requests: BannerRequests = .core) {
+    guard let daemon = info[PaneNotification.daemonKey] as? String,
+      let group = info[groupKey] as? String
+    else { return }
+    requests.activate(
+      daemon: daemon, group: group, seq: info[messageSeqKey] as? UInt64 ?? 0,
+      helpersOf: info[helpersOfKey] as? String ?? "")
+  }
 
   /// Whether the operating system is asked to show a message at all. While Zeno is in front it
   /// draws its own banner, which takes a reply (mip/0009-group-conversation.md, section 5; Fencil:
@@ -206,7 +229,7 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   public func apply(
     daemon: String, pane: String, state: String, label: String, subtitle: String,
     noteTitle: String = "", noteBody: String = "", group: String = "", count: UInt64 = 0,
-    from: [String] = [], said: String = ""
+    from: [String] = [], said: String = "", helpersOf: String = "", messageSeq: UInt64 = 0
   ) {
     guard let center else { return }
     let id =
@@ -240,9 +263,8 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
     } else {
       content.title = MessageNotification.title(group: group)
       content.body = MessageNotification.body(count: count, from: from, said: said)
-      content.userInfo = [
-        PaneNotification.daemonKey: daemon, MessageNotification.groupKey: group,
-      ]
+      content.userInfo = MessageNotification.userInfo(
+        daemon: daemon, group: group, helpersOf: helpersOf, seq: messageSeq)
     }
     content.sound = .default
 
@@ -301,12 +323,11 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   ) async {
     let info = response.notification.request.content.userInfo
     guard let daemon = info[PaneNotification.daemonKey] as? String else { return }
-    // A message for the human goes to its group, the same request its banner sends.
     if let group = info[MessageNotification.groupKey] as? String {
       await MainActor.run {
         Core.info("notifications.activated", ["daemon": daemon, "group": group])
         NSApp.activate(ignoringOtherApps: true)
-        Core.openConversation(daemonID: daemon, group: group)
+        MessageNotification.activate(info)
       }
       return
     }

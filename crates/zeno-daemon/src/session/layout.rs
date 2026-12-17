@@ -1007,6 +1007,7 @@ impl Session {
             }
         }
         if self.tabs[index].hidden && !set.hidden {
+            self.keep_shown_helpers(index);
             if let Some(reply) = self.show_where_hidden_from(index) {
                 return reply;
             }
@@ -1019,15 +1020,11 @@ impl Session {
         if tab.hidden == set.hidden && label.is_none() {
             return Reply::already();
         }
-        let brought_forward = tab.hidden && !set.hidden;
         tab.hidden = set.hidden;
         if let Some(label) = label {
             tab.label = label;
         }
         let record = tab.record();
-        if brought_forward {
-            self.keep_shown_helpers(index);
-        }
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()
     }

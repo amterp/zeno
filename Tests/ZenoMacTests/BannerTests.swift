@@ -33,6 +33,9 @@ final class BannerRecorder {
       hold: { [self] in sent.append("hold \($0)/\($1)#\($2) \($3)") },
       pick: { [self] in sent.append("pick \($0)/\($1)#\($2) \($3.map(String.init) ?? "none")") },
       open: { [self] in sent.append("open \($0)/\($1)") },
+      showHelpers: { [self] parent, notice in
+        sent.append("show helpers \(parent) from \(notice.daemonID)/\(notice.group)#\(notice.seq)")
+      },
       focusPane: { [self] in sent.append("focus \($0)") },
       shown: { [self] in shown.append("\($0)/\($1)") })
   }
@@ -339,13 +342,25 @@ struct BannerTests {
 
     #expect(recorder.sent == ["focus p1"])
   }
+
+  @MainActor
+  @Test("the card opens the closed parent's helpers or its ordinary conversation")
+  func activationUsesTheNoticeTarget() {
+    let (board, recorder) = recordedBoard()
+    var closed = aBanner("parent@remote", seq: 4)
+    closed.helpersOf = "parent"
+    let ordinary = aBanner("review", seq: 5)
+    board.apply(bannerStack(closed, ordinary))
+    board.activate(closed)
+    board.activate(ordinary)
+    #expect(
+      recorder.sent == ["show helpers parent from local/parent@remote#4", "open local/review"])
+  }
 }
 
 @Suite("opening a group", .ownsTheSeam)
 @MainActor
 struct OpeningAGroupTests {
-  /// The banner's Open, its folded count, the sidebar's row and the operating system's
-  /// notification all call `Core.openConversation`, so this is what each of them asks for.
   @Test("opening a group asks the core to show its conversation")
   func openingShowsTheConversation() async {
     let recorder = recorder()
@@ -357,5 +372,28 @@ struct OpeningAGroupTests {
       if case .showConversation(let show) = $0.payload { show } else { nil }
     }
     #expect(shown.map { "\($0.daemonID)/\($0.group)" } == ["devenv/review"])
+  }
+
+  @Test("a closed-parent card sends ShowHelpers with the notice to acknowledge")
+  func openingShowsTheHelpers() async throws {
+    let recorder = recorder()
+    var banner = aBanner("parent@remote", seq: 4)
+    banner.helpersOf = "parent"
+    BannerBoard().activate(banner)
+    await until("the ShowHelpers request") { !recorder.requests.isEmpty }
+
+    let shown = recorder.requests.compactMap {
+      if case .showHelpers(let show) = $0.payload { show } else { nil }
+    }
+    let show = try #require(shown.first)
+    #expect(show.paneID == "parent")
+    #expect(show.takeFocus)
+    #expect(show.notice.daemonID == banner.daemonID)
+    #expect(show.notice.group == banner.group)
+    #expect(show.notice.seq == banner.seq)
+    #expect(
+      !recorder.requests.contains {
+        if case .showConversation = $0.payload { true } else { false }
+      })
   }
 }
