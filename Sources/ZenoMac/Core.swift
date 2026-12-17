@@ -2770,10 +2770,8 @@ public enum Core {
 
   /// Says where the window is, and waits for the core to have it: what a window closing says
   /// last, where the coalescing sender could still be holding a report.
-  @MainActor static func setWindowFrameNow(rect: NSRect?, fullScreen: Bool, bySystem: Bool) {
-    send(
-      setWindowFrame(
-        rect: rect, fullScreen: fullScreen, displays: Displays.current, bySystem: bySystem))
+  @MainActor static func setWindowFrameNow(_ report: Zeno_Request) {
+    send(report)
   }
 
   /// Tells the daemon holding what asked that the person was shown it: Zeno's own banner or the

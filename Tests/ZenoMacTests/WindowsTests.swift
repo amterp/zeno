@@ -119,7 +119,9 @@ struct WindowsTests {
     let mark = recorder.requests.count
 
     Core.speaking(for: "window-2") {
-      frames.send(rect: NSRect(x: 0, y: 0, width: 10, height: 10), fullScreen: false)
+      frames.send(
+        Displays.frameReport(
+          rect: NSRect(x: 0, y: 0, width: 10, height: 10), fullScreen: false, placed: nil))
     }
     await until("the frame to be answered") { answered }
 

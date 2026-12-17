@@ -1405,10 +1405,8 @@ extension ZenoWindow: NSWindowDelegate {
       NSApp.terminate(nil)
       return false
     }
-    if !fullScreen { settledFrame = window.frame }
-    let bySystem = movedByNobody()
     speaking {
-      Core.setWindowFrameNow(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem)
+      Core.setWindowFrameNow(frameReport())
       Core.closeWindow()
     }
     Windows.remove(self)
@@ -1524,27 +1522,21 @@ extension ZenoWindow: NSWindowDelegate {
 extension ZenoWindow {
   /// Tells the core where the window is, keeping the last size it had outside full-screen.
   ///
-  /// Called from four delegate methods and from `show`, all of which are the same fact arriving
-  /// by different doors. The sender behind it coalesces, so a drag costs one round trip at a
-  /// time and always ends on the position the gesture finished at.
+  /// The sender coalesces reports, so a drag costs one round trip at a time and always ends on
+  /// the position the gesture finished at.
   private func reportFrame() {
     if placing { return }
-    if !fullScreen {
-      settledFrame = window.frame
-    }
-    let bySystem = movedByNobody()
-    speaking { frames.send(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem) }
+    speaking { frames.send(frameReport()) }
   }
 
-  /// Whether the frame about to be reported is one nobody chose, and forgets where the core
-  /// put the window once it is somewhere else: a later return to that rectangle is a person's.
-  private func movedByNobody() -> Bool {
-    let bySystem = frameMovedByNobody(
-      rect: settledFrame, placed: placed, rearranging: Displays.rearranging())
+  private func frameReport() -> Zeno_Request {
+    if !fullScreen { settledFrame = window.frame }
+    let report = Displays.frameReport(rect: settledFrame, fullScreen: fullScreen, placed: placed)
+    // A later return to this rectangle is the user's move once the window has left it.
     if placed != settledFrame {
       placed = nil
     }
-    return bySystem
+    return report
   }
 
   /// Moves the window and remembers where it landed. Its own moves say nothing on the way:

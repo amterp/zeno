@@ -1,4 +1,9 @@
 import AppKit
+import Synchronization
+
+private let displayReconfigured: CGDisplayReconfigurationCallBack = { _, flags, _ in
+  if flags.contains(.beginConfigurationFlag) { Displays.configurationBegan(at: Date()) }
+}
 
 extension NSScreen {
   var directDisplayID: CGDirectDisplayID? {
@@ -59,7 +64,7 @@ public struct Display: Equatable, Sendable {
   }
 }
 
-/// The displays this machine has, as the core was last told.
+/// The displays this machine has, as AppKit last reported them.
 ///
 /// Read when the app starts and again each time the platform says the displays changed, and
 /// kept between: a window being dragged reports its frame a hundred times a second, and each
@@ -73,10 +78,14 @@ public enum Displays {
   /// such a move would replace the frame the workstation's daemon records, and the window
   /// would have nowhere to go back to when the display returns.
   static let rearrangingFor: TimeInterval = 2
+  private static let workAreaQuietSeconds: TimeInterval = 0.1
 
   public private(set) static var current: [Display] = []
   private static var changedAt: Date?
   private static var watching: NSObjectProtocol?
+  private static var workAreaTimer: Timer?
+  private static var reported: [Display] = []
+  private nonisolated static let configurationBeganAt = Mutex<Date?>(nil)
 
   static var space: ScreenSpace { space(of: current) }
 
@@ -87,8 +96,12 @@ public enum Displays {
 
   /// Tells the core the displays now, and again whenever they change.
   public static func watch() {
-    take(read(), at: nil)
     guard watching == nil else { return }
+    let status = CGDisplayRegisterReconfigurationCallback(displayReconfigured, nil)
+    if status != .success {
+      Core.error("displays.watch.failed", ["error": String(status.rawValue)])
+    }
+    take(read(), at: nil)
     watching = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { _ in
@@ -98,15 +111,84 @@ public enum Displays {
 
   /// Takes a new set of displays: kept for the frame reports that follow, and sent to the core.
   static func take(_ displays: [Display], at changed: Date?) {
+    if changed != nil && sameGeometry(current, displays) {
+      guard current != displays else { return }
+      current = displays
+      reportWorkAreaAfterQuiet()
+      return
+    }
     current = displays
     changedAt = changed
+    workAreaTimer?.invalidate()
+    workAreaTimer = nil
+    reportCurrent()
+  }
+
+  private static func sameGeometry(_ before: [Display], _ after: [Display]) -> Bool {
+    before.count == after.count
+      && before.allSatisfy { old in
+        after.contains {
+          $0.id == old.id && $0.frame == old.frame && $0.scale == old.scale
+            && $0.primary == old.primary
+        }
+      }
+  }
+
+  // Dock animations can change visibleFrame every refresh. Send the final work area for
+  // fitting windows, and reserve the rearrangement interval for a change of display geometry.
+  private static func reportWorkAreaAfterQuiet() {
+    let deadline = Date().addingTimeInterval(workAreaQuietSeconds)
+    if let workAreaTimer {
+      workAreaTimer.fireDate = deadline
+    } else {
+      let timer = Timer(fire: deadline, interval: 0, repeats: false) { _ in
+        MainActor.assumeIsolated {
+          workAreaTimer = nil
+          if current != reported { reportCurrent() }
+        }
+      }
+      workAreaTimer = timer
+      RunLoop.main.add(timer, forMode: .common)
+    }
+  }
+
+  private static func reportCurrent() {
+    reported = current
     Core.info(
       "displays.reported",
       [
-        "count": String(displays.count),
+        "count": String(current.count),
         "primary_height": String(Int(space.primaryHeight)),
       ])
-    Core.reportDisplays(displays)
+    Core.reportDisplays(current)
+  }
+
+  // Quartz gives advance notice, while AppKit can move windows before posting its notification.
+  // Store the time in the callback itself so a main-queue hop cannot reopen that gap.
+  nonisolated static func configurationBegan(at time: Date?) {
+    configurationBeganAt.withLock { $0 = time }
+  }
+
+  static func frameReport(
+    rect: NSRect?, fullScreen: Bool, placed: NSRect?, at now: Date = Date(),
+    readDisplays: @MainActor () -> [Display] = read
+  ) -> Zeno_Request {
+    let observedAt = changedAt ?? .distantPast
+    let beforeNotice = configurationBeganAt.withLock { beganAt in
+      guard let beganAt else { return false }
+      return beganAt > observedAt && now.timeIntervalSince(beganAt) < rearrangingFor
+    }
+    var displays = current
+    if beforeNotice {
+      displays = readDisplays()
+      // AppKit can still expose the old coordinate space. Keep the platform rectangle and
+      // full-screen state, and let the next report supply a top-left rectangle once it is known.
+      if sameGeometry(current, displays) { displays = [] }
+    }
+    let bySystem = frameMovedByNobody(
+      rect: rect, placed: placed, rearranging: beforeNotice || rearranging(at: now))
+    return Core.setWindowFrame(
+      rect: rect, fullScreen: fullScreen, displays: displays, bySystem: bySystem)
   }
 
   /// Whether the platform may still be moving windows to suit a change of displays.

@@ -158,7 +158,7 @@ struct DisplaysTests {
   }
 
   @Test("a 120 Hz work-area burst does not report every tick or mark moves as system moves")
-  func aWorkAreaBurstDoesNotRearrangeWindows() {
+  func aWorkAreaBurstDoesNotRearrangeWindows() async {
     let recorder = recorder()
     Displays.take([laptop, desk], at: nil)
     defer { Displays.take([], at: nil) }
@@ -173,11 +173,89 @@ struct DisplaysTests {
       Displays.take([laptopWithDock, desk], at: start.addingTimeInterval(Double(tick) / 120))
     }
 
-    let reports = recorder.sent(since: mark) {
-      if case .reportDisplays = $0.payload { true } else { false }
+    func reports() -> [Zeno_Request] {
+      recorder.sent(since: mark) {
+        if case .reportDisplays = $0.payload { true } else { false }
+      }
     }
-    #expect(reports.isEmpty)
+    #expect(reports().isEmpty)
     #expect(!Displays.rearranging(at: start.addingTimeInterval(2)))
+
+    await until("the final work area to be reported") { !reports().isEmpty }
+    #expect(
+      reports().map(\.reportDisplays) == [
+        Core.reportDisplaysRequest(Displays.current).reportDisplays
+      ])
+  }
+
+  @Test("Quartz marks unplug and replug moves before AppKit reports the new displays")
+  func aMoveBeforeTheScreenNotificationUsesTheLiveCoordinateSpace() {
+    _ = recorder()
+    Displays.take([laptop, desk], at: nil)
+    defer {
+      Displays.configurationBegan(at: nil)
+      Displays.take([], at: nil)
+    }
+    let deskAsPrimary = Display(
+      id: desk.id, name: desk.name, frame: NSRect(x: 0, y: 0, width: 2560, height: 1440),
+      visibleFrame: NSRect(x: 0, y: 0, width: 2560, height: 1415), scale: desk.scale,
+      primary: true)
+    let began = Date(timeIntervalSince1970: 1_000)
+    let movedAt = began.addingTimeInterval(0.004)
+    let notifiedAt = movedAt.addingTimeInterval(0.010)
+    let moved = NSRect(x: 100, y: 200, width: 800, height: 600)
+    Displays.configurationBegan(at: began)
+
+    let unplugged = Displays.frameReport(
+      rect: moved, fullScreen: false, placed: nil, at: movedAt, readDisplays: { [deskAsPrimary] }
+    ).setWindowFrame
+    #expect(Displays.current == [laptop, desk])
+    #expect(!Displays.rearranging(at: movedAt))
+    #expect(unplugged.bySystem)
+    #expect(unplugged.displayID == desk.id)
+    #expect(read(unplugged.topLeft) == NSRect(x: 100, y: 640, width: 800, height: 600))
+
+    Displays.take([deskAsPrimary], at: notifiedAt)
+    let repluggedAt = began.addingTimeInterval(5)
+    Displays.configurationBegan(at: repluggedAt)
+    let replugged = Displays.frameReport(
+      rect: moved, fullScreen: false, placed: nil, at: repluggedAt.addingTimeInterval(0.004),
+      readDisplays: { [laptop, desk] }
+    ).setWindowFrame
+    #expect(replugged.bySystem)
+    #expect(replugged.displayID == laptop.id)
+    #expect(read(replugged.topLeft) == NSRect(x: 100, y: 182, width: 800, height: 600))
+
+    Displays.take([laptop, desk], at: repluggedAt.addingTimeInterval(0.014))
+    let dragged = Displays.frameReport(
+      rect: moved, fullScreen: false, placed: nil,
+      at: repluggedAt.addingTimeInterval(Displays.rearrangingFor + 1)
+    ).setWindowFrame
+    #expect(!dragged.bySystem)
+    #expect(dragged.topLeft == replugged.topLeft)
+  }
+
+  @Test("a system move leaves out the top-left frame while AppKit still returns the old screens")
+  func anUnconfirmedCoordinateSpaceCannotReachTheCore() {
+    _ = recorder()
+    Displays.take([laptop, desk], at: nil)
+    defer {
+      Displays.configurationBegan(at: nil)
+      Displays.take([], at: nil)
+    }
+    let began = Date(timeIntervalSince1970: 1_000)
+    Displays.configurationBegan(at: began)
+    let moved = NSRect(x: 100, y: 200, width: 800, height: 600)
+
+    let report = Displays.frameReport(
+      rect: moved, fullScreen: true, placed: nil, at: began.addingTimeInterval(0.004),
+      readDisplays: { [laptop, desk] }
+    ).setWindowFrame
+    #expect(report.bySystem)
+    #expect(!report.hasTopLeft)
+    #expect(!report.hasDisplayID)
+    #expect(read(report.frame.rect) == moved)
+    #expect(report.frame.fullScreen)
   }
 }
 
