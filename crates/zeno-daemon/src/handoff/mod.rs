@@ -40,7 +40,7 @@ use crate::data::Data;
 use crate::effects::Reported;
 use crate::machine_links::MachineLinks;
 use crate::messages::{Block, BlockNotice, SavedDoorbell};
-use crate::pane::{PromptInput, Turns, TypedBy};
+use crate::pane::{ParkedWriter, PromptInput, Turns, TypedBy};
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
 use crate::server::Socket;
@@ -259,8 +259,8 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
     let mut writers = Vec::new();
     match handed(shared, replacement, &mut handing, &mut successor, &mut writers) {
         Ok((accepted, mut link)) => {
-            for retire in writers {
-                let _ = retire.send(());
+            for writer in writers {
+                writer.retire();
             }
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
@@ -404,7 +404,7 @@ fn handed(
     replacement: &Replacement,
     handing: &mut Handing,
     successor: &mut Option<Child>,
-    writers: &mut Vec<Sender<()>>,
+    writers: &mut Vec<ParkedWriter>,
 ) -> Result<(handoff::Accept, UnixStream), Failure> {
     let ours = |why: &str| Err(Failure::ThisDaemon(why.to_string()));
     // Two daemons writing the state file at once would share its temporary file.
@@ -529,12 +529,10 @@ fn handed(
     }
 }
 
-/// Hands the retiring daemon's post-commit log lines to the successor over the handoff link and
-/// waits for its acknowledgement so they are on disk before `hand_over` returns `Done`.
 fn freeze_doorbell(
     shared: &Shared,
     panes: &[HandedPane],
-    writers: &mut Vec<Sender<()>>,
+    writers: &mut Vec<ParkedWriter>,
 ) -> Result<(), Failure> {
     if !shared.doorbell.freeze(shared, STEP) {
         return Err(Failure::ThisDaemon("the doorbell did not finish its current pass".into()));
@@ -549,17 +547,19 @@ fn freeze_doorbell(
     let deadline = clock::machine_now() + STEP;
     for pane in with_prompt_input {
         let within = deadline.saturating_duration_since(clock::machine_now());
-        let Some(retire) = pane.io.park_writer(within) else {
+        let Some(writer) = pane.io.park_writer(within) else {
             return Err(Failure::ThisDaemon(format!(
                 "pane {}'s writer did not stop",
                 pane.record.pane
             )));
         };
-        writers.push(retire);
+        writers.push(writer);
     }
     Ok(())
 }
 
+/// Hands the retiring daemon's post-commit log lines to the successor over the handoff link and
+/// waits for its acknowledgement so they are on disk before `hand_over` returns `Done`.
 fn send_trailing_logs(link: &mut UnixStream, lines: &[String], protocol: proto::Version) -> bool {
     if protocol.minor < TRAILING_LOGS {
         return false;

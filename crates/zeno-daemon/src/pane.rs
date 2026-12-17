@@ -225,7 +225,7 @@ pub(crate) struct PaneIo {
     resized: AtomicU64,
     /// The pane's modes as the writer encodes against them, refreshed under the pane's lock.
     encoding: Arc<Mutex<Encoding>>,
-    input: SyncSender<Stamped>,
+    input: Mutex<InputQueue>,
     first_prompt_held: AtomicBool,
     /// What the writer is to leave unwritten of what is queued, and what not to queue.
     discards: Arc<Discards>,
@@ -282,6 +282,35 @@ pub(crate) struct PaneIo {
     last_input_at_ms: AtomicU64,
     reading: Round,
     unwritten: Unwritten,
+}
+
+#[derive(Debug)]
+struct InputQueue {
+    sender: SyncSender<Stamped>,
+    held_for_handoff: bool,
+}
+
+/// The old writer stays parked until the handoff either commits or rolls back.
+#[derive(Debug)]
+pub(crate) struct ParkedWriter {
+    io: Arc<PaneIo>,
+    retire: Option<Sender<()>>,
+}
+
+impl ParkedWriter {
+    pub(crate) fn retire(mut self) {
+        if let Some(retire) = self.retire.take() {
+            let _ = retire.send(());
+        }
+    }
+}
+
+impl Drop for ParkedWriter {
+    fn drop(&mut self) {
+        if self.retire.is_some() {
+            self.io.input_queue().held_for_handoff = false;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -942,9 +971,22 @@ impl PaneIo {
         self.begun.typed_resume(clock::now());
     }
 
+    fn input_queue(&self) -> MutexGuard<'_, InputQueue> {
+        poison::lock(&self.input, "daemon.pane.input_queue")
+    }
+
+    pub(crate) fn input_held_for_handoff(&self) -> bool {
+        self.input_queue().held_for_handoff
+    }
+
     fn send(&self, stamped: Stamped) -> bool {
+        let queue = self.input_queue();
+        !queue.held_for_handoff && self.enqueue(&queue, stamped)
+    }
+
+    fn enqueue(&self, queue: &InputQueue, stamped: Stamped) -> bool {
         self.unwritten.queued();
-        match self.input.try_send(stamped) {
+        match queue.sender.try_send(stamped) {
             Ok(()) => true,
             Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
                 let _unqueued = self.unwritten.taking();
@@ -1104,15 +1146,23 @@ impl PaneIo {
         written
     }
 
-    /// Waits for queued writes before capturing which input belongs to the old prompt.
-    pub(crate) fn park_writer(&self, within: Duration) -> Option<Sender<()>> {
+    /// Refuses new input once the barrier is queued, so every accepted write drains before
+    /// the handoff captures the old prompt.
+    pub(crate) fn park_writer(self: &Arc<Self>, within: Duration) -> Option<ParkedWriter> {
         let (parked, wait) = std::sync::mpsc::channel();
         let (retire, resume) = std::sync::mpsc::channel();
-        if !self.queue(Input::HandoffWriter { parked, resume }) {
-            return None;
+        {
+            let mut queue = self.input_queue();
+            let barrier =
+                Stamped::new(self.discards.stamp(), Input::HandoffWriter { parked, resume }, None);
+            if queue.held_for_handoff || !self.enqueue(&queue, barrier) {
+                return None;
+            }
+            queue.held_for_handoff = true;
         }
+        let writer = ParkedWriter { io: Arc::clone(self), retire: Some(retire) };
         wait.recv_timeout(within).ok()?;
-        Some(retire)
+        Some(writer)
     }
 
     /// Stops the pane's reader once its terminal has everything the reader took from the PTY,
@@ -1596,7 +1646,7 @@ impl Pane {
             grid: AtomicU64::new(grid.to_bits()),
             resized: AtomicU64::new(0),
             encoding: Arc::clone(&encoding),
-            input,
+            input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::clone(&discards),
             closed: AtomicBool::new(false),
@@ -2667,7 +2717,7 @@ impl PaneIo {
             grid: AtomicU64::new(grid.to_bits()),
             resized: AtomicU64::new(0),
             encoding: Arc::new(Mutex::new(encoding)),
-            input,
+            input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::default(),
             closed: AtomicBool::new(false),

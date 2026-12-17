@@ -20,7 +20,7 @@ use zeno_vt::{MouseAction, MouseButton, MouseEvent};
 
 use crate::pane::PaneIo;
 use crate::pty;
-use crate::session::{Reply, Shared};
+use crate::session::{HANDING_OVER, Reply, Shared};
 use crate::writer::{Input, OwnedKey, Wheel};
 
 /// Serves a welcomed input connection until it hangs up.
@@ -96,6 +96,11 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
         };
         if queue_direct(shared, &event.pane, &io, input, receipt) {
             stalled.retain(|pane| *pane != event.pane);
+        } else if io.input_held_for_handoff() {
+            log::debug(
+                "daemon.input.refused",
+                fields! { "pane" => event.pane, "why" => HANDING_OVER },
+            );
         } else if io.discards().is_restarting() {
             log::debug("daemon.input.restarting", fields! { "pane" => event.pane });
         } else if !stalled.contains(&event.pane) {
@@ -321,7 +326,9 @@ pub(crate) fn typed_into(
     if queue_direct(shared, pane, io, input, None) {
         return Ok(());
     }
-    Err(if io.discards().is_restarting() {
+    Err(if io.input_held_for_handoff() {
+        HANDING_OVER.to_string()
+    } else if io.discards().is_restarting() {
         format!(
             "pane {pane}'s agent is restarting, so nothing was typed; send it again once it is \
              back"
