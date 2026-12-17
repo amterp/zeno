@@ -951,6 +951,56 @@ fn a_failed_handoff_leaves_the_old_doorbell_to_submit_an_unsent_ring() {
     assert!(rung[0].contains("integrator"), "{rung:?}");
 }
 
+#[test]
+fn a_parked_prompt_writer_refuses_an_answered_send_during_handoff() {
+    let mut agent = Agent::to_come_to(Daemon::start_held_with(&[(
+        "ZENO_DAEMON_HANDOFF_FAULT",
+        "pause-before-hold",
+    )]));
+    agent.daemon.run_starting_agent("p1");
+    agent.post("p1", "a brief");
+    agent.until_ring_shows();
+    let (mut input, _) = proto::connection::connect(
+        agent.daemon.socket_path(),
+        proto::ConnectionKind::Input,
+        "test",
+    )
+    .expect("input connection to the predecessor");
+    input.set_read_timeout(Some(PATIENCE)).unwrap();
+
+    let replacing = agent.daemon.start_replacing(None);
+    assert_eq!(agent.daemon.paused(), agent.daemon.pid().cast_signed());
+    proto::connection::send(
+        &mut input,
+        &proto::InputEvent {
+            pane: "p1".into(),
+            input: Some(proto::input_event::Input::AnsweredSend(
+                proto::input_event::AnsweredSend {
+                    request_id: 1,
+                    send: Some(proto::input_event::Send {
+                        text: "kept by the caller".into(),
+                        ..Default::default()
+                    }),
+                    check_canonical: false,
+                },
+            )),
+            sent_at_ns: None,
+        },
+    )
+    .unwrap();
+    let written: proto::InputWritten =
+        proto::connection::receive(&mut input).unwrap().expect("input send's answer");
+    agent.daemon.resume();
+    let replaced = agent.daemon.finish_replacing(replacing);
+
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    let answer = written.send_answer.expect("the answered send's outcome");
+    assert_eq!(answer.outcome(), proto::Outcome::Refused);
+    assert!(answer.reason.contains("ask the new one"), "{}", answer.reason);
+    agent.daemon.advance(ANSWER);
+    assert!(agent.until_rung(1)[0].contains("integrator"));
+}
+
 /// A Return pressed again is a Return typed at the agent, under the ring's own guards, checked
 /// again each time: an agent that turns blocked after its ring - at a permission prompt, say -
 /// is pressed nothing, however long it stays there.
