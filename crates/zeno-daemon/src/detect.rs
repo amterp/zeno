@@ -530,6 +530,7 @@ pub(crate) fn watch_directories(
     detecting: Arc<Detecting>,
     stopped: impl Fn() -> bool + Send + 'static,
     changed: impl Fn() + Send + 'static,
+    mut look_at_harness_sync: impl FnMut() + Send + 'static,
 ) {
     if !detecting.directories.personal() {
         return;
@@ -554,6 +555,7 @@ pub(crate) fn watch_directories(
                     );
                     changed();
                 }
+                look_at_harness_sync();
             }
         });
     if let Err(error) = watching {

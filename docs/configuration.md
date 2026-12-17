@@ -1329,6 +1329,8 @@ refresh did under `adapter.refresh.finished` or `adapter.refresh.failed`.
 `~/.zeno/agent-detection/` and `~/.zeno/harnesses/`. `sync_harnesses = true` also copies this
 machine's `~/.zeno/harnesses/` to every devenv whose daemon Zeno installs, into a directory
 there that its daemon reads below the devenv's own harness directories (`zeno docs harnesses`).
+Edits under `~/.zeno/harnesses/` sync automatically after the directory stops changing for a few
+seconds.
 It is off by default because it sends your files to another machine. A `[[daemon]]` with a `host`
 starts the daemon of this Zeno's version over there, `~/.zeno/daemon/<version>/zeno-daemon` with its data beside it, or reuses
 one still running from last time, agents and all. One left running by an older Zeno is asked to

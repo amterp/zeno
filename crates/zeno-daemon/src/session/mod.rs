@@ -356,12 +356,22 @@ impl Shared {
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and
         // the watcher would read that as the daemon having stopped and end for good.
         let (stopping, reloading) = (Arc::downgrade(&built), Arc::downgrade(&built));
+        let watching_sync = Arc::downgrade(&built);
+        let mut harness_watch = crate::machine_links::HarnessWatch::default();
         detect::watch_directories(
             Arc::clone(&built.detecting),
             move || stopping.upgrade().is_none_or(|shared| shared.lock().stopping),
             move || {
                 if let Some(shared) = reloading.upgrade() {
                     shared.reload_overrides();
+                }
+            },
+            move || {
+                if let Some(shared) = watching_sync.upgrade() {
+                    crate::machine_links::MachineLinks::watch_harnesses(
+                        &shared,
+                        &mut harness_watch,
+                    );
                 }
             },
         );

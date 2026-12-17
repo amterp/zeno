@@ -1105,6 +1105,7 @@ impl ManagedLink {
         let near = Daemon::start_with(
             built_daemon(),
             &[
+                ("ZENO_DAEMON_OVERRIDES_LOOK_MS", "100"),
                 ("PATH", &path),
                 ("ZENO_TEST_SSH_LOG", log.to_str().unwrap()),
                 ("ZENO_TEST_FAR_HOME", far_home.to_str().unwrap()),
@@ -1178,14 +1179,14 @@ impl ManagedLink {
 /// A managed SSH link copies this machine's harness directories into the far machine's synced
 /// directory, where its daemon detects them below its own: a directory the far machine already
 /// had under the same id stays there, untouched and in use, with the synced copy listed as what
-/// it shadows. Saving the configuration again syncs again, so an edit and a removal here reach
-/// there; turning the sync off removes the synced directory.
+/// it shadows. An edit and a removal here reach the far daemon without saving the
+/// configuration. Turning the sync off removes the copied directories.
 #[test]
 fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
     let own_widget = manifest("widget", "2");
     let link = ManagedLink::start(&[("harnesses/widget/manifest.toml", &own_widget)]);
     let (far, far_home) = (&link.far, link.far_home());
-    let laptop = far.root().join("laptop-harnesses");
+    let laptop = link.near.root().join("home/.zeno/harnesses");
     for (path, text) in [
         ("gadget/manifest.toml", manifest("gadget", "1")),
         (
@@ -1226,9 +1227,16 @@ fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
         "the far machine's own directory is untouched"
     );
 
+    // The copy includes files the local manifest loader does not need.
+    std::fs::write(laptop.join("gadget/release-note.txt"), "new file").unwrap();
+    until(
+        "the far daemon's machine to receive an added file",
+        || synced.join("gadget/release-note.txt").exists(),
+        || shown(synced.clone()),
+    );
+
     // The same size as before: the far daemon tells a new sync from the last by its stamp.
     std::fs::write(laptop.join("gadget/manifest.toml"), manifest("gadget", "2")).unwrap();
-    configure(Some(&laptop));
     until(
         "the far daemon to detect the edited gadget",
         || in_use(&far_harnesses(far), "gadget").is_some_and(|gadget| gadget.version == "2"),
@@ -1236,7 +1244,6 @@ fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
     );
 
     std::fs::remove_dir_all(laptop.join("gadget")).unwrap();
-    configure(Some(&laptop));
     until(
         "the removed gadget to leave the far daemon",
         || in_use(&far_harnesses(far), "gadget").is_none(),
@@ -1246,6 +1253,13 @@ fn a_managed_link_syncs_harness_directories_below_the_far_machine_s_own() {
 
     configure(None);
     until("the synced directory to be removed", || !synced.exists(), || shown(synced.clone()));
+    std::fs::write(laptop.join("widget/manifest.toml"), manifest("widget", "3")).unwrap();
+    until(
+        "the near daemon to detect the edit after sync was disabled",
+        || in_use(&far_harnesses(&link.near), "widget").is_some_and(|widget| widget.version == "3"),
+        || format!("{:?}", far_harnesses(&link.near)),
+    );
+    assert!(!synced.exists(), "local edits must not copy files while syncing is off");
     let widget = in_use(&far_harnesses(far), "widget").cloned();
     assert_eq!(
         widget.map(|widget| widget.source()),

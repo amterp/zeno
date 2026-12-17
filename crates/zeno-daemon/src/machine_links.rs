@@ -26,6 +26,9 @@ use crate::forwards::{self, CurrentLink};
 use crate::messages::peer;
 use crate::session::{HANDING_OVER, Reply, Shared};
 
+mod harness_watch;
+pub(crate) use harness_watch::HarnessWatch;
+
 #[derive(Debug)]
 pub(crate) struct MachineLinks {
     path: PathBuf,
@@ -147,7 +150,7 @@ impl MachineLinks {
         }
         let retired =
             self.reconcile(shared, &mut state, |worker| asked.retry_refused && worker.is_refused());
-        Self::sync_connected(shared, &state);
+        Self::sync_connected(shared, &state, Sync::All);
         drop(state);
         drop(retired);
         self.resume_forwards();
@@ -159,12 +162,25 @@ impl MachineLinks {
     /// thread of its own, so that turning `sync_harnesses` on or off, or saving the config file
     /// after changing a harness directory, reaches them without a reconnect. A machine not yet
     /// reached is synced when it is, before its daemon is started or adopted.
-    fn sync_connected(shared: &Arc<Shared>, state: &Configured) {
+    fn sync_connected(shared: &Arc<Shared>, state: &Configured, scope: Sync) {
         for worker in state.workers.values() {
             if poison::lock(&worker.state, "machine link").far.is_none() {
                 continue;
             }
-            worker.resync_later(shared);
+            worker.resync_later(shared, scope);
+        }
+    }
+
+    pub(crate) fn watch_harnesses(shared: &Arc<Shared>, watch: &mut HarnessWatch) {
+        let links = &shared.machine_links;
+        let root = links.harnesses();
+        if watch.changed(root.as_deref()) {
+            let state = poison::lock(&links.state, "machine links");
+            let configured =
+                state.saved.as_ref().and_then(|saved| saved.assets.harnesses.as_deref());
+            if !state.paused && root.as_deref() == configured.map(Path::new) {
+                Self::sync_connected(shared, &state, Sync::Harnesses);
+            }
         }
     }
 
@@ -604,6 +620,14 @@ struct LinkState {
     far: Option<(Remote, remote::Installed)>,
     // The master must end before its claim is released.
     tunnel: Option<(Tunnel, File)>,
+    resync_requested: Option<Sync>,
+    resync_running: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sync {
+    Harnesses,
+    All,
 }
 
 fn forward_reply(result: ForwardResult) -> Reply {
@@ -853,7 +877,7 @@ impl Worker {
                     } else if !synced && managed.is_some() {
                         // A daemon that kept running across the outage is not started again, and a
                         // change to the sync made meanwhile reached nobody.
-                        self.resync_later(shared);
+                        self.resync_later(shared, Sync::All);
                     }
                 }
                 Err(detail) => {
@@ -920,13 +944,30 @@ impl Worker {
 
     /// [`Worker::resync`] on a thread of its own, so that a harness directory on a mount that hangs
     /// holds up nothing but the sync.
-    fn resync_later(self: &Arc<Self>, shared: &Arc<Shared>) {
+    fn resync_later(self: &Arc<Self>, shared: &Arc<Shared>, scope: Sync) {
+        let mut state = poison::lock(&self.state, "machine link");
+        state.resync_requested = state.resync_requested.max(Some(scope));
+        if state.resync_running {
+            return;
+        }
+        state.resync_running = true;
         let running = Arc::clone(self);
         let serving = Arc::clone(shared);
         let started = std::thread::Builder::new()
             .name(format!("sync-{}", self.machine.name))
-            .spawn(move || running.resync(&serving));
+            .spawn(move || {
+                loop {
+                    let mut state = poison::lock(&running.state, "machine link");
+                    let Some(scope) = state.resync_requested.take() else {
+                        state.resync_running = false;
+                        break;
+                    };
+                    drop(state);
+                    running.resync(&serving, scope);
+                }
+            });
         if let Err(error) = started {
+            state.resync_running = false;
             log::warn(
                 "machine_links.harnesses_unsynced",
                 fields! {
@@ -943,13 +984,22 @@ impl Worker {
     /// Syncs the harness directories to the managed machine this link reached, as the
     /// configuration says when the sync gets its turn: a sync queued behind another runs with the
     /// newest setting, so a later save is never undone by an earlier one finishing last.
-    fn resync(&self, shared: &Shared) {
+    fn resync(&self, shared: &Shared, scope: Sync) {
         let _syncing = poison::lock(&self.syncing, "syncing harness directories");
         let far = poison::lock(&self.state, "machine link").far.clone();
         if let Some((remote, installed)) = far
             && !self.stopped()
         {
-            self.sync_directories(&remote, &installed, &shared.machine_links);
+            match scope {
+                Sync::Harnesses => {
+                    if let Some(root) = shared.machine_links.harnesses() {
+                        self.sync_harnesses(&remote, &installed, Some(&root));
+                    }
+                }
+                Sync::All => {
+                    self.sync_directories(&remote, &installed, &shared.machine_links);
+                }
+            }
         }
     }
 
@@ -964,13 +1014,20 @@ impl Worker {
         installed: &remote::Installed,
         links: &MachineLinks,
     ) -> bool {
-        let harnesses =
-            directory_sync::sync_harnesses(remote, installed, links.harnesses().as_deref());
-        let harnesses = self.logged(&HARNESS_LOGS, harnesses);
+        let harnesses = self.sync_harnesses(remote, installed, links.harnesses().as_deref());
         let packages =
             directory_sync::sync_packages(remote, installed, links.packages().as_deref());
         let packages = self.logged(&PACKAGE_LOGS, packages);
         harnesses && packages
+    }
+
+    fn sync_harnesses(
+        &self,
+        remote: &Remote,
+        installed: &remote::Installed,
+        root: Option<&Path>,
+    ) -> bool {
+        self.logged(&HARNESS_LOGS, directory_sync::sync_harnesses(remote, installed, root))
     }
 
     fn logged(&self, logs: &SyncLogs, synced: Result<Synced, String>) -> bool {
