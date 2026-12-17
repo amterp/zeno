@@ -12,6 +12,9 @@ use zeno_harness::{Daemon, until_some};
 /// Where Claude Code says a session's wake socket is, to everything the session starts.
 const WAKE_SOCKET: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 
+const PROCESS_MARKERS: [&str; 3] =
+    ["CODEX_THREAD_ID", "OPENCODE_PID", "ANTIGRAVITY_CONVERSATION_ID"];
+
 /// A wake socket whose session has ended.
 const GONE: &str = "/tmp/zeno-test/no-session.sock";
 
@@ -154,6 +157,27 @@ fn a_job_left_by_a_session_that_has_ended_is_not_the_persons() {
     );
 }
 
+#[test]
+fn a_job_marked_by_a_harness_cannot_implicitly_act_as_the_person() {
+    let panes = Panes::start();
+    for marker in PROCESS_MARKERS {
+        for pane in [None, Some("p1")] {
+            let mut environment = vec![(marker, "detached-job")];
+            environment.extend(pane.map(|pane| ("ZENO_PANE", pane)));
+            let ran = panes.zeno(&environment, &["msg", "join", "--group", "crew"]);
+            let complaint = String::from_utf8_lossy(&ran.stderr);
+            assert_eq!(ran.status.code(), Some(1), "{marker} {pane:?}: {complaint}");
+            assert!(complaint.contains(&format!("{marker} is set")), "{complaint}");
+            assert!(!complaint.contains("detached-job"), "{complaint}");
+        }
+        let ran = panes.zeno(
+            &[(marker, "detached-job")],
+            &["msg", "--as", "@human", "join", "--group", "crew"],
+        );
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    }
+}
+
 /// With no agent in the pane, whatever is run from its shell is the person's: in the background,
 /// left running once its parents have gone, and naming no pane.
 #[test]
@@ -189,7 +213,9 @@ fn a_persons_shell_is_theirs_whatever_its_environment_holds() {
         for (how, command) in [("job", "&"), ("command", "")] {
             for naming in ["named", "nameless"] {
                 let group = format!("{when}-{how}-{naming}");
-                let asking = format!("{WAKE_SOCKET}={GONE} sh {asks} {group} {naming} {command}");
+                let asking = format!(
+                    "{WAKE_SOCKET}={GONE} CODEX_THREAD_ID=from-shell sh {asks} {group} {naming} {command}"
+                );
                 panes.daemon.type_into("p1", &asking);
                 assert_eq!(panes.asked(&group), "@human", "{group}");
             }
