@@ -598,7 +598,7 @@ pub(crate) struct Session {
     /// with each pane's participants.
     closes: VecDeque<Close>,
     /// The pane `close_pane` is closing, with the pane whose agent asked.
-    closing_by: Option<(String, String)>,
+    closing_by: Option<panes::ClosingBy>,
     /// Who closed the pane whose `PaneClosed` is emitted next, for the plugins' `pane.closed`.
     closed_by: Option<String>,
     /// The closed panes a reopen can still bring back, oldest first, at most
@@ -973,7 +973,7 @@ impl Session {
             P::Create(create) => return self.create(create),
             P::CreateConversation(create) => self.create_conversation(create),
             P::Reopen(reopen) => return self.reopen(reopen),
-            P::Close(close) => self.close_pane(&close.pane, &close.by),
+            P::Close(close) => self.close_requested(&close, None),
             P::Resize(resize) => self.resize(&resize),
             P::Zoom(zoom) => self.zoom(&zoom),
             P::Swap(swap) => self.swap(&swap),
@@ -1598,7 +1598,7 @@ pub(crate) mod tests {
         session.resume_after_failed_handoff();
         assert!(!session.handoff_refusal_sent());
 
-        assert_eq!(session.close_pane("canvas", "").outcome, Outcome::Done);
+        assert_eq!(session.close_pane("canvas", "", None).outcome, Outcome::Done);
         assert_eq!(session.tabs[0].layout.local_members(), ["terminal"]);
         assert!(session.reopen_until("canvas").is_some());
         assert_eq!(session.begin_replacing(), Ok(()));

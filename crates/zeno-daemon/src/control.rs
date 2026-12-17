@@ -659,6 +659,12 @@ pub(crate) fn serve(
                 let now_ms = clock::now_ms();
                 Handled::Reply(locked().parent_closed(&closed, last_reopen, now_ms))
             }
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::Close(close)),
+            })) => {
+                let author = messages::linked_closer(shared, &close.by);
+                Handled::Reply(locked().close_requested(&close, author))
+            }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the
                 // token overrides `ZENO_PANE` and an invalid token is refused immediately.

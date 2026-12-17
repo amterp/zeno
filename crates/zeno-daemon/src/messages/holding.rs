@@ -598,10 +598,11 @@ pub(super) fn record_pane_closes(shared: &Shared) {
 /// Records each of `closes` with the participants in its pane, where it outlives this daemon.
 fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
     for close in closes {
-        let by = match (&close.by, close.asked) {
-            (Some(by), true) => zeno_msg::Closer::Asked(by),
-            (Some(by), false) => zeno_msg::Closer::TakenAs(by),
-            (None, _) => zeno_msg::Closer::Nobody,
+        let by = match (&close.by, &close.linked_author, close.asked) {
+            (_, Some(author), true) => zeno_msg::Closer::AskedBy(author),
+            (Some(by), _, true) => zeno_msg::Closer::Asked(by),
+            (Some(by), _, false) => zeno_msg::Closer::TakenAs(by),
+            (None, _, _) => zeno_msg::Closer::Nobody,
         };
         let saved = messages.service.pane_closed(&close.pane, by, close.at_ms);
         if let Some(by) = close.by.as_deref().filter(|_| close.asked) {

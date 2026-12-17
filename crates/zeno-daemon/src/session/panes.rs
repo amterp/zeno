@@ -28,8 +28,8 @@ use crate::screen::Screen;
 use crate::spawn;
 
 use super::{
-    Deferred, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply, Session,
-    Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
+    Deferred, HANDING_OVER, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply,
+    Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
     sync_last_input, valid_name,
 };
 
@@ -47,10 +47,18 @@ pub(crate) struct Close {
     pub(crate) pane: String,
     /// The pane whose agent asked for it to close: the one that said so, else a helper's parent.
     pub(crate) by: Option<String>,
+    pub(crate) linked_author: Option<String>,
     /// Whether the agent in `by` said it asked, rather than being taken for a helper's parent
     /// when nobody was named, as for a person's close.
     pub(crate) asked: bool,
     pub(crate) at_ms: u64,
+}
+
+#[derive(Debug)]
+pub(super) struct ClosingBy {
+    pane: String,
+    by: String,
+    linked_author: Option<String>,
 }
 
 /// A create that has been checked, with its names reserved, and whose process has yet to start.
@@ -975,11 +983,31 @@ impl Session {
         Reply::refused(format!("could not start {program} in {}: {error}", cwd.display()))
     }
 
-    pub(super) fn close_pane(&mut self, pane: &str, by: &str) -> Reply {
+    pub(crate) fn close_requested(
+        &mut self,
+        close: &pane_request::Close,
+        linked_author: Option<String>,
+    ) -> Reply {
+        if self.replacing.is_frozen() {
+            return Reply::refused(HANDING_OVER);
+        }
+        self.close_pane(&close.pane, &close.by, linked_author)
+    }
+
+    pub(super) fn close_pane(
+        &mut self,
+        pane: &str,
+        by: &str,
+        linked_author: Option<String>,
+    ) -> Reply {
         if self.pane_index(pane).is_none() {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         }
-        self.closing_by = (!by.is_empty()).then(|| (pane.to_string(), by.to_string()));
+        self.closing_by = (!by.is_empty()).then(|| ClosingBy {
+            pane: pane.to_string(),
+            by: by.to_string(),
+            linked_author,
+        });
         self.remember_closing(pane, false);
         self.remove(pane, proto::CloseReason::Requested, None);
         self.closing_by = None;
@@ -997,7 +1025,7 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
         let facts = close_facts(&self.panes[index].record);
         expect.check(&facts).map_err(Ok)?;
-        self.close_pane(pane, "");
+        self.close_pane(pane, "", None);
         Ok(())
     }
 
@@ -1089,14 +1117,22 @@ impl Session {
         let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());
         if ending {
-            let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
+            let asked = self.closing_by.take_if(|closing| closing.pane == pane);
             let said = asked.is_some();
+            let (by, linked_author) =
+                asked.map_or((None, None), |asked| (Some(asked.by), asked.linked_author));
             // A helper closed with no agent saying it asked is taken as its parent's close.
-            let by = asked.or_else(|| {
+            let by = by.or_else(|| {
                 removed.record.parent.clone().filter(|_| reason == proto::CloseReason::Requested)
             });
             self.closed_by.clone_from(&by);
-            self.closes.push_back(Close { pane: pane.to_string(), by, asked: said, at_ms });
+            self.closes.push_back(Close {
+                pane: pane.to_string(),
+                by,
+                linked_author,
+                asked: said,
+                at_ms,
+            });
             if self.closes.len() > CLOSES_KEPT {
                 self.closes.pop_front();
             }

@@ -141,6 +141,8 @@ pub enum Closer<'a> {
     Nobody,
     /// The agent in this pane asked for the close.
     Asked(&'a str),
+    /// A linked daemon identified the agent that asked for the close.
+    AskedBy(&'a str),
     /// Nobody was named, and the host takes the agent in this pane for the closer, as it takes a
     /// helper's parent when a person closes the helper. It counts as the closer for the stall
     /// watch, but it has not acted on the pane.
@@ -993,16 +995,12 @@ impl<S: Store> Messaging<S> {
     /// forgotten.
     pub fn pane_closed(&mut self, pane: &str, closer: Closer, at_ms: u64) -> Result<(), Refusal> {
         let (by, asked) = match closer {
-            Closer::Nobody => (None, false),
-            Closer::Asked(by) => (Some(by), true),
-            Closer::TakenAs(by) => (Some(by), false),
+            Closer::Nobody => (Vec::new(), false),
+            Closer::Asked(by) => (self.in_pane(by), true),
+            Closer::AskedBy(name) => (vec![name], true),
+            Closer::TakenAs(by) => (self.in_pane(by), false),
         };
-        let by: Vec<String> = by
-            .map(|by| self.in_pane(by))
-            .unwrap_or_default()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        let by: Vec<String> = by.into_iter().map(str::to_string).collect();
         let mut changed = false;
         for participant in self.participants.values_mut() {
             if participant.pane.as_deref() != Some(pane) {

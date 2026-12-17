@@ -2589,6 +2589,22 @@ pub(crate) fn whom(shared: &Shared, name: &str) -> Result<Whom, Refusal> {
     Ok(whom)
 }
 
+/// The peer that owns the closer's pane is the only one that can identify its agent.
+pub(crate) fn linked_closer(shared: &Shared, pane: &str) -> Option<String> {
+    if pane.is_empty() {
+        return None;
+    }
+    let (_, peer) = shared.api.linked.connected_pane(pane)?;
+    if Panes::of(shared).exists(pane) {
+        return None;
+    }
+    let found = whom(shared, &format!("{pane}@{}", peer.name)).ok()?.found;
+    let [author]: [String; 1] = found.try_into().ok()?;
+    zeno_msg::split_machine(&author)
+        .is_some_and(|(_, machine)| machine == peer.name)
+        .then_some(author)
+}
+
 /// A cached member can outlive its pane. Only its own daemon can still answer for its address.
 fn validate_remote_recipients(
     shared: &Shared,
