@@ -1846,23 +1846,7 @@ fn group_policy_and_members_change_at_their_home_in_both_directions() {
         let set = || {
             Asked::GroupSet(msg_request::GroupSet {
                 group: home_group.into(),
-                policy: Some(msg_request::Policy {
-                    membership: vec![home_owner.into(), source_agent.into(), "@human".into()],
-                    ring: [(
-                        "*".into(),
-                        msg_request::Names {
-                            names: vec![home_owner.into(), source_agent.into(), "@human".into()],
-                        },
-                    )]
-                    .into(),
-                    allow: [(
-                        source_agent.into(),
-                        msg_request::Names { names: vec![home_owner.into()] },
-                    )]
-                    .into(),
-                    may_override: Some(msg_request::Names { names: vec![home_owner.into()] }),
-                    ..Default::default()
-                }),
+                policy: Some(carried_policy(home_owner, source_agent)),
             })
         };
         let members = |add: &[&str], remove: &[&str]| {
@@ -1872,70 +1856,87 @@ fn group_policy_and_members_change_at_their_home_in_both_directions() {
                 remove: remove.iter().map(ToString::to_string).collect(),
             })
         };
-        let changed = expect(source, msg(&named(source_agent), set()), proto::Outcome::Done);
-        expect(source, msg(&person, set()), proto::Outcome::Done);
-        let Some(Answer::Changed(changed)) = &msg_answer(&changed).answer else {
-            panic!("{changed:?}")
-        };
+        let changed = changed_group(source, msg(&named(source_agent), set()));
         assert_eq!(changed.group, source_group);
+        changed_group(source, msg(&person, set()));
 
-        let groups = expect(
-            home,
-            msg(&named(home_owner), Asked::Groups(Default::default())),
-            proto::Outcome::Done,
-        );
-        let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else {
-            panic!("{groups:?}")
-        };
-        let policy = groups
-            .groups
-            .iter()
-            .find(|group| group.group == home_group)
-            .unwrap()
-            .policy
-            .as_ref()
-            .unwrap();
-        assert_eq!(policy.membership, [home_owner, &source_member, "@human"]);
-        assert_eq!(policy.ring["*"].names, [home_owner, &source_member, "@human"]);
-        assert_eq!(policy.allow[&source_member].names, [home_owner]);
-        assert_eq!(policy.may_override.as_ref().unwrap().names, [home_owner]);
+        assert_carried_policy(home, home_group, home_owner, &source_member);
 
         // Neither new member is in this group. The home must ask the source about its owner.
         let add = members(&[source_owner], &[]);
-        let added = expect(source, msg(&named(source_agent), add), proto::Outcome::Done);
-        let Some(Answer::Changed(added)) = &msg_answer(&added).answer else { panic!("{added:?}") };
+        let added = changed_group(source, msg(&named(source_agent), add));
         let observer_here = format!("{observer}@{home_machine}");
         assert_eq!(added.added, [source_owner]);
-        let added = expect(source, msg(&person, members(&[&observer], &[])), proto::Outcome::Done);
-        let Some(Answer::Changed(added)) = &msg_answer(&added).answer else { panic!("{added:?}") };
+        let added = changed_group(source, msg(&person, members(&[&observer], &[])));
         let observer_in_answer = if home_is_far { &observer_here } else { &observer };
         assert_eq!(added.added, [observer_in_answer.as_str()]);
         let refused = source.ask(msg(&named(source_owner), members(&[], &[&observer])));
         assert_eq!(msg_answer(&refused).refusal, "not_permitted");
 
         // The person can change the same group from either machine.
-        let removed = expect(
-            source,
-            msg(&person, members(&[], &[&observer, source_owner])),
-            proto::Outcome::Done,
-        );
-        let Some(Answer::Changed(removed)) = &msg_answer(&removed).answer else {
-            panic!("{removed:?}")
-        };
-        let removed_here = removed.removed.iter().map(String::as_str).collect::<Vec<_>>();
-        if home_machine == "far" {
-            assert_eq!(removed_here, [observer_here.as_str(), source_owner]);
+        let removed = changed_group(source, msg(&person, members(&[], &[&observer, source_owner])));
+        let owner_in_answer = if home_is_far {
+            source_owner.to_string()
         } else {
-            assert_eq!(
-                removed_here,
-                [observer.as_str(), &format!("{source_owner}@{source_machine}")]
-            );
-        }
+            format!("{source_owner}@{source_machine}")
+        };
+        assert_eq!(removed.removed, [observer_in_answer.as_str(), owner_in_answer.as_str()]);
         let members = who(home, home_group);
         assert_eq!(members.len(), 2, "{members:?}");
         assert!(members.iter().any(|(name, _)| name == home_owner));
         assert!(members.iter().any(|(name, _)| name == &source_member));
     }
+}
+
+fn changed_group(control: &mut Control, request: Service) -> msg_answer::Changed {
+    let asked = expect(control, request, proto::Outcome::Done);
+    let Some(Answer::Changed(changed)) = msg_answer(&asked).answer.clone() else {
+        panic!("{asked:?}")
+    };
+    changed
+}
+
+fn carried_policy(home_owner: &str, source_agent: &str) -> msg_request::Policy {
+    msg_request::Policy {
+        membership: vec![home_owner.into(), source_agent.into(), "@human".into()],
+        ring: [(
+            "*".into(),
+            msg_request::Names {
+                names: vec![home_owner.into(), source_agent.into(), "@human".into()],
+            },
+        )]
+        .into(),
+        allow: [(source_agent.into(), msg_request::Names { names: vec![home_owner.into()] })]
+            .into(),
+        may_override: Some(msg_request::Names { names: vec![home_owner.into()] }),
+        ..Default::default()
+    }
+}
+
+fn assert_carried_policy(
+    home: &mut Control,
+    home_group: &str,
+    home_owner: &str,
+    source_member: &str,
+) {
+    let groups = expect(
+        home,
+        msg(&named(home_owner), Asked::Groups(msg_request::Groups {})),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
+    let policy = groups
+        .groups
+        .iter()
+        .find(|group| group.group == home_group)
+        .unwrap()
+        .policy
+        .as_ref()
+        .unwrap();
+    assert_eq!(policy.membership, [home_owner, source_member, "@human"]);
+    assert_eq!(policy.ring["*"].names, [home_owner, source_member, "@human"]);
+    assert_eq!(policy.allow[source_member].names, [home_owner]);
+    assert_eq!(policy.may_override.as_ref().unwrap().names, [home_owner]);
 }
 
 /// An agent on the near machine pauses, resumes and deletes a group kept on the far one: each is
