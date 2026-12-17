@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "ideas",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IgQWYqlf",
@@ -19,21 +19,28 @@
       "body": "2026-12-16 owner review notes on v1 mock-up study: (1) mock-up page LGTM overall, agrees with Approach A (Anchors) as foundation; (2) generalize beyond guidance to support spatial container placement (e.g. top-right with inset + stacking) and make the layer general enough that in-window banner UI can be built on top of it (rethinking whether ui.banner stays justified); (3) real Zeno Tour (pending native UI primitives) should run in a dedicated tour window with strong intro copy, and weigh scoped action/shortcut guarding (related a_3HyPpp2P1) vs lightweight recovery.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476273664
+    },
+    {
+      "id": "c_3ItoMYaX4",
+      "body": "All phases landed and pushed on main (mock-ups v2 zeno-native-ui-foundations/2):\n- Track 4 (durable tracked messaging + built-in plugin migration): 3d0e8aba0..0a4154d31 (zeno.post{ to = \"@human\", track_reply = true }, msg.answered, migrated plugins/helpers, stalls, watch).\n- Stage 1 (serial overlay contract + additive 1.26/0.14/seam protos): 98ebd055b..c6b330484 (reviewed by Astra xhigh nimbus: Verdict correct).\n- Phase 1 (transport/Lua/CLI/API + layout/board/observer/[plugin_ui] + macOS overlay host \u0026 link previews + end-to-end glue): d8c4a63ba..802ab471a.\n- Phase 2 (interactive choices \u0026 local native composer with drafts/IME/undo/submission outcomes, [message_banners] config, @human banners unified onto shared native overlay engine keeping Rust orchestration, ui.banner \u0026 banner.answered retired): 8e205295a..b674af704 (reviewed by Codex sol high).\n- Phase 3 (OBSERVE capability + built-in practice-window Zeno Tour in plugins/tour/, Help menu \u0026 Setup entry, 15 offline tests + real-daemon E2E test catching and fixing fresh-install workstation scope): 3f7b49e24..e78f9a098, c84573f08..951805bbd.\nFollow-up card filed: a_3Itc1CTne (surface refused critical daemon posts in Problems).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797502341829
     }
   ],
   "created_at_millis": 1797468388626,
   "creator": "Alexander Terp",
   "description": "Give Lua plugins native UI primitives to highlight elements, place anchored callouts/annotations/spotlights over Zeno's own UI, observe user actions, and match the active theme while surviving resizes, splits, zooms, tab switches, and display changes.\n\nBenchmark: an interactive step-by-step Zeno onboarding tour written purely as a plugin using the exact same primitives any user can use. Also consider how this relates to onboarding (`a_3B9id6Zkq`) and lightweight native tooltips/popovers for link rules (`a_3I9rSqojl`).\n\nMust respect Zeno's principles: `view = f(daemon state)`, thin per-OS shell over portable Rust core, headless testability without pixels, SSH-remote plugins included, one shared action path (Lua, CLI, API).\n\nRaised from tooling feedback a_3IS4Jlet4 (2026-12-16); Astra xhigh design + interactive canvas mock commissioned.",
   "id": "a_3IfZ58MxN",
-  "position": "b19",
+  "position": "YvZ",
   "provenance": "human-raised",
   "related": [
     "a_3I9rSqojl"
   ],
   "title": "Native UI foundations for plugins to highlight, annotate, and guide",
   "type": "feature",
-  "updated_at_millis": 1797476273664,
+  "updated_at_millis": 1797502342095,
   "history": [
-    {"field":"column","value":"ideas","at":1797468388626}
+    {"field":"column","value":"ideas","at":1797468388626},
+    {"field":"column","value":"review","at":1797502342095}
   ]
 }
