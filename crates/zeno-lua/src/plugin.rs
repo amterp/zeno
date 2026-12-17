@@ -414,9 +414,16 @@ pub(crate) enum HandlerWorld {
     Read(Arc<World>),
 }
 
+pub(crate) struct OverlaySubmission {
+    pub(crate) key: String,
+    pub(crate) generation: u64,
+    pub(crate) id: String,
+}
+
 /// Everything one plugin holds that its Lua functions reach.
 pub(crate) struct State {
     pub(crate) phase: Phase,
+    pub(crate) overlay_submission: Option<OverlaySubmission>,
     pub(crate) listeners: Vec<Listener>,
     pub(crate) watches: Vec<Watch>,
     /// The run of a watch that is running now, which `zeno.again` asks for and whose calls
@@ -478,7 +485,6 @@ pub(crate) struct Shared {
     pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
     identity: PluginIdentity,
     pub(crate) overlay_owner: zeno_core::overlay::Owner,
-    pub(crate) overlay_removals: Mutex<Option<Vec<String>>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
@@ -499,6 +505,7 @@ impl Shared {
     ) -> Shared {
         let state = State {
             phase: Phase::Idle,
+            overlay_submission: None,
             listeners: Vec::new(),
             watches: Vec::new(),
             running_watch: None,
@@ -558,7 +565,6 @@ impl Shared {
             reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
             identity,
             overlay_owner,
-            overlay_removals: Mutex::new(None),
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -2462,15 +2468,18 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "remove_overlay",
         located(lua, move |_, key: String| {
             overlay_handler(&this)?;
-            let mut removing =
-                this.overlay_removals.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(deferred) = removing.as_mut() {
-                if !deferred.contains(&key) {
-                    deferred.push(key);
-                }
-            } else {
-                this.env.host().remove_overlay(&this.overlay_owner, &key);
+            let submission = this.state().overlay_submission.take_if(|pending| pending.key == key);
+            let host = this.env.host();
+            if let Some(submission) = submission {
+                // Reaching this call proves delivery, and removing the card ends its generation.
+                host.acknowledge_overlay(
+                    &this.overlay_owner,
+                    submission.generation,
+                    &submission.id,
+                    None,
+                );
             }
+            host.remove_overlay(&this.overlay_owner, &key);
             Ok(true)
         })?,
     )?;

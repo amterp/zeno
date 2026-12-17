@@ -2158,7 +2158,7 @@ impl Runtime {
         identity: &zeno_core::overlay::Identity,
         notice: zeno_core::overlay::Notice,
     ) {
-        use zeno_core::overlay::{Notice, Signal};
+        use zeno_core::overlay::{Feedback, Notice, Signal};
 
         let Some(shared) = self
             .slots
@@ -2178,37 +2178,31 @@ impl Runtime {
         }
         .only_for(shared.identity());
         observation.body = notice.to_json().as_object().cloned().unwrap_or_default();
-        let submission = match notice {
-            Notice::Overlay(feedback) => match feedback.signal {
-                Signal::Submitted { submission, .. } => Some((feedback.generation, submission)),
-                _ => None,
-            },
-            Notice::Resync => None,
-        };
-        let Some((generation, submission)) = submission else {
+        let Notice::Overlay(Feedback {
+            key,
+            generation,
+            signal: Signal::Submitted { submission, .. },
+        }) = notice
+        else {
             self.deliver(observation);
             return;
         };
 
-        // A handler may remove its own card. Confirm delivery while the generation still exists.
-        *shared.overlay_removals.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(Vec::new());
+        shared.state().overlay_submission =
+            Some(plugin::OverlaySubmission { key, generation, id: submission });
         self.world.take();
         let delivered = self.deliver_now(&observation);
-        let removing = shared
-            .overlay_removals
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            .unwrap_or_default();
-        let refused =
-            (delivered.ran == 0).then(|| "no listener received the submission".to_string());
-        let host = self.env.host();
-        host.acknowledge_overlay(&shared.overlay_owner, generation, &submission, refused);
-        for key in removing {
-            host.remove_overlay(&shared.overlay_owner, &key);
+        let pending = shared.state().overlay_submission.take();
+        if let Some(submission) = pending {
+            let refused =
+                (delivered.ran == 0).then(|| "no listener received the submission".to_string());
+            self.env.host().acknowledge_overlay(
+                &shared.overlay_owner,
+                submission.generation,
+                &submission.id,
+                refused,
+            );
         }
-        drop(host);
         self.settle();
     }
 
