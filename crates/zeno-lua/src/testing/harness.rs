@@ -1438,7 +1438,14 @@ mod overlay_tests {
             &[(
                 "init.lua",
                 r#"
+                local function publish(key, title)
+                    assert(ui.overlay(key, {
+                        window = "window-1", at = { role = "window", position = "center" },
+                        card = { title = title }
+                    }))
+                end
                 zeno.action("ask", { title = "Ask" }, function()
+                    publish("status", "Waiting")
                     local generation, why = ui.overlay("reply", {
                         window = "window-1", at = { role = "window", position = "center" },
                         card = { title = "A note", composer = {} }
@@ -1446,7 +1453,11 @@ mod overlay_tests {
                     assert(generation, why)
                 end)
                 zeno.on("ui.feedback", function(e)
-                    if e.signal == "submitted" then ui.remove_overlay(e.key) end
+                    if e.signal ~= "submitted" then return end
+                    ui.remove_overlay("status")
+                    publish("status", "Received")
+                    ui.remove_overlay(e.key)
+                    publish(e.key, "Sent")
                 end)
             "#,
             )],
@@ -1460,7 +1471,10 @@ mod overlay_tests {
         let watch =
             serde_json::json!({ "signal": "submitted", "submission": "one", "text": "Hello" });
         harness.overlay_feedback("reply", watch.as_object().unwrap()).unwrap();
-        assert!(harness.overlays().is_empty());
+        let cards = harness.overlays();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0]["spec"]["card"]["title"], "Received");
+        assert_eq!(cards[1]["spec"]["card"]["title"], "Sent");
         let host = harness.host.recorded();
         assert_eq!(host.overlays.receipts.len(), 1);
         assert_eq!(host.overlays.receipts[0].delivery, Delivery::Delivered);

@@ -217,6 +217,32 @@ fn foreground_app_replaces_the_only_interactive_answerer() {
 }
 
 #[test]
+fn a_daemon_without_a_local_app_uses_remote_overlay_scope() {
+    let daemon = daemon();
+    let mut owner = daemon.connect();
+    let mut program = daemon.api();
+
+    rejected(&mut owner, put("build", spec("Ready")), proto::OverlayRejection::WrongScope);
+
+    let request = api::request::Request::Ui(api::UiRequest {
+        request: Some(api::ui_request::Request::PutOverlay(api::PutOverlay {
+            key: "build".into(),
+            spec: Some(api::OverlaySpec {
+                window: Some("window-1".into()),
+                at: Some(api::OverlayAnchor {
+                    role: api::OverlayRole::Window.into(),
+                    position: api::OverlayPosition::TopRight.into(),
+                    ..Default::default()
+                }),
+                card: Some(api::OverlayCard { title: Some("Ready".into()), ..Default::default() }),
+                ..Default::default()
+            }),
+        })),
+    });
+    assert_eq!(program.ask(request).refusal(), api::Refusal::WrongScope);
+}
+
+#[test]
 fn an_old_peer_refuses_a_card_whole_and_ssh_can_only_publish_on_its_panes() {
     let daemon = daemon();
     let mut app = daemon.connect();
