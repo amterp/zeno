@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3B5tavtfI",
@@ -18,19 +18,26 @@
       "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - a defect seen five times across Codex and Antigravity helpers: a helper told to stand by with --no-reply is still reported 'went idle without posting'. Overturns no decision, adds no interface. Scope: reproduce it in a daemon or plugin test first (a --no-reply post that wakes an idle helper, and one landing in a turn an earlier post began), then fix where the helpers plugin decides the notice (plugins/helpers/init.lua, around the 'went idle without posting' text). The `msg who` 'were not taken' sighting is out of scope.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476208600
+    },
+    {
+      "id": "c_3Ik7SFdAn",
+      "body": "Implemented in fa98df6e2 (Claude opus medium; independent Codex gpt-6.2-sol high review caught two P1s, fixed and re-verified; ./dev --changed green). Note: cross-machine remote parent matching remains a narrow follow-up.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797479242915
     }
   ],
   "created_at_millis": 1795151671128,
   "creator": "Alexander Terp",
   "description": "Factory run zeno-1119-iris, 0.29.0: the lead posted `zeno msg post --urgent --no-reply --to indigo` (withdrawing an assignment, 'stand by') to a Codex helper that was working. The helper read it, stopped, said it was standing by, and 42 s after it went to work @zeno told the lead it 'went idle without posting ... If you told it to stand by ... post that with --no-reply and Zeno will not say this'. The post was --no-reply. Possibly --no-reply is not honored when the post is --urgent, or when it lands in a turn begun by an earlier ordinary post. Also seen in the same run: `zeno msg who` said a wake's Returns 'were not taken' on a just-relaunched Codex that had in fact taken the wake and gone to work.",
   "id": "a_32zUfyzf4",
-  "position": "Zh",
+  "position": "Yw1",
   "provenance": "agent-approved",
   "title": "A helper told to stand by with --urgent --no-reply is still reported idle without posting",
   "type": "bug",
-  "updated_at_millis": 1797476208600,
+  "updated_at_millis": 1797479243213,
   "history": [
     {"field":"column","value":"uncommitted","at":1795151671128},
-    {"field":"column","value":"next","at":1797476208432}
+    {"field":"column","value":"next","at":1797476208432},
+    {"field":"column","value":"review","at":1797479243213}
   ]
 }

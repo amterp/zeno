@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeyDlJwr",
@@ -18,19 +18,26 @@
       "body": "2026-12-16 backlog audit (owner-authorized): approved, as the narrow option: the declared wait stands (as `report --help` says), but the helpers plugin does not send the 'had been waiting' notice while the pane has been reporting working since a wake. Change is in plugins/helpers/init.lua and its tests. Same file as a_32zUfyzf4 and a_3DatqOCwr: same builder, after them.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476200827
+    },
+    {
+      "id": "c_3Ik7Tvz9d",
+      "body": "Implemented in a34f89722 (Claude opus medium; independent Codex gpt-6.2-sol high review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797479243959
     }
   ],
   "created_at_millis": 1797171444658,
   "creator": "Alexander Terp",
   "description": "A worker ended a turn with `report --waiting \"...\"`, was woken 5 minutes later by a message, and worked continuously for ~45 minutes with `PostToolUse` reporting `--state working` on every tool call. Because `--waiting` currently lasts until a later turn ends without restating it (per `report --help`), the helpers watcher still posted to the orchestrator that the worker 'had been waiting on \u003cold job\u003e for 10 minutes' while it was actively writing code.\n\nOptions: clear an earlier declared wait once a woken turn reports `--state working` (or starts a new tool call), or include the pane's active working state in the wait notice so the recipient knows the pane is not actually idle/stuck. From tooling feedback a_3FWEEzey0.",
   "id": "a_3GeyDHkSv",
-  "position": "YzD",
+  "position": "Yvz",
   "provenance": "approved",
   "title": "Declared wait from before a wake still triggers a stall notice while the woken agent is actively working",
   "type": "enhancement",
-  "updated_at_millis": 1797476200827,
+  "updated_at_millis": 1797479244269,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171444658},
-    {"field":"column","value":"backlog-hi","at":1797476200671}
+    {"field":"column","value":"backlog-hi","at":1797476200671},
+    {"field":"column","value":"review","at":1797479244269}
   ]
 }
