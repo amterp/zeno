@@ -1021,12 +1021,13 @@ fn a_malformed_batch_raises_without_submitting_anything() {
              raised({ { 'window.set_sidebar', 'window-1', shown = true, width_points = -4 } }),
              raised({ { 'workspace.batch' } }),
              raised('nope'),
+             raised({ { 'tab.focus', 'second' }, nil, { 'window.focus', 'window-9' } }),
            }, '\\n')
          end)",
     );
     let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
     let said: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(said.len(), 8, "{outcome:?}");
+    assert_eq!(said.len(), 9, "{outcome:?}");
     assert!(said[0].contains("at least one change"), "{said:?}");
     assert!(said[1].contains("change 1: `tab.close` cannot be batched"), "{said:?}");
     assert!(
@@ -1038,5 +1039,6 @@ fn a_malformed_batch_raises_without_submitting_anything() {
     assert!(said[5].contains("`width_points` must be a positive number"), "{said:?}");
     assert!(said[6].contains("`workspace.batch` cannot be batched"), "{said:?}");
     assert!(said[7].contains("expected a list of changes"), "{said:?}");
+    assert!(said[8].contains("no gaps"), "{said:?}");
     assert!(asked(&bench).is_empty());
 }

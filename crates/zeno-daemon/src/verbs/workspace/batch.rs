@@ -10,14 +10,14 @@
 use std::time::Instant;
 
 use zeno_core::composition::{Frame, WindowName};
-use zeno_core::mirror::backend::TabId;
+use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_lua::host::Guards;
 use zeno_lua::workspace::Change;
 use zeno_verbs::{Detail, Ending, Reason};
 
 use super::{
-    Refused, Shared, WorkspaceState, check_guards, float, guard_pane, layout, now_ms, pane_target,
-    refused, state_refusal, update,
+    PaneTarget, Refused, Shared, WorkspaceState, check_guards, float, guard_pane, layout, now_ms,
+    pane_target, refused, state_refusal, update,
 };
 
 /// The most changes one batch carries. The Lua call refuses a longer list before it is sent;
@@ -83,41 +83,61 @@ pub(super) fn perform(
     guards: &Guards,
     deadline: Instant,
 ) -> Result<Ending, Ending> {
+    let first = changes.first().expect("a validated batch has a change");
+    // The pane a guard was checked against when the first change names none, which each commit
+    // finds again under the workspace's lock: a window that moved on meanwhile is refused.
+    let mut guarded = None;
     if !guards.expect.is_empty() || !guards.unless.is_empty() {
-        let first = changes.first().expect("a validated batch has a change");
         let id = first.pane().map(str::to_owned).or_else(|| guard_pane(state, first, None));
         let id = id.ok_or_else(|| {
             refused(Reason::Invalid, "the batch's first change has no pane to guard")
         })?;
         check_guards(shared, &id, guards)?;
+        if first.pane().is_none() {
+            guarded = Some(id);
+        }
     }
     check(shared, state, changes)?;
     if crate::clock::machine_now() >= deadline {
         return Err(Ending::gave_up(Reason::Late));
     }
 
+    let committing = Committing { first, guarded: guarded.as_deref() };
     let mut altered = false;
     let mut run: Vec<(usize, &Change)> = Vec::new();
+    // A change that fails after an earlier one took effect ends the batch as having acted, so
+    // the operation is not tried again over what it already changed.
+    let after = |altered: bool, ending: Ending| if altered { partly(&ending) } else { ending };
     for (index, change) in changes.iter().enumerate() {
         if changes_state_alone(change) {
             run.push((index, change));
             continue;
         }
-        altered |= commit(shared, &run)?;
+        altered |= committing.commit(shared, &run).map_err(|ending| after(altered, ending))?;
         run.clear();
-        let ending =
-            layout_change(shared, change).map_err(|ending| numbered(index, change, ending))?;
+        let ending = layout_change(shared, change)
+            .map_err(|ending| after(altered, numbered(index, change, ending)))?;
         altered |= !ending.already;
     }
-    altered |= commit(shared, &run)?;
+    altered |= committing.commit(shared, &run).map_err(|ending| after(altered, ending))?;
     Ok(if altered { Ending::done() } else { Ending::done().again() })
+}
+
+/// An ending for a change that failed once earlier changes of its batch had taken effect.
+fn partly(ending: &Ending) -> Ending {
+    let why = layout::explanation(ending).to_string();
+    Ending::unknown(Reason::Interrupted)
+        .with(Detail::Explanation { message: format!("{why}; the changes before it took effect") })
 }
 
 /// Checks every change against the workspace as it stands, and has none of them take effect.
 /// The changes to the workspace's own state are rehearsed in order on a copy of it, so one that
-/// an earlier change in the batch makes possible is judged after that change.
+/// an earlier change in the batch makes possible is judged after that change. A `pane.move`
+/// changes layouts this check does not rehearse, so a zoom or a floating pane's bounds after one
+/// is judged as its change runs.
 fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<(), Ending> {
     let mut rehearsal = state.clone();
+    let mut moved = false;
     for (index, change) in changes.iter().enumerate() {
         let failed = |ending| numbered(index, change, ending);
         if changes_state_alone(change) {
@@ -125,24 +145,50 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             continue;
         }
         match change {
-            Change::TabRename { tab, .. } | Change::TabColor { tab, .. } => {
+            Change::TabRename { tab, .. } => known_tab(state, tab).map_err(failed)?,
+            Change::TabColor { tab, color } => {
                 known_tab(state, tab).map_err(failed)?;
+                if let Some(color) = color {
+                    zeno_core::color::parse_color_request(color)
+                        .map_err(|why| failed(refused(Reason::Invalid, why)))?;
+                }
             }
-            Change::TabZoom { tab, panes } => {
+            Change::TabZoom { tab, panes } if !moved => {
                 layout::zoomable(shared, state, tab, panes).map_err(failed)?;
             }
-            Change::TabUnzoom { tab } => {
+            Change::TabUnzoom { tab } if !moved => {
                 layout::zoomable(shared, state, tab, &[]).map_err(failed)?;
             }
-            Change::PaneFocus { pane }
-            | Change::PaneMove { pane, .. }
-            | Change::PaneSetRect { pane, .. } => {
+            Change::TabZoom { tab, .. } | Change::TabUnzoom { tab } => {
+                known_tab(state, tab).map_err(failed)?;
+            }
+            Change::PaneSetRect { pane, .. } => {
+                let target = pane_target(shared, state, pane).map_err(failed)?;
+                if !moved {
+                    floating(state, pane, &target).map_err(failed)?;
+                }
+            }
+            Change::PaneFocus { pane } | Change::PaneMove { pane, .. } => {
                 pane_target(shared, state, pane).map_err(failed)?;
+                moved |= matches!(change, Change::PaneMove { .. });
             }
             _ => unreachable!("validation lets only batchable changes through"),
         }
     }
     Ok(())
+}
+
+/// Whether `pane.set_rect` would find the pane floating, as it asks when it runs.
+fn floating(state: &WorkspaceState, pane: &str, target: &PaneTarget) -> Result<(), Ending> {
+    if target.quick_terminal {
+        return Err(refused(Reason::Cannot, "the quick terminal has its own panel"));
+    }
+    let over_a_window = state.float(Some(&target.owner.id), &PaneId::new(pane)).is_some();
+    if over_a_window || float::is_tab_float(&target.part, pane) {
+        Ok(())
+    } else {
+        Err(refused(Reason::Invalid, format!("pane {pane} is not floating")))
+    }
 }
 
 fn known_tab(state: &WorkspaceState, tab: &str) -> Result<(), Ending> {
@@ -152,33 +198,47 @@ fn known_tab(state: &WorkspaceState, tab: &str) -> Result<(), Ending> {
         .ok_or_else(|| refused(Reason::NoTab, format!("no window holds tab {tab}")))
 }
 
-/// Writes a run of changes to the workspace's own state in one commit, or none of them.
-fn commit(shared: &Shared, run: &[(usize, &Change)]) -> Result<bool, Ending> {
-    if run.is_empty() {
-        return Ok(false);
-    }
-    let mut failed = None;
-    let ending = update(shared, |_, state| {
-        let before = state.clone();
-        let mut changed = false;
-        for &(index, change) in run {
-            match apply(state, change) {
-                Ok(this) => changed |= this,
-                Err(why) => {
-                    *state = before;
-                    failed = Some((index, change));
-                    return Err(why);
+struct Committing<'a> {
+    first: &'a Change,
+    guarded: Option<&'a str>,
+}
+
+impl Committing<'_> {
+    /// Writes a run of changes to the workspace's own state in one commit, or none of them.
+    fn commit(&self, shared: &Shared, run: &[(usize, &Change)]) -> Result<bool, Ending> {
+        if run.is_empty() {
+            return Ok(false);
+        }
+        let mut failed = None;
+        let ending = update(shared, |_, state| {
+            if let Some(pane) = self.guarded
+                && guard_pane(state, self.first, None).as_deref() != Some(pane)
+            {
+                return Err(Refused::InvalidPlacement(
+                    "the guarded pane changed during the request".into(),
+                ));
+            }
+            let before = state.clone();
+            let mut changed = false;
+            for &(index, change) in run {
+                match apply(state, change) {
+                    Ok(this) => changed |= this,
+                    Err(why) => {
+                        *state = before;
+                        failed = Some((index, change));
+                        return Err(why);
+                    }
                 }
             }
+            Ok(changed)
+        });
+        match ending {
+            Ok(ending) => Ok(!ending.already),
+            Err(ending) => Err(match failed {
+                Some((index, change)) => numbered(index, change, ending),
+                None => ending,
+            }),
         }
-        Ok(changed)
-    });
-    match ending {
-        Ok(ending) => Ok(!ending.already),
-        Err(ending) => Err(match failed {
-            Some((index, change)) => numbered(index, change, ending),
-            None => ending,
-        }),
     }
 }
 

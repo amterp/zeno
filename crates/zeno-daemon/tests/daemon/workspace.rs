@@ -2636,8 +2636,51 @@ fn a_batch_with_one_bad_change_changes_nothing() {
     assert_eq!(missing_pane["outcome"], "refused", "{missing_pane}");
     assert_eq!(missing_pane["reason"], "no_pane");
 
+    let tiled_bounds = batch(
+        &mut control,
+        "tiled-bounds",
+        "{
+           { 'window.set_sidebar', 'window-1', shown = false },
+           { 'pane.set_rect', 'other-in-one', rect = { x = 0.1, y = 0.1, w = 0.5, h = 0.5 } },
+         }",
+    );
+    assert_eq!(
+        tiled_bounds["message"], "change 2 (pane.set_rect): pane other-in-one is not floating",
+        "{tiled_bounds}"
+    );
+
+    let bad_color = batch(
+        &mut control,
+        "bad-color",
+        "{ { 'window.set_sidebar', 'window-1', shown = false }, { 'tab.color', 'one', color = 'mauve' } }",
+    );
+    assert_eq!(bad_color["outcome"], "refused", "{bad_color}");
+    assert!(bad_color["message"].as_str().unwrap().starts_with("change 2 (tab.color)"));
+
     assert_eq!(get(&mut control), before);
     assert_eq!(eval(&mut control, "return zeno.tabs('window-1')[1].zoomed"), serde_json::json!([]));
+}
+
+#[test]
+fn a_batch_that_fails_after_a_change_took_effect_ends_as_having_acted() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    put(&mut control, "window-1", &["one", "two"]);
+
+    // The move takes the pane out of tab one, so the zoom after it finds no such tile there.
+    let ended = batch(
+        &mut control,
+        "move-then-zoom",
+        "{
+           { 'pane.move', 'other-in-one', tab = 'two', split = 'right' },
+           { 'tab.zoom', 'one', panes = { 'other-in-one' } },
+         }",
+    );
+    assert_eq!(ended["outcome"], "unknown", "{ended}");
+    assert_eq!(ended["reason"], "interrupted");
+    let message = ended["message"].as_str().unwrap();
+    assert!(message.starts_with("change 2 (tab.zoom)"), "{message}");
+    assert!(message.ends_with("the changes before it took effect"), "{message}");
 }
 
 #[test]

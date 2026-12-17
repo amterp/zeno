@@ -407,6 +407,11 @@ zeno = setmetatable_({
       end
       -- Each change is `{ verb, target, named options }`. The verb and target go by name so
       -- that Rust reads every change as one table of options.
+      local count = 0
+      for _ in pairs_(changes) do count = count + 1 end
+      if count ~= #changes then
+        error_("zeno.workspace.batch: expected a list of changes with no gaps or named keys", 2)
+      end
       local list = {}
       for index, change in ipairs_(changes) do
         if type_(change) ~= "table" then

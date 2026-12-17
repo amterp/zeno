@@ -231,9 +231,13 @@ impl Change {
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
             | Self::PaneSetRect { pane, .. } => pane.clone(),
-            Self::Batch { changes } => {
-                changes.iter().map(Self::target).collect::<Vec<_>>().join("\n")
-            }
+            // Each change's verb with its target, so that one operation name used for two
+            // different batches is two different works.
+            Self::Batch { changes } => changes
+                .iter()
+                .map(|change| format!("{} {}", change.verb(), change.target()))
+                .collect::<Vec<_>>()
+                .join("\n"),
         }
     }
 }
@@ -342,4 +346,23 @@ pub(crate) fn register(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Re
         located(lua, move |lua, ()| to_lua(lua, &this.world().workspace.displays))?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_batches_with_the_same_targets_and_different_verbs_are_different_work() {
+        let hide = Change::Batch {
+            changes: vec![Change::WindowSetSidebar {
+                window: "window-1".into(),
+                shown: false,
+                width_points: None,
+            }],
+        };
+        let focus =
+            Change::Batch { changes: vec![Change::WindowFocus { window: "window-1".into() }] };
+        assert_ne!(hide.target(), focus.target());
+    }
 }

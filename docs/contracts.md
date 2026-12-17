@@ -1012,12 +1012,16 @@ own call takes. It holds the verbs above except `window.new`, `window.close`, `t
 `tab.close` and another batch, since a later change could not name what those make. The
 workstation checks every change before any takes effect: it rehearses the changes to frames,
 sidebars, focus and tab order on a copy of the workspace, and checks that each tab, zoomed tile
-and pane exists. A batch with one bad change changes nothing, and its refusal begins
-`change N (verb):`. The changes then run in order. Each run of consecutive changes to frames,
-sidebars, focus and tab order is written in one commit, which the app receives as one workspace
-and lays out once. A zoom, name, color or pane move is written to the tab part of the machine
-holding it, as its single verb would be, so a link that fails partway can leave the changes before
-it in place. A guard on a batch is about the pane its first change is about.
+and pane exists, that a tab color is one a tab takes, and that `pane.set_rect` names a floating
+pane. A batch with one bad change changes nothing, and its refusal begins `change N (verb):`.
+The check does not rehearse `pane.move`, so a zoom or a `pane.set_rect` after one is judged when
+it runs. The changes run in order. Each run of consecutive changes to frames, sidebars, focus and
+tab order is written in one commit, which the app receives as one workspace and lays out once. A
+zoom, name, color or pane move is written to the tab part of the machine holding it, as its single
+verb would be. A change that fails after an earlier one took effect, such as one whose link
+dropped, ends the batch `unknown` with `interrupted`, so the operation is not tried again. A guard
+on a batch is about the pane its first change is about, and a commit refuses if that pane is no
+longer the one the guard was checked against.
 
 `tab.reorder` accepts one of `before`, `after`, or a one-based final `index`. An omitted selector
 appends. An omitted destination window uses the tab's current holder. Reordering within the same
