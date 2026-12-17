@@ -109,6 +109,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             announce_bootstrap(daemon, changes, unreadable);
             release_closed_forwards(daemon, None);
             super::link_rules::changed(daemon);
+            super::overlays::link_rules_changed();
         }
         Notice::Changed(change @ Change::PaneTitleChanged) => {
             return publish::publish_title_change(change.kind());
@@ -172,6 +173,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             report(daemon, &change);
             if change == Change::PluginLinkRulesChanged {
                 super::link_rules::changed(daemon);
+                super::overlays::link_rules_changed();
             }
         }
         Notice::Stale { detail } => announce_stale(daemon, detail),
@@ -250,6 +252,9 @@ fn announce_stale(daemon: &DaemonId, detail: String) {
     // not sent again.
     publish("stale");
     ssh_latency::disconnected(daemon);
+    // A daemon that is away cannot hear what happens to its overlays, and reattaching brings a
+    // fresh snapshot rather than what was clicked meanwhile.
+    super::overlays::detached(daemon);
 }
 
 fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize) {

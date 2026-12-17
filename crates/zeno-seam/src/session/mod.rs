@@ -68,6 +68,7 @@ pub(crate) mod canvas_navigation;
 pub(crate) mod conversation;
 pub(crate) mod copy_mode;
 mod intents;
+pub(crate) mod overlays;
 
 pub(crate) use intents::{
     Adoptees, Beside, Keyboard, NotAdopted, adopt_helpers, arrange_pane, callsign, close_tab,
@@ -563,6 +564,7 @@ pub(crate) fn reset() {
     *poison::lock(&SETTINGS, "daemon-settings") = None;
     problems::forget();
     ssh_latency::forget();
+    overlays::forget();
     starting_again::forget();
     telemetry::forget();
     telemetry_gather::forget();

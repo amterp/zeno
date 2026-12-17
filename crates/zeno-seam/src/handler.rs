@@ -301,7 +301,19 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     }
 
     let goes_to_a_tab = goes_to_a_tab(&payload);
+    // A person's gesture an observing overlay could credit, tagged before it runs so that what
+    // the window shows now, not after, decides which overlay it is for. Tagged in the window the
+    // person gestured in, which a request about another window's pane is not.
+    let began = match (&request.invocation, origin, &payload) {
+        (_, _, request::Payload::BeginShellAction(_)) | (None, ..) | (_, Origin::Socket, _) => None,
+        (Some(invocation), Origin::Window, payload) => {
+            session::overlays::gesture_began(resolved.from, invocation, payload)
+        }
+    };
     let response = match payload {
+        request::Payload::BeginShellAction(action) => {
+            session::overlays::begin_shell_action(resolved.to, request.invocation.as_ref(), &action)
+        }
         request::Payload::RunAction(asked)
             if origin == Origin::Socket && !asked.action.starts_with("core.") =>
         {
@@ -313,6 +325,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
             route(resolved.to, payload, &request.from_pane, request.keyboard_unless_moved_since)
         }
     };
+    if let Some(began) = began {
+        session::overlays::gesture_ended(resolved.to, &began, &response);
+    }
     // Somebody looking at one window went to a tab in another, so that window comes forward. A
     // request from a pane in the window it is about raises nothing: a script moving its own window's keyboard must not take
     // the screen from whatever is in front.
@@ -673,12 +688,15 @@ fn route(
                 by_hand: session::keyboard_moves_by_hand(),
             })),
         },
-        request::Payload::LayoutOverlays(_)
-        | request::Payload::OverlayResponse(_)
-        | request::Payload::ConfirmOverlayEffect(_)
-        | request::Payload::BeginShellAction(_)
-        | request::Payload::LinkMatchOverlay(_) => {
-            Response::failure("this build of Zeno does not serve overlays")
+        request::Payload::LayoutOverlays(asked) => session::overlays::layout(window, &asked),
+        request::Payload::OverlayResponse(asked) => session::overlays::respond(window, &asked),
+        request::Payload::ConfirmOverlayEffect(confirmed) => {
+            session::overlays::confirm_effect(window, &confirmed)
+        }
+        request::Payload::LinkMatchOverlay(asked) => session::overlays::link_match(window, &asked),
+        // Answered in `handle`, which holds the invocation it begins under.
+        request::Payload::BeginShellAction(action) => {
+            session::overlays::begin_shell_action(window, None, &action)
         }
         request::Payload::FocusHistory(walk) => focus_history(window, walk.forward),
         request::Payload::UpgradeZeno(_) => upgrade(window),
@@ -5163,6 +5181,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
+    session::overlays::configure(config.plugin_ui.clone());
     announce_pane_animation(config.animation);
     session::set_open_urls(config.open_urls);
     session::set_canvas_policy(config.canvas_policy);
@@ -5522,6 +5541,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
+    session::overlays::configure(config.plugin_ui.clone());
     session::set_open_urls(config.open_urls);
     if session::set_canvas_policy(config.canvas_policy) {
         session::refetch_policy_canvases();

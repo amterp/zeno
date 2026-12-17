@@ -1,13 +1,31 @@
-//! What only the window's shell may tell the core about overlays.
+//! Overlays a daemon publishes, through a window showing a real daemon's panes: what the window
+//! is told, where the core places each card, what reaches the publisher, and which of a person's
+//! gestures an observing card is credited with.
 //!
-//! Every pane can reach the command socket, so a program that could send these could credit
-//! itself with a person's gesture, answer a card as the person, or say what is on screen.
+//! The daemon's overlay stream is handed to the window directly (`zeno::testing::overlay_stream`)
+//! and what the window sends back is recorded in place of the daemon, so these tests pin the
+//! window's half. The panes, tabs, splits and focus are the real daemon's.
+
+use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    BeginShellAction, ConfirmOverlayEffect, HumanInput, HumanInvocation, LayoutOverlays,
-    LinkMatchOverlay, OverlayResponse, Request, Response, RunAction, request, response,
+    BeginShellAction, ConfirmOverlayEffect, Event, HumanInput, HumanInvocation, LayoutOverlays,
+    LinkMatchEnded, LinkMatchOverlay, LinkMatchStarted, OpenWindow, OverlayConfirmedEffect,
+    OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect,
+    OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged, Request, Response,
+    RunAction, Startup, event, link_match_overlay, overlay_response, request, response,
 };
+use zeno::testing::assert_ok;
+use zeno_core::overlay::{
+    self, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, Features, Limits, Scope,
+};
+use zeno_daemon_proto as daemon_proto;
+use zeno_daemon_proto::report_overlay::Report;
+use zeno_harness::requests::{create, in_new_tab, make, until_text};
+use zeno_harness::{Daemon, until};
+
+const INSTANCE: u64 = 7;
 
 fn from_the_socket(request: &Request) -> String {
     let replied = zeno::dispatch_from_socket(&request.encode_to_vec());
@@ -41,4 +59,420 @@ fn the_socket_cannot_mark_a_request_as_a_persons_gesture() {
         Some(HumanInvocation { id: "i1".into(), input: HumanInput::Keyboard.into() });
     let refused = from_the_socket(&asked);
     assert!(refused.contains("a person's own gesture"), "{refused}");
+}
+
+#[test]
+fn a_snapshot_tells_the_window_its_cards_and_a_layout_places_them() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("blocked", 1, &guide(None))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    let card = &changed.cards[0];
+    assert_eq!(card.id, card_id(1));
+    assert_eq!(card.target, "sidebar.row:local/p1");
+    assert_eq!(card.provenance, "tour on local");
+    assert_eq!(changed.targets[0].pane_id, "p1");
+
+    let placed = lay_out(&changed);
+    let placement = &placed.placements[0];
+    assert_eq!(placement.presentation(), OverlayPresentation::Shown);
+    assert_eq!(placement.rect.as_ref().map(|rect| rect.x_pt), Some(208.0));
+}
+
+#[test]
+fn a_layout_of_an_older_revision_places_nothing() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("blocked", 1, &guide(None))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    let mut stale = layout_request(&changed);
+    stale.revision = changed.revision + 1;
+    let answered = layout_answer(stale);
+    assert!(answered.placements.is_empty());
+}
+
+#[test]
+fn a_gap_in_the_stream_hides_the_daemons_cards_and_follows_it_again() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("blocked", 1, &guide(None))]);
+    until_changed(|changed| changed.cards.len() == 1);
+    zeno::testing::overlay_stream(
+        "local",
+        INSTANCE,
+        daemon_proto::OverlayStream {
+            stream_epoch: 1,
+            sequence: 3,
+            change: Some(daemon_proto::overlay_stream::Change::Upsert(Box::new(publication(
+                "build",
+                2,
+                &guide(None),
+            )))),
+        },
+    );
+    until_changed(|changed| changed.cards.is_empty());
+    assert_eq!(zeno::testing::overlay_traffic().follows, ["local"]);
+}
+
+#[test]
+fn what_the_person_does_with_a_card_reaches_its_publisher() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("blocked", 1, &guide(None))]);
+    until_changed(|changed| changed.cards.len() == 1);
+
+    assert_ok(&respond(
+        1,
+        overlay_response::Response::Presented(OverlayPresented {
+            visible: true,
+            because: OverlayVisibility::Unspecified.into(),
+        }),
+    ));
+    assert_ok(&respond(1, overlay_response::Response::Button("skip".into())));
+    let told = reports();
+    assert!(matches!(&told[0], Report::Visible(visible) if !visible.window.is_empty()), "{told:?}");
+    assert!(matches!(&told[1], Report::Button(button) if button.button == "skip"), "{told:?}");
+
+    let mut older = OverlayResponse {
+        card: card_id(1),
+        generation: 9,
+        response: Some(overlay_response::Response::Button("skip".into())),
+        ..OverlayResponse::default()
+    };
+    older.revision = 0;
+    assert!(is_failure(&dispatch(request::Payload::OverlayResponse(older))));
+    assert!(reports().is_empty(), "a response to another generation reaches nobody");
+}
+
+#[test]
+fn an_observed_split_is_credited_once_for_a_persons_gesture() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+
+    assert_made(&gesture("i1", split_right()));
+    let applied = applied_reports();
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0].invocation, "i1");
+    assert_eq!(applied[0].subject.as_ref().map(|pane| pane.pane.as_str()), Some("p1"));
+
+    // The second click of a double click splits again and earns nothing.
+    assert_made(&gesture("i2", split_right()));
+    assert!(applied_reports().is_empty());
+}
+
+#[test]
+fn a_split_nobody_gestured_is_never_credited() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+
+    // From the window but without an invocation, as a restore or a script's echo arrives.
+    assert_made(&dispatch(split_right()));
+    assert!(applied_reports().is_empty());
+}
+
+#[test]
+fn a_gesture_before_the_card_is_laid_out_earns_nothing() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    until_changed(|changed| changed.cards.len() == 1);
+    assert_made(&gesture("i1", split_right()));
+    assert!(applied_reports().is_empty(), "the card was never visible");
+}
+
+#[test]
+fn a_gesture_in_a_second_window_earns_nothing() {
+    let (_turn, daemon) = window_on_one_pane();
+    let opened = dispatch(request::Payload::OpenWindow(OpenWindow {
+        state_path: daemon.root().join("window-2.json").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }));
+    let Some(response::Payload::Opened(opened)) = opened.payload else {
+        panic!("opening a second window answered {opened:?}");
+    };
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+
+    let mut elsewhere = Request::new(split_right()).for_window(opened.window);
+    elsewhere.invocation =
+        Some(HumanInvocation { id: "i1".into(), input: HumanInput::Menu.into() });
+    let _ = answer(&elsewhere);
+    assert!(applied_reports().is_empty());
+}
+
+#[test]
+fn a_reconnected_daemons_cards_credit_nothing_until_shown_again() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+
+    zeno::testing::overlays_detached("local");
+    until_changed(|changed| changed.cards.is_empty());
+    snapshot(2, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    until_changed(|changed| changed.cards.len() == 1);
+    assert_made(&gesture("i1", split_right()));
+    assert!(applied_reports().is_empty(), "nothing is visible until the shell lays it out again");
+}
+
+#[test]
+fn the_omni_bar_is_credited_only_once_the_shell_confirms_it_in_the_same_window() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("omni_bar.opened")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+
+    assert_ok(&gesture(
+        "i1",
+        request::Payload::BeginShellAction(BeginShellAction { action: "core.omni_bar".into() }),
+    ));
+    assert!(applied_reports().is_empty(), "begun, not yet confirmed");
+    let confirm = |invocation: &str| {
+        dispatch(request::Payload::ConfirmOverlayEffect(ConfirmOverlayEffect {
+            effect: OverlayConfirmedEffect::OmniBarOpened.into(),
+            invocation: invocation.into(),
+        }))
+    };
+    assert_ok(&confirm("never-begun"));
+    assert!(applied_reports().is_empty());
+    assert_ok(&confirm("i1"));
+    assert_eq!(applied_reports().len(), 1);
+    assert_ok(&confirm("i1"));
+    assert!(applied_reports().is_empty(), "confirmed once");
+}
+
+#[test]
+fn a_link_match_against_old_rules_is_refused_and_ending_an_unknown_one_is_quiet() {
+    let (_turn, _daemon) = window_on_one_pane();
+    let started = dispatch(request::Payload::LinkMatchOverlay(LinkMatchOverlay {
+        handle: "h1".into(),
+        change: Some(link_match_overlay::Change::Started(LinkMatchStarted {
+            daemon_id: "local".into(),
+            pane_id: "p1".into(),
+            revision: 999,
+            rule: "issue".into(),
+            matched: None,
+        })),
+    }));
+    assert!(is_failure(&started), "{started:?}");
+    assert_ok(&dispatch(request::Payload::LinkMatchOverlay(LinkMatchOverlay {
+        handle: "h1".into(),
+        change: Some(link_match_overlay::Change::Ended(LinkMatchEnded::default())),
+    })));
+}
+
+// --- the window and its daemon -------------------------------------------------------------
+
+static CHANGED: Mutex<Vec<OverlaysChanged>> = Mutex::new(Vec::new());
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which is
+    // the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::OverlaysChanged(changed)) = event.payload {
+        CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(changed);
+    }
+}
+
+/// A window showing the daemon's one pane, p1, with overlay traffic recorded.
+fn window_on_one_pane() -> (zeno::testing::Turn, Daemon) {
+    let turn = zeno::testing::fresh_session();
+    CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    zeno::testing::record_overlay_traffic();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_text(&mut control, "p1", "$");
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    (turn, daemon)
+}
+
+fn until_changed(holds: impl Fn(&OverlaysChanged) -> bool) -> OverlaysChanged {
+    let last = || CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().cloned();
+    until(
+        "the window to be told its overlays",
+        || last().is_some_and(|changed| holds(&changed)),
+        || format!("it was last told {:?}", last()),
+    );
+    last().expect("checked above")
+}
+
+fn card_id(generation: u64) -> String {
+    overlay::CardId { daemon: "local".into(), instance: INSTANCE, generation }.to_string()
+}
+
+/// A guide beside p1's row in the agent list.
+fn guide(observe: Option<&str>) -> Draft {
+    Draft {
+        at: DraftAnchor {
+            role: "sidebar.row".into(),
+            daemon: Some("local".into()),
+            pane: Some("p1".into()),
+            side: Some("right".into()),
+            ..DraftAnchor::default()
+        },
+        observe: observe.map(str::to_string),
+        card: Some(DraftCard {
+            body: Some(DraftBody { text: Some("Select the row".into()), markdown: None }),
+            actions: vec![DraftButton { id: "skip".into(), label: "Skip".into() }],
+            ..DraftCard::default()
+        }),
+        ..Draft::default()
+    }
+}
+
+fn publication(key: &str, generation: u64, draft: &Draft) -> daemon_proto::OverlayPublication {
+    let limits = Limits::default();
+    let context =
+        overlay::Context { scope: Scope::Workstation, features: Features::all(), limits: &limits };
+    let spec = overlay::validate(key, draft, &context).expect("a valid overlay");
+    daemon_proto::OverlayPublication {
+        key: key.into(),
+        generation,
+        publisher: Some(daemon_proto::OverlayPublisher {
+            identity: Some(daemon_proto::overlay_publisher::Identity::Plugin(
+                daemon_proto::OverlayPlugin { name: "tour".into(), source: "builtin".into() },
+            )),
+            epoch: 1,
+        }),
+        spec: Some(daemon_proto::overlay::to_wire(&spec)),
+        answerable: true,
+    }
+}
+
+fn snapshot(epoch: u64, publications: Vec<daemon_proto::OverlayPublication>) {
+    zeno::testing::overlay_stream(
+        "local",
+        INSTANCE,
+        daemon_proto::OverlayStream {
+            stream_epoch: epoch,
+            sequence: 1,
+            change: Some(daemon_proto::overlay_stream::Change::Snapshot(
+                daemon_proto::OverlaySnapshot { publications },
+            )),
+        },
+    );
+}
+
+/// A layout pass with every target visible as p1's row and every card measured.
+fn layout_request(changed: &OverlaysChanged) -> LayoutOverlays {
+    LayoutOverlays {
+        revision: changed.revision,
+        layout_epoch: 1,
+        safe_rect: Some(OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 }),
+        targets: changed
+            .targets
+            .iter()
+            .map(|target| OverlayTargetGeometry {
+                id: target.id.clone(),
+                visibility: OverlayVisibility::Visible.into(),
+                visible_rect: Some(OverlayRect {
+                    x_pt: 0.0,
+                    y_pt: 100.0,
+                    width_pt: 200.0,
+                    height_pt: 24.0,
+                }),
+            })
+            .collect(),
+        measured: changed
+            .cards
+            .iter()
+            .map(|card| OverlayMeasuredCard {
+                id: card.id.clone(),
+                width_pt: 240.0,
+                height_pt: 80.0,
+            })
+            .collect(),
+        backing_scale: 2.0,
+        ..LayoutOverlays::default()
+    }
+}
+
+fn layout_answer(asked: LayoutOverlays) -> OverlayLayout {
+    match dispatch(request::Payload::LayoutOverlays(asked)).payload {
+        Some(response::Payload::OverlayLayout(layout)) => layout,
+        other => panic!("a layout pass was answered {other:?}"),
+    }
+}
+
+fn lay_out(changed: &OverlaysChanged) -> OverlayLayout {
+    let placed = layout_answer(layout_request(changed));
+    assert!(
+        placed
+            .placements
+            .iter()
+            .all(|placement| placement.presentation() == OverlayPresentation::Shown),
+        "{placed:?}"
+    );
+    placed
+}
+
+fn respond(generation: u64, response: overlay_response::Response) -> Response {
+    dispatch(request::Payload::OverlayResponse(OverlayResponse {
+        card: card_id(generation),
+        generation,
+        response: Some(response),
+        ..OverlayResponse::default()
+    }))
+}
+
+fn split_right() -> request::Payload {
+    request::Payload::RunAction(RunAction {
+        action: "core.split_right".into(),
+        pane: "p1".into(),
+        daemon_id: "local".into(),
+        ..RunAction::default()
+    })
+}
+
+/// `payload` as a person's keystroke sends it.
+fn gesture(invocation: &str, payload: request::Payload) -> Response {
+    let mut asked = Request::new(payload);
+    asked.invocation =
+        Some(HumanInvocation { id: invocation.into(), input: HumanInput::Keyboard.into() });
+    answer(&asked)
+}
+
+fn reports() -> Vec<Report> {
+    zeno::testing::overlay_traffic()
+        .reports
+        .into_iter()
+        .filter_map(|(_, report)| report.report)
+        .collect()
+}
+
+fn applied_reports() -> Vec<daemon_proto::OverlayApplied> {
+    reports()
+        .into_iter()
+        .filter_map(|report| match report {
+            Report::Applied(applied) => Some(applied),
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_made(response: &Response) {
+    assert!(
+        matches!(response.payload, Some(response::Payload::Made(_) | response::Payload::Ok(_))),
+        "the split answered {response:?}"
+    );
+}
+
+fn is_failure(response: &Response) -> bool {
+    matches!(response.payload, Some(response::Payload::Failure(_)))
+}
+
+fn dispatch(payload: request::Payload) -> Response {
+    answer(&Request::new(payload))
+}
+
+fn answer(request: &Request) -> Response {
+    let reply = zeno::dispatch(&request.encode_to_vec());
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }

@@ -242,3 +242,55 @@ impl Turn {
         session::reset();
     }
 }
+
+/// What the window told daemons about their overlays, in order, once
+/// [`record_overlay_traffic`] has been called.
+#[derive(Debug, Default)]
+pub struct OverlayTraffic {
+    /// Each report, with the daemon it went to.
+    pub reports: Vec<(String, zeno_daemon_proto::ReportOverlay)>,
+    /// Each daemon asked to send its overlays again.
+    pub follows: Vec<String>,
+}
+
+static OVERLAY_TRAFFIC: Mutex<OverlayTraffic> =
+    Mutex::new(OverlayTraffic { reports: Vec::new(), follows: Vec::new() });
+
+#[derive(Debug)]
+struct Recorder;
+
+impl session::overlays::DaemonOverlays for Recorder {
+    fn follow(&self, daemon: &DaemonId, _foreground: bool) {
+        lock_traffic().follows.push(daemon.to_string());
+    }
+
+    fn report(&self, daemon: &DaemonId, report: zeno_daemon_proto::ReportOverlay) {
+        lock_traffic().reports.push((daemon.to_string(), report));
+    }
+}
+
+fn lock_traffic() -> MutexGuard<'static, OverlayTraffic> {
+    OVERLAY_TRAFFIC.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Sends what the window tells daemons about overlays to a record the test reads with
+/// [`overlay_traffic`], in place of the daemons.
+pub fn record_overlay_traffic() {
+    *lock_traffic() = OverlayTraffic::default();
+    session::overlays::connect(std::sync::Arc::new(Recorder));
+}
+
+/// Takes what the window has told daemons about overlays since the last call.
+pub fn overlay_traffic() -> OverlayTraffic {
+    std::mem::take(&mut *lock_traffic())
+}
+
+/// Hands the window one message of `daemon`'s overlay stream, as following it would.
+pub fn overlay_stream(daemon: &str, instance: u64, stream: zeno_daemon_proto::OverlayStream) {
+    session::overlays::received(&DaemonId::new(daemon), instance, stream);
+}
+
+/// `daemon` stopped answering, as far as its overlays go.
+pub fn overlays_detached(daemon: &str) {
+    session::overlays::detached(&DaemonId::new(daemon));
+}

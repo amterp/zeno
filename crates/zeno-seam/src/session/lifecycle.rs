@@ -138,7 +138,7 @@ pub(crate) fn open(window: WindowId) -> Result<(), String> {
 /// comes back to what was on screen when it closed rather than the last arrangement that happened
 /// to differ.
 pub(crate) fn close_window(window: WindowId) {
-    {
+    let name = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
         if !session.windows[window].is_open() {
@@ -156,8 +156,10 @@ pub(crate) fn close_window(window: WindowId) {
             session.front = session.front_after_closing(window);
         }
         log::info("window.closed", fields! { "window" => name.to_string() });
-    }
+        name
+    };
     super::copy_mode::clear_window(window);
+    super::overlays::window_closed(name.as_str());
     publish("window_closed");
 }
 

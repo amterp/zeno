@@ -888,6 +888,7 @@ pub(super) fn publish(cause: &str) {
     read_what_is_looked_at();
     announce_asking();
     banners::announce();
+    super::overlays::refresh();
     move_departed_parts();
 }
 
