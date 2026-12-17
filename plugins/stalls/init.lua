@@ -302,6 +302,8 @@ zeno.watch_panes({
   "pane.state", "pane.parent", "pane.changed", "person.reach",
 }, { owned = true, state = "waiting" }, watch_wait)
 
+local RESTART = "Restart it"
+
 -- A crashed helper is its parent's to hear about, as a helper's long wait is. The settle lets a
 -- machine that is shutting down, which ends every agent with a signal, go without a notice each.
 local function watch_crash(pane)
@@ -320,11 +322,25 @@ local function watch_crash(pane)
   local body = draft(known, notice.crashed, pane, now_ms)
   ui.banner{
     about = pane, body = body, operation = operation, retry_after = "5s",
+    options = crash.resumes and { RESTART } or nil,
     expect = pane:expect("state"),
     data = { log = "crash_told", fields = { pane = pane.pane }, body = body,
-             uncertain = uncertain(known) },
+             uncertain = uncertain(known), crash = crash.number },
   }
 end
+
+-- Only while the pane is still in the crash its banner told of: an agent somebody restarted
+-- since, or that crashed again, is not the one the person asked about.
+zeno.on("banner.answered", function(ev)
+  local data = ev.data
+  if ev.answer ~= RESTART or not data or data.log ~= "crash_told" then return end
+  local pane = zeno.pane(ev.pane)
+  if not pane or not pane.crash or pane.crash.number ~= data.crash then return end
+  zeno.pane.restart(pane.pane, {
+    operation = "restart:" .. pane.pane .. ":" .. data.crash,
+    expect = pane:expect("state"),
+  })
+end)
 
 zeno.watch_panes({
   "pane.state", "pane.parent", "pane.changed", "person.reach",

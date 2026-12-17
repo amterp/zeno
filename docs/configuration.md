@@ -1090,7 +1090,9 @@ same facts a helper's parent gets (`zeno docs window` says what counts as a cras
 waits `crash_settle`, `"10s"` by default, so that a pane somebody types into or starts an agent in
 straight away raises none, and then up to a minute for a crash report or core dump if Zeno is
 looking for one.
-Nothing restarts the agent: the notice names Restart Agent and `zeno pane restart`.
+Nothing restarts the agent unasked: when its session can be resumed, the notice offers a Restart
+it button, which restarts it only while the pane is still crashed, and names Restart Agent and
+`zeno pane restart` as well.
 `notify_crash = false` turns it off, per pane as `notify_long_wait` is.
 
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
