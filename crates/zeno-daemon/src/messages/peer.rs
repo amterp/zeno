@@ -923,7 +923,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
             Some(Frame::TabMetadata(tab)) => link.receive_tab(tab),
-            Some(Frame::SenderClosed(closed)) => sender_closed(shared, link, closed),
+            Some(Frame::SenderClosed(closed)) => sender_closed(shared, link, &closed),
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, link, frame);
             }
@@ -951,7 +951,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
     }
 }
 
-fn sender_closed(shared: &Shared, link: &Link, closed: proto::PeerSenderClosed) {
+fn sender_closed(shared: &Shared, link: &Link, closed: &proto::PeerSenderClosed) {
     if zeno_msg::split_machine(&closed.pane).is_some()
         || crate::session::valid_name("pane", &closed.pane).is_err()
     {

@@ -771,8 +771,8 @@ fn tell_parent_elsewhere(
         };
         if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
-            let busy = match group {
-                Some(group) => super::busy::member_there(shared, there, &group).map(|member| {
+            let busy = if let Some(group) = group {
+                super::busy::member_there(shared, there, &group).map(|member| {
                     let panes = Panes::of(shared);
                     let messages = shared.messages();
                     let service = &messages.service;
@@ -786,17 +786,10 @@ fn tell_parent_elsewhere(
                         delivery,
                         clock::now_ms(),
                     )
-                }),
-                None => {
-                    let delivery =
-                        shared.messages().service.group_defaults().resolve(None).delivery;
-                    super::busy::first_notice_busy(
-                        shared,
-                        &parent,
-                        &machine,
-                        delivery == Delivery::Now,
-                    )
-                }
+                })
+            } else {
+                let delivery = shared.messages().service.group_defaults().resolve(None).delivery;
+                super::busy::first_notice_busy(shared, &parent, &machine, delivery == Delivery::Now)
             };
             match busy {
                 Some(false) => {}
