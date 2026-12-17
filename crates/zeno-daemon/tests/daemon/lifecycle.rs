@@ -27,6 +27,33 @@ fn a_second_daemon_on_a_claimed_socket_leaves_the_first_serving() {
     daemon.connect();
 }
 
+#[test]
+fn startup_removes_only_stale_window_sockets_for_its_daemon() {
+    use std::os::unix::fs::symlink;
+    use std::os::unix::net::UnixListener;
+
+    let live = std::cell::RefCell::new(None);
+    let daemon = Daemon::start_with_home(&|home| {
+        let beside = home.parent().unwrap();
+        drop(UnixListener::bind(beside.join("window-daemon-wgone.sock")).unwrap());
+        drop(UnixListener::bind(beside.join("window-other-wgone.sock")).unwrap());
+        std::fs::write(beside.join("window-daemon-wnotes.sock"), "notes").unwrap();
+        symlink("window-other-wgone.sock", beside.join("window-daemon-wlink.sock")).unwrap();
+        live.replace(Some(UnixListener::bind(beside.join("window-daemon-wlive.sock")).unwrap()));
+    });
+    assert!(live.borrow().is_some());
+    let beside = daemon.root();
+    assert!(!beside.join("window-daemon-wgone.sock").exists(), "stale window socket survived");
+    for kept in [
+        "window-other-wgone.sock",
+        "window-daemon-wnotes.sock",
+        "window-daemon-wlink.sock",
+        "window-daemon-wlive.sock",
+    ] {
+        assert!(beside.join(kept).exists(), "removed {kept}");
+    }
+}
+
 /// Saying it is stopping before the first close, so a client can tell those closes from a tab
 /// or pane somebody closed: what it closes now it has written down to bring back.
 #[test]
