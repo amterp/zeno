@@ -1291,6 +1291,8 @@ pub(crate) struct TerminalPane {
     /// that agent leaves the pane. A wake reaches the session by it, through the command the
     /// agent's manifest names (`messages::command`).
     pub(crate) session_id: Option<String>,
+    /// The process group that reported the live session or inherited its resume.
+    pub(crate) session_group: Option<i32>,
     /// Whether the agent's harness has reported a prompt it accepted since the agent came to the
     /// pane, which is what lets a wake carry a message's text: only that word marks the message
     /// read. Forgotten when the agent leaves, and not handed over: a daemon that took the pane
@@ -1665,6 +1667,7 @@ impl Pane {
                 compaction_start_generation: None,
                 ready: crate::ready_line::Ready::default(),
                 session_id: None,
+                session_group: None,
                 confirms_prompts: false,
                 context_session: None,
                 heard_from: HashSet::new(),

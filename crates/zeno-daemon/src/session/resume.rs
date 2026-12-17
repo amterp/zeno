@@ -99,6 +99,7 @@ pub(super) fn agent_changing(
             // The agent a restart resumed. A harness that reports its session only at its first
             // prompt, as Codex does, runs this session unreported until then.
             terminal.session_id = Some(left.resume.session.clone());
+            terminal.session_group = terminal.io.foreground_group();
             terminal.resume = Some(left.resume);
         } else {
             resume_dropped(pane, &left.resume, RESUME_AGENT_STARTED);
@@ -250,6 +251,7 @@ fn agent_left(
     record.set_adapter(proto::Adapter::Unsaid);
     terminal.turns.reports_turns = false;
     terminal.session_id = None;
+    terminal.session_group = None;
     terminal.confirms_prompts = false;
     terminal.context_session = None;
     let ended_by_restart = terminal.io.discards().take_ended_by_restart();
@@ -345,9 +347,13 @@ impl Session {
             resume_dropped(&pane.record.pane, &left.resume, RESUME_FORGOTTEN);
         }
         let changed = terminal.session_id != id || forgotten.is_some();
+        let group = id.as_ref().and_then(|_| terminal.io.foreground_group());
+        let group_changed = group.is_some() && terminal.session_group != group;
+        terminal.session_group = group.or(terminal.session_group.filter(|_| id.is_some()));
         // The same session again is worth another try at its resume when the last one could not
-        // be built: the job was between processes, or its arguments would not read.
-        let already_held = !changed && (id.is_none() || terminal.resume.is_some());
+        // be built, or when a different process is now running it.
+        let already_held =
+            !changed && !group_changed && (id.is_none() || terminal.resume.is_some());
         if changed {
             log::debug(
                 "session.id.reported",
@@ -369,11 +375,12 @@ impl Session {
         if already_held {
             return None;
         }
-        let resume = id.as_deref().and_then(|session| self.resume_of(index, agent, session));
+        let resume =
+            id.as_deref().and_then(|session| self.resume_of(index, agent, session, group?));
         if let Some(session) = id.as_deref().filter(|_| resume.is_none()) {
             self.resume_missed(index, agent, session);
         }
-        if resume.is_some() || changed {
+        if resume.is_some() || changed || group_changed {
             self.resume_changed(index, resume);
         }
         Some(changed)
@@ -412,12 +419,18 @@ impl Session {
     /// Read now because a session is reported from inside the agent, so it is running; after a
     /// restart there is nothing left to read. None when the manifest does not say how, or the
     /// agent's process will not say what it was started with.
-    fn resume_of(&self, index: usize, agent: &str, session: &str) -> Option<persist::Resume> {
+    fn resume_of(
+        &self,
+        index: usize,
+        agent: &str,
+        session: &str,
+        group: i32,
+    ) -> Option<persist::Resume> {
         use zeno_detect::Processes as _;
         let manifests = self.detecting.manifests()?;
         let terminal = self.panes[index].body.terminal()?;
         let io = &terminal.io;
-        let group = u32::try_from(io.foreground_group()?).ok()?;
+        let group = u32::try_from(group).ok()?;
         let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
         let job = zeno_detect::System.job(shell, group)?;
         let (found, arguments) = zeno_detect::agent_arguments(&job, &manifests)?;
@@ -473,11 +486,24 @@ impl Session {
     /// job as it ended, so this does not wait to be told the agent left. The state file keeps
     /// the resume for its wait, as for any agent that left. A session reported since by another
     /// agent is not this one's and stays.
-    pub(crate) fn restart_untyped(&mut self, pane: &str, session: &str) {
+    pub(crate) fn restart_untyped(
+        &mut self,
+        pane: &str,
+        session: &str,
+        target: &restart::Live,
+        env: persist::Environment,
+    ) {
+        target.io.discards().set_ended_by_restart(false);
         let Some(index) = self.pane_index(pane) else { return };
+        let Some(terminal) = self.panes[index].body.terminal() else { return };
+        if !Arc::ptr_eq(&terminal.io, &target.io)
+            || terminal.session_group.is_some_and(|group| Some(group) != target.group)
+        {
+            return;
+        }
+        self.restarted_with(pane, env);
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        terminal.io.discards().set_ended_by_restart(false);
         if let Some(resume) = terminal.resume.take_if(|resume| resume.session == session) {
             let kept = RESUME_KEPT_AFTER_AGENT_LEFT;
             log::info(
@@ -499,6 +525,7 @@ impl Session {
         }
         if terminal.session_id.as_deref() == Some(session) {
             terminal.session_id = None;
+            terminal.session_group = None;
         }
         let dropped_first = terminal.ready.holds_first_prompt();
         if dropped_first {
