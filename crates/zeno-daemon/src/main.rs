@@ -80,8 +80,8 @@ mod writer;
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-use std::os::unix::net::UnixListener;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, Sender};
@@ -380,6 +380,7 @@ pub(crate) fn serve(
 ) -> Result<(), String> {
     ends_with::watch(stopping.clone())?;
     drops::Drops::beside(&shared.socket.path).start_sweeping();
+    sweep_window_sockets(&shared.socket.path);
     std::thread::Builder::new()
         .name("signals".to_string())
         .spawn(move || wait_for_signals(&signals, &stopping))
@@ -390,6 +391,41 @@ pub(crate) fn serve(
         .spawn(move || server::accept(&accepting))
         .map_err(|error| format!("could not start the accept thread: {error}"))?;
     Ok(())
+}
+
+fn sweep_window_sockets(socket: &Path) {
+    let Some(install) = socket.file_stem().and_then(std::ffi::OsStr::to_str) else { return };
+    let beside = socket.parent().filter(|path| !path.as_os_str().is_empty());
+    let Ok(entries) = std::fs::read_dir(beside.unwrap_or(Path::new("."))) else { return };
+    let Ok(probe) = UnixDatagram::unbound() else { return };
+    let prefix = format!("window-{install}-");
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .and_then(|name| name.strip_prefix(&prefix))
+            .and_then(|name| name.strip_suffix(".sock"))
+            .is_some_and(|window| !window.is_empty())
+        {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(before) = std::fs::symlink_metadata(&path) else { continue };
+        if !before.file_type().is_socket() {
+            continue;
+        }
+        // A live stream socket rejects a datagram by type, even when its accept queue is full.
+        if probe
+            .connect(&path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionRefused)
+            && std::fs::symlink_metadata(&path).is_ok_and(|after| {
+                after.file_type().is_socket()
+                    && (before.dev(), before.ino()) == (after.dev(), after.ino())
+            })
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Serves until told to stop, then closes every pane, unless they were handed to another
