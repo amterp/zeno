@@ -393,6 +393,42 @@ zeno = setmetatable_({
       opts.frame = plain(frame)
       return call("window.set_frame", window, opts)
     end,
+    set_sidebar = function(window, shown, opts)
+      opts = copied(opts, "zeno.window.set_sidebar")
+      opts.shown = shown
+      return call("window.set_sidebar", window, opts)
+    end,
+  },
+  workspace = {
+    batch = function(changes, opts)
+      opts = copied(opts, "zeno.workspace.batch")
+      if type_(changes) ~= "table" then
+        error_("zeno.workspace.batch: expected a list of changes", 2)
+      end
+      -- Each change is `{ verb, target, named options }`. The verb and target go by name so
+      -- that Rust reads every change as one table of options.
+      local list = {}
+      for index, change in ipairs_(changes) do
+        if type_(change) ~= "table" then
+          error_("zeno.workspace.batch: change " .. index .. " must be a table", 2)
+        end
+        local entry = {}
+        for key, value in pairs_(change) do
+          if key ~= 1 and key ~= 2 then entry[key] = plain(value) end
+        end
+        entry.verb = change[1]
+        local target = id_of(change[2])
+        local on_a_pane = type_(entry.verb) == "string" and entry.verb:sub(1, 5) == "pane."
+        if on_a_pane and type_(target) == "string" then
+          local named = raw.pane(target)
+          if named then target = named.pane end
+        end
+        entry.target = target
+        list[index] = entry
+      end
+      opts.changes = list
+      return call("workspace.batch", nil, opts)
+    end,
   },
   tabs = function(window) return readonly(raw.tabs(window), "workspace tabs") end,
   tab = {

@@ -150,6 +150,19 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
         Request::PaneSetRect(peer::PaneSetRect { pane, rect }) => {
             Change::PaneSetRect { pane, rect: rect.map_or_else(missing_rect, rect_from_wire) }
         }
+        Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points }) => {
+            Change::WindowSetSidebar { window, shown, width_points }
+        }
+        // A change this daemon cannot read stays in the batch as an empty batch, which no batch
+        // may hold, so the batch is refused whole rather than carried out without it.
+        Request::Batch(peer::WorkspaceBatch { changes }) => Change::Batch {
+            changes: changes
+                .into_iter()
+                .map(|verb| {
+                    verb.change.map_or_else(|| Change::Batch { changes: Vec::new() }, from_peer)
+                })
+                .collect(),
+        },
     }
 }
 
@@ -197,5 +210,48 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
         Change::PaneSetRect { pane, rect } => {
             Request::PaneSetRect(peer::PaneSetRect { pane, rect: Some(rect_to_wire(rect)) })
         }
+        Change::WindowSetSidebar { window, shown, width_points } => {
+            Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points })
+        }
+        Change::Batch { changes } => Request::Batch(peer::WorkspaceBatch {
+            changes: changes
+                .iter()
+                .map(|change| zeno_daemon_proto::WorkspaceVerb { change: Some(to_peer(change)) })
+                .collect(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_and_a_sidebar_cross_a_link_unchanged() {
+        let batch = Change::Batch {
+            changes: vec![
+                Change::TabZoom { tab: "one".into(), panes: vec!["a".into()] },
+                Change::WindowSetSidebar {
+                    window: "window-1".into(),
+                    shown: false,
+                    width_points: Some(300.0),
+                },
+                Change::WindowSetSidebar {
+                    window: "window-1".into(),
+                    shown: true,
+                    width_points: None,
+                },
+            ],
+        };
+        assert_eq!(from_peer(to_peer(&batch)), batch);
+    }
+
+    #[test]
+    fn a_change_a_daemon_cannot_read_leaves_a_batch_it_refuses() {
+        let unread = peer::Change::Batch(peer::WorkspaceBatch {
+            changes: vec![zeno_daemon_proto::WorkspaceVerb { change: None }],
+        });
+        let Change::Batch { changes } = from_peer(unread) else { panic!("not a batch") };
+        assert_eq!(changes, [Change::Batch { changes: Vec::new() }]);
     }
 }

@@ -5430,6 +5430,12 @@ message WorkspaceVerb {
     WindowTarget window_focus = 22;
     WindowSetFrame window_set_frame = 23;
     PaneSetRect pane_set_rect = 24;
+    // Since 1.26.
+    WindowSetSidebar window_set_sidebar = 25;
+    // Since 1.26. Changes the workstation carries out as one try (`workspace.batch`): each is
+    // checked before any takes effect, and a run of changes to the workspace's own state is
+    // written in one commit.
+    WorkspaceBatch batch = 26;
   }
 
   message TabNew {
@@ -5506,6 +5512,20 @@ message WorkspaceVerb {
     double width_points = 4;
     double height_points = 5;
     optional string display = 6;
+  }
+
+  // Since 1.26. Shows or hides a window's sidebar.
+  message WindowSetSidebar {
+    string window = 1;
+    bool shown = 2;
+    // Absent keeps the width the sidebar has.
+    optional double width_points = 3;
+  }
+
+  // Since 1.26. A batch holds no batch, and none of `window_new`, `window_close`, `tab_new` or
+  // `tab_close`.
+  message WorkspaceBatch {
+    repeated WorkspaceVerb changes = 1;
   }
 }
 

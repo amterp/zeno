@@ -61,6 +61,10 @@ pub(super) fn perform(
                 )
             })
         }
+        Change::WindowSetSidebar { window, shown, width_points } => update(shared, |_, state| {
+            guard(state)?;
+            state.set_sidebar(&WindowName::new(window), *shown, *width_points)
+        }),
         _ => unreachable!("only window changes reach this worker"),
     }
 }

@@ -365,6 +365,42 @@ pub(super) fn repair_departure(
     Ok(())
 }
 
+/// Whether `tab` could be zoomed on `panes` now, changing nothing: what `workspace.batch` asks
+/// of a zoom before any of its changes take effect.
+pub(super) fn zoomable(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    panes: &[String],
+) -> Result<(), Ending> {
+    let copies = tab_parts(shared, state, tab)?;
+    let (parts, settled) = parts(&copies);
+    let merged = spanning::merge(&parts, &settled)
+        .ok_or_else(|| refused(Reason::NoTab, format!("tab {tab} has no layout")))?;
+    tiled(tab, &parts, &merged, panes).map(drop)
+}
+
+/// The tiles of `tab`, once every pane in `panes` is found among them.
+fn tiled<'a>(
+    tab: &str,
+    parts: &[Part],
+    merged: &'a spanning::Merged,
+    panes: &[String],
+) -> Result<Vec<&'a PaneId>, Ending> {
+    let tiles = merged
+        .tree
+        .iter()
+        .flat_map(spanning::SpanNode::leaves)
+        .map(|(pane, _)| pane)
+        .collect::<Vec<_>>();
+    for pane in panes.iter().map(PaneId::new) {
+        if !tiles.contains(&&pane) || !spanning::held(parts, &pane) {
+            return Err(refused(Reason::Invalid, format!("pane {pane} is not tiled in tab {tab}")));
+        }
+    }
+    Ok(tiles)
+}
+
 fn zoom(
     shared: &Shared,
     state: &WorkspaceState,
@@ -375,18 +411,8 @@ fn zoom(
     let (parts, settled) = parts(&copies);
     let merged = spanning::merge(&parts, &settled)
         .ok_or_else(|| refused(Reason::NoTab, format!("tab {tab} has no layout")))?;
-    let tiles = merged
-        .tree
-        .iter()
-        .flat_map(spanning::SpanNode::leaves)
-        .map(|(pane, _)| pane)
-        .collect::<Vec<_>>();
+    let tiles = tiled(tab, &parts, &merged, panes)?;
     let panes: Vec<_> = panes.iter().map(PaneId::new).collect();
-    for pane in &panes {
-        if !tiles.contains(&pane) || !spanning::held(&parts, pane) {
-            return Err(refused(Reason::Invalid, format!("pane {pane} is not tiled in tab {tab}")));
-        }
-    }
     let zoomed = zeno_core::zoom::normalize_zoom(panes, tiles);
     if copies.len() == 1 && !copies[0].part.copy.has_foreign() {
         let Some(anchor) = merged

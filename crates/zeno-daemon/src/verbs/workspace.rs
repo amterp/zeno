@@ -1,3 +1,4 @@
+mod batch;
 mod float;
 mod layout;
 mod window;
@@ -206,6 +207,9 @@ fn perform(
 ) -> Result<Ending, Ending> {
     let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
     validate(change)?;
+    if let Change::Batch { changes } = change {
+        return batch::perform(shared, &state, changes, guards, deadline);
+    }
     let pane = change.pane().map(|pane| pane_target(shared, &state, pane)).transpose()?;
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     // Named here because resolving it takes the session's lock, which `update` holds when the
@@ -231,7 +235,8 @@ fn perform(
         Change::WindowNew { .. }
         | Change::WindowClose { .. }
         | Change::WindowFocus { .. }
-        | Change::WindowSetFrame { .. } => {
+        | Change::WindowSetFrame { .. }
+        | Change::WindowSetSidebar { .. } => {
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
             window::perform(shared, &state, change, |state| {
                 revalidate_guard(state, change, machine, before.as_deref(), guarded)
@@ -294,6 +299,13 @@ fn validate(change: &Change) -> Result<(), Ending> {
             named("window", window)?;
             optional("display", display.as_ref())?;
         }
+        Change::WindowSetSidebar { window, width_points, .. } => {
+            named("window", window)?;
+            if width_points.is_some_and(|width| !width.is_finite() || width <= 0.0) {
+                return Err(refused(Reason::Invalid, "a sidebar width must be a positive number"));
+            }
+        }
+        Change::Batch { changes } => batch::validate(changes)?,
         Change::TabNew { window, machine, directory, pane, .. } => {
             optional("window", window.as_ref())?;
             optional("machine", machine.as_ref())?;
@@ -377,7 +389,9 @@ fn guard_pane(
         Change::WindowNew { tab: None, .. } => return keyboard(None),
         Change::WindowClose { window }
         | Change::WindowFocus { window }
-        | Change::WindowSetFrame { window, .. } => return keyboard(Some(window)),
+        | Change::WindowSetFrame { window, .. }
+        | Change::WindowSetSidebar { window, .. } => return keyboard(Some(window)),
+        Change::Batch { changes } => return guard_pane(state, changes.first()?, machine),
         Change::WindowNew { tab: Some(tab), .. } => TabId::new(tab),
         _ => TabId::new(change.target()),
     };

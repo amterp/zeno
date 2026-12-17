@@ -666,6 +666,8 @@ end)
             frame: None,
             display: None,
             full_screen: false,
+            sidebar: true,
+            sidebar_width_points: Some(220.0),
             floating: vec![
                 WindowFloat {
                     pane: wf_back.id,
@@ -926,5 +928,115 @@ fn malformed_float_options_raise_without_submitting_an_intent() {
     assert!(said[5].contains("`w`"), "{said:?}");
     assert!(said[6].contains("`minimized`"), "{said:?}");
     assert!(said[7].contains("`scope`"), "{said:?}");
+    assert!(asked(&bench).is_empty());
+}
+
+#[test]
+fn a_window_reads_its_sidebar_and_sets_it_with_its_own_verb() {
+    use zeno_lua::workspace::{Change, Window, Workspace};
+
+    let mut bench = Bench::running(
+        "zeno.action('flip', { title = 'Flip' }, function()
+           local window = zeno.window.focused()
+           zeno.window.set_sidebar(window.id, not window.sidebar, { width_points = 300 })
+           return tostring(window.sidebar) .. ' ' .. tostring(window.sidebar_width_points)
+         end)",
+    );
+    bench.host.recorded().world.workspace = Workspace {
+        windows: vec![Window {
+            id: "window-1".into(),
+            title: None,
+            open: true,
+            active_tab: None,
+            frame: None,
+            display: None,
+            full_screen: false,
+            sidebar: true,
+            sidebar_width_points: Some(260.0),
+            floating: Vec::new(),
+            tabs: Vec::new(),
+        }],
+        focused_window: Some("window-1".into()),
+        ..Workspace::default()
+    };
+    let outcome = bench.runtime.run_action("subject.flip", &Call::from(Caller::Cli));
+    assert_eq!(outcome.stdout.trim(), "true 260.0", "{outcome:?}");
+    let intents = asked(&bench);
+    assert!(
+        matches!(intents.as_slice(), [Intent::Workspace { change: Change::WindowSetSidebar {
+            window, shown: false, width_points: Some(width) }, .. }]
+            if window == "window-1" && width.to_bits() == 300.0_f64.to_bits()),
+        "{intents:?}"
+    );
+}
+
+#[test]
+fn a_batch_is_one_intent_holding_its_changes_in_order() {
+    use zeno_lua::workspace::Change;
+
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function(ev)
+           zeno.workspace.batch({
+             { 'tab.zoom', 'second', panes = { ev.pane } },
+             { 'window.set_frame', 'window-2', frame = { x = 0, y = 25, w = 1600, h = 900 } },
+             { 'window.set_sidebar', 'window-2', shown = false },
+             { 'pane.focus', 'otter' },
+             { 'tab.reorder', 'second', placement = { index = 1 } },
+           }, { operation = 'pop' })
+         end)",
+    );
+    bench.pane("otter");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let intents = asked(&bench);
+    let [Intent::Workspace { change: Change::Batch { changes }, .. }] = intents.as_slice() else {
+        panic!("not one batch: {intents:?}");
+    };
+    let words: Vec<_> = changes.iter().map(|change| change.verb().as_str()).collect();
+    assert_eq!(
+        words,
+        ["tab.zoom", "window.set_frame", "window.set_sidebar", "pane.focus", "tab.reorder"]
+    );
+    assert!(matches!(&changes[0], Change::TabZoom { tab, panes }
+        if tab == "second" && panes == &["id-otter".to_string()]));
+    assert!(matches!(
+        &changes[2],
+        Change::WindowSetSidebar { shown: false, width_points: None, .. }
+    ));
+    assert!(matches!(&changes[3], Change::PaneFocus { pane } if pane == "id-otter"));
+    assert!(matches!(&changes[4], Change::TabReorder { index: Some(1), .. }));
+    assert_eq!(intents[0].name(), "workspace.batch");
+}
+
+#[test]
+fn a_malformed_batch_raises_without_submitting_anything() {
+    let mut bench = Bench::running(
+        "local function raised(...) local ok, problem = pcall(zeno.workspace.batch, ...) return tostring(problem) end
+         zeno.action('wrong', { title = 'Wrong' }, function()
+           return table.concat({
+             raised({}),
+             raised({ { 'tab.close', 'second' } }),
+             raised({ { 'tab.focus', 'second' }, { 'window.set_sidebar', 'window-1', shown = false, colour = 'x' } }),
+             raised({ { 'window.set_sidebar', 'window-1' } }),
+             raised({ { 'tab.focus', 'second' }, 'nope' }),
+             raised({ { 'window.set_sidebar', 'window-1', shown = true, width_points = -4 } }),
+             raised({ { 'workspace.batch' } }),
+             raised('nope'),
+           }, '\\n')
+         end)",
+    );
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let said: Vec<&str> = outcome.stdout.lines().collect();
+    assert_eq!(said.len(), 8, "{outcome:?}");
+    assert!(said[0].contains("at least one change"), "{said:?}");
+    assert!(said[1].contains("change 1: `tab.close` cannot be batched"), "{said:?}");
+    assert!(
+        said[2].contains("change 2 (window.set_sidebar): `colour` is not an option"),
+        "{said:?}"
+    );
+    assert!(said[3].contains("say true or false"), "{said:?}");
+    assert!(said[4].contains("change 2 must be a table"), "{said:?}");
+    assert!(said[5].contains("`width_points` must be a positive number"), "{said:?}");
+    assert!(said[6].contains("`workspace.batch` cannot be batched"), "{said:?}");
+    assert!(said[7].contains("expected a list of changes"), "{said:?}");
     assert!(asked(&bench).is_empty());
 }

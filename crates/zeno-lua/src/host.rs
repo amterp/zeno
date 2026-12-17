@@ -1369,11 +1369,32 @@ impl Intent {
                 // Two verbs share a variant, told apart by a flag, so the variant's own tag
                 // would call `hide` and `show` both `hidden`.
                 fields.insert("intent".to_string(), Json::String(self.name().to_string()));
+                if let Intent::Workspace {
+                    change: crate::workspace::Change::Batch { changes },
+                    ..
+                } = self
+                {
+                    fields.insert(
+                        "changes".to_string(),
+                        Json::Array(changes.iter().map(|change| batched(change).into()).collect()),
+                    );
+                }
                 fields
             }
             _ => JsonMap::new(),
         }
     }
+}
+
+/// One change of a batch as the plugin wrote it: its verb's word and its fields.
+fn batched(change: &crate::workspace::Change) -> JsonMap {
+    let mut fields = match serde_json::to_value(change) {
+        Ok(Json::Object(fields)) => fields,
+        _ => JsonMap::new(),
+    };
+    fields.retain(|name, value| !value.is_null() && name != "verb");
+    fields.insert("verb".to_string(), Json::String(change.verb().as_str().to_string()));
+    fields
 }
 
 /// How a call of a verb stands as it returns (`docs/contracts.md`, section 5.4).
@@ -1422,6 +1443,8 @@ impl Bound {
                 | Verb::WindowClose
                 | Verb::WindowFocus
                 | Verb::WindowSetFrame
+                | Verb::WindowSetSidebar
+                | Verb::WorkspaceBatch
                 | Verb::TabNew
                 | Verb::TabFocus
                 | Verb::TabReorder

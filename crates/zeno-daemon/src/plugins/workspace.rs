@@ -60,6 +60,12 @@ fn window(
         frame: recorded_frame(window).map(frame),
         display: window.display_id.clone(),
         full_screen: window.presentation.as_ref().is_some_and(|p| p.full_screen),
+        sidebar: window.presentation.as_ref().is_some_and(|p| p.sidebar),
+        sidebar_width_points: window
+            .presentation
+            .as_ref()
+            .map(|p| p.sidebar_width_points)
+            .filter(|width| *width > 0.0),
         floating,
         tabs: window
             .tabs

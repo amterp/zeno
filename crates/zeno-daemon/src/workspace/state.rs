@@ -963,6 +963,25 @@ impl WorkspaceState {
         })
     }
 
+    /// Shows or hides a window's sidebar, and sets its width in points when `width_points` says
+    /// one, held to the widths a sidebar may have.
+    pub(crate) fn set_sidebar(
+        &mut self,
+        window: &WindowName,
+        shown: bool,
+        width_points: Option<f64>,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = Self::window_mut(parts, window)?;
+            let mut presentation = record.presentation.clone().with_sidebar(shown);
+            if let Some(width) = width_points {
+                presentation = presentation.with_sidebar_width(width);
+            }
+            record.presentation = presentation;
+            Ok(())
+        })
+    }
+
     /// Says whether a window is open. A window that closes lets go of its floating panes,
     /// which their daemons then hide.
     pub(crate) fn set_open(&mut self, window: &WindowName, open: bool) -> Result<bool, Refused> {

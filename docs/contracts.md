@@ -978,10 +978,11 @@ which link or workstation is missing.
 
 | Verb family | Lua functions under `zeno` | What changes |
 |---|---|---|
-| Window | `window.new`, `window.close`, `window.focus`, `window.set_frame` | Create a window, close it and retain its tabs, bring it forward, or record its rectangle |
+| Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, or resize a floating pane |
+| Batch | `workspace.batch` | Apply several of the verbs above as one try |
 
 These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the pane the request
 names, or the selected pane of the tab it names. A request that names neither, a creation included,
@@ -1002,6 +1003,21 @@ The last open window refuses to close. With an app attached, the command waits f
 to confirm the close, so a modal sheet can keep the window open. A window frame uses logical
 points from the primary display's top left. Its optional display is a display ID. Frame writes
 preserve full-screen state and return `unsupported` on a platform that cannot position windows.
+`window.set_sidebar` shows or hides a window's sidebar, and with `width_points` sets its width,
+held to 140 to 480 points. The window record reads both back as `sidebar` and
+`sidebar_width_points`.
+
+`workspace.batch` takes up to 64 changes, each `{ verb, target, options }` with the options its
+own call takes. It holds the verbs above except `window.new`, `window.close`, `tab.new`,
+`tab.close` and another batch, since a later change could not name what those make. The
+workstation checks every change before any takes effect: it rehearses the changes to frames,
+sidebars, focus and tab order on a copy of the workspace, and checks that each tab, zoomed tile
+and pane exists. A batch with one bad change changes nothing, and its refusal begins
+`change N (verb):`. The changes then run in order. Each run of consecutive changes to frames,
+sidebars, focus and tab order is written in one commit, which the app receives as one workspace
+and lays out once. A zoom, name, color or pane move is written to the tab part of the machine
+holding it, as its single verb would be, so a link that fails partway can leave the changes before
+it in place. A guard on a batch is about the pane its first change is about.
 
 `tab.reorder` accepts one of `before`, `after`, or a one-based final `index`. An omitted selector
 appends. An omitted destination window uses the tab's current holder. Reordering within the same

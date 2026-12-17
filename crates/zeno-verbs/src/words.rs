@@ -83,6 +83,7 @@ words! {
         WindowClose => "window.close",
         WindowFocus => "window.focus",
         WindowSetFrame => "window.set_frame",
+        WindowSetSidebar => "window.set_sidebar",
         TabNew => "tab.new",
         TabFocus => "tab.focus",
         TabReorder => "tab.reorder",
@@ -91,6 +92,7 @@ words! {
         TabClose => "tab.close",
         TabZoom => "tab.zoom",
         TabUnzoom => "tab.unzoom",
+        WorkspaceBatch => "workspace.batch",
     }
 }
 

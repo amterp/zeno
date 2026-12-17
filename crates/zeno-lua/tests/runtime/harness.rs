@@ -606,3 +606,34 @@ fn t_finish_carries_pane_callsign_and_revision_details_and_validates_them() {
     );
     assert!(report.passed(), "{}", report.render());
 }
+
+#[test]
+fn a_plugin_test_sees_a_batch_as_one_intent_written_as_the_plugin_wrote_it() {
+    let report = run(
+        "0.7",
+        r"
+          zeno.action('pop', { title = 'Pop out' }, function(ctx)
+            zeno.workspace.batch({
+              { 'tab.zoom', 'second', panes = { 'p1' } },
+              { 'window.set_sidebar', 'window-1', shown = false },
+            }, { operation = 'pop' })
+          end)
+        ",
+        r"
+          t.case('batch', function()
+            t.pane{ id = 'p1', callsign = 'otter' }
+            t.run_action('pop')
+            local got = t.intents()
+            t.eq(#got, 1)
+            t.eq(got[1].intent, 'workspace.batch')
+            t.eq(got[1].operation, 'pop')
+            t.eq(got[1].changes, {
+              { verb = 'tab.zoom', tab = 'second', panes = { 'p1' } },
+              { verb = 'window.set_sidebar', window = 'window-1', shown = false },
+            })
+            t.finish(got[1], 'done')
+          end)
+        ",
+    );
+    assert!(report.passed(), "{}", report.render());
+}

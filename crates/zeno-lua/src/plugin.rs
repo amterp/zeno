@@ -1554,7 +1554,8 @@ fn intent_from(
         },
         name if name.starts_with("tab.")
             || name.starts_with("pane.")
-            || name.starts_with("window.") =>
+            || name.starts_with("window.")
+            || name == "workspace.batch" =>
         {
             Intent::Workspace {
                 change: workspace_change(name, pane, opts)?,
@@ -1616,6 +1617,14 @@ fn workspace_change(
                 .map_err(|error| wrong(format!("{what}: invalid frame ({error})")))?,
             display: opts.string("display")?,
         },
+        "window.set_sidebar" => Change::WindowSetSidebar {
+            window: target()?,
+            shown: opts
+                .said("shown")?
+                .ok_or_else(|| wrong(format!("{what}: say true or false after the window")))?,
+            width_points: sidebar_width(opts)?,
+        },
+        "workspace.batch" => workspace_batch(opts)?,
         "tab.new" => Change::TabNew {
             window: opts.string("window")?,
             machine: opts.string("machine")?,
@@ -1679,6 +1688,87 @@ fn workspace_change(
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     })
+}
+
+fn sidebar_width(opts: &mut Opts) -> mlua::Result<Option<f64>> {
+    let Some(width) = opts.take("width_points") else { return Ok(None) };
+    width.as_f64().filter(|width| width.is_finite() && *width > 0.0).map(Some).ok_or_else(|| {
+        wrong(format!("{}: `width_points` must be a positive number, and is {width}", opts.what))
+    })
+}
+
+/// The most changes one `zeno.workspace.batch` carries.
+pub(crate) const BATCH_CHANGES: usize = 64;
+
+/// What a batch may hold: the changes to what windows show and where. Making and closing
+/// windows and tabs stay single calls, since each makes or ends something a later change would
+/// have to name before it exists.
+const BATCHABLE: &[&str] = &[
+    "window.focus",
+    "window.set_frame",
+    "window.set_sidebar",
+    "tab.focus",
+    "tab.reorder",
+    "tab.rename",
+    "tab.color",
+    "tab.zoom",
+    "tab.unzoom",
+    "pane.focus",
+    "pane.move",
+    "pane.set_rect",
+];
+
+fn workspace_batch(opts: &mut Opts) -> mlua::Result<crate::workspace::Change> {
+    let what = opts.what.clone();
+    let entries = match opts.take("changes") {
+        Some(Json::Array(entries)) => entries,
+        Some(Json::Object(empty)) if empty.is_empty() => Vec::new(),
+        _ => return Err(wrong(format!("{what}: expected a list of changes"))),
+    };
+    if entries.is_empty() {
+        return Err(wrong(format!("{what}: a batch needs at least one change")));
+    }
+    if entries.len() > BATCH_CHANGES {
+        return Err(wrong(format!(
+            "{what}: a batch holds at most {BATCH_CHANGES} changes, and this one has {}",
+            entries.len()
+        )));
+    }
+    let changes = entries
+        .into_iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let number = index + 1;
+            let Json::Object(mut fields) = entry else {
+                return Err(wrong(format!("{what}: change {number} must be a table")));
+            };
+            let Some(Json::String(verb)) = fields.remove("verb") else {
+                return Err(wrong(format!(
+                    "{what}: change {number} must start with its verb, such as \"tab.zoom\""
+                )));
+            };
+            if !BATCHABLE.contains(&verb.as_str()) {
+                return Err(wrong(format!(
+                    "{what}: change {number}: `{verb}` cannot be batched. A batch takes {}",
+                    BATCHABLE.join(", ")
+                )));
+            }
+            let target = match fields.remove("target") {
+                Some(Json::String(target)) => Some(target),
+                None | Some(Json::Null) => None,
+                Some(other) => {
+                    return Err(wrong(format!(
+                        "{what}: change {number}: the target must be an ID, and is {other}"
+                    )));
+                }
+            };
+            let mut inner = Opts { what: format!("{what}: change {number} ({verb})"), fields };
+            let change = workspace_change(&verb, target, &mut inner)?;
+            inner.done()?;
+            Ok(change)
+        })
+        .collect::<mlua::Result<Vec<_>>>()?;
+    Ok(crate::workspace::Change::Batch { changes })
 }
 
 /// The words of a command as one line a POSIX shell reads back as those words: each in single

@@ -2489,3 +2489,186 @@ return { outcome = r.outcome, reason = r.reason, guard = r.guard }
     assert_eq!(guarded["guard"], "session", "{guarded}");
     assert_eq!(snapshot(&mut control).panes.len(), before_panes);
 }
+
+/// A tab `one` holding two tiles side by side, in the only window.
+fn a_window_with_two_tiles() -> (Daemon, Control) {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    make(&mut control, create("pane-of-one", in_new_tab("one")));
+    make(&mut control, create("other-in-one", beside("pane-of-one", proto::Side::Right)));
+    put(&mut control, "window-1", &["one"]);
+    (daemon, control)
+}
+
+/// Runs `changes`, a Lua list of batch changes, awaiting how the batch ended.
+fn batch(control: &mut Control, operation: &str, changes: &str) -> serde_json::Value {
+    eval(
+        control,
+        &format!(
+            "local r = zeno.workspace.batch({changes}, {{ operation = '{operation}', await = true }})
+             return {{ outcome = r.outcome, reason = r.reason or '', message = r.message or '' }}"
+        ),
+    )
+}
+
+#[test]
+fn a_window_sidebar_is_read_and_set_through_lua() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    assert_eq!(
+        eval(
+            &mut control,
+            "local w = zeno.windows()[1] return { w.sidebar, w.sidebar_width_points }"
+        ),
+        serde_json::json!([true, 200.0])
+    );
+    let set = eval(
+        &mut control,
+        "local r = zeno.window.set_sidebar('window-1', false,
+           { width_points = 1000, operation = 'hide', await = true })
+         return { r.outcome, r.already or false }",
+    );
+    assert_eq!(set, serde_json::json!(["done", false]));
+    let chrome = get(&mut control).windows[0].presentation.clone().unwrap();
+    assert!(!chrome.sidebar);
+    assert_eq!(chrome.sidebar_width_points.to_bits(), 480.0_f64.to_bits(), "held to the limit");
+    assert_eq!(
+        eval(
+            &mut control,
+            "local w = zeno.windows()[1] return { w.sidebar, w.sidebar_width_points }"
+        ),
+        serde_json::json!([false, 480.0])
+    );
+    let again = eval(
+        &mut control,
+        "local r = zeno.window.set_sidebar('window-1', false, { operation = 'hide-again', await = true })
+         return { r.outcome, r.already or false }",
+    );
+    assert_eq!(again, serde_json::json!(["done", true]));
+}
+
+#[test]
+fn a_batch_writes_its_workspace_changes_in_one_commit() {
+    let (daemon, mut control) = a_window_with_two_tiles();
+    let mut watcher = daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
+    let before = get(&mut control);
+
+    let ended = batch(
+        &mut control,
+        "pop-out",
+        "{
+           { 'tab.zoom', 'one', panes = { 'other-in-one' } },
+           { 'window.set_frame', 'window-1', frame = { x = 10, y = 30, w = 1600, h = 1000 } },
+           { 'window.set_sidebar', 'window-1', shown = false },
+           { 'tab.focus', 'one' },
+         }",
+    );
+    let after = get(&mut control);
+    if !cfg!(target_os = "macos") {
+        // A platform that cannot place windows refuses the frame, and so the whole batch: the
+        // zoom before it never happened.
+        assert_eq!(ended["outcome"], "refused", "{ended}");
+        assert!(ended["message"].as_str().unwrap().starts_with("change 2 (window.set_frame)"));
+        assert_eq!(after, before);
+        assert_eq!(eval(&mut control, "return zeno.tab.active().zoomed"), serde_json::json!([]));
+        return;
+    }
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    assert_eq!(
+        eval(&mut control, "return zeno.tab.active().zoomed"),
+        serde_json::json!(["other-in-one"])
+    );
+    let chrome = after.windows[0].presentation.clone().unwrap();
+    assert!(!chrome.sidebar);
+    assert_eq!(chrome.frame.unwrap().width_points.to_bits(), 1600.0_f64.to_bits());
+
+    // The frame and the sidebar arrive in one workspace, which a window lays out once.
+    let heard = events_until(&mut watcher, "the batch's workspace", |events| {
+        workspace_events(events).last() == Some(&after.workspace_rev)
+    });
+    let revisions: Vec<_> =
+        workspace_events(&heard).into_iter().filter(|rev| *rev > before.workspace_rev).collect();
+    assert_eq!(revisions, [after.workspace_rev], "one commit for the window's own state");
+}
+
+#[test]
+fn a_batch_with_one_bad_change_changes_nothing() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    let before = get(&mut control);
+
+    let missing_window = batch(
+        &mut control,
+        "missing-window",
+        "{
+           { 'tab.zoom', 'one', panes = { 'other-in-one' } },
+           { 'window.set_sidebar', 'window-9', shown = false },
+         }",
+    );
+    assert_eq!(missing_window["outcome"], "refused", "{missing_window}");
+    assert_eq!(missing_window["reason"], "no_window");
+    assert!(
+        missing_window["message"].as_str().unwrap().starts_with("change 2 (window.set_sidebar)"),
+        "{missing_window}"
+    );
+
+    let not_tiled = batch(
+        &mut control,
+        "not-tiled",
+        "{
+           { 'window.set_sidebar', 'window-1', shown = false },
+           { 'tab.zoom', 'one', panes = { 'not-a-pane' } },
+         }",
+    );
+    assert_eq!(not_tiled["outcome"], "refused", "{not_tiled}");
+    assert_eq!(
+        not_tiled["message"], "change 2 (tab.zoom): pane not-a-pane is not tiled in tab one",
+        "{not_tiled}"
+    );
+
+    let missing_pane = batch(
+        &mut control,
+        "missing-pane",
+        "{
+           { 'tab.zoom', 'one', panes = { 'other-in-one' } },
+           { 'pane.focus', 'nobody' },
+         }",
+    );
+    assert_eq!(missing_pane["outcome"], "refused", "{missing_pane}");
+    assert_eq!(missing_pane["reason"], "no_pane");
+
+    assert_eq!(get(&mut control), before);
+    assert_eq!(eval(&mut control, "return zeno.tabs('window-1')[1].zoomed"), serde_json::json!([]));
+}
+
+#[test]
+fn a_plugin_on_a_linked_machine_batches_the_workstations_windows() {
+    let local = workstation();
+    let remote = daemon();
+    let mut home = local.connect();
+    let mut remote_control = remote.connect();
+    put(&mut home, "window-1", &[]);
+    let mut near_log = following(&local);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
+
+    let refused = batch(
+        &mut remote_control,
+        "far-missing",
+        "{ { 'window.set_sidebar', 'window-1', shown = false }, { 'window.focus', 'window-9' } }",
+    );
+    assert_eq!(refused["outcome"], "refused", "{refused}");
+    assert!(refused["message"].as_str().unwrap().starts_with("change 2 (window.focus)"));
+    assert!(get(&mut home).windows[0].presentation.as_ref().unwrap().sidebar);
+
+    let ended = batch(
+        &mut remote_control,
+        "far-hide",
+        "{ { 'window.set_sidebar', 'window-1', shown = false, width_points = 300 },
+           { 'window.focus', 'window-1' } }",
+    );
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    let now = get(&mut home);
+    let chrome = now.windows[0].presentation.as_ref().unwrap();
+    assert!(!chrome.sidebar);
+    assert_eq!(chrome.sidebar_width_points.to_bits(), 300.0_f64.to_bits());
+    assert_eq!(now.focused_window.as_deref(), Some("window-1"));
+}

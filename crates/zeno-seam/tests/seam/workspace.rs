@@ -404,6 +404,47 @@ fn a_change_at_the_daemon_that_names_no_focus_leaves_the_keyboard_where_it_is() 
     );
 }
 
+/// A Lua batch that moves a window and puts its sidebar away reaches the shell as one move and
+/// one change of chrome, rather than one for each change it holds.
+#[test]
+fn a_batch_reaches_the_window_as_one_frame_and_one_sidebar() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let tab = one_window(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the window to hold its tab", |workspace| {
+        tabs_of(workspace, "window-1") == [tab.clone()]
+    });
+    quiet(&mut control);
+    forget_events();
+
+    let source = format!(
+        "local r = zeno.workspace.batch({{
+           {{ 'window.set_frame', 'window-1', frame = {{ x = 10, y = 30, w = 900, h = 700 }} }},
+           {{ 'window.set_sidebar', 'window-1', shown = false }},
+           {{ 'tab.focus', '{tab}' }},
+         }}, {{ operation = 'pop', await = true }})
+         return r.outcome"
+    );
+    let ran = control.ask(session(session_request::Request::RunLua(session_request::RunLua {
+        source,
+        ..session_request::RunLua::default()
+    })));
+    let Some(daemon_proto::answer::Detail::LuaRan(went)) = ran.answer.detail else {
+        panic!("Lua returned {:?}", ran.answer);
+    };
+    assert_eq!(went.json.as_deref(), Some("\"done\""), "{went:?}");
+    until("the sidebar to be put away", || sidebar_in("window-1") == Some(false), String::new);
+    until("the window to be moved", || !frames_sent("window-1").is_empty(), String::new);
+    quiet(&mut control);
+
+    assert_eq!(frames_sent("window-1").len(), 1, "{:?}", frames_sent("window-1"));
+    assert_eq!(presentations_sent("window-1"), [false], "one change of chrome");
+}
+
 /// A request the daemon refuses is undone here by the workspace its answer carries.
 #[test]
 fn a_switch_the_daemon_refuses_is_undone() {
@@ -1097,6 +1138,19 @@ fn sidebar_in(window: &str) -> Option<bool> {
         }
         _ => None,
     })
+}
+
+/// Whether the sidebar was open in each change of chrome the shell was told of.
+fn presentations_sent(window: &str) -> Vec<bool> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::PresentationChanged(chrome)) => Some(chrome.sidebar),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The tab each view sent to a window showed, one entry per change of tab.

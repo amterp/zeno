@@ -57,12 +57,13 @@ const FUNCTIONS: &[Item] = items![
     V02 "zeno.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "zeno.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
     V05 "zeno.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
-    V05 "zeno.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list.";
+    V05 "zeno.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, sidebar flag, sidebar_width_points, and floating list.";
     V05 "zeno.window.focused" "()" "Read the focused workstation window, or nil.";
     V05 "zeno.window.new" "(opts)" "Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID.";
     V05 "zeno.window.close" "(window_id, [opts])" "Close the window and keep its tabs. The last open window and a window held open by a sheet are refused.";
     V05 "zeno.window.focus" "(window_id, [opts])" "Bring a window forward, reopening it if closed.";
     V05 "zeno.window.set_frame" "(window_id, {x, y, w, h}, [opts])" "Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows.";
+    V08 "zeno.window.set_sidebar" "(window_id, shown, [opts])" "Show or hide a window's sidebar. Set opts.width_points to resize it as well; a width outside 140 to 480 points is held to the nearer limit.";
     V05 "zeno.tabs" "([window_id])" "Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window.";
     V05 "zeno.tab.active" "([window_id])" "Read the tab a window shows, or nil. Omit window_id to use the focused window.";
     V05 "zeno.tab.new" "(opts)" "Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign.";
@@ -76,6 +77,7 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.pane.focus" "(pane, [opts])" "Focus the pane, its tab and its window. Restores and raises a floating pane.";
     V05 "zeno.pane.move" "(pane, opts)" "Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope (\"tab\" or \"window\"), rect ({x, y, w, h}) and minimized.";
     V05 "zeno.pane.set_rect" "(pane, {x, y, w, h}, [opts])" "Move and resize a floating pane in fractional coordinates of its tab or window.";
+    V08 "zeno.workspace.batch" "(changes, [opts])" "Apply several workspace changes as one intent. Each change is `{ verb, target, options }`, such as `{ \"tab.zoom\", tab_id, panes = { pane_id } }` or `{ \"window.set_sidebar\", window_id, shown = false }`, with the options each verb takes as its own call. The verbs are window.focus, window.set_frame, window.set_sidebar, tab.focus, tab.reorder, tab.rename, tab.color, tab.zoom, tab.unzoom, pane.focus, pane.move and pane.set_rect, up to 64 changes. Zeno checks every change before any takes effect, so one bad change refuses the whole batch and the refusal names it. The changes run in order, and consecutive changes to frames, sidebars, focus and tab order are written in one commit, which the window lays out once. A guard is about the pane the first change is about.";
     V05 "zeno.displays" "()" "Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records.";
     V05 "zeno.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
     V05 "zeno.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `zeno.pane` does.";
@@ -289,6 +291,13 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
+        call: "zeno.window.set_sidebar",
+        options: items![
+            V08 "width_points" "number" "The sidebar's width in points. Omit to keep its width.";
+        ],
+    },
+    Verb { call: "zeno.workspace.batch", options: &[] },
+    Verb {
         call: "zeno.tab.new",
         options: items![
             V05 "window" "string" "Destination window. Defaults to the focused window.";
@@ -478,6 +487,8 @@ const RECORDS: &[Record] = &[
             V05 "frame" "table" "Recorded x, y, w and h in logical points from the primary display's top left.";
             V05 "display" "string" "Display ID, when recorded.";
             V05 "full_screen" "boolean" "Whether the window is full-screen.";
+            V08 "sidebar" "boolean" "Whether the window shows its sidebar.";
+            V08 "sidebar_width_points" "number" "The sidebar's width in points, when recorded.";
             V05 "floating" "list of WindowFloat" "Window-scoped floating panes from back to front.";
         ],
     },
@@ -775,7 +786,7 @@ mod tests {
         let proc: Table = lua.named_registry_value("reference.proc").unwrap();
         exported.extend(names(&proc, "zeno.proc."));
         exported.extend(names(&zeno.get("pane").unwrap(), "zeno.pane."));
-        for namespace in ["canvas", "window", "tab"] {
+        for namespace in ["canvas", "window", "tab", "workspace"] {
             let name = format!("zeno.{namespace}");
             assert!(exported.remove(&name));
             exported.extend(names(&zeno.get(namespace).unwrap(), &format!("{name}.")));

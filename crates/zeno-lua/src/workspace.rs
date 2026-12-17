@@ -24,6 +24,8 @@ pub struct Window {
     pub frame: Option<Frame>,
     pub display: Option<String>,
     pub full_screen: bool,
+    pub sidebar: bool,
+    pub sidebar_width_points: Option<f64>,
     pub floating: Vec<WindowFloat>,
     #[serde(skip)]
     pub tabs: Vec<Tab>,
@@ -100,6 +102,12 @@ pub enum Change {
         frame: Frame,
         display: Option<String>,
     },
+    WindowSetSidebar {
+        window: String,
+        shown: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width_points: Option<f64>,
+    },
     TabNew {
         window: Option<String>,
         machine: Option<String>,
@@ -158,6 +166,11 @@ pub enum Change {
         pane: String,
         rect: Rect,
     },
+    /// Several changes the workstation applies as one: checked whole before any takes effect,
+    /// with the workspace's own state (frames, sidebars, focus, tab order) written once.
+    Batch {
+        changes: Vec<Change>,
+    },
 }
 
 impl Change {
@@ -167,6 +180,7 @@ impl Change {
             Self::WindowClose { .. } => Verb::WindowClose,
             Self::WindowFocus { .. } => Verb::WindowFocus,
             Self::WindowSetFrame { .. } => Verb::WindowSetFrame,
+            Self::WindowSetSidebar { .. } => Verb::WindowSetSidebar,
             Self::TabNew { .. } => Verb::TabNew,
             Self::TabFocus { .. } => Verb::TabFocus,
             Self::TabReorder { .. } => Verb::TabReorder,
@@ -178,6 +192,7 @@ impl Change {
             Self::PaneFocus { .. } => Verb::PaneFocus,
             Self::PaneMove { .. } => Verb::PaneMove,
             Self::PaneSetRect { .. } => Verb::PaneSetRect,
+            Self::Batch { .. } => Verb::WorkspaceBatch,
         }
     }
 
@@ -199,7 +214,8 @@ impl Change {
             ),
             Self::WindowClose { window }
             | Self::WindowFocus { window }
-            | Self::WindowSetFrame { window, .. } => window.clone(),
+            | Self::WindowSetFrame { window, .. }
+            | Self::WindowSetSidebar { window, .. } => window.clone(),
             Self::TabNew { window, machine, .. } => format!(
                 "{}\n{}",
                 window.as_deref().unwrap_or_default(),
@@ -215,6 +231,9 @@ impl Change {
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
             | Self::PaneSetRect { pane, .. } => pane.clone(),
+            Self::Batch { changes } => {
+                changes.iter().map(Self::target).collect::<Vec<_>>().join("\n")
+            }
         }
     }
 }
