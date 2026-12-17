@@ -17,7 +17,7 @@ local function crash(pane, fields)
 end
 
 local function person(pane)
-  return t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
+  return t.expect_intent{ intent = "post", to = { "@human" }, pane = pane, track_reply = true }
 end
 
 t.case("a crashed pane nobody made is told to the person once, after the settle", function()
@@ -130,7 +130,7 @@ t.case("a crash notice offers a restart that resumes the session when picked", f
   assert(told.options[1] == "Restart it", "the notice offers no restart")
   assert(told.body:find("`zeno pane restart --pane otter`", 1, true), told.body)
   t.finish(told, "done")
-  t.answer_banner(told.operation, { answer = "Restart it" })
+  t.answer_post(told.operation, { answer = "Restart it" })
   local restart = t.expect_intent{ intent = "restart", pane = pane }
   assert(restart.expect.state == "crashed", "the restart is guarded by the pane still being crashed")
 end)
@@ -141,7 +141,7 @@ t.case("a crash notice answered in words or not at all restarts nothing", functi
   t.advance("10s")
   local told = person(pane)
   t.finish(told, "done")
-  t.answer_banner(told.operation, { reply = "leave it, I'll look later" })
+  t.answer_post(told.operation, { reply = "leave it, I'll look later" })
   t.advance("1h")
   t.expect_no_intent()
 end)
@@ -153,7 +153,7 @@ t.case("a restart picked after the pane came back restarts nothing", function()
   local told = person(pane)
   t.finish(told, "done")
   t.update_pane(pane, { state = "idle", harness = "claude", crash = t.null })
-  t.answer_banner(told.operation, { answer = "Restart it" })
+  t.answer_post(told.operation, { answer = "Restart it" })
   t.expect_no_intent()
 end)
 

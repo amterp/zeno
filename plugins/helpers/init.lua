@@ -248,7 +248,7 @@ local function watch_helper(pane, now_ms)
     if now_ms < at_ms then
       zeno.again{ at_ms = at_ms }
     elseif zeno.person.in_reach then
-      ui.banner{
+      zeno.post{ to = "@human", track_reply = true,
         about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
         expect = pane:expect("block"),
         body = string.format(
@@ -298,7 +298,7 @@ local function watch_orphan(pane, now_ms)
   table.sort(running)
   local closing = orphan.parent_closing
   local episode = closing == 0 and ("0:" .. orphan.since_ms) or closing
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     between = { "@human", orphan.parent }, about = pane.pane,
     operation = "orphans:" .. orphan.parent .. ":" .. episode,
     expect = pane:expect("orphan"),

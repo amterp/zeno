@@ -123,7 +123,7 @@ local function post(watch, body, operation)
 end
 
 local function notify(watch, body, operation)
-  return ui.banner{
+  return zeno.post{ to = "@human", track_reply = true,
     about = watch.owner or watch.wake, body = body, operation = operation,
     delivery = "now", no_reply = true, await = false, retry_after = "0s",
   }

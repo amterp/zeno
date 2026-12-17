@@ -1,6 +1,6 @@
 name = "watch"
 version = "1.0.0"
-api = "0.5"
+api = "0.8"
 summary = "Watches for pane, process, file, or command conditions."
 impact = "Active condition watches stop and zeno watch is unavailable"
 

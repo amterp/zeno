@@ -8,7 +8,7 @@ t.case("notify replaces the default pane wake and works outside a pane", functio
   }) do
     local ran = t.run_command(args.argv, { pane = args.pane })
     t.eq(ran.exit, 0, ran.stderr)
-    local banner = t.expect_intent{ intent = "post", to = { "@human" } }
+    local banner = t.expect_intent{ intent = "post", to = { "@human" }, track_reply = true }
     assert(banner.body:find("matched PID 123 exit", 1, true), banner.body)
     t.finish(banner, "done")
     t.expect_no_intent()

@@ -67,7 +67,7 @@ t.case("an orphan notice is held while the person is out of reach", function()
   t.advance("15s")
   t.expect_no_intent()
   t.reach(true)
-  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
+  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane, track_reply = true }
   assert(asked.operation:find("orphans:p1:", 1, true), asked.operation)
 end)
 

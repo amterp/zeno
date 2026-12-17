@@ -1,6 +1,6 @@
 name = "stalls"
 version = "1.0.0"
-api = "0.4"
+api = "0.8"
 summary = "Checks unread group messages and tells the person about long dialogs, long waits and crashed agents."
 impact = "Automatic stall re-wakes and stall, long-dialog, long-wait and crash notices stop"
 

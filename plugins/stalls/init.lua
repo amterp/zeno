@@ -150,7 +150,7 @@ local function escalate(held, episode, state, pane, now_ms, after)
   local block = state == "blocked" and pane and pane.block and pane.block.number or nil
   if known and uncertain(known) and known.data then block = known.data.block end
   local body = draft(known, notice.person, held, now_ms)
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     retry_after = "5s", about = held.pane, body = body,
     expect = { holding = held, block = block }, operation = operation,
     data = {
@@ -254,7 +254,7 @@ local function watch_block(pane)
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
   local body = draft(known, notice.long_block, pane, now_ms)
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     about = pane, body = body, operation = operation, retry_after = "5s",
     expect = pane:expect("block"), unless = { "holding" },
     data = { log = "long_block_told", fields = { pane = pane.pane }, body = body,
@@ -290,7 +290,7 @@ local function watch_wait(pane)
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
   local body = draft(known, notice.long_wait, pane, now_ms)
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     about = pane, body = body, operation = operation, retry_after = "5s",
     expect = pane:expect("wait"),
     data = { log = "long_wait_told", fields = { pane = pane.pane }, body = body,
@@ -320,7 +320,7 @@ local function watch_crash(pane)
   local known = pane:intent(operation)
   if known and known.outcome == "done" then return end
   local body = draft(known, notice.crashed, pane, now_ms)
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     about = pane, body = body, operation = operation, retry_after = "5s",
     options = crash.resumes and { RESTART } or nil,
     expect = pane:expect("state"),
@@ -331,7 +331,7 @@ end
 
 -- Only while the pane is still in the crash its banner told of: an agent somebody restarted
 -- since, or that crashed again, is not the one the person asked about.
-zeno.on("banner.answered", function(ev)
+zeno.on("msg.answered", function(ev)
   local data = ev.data
   if ev.answer ~= RESTART or not data or data.log ~= "crash_told" then return end
   local pane = zeno.pane(ev.pane)
