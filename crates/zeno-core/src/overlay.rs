@@ -1,0 +1,35 @@
+//! Native overlays a plugin, a CLI publisher or an API client puts next to a control or inside a
+//! window or pane (`ui.overlay`, `zeno ui overlay`, `Ui.PutOverlay`).
+//!
+//! Every producer turns what it was handed into a [`Draft`] and calls [`validate`], so Lua, the
+//! CLI, the API and the daemon wire cannot disagree about what a valid overlay is. The publishing
+//! daemon keeps accepted overlays in a [`Ledger`], which owns keys, generations, publisher epochs,
+//! response handles and the rule that an interactive card holds its key until it ends. What a
+//! publisher hears back is a [`Notice`], whose fields keep one shape for Lua, JSON lines and the
+//! API.
+//!
+//! [`RUNTIME`] says which [`Feature`]s this build serves. A spec that needs a feature outside
+//! the set it is checked against is refused as a whole, never drawn in part.
+
+mod features;
+mod feedback;
+mod ledger;
+mod spec;
+mod validate;
+
+pub use features::{Feature, Features, Phase, RUNTIME};
+pub use feedback::{
+    Delivery, EndReason, Feedback, FieldValue, Notice, Origin, Receipt, Signal, SuspendReason,
+};
+pub use ledger::{Accepted, Ended, Handle, Identity, Ledger, Owner, Responded, Submission};
+pub use spec::{
+    Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftBody, DraftButton,
+    DraftCard, DraftChoice, DraftComposer, DraftLinkPreview, Effect, Emphasis, LinkPreview,
+    OverlaySpec, PaneRef, Placement, Position, Role, Side, Target, Tone,
+};
+pub use validate::{
+    Context, DEFAULT_GAP_PT, DEFAULT_SUBMIT_LABEL, Limits, MAX_ACTIONS, MAX_CHOICES, MAX_GAP_PT,
+    MAX_ID_BYTES, MAX_INSET_PT, MAX_KEY_BYTES, MAX_LABEL_CHARS, MAX_PLACEHOLDER_CHARS,
+    MAX_REF_BYTES, MAX_SHORTCUT_BYTES, MAX_STATUS_CHARS, MAX_TITLE_CHARS, MAX_TTL_MS, Rejection,
+    RejectionCode, Scope, require_features, validate, validate_key, validate_link_preview,
+};
