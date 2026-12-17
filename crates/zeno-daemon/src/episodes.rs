@@ -446,7 +446,11 @@ impl Episodes {
             return false;
         }
         self.sampled_turn = serial;
-        let first_work = pane.work.is_none() && !self.restored;
+        // Only the agent's first turn, the one its pane started it with, begins work unprompted.
+        // A helper woken by posts it never read has had turns and no work, and its screen can
+        // still read a turn nobody prompted, as at a daemon's takeover.
+        let first_turn = pane.turn.is_none_or(|turn| turn.by() == By::Chore && turn.number == 1);
+        let first_work = first_turn && pane.work.is_none() && !self.restored;
         pane.turn = Some(proto::PaneTurn {
             number: next(&mut self.numbers.turn),
             since_ms: now_ms,

@@ -207,6 +207,7 @@ Notes on single rows:
   follows a post asking the agent something since it last posted: a post that is not marked
   `no_reply`, is not Zeno's own and is not the agent's. A turn begun by a chore, the first one
   included, or by a later wake for nothing new belongs to the stretch before it, if there is one.
+  A later turn nobody prompted begins no stretch, even when none has begun yet.
   A post begins at most one stretch: the daemon marks it, by its group and entry number, when a
   turn it woke the pane for begins a stretch, and a later wake or ring for that same post belongs
   to the stretch it began. A line typed with the type verb is not somebody typing: with
