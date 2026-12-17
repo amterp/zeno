@@ -1996,6 +1996,12 @@ extension ZenoWindow {
     findBar?.step(forward: false)
   }
 
+  /// Moves the keyboard into the window's next overlay card or fold, which no card does on
+  /// its own.
+  @objc public func focusOverlay(_ sender: Any?) {
+    beepUnless(overlays.enterNext())
+  }
+
   @objc public func copyMode(_ sender: Any?) {
     speaking {
       Core.copyMode { [weak self] why in

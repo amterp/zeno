@@ -178,7 +178,7 @@ direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`,
 `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `mark_unread`, `hide_pane`, `quiet_pane`,
 `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
-`find_next`, `find_previous`, `copy_mode`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
+`find_next`, `find_previous`, `copy_mode`, `focus_overlay`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
 `canvas_reload`, `canvas_back`, `canvas_forward`, `toggle_sidebar`,
@@ -834,6 +834,10 @@ keeps the last version it accepted. Removing an overlay is never refused. Saving
 A plugin keeps a spotlight only while it answers a person: in an action somebody ran from a window,
 or in its handler for a button, an answer or an observed change on one of its cards. Any other
 spotlight, and every one from `zeno ui overlay` or an API client, is drawn as a ring.
+
+`core.focus_overlay` moves the keyboard to the next card showing in the window, then to each
+folded stack's Show button, where Space or Return presses it. Escape gives the keyboard back to
+whatever had it. It ships without a chord and is in the View menu and the omni bar.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
 small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it

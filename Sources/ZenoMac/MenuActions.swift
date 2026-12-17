@@ -218,6 +218,8 @@ public enum MenuActions {
       title: "Find Previous", selector: #selector(ZenoWindow.findPrevious(_:)), group: .pane),
     "copy_mode": Described(
       title: "Copy Mode", selector: #selector(ZenoWindow.copyMode(_:)), group: .pane),
+    "focus_overlay": Described(
+      title: "Focus Overlay", selector: #selector(ZenoWindow.focusOverlay(_:)), group: .view),
     "send_message": Described(
       title: "Send Message", selector: #selector(ZenoWindow.sendMessage(_:)), group: .pane),
     "close_conversation": Described(

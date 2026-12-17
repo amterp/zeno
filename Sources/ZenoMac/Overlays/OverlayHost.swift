@@ -69,13 +69,15 @@ final class OverlayHost {
   private var announced: Set<String> = []
   private var dismissed: Set<String> = []
   private var drawn: [String: DrawnCard] = [:]
-  private var folds: [String: NSHostingView<AnyView>] = [:]
+  private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
   private var outsideClicks: Any?
   /// Where the keyboard was before the person moved it into a card.
   private weak var keyboardBefore: NSResponder?
   /// The card the person moved the keyboard into, until they leave it.
   private var entered: String?
+  /// The fold pill the person moved the keyboard onto, until they leave it.
+  private(set) var enteredFold: String?
 
   /// How many passes reached the core, for the tests that count them.
   private(set) var passes = 0
@@ -102,6 +104,7 @@ final class OverlayHost {
     wanted = changed.targets
     let ids = Set(cards.map(\.id))
     for (id, card) in drawn where !ids.contains(id) {
+      returnKeyboard(from: card.chrome)
       card.chrome.removeFromSuperview()
       drawn[id] = nil
     }
@@ -145,6 +148,10 @@ final class OverlayHost {
       drawn[entered]?.hosting.takesKeyboard = false
       self.entered = nil
       refreshCards()
+    }
+    if let enteredFold, let fold = folds[enteredFold], view.window?.firstResponder !== fold {
+      fold.takesKeyboard = false
+      self.enteredFold = nil
     }
     epoch &+= 1
     var request = Zeno_LayoutOverlays()
@@ -357,7 +364,9 @@ final class OverlayHost {
 
   private func placeFolds(_ wanted: [Zeno_OverlayFold]) {
     let stacks = Set(wanted.map(\.stack))
+    if let enteredFold, !stacks.contains(enteredFold) { leaveCard() }
     for (stack, view) in folds where !stacks.contains(stack) {
+      returnKeyboard(from: view)
       view.removeFromSuperview()
       folds[stack] = nil
     }
@@ -366,14 +375,16 @@ final class OverlayHost {
       let stack = fold.stack
       let root = AnyView(
         OverlayFoldContent(
-          hidden: Int(fold.hidden), expanded: expanded,
+          hidden: Int(fold.hidden), expanded: expanded, entered: enteredFold == stack,
           toggle: { [weak self] in self?.toggle(stack: stack) }
         ).inPaneLook())
       let hosting =
         folds[stack]
         ?? {
-          let made = NSHostingView(rootView: root)
+          let made = OverlayHostingView(rootView: root)
           made.layer?.backgroundColor = .clear
+          made.onEscape = { [weak self] in self?.leaveCard() }
+          made.onActivate = { [weak self] in self?.toggle(stack: stack) }
           view.addSubview(made)
           folds[stack] = made
           return made
@@ -412,20 +423,96 @@ final class OverlayHost {
     guard let drawn = drawn[id], !drawn.chrome.isHidden, let window = view.window else {
       return false
     }
-    keyboardBefore = window.firstResponder
+    releaseEntered(in: window)
     drawn.hosting.takesKeyboard = true
     entered = id
     refreshCards()
     return window.makeFirstResponder(drawn.hosting)
   }
 
+  /// Moves the keyboard onto a fold's pill, where Space or Return presses its Show or Hide.
+  @discardableResult
+  func enterFold(_ stack: String) -> Bool {
+    guard let fold = folds[stack], let window = view.window else { return false }
+    releaseEntered(in: window)
+    fold.takesKeyboard = true
+    enteredFold = stack
+    placeFolds(lastLayout?.folds ?? [])
+    return window.makeFirstResponder(fold)
+  }
+
+  /// One stop on the keyboard's walk through the window's overlays.
+  private enum Stop: Equatable {
+    case card(String)
+    case fold(String)
+  }
+
+  /// Moves the keyboard to the overlay after the one holding it - each card that shows, in the
+  /// order the core lists them, then each fold's pill - or to the first when it is in none, and
+  /// says which card it reached and who published it. False when nothing shows to enter.
+  @discardableResult
+  func enterNext() -> Bool {
+    let shown = cards.filter { drawn[$0.id].map { !$0.chrome.isHidden } ?? false }
+    let stops = shown.map { Stop.card($0.id) } + folds.keys.sorted().map { Stop.fold($0) }
+    guard !stops.isEmpty else { return false }
+    let current = entered.map(Stop.card) ?? enteredFold.map(Stop.fold)
+    let next = current.flatMap { stops.firstIndex(of: $0) }.map { stops[($0 + 1) % stops.count] }
+    switch next ?? stops[0] {
+    case .card(let id):
+      guard enterCard(id), let model = drawn[id]?.model else { return false }
+      let title = model.title.isEmpty ? "Overlay" : model.title
+      announce(model.provenance.isEmpty ? title : "\(title), from \(model.provenance)")
+      return true
+    case .fold(let stack):
+      guard enterFold(stack) else { return false }
+      announce(expandedStacks.contains(stack) ? "All overlays shown" : "More overlays folded")
+      return true
+    }
+  }
+
+  /// Takes the keyboard-taking back from whatever card or fold has it, leaving where the
+  /// keyboard was first entered from as the place it goes back to.
+  private func releaseEntered(in window: NSWindow) {
+    let inside = (window.firstResponder as? NSView).map { $0.isDescendant(of: view) } ?? false
+    if !inside { keyboardBefore = window.firstResponder }
+    if let entered {
+      drawn[entered]?.hosting.takesKeyboard = false
+      self.entered = nil
+      refreshCards()
+    }
+    if let enteredFold {
+      folds[enteredFold]?.takesKeyboard = false
+      self.enteredFold = nil
+    }
+  }
+
   /// Gives the keyboard back to where it was, if that is still in the window and the person has
   /// not moved it elsewhere since.
   func leaveCard() {
-    guard let window = view.window, let id = focusedCard, let drawn = drawn[id] else { return }
-    drawn.hosting.takesKeyboard = false
-    entered = nil
-    refreshCards()
+    guard let window = view.window else { return }
+    if let id = focusedCard, let drawn = drawn[id] {
+      drawn.hosting.takesKeyboard = false
+      entered = nil
+      refreshCards()
+    } else if let stack = enteredFold, let fold = folds[stack], window.firstResponder === fold {
+      fold.takesKeyboard = false
+      enteredFold = nil
+    } else {
+      return
+    }
+    giveKeyboardBack(in: window)
+  }
+
+  /// Gives the keyboard back to where it was before the person entered an overlay, when the
+  /// view about to go holds it.
+  private func returnKeyboard(from going: NSView) {
+    guard let window = view.window, let holder = window.firstResponder as? NSView,
+      holder.isDescendant(of: going)
+    else { return }
+    giveKeyboardBack(in: window)
+  }
+
+  private func giveKeyboardBack(in window: NSWindow) {
     let back = keyboardBefore.flatMap { responder -> NSResponder? in
       guard let view = responder as? NSView else { return responder === window ? window : nil }
       return view.window === window ? view : nil
@@ -471,10 +558,17 @@ final class OverlayHost {
   // MARK: Nothing to show
 
   private func clear() {
-    for card in drawn.values { card.chrome.removeFromSuperview() }
+    for card in drawn.values {
+      returnKeyboard(from: card.chrome)
+      card.chrome.removeFromSuperview()
+    }
     drawn.removeAll()
-    for fold in folds.values { fold.removeFromSuperview() }
+    for fold in folds.values {
+      returnKeyboard(from: fold)
+      fold.removeFromSuperview()
+    }
     folds.removeAll()
+    enteredFold = nil
     expandedStacks.removeAll()
     view.backdrop.draw(rings: [], spotlight: nil, look: look(), increasedContrast: false)
     watchOutsideClicks(false)

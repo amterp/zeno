@@ -205,6 +205,11 @@ pub enum Action {
     FindPrevious,
     /// Enters keyboard copy mode on the focused terminal pane, or leaves it if already active.
     CopyMode,
+    /// Moves the keyboard into an overlay card in the window, and on to the next one each time
+    /// after, folded stacks' Show and Hide pills included. A card never takes the keyboard when
+    /// it appears, so this is how somebody without a pointer reaches its buttons and fields.
+    /// Escape gives the keyboard back. The shell answers it alone, as it does [`Action::Find`].
+    FocusOverlay,
     /// Sends what is written in the text field holding the keyboard: a reply in a banner for a
     /// message, or a conversation's message box (mip/0009-group-conversation.md, section 3).
     ///
@@ -272,7 +277,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 93] = [
+    pub const ALL: [Action; 94] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -335,6 +340,7 @@ impl Action {
         Action::FindNext,
         Action::FindPrevious,
         Action::CopyMode,
+        Action::FocusOverlay,
         Action::SendMessage,
         Action::CloseConversation,
         Action::Zoom,
@@ -462,6 +468,7 @@ impl Action {
             Action::FindNext => "find_next",
             Action::FindPrevious => "find_previous",
             Action::CopyMode => "copy_mode",
+            Action::FocusOverlay => "focus_overlay",
             Action::SendMessage => "send_message",
             Action::CloseConversation => "close_conversation",
             Action::Zoom => "zoom",
@@ -568,6 +575,7 @@ impl Action {
             Action::FindNext => "Find Next",
             Action::FindPrevious => "Find Previous",
             Action::CopyMode => "Copy Mode",
+            Action::FocusOverlay => "Focus Overlay",
             Action::SendMessage => "Send Message",
             Action::CloseConversation => "Close Conversation",
             Action::Zoom => "Zoom Pane",
@@ -806,7 +814,8 @@ impl Action {
             | Action::SetUpZeno
             | Action::CanvasReload
             | Action::CanvasBack
-            | Action::CanvasForward => None,
+            | Action::CanvasForward
+            | Action::FocusOverlay => None,
             // Every browser's chord for its address field, and matched only on a key a URL
             // canvas hands over, so it is taken from no terminal. Reload, back and forward ship
             // unbound: ⌘[ and ⌘] already move between panes, and ⌘R is one line in `[keymap]`.

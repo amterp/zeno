@@ -416,6 +416,97 @@ struct OverlayHostTests {
     #expect(fixture.host.expandedStacks.isEmpty, "a stack the core stopped folding is not open")
   }
 
+  @Test("the focus overlay action walks the keyboard through cards and then fold pills")
+  func keyboardWalk() throws {
+    let fixture = Fixture()
+    fixture.answer = { request in
+      var layout = self.shown(request, ids: ["c1", "c2"])
+      var fold = Zeno_OverlayFold()
+      fold.stack = "pane:p1:top_right"
+      fold.hidden = 2
+      fold.rect = self.rect(500, 40, 120, 24)
+      layout.folds = [fold]
+      return layout
+    }
+    fixture.host.apply(
+      changed(targets: [target()], cards: [card(), card("c2", title: "Lint warnings")]))
+    fixture.host.layoutNow()
+    let pill = try #require(fixture.host.fold(for: "pane:p1:top_right"))
+    #expect(!pill.acceptsFirstResponder, "a fold takes no keyboard until the person moves it")
+
+    let menu = try #require(MenuActions.byName["focus_overlay"])
+    #expect(menu.selector == #selector(ZenoWindow.focusOverlay(_:)))
+
+    #expect(fixture.host.enterNext())
+    #expect(fixture.host.focusedCard == "c1")
+    #expect(fixture.announced.last == "Tests failed, from ci on local")
+    #expect(fixture.host.enterNext())
+    #expect(fixture.host.focusedCard == "c2")
+    #expect(fixture.host.hosting(for: "c1")?.acceptsFirstResponder == false)
+
+    #expect(fixture.host.enterNext())
+    #expect(fixture.host.enteredFold == "pane:p1:top_right")
+    #expect(fixture.window.firstResponder === pill)
+    let space = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: fixture.window.windowNumber, context: nil, characters: " ",
+        charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+    pill.keyDown(with: space)
+    #expect(fixture.host.expandedStacks == ["pane:p1:top_right"], "Space presses Show")
+    fixture.host.layoutNow()
+    #expect(fixture.window.firstResponder === pill, "the pill keeps the keyboard as it changes")
+
+    #expect(fixture.host.enterNext())
+    #expect(fixture.host.focusedCard == "c1", "the walk comes round again")
+    fixture.host.hosting(for: "c1")?.cancelOperation(nil)
+    #expect(
+      fixture.window.firstResponder === fixture.typing,
+      "Escape gives the keyboard back to where the walk began, not to the stop before")
+
+    #expect(fixture.host.enterFold("pane:p1:top_right"))
+    (fixture.window.firstResponder as? NSResponder)?.cancelOperation(nil)
+    #expect(fixture.window.firstResponder === fixture.typing)
+    #expect(fixture.host.enteredFold == nil)
+  }
+
+  @Test("a card or fold pill that goes while it holds the keyboard gives the keyboard back")
+  func keyboardBackWhenWithdrawn() throws {
+    let fixture = Fixture()
+    fixture.answer = { request in
+      var layout = self.shown(request, ids: ["c1", "c2"])
+      var fold = Zeno_OverlayFold()
+      fold.stack = "pane:p1:top_right"
+      fold.hidden = 2
+      fold.rect = self.rect(500, 40, 120, 24)
+      layout.folds = [fold]
+      return layout
+    }
+    fixture.host.apply(
+      changed(targets: [target()], cards: [card(), card("c2", title: "Lint warnings")]))
+    fixture.host.layoutNow()
+
+    #expect(fixture.host.enterCard("c1"))
+    fixture.host.apply(changed(targets: [target()], cards: [card("c2", title: "Lint warnings")]))
+    #expect(
+      fixture.window.firstResponder === fixture.typing,
+      "a withdrawn card hands the keyboard back while another card stays")
+
+    fixture.host.layoutNow()
+    #expect(fixture.host.enterFold("pane:p1:top_right"))
+    fixture.host.apply(changed(targets: [], cards: []))
+    #expect(
+      fixture.window.firstResponder === fixture.typing,
+      "the last card going takes the fold pill holding the keyboard with it, not the keyboard")
+  }
+
+  @Test("with nothing showing, the focus overlay action has nowhere to go")
+  func keyboardWalkWithNothing() {
+    let fixture = Fixture()
+    #expect(!fixture.host.enterNext())
+    #expect(fixture.window.firstResponder === fixture.typing)
+  }
+
   @Test("the spotlight dims everything but its cutout, and rings are dashed; neither takes a click")
   func spotlightAndRings() throws {
     let fixture = Fixture()

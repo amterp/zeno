@@ -211,8 +211,20 @@ final class OverlayHostingView<Content: View>: NSHostingView<Content> {
   var takesKeyboard = false
   /// Escape inside the card: the keyboard goes back where it was.
   var onEscape: (() -> Void)?
+  /// Space or Return while it holds the keyboard, for a view whose one control is itself, as a
+  /// fold's pill is.
+  var onActivate: (() -> Void)?
 
   override var acceptsFirstResponder: Bool { takesKeyboard }
+  override var canBecomeKeyView: Bool { takesKeyboard }
+
+  override func keyDown(with event: NSEvent) {
+    if let onActivate, takesKeyboard, [" ", "\r"].contains(event.charactersIgnoringModifiers) {
+      onActivate()
+      return
+    }
+    super.keyDown(with: event)
+  }
 
   override func cancelOperation(_ sender: Any?) {
     guard let onEscape else { return super.cancelOperation(sender) }
@@ -347,6 +359,9 @@ final class OverlayCardChrome: NSView {
 struct OverlayFoldContent: View {
   let hidden: Int
   let expanded: Bool
+  /// Whether the person moved the keyboard onto it, which outlines it and lets the keyboard
+  /// reach its button.
+  var entered = false
   let toggle: () -> Void
 
   @Environment(\.paneLook) private var look
@@ -358,12 +373,16 @@ struct OverlayFoldContent: View {
         .foregroundStyle(look.text)
       Button(expanded ? "Hide" : "Show", action: toggle)
         .controlSize(.small)
-        .focusable(false)
+        .focusable(entered)
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 4)
     .background(Capsule().fill(look.raised))
-    .overlay(Capsule().strokeBorder(look.rule))
+    .overlay(
+      Capsule().strokeBorder(
+        entered ? Color(nsColor: .keyboardFocusIndicatorColor) : look.rule,
+        lineWidth: entered ? 2 : 1)
+    )
     .fixedSize()
     .accessibilityElement(children: .combine)
     .accessibilityLabel(expanded ? "All overlays shown" : "\(hidden) more overlays")
