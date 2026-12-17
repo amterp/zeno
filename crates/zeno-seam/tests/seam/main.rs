@@ -43,6 +43,7 @@ mod numbering;
 mod one_app;
 mod open_url;
 mod overlays;
+mod overlays_end_to_end;
 mod pane_focus;
 mod pane_gone;
 mod perform_on_pane;
