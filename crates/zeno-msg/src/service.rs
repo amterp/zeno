@@ -1429,6 +1429,7 @@ impl<S: Store> Messaging<S> {
             via_pane: content.via_pane.map(Into::into),
             raised: None,
             about_pane: content.about_pane.map(Into::into),
+            helpers_of: None,
             author_kind: None,
         };
         let seq = self.append(group, message, now_ms)?;
@@ -1608,6 +1609,7 @@ impl<S: Store> Messaging<S> {
             via_pane: None,
             raised: post.raised.clone().map(Box::new),
             about_pane: about_pane.map(Into::into),
+            helpers_of: post.helpers_of.as_deref().map(Into::into),
             author_kind: None,
         };
         let seq = self.append(group, message, now_ms)?;
@@ -1751,6 +1753,7 @@ impl<S: Store> Messaging<S> {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                helpers_of: None,
                 author_kind: Some(AuthorKind::Canvas),
             };
             let seq = service.append(&group, message, now_ms)?;
@@ -2089,13 +2092,10 @@ impl<S: Store> Messaging<S> {
         self.operations.repeat(operation, now_ms)
     }
 
-    /// The body of the message at `seq` in `group`, when there is one.
-    pub fn said(&self, group: &str, seq: u64) -> Option<&str> {
+    /// What happened at `seq` in `group`, when it is still in the log.
+    pub fn what_at(&self, group: &str, seq: u64) -> Option<&What> {
         let entry = self.groups.get(group)?.log.iter().rev().find(|entry| entry.seq == seq)?;
-        match &entry.what {
-            What::Message { body, .. } => Some(body.as_str()),
-            _ => None,
-        }
+        Some(&entry.what)
     }
 
     /// When an agent in `pane` last posted anything, to anybody, in the milliseconds of the
@@ -5349,6 +5349,9 @@ pub struct ZenoPost {
     /// The plugin that raised it as a banner, and what it hears back with the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised: Option<Raised>,
+    /// The closed parent whose helpers the notice brings forward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helpers_of: Option<String>,
 }
 
 /// What a canvas's page posts ([`Messaging::post_from_canvas`]).

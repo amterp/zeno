@@ -63,6 +63,7 @@ pub struct Message {
     pub via_pane: Option<Box<str>>,
     /// The pane a banner raised from this post leads to (`docs/contracts.md`, section 4).
     pub about_pane: Option<String>,
+    pub helpers_of: Option<String>,
     /// What kind of author wrote it, shown beside the author when its name does not say.
     pub author_kind: Option<AuthorKind>,
 }
@@ -83,6 +84,7 @@ impl Message {
             via: None,
             via_pane: None,
             about_pane: None,
+            helpers_of: None,
             author_kind: None,
         }
     }

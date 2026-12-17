@@ -2824,6 +2824,7 @@ fn a_parent_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     assert_eq!(told.group, format!("{}@far", zeno_msg::pair_group(&["@human", &parent])));
     assert!(told.said.contains(" closed; its helper "), "{told:?}");
     assert!(told.said.contains("--helpers-of p1"), "{told:?}");
+    assert_eq!(told.helpers_of.as_deref(), Some("p1"), "{told:?}");
 }
 
 #[test]

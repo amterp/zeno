@@ -69,6 +69,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             replay_only,
             recommended: post.recommended,
             no_reply: post.no_reply,
+            helpers_of: post.helpers_of,
             raised: post.raised.map(|raised| peer_call::Raised {
                 plugin: raised.plugin,
                 source: raised.source,
@@ -120,6 +121,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 operation: zeno.operation.map(operation_from),
                 recommended: zeno.recommended,
                 no_reply: zeno.no_reply,
+                helpers_of: zeno.helpers_of,
                 raised: zeno.raised.map(|raised| zeno_msg::Raised {
                     plugin: raised.plugin,
                     source: raised.source,
@@ -213,6 +215,7 @@ fn entry_from(entry: msg_answer::Entry, legacy_now: bool) -> Option<Entry> {
             via_pane: message.via_pane.map(Into::into),
             raised: None,
             about_pane: message.about_pane.map(Into::into),
+            helpers_of: message.helpers_of.map(Into::into),
         },
         Said::Made(by) => What::Created {
             by,
@@ -779,6 +782,7 @@ mod tests {
                 }),
                 recommended: Some("Yes".into()),
                 no_reply: true,
+                helpers_of: Some("closed-parent".into()),
                 raised: Some(zeno_msg::Raised {
                     plugin: "nudger".into(),
                     source: "local".into(),
@@ -822,6 +826,7 @@ mod tests {
                         via_pane: None,
                         raised: None,
                         about_pane: Some("p29te12q4t".into()),
+                        helpers_of: Some("closed-parent".into()),
                         author_kind: Some(zeno_msg::AuthorKind::Canvas),
                     },
                 },
@@ -843,6 +848,7 @@ mod tests {
                         via_pane: Some("p29te12q4t".into()),
                         raised: None,
                         about_pane: None,
+                        helpers_of: None,
                         author_kind: None,
                     },
                 },

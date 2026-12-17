@@ -119,6 +119,7 @@ impl Peer {
                 via_pane,
                 raised,
                 about_pane,
+                helpers_of,
                 author_kind,
             } => What::Message {
                 author: self.inward(&author),
@@ -134,8 +135,9 @@ impl Peer {
                 via_plugin,
                 via_pane: via_pane.map(|name| self.inward(&name).into()),
                 raised,
-                // Pane IDs are globally unique bare IDs, not @machine participant names.
+                // Pane IDs stay bare across machines.
                 about_pane,
+                helpers_of,
                 author_kind,
             },
             What::Created { by, initial_policy } => What::Created {

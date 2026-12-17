@@ -124,6 +124,7 @@ pub(crate) fn post(
         recommended: post.said.recommended.map(str::to_string),
         no_reply: post.said.no_reply,
         raised: post.said.raised.cloned(),
+        helpers_of: None,
     };
     if said.check().is_err() {
         return Said::Refused("invalid");
@@ -142,7 +143,7 @@ pub(crate) fn post(
             _ => None,
         }
     {
-        return post_to_pair(shared, carriers, post.plugin, party, raised, &said, ended);
+        return post_to_pair(shared, carriers, post.plugin, party, raised, said, ended);
     }
     let shared_between = match post.group {
         None if !post.between.is_empty() => {
@@ -209,28 +210,31 @@ fn post_to_pair(
     plugin: &str,
     party: &str,
     raised: &Raised,
-    said: &ZenoPost,
+    mut said: ZenoPost,
     ended: Ended,
 ) -> Said {
-    let called = raised.pane.as_deref().and_then(|pane| {
+    let orphan = raised.pane.as_deref().and_then(|pane| {
         let mut facts = shared.lock().guard_facts(pane)?;
-        let mut orphan = facts.episodes.remove(&Episode::Orphan)?;
-        match (orphan.fields.remove("parent"), orphan.fields.remove("parent_label")) {
-            (Some(Scalar::Text(parent)), Some(Scalar::Text(label))) if parent == party => {
-                Some(label)
-            }
-            _ => None,
-        }
+        let orphan = facts.episodes.remove(&Episode::Orphan)?;
+        let matches_parent =
+            matches!(orphan.fields.get("parent"), Some(Scalar::Text(parent)) if parent == party);
+        matches_parent.then_some(orphan)
     });
+    let called = match orphan.as_ref().and_then(|orphan| orphan.fields.get("parent_label")) {
+        Some(Scalar::Text(label)) => Some(label.as_str()),
+        _ => None,
+    };
+    if orphan.is_some() && plugin == "helpers" && raised.source == "builtin" {
+        said.helpers_of = Some(party.to_string());
+    }
     // The pair may already talk on the person's machine. A new pair can start here, and an
     // orphan's record supplies the closed parent's callsign when it never took part in messages.
     let panes = Panes::of(shared);
-    let routed =
-        shared.messages().service.route_tell_as_zeno(HUMAN, party, called.as_deref(), said, &panes);
+    let routed = shared.messages().service.route_tell_as_zeno(HUMAN, party, called, &said, &panes);
     match routed {
-        Ok(Some(away)) => queue_home(shared, carriers, ToHome::new(away, said), ended),
+        Ok(Some(away)) => queue_home(shared, carriers, ToHome::new(away, &said), ended),
         Ok(None) => posted_here(shared, carriers, plugin, &panes, |service, now_ms| {
-            service.tell_as_zeno(HUMAN, party, called.as_deref(), said, &panes, now_ms)
+            service.tell_as_zeno(HUMAN, party, called, &said, &panes, now_ms)
         }),
         Err(refusal) => refused(plugin, &refusal),
     }

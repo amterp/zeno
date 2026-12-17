@@ -2209,6 +2209,8 @@ message MsgAnswer {
     // Since 1.23. What kind of author wrote it, when the author's name does not say: a canvas's
     // page posts as its pane, shown "sage (canvas)". Absent for an agent, the human and Zeno.
     optional AuthorKind author_kind = 51;
+    // Since 1.26. The closed parent whose helpers the notice brings forward. A bare pane ID.
+    optional string helpers_of = 52;
   }
 
   // Since 1.23.
@@ -2295,6 +2297,8 @@ message MsgAnswer {
     repeated uint64 answered = 11;
     // Since 1.20. The group's home, when its identity is known to this daemon.
     ConversationTarget target = 12;
+    // Since 1.26. On a notice to the windows, the closed parent named by the latest message.
+    optional string helpers_of = 13;
   }
 }
 
@@ -6219,6 +6223,8 @@ message PeerCall {
     // Since 1.20. The post is a banner a plugin on the asking machine raised. The home keeps
     // this in the post's entry, with the asking machine's name.
     optional Raised raised = 33;
+    // Since 1.26. The closed parent named by a helper notice, even when its group is kept here.
+    optional string helpers_of = 34;
   }
 
   // The plugin that raised a banner, the operation it raised it under, the pane it is about and

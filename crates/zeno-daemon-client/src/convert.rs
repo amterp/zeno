@@ -250,6 +250,7 @@ fn human(notice: proto::msg_answer::Notice) -> HumanNotice {
         from: notice.from,
         member: notice.member,
         said: notice.said,
+        helpers_of: notice.helpers_of,
         answered: notice.answered,
         target: notice.target.map(read_conversation),
     }

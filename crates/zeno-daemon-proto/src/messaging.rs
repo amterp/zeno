@@ -191,6 +191,7 @@ mod tests {
             said: String::new(),
             answered: Vec::new(),
             target: None,
+            helpers_of: None,
         };
         assert_eq!(
             wake_text(&notice),
@@ -233,6 +234,7 @@ mod tests {
             said: String::new(),
             answered: Vec::new(),
             target: None,
+            helpers_of: None,
         }
     }
 

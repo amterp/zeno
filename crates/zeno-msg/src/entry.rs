@@ -66,6 +66,9 @@ pub enum What {
         /// program's post, or a replica's entry.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         about_pane: Option<Box<str>>,
+        /// The closed parent whose helpers the notice brings forward.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        helpers_of: Option<Box<str>>,
         /// What kind of author wrote it, when its name alone does not say.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         author_kind: Option<AuthorKind>,
@@ -272,11 +275,25 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                helpers_of: None,
                 author_kind: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
         assert_eq!(serde_json::from_str::<Entry>(&line).expect("and reads back"), reply);
+    }
+
+    #[test]
+    fn a_message_reads_with_or_without_the_closed_parent() {
+        let old = r#"{"seq":3,"at_ms":7,"kind":"message","author":"@zeno","body":"parent closed"}"#;
+        let read: Entry = serde_json::from_str(old).expect("an older entry reads");
+        assert!(matches!(read.what, What::Message { helpers_of: None, .. }));
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+
+        let with_parent = old.replace("}", r#","helpers_of":"p1"}"#);
+        let read: Entry = serde_json::from_str(&with_parent).expect("a closed-parent notice reads");
+        assert!(matches!(&read.what, What::Message { helpers_of: Some(id), .. } if &**id == "p1"));
+        assert_eq!(serde_json::to_string(&read).unwrap(), with_parent);
     }
 
     #[test]
@@ -314,6 +331,7 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                helpers_of: None,
                 author_kind: None,
             },
         };

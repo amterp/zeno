@@ -351,6 +351,7 @@ fn messaged(run: &mut Run, event: &Value, message: &Value) -> Result<(), CaseErr
             .collect(),
         member: message.get("member").and_then(Value::as_bool).unwrap_or_default(),
         said: String::new(),
+        helpers_of: None,
         answered: Vec::new(),
         target: None,
     };

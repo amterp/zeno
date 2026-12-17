@@ -422,10 +422,17 @@ impl Messages {
         };
         let zeno_alone =
             notice.count == 1 && matches!(notice.from.as_slice(), [only] if zeno(only));
-        let said = zeno_alone.then(|| self.service.said(&notice.group, notice.last)).flatten();
+        let (said, helpers_of) = match self.service.what_at(&notice.group, notice.last) {
+            Some(What::Message { body, helpers_of, .. }) => (
+                if zeno_alone { body.clone() } else { String::new() },
+                helpers_of.as_deref().map(str::to_string),
+            ),
+            _ => (String::new(), None),
+        };
         msg_answer::Notice {
             member: self.service.human_is_in(&notice.group),
-            said: said.unwrap_or_default().to_string(),
+            said,
+            helpers_of,
             answered: self.service.human_answered(&notice.group),
             target: self.conversation_target(&notice.group),
             ..notice_of(notice)
@@ -3695,6 +3702,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via_pane,
             raised,
             about_pane,
+            helpers_of,
             author_kind,
             ..
         } => Said::Post(msg_answer::Message {
@@ -3715,6 +3723,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
                 .or_else(|| raised.as_ref().and_then(|raised| raised.pane.as_deref()))
                 .map(str::to_string),
             author_kind: author_kind.map(|kind| author_kind_of(kind).into()),
+            helpers_of: helpers_of.as_deref().map(str::to_string),
         }),
         What::Created { by, .. } => Said::Made(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),
@@ -3759,6 +3768,7 @@ pub(crate) fn notice_of(notice: &zeno_msg::Notice) -> msg_answer::Notice {
         said: String::new(),
         answered: Vec::new(),
         target: None,
+        helpers_of: None,
     }
 }
 
@@ -4310,6 +4320,7 @@ mod tests {
                 via_pane: None,
                 raised: raised.map(Box::new),
                 about_pane: about_pane.map(Into::into),
+                helpers_of: None,
                 author_kind: None,
             },
         };

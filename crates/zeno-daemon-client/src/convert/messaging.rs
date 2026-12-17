@@ -48,6 +48,7 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(Into::into),
             about_pane: message.about_pane.clone(),
+            helpers_of: message.helpers_of.clone(),
             author_kind: match message.author_kind() {
                 msg_answer::AuthorKind::Canvas => Some(AuthorKind::Canvas),
                 msg_answer::AuthorKind::Unspecified => None,

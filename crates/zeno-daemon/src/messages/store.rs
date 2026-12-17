@@ -431,6 +431,7 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                helpers_of: None,
                 author_kind: None,
             },
         }
