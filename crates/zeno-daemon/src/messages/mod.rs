@@ -494,7 +494,7 @@ impl Messages {
         if answer.raised.machine.is_some() {
             plugins.carry_banner_answer(answer);
         } else if let Some((plugin, answer)) = crate::plugins::banner_answer(answer) {
-            plugins.push(zeno_lua::host::banner_answered(&plugin, &answer, now_ms()));
+            plugins.push(zeno_lua::host::msg_answered(&plugin, &answer, now_ms()));
         }
     }
 

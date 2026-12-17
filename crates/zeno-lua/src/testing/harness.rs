@@ -15,7 +15,7 @@ use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, Exec, ExecId, ExecResult, FakeClock, Holding,
     Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, ProcessId,
-    Settings, Spawn, StateSource, Subject, Turn, Work, banner_answered,
+    Settings, Spawn, StateSource, Subject, Turn, Work, msg_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -1131,9 +1131,8 @@ impl Harness {
         Ok(())
     }
 
-    /// The person answers the banner the plugin raised under `operation`: with one of its
-    /// options, or with words of their own.
-    pub fn answer_banner(
+    /// The person answers the tracked post the plugin made under `operation`.
+    pub fn answer_post(
         &mut self,
         operation: &str,
         answer: Option<String>,
@@ -1141,24 +1140,24 @@ impl Harness {
     ) -> Result<(), String> {
         let (plugin, answer) = {
             let mut recorded = self.host.recorded();
-            let raised =
-                recorded.submissions.iter().rev().find_map(|submission| match &submission.intent {
-                    Intent::Post { raised: Some(raised), about, options, .. }
-                        if raised.operation == operation =>
-                    {
-                        Some((submission.plugin.clone(), raised.clone(), about.clone(), options))
-                    }
-                    _ => None,
-                });
-            let Some((plugin, raised, pane, options)) = raised else {
-                return Err(format!("t.answer_banner: no banner was raised under `{operation}`"));
+            let raised = recorded.submissions.iter().rev().find_map(|submission| match &submission
+                .intent
+            {
+                Intent::Post { raised: Some(raised), about, options, group, .. }
+                    if raised.operation == operation =>
+                {
+                    Some((submission.plugin.clone(), raised.clone(), about.clone(), options, group))
+                }
+                _ => None,
+            });
+            let Some((plugin, raised, pane, options, group)) = raised else {
+                return Err(format!("no tracked post under `{operation}`"));
             };
             if let Some(answer) = &answer
                 && !options.contains(answer)
             {
                 return Err(format!(
-                    "t.answer_banner: `{answer}` is not an option of the banner, which offers \
-                     {options:?}"
+                    "`{answer}` is not an option of the post, which offers {options:?}"
                 ));
             }
             let entry = 2 * (recorded.banner_answers.len() as u64 + 1);
@@ -1166,7 +1165,7 @@ impl Harness {
                 operation: raised.operation,
                 pane,
                 data: raised.data,
-                group: "banners".to_string(),
+                group: group.clone().unwrap_or_else(|| "banners".to_string()),
                 question: entry - 1,
                 entry,
                 answer,
@@ -1175,7 +1174,7 @@ impl Harness {
             recorded.banner_answers.push((plugin.clone(), answer.clone()));
             (plugin, answer)
         };
-        self.runtime.deliver(banner_answered(&plugin, &answer, self.now_ms()));
+        self.runtime.deliver(msg_answered(&plugin, &answer, self.now_ms()));
         self.settle();
         Ok(())
     }

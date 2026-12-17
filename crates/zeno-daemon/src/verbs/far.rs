@@ -293,7 +293,8 @@ fn try_frame(
 /// 4.6). A daemon older than a field would skip it, and so act without the guard it held.
 fn minor_needed(frame: &proto::VerbTry) -> u32 {
     let newest = proto::since::newest_minor("VerbTry", &frame.encode_to_vec(), field_since());
-    newest.max(proto::version::VERBS)
+    let tracked = matches!(&frame.verb, Some(verb_try::Verb::Post(post)) if post.raised.is_some());
+    newest.max(if tracked { proto::version::BANNER_ANSWER_SOURCE } else { proto::version::VERBS })
 }
 
 /// Whether `machine`'s daemon, linked now, is too old to be sent `intent`. False while no link
@@ -1327,6 +1328,26 @@ mod tests {
             left_ms: 4000,
             ..proto::VerbTry::default()
         }
+    }
+
+    #[test]
+    fn tracking_requires_the_protocol_that_preserves_the_plugins_source() {
+        let post = |raised| proto::VerbTry {
+            verb: Some(verb_try::Verb::Post(verb_try::Post { raised, ..Default::default() })),
+            ..tried(1)
+        };
+        assert_eq!(minor_needed(&post(None)), proto::version::VERBS);
+        let raised = verb_try::Raised {
+            source: "builtin".into(),
+            operation: "question".into(),
+            ..Default::default()
+        };
+        let tracked = post(Some(raised));
+        assert_eq!(minor_needed(&tracked), proto::version::BANNER_ANSWER_SOURCE);
+        assert_eq!(
+            proto::since::newest_minor("VerbTry", &tracked.encode_to_vec(), &[]),
+            proto::version::BANNER_ANSWER_SOURCE,
+        );
     }
 
     #[test]

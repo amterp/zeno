@@ -24,7 +24,7 @@ use zeno_msg::{
     Ringable, Tell, ZenoPost, is_human, split_machine,
 };
 
-use super::notices::{Unposted, post_at_home};
+use super::notices::{Unposted, UnpostedKind, post_at_home};
 use super::presence::Panes;
 use super::{Messages, peer, ring, storing, storing_checked, words};
 use zeno_daemon_proto::version;
@@ -91,7 +91,7 @@ pub(crate) struct Post<'a> {
 pub(crate) struct Also<'a> {
     pub(crate) recommended: Option<&'a str>,
     pub(crate) no_reply: bool,
-    /// Set for a banner: what its entry keeps for the person's answer.
+    /// What a tracked post keeps for the person's answer.
     pub(crate) raised: Option<&'a Raised>,
 }
 
@@ -142,7 +142,7 @@ pub(crate) fn post(
             _ => None,
         }
     {
-        return banner_between_pair(shared, carriers, post.plugin, party, raised, &said, ended);
+        return post_to_pair(shared, carriers, post.plugin, party, raised, &said, ended);
     }
     let shared_between = match post.group {
         None if !post.between.is_empty() => {
@@ -203,7 +203,7 @@ pub(crate) fn post(
     }
 }
 
-fn banner_between_pair(
+fn post_to_pair(
     shared: &Arc<Shared>,
     carriers: &Carriers,
     plugin: &str,
@@ -1213,6 +1213,10 @@ impl ToHome {
         let plugin = said.via_plugin.clone().unwrap_or_default();
         Self { away, plugin, bytes: said.body.len(), sent_before: false }
     }
+
+    fn tracks_reply(&self) -> bool {
+        matches!(&self.away.call, Call::Zeno { post, .. } if post.raised.is_some())
+    }
 }
 
 fn set_replay_only(away: &mut Away, only: bool) {
@@ -1246,15 +1250,22 @@ fn queue_home(shared: &Arc<Shared>, carriers: &Carriers, post: ToHome, ended: En
 
 /// Asks the home and waits for its answer, so only on its machine's thread.
 fn ask_home(shared: &Shared, post: &ToHome, ended: Ended) {
-    let (since, event) = (version::PLUGINS, "msg.plugin.posted");
-    let answer = post_at_home(shared, &post.away, since, event, post.bytes);
+    let since = if post.tracks_reply() { version::BANNER_ANSWER_SOURCE } else { version::PLUGINS };
+    let answer = post_at_home(shared, &post.away, since, "msg.plugin.posted", post.bytes);
     home_answered(post, answer, ended);
 }
 
 fn home_answered(post: &ToHome, answer: Result<(), Unposted>, ended: Ended) {
     match answer {
         Ok(()) => ended(Answered::Posted),
-        Err(unposted) if unposted.lost || (post.sent_before && unposted.unasked) => {
+        Err(unposted)
+            if unposted.kind == UnpostedKind::Lost
+                || (post.sent_before
+                    && matches!(
+                        unposted.kind,
+                        UnpostedKind::Unasked | UnpostedKind::PeerTooOld
+                    )) =>
+        {
             log::warn(
                 "msg.plugin.unanswered",
                 fields! {
@@ -1267,21 +1278,26 @@ fn home_answered(post: &ToHome, answer: Result<(), Unposted>, ended: Ended) {
             );
             ended(Answered::Lost(Box::new(post.away.clone())));
         }
-        Err(unposted) if unposted.operation_not_found => {
+        Err(unposted) if unposted.kind == UnpostedKind::OperationNotFound => {
             ended(Answered::Refused("operation_not_found"));
         }
         Err(unposted) => {
+            let reason = if unposted.kind == UnpostedKind::PeerTooOld && post.tracks_reply() {
+                "peer_too_old"
+            } else {
+                "unreachable"
+            };
             log::warn(
                 "msg.plugin.unposted",
                 fields! {
                     "plugin" => post.plugin,
                     "reason" => unposted.why,
-                    "impact" => "the plugin's message was not posted where its group is kept, \
-                                 and its intent ends refused with unreachable",
+                    "impact" => format!("the plugin's message was not posted where its group is \
+                                        kept, and its intent ends refused with {reason}"),
                     "check" => "the link to the group's home, and that machine's Zeno version",
                 },
             );
-            ended(Answered::Refused("unreachable"));
+            ended(Answered::Refused(reason));
         }
     }
 }

@@ -135,6 +135,79 @@ fn a_banner_takes_no_recipient_and_recommends_only_what_it_offers() {
     );
 }
 
+#[test]
+fn a_tracked_post_keeps_named_and_unnamed_operations_with_their_answers() {
+    passes(
+        "zeno.on('pane.facts', function(ev)
+           local pane = zeno.pane(ev.pane)
+           local operation = pane.facts.model == 'named' and 'budget' or nil
+           zeno.post{ to = '@human', about = pane, track_reply = true, operation = operation,
+                      group = 'review', body = 'Raise the budget?', options = { 'Yes', 'No' },
+                      recommended = 'No', data = { limit = 3 } }
+         end)
+         zeno.on('msg.answered', function(ev) zeno.emit('test', 'answered', ev) end)",
+        &format!(
+            "{SAID}
+             t.case('tracked posts', function()
+               local pane = t.pane{{ callsign = 'otter' }}
+               t.facts(pane, {{ model = 'named' }})
+               local named = t.expect_intent{{ intent = 'post', to = {{ '@human' }}, pane = pane,
+                 group = 'review', track_reply = true, operation = 'budget',
+                 options = {{ 'Yes', 'No' }}, recommended = 'No' }}
+               t.answer_post(named.operation, {{ answer = 'No' }})
+               t.facts(pane, {{ model = 'unnamed' }})
+               local first = t.expect_intent{{ intent = 'post', track_reply = true }}
+               t.facts(pane, {{ model = 'again' }})
+               local second = t.expect_intent{{ intent = 'post', track_reply = true }}
+               t.eq(first.operation == second.operation, false)
+               t.answer_post(second.operation, {{ reply = 'Tomorrow' }})
+               local events = said()
+               t.eq(#events, 2)
+               local picked, typed = events[1][2], events[2][2]
+               t.eq(picked, {{ kind = 'msg.answered', at_ms = picked.at_ms, group = 'review',
+                 question = 1, entry = 2, operation = 'budget', data = {{ limit = 3 }},
+                 pane = pane.id, answer = 'No' }})
+               t.eq(typed, {{ kind = 'msg.answered', at_ms = typed.at_ms, group = 'review',
+                 question = 3, entry = 4, operation = second.operation, data = {{ limit = 3 }},
+                 pane = pane.id, reply = 'Tomorrow' }})
+             end)"
+        ),
+    );
+}
+
+#[test]
+fn tracking_requires_the_person_as_the_sole_recipient_and_defaults_off() {
+    passes(
+        "zeno.on('pane.facts', function(ev)
+           for _, opts in ipairs({
+             { group = 'review' },
+             { to = ev.pane },
+             { to = { '@human', ev.pane } },
+           }) do
+             opts.track_reply, opts.body = true, 'Should fail'
+             local ok, err = pcall(zeno.post, opts)
+             if not ok and tostring(err):find('track_reply', 1, true) then
+               zeno.emit('test', 'refused', true)
+             end
+           end
+           zeno.post{ to = '@human', operation = 'untracked', body = 'No tracking',
+                      options = { 'Yes' } }
+         end)",
+        &format!(
+            "{SAID}
+             t.case('refused and plain', function()
+               t.facts(t.pane{{ callsign = 'otter' }}, {{ model = 'ask' }})
+               t.eq(#said(), 3)
+               local plain = t.expect_intent{{ intent = 'post', operation = 'untracked' }}
+               t.eq(plain.track_reply, nil)
+               local ok = pcall(t.answer_post, plain.operation, {{ answer = 'Yes' }})
+               t.eq(ok, false)
+               t.expect_no_intent()
+             end)"
+        ),
+    );
+}
+
 mod delivery {
     //! When an answer is told, marked and dropped, which the Lua test library cannot stage: a
     //! handler stopped by its breaker, a feed that lost an answer, a plugin turned off.
@@ -142,12 +215,78 @@ mod delivery {
     use serde_json::json;
     use zeno_lua::host::{BannerAnswer, Json, Kind, PluginId};
 
-    use crate::bench::{Bench, local};
+    use crate::bench::{Bench, local, plugin};
 
-    const HEARS: &str = "zeno.on('banner.answered', function(ev) print('heard ' .. ev.entry) end)";
+    const HEARS: &str = "zeno.on('msg.answered', function(ev) print('heard ' .. ev.entry) end)";
 
     fn heard(bench: &Bench) -> Vec<String> {
         bench.printed().into_iter().filter(|line| line.starts_with("heard")).collect()
+    }
+
+    #[test]
+    fn both_event_names_share_a_mark_and_a_failure_in_either_keeps_the_answer_pending() {
+        let modern = "zeno.on('msg.answered', function(ev) print('heard new ' .. ev.entry) end)";
+        let legacy = "zeno.on('banner.answered', function(ev)
+            if zeno.pane(ev.pane).facts.model == 'fail' then error('asked to fail') end
+            print('heard legacy ' .. ev.entry)
+          end)";
+        let mut bench = Bench::running(&format!("{modern}\n{legacy}"));
+        let otter = bench.pane("otter");
+        let id = local("subject");
+        bench.facts(&otter, json!({ "model": "fail" }));
+        bench.answer(&id, &otter, 2);
+        assert_eq!(heard(&bench), ["heard new 2"]);
+
+        bench.facts(&otter, json!({ "model": "mended" }));
+        bench.runtime.reload(&id.name);
+        bench.runtime.flush();
+        assert_eq!(heard(&bench), ["heard new 2", "heard new 2", "heard legacy 2"]);
+        bench.crash();
+        bench.load(&[plugin("subject", modern)]);
+        assert!(heard(&bench).is_empty());
+    }
+
+    #[test]
+    fn a_mark_kept_by_a_legacy_listener_also_covers_the_new_event() {
+        let mut bench = Bench::running(
+            "zeno.on('banner.answered', function(ev) print('heard ' .. ev.entry) end)",
+        );
+        let otter = bench.pane("otter");
+        bench.answer(&local("subject"), &otter, 2);
+        assert_eq!(heard(&bench), ["heard 2"]);
+        bench.runtime.flush();
+        bench.crash();
+        bench.load(&[plugin("subject", HEARS)]);
+        assert!(heard(&bench).is_empty());
+    }
+
+    #[test]
+    fn an_answer_waits_for_its_absent_plugin_to_register_a_listener() {
+        let mut bench = Bench::new();
+        let otter = bench.pane("otter");
+        let subject = local("subject");
+        bench.answer(&subject, &otter, 2);
+        bench.load(&[plugin("subject", "zeno.on('resync', function() end)")]);
+        assert!(heard(&bench).is_empty());
+        bench.load(&[plugin("subject", HEARS)]);
+        assert_eq!(heard(&bench), ["heard 2"]);
+    }
+
+    #[test]
+    fn pending_answers_are_dropped_when_the_pane_or_the_homes_record_is_gone() {
+        let mut bench = Bench::new();
+        let closed = bench.pane("closed");
+        let forgotten = bench.pane("forgotten");
+        let subject = local("subject");
+        bench.keep_answer(&subject, &closed, 2);
+        bench.keep_answer(&subject, &forgotten, 4);
+        bench.keep_answer(&subject, &closed, 6);
+        bench.close(&closed);
+        bench.close(&forgotten);
+        bench.forget(&forgotten);
+        bench.host.recorded().banner_answers.retain(|(_, answer)| answer.entry != 6);
+        bench.load(&[plugin("subject", HEARS)]);
+        assert_eq!(heard(&bench), ["heard 2"]);
     }
 
     /// The first listener's breaker opens after five failures. An answer that comes while it is

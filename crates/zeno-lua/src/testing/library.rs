@@ -583,18 +583,27 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set("reload", lua.create_function(move |lua, ()| with(lua, &this, Harness::reload))?)?;
 
-    let this = Arc::clone(shared);
-    t.set(
-        "answer_banner",
-        lua.create_function(move |lua, (operation, with_what): (String, Table)| {
-            let answer: Option<String> = with_what.get("answer")?;
-            let reply: Option<String> = with_what.get("reply")?;
-            if answer.is_some() == reply.is_some() {
-                return Err(failed(lua, "t.answer_banner: give `answer` or `reply`, one of them"));
-            }
-            with(lua, &this, |harness| harness.answer_banner(&operation, answer, reply))
-        })?,
-    )?;
+    for name in ["answer_post", "answer_banner"] {
+        let this = Arc::clone(shared);
+        t.set(
+            name,
+            lua.create_function(move |lua, (operation, with_what): (String, Table)| {
+                let answer: Option<String> = with_what.get("answer")?;
+                let reply: Option<String> = with_what.get("reply")?;
+                if answer.is_some() == reply.is_some() {
+                    return Err(failed(
+                        lua,
+                        format!("t.{name}: give `answer` or `reply`, one of them"),
+                    ));
+                }
+                with(lua, &this, |harness| {
+                    harness
+                        .answer_post(&operation, answer, reply)
+                        .map_err(|why| format!("t.{name}: {why}"))
+                })
+            })?,
+        )?;
+    }
 
     let this = Arc::clone(shared);
     t.set(

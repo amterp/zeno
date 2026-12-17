@@ -414,7 +414,9 @@ fn every_public_event_kind_has_a_producer() {
         })
         .collect();
     for kind in Kind::NAMED {
-        let produced = ["Observation::new", "about", "from_to"].iter().any(|constructor| {
+        let literal = format!("Observation{{kind:Kind::{kind:?},");
+        let from_literal = production.iter().any(|source| source.contains(&literal));
+        let from_constructor = ["Observation::new", "about", "from_to"].iter().any(|constructor| {
             let call = format!("{constructor}(Kind::{kind:?}");
             production.iter().any(|source| {
                 source
@@ -422,7 +424,7 @@ fn every_public_event_kind_has_a_producer() {
                     .any(|(start, call)| source[start + call.len()..].starts_with([',', ')']))
             })
         });
-        assert!(produced, "{} is accepted without a producer", kind.name());
+        assert!(from_literal || from_constructor, "{} is accepted without a producer", kind.name());
         assert!(
             kind.fields().iter().all(|field| !["kind", "at_ms", "pane", "group"].contains(field))
         );

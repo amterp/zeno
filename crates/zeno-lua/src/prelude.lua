@@ -559,6 +559,7 @@ ui = {
     opts = copied(opts, "ui.banner")
     if opts.to ~= nil then error_("ui.banner: a banner is for the person and takes no `to`", 2) end
     opts.to = raw.person_name
+    opts.track_reply = true
     return call("banner", posted_about(opts), opts)
   end,
   -- Each suspends the handler until the person answers, and returns nil when they dismissed

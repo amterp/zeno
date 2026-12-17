@@ -2661,6 +2661,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let retry = opts.retry()?;
             let data = opts.data()?;
+            let track_reply = matches!(name.as_str(), "post" | "banner") && opts.flag("track_reply")?;
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
@@ -2677,9 +2678,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             }
             let unnamed = operation.is_none();
             let operation = operation.unwrap_or_else(|| unnamed_operation(now_ms));
-            if name == "banner"
-                && let Intent::Post { raised, .. } = &mut intent
+            if track_reply
+                && let Intent::Post { to, raised, .. } = &mut intent
             {
+                if !matches!(to.as_slice(), [person] if person == crate::host::PERSON) {
+                    return Err(wrong(format!("{what}: `track_reply` requires `to = \"@human\"`")));
+                }
                 *raised = Some(Raise {
                     source: this.identity().source.clone(),
                     operation: operation.clone(),

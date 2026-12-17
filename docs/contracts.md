@@ -1100,6 +1100,7 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `pane.turn` | `turn` or `work` changes | `by` |
 | `pane.parent` | `parent` or `orphan` changes | |
 | `msg.posted` | a post is kept in a group | `entry`: the log entry (3.4), its post's `body` cut to 4 KiB |
+| `msg.answered` | the person answers a tracked post from this plugin | 5.9 |
 | `msg.read` | a member's place moves | `member`, `place` |
 | `msg.holding` | a holding begins, changes or ends | `member`, `holding`: the record, or nil when it ended |
 | `person.reach` | the person comes into or goes out of reach | `in_reach` |
@@ -1130,7 +1131,7 @@ carries the entry where it carried `seq`, `from`, `to` and `body` flat, and `msg
 `opts` narrows a listener: `pane` (an id or callsign), `harness`, `group`, and `scope`. `scope =
 "local"`, the default, hears events about panes this daemon runs and groups it keeps. `scope =
 "all"` also hears them about panes and groups on linked machines, where today it hears no pane
-event from them. `intent.ended` and `banner.answered` are about the plugin's own calls, so they
+event from them. `intent.ended` and tracked answers are about the plugin's own calls, so they
 reach its listeners whatever `scope` says and wherever the pane or group is.
 
 The runtime delivers events in batches. Everything one report from a pane changed is one batch,
@@ -1140,7 +1141,7 @@ watch (5.5), and every read a handler makes sees the records as they stand after
 Where a plugin is turned off for a pane (`enabled = false` in that pane's settings), the runtime
 delivers it no event about that pane and no watch runs for it, and it cancels whatever the plugin
 has queued for that pane that has not started. Two kinds are held and delivered when the plugin is
-turned on again: `intent.ended` for what had already started, and `banner.answered` (5.9).
+turned on again: `intent.ended` for what had already started, and tracked answers (5.9).
 
 The workstation also publishes workspace observations. A shell echo of the same focus leaves
 the focus identity unchanged. A new daemon or a handoff seeds observation from its initial state.
@@ -1400,10 +1401,11 @@ reader that draws no color.
 Zeno's banner, and decorations on a pane (5.8). The first two are in the `ui` table.
 `zeno.tell_person` is gone.
 
-**`ui.banner{ body, about, options, operation, ... }`** tells the person something in Zeno's
-banner. It is the post verb addressed to the person, so it takes every field, guard and operation
-rule of section 4 and returns an intent. `about` names the pane it concerns, which the banner
-leads to and the pane its guards read, and it decides nothing else when a conversation is named.
+**`zeno.post{ to = "@human", track_reply = true, ... }`** tracks the person's answer to a post.
+Tracking defaults to false and requires `@human` as the sole recipient. A post takes the fields,
+guards and operation rules of section 4 and returns an intent. Omitting `operation` gives a new
+ID each time. `about` names the pane the post concerns, which the banner leads to and whose state
+its guards read. A named conversation takes precedence when routing the post.
 The conversation is the `group` when one is given, otherwise the one `between` names, otherwise the
 one between the person and the `about` pane, chosen as 4.2 says, as today. `between`, here and in
 any post, may name a pane that has closed, on this machine or a linked one, for as long as its
@@ -1412,26 +1414,29 @@ parent's conversation.
 
 The state of the `about` pane alone does not delay the post. An intent can wait for
 another daemon to check its pane or to store the post in its conversation. The pending
-intent appears in `zeno plugin status` until it ends.
+intent appears in `zeno plugin status` until it ends. If a hop to the home would discard tracking
+metadata, the post is refused before it is written, with `peer_too_old`.
 
-When the person answers, the plugin hears `banner.answered` with `operation`, `pane` and the
-`data` the banner was raised with, and either `answer`, the option picked, or `reply`, the text
+When the person answers, the plugin hears `msg.answered` with `operation`, `pane` and the
+`data` the post carried, and either `answer`, the option picked, or `reply`, the text
 typed. How the answer finds the plugin:
 
-- The group's home keeps, in the entry of the post itself, the plugin that raised it (its identity,
+- The group's home keeps, in the entry of the post itself, the plugin that published it (its identity,
   5.1, and the daemon it runs on), the operation and the `data`. So the data lasts as long as the
   question does, whatever the runtime has forgotten and however the plugin has named its operations
   since.
 - An answer is the entry that answers that question. The home refuses, as `not_asked_of`, one an
   agent posts as `@human`, which its pane marks. The home sends an answer to the plugin's daemon with
-  what it kept, and `banner.answered` also carries `group`, `question` and `entry`: the numbers of
-  the two entries.
-- Delivery is at least once, counted by the answer's entry. The runtime marks an answer delivered
-  once every `banner.answered` listener of the plugin has run for it and none raised an error, and
-  asks the home again for unmarked answers after a reload, a restart and a returned link.
-- An answer waits while the plugin is not loaded or is turned off for the pane, and is dropped when
-  the pane is forgotten. A plugin that replaced the one that raised a banner is another plugin (5.1)
-  and hears nothing of it.
+  what it kept. The event names the `group` and carries `question` and `entry`, the numbers of the
+  two entries.
+- Delivery is at least once. The runtime marks an answer by its home, group and entry after all
+  matching listeners succeed. It asks the home for unmarked answers on reload, restart and reconnect.
+- An answer waits while the publishing plugin is absent, turned off or has no listener. It is
+  dropped when the pane is forgotten or the home drops the record. A plugin with a different
+  identity (5.1) cannot receive it.
+
+`ui.banner` creates a tracked post and sets the recipient itself. During migration both
+`msg.answered` and `banner.answered` listeners receive each tracked answer under one delivery mark.
 
 **`ui.pick{ title, options }`** and **`ui.input{ title, placeholder }`** ask the person something
 now and return the answer, or nil when they dismiss it. They work inside an action or command

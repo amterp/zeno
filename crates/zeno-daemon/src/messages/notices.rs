@@ -16,20 +16,23 @@ use crate::session::Shared;
 #[derive(Debug)]
 pub(super) struct Unposted {
     pub(super) why: String,
+    pub(super) kind: UnpostedKind,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum UnpostedKind {
     /// The home was asked and its answer never came: it may have posted the notice all the same.
-    pub(super) lost: bool,
+    Lost,
     /// The home was never asked this time.
-    pub(super) unasked: bool,
-    pub(super) operation_not_found: bool,
+    Unasked,
+    OperationNotFound,
+    PeerTooOld,
+    Refused,
 }
 
 impl Unposted {
-    fn because(why: String) -> Self {
-        Self { why, lost: false, unasked: false, operation_not_found: false }
-    }
-
     pub(super) fn unasked(why: String) -> Self {
-        Self { unasked: true, ..Self::because(why) }
+        Self { why, kind: UnpostedKind::Unasked }
     }
 }
 
@@ -50,12 +53,13 @@ pub(super) fn post_at_home(
     };
     if link.speaks.minor < since_minor {
         let speaks = format!("{}.{}", link.speaks.major, link.speaks.minor);
-        return Err(Unposted::unasked(format!(
+        let why = format!(
             "{machine}'s zeno-daemon speaks protocol {speaks}, before 1.{since_minor}, which \
              this notice needs its group's home to speak"
-        )));
+        );
+        return Err(Unposted { why, kind: UnpostedKind::PeerTooOld });
     }
-    let (settle, holding) = peer::call_away(shared, away);
+    let (settle, holding) = peer::call_away_on(shared, &link, away);
     let rang = ring(shared, holding);
     match settle.result {
         Ok(Settled::Posted(posted)) => {
@@ -63,12 +67,18 @@ pub(super) fn post_at_home(
             told(told_event, Some(bytes), &Delivered { posted, rang, activities });
             Ok(())
         }
-        Ok(other) => Err(Unposted::because(format!("{machine} answered {other:?}"))),
+        Ok(other) => Err(Unposted {
+            why: format!("{machine} answered {other:?}"),
+            kind: UnpostedKind::Refused,
+        }),
         Err(refusal) => Err(Unposted {
             why: words(&refusal),
-            lost: matches!(refusal, zeno_msg::Refusal::Unanswered { .. }),
-            unasked: matches!(refusal, zeno_msg::Refusal::Unreachable { .. }),
-            operation_not_found: matches!(refusal, zeno_msg::Refusal::OperationNotFound),
+            kind: match refusal {
+                zeno_msg::Refusal::Unanswered { .. } => UnpostedKind::Lost,
+                zeno_msg::Refusal::Unreachable { .. } => UnpostedKind::Unasked,
+                zeno_msg::Refusal::OperationNotFound => UnpostedKind::OperationNotFound,
+                _ => UnpostedKind::Refused,
+            },
         }),
     }
 }

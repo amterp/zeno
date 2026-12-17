@@ -421,7 +421,7 @@ plugin that acts on what a message says misses that message.
 
 `intent.ended` and a prompt's answer cannot be rebuilt from a snapshot. They do not use that queue:
 they arrive as `ToWorker::Completed` on the unbounded channel, whose length is bounded by what a
-plugin may have in flight (section 6.2). A local `banner.answered` goes through the bounded
+plugin may have in flight (section 6.2). A local `msg.answered` goes through the bounded
 observation feed instead: when the feed is full it is dropped there, and the worker recovers it by
 asking for unmarked answers again after a `resync`.
 
@@ -1352,11 +1352,47 @@ the policy committed by the group's home.
 
 ## 12. The three UI slots
 
-### 12.1 `ui.banner`
+### 12.1 Tracked posts to the person
 
-See [`contracts.md`](contracts.md), section 5.9. A post about a pane can wait for the
-pane's daemon or the conversation's home daemon. During that wait the intent has no outcome
-and appears in `zeno plugin status`. The person can receive a banner about a working pane.
+Set `track_reply = true` on `zeno.post{ to = "@human", ... }` to receive a `msg.answered` event
+when the person answers. Tracking defaults to false and requires `@human` as the sole recipient.
+Pass `options` to offer answers. The person can pick an option or reply in their own words.
+
+```lua
+zeno.on("msg.answered", function(ev)
+  if ev.data and ev.data.topic == "cache-policy" then
+    zeno.store:set("cache_answer", ev.answer or ev.reply)
+  end
+end)
+
+zeno.action("question", { title = "Ask about the cache", pane = "required" }, function(ctx)
+  zeno.post{
+    to = "@human", track_reply = true, about = ctx.pane,
+    body = "Keep the build cache across SSH reconnects?",
+    options = { "Keep", "Clear" }, recommended = "Keep",
+    data = { topic = "cache-policy" },
+  }
+end)
+```
+
+With no `operation`, each post gets a fresh ID. The event carries `operation`, `data`, the
+`pane` named by `about` if supplied, and either `answer` for an option or `reply` for typed text.
+`group` names the conversation. `question` and `entry` are the numbers of the post and its answer
+there.
+
+The conversation's home daemon stores the tracking metadata. Zeno records delivery after all
+matching listeners succeed. An unacknowledged answer can be replayed on reload, restart or
+reconnect, so use `group` and `entry` to make side effects idempotent. Answers wait while the
+publishing plugin is missing, disabled or has no listener. The home must still hold the question
+and answer, and Zeno must still know the pane if the post named one.
+
+A post can wait for the pane's daemon or the conversation's home daemon. The pending intent
+appears in `zeno plugin status`. If either hop would drop tracking metadata, the intent is
+refused with `peer_too_old` before the post is written.
+
+`ui.banner` also creates a tracked post. During migration, a tracked answer reaches both
+`msg.answered` and any registered `banner.answered` listeners under one delivery mark. See
+section 5.9 of [`contracts.md`](contracts.md).
 
 ### 12.2 `ui.pick` and `ui.input`
 
@@ -1513,6 +1549,7 @@ end)
 | `t.canvas_events()` | Read the canvas events the plugin emitted, in order. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_banner(operation, { answer \| reply })` | The person answers the banner raised under `operation`, with one of its options or with words of their own, delivering `banner.answered`. |
+| `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered` and runs any legacy answer listeners. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |

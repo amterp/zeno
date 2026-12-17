@@ -171,6 +171,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.restart" "([downtime])" "Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once.";
     V02 "t.answer_banner" "(operation, { answer | reply })" "The person answers the banner raised under `operation`, with one of its options or with words of their own, which delivers `banner.answered`.";
+    V08 "t.answer_post" "(operation, { answer | reply })" "The person answers the tracked post made under `operation`, with one of its options or with words of their own, which delivers `msg.answered`.";
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
@@ -262,6 +263,7 @@ const VERBS: &[Verb] = &[
             V01 "options" "list of strings" "Suggested replies.";
             V02 "recommended" "string" "The option the plugin recommends.";
             V02 "no_reply" "boolean" "The post needs no answer.";
+            V08 "track_reply" "boolean" "Deliver the person's answer as `msg.answered`. Defaults to false and requires `@human` as the sole recipient. An omitted operation gets a fresh ID.";
         ],
     },
     Verb {
@@ -369,6 +371,7 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
 
 /// Events newer than the first Lua API release.
 const EVENT_SINCE: &[(&str, &str)] = &[
+    ("msg.answered", V08),
     ("pane.parent", V03),
     ("window.opened", V05),
     ("window.closed", V05),

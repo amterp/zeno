@@ -683,7 +683,7 @@ struct Delivered {
     failed: usize,
     /// Listeners that would have run, had the plugin not been turned off for the pane.
     turned_off: bool,
-    /// A `banner.answered` listener was passed over because its breaker is open.
+    /// An answer listener was passed over because its breaker is open.
     breaker_open: bool,
 }
 
@@ -1751,12 +1751,16 @@ impl Runtime {
         }
     }
 
-    /// The loaded plugins with a `banner.answered` listener.
+    /// The loaded plugins with a listener for tracked answers.
     fn banner_listeners(&self) -> Vec<PluginIdentity> {
         let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
         let listening = loaded.filter(|loaded| {
             let state = loaded.shared.state();
-            state.listeners.iter().any(|each| each.pattern.matches(Kind::BannerAnswered.name()))
+            state.listeners.iter().any(|each| {
+                [Kind::MsgAnswered, Kind::BannerAnswered]
+                    .into_iter()
+                    .any(|kind| each.pattern.matches(kind.name()))
+            })
         });
         listening.map(|loaded| loaded.shared.identity().clone()).collect()
     }
@@ -1800,7 +1804,7 @@ impl Runtime {
         }
         let now_ms = self.env.clock.now_ms();
         for (id, answer) in waiting {
-            self.deliver_except(&crate::host::banner_answered(&id, &answer, now_ms), None, false);
+            self.deliver_except(&crate::host::msg_answered(&id, &answer, now_ms), None, false);
         }
         self.settle();
     }
@@ -2446,23 +2450,38 @@ impl Runtime {
         except: Option<&PluginId>,
         notify_watches: bool,
     ) -> Delivered {
+        let Some((to, group, entry)) = banner_answer_of(observation) else {
+            return self.deliver_observation(observation, except, notify_watches);
+        };
+        // A closed pane can still reopen. A forgotten pane's answers no longer apply.
+        if self.banner_answer_told(to, group, entry)
+            || matches!(&observation.subject, Subject::Pane(pane) if !self.world_now().knows_pane(pane))
+        {
+            return Delivered::default();
+        }
+
+        let mut delivered = self.deliver_observation(observation, except, notify_watches);
+        let legacy = Observation { kind: Kind::BannerAnswered, ..observation.clone() };
+        let legacy = self.deliver_observation(&legacy, except, notify_watches);
+        delivered.ran += legacy.ran;
+        delivered.failed += legacy.failed;
+        delivered.turned_off |= legacy.turned_off;
+        delivered.breaker_open |= legacy.breaker_open;
+        self.mark_banner_answer(to, group, entry, &delivered);
+        self.mark_dirty_stores();
+        delivered
+    }
+
+    fn deliver_observation(
+        &mut self,
+        observation: &Observation,
+        except: Option<&PluginId>,
+        notify_watches: bool,
+    ) -> Delivered {
         let subject_pane = match &observation.subject {
             Subject::Pane(pane) => Some(pane.as_str()),
             _ => None,
         };
-        let banner_answer = banner_answer_of(observation);
-        if let Some((to, group, entry)) = banner_answer
-            && self.banner_answer_told(to, group, entry)
-        {
-            return Delivered::default();
-        }
-        // An answer about a pane the daemon has forgotten is dropped. One about a closed pane
-        // that can still reopen is told.
-        if banner_answer.is_some()
-            && subject_pane.is_some_and(|pane| !self.world_now().knows_pane(pane))
-        {
-            return Delivered::default();
-        }
         self.before_delivering(observation.kind, subject_pane);
 
         let mut world: Option<World> = None;
@@ -2500,7 +2519,7 @@ impl Runtime {
                         continue;
                     }
                     if listener.breaker.is_disabled() {
-                        total.breaker_open |= banner_answer.is_some();
+                        total.breaker_open = true;
                         continue;
                     }
                     if turned_off {
@@ -2517,6 +2536,7 @@ impl Runtime {
                 let event = match event_table(&self.slots[index], observation) {
                     Ok(event) => event,
                     Err(error) => {
+                        total.failed += 1;
                         self.failed_outside_a_handler(index, &error);
                         break;
                     }
@@ -2538,9 +2558,6 @@ impl Runtime {
 
         if defer_ending {
             self.hold_ending(observation, subject_pane);
-        }
-        if let Some((to, group, entry)) = banner_answer {
-            self.mark_banner_answer(to, group, entry, &total);
         }
         self.finish_pane_event(observation.kind, subject_pane);
         if observation.forgetting_unreported {
@@ -3934,6 +3951,9 @@ impl Runtime {
                 }
             }
         }
+        if wanted.wants(Kind::BannerAnswered) {
+            wanted.add(Kind::MsgAnswered);
+        }
         wanted
     }
 
@@ -4720,9 +4740,9 @@ fn settle_pane(
 }
 
 /// The table a listener is given: the event's own fields, and what every event carries.
-/// The plugin, group and entry of the answer a `banner.answered` tells of.
+/// The plugin, group and entry of a tracked answer.
 fn banner_answer_of(observation: &Observation) -> Option<(&PluginIdentity, &str, u64)> {
-    if observation.kind != Kind::BannerAnswered {
+    if observation.kind != Kind::MsgAnswered {
         return None;
     }
     let group = observation.body.get("group").and_then(Json::as_str)?;

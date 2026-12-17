@@ -15,7 +15,7 @@ use crate::support::*;
 use crate::verbs::{cancel, journal, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
-const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard]`; and every tick is counted.
@@ -64,7 +64,8 @@ zeno.on("msg.posted", function(ev)
     return
   end
   if verb == "ask-far" then
-    ui.banner{ group = words[2], operation = words[3], body = "over budget",
+    zeno.post{ to = "@human", track_reply = true, group = words[2],
+      operation = words[3], body = "over budget",
       options = { "Yes", "No" }, data = { limit = 3 } }
     return
   end
@@ -107,8 +108,9 @@ zeno.on("msg.posted", function(ev)
     zeno.post(paced{ to = pane, operation = op, body = "posted where the pane is",
       expect = expect })
   elseif verb == "ask-about" then
-    ui.banner(paced{ group = words[4] or "g", about = pane, expect = pane:expect("context_generation"),
-      operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } })
+    at_call(op, zeno.post(paced{ to = "@human", track_reply = true, group = words[4] or "g",
+      about = pane, expect = pane:expect("context_generation"), operation = op,
+      body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } }))
   elseif verb == "between" then
     zeno.post(paced{ to = words[4], between = { pane.pane, words[4] }, about = pane,
       operation = op, body = "your helper needs you" })
@@ -152,7 +154,11 @@ end)
 zeno.on("msg.holding", function()
   zeno.store:set("holdings", #zeno.holding())
 end)
-zeno.on("banner.answered", function(ev)
+zeno.on("msg.answered", function(ev)
+  if ev.operation == "fails-once" and not zeno.store:get("failed_answer") then
+    zeno.store:set("failed_answer", true)
+    error("the tracked answer failed once")
+  end
   local heard = zeno.store:get("banner") or {}
   heard[#heard + 1] = table.concat({ ev.operation, ev.answer or ev.reply, ev.data.limit, ev.group }, ":")
   zeno.store:set("banner", heard)
@@ -811,6 +817,53 @@ fn a_verb_the_linked_daemon_is_too_old_for_is_refused_and_never_sent() {
     let held = snapshot(&mut far.connect());
     let pane = held.panes.iter().find(|pane| pane.pane == "f1").expect("f1");
     assert_eq!((pane.name.as_deref(), pane.color.as_deref()), (None, Some("blue")));
+}
+
+#[test]
+fn a_tracked_post_refuses_a_pane_hop_that_would_drop_its_source() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } =
+        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.20")]);
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "g");
+    join(&mut far.connect(), &named("c"), "c", "g");
+    tell(&mut near_control, "ask-about f1 tracked");
+    assert_eq!(heard(&near, 1), ["tracked:call:refused:peer_too_old"]);
+    assert!(!posts_in(&mut near_control, "g").iter().any(|post| post.contains("over budget")));
+}
+
+#[test]
+fn a_tracked_post_refuses_a_home_that_would_drop_its_source() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } =
+        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.20")]);
+    let mut home = far.connect();
+    join(&mut home, &named("c"), "c", "h");
+    join(&mut home, &msg_request::Caller::default(), "@human", "h");
+    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
+
+    tell(&mut near_control, "ask-far h@far tracked");
+    assert_eq!(heard(&near, 1), ["tracked:line:refused:peer_too_old"]);
+    assert!(!posts_in(&mut home, "h").iter().any(|post| post.contains("over budget")));
+
+    tell(&mut near_control, "post-far h@far @human untracked plain");
+    assert_eq!(heard(&near, 2)[1], "untracked:line:done:");
+    assert!(posts_in(&mut home, "h").iter().any(|post| post.contains("plain")));
+}
+
+#[test]
+fn a_tracked_post_checks_the_home_link_again_after_crossing_the_pane_link() {
+    let (linked, _) = linked_as(near_with(&[]), &[("ZENO_DAEMON_PEERS_SPEAK", "1.20")], None);
+    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding: _holding } =
+        linked;
+    let home = Daemon::start_detecting();
+    let mut home_control = home.connect();
+    join(&mut home_control, &named("c"), "c", "h");
+    let _from_publisher = link_named(&near, home.socket_path(), "home", &mut near_log, 2);
+    let _from_pane = link_named(&far, home.socket_path(), "home", &mut far_log, 2);
+    assert_eq!(join(&mut near_control, &msg_request::Caller::default(), "@human", "h"), "h@home");
+    assert_eq!(join(&mut far.connect(), &named("d"), "d", "h@home"), "h@home");
+
+    tell(&mut near_control, "ask-about f1 tracked h@home");
+    assert_eq!(heard(&near, 1), ["tracked:line:refused:peer_too_old"]);
+    assert!(!posts_in(&mut home_control, "h").iter().any(|post| post.contains("over budget")));
 }
 
 /// The ending of a try is lost on the link, so the plugin hears `unknown` with `no_answer` at
@@ -1494,6 +1547,28 @@ fn the_persons_answer_reaches_a_plugin_on_a_machine_that_does_not_keep_the_group
     assert_eq!(answers_heard(&near, 3), all);
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(answers_heard(&near, 3), all, "an answer was told again");
+}
+
+#[test]
+fn reconnecting_replays_a_tracked_answer_after_its_listener_failed() {
+    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
+    let mut home = far.connect();
+    join(&mut home, &named("c"), "c", "h");
+    join(&mut home, &msg_request::Caller::default(), "@human", "h");
+    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
+
+    tell(&mut near_control, "ask-far h@far fails-once");
+    let question = banner_in(&mut home, "h", 0);
+    answer_yes(&mut home, "h", question);
+    saved_when(&near, "carrier", "the answer listener failed once", |saved| {
+        saved["global"]["failed_answer"] == true
+    });
+    let saved = saved_when(&near, "carrier", "the plugin store", |_| true);
+    assert!(saved["global"]["banner"].is_null(), "the failed answer ran again before reconnect");
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let _holding = link(&near, &far, &mut near_log, 2);
+    assert_eq!(answers_heard(&near, 1), ["fails-once:Yes:3:h@far"]);
 }
 
 /// A banner with a guard on a pane of the linked machine is posted by that machine's daemon, here

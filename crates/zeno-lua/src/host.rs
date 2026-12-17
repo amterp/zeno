@@ -692,6 +692,7 @@ kinds!(
     PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
     PaneParent => "pane.parent" [] "Parent or orphan state changed.",
     MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
+    MsgAnswered => "msg.answered" ["question", "entry", "operation", "data", "answer", "reply"] "The person answered a tracked post from this plugin. Question and entry are the numbers of the post and its answer in the group. Answer is the option picked, and reply is the text typed.",
     MsgRead => "msg.read" ["member", "place"] "A member's read position moved in a group this daemon keeps or replicates.",
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
@@ -1172,7 +1173,7 @@ pub struct Answering {
     pub answer: String,
 }
 
-/// What a banner is raised with (`docs/contracts.md`, section 5.9).
+/// What a tracked post keeps for its answer (`docs/contracts.md`, section 5.9).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Raise {
     /// The `source` of the [`PluginIdentity`] that raises it.
@@ -1198,17 +1199,15 @@ pub struct BannerAnswer {
     pub reply: Option<String>,
 }
 
-/// The `banner.answered` a plugin hears for an answer, built the same way by a daemon and by a
-/// test's host.
-pub fn banner_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) -> Observation {
+/// The answer a plugin hears, built the same way by a daemon and a test's host.
+pub fn msg_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) -> Observation {
     let subject = answer.pane.clone().map_or(Subject::None, Subject::Pane);
-    let mut answered = Observation::new(Kind::BannerAnswered, subject, at_ms)
+    let mut answered = Observation::new(Kind::MsgAnswered, subject, at_ms)
         .only_for(plugin)
         .with("operation", answer.operation.as_str())
         .with("question", answer.question)
         .with("entry", answer.entry);
-    // Not through `with`: `group` is no field of the kind's own, being what an event about a
-    // group carries, and this one is about a pane and says which conversation besides.
+    // An answer can name both the conversation and the pane it concerns.
     answered.body.insert("group".to_string(), answer.group.as_str().into());
     if !answer.data.is_null() {
         answered = answered.with("data", answer.data.clone());

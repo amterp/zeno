@@ -1066,6 +1066,11 @@ pub(crate) fn call_away(shared: &Shared, away: &Away) -> (Settle, Holding) {
     call_away_for(shared, away, None)
 }
 
+/// Uses the same link whose protocol the caller checked.
+pub(super) fn call_away_on(shared: &Shared, link: &Link, away: &Away) -> (Settle, Holding) {
+    settle_with(shared, link, away, None, true)
+}
+
 /// [`call_away`] for `caller`'s own join, which renames it here once the other machine takes it.
 pub(crate) fn call_away_as(shared: &Shared, away: &Away, caller: &Caller) -> (Settle, Holding) {
     call_away_for(shared, away, Some(caller))

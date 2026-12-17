@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use zeno_lua::host::{
     BannerAnswer, Clock, FakeClock, Json, Kind, Observation, PluginId, PluginIdentity, Settings,
-    Subject, banner_answered,
+    Subject, msg_answered,
 };
 use zeno_lua::loader::{Layer, PluginSource};
 use zeno_lua::runtime::{LoadReport, PluginStatus};
@@ -123,7 +123,7 @@ impl Bench {
     /// The person answers a banner `plugin` raised about `pane`, in entry `entry` of its group.
     pub(crate) fn answer(&mut self, plugin: &PluginIdentity, pane: &Pane, entry: u64) {
         let answer = self.keep_answer(plugin, pane, entry);
-        self.runtime.deliver(banner_answered(plugin, &answer, self.now_ms()));
+        self.runtime.deliver(msg_answered(plugin, &answer, self.now_ms()));
     }
 
     /// Has the daemon forget a closed pane, as it does once the pane can no longer be reopened.

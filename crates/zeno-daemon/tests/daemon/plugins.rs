@@ -576,7 +576,7 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
     }
 }
 
-const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard][:already]`, and every call that
@@ -668,7 +668,8 @@ zeno.on("msg.posted", function(ev)
     answered(op, ui.banner{ about = pane, expect = expect, operation = operation,
       body = "an agent is at a dialog" })
   elseif verb == "ask" then
-    answered(op, ui.banner{ group = "g", about = pane, operation = op, body = "over budget",
+    answered(op, zeno.post{ to = "@human", track_reply = true, group = "g",
+      about = pane, operation = op, body = "over budget",
       options = { "Yes", "No" }, recommended = "No", data = { limit = 3 } })
   elseif verb == "ask-by-callsign" then
     answered(op, ui.banner{ about = pane.callsign, operation = op, body = "while working",
@@ -695,7 +696,7 @@ zeno.on("pane.state", function(ev)
   end
   zeno.store:set("latest_lifecycle", revision)
 end)
-zeno.on("banner.answered", function(ev)
+zeno.on("msg.answered", function(ev)
   -- Fails the first time, so that the answer is told again when the plugin next loads.
   if not zeno.store:get("banner_failed") then
     zeno.store:set("banner_failed", true)

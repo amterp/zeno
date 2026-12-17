@@ -42,6 +42,9 @@ impl Submission {
     /// `intent`, `operation` and the try's `submission`.
     pub fn described(&self) -> JsonMap {
         let mut fields = self.intent.described();
+        if matches!(self.intent, Intent::Post { raised: Some(_), .. }) {
+            fields.insert("track_reply".to_string(), Json::Bool(true));
+        }
         let expect = &self.intent.guards().expect;
         if !expect.is_empty() {
             fields.insert("expect".to_string(), expect_to_json(expect));
