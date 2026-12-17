@@ -307,6 +307,36 @@ fn a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person() {
 }
 
 #[test]
+fn ctrl_c_can_end_a_shell_command_with_a_nonzero_exit_and_no_notice() {
+    let daemon = daemon();
+    let mut control = terminal(
+        &daemon,
+        concat!(
+            "stty -icanon -echo -isig; echo ready; read start; ",
+            "printf '\\033]133;C;cmdline_url=task\\007'; ",
+            "dd bs=1 count=1 of=/dev/null 2>/dev/null; ",
+            "printf '\\033]133;D;2\\007\\ninterrupted\\n'; exec cat",
+        ),
+    );
+    until_text(&mut control, "p1", "ready");
+    done_after(&mut control, 0);
+    daemon.type_into("p1", "start");
+    running(&mut control, "task");
+
+    let mut input = zeno_harness::Input::connect(daemon.socket_path());
+    input.send(
+        "p1",
+        proto::input_event::Input::Send(proto::input_event::Send {
+            keys: vec!["ctrl+c".to_string()],
+            ..Default::default()
+        }),
+    );
+    until_text(&mut control, "p1", "interrupted");
+    records(&mut control, &[]);
+    assert!(!finished_unseen(&mut control));
+}
+
+#[test]
 fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
     let mut daemon = daemon();
     let mut control = terminal(&daemon, EVAL_LOOP);
