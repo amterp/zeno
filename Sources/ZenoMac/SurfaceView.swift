@@ -1308,6 +1308,19 @@ extension SurfaceView: LinkMatchOwner {
       sample: LinkMatchSample(match: sampled, grid: surface.copyGridInfo()))
   }
 
+  /// A Cmd-click on `match`. True when the click is its card's: a rule that pins its card pins
+  /// it, starting it first when the hover has not, and only the card's button follows the link.
+  /// False when the rule has no pinned card or the core would not draw one, which leaves the
+  /// click to follow the link directly.
+  func linkMatchClicked(_ match: CustomLinkMatch) -> Bool {
+    guard let rule = Core.linkRule(match.ruleIndex), rule.overlayPreview, rule.pin else {
+      return false
+    }
+    if let live = linkMatches.live, live.match != match { linkMatches.end(.left) }
+    if linkMatches.live == nil, !hoverCard(match) { return false }
+    return linkMatches.clicked(match)
+  }
+
   fileprivate func linkMatchChanged() {
     if linkMatches.live == nil {
       linkMatchSampler?.invalidate()

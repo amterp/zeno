@@ -1744,6 +1744,10 @@ public final class SidebarView: NSView {
     scroll.drawsBackground = false
     scroll.frame = bounds
     addSubview(scroll)
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(listScrolled), name: NSView.boundsDidChangeNotification,
+      object: scroll.contentView)
     strip.onPanePicked = { [weak self] in self?.onPanePicked?($0) }
     strip.onGroupPicked = { [weak self] in self?.onGroupPicked?($0, $1) }
     strip.onFoldToggled = { [weak self] in self?.onNeedsYouToggled?($0) }
@@ -1948,6 +1952,11 @@ public final class SidebarView: NSView {
   /// The most of the sidebar the strip may take, so that a long list of askers leaves the agents
   /// listed under it somewhere to be seen.
   static let stripShare: CGFloat = 0.45
+
+  /// Called as the list scrolls, which moves its rows without laying out the window.
+  var onListScrolled: (() -> Void)?
+
+  @objc private func listScrolled() { onListScrolled?() }
 
   /// Where the row listing `pane` is, as part of the table drawing it, or nil when no row does.
   func overlayRow(pane: PaneKey) -> (view: NSView, rect: CGRect)? {

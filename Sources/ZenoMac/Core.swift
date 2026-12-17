@@ -1822,6 +1822,18 @@ public enum Core {
     return try body()
   }
 
+  /// Runs `body` under a gesture already made, for the part of an action that waits on an
+  /// answer before it can send: the request it sends then is still the person's.
+  @discardableResult
+  static func continuing<T>(_ invocation: Zeno_HumanInvocation?, _ body: () throws -> T) rethrows
+    -> T
+  {
+    guard let invocation, currentInvocation == nil else { return try body() }
+    invocations.withLock { $0.running.append(invocation) }
+    defer { invocations.withLock { _ = $0.running.popLast() } }
+    return try body()
+  }
+
   static var currentInvocation: Zeno_HumanInvocation? {
     invocations.withLock { $0.running.last }
   }
@@ -3049,6 +3061,7 @@ public enum Core {
   ) {
     var named = request
     address(&named)
+    tagInvocation(&named)
     let (window, dispatcher) = (named.window, self.dispatcher)
     if guardsKeyboard, let moves = keyboardMovesByHand(through: dispatcher) {
       named.keyboardUnlessMovedSince = moves
@@ -3173,6 +3186,7 @@ public enum Core {
   {
     var named = request
     address(&named)
+    tagInvocation(&named)
     // A pane or tab named outright is focused in whichever window holds it, which need not be
     // the window asking. Every window is counted as moved: one counted wrongly drops a waiting
     // request or leaves the keyboard where it is, and one missed closes the wrong pane.

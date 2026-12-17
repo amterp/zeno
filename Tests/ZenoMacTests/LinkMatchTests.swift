@@ -90,7 +90,7 @@ struct LinkMatchTests {
     pane.view.onFollowLinkMatch = { [unowned pane] in pane.followed.append($0) }
     // As the window wires it: a Cmd-click is the card's when it pins.
     pane.view.onCustomLinkClick = { [unowned pane] matched in
-      if pane.view.linkMatches.clicked(matched) { return }
+      if pane.view.linkMatchClicked(matched) { return }
       pane.followed.append(matched)
     }
     pane.view.mouseMoved(with: event(.mouseMoved))
@@ -237,6 +237,33 @@ struct LinkMatchTests {
     #expect(pane.view.linkMatches.live != nil, "the pointer may cross to the card")
 
     pane.view.linkMatches.activate()
+    #expect(pane.followed == [match()])
+  }
+
+  @Test("a Cmd-click on a pinning rule pins even before the hover, and again after a dismissal")
+  func pinningWithoutAHover() {
+    let pane = hovered(rule: rule(pin: true))
+    pane.view.linkMatches.end(.dismissed)
+    pane.surface.onCustomLinkClick?(match())
+    #expect(pane.followed.isEmpty)
+    #expect(pane.view.linkMatches.live?.pinned == true)
+
+    pane.view.linkMatches.end(.dismissed)
+    pane.surface.onCustomLinkClick?(match())
+    #expect(pane.followed.isEmpty, "a second click on the same link pins it again")
+    #expect(pane.view.linkMatches.live?.pinned == true)
+  }
+
+  @Test("a pinning rule whose card the core refuses follows the link on Cmd-click")
+  func pinningRefused() {
+    let core = RecordingDispatcher { request in
+      guard case .linkMatchOverlay = request.payload else { return nil }
+      var failure = Zeno_Failure()
+      failure.reason = "no handler yet"
+      return .failure(failure)
+    }
+    let pane = hovered(rule: rule(pin: true), core: core)
+    pane.surface.onCustomLinkClick?(match())
     #expect(pane.followed == [match()])
   }
 

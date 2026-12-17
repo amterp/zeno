@@ -217,14 +217,14 @@ class LoggedMenu: NSMenu {
     // the optional it is: a log line must not be the thing that ends the process. No event and
     // a menu pick are the same news anyway - nothing was pressed.
     let application: NSApplication? = NSApp
+    let event = application?.currentEvent
     if items.indices.contains(index),
-      let fields = BoundAction.record(item: items[index], event: application?.currentEvent)
+      let fields = BoundAction.record(item: items[index], event: event)
     {
       BoundAction.report(fields)
     }
     // A key equivalent is the keyboard's gesture, and anything else a pick from the menu.
-    let input: Zeno_HumanInput =
-      application?.currentEvent?.type == .keyDown ? .keyboard : .menu
+    let input: Zeno_HumanInput = event?.type == .keyDown ? .keyboard : .menu
     Core.invoked(by: input) { super.performActionForItem(at: index) }
   }
 }

@@ -54,6 +54,8 @@ final class OverlayHost {
   /// A link card dismissed, by its match handle: the link's match ends rather than the card
   /// answering, since the hover owns it.
   var onDismissLink: (String) -> Void = { _ in }
+  /// A link in a card's text, with the daemon that published the card.
+  var onOpenLink: (URL, String) -> Void = { _, _ in }
 
   private(set) var revision: UInt64 = 0
   private(set) var cards: [Zeno_OverlayCardView] = []
@@ -72,6 +74,8 @@ final class OverlayHost {
   private var outsideClicks: Any?
   /// Where the keyboard was before the person moved it into a card.
   private weak var keyboardBefore: NSResponder?
+  /// The card the person moved the keyboard into, until they leave it.
+  private var entered: String?
 
   /// How many passes reached the core, for the tests that count them.
   private(set) var passes = 0
@@ -104,6 +108,7 @@ final class OverlayHost {
     told = told.filter { ids.contains($0.key) }
     announced.formIntersection(ids)
     dismissed.formIntersection(ids)
+    if let entered, !ids.contains(entered) { self.entered = nil }
     if cards.isEmpty {
       clear()
       return
@@ -135,6 +140,12 @@ final class OverlayHost {
   func layoutNow() {
     passQueued = false
     guard !cards.isEmpty, let targets, view.window != nil else { return }
+    // The person clicked away from a card they entered: it gives up the keyboard it held.
+    if let entered, focusedCard != entered {
+      drawn[entered]?.hosting.takesKeyboard = false
+      self.entered = nil
+      refreshCards()
+    }
     epoch &+= 1
     var request = Zeno_LayoutOverlays()
     request.revision = revision
@@ -213,7 +224,8 @@ final class OverlayHost {
     let contrast = increaseContrast()
     for card in cards where card.hasContent {
       let target = wanted.first { $0.id == card.target }
-      let model = OverlayCardModel(card, hostAction: target.flatMap(hostAction))
+      var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction))
+      model.entered = entered == card.id
       if var existing = drawn[card.id] {
         if existing.model != model {
           existing.model = model
@@ -245,7 +257,8 @@ final class OverlayHost {
     let actions = OverlayCardActions(
       button: { [weak self] button in self?.pressed(button, on: id) },
       dismiss: { [weak self] in self?.dismiss(id) },
-      host: { [weak self] in self?.pressedHostAction(on: id) })
+      host: { [weak self] in self?.pressedHostAction(on: id) },
+      link: { [weak self] url in self?.onOpenLink(url, card.daemonID) })
     return AnyView(OverlayCardContent(model: model, actions: actions).inPaneLook())
   }
 
@@ -401,6 +414,8 @@ final class OverlayHost {
     }
     keyboardBefore = window.firstResponder
     drawn.hosting.takesKeyboard = true
+    entered = id
+    refreshCards()
     return window.makeFirstResponder(drawn.hosting)
   }
 
@@ -409,6 +424,8 @@ final class OverlayHost {
   func leaveCard() {
     guard let window = view.window, let id = focusedCard, let drawn = drawn[id] else { return }
     drawn.hosting.takesKeyboard = false
+    entered = nil
+    refreshCards()
     let back = keyboardBefore.flatMap { responder -> NSResponder? in
       guard let view = responder as? NSView else { return responder === window ? window : nil }
       return view.window === window ? view : nil
@@ -462,6 +479,13 @@ final class OverlayHost {
     view.backdrop.draw(rings: [], spotlight: nil, look: look(), increasedContrast: false)
     watchOutsideClicks(false)
     lastLayout = nil
+  }
+
+  /// Draws nothing more and stops watching clicks: the window is going.
+  func windowClosed() {
+    cards = []
+    wanted = []
+    clear()
   }
 
   /// Posts an announcement for VoiceOver, which reads it once and moves on.

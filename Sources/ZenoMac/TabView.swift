@@ -75,6 +75,7 @@ public final class TabView: NSView {
     for layer in [floatingLayer, windowFloatingLayer] {
       layer.view = { [weak self] key in self?.chrome(for: key) ?? self?.placeholders[key] }
       layer.refused = { [weak self] heading, reason in self?.refused(heading, reason) }
+      layer.onPlaced = { [weak self] in self?.onGeometryChanged?() }
     }
     floatingLayer.onBounds = { [weak self] pane, bounds, then in
       guard let self, let tab = self.tab, let ask = self.onFloatingBounds else {

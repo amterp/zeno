@@ -63,33 +63,31 @@ enum OverlayGeometry {
 
   /// The biggest part of `rect` that none of `covers` overlaps, or nil when they hide all of it.
   ///
-  /// One rectangle rather than the exact region, because the core places against a rectangle:
-  /// of the strips left above, below, beside a cover, the largest is where a card can still point.
+  /// One rectangle rather than the exact region, because the core places against a rectangle.
+  /// Each cover splits every piece left into the strips above, below and beside it, so a part a
+  /// later cover leaves alone is still found; only the largest few pieces are kept between
+  /// covers, which bounds the work.
   static func uncovered(_ rect: CGRect, by covers: [CGRect]) -> CGRect? {
-    var remaining = rect
+    let area = { (rect: CGRect) in rect.width * rect.height }
+    var pieces = [rect]
     for cover in covers {
-      let overlap = remaining.intersection(cover)
-      guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { continue }
-      let strips = [
-        CGRect(
-          x: remaining.minX, y: remaining.minY, width: remaining.width,
-          height: overlap.minY - remaining.minY),
-        CGRect(
-          x: remaining.minX, y: overlap.maxY, width: remaining.width,
-          height: remaining.maxY - overlap.maxY),
-        CGRect(
-          x: remaining.minX, y: remaining.minY, width: overlap.minX - remaining.minX,
-          height: remaining.height),
-        CGRect(
-          x: overlap.maxX, y: remaining.minY, width: remaining.maxX - overlap.maxX,
-          height: remaining.height),
-      ].filter { $0.width >= 1 && $0.height >= 1 }
-      guard let largest = strips.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
-        return nil
+      pieces = pieces.flatMap { piece -> [CGRect] in
+        let overlap = piece.intersection(cover)
+        guard !overlap.isNull, overlap.width > 0, overlap.height > 0 else { return [piece] }
+        return [
+          CGRect(
+            x: piece.minX, y: piece.minY, width: piece.width, height: overlap.minY - piece.minY),
+          CGRect(
+            x: piece.minX, y: overlap.maxY, width: piece.width, height: piece.maxY - overlap.maxY),
+          CGRect(
+            x: piece.minX, y: piece.minY, width: overlap.minX - piece.minX, height: piece.height),
+          CGRect(
+            x: overlap.maxX, y: piece.minY, width: piece.maxX - overlap.maxX, height: piece.height),
+        ].filter { $0.width >= 1 && $0.height >= 1 }
       }
-      remaining = largest
+      pieces = Array(pieces.sorted { area($0) > area($1) }.prefix(8))
     }
-    return remaining
+    return pieces.first
   }
 
   static func wire(_ rect: CGRect) -> Zeno_OverlayRect {

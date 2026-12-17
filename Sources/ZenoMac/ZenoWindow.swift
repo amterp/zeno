@@ -1005,7 +1005,7 @@ public final class ZenoWindow: NSObject {
     }
     terminal.onCustomLinkClick = { [weak self, weak terminal] matched in
       // A Cmd-click on a rule that pins its card pins it; the card's button follows the link.
-      if terminal?.linkMatches.clicked(matched) == true { return }
+      if terminal?.linkMatchClicked(matched) == true { return }
       self?.followCustomLink(matched, pane: key, onThisMachine: onThisMachine)
     }
     terminal.onFollowLinkMatch = { [weak self] matched in
@@ -1443,6 +1443,7 @@ extension ZenoWindow: NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     CustomColorPanel.shared.sourceClosed(window)
     pluginPrompts.windowClosed()
+    overlays.windowClosed()
     minute.stop()
     tabView.finishAnimation()
     NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -1692,9 +1693,10 @@ extension ZenoWindow {
     _ title: String, refused: String, forTab: Bool = false,
     _ act: @escaping @MainActor @Sendable (WindowLane.KeyboardPlace) -> Void
   ) {
+    let invocation = Core.currentInvocation
     speaking {
       Core.keyboardPlace(for: title, forTab: forTab) { [weak self] place, why in
-        if let place { act(place) }
+        if let place { Core.continuing(invocation) { act(place) } }
         if let why { self?.tell(refused, why) }
       }
     }
@@ -2585,8 +2587,10 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
       }
     }
     overlays.onDismissLink = { handle in LinkMatchTracker.holding(handle)?.end(.dismissed) }
+    overlays.onOpenLink = { [weak self] url, daemon in self?.open(cardLink: url, daemon: daemon) }
     split.onLaidOut = { [weak self] in self?.overlays.setNeedsLayout() }
     tabView.onGeometryChanged = { [weak self] in self?.overlays.setNeedsLayout() }
+    sidebar.onListScrolled = { [weak self] in self?.overlays.setNeedsLayout() }
   }
 
   /// The panes' area, below the band the traffic lights take when the sidebar is folded away.
@@ -2657,6 +2661,17 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     case .unspecified, .UNRECOGNIZED:
       return (.absent(.gone), [])
     }
+  }
+
+  /// A link in a card's text, under the policy for the machine that published the card: one
+  /// this window does not know is treated as another machine, so no path on it opens here.
+  fileprivate func open(cardLink url: URL, daemon: String) {
+    let local = machines[daemon].map { $0.remote != true } ?? false
+    LinkPolicy.open(
+      LinkPolicy.decide(
+        OpenedLink(kind: .hyperlink, url: url.absoluteString), onThisMachine: local),
+      on: window, daemon: daemon, opening: openExternalURL,
+      saying: "A card linked some text to this address, which the card does not show.")
   }
 
   /// Why a pane this tab is not drawing is not there: in another tab of this window, in this

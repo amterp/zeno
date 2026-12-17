@@ -24,6 +24,10 @@ struct OverlayCardModel: Equatable {
   var answerable: Bool
   /// The pinned link's own button, Open or Run, which only the host adds.
   var hostAction: String?
+  /// Whether the person moved the keyboard into the card. Only then do its controls take
+  /// focus for Full Keyboard Access. No control is a default button, since a default button
+  /// would take Return typed in a pane.
+  var entered = false
 
   init(_ card: Zeno_OverlayCardView, hostAction: String? = nil) {
     id = card.id
@@ -103,6 +107,8 @@ struct OverlayCardActions {
   var button: (String) -> Void = { _ in }
   var dismiss: () -> Void = {}
   var host: () -> Void = {}
+  /// A link in the card's text, which the window opens under its link policy.
+  var link: (URL) -> Void = { _ in }
 }
 
 /// A card's content, laid out in slots a message card can share: heading, body, status, buttons.
@@ -139,6 +145,12 @@ struct OverlayCardContent: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
     .accessibilityAction(named: "Dismiss") { actions.dismiss() }
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        actions.link(url)
+        return .handled
+      })
   }
 
   private var tone: OverlayTone { OverlayTone(model.tone) }
@@ -165,7 +177,7 @@ struct OverlayCardContent: View {
       }
       .buttonStyle(.plain)
       .foregroundStyle(look.dimText)
-      .focusable(false)
+      .focusable(model.entered)
       .help("Dismiss")
       .accessibilityLabel("Dismiss")
     }
@@ -178,12 +190,11 @@ struct OverlayCardContent: View {
         Spacer(minLength: 0)
         ForEach(shown, id: \.id) { button in
           Button(button.label) { actions.button(button.id) }
-            .focusable(false)
+            .focusable(model.entered)
         }
         if let host = model.hostAction {
           Button(host, action: actions.host)
-            .keyboardShortcut(.defaultAction)
-            .focusable(false)
+            .focusable(model.entered)
         }
       }
       .controlSize(.small)

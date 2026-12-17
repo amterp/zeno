@@ -298,6 +298,13 @@ struct OverlayHostTests {
     fixture.host.hosting(for: "c1")?.cancelOperation(nil)
     #expect(fixture.window.firstResponder === fixture.typing, "Escape gives the keyboard back")
     #expect(fixture.host.focusedCard == nil)
+
+    #expect(fixture.host.enterCard("c1"))
+    fixture.window.makeFirstResponder(fixture.typing)
+    fixture.host.layoutNow()
+    #expect(
+      fixture.host.hosting(for: "c1")?.acceptsFirstResponder == false,
+      "clicking back into the pane leaves the card")
   }
 
   @Test("a button press answers the card, as the person's, and a card from elsewhere cannot")
@@ -364,6 +371,10 @@ struct OverlayHostTests {
     fixture.host.clickedOutside(outside)
     #expect(ended == ["lm-test"])
     #expect(fixture.host.chrome(for: "c1")?.isHidden == true)
+
+    fixture.host.windowClosed()
+    #expect(fixture.host.chrome(for: "c1") == nil)
+    #expect(fixture.host.isEmpty)
   }
 
   private func click(at point: NSPoint, in window: NSWindow) -> NSEvent? {
@@ -539,6 +550,16 @@ struct OverlayGeometryTests {
       id: "t", of: .view(view), in: root, covers: [CGRect(x: 150, y: 0, width: 50, height: 100)])
     #expect(part.visibility == .clipped)
     #expect(OverlayGeometry.rect(part.visibleRect) == CGRect(x: 0, y: 0, width: 150, height: 100))
+  }
+
+  @Test("a part of a target that one cover leaves and another does not reach is still found")
+  func twoCovers() {
+    let target = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let covers = [
+      CGRect(x: 0, y: 0, width: 60, height: 40), CGRect(x: 0, y: 40, width: 100, height: 60),
+    ]
+    #expect(
+      OverlayGeometry.uncovered(target, by: covers) == CGRect(x: 60, y: 0, width: 40, height: 40))
   }
 
   @Test("a hidden view, a view in no window of the root's and an absent target have no rect")

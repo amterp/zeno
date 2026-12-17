@@ -62,7 +62,11 @@ final class FloatingLayer: NSView {
       (held as? PaneChrome)?.windowControlArea = windowControlArea
       held?.needsLayout = true
     }
+    onPlaced?()
   }
+
+  /// Called after the floats are placed, a drag's every step included.
+  var onPlaced: (() -> Void)?
 
   func track(pane: PaneKey, event: NSEvent, phase: FloatingDragPhase, edges: FloatEdges) {
     let at = convert(event.locationInWindow, from: nil)
