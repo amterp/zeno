@@ -18,7 +18,8 @@ zeno.on("msg.posted", function(ev)
   local verb = words[1]
   if verb == "ask-far" then
     local pane = words[4] and zeno.pane(words[4]) or nil
-    ui.banner{ group = words[2], about = pane, operation = words[3], body = "over budget",
+    zeno.post{ to = "@human", track_reply = true, group = words[2], about = pane,
+      operation = words[3], body = "over budget",
       options = { "Yes", "No" }, data = { limit = 3 } }
   elseif verb == "ping" then
     zeno.store:set("pong", (zeno.store:get("pong") or 0) + 1)
@@ -36,7 +37,7 @@ zeno.on("msg.posted", function(ev)
     end
   end
 end)
-zeno.on("banner.answered", function(ev)
+zeno.on("msg.answered", function(ev)
   local heard = zeno.store:get("banner") or {}
   heard[#heard + 1] = table.concat({ ev.operation, ev.answer or ev.reply, ev.data.limit, ev.group }, ":")
   zeno.store:set("banner", heard)
@@ -313,5 +314,5 @@ fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
     });
     let heard: Vec<String> =
         serde_json::from_value(saved["global"]["banner"].clone()).unwrap_or_default();
-    assert!(heard.is_empty(), "disabled plugin still ran banner.answered: {heard:?}");
+    assert!(heard.is_empty(), "disabled plugin still ran msg.answered: {heard:?}");
 }

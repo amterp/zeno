@@ -1547,7 +1547,7 @@ fn intent_from(
             with_parent: opts.flag("with_parent")?,
             guards: opts.guards(now_ms)?,
         },
-        "post" | "banner" => post_intent(pane, opts, now_ms)?,
+        "post" => post_intent(pane, opts, now_ms)?,
         "ring" => Intent::Ring {
             member: opts.required("member")?,
             group: opts.required("group")?,
@@ -1623,7 +1623,6 @@ fn check_intent_guards(name: &str, intent: &Intent, what: &str) -> mlua::Result<
     if about_pane && intent.pane().is_none() && !finds_its_own {
         let how = match name {
             "post" => "`about`, or `to` to be one pane",
-            "banner" => "`about`",
             _ => "a pane",
         };
         return Err(wrong(format!(
@@ -2718,7 +2717,6 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set("now_ms", located(lua, move |_, ()| Ok(this.env.clock.now_ms()))?)?;
-    raw.set("person_name", crate::host::PERSON)?;
     raw.set(
         "duration_ms",
         located(lua, move |_, value: Value| {
@@ -2747,7 +2745,6 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match name.as_str() {
                 "post" | "ring" => format!("zeno.{name}"),
-                "banner" => "ui.banner".to_string(),
                 "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
                 "canvas_open" => "zeno.canvas.open".to_string(),
                 "canvas_write" => "zeno.canvas.write".to_string(),
@@ -2771,7 +2768,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let retry = opts.retry()?;
             let data = opts.data()?;
-            let track_reply = matches!(name.as_str(), "post" | "banner") && opts.flag("track_reply")?;
+            let track_reply = name == "post" && opts.flag("track_reply")?;
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;

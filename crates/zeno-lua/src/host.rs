@@ -106,13 +106,12 @@ pub trait Host: Send {
     ) {
     }
 
-    /// Every answer the person has given to a banner `plugin` raised, which the runtime tells
-    /// the plugin of until its listeners have all run for it.
+    /// Every answer the person has given to a tracked post from `plugin`.
     fn banner_answers(&self, _plugin: &PluginIdentity) -> Vec<BannerAnswer> {
         Vec::new()
     }
-    /// Asks every linked machine for the answers its groups hold to banners raised from this
-    /// one, and returns at once: each machine's come later, through
+    /// Asks every linked machine for the answers to tracked posts from this daemon. Each machine
+    /// returns its answers later through
     /// [`crate::Runtime::banner_answers_from`].
     fn ask_linked_banner_answers(&self) {}
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
@@ -742,7 +741,6 @@ kinds!(
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
-    BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
     IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
@@ -976,7 +974,7 @@ pub enum Intent {
         /// The post needs no answer.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         no_reply: bool,
-        /// Set for a banner: what the group's home keeps with the post, and hands back with
+        /// Set for a tracked post. The group's home keeps this metadata and hands it back with
         /// the person's answer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raised: Option<Raise>,
@@ -1238,14 +1236,14 @@ pub struct Raise {
     pub data: Json,
 }
 
-/// The person's answer to a banner a plugin raised, as the group's home tells it.
+/// The person's answer to a plugin's tracked post, as reported by the group's home.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BannerAnswer {
     pub operation: String,
     pub pane: Option<String>,
     pub data: Json,
     pub group: String,
-    /// The numbers of the banner's entry and of the entry that answers it.
+    /// The entry numbers of the tracked post and its answer.
     pub question: u64,
     pub entry: u64,
     /// The option picked, or the text typed.

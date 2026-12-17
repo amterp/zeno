@@ -1729,12 +1729,10 @@ impl Runtime {
         self.deliver_banner_answers();
     }
 
-    /// Asks the host for the answers to each plugin's banners and tells the plugin those its
-    /// listeners have not all run for: after a load, a restart and a change of settings, which
-    /// is when an answer may have waited (`docs/contracts.md`, section 5.9). The answers groups
-    /// on linked machines hold are asked for too, and arrive later.
+    /// Retries pending answers to tracked posts after a load, restart or settings change.
+    /// Linked machines return their answers later (`docs/contracts.md`, section 5.9).
     fn deliver_banner_answers(&mut self) {
-        let listening = self.banner_listeners();
+        let listening = self.reply_listeners();
         if listening.is_empty() {
             return;
         }
@@ -1747,9 +1745,7 @@ impl Runtime {
         self.env.host().ask_linked_banner_answers();
     }
 
-    /// Asks for the answers to every plugin's banners again and tells those not yet told. For a
-    /// host whose panes came back after the plugins loaded: an answer about a pane the host did
-    /// not know at the load was passed over then.
+    /// Retries pending answers after the host restores panes that were unknown at plugin load.
     pub fn ask_banner_answers(&mut self) {
         if !self.quiesced {
             self.world.take();
@@ -1758,21 +1754,17 @@ impl Runtime {
     }
 
     /// The loaded plugins with a listener for tracked answers.
-    fn banner_listeners(&self) -> Vec<PluginIdentity> {
+    fn reply_listeners(&self) -> Vec<PluginIdentity> {
         let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
         let listening = loaded.filter(|loaded| {
             let state = loaded.shared.state();
-            state.listeners.iter().any(|each| {
-                [Kind::MsgAnswered, Kind::BannerAnswered]
-                    .into_iter()
-                    .any(|kind| each.pattern.matches(kind.name()))
-            })
+            state.listeners.iter().any(|each| each.pattern.matches(Kind::MsgAnswered.name()))
         });
         listening.map(|loaded| loaded.shared.identity().clone()).collect()
     }
 
-    /// Tells each plugin the answers to its banners among `answers` that its listeners have not
-    /// all run for. They are from groups `home` keeps: a linked machine, or with none this one.
+    /// Delivers pending answers to each plugin's tracked posts. A linked machine's answers
+    /// carry its name as `home`. This machine's answers use `None`.
     /// `all` says they are every answer `home` holds for these plugins, and then a plugin's marks
     /// for answers `home` no longer holds are dropped. Marks for other homes are left alone.
     pub fn banner_answers_from(
@@ -1781,7 +1773,7 @@ impl Runtime {
         answers: &[(PluginIdentity, BannerAnswer)],
         all: bool,
     ) {
-        let listening = self.banner_listeners();
+        let listening = self.reply_listeners();
         let mut waiting = Vec::new();
         for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
             let id = loaded.shared.identity();
@@ -2544,13 +2536,7 @@ impl Runtime {
             return Delivered::default();
         }
 
-        let mut delivered = self.deliver_observation(observation, except, notify_watches);
-        let legacy = Observation { kind: Kind::BannerAnswered, ..observation.clone() };
-        let legacy = self.deliver_observation(&legacy, except, notify_watches);
-        delivered.ran += legacy.ran;
-        delivered.failed += legacy.failed;
-        delivered.turned_off |= legacy.turned_off;
-        delivered.breaker_open |= legacy.breaker_open;
+        let delivered = self.deliver_observation(observation, except, notify_watches);
         self.mark_banner_answer(to, group, entry, &delivered);
         self.mark_dirty_stores();
         delivered
@@ -2562,7 +2548,7 @@ impl Runtime {
         except: Option<&PluginId>,
         notify_watches: bool,
     ) -> Delivered {
-        let is_answer = matches!(observation.kind, Kind::MsgAnswered | Kind::BannerAnswered);
+        let is_answer = observation.kind == Kind::MsgAnswered;
         let subject_pane = match &observation.subject {
             Subject::Pane(pane) => Some(pane.as_str()),
             _ => None,
@@ -2681,7 +2667,7 @@ impl Runtime {
                 ("mark", dropped.to_string()),
                 ("kept", crate::store::BANNER_MARKS.to_string()),
                 ("impact", "the plugin hears that answer again the next time it is asked for, if its group still holds it".to_string()),
-                ("check", "whether the plugin raises banners in a loop, or its groups keep answered questions it no longer needs".to_string()),
+                ("check", "whether the plugin sends tracked posts in a loop, or its groups keep answered questions it no longer needs".to_string()),
             ]),
         );
     }
@@ -4037,9 +4023,6 @@ impl Runtime {
                     wanted.add(Kind::Plugin);
                 }
             }
-        }
-        if wanted.wants(Kind::BannerAnswered) {
-            wanted.add(Kind::MsgAnswered);
         }
         wanted
     }

@@ -426,7 +426,7 @@ What replaces today's nine intents:
 | `type_when_ready` | `type` |
 | `close_orphan` | `close`, with `with_parent` and `expect` |
 | `tell_maker` | `post` to the pane's `parent`, with `between` |
-| `tell_person` | `ui.banner` (5.9), which is `post` to the person |
+| `tell_person` | `zeno.post{ to = "@human", track_reply = true, ... }` (5.9) |
 | `wake_again` | `ring` |
 | `cancel` as an intent | `cancel`, which is not an intent and reports nothing of its own |
 
@@ -451,6 +451,7 @@ unnamed call is a new use each time, and would make a second pane after a reload
 | post | `options`, `recommended` | choices to offer, and the one the author recommends |
 | post | `answering` | the question this post answers, and the answer (API and CLI only; Lua's `zeno.post` rejects it) |
 | post | `no_reply` | the post needs no answer |
+| post | `track_reply` | in Lua, deliver the person's answer as `msg.answered` (5.9) |
 | post | `about` | the pane `expect` and `unless` are checked against, and the pane a banner leads to |
 | post | `as` | in the API only: the participant a program posts as |
 | ring | `group`, `member` | whose wake to repeat |
@@ -796,7 +797,8 @@ keeps a plugin's bindings in the plugin's store for that long and for as long af
 the verb was about is not forgotten. So a plugin says something once for a dialog by naming the
 operation for the dialog. However long the dialog stays up, a repeat does nothing:
 
-    ui.banner{ operation = "blocked:" .. pane.pane .. ":" .. pane.block.number,
+    zeno.post{ to = "@human", track_reply = true,
+               operation = "blocked:" .. pane.pane .. ":" .. pane.block.number,
                about = pane.pane, body = ... }
 
 A plugin keeps at most 64 remembered operations for each pane and 2048 in all. Past either, the
@@ -1105,7 +1107,6 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `msg.holding` | a holding begins, changes or ends | `member`, `holding`: the record, or nil when it ended |
 | `person.reach` | the person comes into or goes out of reach | `in_reach` |
 | `machine.changed` | a linked machine's state changes | `daemon`, `state`: `current`, `restoring`, `catching_up`, `unreachable` or `too_old` (6.5) |
-| `banner.answered` | the person answers a banner this plugin raised | 5.9 |
 | `intent.ended` | an intent this plugin submitted ends | 5.4 |
 | `timer` | a durable timer comes due | 5.6 |
 | `config.changed` | this plugin's settings change | |
@@ -1400,9 +1401,8 @@ reader that draws no color.
 
 ### 5.9 Asking the person
 
-`lua-ui-and-cli-surfaces` gives a plugin three places in the interface: prompts in the omni bar,
-Zeno's banner, and decorations on a pane (5.8). The first two are in the `ui` table.
-`zeno.tell_person` is gone.
+A plugin can ask the person in a conversation with `zeno.post` or prompt them in the window
+that ran an action with `ui.pick` or `ui.input`.
 
 **`zeno.post{ to = "@human", track_reply = true, ... }`** tracks the person's answer to a post.
 Tracking defaults to false and requires `@human` as the sole recipient. A post takes the fields,
@@ -1437,9 +1437,6 @@ typed. How the answer finds the plugin:
 - An answer waits while the publishing plugin is absent, turned off or has no listener. It is
   dropped when the pane is forgotten or the home drops the record. A plugin with a different
   identity (5.1) cannot receive it.
-
-`ui.banner` creates a tracked post and sets the recipient itself. During migration both
-`msg.answered` and `banner.answered` listeners receive each tracked answer under one delivery mark.
 
 **`ui.pick{ title, options }`** and **`ui.input{ title, placeholder }`** ask the person something
 now and return the answer, or nil when they dismiss it. They work inside an action or command
@@ -2075,7 +2072,8 @@ the person which orphans are still running.
         if now_ms < at_ms then
           zeno.again{ at_ms = at_ms }
         elseif zeno.person.in_reach then
-          ui.banner{
+          zeno.post{
+            to = "@human", track_reply = true,
             about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
             expect = pane:expect("block"),
             body = string.format(
@@ -2123,7 +2121,8 @@ the person which orphans are still running.
       end
       if #running == 0 then return end
       table.sort(running)
-      ui.banner{
+      zeno.post{
+        to = "@human", track_reply = true,
         -- One conversation for the closing, whichever orphan raises it: the person's with the
         -- closed parent, as today. `about` is only where the banner leads and what is guarded.
         between = { "@human", orphan.parent }, about = pane.pane,
@@ -2214,7 +2213,8 @@ from the omni bar.
           -- given late can be held to the agent it was about.
           local options = { raise_to(limit) }
           if pane.session then table.insert(options, 1, STOP) end
-          ui.banner{
+          zeno.post{
+            to = "@human", track_reply = true,
             about = pane.pane,
             operation = table.concat({ "over", pane.pane, tostring(pane.session), limit }, ":"),
             expect = pane:expect("session"),
@@ -2226,8 +2226,8 @@ from the omni bar.
         end
       end)
 
-    zeno.on("banner.answered", function(ev)
-      -- An answer acts only on the session and the limit its banner named: the person may answer
+    zeno.on("msg.answered", function(ev)
+      -- An answer acts only on the session and the limit its post named: the person may answer
       -- late, and an answer may be delivered twice.
       local pane = zeno.pane(ev.pane)
       if not pane or (pane.session or false) ~= ev.data.session then return end
@@ -2317,14 +2317,14 @@ Each line is a change to the tree. The card that builds it cites the section.
 14. The runtime keeps what is in flight, paces retries, remembers endings, and cancels a
     turned-off plugin's queued work; `zeno.watch`, `zeno.watch_panes`, `zeno.again`,
     `pane:expect`, `pane:intent` and `forget`.
-15. Events: `pane.changed`, `pane.turn`, `pane.parent`, `machine.changed` and `banner.answered` are
+15. Events: `pane.changed`, `pane.turn`, `pane.parent`, `machine.changed` and `msg.answered` are
     sent; `pane.lifecycle`, `pane.wait`, `pane.rest`, `pane.orphaned`, `busy.changed` and
     `link.changed` are gone; `msg.posted`, `msg.read` and plugin events change shape; a kind nobody
     sends is an error; `scope = "all"` hears linked machines' panes; events come in batches.
-16. `ui.banner`, `ui.pick`, `ui.input`, with a banner's answer delivered at least once to the
-    plugin that raised it and a prompt that suspends its handler; `zeno.tell_person` gone.
+16. `zeno.post` with `track_reply` delivers an answer at least once to the plugin that posted it.
+    `ui.pick` and `ui.input` suspend their handler until the person answers or dismisses the prompt.
 17. `api` is a version string; a plugin's identity is its name and where it came from, for its
-    store, operations and banners; arrays survive JSON and `zeno.null` holds a place in one;
+    store, operations and tracked posts; arrays survive JSON and `zeno.null` holds a place in one;
     `zeno.at` is new and `zeno.every` returns a timer; `durable`; decorations take `kind` and
     `text`; `pane:emit`; an action or command says when it is `interactive`.
     `zeno.group_defaults` merges field by field, lays a named rule over the default, may be

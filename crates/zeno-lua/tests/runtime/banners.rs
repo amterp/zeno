@@ -1,19 +1,19 @@
-//! What a plugin asks of the person in Zeno's banner, and how the answer comes back
+//! How a plugin asks the person with a tracked post and receives the answer
 //! (`docs/contracts.md`, section 5.9).
 
 use crate::harness::{SAID, passes};
 
-/// Raises a banner about a pane whose `model` fact becomes `ask`, and says what it hears back. A
-/// `model` of `raise` has its listener fail, and `forget` forgets the banner's operation.
+/// Posts a question about a pane whose `model` fact becomes `ask` and says what it hears back.
+/// A `model` of `raise` has its listener fail, and `forget` forgets the post's operation.
 const ASKS: &str = "zeno.on('pane.facts', function(ev)
     local pane = zeno.pane(ev.pane)
     if pane.facts.model == 'forget' then return zeno.forget('over:' .. ev.pane) end
     if pane.facts.model ~= 'ask' then return end
-    ui.banner{ operation = 'over:' .. ev.pane, about = pane, body = 'Over its limit.',
-               options = { 'Close it', 'Raise the limit' }, recommended = 'Close it',
-               data = { limit = 3 } }
+    zeno.post{ to = '@human', track_reply = true, operation = 'over:' .. ev.pane, about = pane,
+               body = 'Over its limit.', options = { 'Close it', 'Raise the limit' },
+               recommended = 'Close it', data = { limit = 3 } }
   end)
-  zeno.on('banner.answered', function(ev)
+  zeno.on('msg.answered', function(ev)
     local pane = zeno.pane(ev.pane)
     if pane.facts.model == 'raise' then error('asked to fail') end
     zeno.emit('test', 'answered', {
@@ -27,16 +27,17 @@ fn asks(case: &str) {
 }
 
 #[test]
-fn a_banner_is_a_post_to_the_person_and_its_answer_comes_back_with_its_data() {
+fn a_tracked_post_to_the_person_gets_its_answer_with_its_data() {
     asks(
         "t.case('answered', function()
            local otter = t.pane{ callsign = 'otter' }
            t.facts(otter, { model = 'ask' })
            local op = 'over:' .. otter.id
-           t.expect_intent{ intent = 'post', to = { '@human' }, pane = otter, operation = op,
+           t.expect_intent{ intent = 'post', to = { '@human' }, track_reply = true,
+                            pane = otter, operation = op,
                             options = { 'Close it', 'Raise the limit' }, recommended = 'Close it' }
            t.finish(op, 'done')
-           t.answer_banner(op, { answer = 'Close it' })
+           t.answer_post(op, { answer = 'Close it' })
            t.eq(said(), { { 'answered', { operation = op, pane = otter.id, data = { limit = 3 },
                                           answer = 'Close it', group = 'banners', question = 1,
                                           entry = 2 } } })
@@ -45,13 +46,13 @@ fn a_banner_is_a_post_to_the_person_and_its_answer_comes_back_with_its_data() {
 }
 
 #[test]
-fn a_reply_typed_to_a_banner_comes_back_as_its_reply() {
+fn a_reply_typed_to_a_tracked_post_comes_back_as_its_reply() {
     asks(
         "t.case('answered in words', function()
            local otter = t.pane{ callsign = 'otter' }
            t.facts(otter, { model = 'ask' })
            local op = 'over:' .. otter.id
-           t.answer_banner(op, { reply = 'Give it an hour.' })
+           t.answer_post(op, { reply = 'Give it an hour.' })
            t.eq(said(), { { 'answered', { operation = op, pane = otter.id, data = { limit = 3 },
                                           reply = 'Give it an hour.', group = 'banners',
                                           question = 1, entry = 2 } } })
@@ -59,7 +60,7 @@ fn a_reply_typed_to_a_banner_comes_back_as_its_reply() {
     );
 }
 
-/// The group's home keeps the operation and the data in the banner's entry, so they come back
+/// The group's home keeps the operation and the data in the post's entry, so they come back
 /// when the runtime remembers nothing of the operation.
 #[test]
 fn an_answer_carries_its_data_after_the_operation_was_forgotten() {
@@ -71,7 +72,7 @@ fn an_answer_carries_its_data_after_the_operation_was_forgotten() {
            t.finish(op, 'done')
            t.facts(otter, { model = 'forget' })
            t.facts(otter, { model = 'kept' })
-           t.answer_banner(op, { answer = 'Raise the limit' })
+           t.answer_post(op, { answer = 'Raise the limit' })
            t.eq(said()[1][2].data, { limit = 3 })
          end)",
     );
@@ -85,7 +86,7 @@ fn an_answer_is_told_again_after_a_reload_until_its_listener_runs_without_an_err
            t.facts(otter, { model = 'ask' })
            local op = 'over:' .. otter.id
            t.facts(otter, { model = 'raise' })
-           t.answer_banner(op, { answer = 'Close it' })
+           t.answer_post(op, { answer = 'Close it' })
            t.eq(said(), {})
            t.facts(otter, { model = 'kept' })
            t.reload()
@@ -105,7 +106,7 @@ fn an_answer_waits_while_the_plugin_is_turned_off_for_the_pane() {
            t.facts(otter, { model = 'ask' })
            local op = 'over:' .. otter.id
            t.pane_config(otter, { enabled = false })
-           t.answer_banner(op, { answer = 'Close it' })
+           t.answer_post(op, { answer = 'Close it' })
            t.eq(said(), {})
            t.pane_config(otter, { enabled = true })
            t.eq(#said(), 1)
@@ -117,21 +118,32 @@ fn an_answer_waits_while_the_plugin_is_turned_off_for_the_pane() {
 }
 
 #[test]
-fn a_banner_takes_no_recipient_and_recommends_only_what_it_offers() {
+fn a_tracked_post_recommends_only_what_it_offers() {
     passes(
         "zeno.on('pane.facts', function(ev)
-           local to = pcall(ui.banner, { body = 'b', to = 'otter' })
-           local recommended = pcall(ui.banner, { body = 'b', options = { 'a' }, recommended = 'c' })
-           zeno.emit('test', 'raised', { to = to, recommended = recommended })
+           local recommended = pcall(zeno.post, {
+             to = '@human', track_reply = true, body = 'b', options = { 'a' }, recommended = 'c',
+           })
+           zeno.emit('test', 'raised', { recommended = recommended })
          end)",
         &format!(
             "{SAID}
              t.case('refused', function()
                t.facts(t.pane{{ callsign = 'otter' }}, {{}})
-               t.eq(said(), {{ {{ 'raised', {{ to = false, recommended = false }} }} }})
+               t.eq(said(), {{ {{ 'raised', {{ recommended = false }} }} }})
                t.expect_no_intent()
              end)"
         ),
+    );
+}
+
+#[test]
+fn the_old_banner_api_is_gone() {
+    passes(
+        "assert(ui.banner == nil)
+         local ok, err = pcall(zeno.on, 'banner.answered', function() end)
+         assert(not ok and tostring(err):find('is not a kind of event', 1, true), tostring(err))",
+        "t.case('old answer helper', function() t.eq(t.answer_banner, nil) end)",
     );
 }
 
@@ -224,40 +236,42 @@ mod delivery {
     }
 
     #[test]
-    fn both_event_names_share_a_mark_and_a_failure_in_either_keeps_the_answer_pending() {
-        let modern = "zeno.on('msg.answered', function(ev) print('heard new ' .. ev.entry) end)";
-        let legacy = "zeno.on('banner.answered', function(ev)
+    fn both_listeners_must_succeed_before_an_answer_is_marked() {
+        let first = "zeno.on('msg.answered', function(ev) print('heard first ' .. ev.entry) end)";
+        let second = "zeno.on('msg.answered', function(ev)
             if zeno.pane(ev.pane).facts.model == 'fail' then error('asked to fail') end
-            print('heard legacy ' .. ev.entry)
+            print('heard second ' .. ev.entry)
           end)";
-        let mut bench = Bench::running(&format!("{modern}\n{legacy}"));
+        let mut bench = Bench::running(&format!("{first}\n{second}"));
         let otter = bench.pane("otter");
         let id = local("subject");
         bench.facts(&otter, json!({ "model": "fail" }));
         bench.answer(&id, &otter, 2);
-        assert_eq!(heard(&bench), ["heard new 2"]);
+        assert_eq!(heard(&bench), ["heard first 2"]);
 
         bench.facts(&otter, json!({ "model": "mended" }));
         bench.runtime.reload(&id.name);
         bench.runtime.flush();
-        assert_eq!(heard(&bench), ["heard new 2", "heard new 2", "heard legacy 2"]);
+        assert_eq!(heard(&bench), ["heard first 2", "heard first 2", "heard second 2"]);
         bench.crash();
-        bench.load(&[plugin("subject", modern)]);
+        bench.load(&[plugin("subject", first)]);
         assert!(heard(&bench).is_empty());
     }
 
     #[test]
-    fn a_mark_kept_by_a_legacy_listener_also_covers_the_new_event() {
-        let mut bench = Bench::running(
-            "zeno.on('banner.answered', function(ev) print('heard ' .. ev.entry) end)",
-        );
+    fn preexisting_delivery_marks_still_prevent_replay() {
+        let mut bench = Bench::new();
         let otter = bench.pane("otter");
-        bench.answer(&local("subject"), &otter, 2);
-        assert_eq!(heard(&bench), ["heard 2"]);
-        bench.runtime.flush();
-        bench.crash();
+        let id = local("subject");
+        bench.keep_answer(&id, &otter, 2);
+        bench.keep_answer(&id, &otter, 4);
+        bench.store.write_file(
+            &id,
+            br#"{"version":1,"plugin":"subject","source":"local","banner_answers":[["banners",2]]}"#
+                .to_vec(),
+        );
         bench.load(&[plugin("subject", HEARS)]);
-        assert!(heard(&bench).is_empty());
+        assert_eq!(heard(&bench), ["heard 4"]);
     }
 
     #[test]
@@ -294,11 +308,11 @@ mod delivery {
     #[test]
     fn an_answer_a_stopped_listener_missed_is_told_again_after_a_reload() {
         let mut bench = Bench::running(
-            "zeno.on('banner.answered', function(ev)
+            "zeno.on('msg.answered', function(ev)
                if zeno.pane(ev.pane).facts.model == 'fail' then error('asked to fail') end
                print('first ' .. ev.entry)
              end)
-             zeno.on('banner.answered', function(ev) print('second ' .. ev.entry) end)",
+             zeno.on('msg.answered', function(ev) print('second ' .. ev.entry) end)",
         );
         let otter = bench.pane("otter");
         bench.facts(&otter, json!({ "model": "fail" }));
@@ -326,8 +340,8 @@ mod delivery {
     #[test]
     fn a_stopped_listener_holds_back_only_the_answers_it_asked_for() {
         let mut bench = Bench::running(
-            "zeno.on('banner.answered', { pane = 'otter' }, function() error('asked to fail') end)
-             zeno.on('banner.answered', { pane = 'heron' }, function(ev) print('heard ' .. ev.entry) end)",
+            "zeno.on('msg.answered', { pane = 'otter' }, function() error('asked to fail') end)
+             zeno.on('msg.answered', { pane = 'heron' }, function(ev) print('heard ' .. ev.entry) end)",
         );
         let otter = bench.pane("otter");
         let heron = bench.pane("heron");

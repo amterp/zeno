@@ -19,7 +19,7 @@ pub const PLUGIN_BYTES: usize = 256 * 1024;
 pub const ALL_PLUGINS_BYTES: usize = 4 * 1024 * 1024;
 pub const KEY_BYTES: usize = 128;
 pub const DURABLE_TIMERS: usize = 1024;
-/// How many answers to its banners a plugin is remembered to have been told.
+/// How many delivered answers the store keeps per plugin.
 pub const BANNER_MARKS: usize = 2048;
 
 /// One plugin's state as its file holds it.
@@ -46,7 +46,7 @@ pub struct Stored {
     pub records: Vec<StoredRecord>,
     #[serde(default)]
     pub banners: JsonMap,
-    /// The answers to its banners the plugin's listeners have all run for, each as
+    /// Answers delivered to every matching `msg.answered` listener, each as
     /// `[group, entry]` (`docs/contracts.md`, section 5.9). Counted apart from
     /// [`PLUGIN_BYTES`]: at most [`BANNER_MARKS`] are kept.
     #[serde(default)]
@@ -191,7 +191,7 @@ impl Kept {
         self.dirty = true;
     }
 
-    /// Whether every `banner.answered` listener has run for the answer in `entry` of `group`.
+    /// Whether every matching `msg.answered` listener handled the answer at `entry` in `group`.
     pub fn banner_answer_told(&self, group: &str, entry: u64) -> bool {
         self.stored.banner_answers.contains(&banner_mark(group, entry))
     }
@@ -429,7 +429,7 @@ pub fn banner_mark_home(mark: &Json) -> Option<&str> {
 }
 
 /// The size the store's limit is checked against: the file without what the runtime keeps in
-/// it for itself, the remembered operations and the marks of answered banners. The plugin can
+/// it for itself, the remembered operations and the marks of delivered answers. The plugin can
 /// delete neither, and each has a limit of its own.
 fn bytes_of_the_plugins_own(stored: &mut Stored) -> usize {
     let operations = std::mem::take(&mut stored.operations);

@@ -665,17 +665,18 @@ zeno.on("msg.posted", function(ev)
     local operation = named(op, "dialog:" .. pane.pane .. ":" .. (pane.block and pane.block.number or "none"))
     -- With no dialog, the guard names a block the pane is not at.
     local expect = pane.block and pane:expect("block") or { block = 0 }
-    answered(op, ui.banner{ about = pane, expect = expect, operation = operation,
-      body = "an agent is at a dialog" })
+    answered(op, zeno.post{ to = "@human", track_reply = true, about = pane, expect = expect,
+      operation = operation, body = "an agent is at a dialog" })
   elseif verb == "ask" then
     answered(op, zeno.post{ to = "@human", track_reply = true, group = "g",
       about = pane, operation = op, body = "over budget",
       options = { "Yes", "No" }, recommended = "No", data = { limit = 3 } })
   elseif verb == "ask-by-callsign" then
-    answered(op, ui.banner{ about = pane.callsign, operation = op, body = "while working",
-      options = { "Yes", "No" } })
+    answered(op, zeno.post{ to = "@human", track_reply = true, about = pane.callsign, operation = op,
+      body = "while working", options = { "Yes", "No" } })
   elseif verb == "unheld-banner" then
-    answered(op, ui.banner{ about = pane, operation = op, body = op, expect = { holding = false } })
+    answered(op, zeno.post{ to = "@human", track_reply = true, about = pane, operation = op,
+      body = op, expect = { holding = false } })
   elseif verb == "unheld-post" then
     answered(op, zeno.post{ group = "g", to = "b", about = pane, operation = op, body = op,
       expect = { holding = false } })

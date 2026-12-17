@@ -19,7 +19,7 @@ reopening it:
 |---|---|
 | `lua-agent-plugins` | Zeno's own agent automations are rebuilt as shipped Lua plugins on user-facing primitives. Rust keeps per-byte work, readiness-gated typing, delivery, attribution and durability. A port never weakens tests. |
 | `lua-runtime-placement-and-scope` | Lua runs in each pane's owning daemon. Listeners are `scope = "local"` unless they ask for `"all"`. Built-in plugins ship in the daemon data archive, user code is pushed over the daemon protocol and cached. State sits behind a `PluginStore` trait over atomic JSON files. Timers run on the daemon's clock. |
-| `lua-ui-and-cli-surfaces` | Three UI slots (omni bar prompts, the banner, keyed pane decorations), custom API records and events, named actions, and plugin-declared CLI subcommands. Core CLI verbs stay in Rust and win. |
+| `lua-ui-and-cli-surfaces` | Omni bar prompts, messages to the person, keyed pane decorations, custom API records and events, named actions, and plugin-declared CLI subcommands. Core CLI verbs stay in Rust and win. |
 | `config-toml-and-init-lua` | Settings stay in `config.toml`, including `[plugins.<name>]`. `init.lua` holds code. Lua reads settings and never writes them. |
 | `package-fetching-and-pinning` | One package manager fetches harness directories, plugins and themes. This document says only where a package's plugins enter the runtime. |
 
@@ -1196,12 +1196,12 @@ past it, and its memory of operations makes a repeated request ring once.
 
 **Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
 listens on the pane's own daemon. It and a group stall's escalation both tell the person with
-`ui.banner` about the pane, which is carried out on the pane's daemon, under one operation name,
-`"blocked:" .. pane.pane .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
-block's `number` names one block. That daemon refuses for the `block` guard if the pane is no
-longer in that block, so a notice decided during one dialog never claims a later one. Both notices
-being one operation, the second is answered `done` with `already`, and the person is told of a
-block once.
+`zeno.post{ to = "@human", track_reply = true, ... }` about the pane. The pane's daemon carries
+out both posts under one operation name, `"blocked:" .. pane.pane .. ":" .. pane.block.number`,
+with `expect = { block = ... }`. The block's `number` names one block. The daemon refuses a post
+if the pane has left that block, so a notice about one dialog never claims a later one. When both
+notices use the same operation, the second ends `done` with `already`, and the person hears of
+the block once.
 
 ## 10. Code distribution and reload
 
@@ -1370,7 +1370,7 @@ group. It records the whole starting policy with the group, so a later declarati
 future groups. To change a group that exists, use `group set`, `pause`, or `resume`. Replicas use
 the policy committed by the group's home.
 
-## 12. The three UI slots
+## 12. Messages, prompts and decorations
 
 ### 12.1 Tracked posts to the person
 
@@ -1411,9 +1411,7 @@ appears in `zeno plugin status`. Tracked posts require protocol 1.21 on every ho
 even for notices without options. A daemon on 1.20 would lose the plugin's source. Zeno refuses
 the intent with `peer_too_old` before writing the post.
 
-`ui.banner` also creates a tracked post. During migration, a tracked answer reaches both
-`msg.answered` and any registered `banner.answered` listeners under one delivery mark. See
-section 5.9 of [`contracts.md`](contracts.md).
+Section 5.9 of [`contracts.md`](contracts.md) defines reply routing and delivery.
 
 ### 12.2 `ui.pick` and `ui.input`
 
@@ -1569,8 +1567,7 @@ end)
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.canvas_events()` | Read the canvas events the plugin emitted, in order. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
-| `t.answer_banner(operation, { answer \| reply })` | The person answers the banner raised under `operation`, with one of its options or with words of their own, delivering `banner.answered`. |
-| `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered` and runs any legacy answer listeners. |
+| `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered`. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
@@ -2038,10 +2035,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    runnable action list for the omni bar. All entry points use the daemon's Lua worker.
 7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
-9. **`ui.banner`, `ui.pick`, and `ui.input`.** `ui.banner` and `banner.answered` are built on
-   daemon 1.20, and an answer reaches its plugin on the daemon that keeps the conversation or on
-   a linked one. `ui.pick` and `ui.input` are built in the runtime and the daemon, on daemon
-   1.20: an action's handler is suspended on its question and resumed with the answer, and the
+9. **Tracked posts and prompts.** With Lua API 0.8 and daemon 1.21, `zeno.post` can track a
+   person's reply. The publishing plugin receives `msg.answered` on its daemon, even when a
+   linked daemon keeps the conversation. `ui.pick` and `ui.input` require daemon 1.20.
+   An action's handler is suspended on its question and resumed with the answer, and the
    question goes back to the control connection that ran the action. Up to 8 of a plugin's
    handlers wait at once, a reload ends them, and a connection that closes dismisses what it was
    shown. The window that ran the action shows it. An action carried to a linked machine cannot
@@ -2071,7 +2068,6 @@ Steps 6 to 10 do not depend on each other.
 - **Plugins calling plugins.** They share events and actions only.
 - **A general close intent.** Only an orphaned helper can be closed (section 6.2).
 - **Typing without a Return.** `TypeWhenReady` always submits its line.
-- **Replacing a banner's text.** A key with an unanswered banner refuses another (section 12.1).
 - **Network, files and processes.** A plugin that needs them drives a pane.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their parent in Lua.** It stays in Rust (section 3.2).

@@ -104,7 +104,6 @@ const FUNCTIONS: &[Item] = items![
     V01 "zeno.now_ms" "()" "Unix time in milliseconds.";
     V01 "zeno.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
     V02 "zeno.post" "(opts)" "Post a message. Returns an intent.";
-    V02 "ui.banner" "(opts)" "Tell or ask the person in Zeno's banner. Returns an intent. banner.answered tells how they answered.";
     V02 "ui.pick" "({ title, options })" "Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window.";
     V02 "ui.input" "({ title, placeholder })" "Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window.";
     V02 "zeno.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
@@ -181,7 +180,6 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.restart" "([downtime])" "Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once.";
-    V02 "t.answer_banner" "(operation, { answer | reply })" "The person answers the banner raised under `operation`, with one of its options or with words of their own, which delivers `banner.answered`.";
     V08 "t.answer_post" "(operation, { answer | reply })" "The person answers the tracked post made under `operation`, with one of its options or with words of their own, which delivers `msg.answered`.";
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
@@ -275,19 +273,6 @@ const VERBS: &[Verb] = &[
             V02 "recommended" "string" "The option the plugin recommends.";
             V02 "no_reply" "boolean" "The post needs no answer.";
             V08 "track_reply" "boolean" "Deliver the person's answer as `msg.answered`. Defaults to false and requires `@human` as the sole recipient. An omitted operation gets a fresh ID.";
-        ],
-    },
-    Verb {
-        call: "ui.banner",
-        options: items![
-            V02 "body" "string" "Text for the person.";
-            V02 "about" "pane or string" "Pane the banner leads to and its guards are checked against.";
-            V02 "group" "string" "Conversation to post in.";
-            V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
-            V02 "delivery" "now or when_idle" "When to tell the others in the conversation.";
-            V02 "options" "list of strings" "Answers offered as buttons.";
-            V02 "recommended" "string" "The option the plugin recommends.";
-            V02 "no_reply" "boolean" "The banner needs no answer.";
         ],
     },
     Verb {

@@ -48,7 +48,7 @@ end)
 
 zeno.on("timer", function(ev)
   local pane = zeno.pane(ev.pane)
-  ui.banner{
+  zeno.post{ to = "@human", track_reply = true,
     body = pane.callsign .. " has been blocked since " .. ev.data.since_ms,
     about = pane,
     operation = ev.key .. ":" .. ev.data.since_ms,

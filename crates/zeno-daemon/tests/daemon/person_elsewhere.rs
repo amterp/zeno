@@ -38,7 +38,8 @@ zeno.on("msg.posted", function(ev)
   elseif how == "guarded-alone" then
     zeno.post{ to = "@human", operation = op, body = op, unless = { "out_of_reach" } }
   elseif how == "guarded-banner" then
-    ui.banner{ about = zeno.pane(pane), operation = op, body = op, unless = { "out_of_reach" } }
+    zeno.post{ to = "@human", track_reply = true, about = zeno.pane(pane), operation = op,
+      body = op, unless = { "out_of_reach" } }
   elseif how == "guarded-group" then
     zeno.post{ to = words[6] or "@human", group = words[5], operation = op, body = op,
       unless = { "out_of_reach" } }
@@ -49,13 +50,16 @@ zeno.on("msg.posted", function(ev)
     zeno.post{ to = words[5], between = { pane, words[5] }, about = zeno.pane(pane),
       operation = op, body = op, unless = { "out_of_reach" } }
   elseif how == "banner" then
-    ui.banner{ about = zeno.pane(pane), operation = op, body = op }
+    zeno.post{ to = "@human", track_reply = true, about = zeno.pane(pane), operation = op, body = op }
   elseif how == "banner-between" then
-    ui.banner{ between = pair, about = zeno.pane(pane), operation = op, body = op }
+    zeno.post{ to = "@human", track_reply = true, between = pair, about = zeno.pane(pane),
+      operation = op, body = op }
   elseif how == "banner-group" then
-    ui.banner{ group = words[5], about = zeno.pane(pane), operation = op, body = op }
+    zeno.post{ to = "@human", track_reply = true, group = words[5], about = zeno.pane(pane),
+      operation = op, body = op }
   elseif how == "banner-now" then
-    ui.banner{ about = zeno.pane(pane), operation = op, body = op, delivery = "now" }
+    zeno.post{ to = "@human", track_reply = true, about = zeno.pane(pane), operation = op,
+      body = op, delivery = "now" }
   elseif how == "impatient" then
     zeno.post{ to = "@human", between = pair, operation = op, body = op,
       give_up_after = "4s", retry_after = "0s" }

@@ -56,8 +56,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            zeno.post{ to = pane, body = 'hello', delivery = 'when_idle' } \
            zeno.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', \
                         options = { 'yes', 'no' }, unless = { 'out_of_reach' } } \
-           ui.banner{ body = 'look', about = pane, options = { 'ok' }, recommended = 'ok', \
-                      no_reply = true, operation = 'look', data = { limit = 3 }, \
+           zeno.post{ to = '@human', track_reply = true, body = 'look', about = pane, \
+                      options = { 'ok' }, recommended = 'ok', no_reply = true, \
+                      operation = 'look', data = { limit = 3 }, \
                       give_up_at_ms = zeno.now_ms() + 5000 } \
            zeno.ring{ member = 'otter', group = 'g1', expect = { holding = { \
              group = 'g1', member = 'otter', first = 12, revision = '7:1:3' } } } \
@@ -413,7 +414,7 @@ fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
         "zeno.on('pane.facts', function() \
            local held = zeno.holding()[1] \
            zeno.ring{ member = held.member, group = held.group, expect = { holding = held } } \
-           ui.banner{ body = 'gone', expect = { holding = false } } \
+           zeno.post{ to = '@human', track_reply = true, body = 'gone', expect = { holding = false } } \
          end)",
     );
     let otter = bench.pane("otter");
@@ -579,7 +580,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "pane:compact: it takes no `holding` guard".into(),
         ),
         (
-            "ui.banner{ body = 'b', expect = { holding = { group = 'g' } } }",
+            "zeno.post{ to = '@human', track_reply = true, body = 'b', expect = { holding = { group = 'g' } } }",
             "`expect.holding` has no `member`".into(),
         ),
         (
@@ -595,8 +596,8 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "zeno.post: `between` names two participants or more".into(),
         ),
         (
-            "ui.banner{ body = 'b', unless = { 'holding' } }",
-            "a guard on a pane needs `about`".into(),
+            "zeno.post{ to = '@human', track_reply = true, body = 'b', unless = { 'holding' } }",
+            "a guard on a pane needs `about`, or `to` to be one pane".into(),
         ),
         (
             "zeno.post{ to = { 'a', 'b' }, body = 'b', expect = { session = 's' } }",
@@ -648,10 +649,14 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
     ];
     let calls: Vec<String> = gone
         .iter()
-        .map(|option| format!("ui.banner{{ body = 'b', about = pane, {option} = 1 }}"))
+        .map(|option| {
+            format!(
+                "zeno.post{{ to = '@human', track_reply = true, body = 'b', about = pane, {option} = 1 }}"
+            )
+        })
         .collect();
     for (option, call) in gone.iter().zip(&calls) {
-        cases.push((call.as_str(), format!("ui.banner: `{option}` is not an option it takes")));
+        cases.push((call.as_str(), format!("zeno.post: `{option}` is not an option it takes")));
     }
     for (wrong, says) in cases {
         let mut bench = Bench::running(&format!(

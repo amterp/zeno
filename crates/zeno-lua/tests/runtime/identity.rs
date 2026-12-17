@@ -20,7 +20,7 @@ const SAYS: &str = "
       print(asked.outcome or 'asked')
     end)
     zeno.on('intent.ended', function(ev) print('ended ' .. ev.outcome) end)
-    zeno.on('banner.answered', function(ev) print('answered ' .. ev.entry) end)
+    zeno.on('msg.answered', function(ev) print('answered ' .. ev.entry) end)
     zeno.on('timer', function(ev) print('timer ' .. ev.key) end)";
 
 fn keeping(layer: Layer, who: &str) -> PluginSource {
