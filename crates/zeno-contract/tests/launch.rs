@@ -1009,7 +1009,8 @@ fn a_second_window_opens_in_the_same_app() {
 
     let mut app = Running::start(&built_app(), &scratch, &[], &[]);
     app.until_settled();
-    let opened = zeno(&scratch, &["window", "new"]);
+    let opened = zeno(&scratch, &["window", "new", "--daemon", "local"]);
+    zeno(&scratch, &["--window", &opened, "tab", "rename", "Window Management Demo"]);
     app.until_windows_opened(2);
     // Every pane painted before the quit, so a bridge still attaching is not ended mid-way.
     app.until_settled();

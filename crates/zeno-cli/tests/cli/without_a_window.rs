@@ -2333,6 +2333,63 @@ fn workstation() -> (Here, zeno_harness::Control) {
     (here, control)
 }
 
+#[test]
+fn a_daemon_created_window_can_be_addressed_as_soon_as_it_is_printed() {
+    use std::io::Read;
+    use std::os::unix::net::UnixListener;
+
+    use zeno::proto::{Failure, Ok as Accepted, OtherWindow, Window, frame};
+
+    let (here, _) = workstation();
+    let listener = UnixListener::bind(here.home.join("state/command-123.sock")).unwrap();
+    std::thread::spawn(move || {
+        let mut registered = false;
+        for mut stream in listener.incoming().map(Result::unwrap) {
+            let bytes = frame::read_frame(&mut stream, frame::LARGEST_MESSAGE).unwrap();
+            let request = Request::decode(bytes.as_slice()).unwrap();
+            let target = request.window == "window-2";
+            let answer = match request.payload {
+                Some(request::Payload::ReadWindow(_)) if target && !registered => {
+                    registered = true;
+                    response::Payload::Failure(Failure {
+                        reason: "this Zeno has no window called window-2".into(),
+                    })
+                }
+                Some(request::Payload::ReadWindow(_)) => {
+                    let mut listed = OtherWindow { name: "window-2".into(), ..Default::default() };
+                    if registered {
+                        listed.pid = 123;
+                    }
+                    response::Payload::Window(Window {
+                        name: if target { "window-2" } else { "window-1" }.into(),
+                        install: zeno_daemon_proto::install::INSTALL.into(),
+                        windows: (!target).then_some(listed).into_iter().collect(),
+                        view: Some(Box::new(zeno::proto::ViewChanged {
+                            tab_id: if target { "second" } else { "first" }.into(),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    })
+                }
+                Some(request::Payload::RenameTab(_)) if target && registered => {
+                    response::Payload::Ok(Accepted::default())
+                }
+                _ => response::Payload::Failure(Failure {
+                    reason: "this Zeno has no window called window-2".into(),
+                }),
+            };
+            frame::write_frame(&mut stream, &Response { payload: Some(answer) }.encode_to_vec())
+                .unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        }
+    });
+
+    let outside = |args: &[&str]| here.command(args).env_remove("ZENO_SOCKET").output().unwrap();
+    let opened = ok(&outside(&["window", "new", "--daemon", "local"]));
+    assert_eq!(opened, "window-2");
+    ok(&outside(&["--window", &opened, "tab", "rename", "Window Management Demo"]));
+}
+
 fn workspace(control: &mut zeno_harness::Control) -> proto::WorkspaceSnapshot {
     let asked = expect(
         control,
