@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "plugin-settings-cannot",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1sHzDdj",
@@ -15,19 +15,26 @@
       "body": "2026-12-16 backlog audit (owner-authorized): approved, scoped to the card's ask: one new setting type for a list of strings in plugin.toml's setting spec (crates/zeno-core/src/plugin_setting.rs), validated like the others, arriving in Lua as an array, with live reload. Tables and arrays of tables are not in this card. Then let the conversation plugin take its list settings from config.toml.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476194893
+    },
+    {
+      "id": "c_3ImfNCB5j",
+      "body": "Implemented in ec8ae8f0b (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green; string_list plugin settings + conversation plugin lists).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797485313307
     }
   ],
   "created_at_millis": 1796578137341,
   "creator": "Alexander Terp",
   "description": "A `[plugins.\u003cname\u003e]` table takes scalars only, so the conversation plugin reads `delivery` from config.toml but cannot take `may_override`, `ring`, `allow` or `membership`, which are lists.\nLet a plugin setting be a list of strings.\nRaised on 2026-12-06 by the build of a_3C3IeRHVS. Stays ai-proposed: it widens what config.toml accepts, which is a public format (third test). Recommendation: do it with the next change to the conversation plugin's settings, since nothing needs it before then.",
   "id": "a_3Ce1ZtFVa",
-  "position": "YzR",
+  "position": "Yvl",
   "provenance": "approved",
   "title": "Plugin settings cannot hold a list",
   "type": "enhancement",
-  "updated_at_millis": 1797476194893,
+  "updated_at_millis": 1797485313635,
   "history": [
     {"field":"column","value":"uncommitted","at":1796578137341},
-    {"field":"column","value":"backlog-hi","at":1797476194731}
+    {"field":"column","value":"backlog-hi","at":1797476194731},
+    {"field":"column","value":"review","at":1797485313635}
   ]
 }

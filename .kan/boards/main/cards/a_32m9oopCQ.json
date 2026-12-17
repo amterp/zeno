@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqAk5oz",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - the platform's own behavior: autohidesScrollers = true on the agent list's scroll view (Sources/ZenoMac/Sidebar.swift), so a mouse user gets the 17 points back until the list overflows. Mind the width tests: macOS flips the preferred scroller style about 0.25 s into a test process when a mouse is attached.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476195307
+    },
+    {
+      "id": "c_3ImfO5Pkj",
+      "body": "Implemented in ec2214702 (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797485313850
     }
   ],
   "created_at_millis": 1795119886651,
   "creator": "Alexander Terp",
   "description": "Found 2026-11-19 while settling a sidebar width test. With a mouse attached, macOS prefers legacy scrollers, and the agent list's scroll view (Sources/ZenoMac/Sidebar.swift, hasVerticalScroller = true) then always shows a 17-point scroller, so rows are 183 wide in a 200-point list even when the list does not overflow. autohidesScrollers = true would give the room back until the list overflows. Not changed: it is a visible change to how the list looks, so it is the owner's call.",
   "id": "a_32m9oopCQ",
-  "position": "YzQ",
+  "position": "Yvk",
   "provenance": "approved",
   "title": "With a mouse attached, the agent list loses 17 points to a scrollbar that shows even when nothing scrolls",
   "type": "enhancement",
-  "updated_at_millis": 1797476195307,
+  "updated_at_millis": 1797485314191,
   "history": [
     {"field":"column","value":"uncommitted","at":1795119886651},
-    {"field":"column","value":"backlog-hi","at":1797476195151}
+    {"field":"column","value":"backlog-hi","at":1797476195151},
+    {"field":"column","value":"review","at":1797485314191}
   ]
 }

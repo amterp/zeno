@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "pane-send-with-enter",
   "alias_explicit": false,
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqVUaAi",
       "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - a defect: `pane send --enter --confirm` exits 0 with the text still in the composer. Scope: --confirm must not report success while the typed line still sits in the prompt (a slash-command menu holding the Return is the recorded case); either the Return is taken or the exit says the line was not submitted. Pin it with a recorded Claude Code slash-menu screen. a_32zuXGTez (a paste left unsent in a just-started pane) is the same class: cover it in the same change if the fix reaches it, and say so on that card.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476208164
+    },
+    {
+      "id": "c_3ImfK6jnu",
+      "body": "Implemented in da40739e5, 713305484 (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green; verified on recorded Claude Code 2.1.351 slash menu and live /clear).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797485311382
     }
   ],
   "created_at_millis": 1796573550554,
   "creator": "Alexander Terp",
   "description": "`zeno pane send --pane \u003cp\u003e \"/clear\" --enter --confirm` to an idle Claude Code 2.x pane typed `/clear`, exited 0, and left the text in the prompt with the slash-command menu open. `zeno pane send --pane \u003cp\u003e --key enter` then submitted it. The parallel-work skill and `zeno docs` say text and Return sent in one call are taken together.\nEither the Return should submit while the menu is open, or the exit status should say the line was not submitted.\nSeen on 2026-12-06 by an integrator clearing a worker between assignments; an earlier `/clear` the same way had worked.",
   "id": "a_3Cc6FyCfF",
-  "position": "Zi",
+  "position": "Yvo",
   "provenance": "agent-approved",
   "title": "pane send with --enter and --confirm leaves a slash command unsubmitted and exits 0",
   "type": "bug",
-  "updated_at_millis": 1797476208164,
+  "updated_at_millis": 1797485311713,
   "history": [
     {"field":"column","value":"uncommitted","at":1796573550554},
-    {"field":"column","value":"next","at":1797476207998}
+    {"field":"column","value":"next","at":1797476207998},
+    {"field":"column","value":"review","at":1797485311713}
   ]
 }
