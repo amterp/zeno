@@ -999,7 +999,7 @@ fn run_action_task(
             Err(trouble) => crate::report(&trouble, json_mode, errors),
         };
     }
-    let target = match resolve_daemon(daemon, socket, no_window, environment) {
+    let target = match action_daemon(action, daemon, socket, no_window, environment) {
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
@@ -1074,27 +1074,8 @@ fn list_actions(
     no_window: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<Vec<zeno_proto::CatalogAction>, Trouble> {
-    if !no_window {
-        let request = zeno_proto::Request {
-            payload: Some(zeno_proto::request::Payload::ListActions(zeno_proto::ListActions {})),
-            from_pane: environment.get("ZENO_PANE").cloned().unwrap_or_default(),
-            ..zeno_proto::Request::default()
-        };
-        match dial::ask_within(&request, socket, environment, WINDOW_PATIENCE) {
-            Ok(zeno_proto::Response {
-                payload: Some(zeno_proto::response::Payload::Actions(list)),
-            }) => return Ok(list.actions),
-            Ok(zeno_proto::Response {
-                payload: Some(zeno_proto::response::Payload::Failure(f)),
-            }) => return Err(Trouble::Refused(f.reason)),
-            Ok(_) | Err(_) if socket.is_none() => {}
-            Ok(_) => {
-                return Err(Trouble::Unanswered(
-                    "the window sent the wrong action list".to_string(),
-                ));
-            }
-            Err(trouble) => return Err(trouble),
-        }
+    if !no_window && let Some((_, actions)) = window_actions(socket, environment)? {
+        return Ok(actions);
     }
     let mut actions: Vec<zeno_proto::CatalogAction> = zeno_core::input::Action::catalog()
         .into_iter()
@@ -1140,6 +1121,72 @@ fn list_actions(
     Ok(actions)
 }
 
+fn window_actions(
+    socket: Option<&str>,
+    environment: &BTreeMap<String, String>,
+) -> Result<Option<(String, Vec<zeno_proto::CatalogAction>)>, Trouble> {
+    use zeno_proto::response::Payload;
+    let request = zeno_proto::Request {
+        payload: Some(zeno_proto::request::Payload::ListActions(zeno_proto::ListActions {})),
+        from_pane: environment.get("ZENO_PANE").cloned().unwrap_or_default(),
+        ..zeno_proto::Request::default()
+    };
+    match dial::ask_routed(&request, socket, environment, WINDOW_PATIENCE) {
+        Ok((path, zeno_proto::Response { payload: Some(Payload::Actions(list)) })) => {
+            Ok(Some((path, list.actions)))
+        }
+        Ok((_, zeno_proto::Response { payload: Some(Payload::Failure(f)) })) => {
+            Err(Trouble::Refused(f.reason))
+        }
+        Ok(_) | Err(_) if socket.is_none() => Ok(None),
+        Ok(_) => Err(Trouble::Unanswered("the window sent the wrong action list".to_string())),
+        Err(trouble) => Err(trouble),
+    }
+}
+
+fn action_daemon(
+    action: &str,
+    daemon: Option<&str>,
+    socket: Option<&str>,
+    no_window: bool,
+    environment: &BTreeMap<String, String>,
+) -> Result<Target, Trouble> {
+    if daemon.is_some() || no_window {
+        return resolve_daemon(daemon, socket, no_window, environment);
+    }
+    let Some((socket, catalog)) = window_actions(socket, environment)? else {
+        return Target::local(environment);
+    };
+    let matching: Vec<_> =
+        catalog.iter().filter(|spec| spec.id == action && !spec.daemon_id.is_empty()).collect();
+    if matching.is_empty() {
+        return Target::local(environment);
+    }
+    let reply =
+        dial::ask_within(&crate::read_window(), Some(&socket), environment, WINDOW_PATIENCE)?;
+    let Some(zeno_proto::response::Payload::Window(window)) = reply.payload else {
+        return Err(Trouble::Unanswered("the window sent no daemon list".into()));
+    };
+    let owners: BTreeSet<_> = matching.iter().map(|spec| spec.daemon_id.as_str()).collect();
+    let owner = if owners.len() == 1 {
+        owners.first().copied()
+    } else if matching.iter().all(|spec| spec.run_on.as_deref() == Some("workstation")) {
+        let mut local = window.daemons.iter().filter(|machine| {
+            machine.host.is_empty() && owners.contains(machine.daemon_id.as_str())
+        });
+        local.next().filter(|_| local.next().is_none()).map(|machine| machine.daemon_id.as_str())
+    } else {
+        None
+    };
+    let Some(owner) = owner else {
+        let owners = owners.into_iter().collect::<Vec<_>>().join(", ");
+        return Err(Trouble::Refused(format!(
+            "action {action} is ambiguous. It is registered on {owners}. Use `--daemon <name>` to choose one."
+        )));
+    };
+    target_named(owner, &window, &socket, environment)
+}
+
 /// The daemon `--daemon` names, by the id `zeno window` gives it, or this machine's.
 pub(crate) fn resolve_daemon(
     daemon: Option<&str>,
@@ -1156,21 +1203,7 @@ pub(crate) fn resolve_daemon(
                 },
             )) = dial::ask_routed(&crate::read_window(), socket, environment, WINDOW_PATIENCE)
         {
-            if let Some(found) = window
-                .daemons
-                .iter()
-                .find(|machine| machine.daemon_id == named && !machine.socket.is_empty())
-            {
-                return Target::on(
-                    found,
-                    dial::far_pane(&window, environment),
-                    &socket,
-                    environment,
-                );
-            }
-            return Err(Trouble::Refused(format!(
-                "this window is attached to no daemon called {named}"
-            )));
+            return target_named(named, &window, &socket, environment);
         }
         if named != "local" {
             return Err(Trouble::Refused(format!(
@@ -1179,6 +1212,22 @@ pub(crate) fn resolve_daemon(
         }
     }
     Target::local(environment)
+}
+
+fn target_named(
+    name: &str,
+    window: &zeno_proto::Window,
+    socket: &str,
+    environment: &BTreeMap<String, String>,
+) -> Result<Target, Trouble> {
+    let found = window
+        .daemons
+        .iter()
+        .find(|machine| machine.daemon_id == name && !machine.socket.is_empty())
+        .ok_or_else(|| {
+            Trouble::Refused(format!("this window is attached to no daemon called {name}"))
+        })?;
+    Target::on(found, dial::far_pane(window, environment), socket, environment)
 }
 
 fn daemon_run_action(

@@ -429,9 +429,20 @@ fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
     let init = r#"
 zeno.log.info("from_workstation", {})
 zeno.action("where", { title = "Workstation" }, function() return { text = "workstation" } end)
+zeno.action("shared", { title = "Shared" }, function() return "workstation" end)
+zeno.action("placed", { title = "Placed", run_on = "workstation" },
+  function() return "workstation" end)
 zeno.every("200ms", function() zeno.log.info("live_workstation", {}) end)
 "#;
-    let ssh = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let remote_init = r#"
+zeno.action("shared", { title = "Shared" }, function() return "devenv" end)
+zeno.action("placed", { title = "Placed", run_on = "workstation" },
+  function() return "devenv" end)
+"#;
+    let ssh = zeno_harness::Daemon::start_with_plugins(
+        zeno_harness::built_daemon(),
+        &[("scratch", &[("plugin.toml", MANIFEST), ("init.lua", remote_init)])],
+    );
     std::os::unix::fs::symlink(
         conformance::repo_root().join("crates/zeno-daemon/tests/fixtures/ssh-link"),
         ssh.root().join("ssh"),
@@ -529,9 +540,17 @@ zeno.every("200ms", function() zeno.log.info("live_workstation", {}) end)
         entry["kind"] == "action" && entry["name"].as_str().unwrap().contains("where")
     }));
 
-    let action = run(&["action", "run", "scratch.where", "--daemon", "laptop"]);
-    assert!(action.status.success(), "{}\n{listed}", String::from_utf8_lossy(&action.stderr));
-    assert_eq!(action.stdout, b"workstation\n");
+    zeno_harness::until(
+        "the window to list actions from both daemons",
+        || {
+            let list = run(&["action", "list"]);
+            let catalog = String::from_utf8_lossy(&list.stdout);
+            catalog.contains("scratch.where  Workstation  (laptop)")
+                && catalog.contains("scratch.shared  Shared  (devenv)")
+        },
+        (),
+    );
+    assert_action_routing(&run);
     let logs = run(&["plugin", "logs", "scratch", "--daemon", "laptop"]);
     assert!(logs.status.success(), "{}", String::from_utf8_lossy(&logs.stderr));
     assert!(String::from_utf8_lossy(&logs.stdout).contains("from_workstation"));
@@ -571,6 +590,27 @@ zeno.every("200ms", function() zeno.log.info("live_workstation", {}) end)
                 .contains("--daemon laptop needs an open Zeno window"),
         "{refused:?}"
     );
+}
+
+fn assert_action_routing(run: &impl Fn(&[&str]) -> std::process::Output) {
+    for (args, expected) in [
+        (vec!["scratch.where"], "workstation\n"),
+        (vec!["scratch.placed"], "workstation\n"),
+        (vec!["scratch.shared", "--daemon", "laptop"], "workstation\n"),
+        (vec!["scratch.shared", "--daemon", "devenv"], "devenv\n"),
+        (vec!["scratch.shared", "--no-window"], "devenv\n"),
+    ] {
+        let argv: Vec<_> = ["action", "run"].into_iter().chain(args).collect();
+        let output = run(&argv);
+        assert!(output.status.success(), "{argv:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(output.stdout, expected.as_bytes(), "{argv:?}");
+    }
+    let ambiguous = run(&["action", "run", "scratch.shared"]);
+    assert!(!ambiguous.status.success(), "{ambiguous:?}");
+    assert!(ambiguous.stdout.is_empty());
+    let errors = String::from_utf8_lossy(&ambiguous.stderr);
+    assert!(errors.contains("scratch.shared") && errors.contains("devenv, laptop"), "{errors}");
+    assert!(errors.contains("--daemon <name>"), "{errors}");
 }
 
 /// The socket of a window attached to `laptop`, on this machine and called `laptop` by
@@ -638,7 +678,10 @@ fn window_over_ssh(
             if let Some(command) = &command
                 && matches!(
                     zeno_proto::Request::decode(bytes.as_slice()).unwrap().payload,
-                    Some(zeno_proto::request::Payload::RelayDaemonControl(_))
+                    Some(
+                        zeno_proto::request::Payload::RelayDaemonControl(_)
+                            | zeno_proto::request::Payload::ListActions(_)
+                    )
                 )
             {
                 let command = command.clone();

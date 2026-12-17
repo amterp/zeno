@@ -193,6 +193,11 @@ daemon, and arguments in `name=value` form:
     zeno action run core.split_right --pane otter
     zeno action run standup.snooze --pane otter minutes=20
 
+An action registered on just one attached daemon runs there, even from a pane on another
+machine. When several daemons register the same ID, use `--daemon <name>` to choose one. If
+all copies declare `run_on = "workstation"` and exactly one is on the workstation, Zeno
+picks that copy. With no window, the caller's daemon can run its own plugin actions.
+
 Every core action runs in an open window, and `zeno action run` refuses one with `needs_window`
 when no window is open. Those that open a field or a dialog for the person, such as
 `core.rename_pane`, are marked `needs_window` in `--json`, and a program asking through the API is
