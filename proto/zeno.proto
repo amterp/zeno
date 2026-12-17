@@ -5830,6 +5830,10 @@ message LayoutOverlays {
   // OverlayFold.stack of each fold the person opened with Show. Each shows its cards in a
   // bounded scroll view until the shell stops listing it.
   repeated string expanded_stacks = 9;
+  // The message cards this window draws for the person, each by the shell's own id, in the
+  // order they stand from the stack's corner. The core places them in the `[message_banners]`
+  // stack at the messages layer, beside whatever plugin cards share that corner.
+  repeated string message_cards = 10;
 }
 
 message OverlayRect {

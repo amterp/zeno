@@ -20,6 +20,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use zeno_core::composition::DaemonId;
+use zeno_core::config::MessageBanners;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::mirror::backend::PaneId;
@@ -28,7 +29,7 @@ use zeno_core::overlay::{
     Effect, Emphasis, Fallback, Features, Geometry, Gesture, Invocation, Layer, Layout, Limits,
     Observer, Outcome, OverlaySpec, PaneRef, Placement, Placer, Position, Presentation,
     Publication, Publisher, Rect, Reserved, Role, Scope, Side, Size, Target, TargetGeometry,
-    TargetRef, Tone, Visibility, Whereabouts, layer_of, validate,
+    TargetRef, Tone, Visibility, WINDOW_TARGET, Whereabouts, layer_of, validate,
 };
 use zeno_daemon_proto as daemon_proto;
 
@@ -63,6 +64,8 @@ struct Overlays {
     board: Board,
     observer: Observer,
     limits: Limits,
+    /// Where the shell's message cards stand (`[message_banners]`).
+    messages: MessageBanners,
     /// What each window was last told, by window name.
     windows: BTreeMap<String, Shown>,
     /// Cards under link matches, by the renderer's handle.
@@ -124,9 +127,38 @@ pub(crate) fn forget() {
     *poison::lock(&OVERLAYS, "overlays") = Overlays::default();
 }
 
-/// The `[plugin_ui]` limits, applied from the next layout pass.
-pub(crate) fn configure(limits: Limits) {
-    poison::lock(&OVERLAYS, "overlays").limits = limits;
+/// The `[plugin_ui]` limits and where `[message_banners]` puts the message stack, applied from
+/// the next layout pass.
+pub(crate) fn configure(limits: Limits, messages: MessageBanners) {
+    let mut overlays = poison::lock(&OVERLAYS, "overlays");
+    overlays.limits = limits;
+    overlays.messages = messages;
+}
+
+/// The publisher every message card stands under, so a stack gives plugins their own places
+/// beside it rather than ranking each message against them.
+const MESSAGES_PUBLISHER: &str = "zeno/messages";
+
+/// The shell's message cards as placement asks for them: at the configured corner of the
+/// window, nearest first.
+fn message_requests(ids: &[String], messages: MessageBanners) -> Vec<CardRequest> {
+    ids.iter()
+        .enumerate()
+        .map(|(index, id)| CardRequest {
+            id: id.clone(),
+            target: WINDOW_TARGET.to_string(),
+            placement: Placement::Inside {
+                position: messages.position,
+                inset_pt: messages.inset_pt,
+            },
+            layer: Layer::Messages,
+            // Newer sequences stand nearer the corner, so the first id gets the highest.
+            sequence: u64::MAX - index as u64,
+            publisher: MESSAGES_PUBLISHER.to_string(),
+            emphasis: Emphasis::None,
+            has_content: true,
+        })
+        .collect()
 }
 
 /// One message of `daemon`'s overlay stream, from its run `instance`, which lands only while
@@ -906,9 +938,13 @@ pub(crate) fn layout(window: WindowId, asked: &proto::LayoutOverlays) -> Respons
     let name = super::window_name(window);
     let mut overlays = poison::lock(&OVERLAYS, "overlays");
     let limits = overlays.limits.clone();
-    let Some(shown) = overlays.windows.get_mut(&name) else {
+    let messages = message_requests(&asked.message_cards, overlays.messages);
+    // A window with message cards and no plugin card has never been told a revision; it lays
+    // its messages out under revision 0 all the same.
+    if messages.is_empty() && !overlays.windows.contains_key(&name) {
         return layout_response(asked.revision, asked.layout_epoch, &Layout::default());
-    };
+    }
+    let shown = overlays.windows.entry(name.clone()).or_default();
     if asked.layout_epoch < shown.layout_epoch || asked.revision != shown.revision {
         log::info(
             "overlay.layout.stale",
@@ -924,7 +960,7 @@ pub(crate) fn layout(window: WindowId, asked: &proto::LayoutOverlays) -> Respons
     shown.layout_epoch = asked.layout_epoch;
     let geometry = geometry_of(asked);
     let requests: Vec<CardRequest> =
-        shown.cards.iter().map(|drawn| drawn.request.clone()).collect();
+        shown.cards.iter().map(|drawn| drawn.request.clone()).chain(messages).collect();
     let placed = shown.placer.place(&geometry, &requests, &limits);
     let cards = shown.cards.clone();
     let revision = shown.revision;
@@ -945,6 +981,7 @@ pub(crate) fn layout(window: WindowId, asked: &proto::LayoutOverlays) -> Respons
             "revision" => revision,
             "layout_epoch" => asked.layout_epoch,
             "cards" => cards.len(),
+            "messages" => asked.message_cards.len(),
             "folds" => placed.folds.len(),
             "elapsed_us" => u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
         },

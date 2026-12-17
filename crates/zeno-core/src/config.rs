@@ -83,6 +83,9 @@ pub struct Config {
     /// How much of a window plugin overlays may take, and how fast and how much they may
     /// publish (`[plugin_ui]`).
     pub plugin_ui: crate::overlay::Limits,
+    /// Where the stack of messages for the person stands in the main window
+    /// (`[message_banners]`).
+    pub message_banners: MessageBanners,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
     /// Which agent states are worth interrupting somebody for.
@@ -717,7 +720,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 41] = [
+const ROOT_KEYS: [&str; 42] = [
     "theme",
     "chrome",
     "daemon",
@@ -757,6 +760,7 @@ const ROOT_KEYS: [&str; 41] = [
     "ssh_latency",
     "animation",
     "plugin_ui",
+    "message_banners",
     "telemetry",
     "packages",
 ];
@@ -822,6 +826,8 @@ const PLUGIN_UI_KEYS: [&str; 7] = [
     "max_card_bytes",
     "max_updates_per_second",
 ];
+
+const MESSAGE_BANNER_KEYS: [&str; 2] = ["position", "inset_pt"];
 
 /// The keys `[telemetry]` may carry.
 const TELEMETRY_KEYS: [&str; 3] = ["enabled", "retain_days", "max_disk_mb"];
@@ -927,6 +933,9 @@ fn config_from_table(
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         animation: read_animation(block(root, "animation", &ANIMATION_KEYS)?.as_ref())?,
         plugin_ui: read_plugin_ui(block(root, "plugin_ui", &PLUGIN_UI_KEYS)?.as_ref())?,
+        message_banners: read_message_banners(
+            block(root, "message_banners", &MESSAGE_BANNER_KEYS)?.as_ref(),
+        )?,
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
@@ -1193,6 +1202,57 @@ fn read_plugin_ui(block: Option<&toml::Table>) -> Result<crate::overlay::Limits,
         limits.max_updates_per_second = rate;
     }
     Ok(limits)
+}
+
+/// `[message_banners]`: where in the main window the messages for the person stand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MessageBanners {
+    pub position: crate::overlay::Position,
+    /// How far the stack stands in from the window's content edges.
+    pub inset_pt: f64,
+}
+
+impl Default for MessageBanners {
+    fn default() -> MessageBanners {
+        MessageBanners { position: crate::overlay::Position::TopRight, inset_pt: 8.0 }
+    }
+}
+
+/// The widest inset `[message_banners]` takes.
+const MAX_MESSAGE_INSET_PT: f64 = 64.0;
+
+fn read_message_banners(block: Option<&toml::Table>) -> Result<MessageBanners, String> {
+    let mut banners = MessageBanners::default();
+    let Some(block) = block else { return Ok(banners) };
+    let refused = |key: &str, value: &Value, wanted: &str| {
+        format!(
+            "`{key}` in the config file's [message_banners] is {}, and it has to be {wanted}. \
+             None of the file was applied.",
+            written(value)
+        )
+    };
+    if let Some(value) = block.get("position") {
+        let names: Vec<&str> =
+            crate::overlay::Position::ALL.iter().map(|position| position.name()).collect();
+        banners.position = value
+            .as_str()
+            .and_then(crate::overlay::Position::from_name)
+            .ok_or_else(|| refused("position", value, &format!("one of {}", names.join(", "))))?;
+    }
+    if let Some(value) = block.get("inset_pt") {
+        #[allow(clippy::cast_precision_loss, reason = "the range check below bounds it")]
+        let number = value.as_float().or_else(|| value.as_integer().map(|whole| whole as f64));
+        banners.inset_pt = number
+            .filter(|inset| (0.0..=MAX_MESSAGE_INSET_PT).contains(inset))
+            .ok_or_else(|| {
+                refused(
+                    "inset_pt",
+                    value,
+                    &format!("a number of points from 0 to {MAX_MESSAGE_INSET_PT}"),
+                )
+            })?;
+    }
+    Ok(banners)
 }
 
 /// `[telemetry]`.

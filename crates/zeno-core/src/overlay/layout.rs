@@ -453,7 +453,8 @@ struct Stack {
     position: Position,
     /// Indexes into the cards, in stack order.
     members: Vec<usize>,
-    /// The largest inset any member asked for, which they all share.
+    /// The largest inset any member asked for, which they all share, or in a stack holding
+    /// messages the inset `[message_banners]` gives them.
     inset_pt: f64,
     expanded: bool,
     /// Its highest member's layer, which its fold row reserves room in.
@@ -493,6 +494,17 @@ impl Stacks {
             stack.inset_pt = stack.inset_pt.max(inset_pt);
         }
         for stack in &mut stacks.list {
+            let messages = stack.members.iter().filter_map(|&index| match cards[index] {
+                CardRequest {
+                    layer: Layer::Messages,
+                    placement: Placement::Inside { inset_pt, .. },
+                    ..
+                } => Some(inset_pt),
+                _ => None,
+            });
+            if let Some(inset_pt) = messages.reduce(f64::max) {
+                stack.inset_pt = inset_pt;
+            }
             stack.members = in_rounds(cards, &stack.members);
         }
         stacks
@@ -828,7 +840,9 @@ impl<'a> Pass<'a> {
         let interior = interior_of(&container, stack.inset_pt);
         let frame = Frame {
             // An expanded stack shows what its container holds; the rest stays counted.
-            budget_pt: if stack.expanded {
+            // So does the message stack: `[plugin_ui]` budgets what plugins take of a window, and
+            // the person's messages are Zeno's own.
+            budget_pt: if stack.expanded || layer == Layer::Messages {
                 interior.height_pt
             } else {
                 container.height_pt * f64::from(self.limits.max_stack_height_pct) / 100.0
@@ -881,7 +895,9 @@ impl<'a> Pass<'a> {
         // The focused editor stays where it was, at its current size, so that typing into it
         // never chases a card that moved.
         let held = self.last_rect.get(&card.id).filter(|_| editor).map(|last| {
-            let x = horizontal(stack.position, interior, size.width_pt);
+            // Against its own last rect rather than the interior, which a card with a wider
+            // inset arriving in the same stack would move.
+            let x = horizontal(stack.position, last, size.width_pt);
             let y =
                 if grows_up(stack.position) { last.bottom() - size.height_pt } else { last.y_pt };
             Rect::new(x, y, size.width_pt, size.height_pt)
@@ -899,9 +915,11 @@ impl<'a> Pass<'a> {
             rect = stacked_rect(stack.position, interior, cursor, size);
         }
         let area = size.width_pt * size.height_pt;
+        let within_coverage = layer == Layer::Messages
+            || self.covered_pt2 + area <= frame.coverage_budget_pt2 + EPSILON;
         let fits = editor
             || (cursor + size.height_pt <= frame.budget_pt + EPSILON
-                && self.covered_pt2 + area <= frame.coverage_budget_pt2 + EPSILON
+                && within_coverage
                 && interior.contains(&rect)
                 && self.is_clear(&rect, layer));
         if !fits {
@@ -950,10 +968,12 @@ impl<'a> Pass<'a> {
             };
             let extra = if shown.is_empty() { 0.0 } else { gap };
             let area = size.width_pt * size.height_pt;
+            let messages = layer_of(card) == Layer::Messages;
             let fits = editor
                 || (!state.folding
-                    && state.used_pt + extra + size.height_pt <= budget + EPSILON
-                    && self.covered_pt2 + area <= coverage_budget + EPSILON);
+                    && state.used_pt + extra + size.height_pt
+                        <= if messages { interior.height_pt } else { budget } + EPSILON
+                    && (messages || self.covered_pt2 + area <= coverage_budget + EPSILON));
             if !fits {
                 state.folding = true;
                 state.hidden += 1;

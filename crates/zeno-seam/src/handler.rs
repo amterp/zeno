@@ -5248,7 +5248,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
-    session::overlays::configure(config.plugin_ui.clone());
+    session::overlays::configure(config.plugin_ui.clone(), config.message_banners);
     announce_pane_animation(config.animation);
     session::set_open_urls(config.open_urls);
     session::set_canvas_policy(config.canvas_policy);
@@ -5608,7 +5608,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
-    session::overlays::configure(config.plugin_ui.clone());
+    session::overlays::configure(config.plugin_ui.clone(), config.message_banners);
     session::set_open_urls(config.open_urls);
     if session::set_canvas_policy(config.canvas_policy) {
         session::refetch_policy_canvases();

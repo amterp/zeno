@@ -596,6 +596,13 @@ fn plugin_ui(limits: &zeno_core::overlay::Limits) -> Vec<String> {
     ]
 }
 
+fn message_banners(banners: config::MessageBanners) -> Vec<String> {
+    if banners == config::MessageBanners::default() {
+        return Vec::new();
+    }
+    vec![format!("position={}", banners.position.name()), format!("inset_pt={}", banners.inset_pt)]
+}
+
 fn telemetry(settings: TelemetrySettings) -> Vec<String> {
     if settings == TelemetrySettings::default() {
         return Vec::new();
@@ -734,6 +741,11 @@ fn config_conformance() {
                 (
                     "plugin_ui",
                     Some(json!(plugin_ui(&parsed.plugin_ui))).filter(|set| set != &json!([])),
+                ),
+                (
+                    "message_banners",
+                    Some(json!(message_banners(parsed.message_banners)))
+                        .filter(|set| set != &json!([])),
                 ),
                 (
                     "telemetry",

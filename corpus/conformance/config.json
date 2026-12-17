@@ -1205,7 +1205,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, plugin_ui, telemetry, packages."
+        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, plugin_ui, message_banners, telemetry, packages."
       }
     },
     {
@@ -2342,6 +2342,53 @@
       },
       "expect": {
         "refused": "`stack_gap_pt` in the config file's [plugin_ui] is 100, and it has to be a number of points from 0 to 64. None of the file was applied."
+      }
+    },
+    {
+      "name": "the message stack stands where the file puts it",
+      "why": "Messages for the person share the main window's corners with plugin overlays and the panes' own corner controls, and which corner suits is the owner's to say. The position takes the same names an overlay's stack does, and the inset carries its unit in its name.",
+      "given": {
+        "file": [
+          "[message_banners]",
+          "position = \"bottom_left\"",
+          "inset_pt = 12"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "message_banners": [
+          "position=bottom_left",
+          "inset_pt=12"
+        ]
+      }
+    },
+    {
+      "name": "a message stack position no stack has is refused with the ones there are",
+      "why": "A misspelt corner would otherwise put the messages somewhere the owner never chose, so the refusal lists every position a stack can take.",
+      "given": {
+        "file": [
+          "[message_banners]",
+          "position = \"top\""
+        ]
+      },
+      "expect": {
+        "refused": "`position` in the config file's [message_banners] is a string, and it has to be one of top_left, top_center, top_right, center_left, center, center_right, bottom_left, bottom_center, bottom_right. None of the file was applied."
+      }
+    },
+    {
+      "name": "a message stack inset past 64 points is refused",
+      "why": "The inset keeps the stack off the window's edge. Past a few dozen points it stops reading as a corner at all.",
+      "given": {
+        "file": [
+          "[message_banners]",
+          "inset_pt = 80"
+        ]
+      },
+      "expect": {
+        "refused": "`inset_pt` in the config file's [message_banners] is 80, and it has to be a number of points from 0 to 64. None of the file was applied."
       }
     },
     {

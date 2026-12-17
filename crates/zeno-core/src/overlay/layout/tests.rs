@@ -599,3 +599,100 @@ fn a_fold_row_never_covers_the_sheet_that_folded_its_cards() {
         assert!(!fold.rect.overlaps(&sheet), "{fold:?}");
     }
 }
+
+fn message(id: &str, sequence: u64) -> CardRequest {
+    CardRequest {
+        id: id.into(),
+        target: WINDOW_TARGET.into(),
+        placement: Placement::Inside { position: Position::TopRight, inset_pt: 8.0 },
+        layer: Layer::Messages,
+        sequence,
+        publisher: "zeno/messages".into(),
+        emphasis: Emphasis::None,
+        has_content: true,
+    }
+}
+
+#[test]
+fn messages_stand_first_in_a_shared_corner_and_plugin_cards_stack_past_them() {
+    let mut hud = inside("hud", WINDOW_TARGET, Position::TopRight, u64::MAX);
+    hud.placement = Placement::Inside { position: Position::TopRight, inset_pt: 8.0 };
+    let cards = [hud, message("first", 2), message("second", 1)];
+    let geometry =
+        geometry(vec![], &[("first", 380.0, 80.0), ("second", 380.0, 80.0), ("hud", 300.0, 60.0)]);
+    let layout = place(&geometry, &cards);
+    let first = placement(&layout, "first").rect.unwrap();
+    let second = placement(&layout, "second").rect.unwrap();
+    let hud = placement(&layout, "hud").rect.unwrap();
+    assert_eq!((first.right(), first.y_pt), (SAFE.right() - 8.0, 8.0));
+    assert!(second.y_pt > first.bottom(), "the second message stands below the first");
+    assert!(hud.y_pt > second.bottom(), "a plugin's card yields the corner to messages");
+}
+
+#[test]
+fn the_message_stack_is_not_held_to_the_plugin_budgets() {
+    // Three tall messages take far more than 35% of the window's height and 25% of its area,
+    // which would fold all but the first plugin card.
+    let cards = [message("a", 3), message("b", 2), message("c", 1)];
+    let geometry =
+        geometry(vec![], &[("a", 380.0, 200.0), ("b", 380.0, 200.0), ("c", 380.0, 200.0)]);
+    let layout = place(&geometry, &cards);
+    for id in ["a", "b", "c"] {
+        let shown = placement(&layout, id);
+        assert_eq!(shown.presentation, Presentation::Shown, "{id}");
+        assert_eq!(shown.rect.unwrap().height_pt, 200.0, "{id} is drawn whole");
+    }
+    assert!(layout.folds.is_empty());
+}
+
+#[test]
+fn messages_that_outgrow_the_window_fold_into_a_count() {
+    let cards = [message("a", 3), message("b", 2), message("c", 1)];
+    let geometry =
+        geometry(vec![], &[("a", 380.0, 500.0), ("b", 380.0, 500.0), ("c", 380.0, 500.0)]);
+    let layout = place(&geometry, &cards);
+    assert_eq!(placement(&layout, "a").presentation, Presentation::Shown);
+    assert_eq!(placement(&layout, "b").presentation, Presentation::Folded);
+    assert_eq!(layout.folds.len(), 1);
+    assert_eq!(layout.folds[0].hidden, 2);
+}
+
+#[test]
+fn a_focused_message_editor_holds_still_while_cards_flood_every_corner() {
+    let mut measured = geometry(vec![], &[("reply", 380.0, 160.0), ("older", 380.0, 80.0)]);
+    let mut placer = Placer::default();
+    let quiet = [message("reply", 2), message("older", 1)];
+    let before = rect(&placer.place(&measured, &quiet, &Limits::default()), "reply");
+
+    measured.focused_card = Some("reply".into());
+    let mut flood = quiet.to_vec();
+    flood.push(message("newer", 3));
+    measured.measured.push(("newer".into(), Size { width_pt: 380.0, height_pt: 120.0 }));
+    for (index, position) in Position::ALL.into_iter().enumerate() {
+        for copy in 0..4 {
+            let id = format!("{}-{copy}", position.name());
+            let sequence = 10 + (index * 4 + copy) as u64;
+            measured.measured.push((id.clone(), Size { width_pt: 260.0, height_pt: 90.0 }));
+            flood.push(inside(&id, WINDOW_TARGET, position, sequence));
+        }
+    }
+    let after = placer.place(&measured, &flood, &Limits::default());
+
+    assert_eq!(placement(&after, "reply").presentation, Presentation::Shown);
+    assert_eq!(rect(&after, "reply"), before, "the field being typed in does not move");
+    assert_eq!(
+        rect(&after, "newer").right(),
+        SAFE.right() - 8.0,
+        "plugin cards in the corner do not widen the messages' inset"
+    );
+    for card in &after.placements {
+        if card.id != "reply"
+            && let Some(other) = card.rect
+        {
+            assert!(!other.overlaps(&before), "{} covers the editor", card.id);
+        }
+    }
+    for fold in &after.folds {
+        assert!(!fold.rect.overlaps(&before), "{fold:?} covers the editor");
+    }
+}

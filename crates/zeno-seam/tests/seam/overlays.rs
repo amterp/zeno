@@ -79,6 +79,32 @@ fn a_snapshot_tells_the_window_its_cards_and_a_layout_places_them() {
 }
 
 #[test]
+fn message_cards_stand_in_the_configured_corner_with_no_plugin_card_shown() {
+    let (_turn, _daemon) = window_on_one_pane();
+    let placed = layout_answer(message_layout(&["msg.a", "msg.b"]));
+    let first = placed.placements[0].rect.expect("the first message is shown");
+    let second = placed.placements[1].rect.expect("the second message is shown");
+    assert_eq!((placed.placements[0].id.as_str(), first.x_pt, first.y_pt), ("msg.a", 612.0, 8.0));
+    assert!(second.y_pt > first.y_pt + first.height_pt, "{second:?} stands below {first:?}");
+}
+
+#[test]
+fn a_message_stack_moves_to_the_corner_the_config_names() {
+    let (_turn, daemon) = window_on_one_pane();
+    let config = daemon.zeno_config();
+    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+    text.push_str("\n[message_banners]\nposition = \"bottom_left\"\ninset_pt = 12\n");
+    std::fs::write(&config, text).expect("the config file is written");
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    let placed = layout_answer(message_layout(&["msg.a"]));
+    let rect = placed.placements[0].rect.expect("the message is shown");
+    assert_eq!((rect.x_pt, rect.y_pt + rect.height_pt), (12.0, 788.0));
+}
+
+#[test]
 fn a_card_naming_a_daemon_by_an_identity_learned_later_shows_once_it_is_learned() {
     let (_turn, _daemon) = window_on_one_pane();
     let mut named = guide(None);
@@ -451,6 +477,21 @@ fn layout_request(changed: &OverlaysChanged) -> LayoutOverlays {
             })
             .collect(),
         backing_scale: 2.0,
+        ..LayoutOverlays::default()
+    }
+}
+
+/// A layout pass of a window that has no plugin card and draws `ids` as message cards.
+fn message_layout(ids: &[&str]) -> LayoutOverlays {
+    LayoutOverlays {
+        layout_epoch: 1,
+        safe_rect: Some(OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 }),
+        measured: ids
+            .iter()
+            .map(|id| OverlayMeasuredCard { id: (*id).into(), width_pt: 380.0, height_pt: 120.0 })
+            .collect(),
+        backing_scale: 2.0,
+        message_cards: ids.iter().map(|id| (*id).to_string()).collect(),
         ..LayoutOverlays::default()
     }
 }
