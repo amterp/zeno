@@ -1264,6 +1264,44 @@ fn a_line_the_agent_took_and_repainted_is_unanswered(here: &Here) {
     here.daemon.set_agent_state("p2", proto::AgentState::Idle);
 }
 
+#[test]
+fn a_confirmed_return_does_not_count_a_slash_menu_as_submission() {
+    // Captured from Claude Code 2.1.351 in an 80-column Zeno pane, with the scratch directory
+    // shortened and blank rows removed. Return is ignored by this fixture while the menu opens.
+    let before = include_str!("../../../../corpus/claude-code-2.1.351/slash-menu-before.txt");
+    let after = include_str!("../../../../corpus/claude-code-2.1.351/slash-menu-after.txt");
+    let here = Here::new(Daemon::start_built());
+    let root = here.daemon.root();
+    let (idle, menu, launcher) = (root.join("idle"), root.join("menu"), root.join("claude"));
+    std::fs::write(&idle, before).unwrap();
+    std::fs::write(&menu, after).unwrap();
+    zeno_harness::write_local_script(
+        &launcher,
+        &format!(
+            "stty -echo icrnl; cat '{}'; IFS= read -r line; \
+             printf '\\033[2J\\033[H'; cat '{}'; IFS= read -r line",
+            idle.display(),
+            menu.display()
+        ),
+    );
+    let mut control = here.daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!("exec '{}'", launcher.display())),
+            grid: Some(proto::Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 }),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    here.daemon.until_agent("p1", proto::AgentState::Idle);
+
+    let sent = here.zeno(&["pane", "send", "--pane", "p1", "/clear", "--enter", "--confirm"]);
+    let complaint = refused_with(&sent, 4);
+    assert!(complaint.contains("still in the prompt"), "{complaint}");
+    let text = read_text(&mut control, "p1", 0, 0).text;
+    assert!(text.contains("❯\u{a0}/clear") && text.contains("Start a new session"), "{text}");
+}
+
 /// Keys go to the daemon as the window sends them, and a Return pressed alone is a send of its
 /// own. A key nobody knows is refused before anything is sent.
 ///
