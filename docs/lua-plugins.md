@@ -1052,8 +1052,9 @@ zeno.unschedule("wake:1")
 zeno.scheduled()               -- the plugin's durable timers
 ```
 
-A duration is a string with a unit: `"500ms"`, `"10s"`, `"2m"`, `"1h"`. A bare number is an error,
-because nobody can tell from `zeno.after(30, fn)` whether it means seconds.
+Write a duration as a string with a unit, such as `"500ms"`, `"10s"`, `"2m"`, `"1h"`, or `"1d"`.
+A day is 24 hours. A bare number is an error because nobody can tell from `zeno.after(30, fn)`
+whether it means seconds.
 
 `after` and `every` hold a Lua function, so they live in memory and end with the plugin's state.
 They run on the monotonic clock. A plugin rebuilds them in `init.lua`, from its store when it needs

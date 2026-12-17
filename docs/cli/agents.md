@@ -153,8 +153,8 @@ An unknown or ambiguous name, your own pane, a closed pane, an empty wait, or co
 `--until-message-from` with `--until-exits` is refused. Declaring another wait or an empty wait replaces or clears either
 condition.
 
-Add `--until-time` to any wait to give it a deadline, as a whole number and a unit (`30s`, `45m`,
-`2h`):
+Add `--until-time` to any wait to give it a deadline. Use a whole number and a unit, such as `30s`,
+`45m`, `2h`, or `1d`. A day is 24 hours.
 
     "$ZENO_DAEMON" report --waiting "the two subagents" --until-time 45m
 

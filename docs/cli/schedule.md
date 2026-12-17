@@ -46,6 +46,7 @@ in its place. A schedule that has ended does not hold its name.
 
 A daemon that was not running at a schedule's time, because the machine was asleep or off, finds
 the time already past when it starts. `--catch-up DURATION` says how late a run may still start.
+For example, `--catch-up 1d` allows up to 24 hours.
 The default is `0s`: a run more than 30 seconds late does not happen.
 
 A cron schedule that misses a time counts the miss, which `show` reports, and waits for its next

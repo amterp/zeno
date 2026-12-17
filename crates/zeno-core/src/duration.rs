@@ -1,5 +1,5 @@
 //! Durations as a plugin writes them: a whole number and a unit, `"500ms"`, `"10s"`, `"2m"`,
-//! `"1h"` (`docs/lua-plugins.md`, section 8.3).
+//! `"1h"`, `"1d"` (`docs/lua-plugins.md`, section 8.3).
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ pub fn parse(text: &str) -> Result<Duration, String> {
     let wrong = || {
         format!(
             "`{text}` is not a duration: write a whole number and a unit, as in \"500ms\", \
-             \"10s\", \"2m\" or \"1h\""
+             \"10s\", \"2m\", \"1h\" or \"1d\""
         )
     };
     let count: u64 = number.parse().map_err(|_| wrong())?;
@@ -20,6 +20,7 @@ pub fn parse(text: &str) -> Result<Duration, String> {
         "s" => count.checked_mul(1000),
         "m" => count.checked_mul(60 * 1000),
         "h" => count.checked_mul(60 * 60 * 1000),
+        "d" => count.checked_mul(24 * 60 * 60 * 1000),
         _ => return Err(wrong()),
     };
     milliseconds.map(Duration::from_millis).ok_or_else(wrong)
@@ -35,14 +36,24 @@ mod tests {
         assert_eq!(parse("10s"), Ok(Duration::from_secs(10)));
         assert_eq!(parse("2m"), Ok(Duration::from_mins(2)));
         assert_eq!(parse("1h"), Ok(Duration::from_hours(1)));
+        assert_eq!(parse("1d"), parse("24h"));
+        assert_eq!(parse("2d"), Ok(Duration::from_hours(48)));
         assert_eq!(parse("0s"), Ok(Duration::ZERO));
     }
 
     #[test]
     fn a_number_without_a_unit_and_anything_else_is_refused() {
-        for wrong in
-            ["30", "", "s", "1.5s", "-1s", "10 s", "1d", "ten seconds", "99999999999999999999h"]
-        {
+        for wrong in [
+            "30",
+            "",
+            "s",
+            "1.5s",
+            "-1s",
+            "10 s",
+            "ten seconds",
+            "99999999999999999999h",
+            "999999999999999d",
+        ] {
             assert!(parse(wrong).is_err(), "{wrong:?} was read as a duration");
         }
     }

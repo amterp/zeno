@@ -631,7 +631,7 @@ pub enum ScheduleTask {
     /// Schedule a command: `zeno schedule add --in 20m -- make check`
     #[command(group = clap::ArgGroup::new("when").required(true).args(["in_ms", "at", "cron"]))]
     Add {
-        /// Run once, this long from now: 90s, 20m, 3h
+        /// Run once, this long from now: 90s, 20m, 3h, 1d
         #[arg(long = "in", value_name = "DURATION", value_parser = milliseconds)]
         in_ms: Option<u64>,
         /// Run once at a time on the daemon's clock: 17:15, 2026-12-24T09:00, or one ending in Z

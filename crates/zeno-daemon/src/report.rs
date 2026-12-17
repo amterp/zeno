@@ -116,7 +116,7 @@ const USAGE: &str = "usage: zeno-daemon report [--pane PANE] [--token TOKEN] [--
     the wait, which ends once none is left. SENDER is read as `zeno msg post --to` reads it: \
     a pane id, callsign or unique name, including on a linked machine, or @human for the \
     person. It cannot be combined with --until-exits. --until-time puts a deadline on the wait, \
-    as a whole number and a unit (30s, 45m, 2h): if the agent still holds the wait when that \
+    as a whole number and a unit (30s, 45m, 2h, 1d): if the agent still holds the wait when that \
     long has passed, the daemon ends it and tells the agent in a message, which wakes it, so \
     work that hangs does not leave the agent waiting for good. It goes with either of the \
     other two or with neither, and a wait given one has no 10 minute limit. --state is the \
@@ -1239,7 +1239,9 @@ mod tests {
     fn a_deadline_takes_a_number_with_a_unit_and_needs_a_wait() {
         let parse =
             |args: &[&str]| parse(args.iter().map(|s| (*s).to_string()), |_| Some("p1".into()));
-        for (given, after_ms) in [("30s", 30_000), ("45m", 2_700_000), ("2h", 7_200_000)] {
+        for (given, after_ms) in
+            [("30s", 30_000), ("45m", 2_700_000), ("2h", 7_200_000), ("1d", 86_400_000)]
+        {
             let Ok(Parsed::Report { report, .. }) =
                 parse(&["--waiting", "the subagents", "--until-time", given])
             else {
