@@ -409,7 +409,7 @@ impl Restarting {
                 }
             }
             Coming::EndedUntyped => {
-                shared.lock().restart_untyped(&pane, &session, &target, env);
+                shared.lock().restart_untyped(&target, env);
             }
             // Whenever this agent does leave, no restart ended it.
             Coming::StillRunning => target.io.discards().set_ended_by_restart(false),

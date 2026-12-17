@@ -352,8 +352,9 @@ impl Session {
         terminal.session_group = group.or(terminal.session_group.filter(|_| id.is_some()));
         // The same session again is worth another try at its resume when the last one could not
         // be built, or when a different process is now running it.
-        let already_held =
-            !changed && !group_changed && (id.is_none() || terminal.resume.is_some());
+        let already_held = !changed
+            && !group_changed
+            && (id.is_none() || (terminal.resume.is_some() && terminal.resume_missed != id));
         if changed {
             log::debug(
                 "session.id.reported",
@@ -380,7 +381,7 @@ impl Session {
         if let Some(session) = id.as_deref().filter(|_| resume.is_none()) {
             self.resume_missed(index, agent, session);
         }
-        if resume.is_some() || changed || group_changed {
+        if resume.is_some() || changed {
             self.resume_changed(index, resume);
         }
         Some(changed)
@@ -478,22 +479,11 @@ impl Session {
         })
     }
 
-    /// A restart ended the agent that ran `session` in `pane` and then could not type its
-    /// resume, so no agent is coming back in the session. The pane stops showing it now, and an
-    /// agent that starts there is not taken for a resumed one.
-    ///
-    /// Detection can go on naming the ended agent for some time, when the shell started another
-    /// job as it ended, so this does not wait to be told the agent left. The state file keeps
-    /// the resume for its wait, as for any agent that left. A session reported since by another
-    /// agent is not this one's and stays.
-    pub(crate) fn restart_untyped(
-        &mut self,
-        pane: &str,
-        session: &str,
-        target: &restart::Live,
-        env: persist::Environment,
-    ) {
+    /// Stop showing the session of the process a failed restart ended. Keep its resume on disk
+    /// for the same time as any agent that left. A replacement may already run that same session.
+    pub(crate) fn restart_untyped(&mut self, target: &restart::Live, env: persist::Environment) {
         target.io.discards().set_ended_by_restart(false);
+        let pane = &target.pane;
         let Some(index) = self.pane_index(pane) else { return };
         let Some(terminal) = self.panes[index].body.terminal() else { return };
         if !Arc::ptr_eq(&terminal.io, &target.io)
@@ -504,7 +494,7 @@ impl Session {
         self.restarted_with(pane, env);
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        if let Some(resume) = terminal.resume.take_if(|resume| resume.session == session) {
+        if let Some(resume) = terminal.resume.take() {
             let kept = RESUME_KEPT_AFTER_AGENT_LEFT;
             log::info(
                 "session.resume.kept",
@@ -523,10 +513,8 @@ impl Session {
         } else if let Some(left) = &mut terminal.resume_left {
             left.restarted = false;
         }
-        if terminal.session_id.as_deref() == Some(session) {
-            terminal.session_id = None;
-            terminal.session_group = None;
-        }
+        terminal.session_id = None;
+        terminal.session_group = None;
         let dropped_first = terminal.ready.holds_first_prompt();
         if dropped_first {
             terminal.ready.drop_first_prompt();
@@ -580,9 +568,13 @@ impl Session {
     /// Keeps what starts the pane's agent session again, saving it when it changed.
     fn resume_changed(&mut self, index: usize, resume: Option<persist::Resume>) {
         let pane = &mut self.panes[index];
-        if let Some(terminal) = pane.body.terminal_mut()
-            && terminal.resume != resume
-        {
+        if let Some(terminal) = pane.body.terminal_mut() {
+            if resume.is_some() {
+                terminal.resume_missed = None;
+            }
+            if terminal.resume == resume {
+                return;
+            }
             let session = resume.as_ref().map(|resume| resume.session.as_str());
             if let Some(old) = terminal.resume.as_ref().filter(|old| Some(&*old.session) != session)
             {
@@ -666,7 +658,14 @@ impl Session {
             return Err(Reply::refused(super::HANDING_OVER));
         }
         let mut restarting = self.restart(restart)?;
-        if restarting.target.group.is_none() {
+        if let Some(group) = restarting.target.group {
+            if let Some(terminal) = self
+                .pane_index(&restarting.pane)
+                .and_then(|index| self.panes[index].body.terminal_mut())
+            {
+                terminal.session_group.get_or_insert(group);
+            }
+        } else {
             self.crash_restarting(&restarting.pane);
         }
         restarting.guard = Some(self.restarts.enter());

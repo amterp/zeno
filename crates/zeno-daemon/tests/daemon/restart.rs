@@ -417,6 +417,7 @@ fn a_failed_restart_keeps_the_session_replacement_that_reported_it() {
         assert!(asked.answer.reason.contains("shell did not hold"), "{asked:?}");
     });
     assert_eq!(session_and_resume(&mut control), (Some("s-shared".to_string()), true));
+    until_saved(&daemon, "sonnet");
 }
 
 const RESTARTER_MANIFEST: &str = "name = \"restarter\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
