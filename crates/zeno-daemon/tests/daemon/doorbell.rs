@@ -3692,6 +3692,66 @@ fn a_handoff_keeps_a_restored_helper_quiet_until_new_work() {
     assert!(read[0].contains("went idle without posting"), "{read:?}");
 }
 
+/// A helper woken by a post that asks for no reply has had a turn and begun no work. A newer
+/// daemon takes its pane over live, and its screen then reads a turn nobody prompted, as an idle
+/// Codex can at a takeover: that is not the helper's first turn, so it begins no work and its
+/// parent is not told the helper went idle without posting.
+#[test]
+fn a_handoff_keeps_a_helper_woken_without_work_quiet() {
+    use crate::api_panes::current_pane;
+
+    let mut agent = Agent::to_come();
+    let helper = proto::pane_request::Create {
+        quiet: true,
+        ..helper("p2", "p1", among_helpers("t2", "helpers"))
+    };
+    make(&mut agent.control, helper);
+    agent.daemon.run_agent("p2");
+    let asked = Asked::Post(msg_request::Post {
+        body: "stand by".to_string(),
+        to: vec!["p2".to_string()],
+        delivery: proto::Delivery::WhenIdle.into(),
+        no_reply: true,
+        ..Default::default()
+    });
+    // The fake agent goes to work when its prompt contains "working", which the ring names.
+    let caller = msg_request::Caller { as_name: Some("working".to_string()), ..Default::default() };
+    let service = Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(asked) });
+    expect(&mut agent.control, service, proto::Outcome::Done);
+    let woken = until_some("the wake to begin a turn", || current_pane(&agent.daemon, "p2").turn);
+    assert_eq!(woken.by(), api::pane_turn::By::Message);
+    agent.reading(msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() });
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    assert!(current_pane(&agent.daemon, "p2").work.is_none(), "a post asking no reply began work");
+
+    let replaced = agent.daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    agent.control = agent.daemon.connect();
+    agent.daemon.until_agent("p2", proto::AgentState::Idle);
+    agent.daemon.advance(PARENT_TOLD);
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p2", proto::AgentState::Working);
+    let turned = current_pane(&agent.daemon, "p2");
+    assert_eq!(turned.turn.unwrap().by(), api::pane_turn::By::Unknown);
+    assert!(turned.work.is_none(), "the unprompted turn began work: {:?}", turned.work);
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p2", proto::AgentState::Idle);
+
+    agent.daemon.run_agent("p1");
+    agent.pass(PARENT_TOLD, 2);
+    assert!(agent.read_in_its_pane().is_empty(), "an unprompted turn notified the parent");
+
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    let typed = current_pane(&agent.daemon, "p2");
+    assert_eq!(typed.turn.unwrap().by(), api::pane_turn::By::Typed);
+    assert!(typed.work.is_some(), "the prompt began no work");
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let read = agent.read_in_its_pane();
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("went idle without posting"), "{read:?}");
+}
+
 fn an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(checkpoint: proto::AgentState) {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     agent.reports_session("parent-session");

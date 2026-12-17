@@ -590,6 +590,35 @@ mod tests {
     }
 
     #[test]
+    fn an_unprompted_turn_after_a_wake_that_began_no_work_begins_none() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        // The helper never read the post that woke it, so the wake counted as no work.
+        assert!(episodes.turn(&mut pane, 1, Some(TypedBy::Doorbell), 410));
+        assert_eq!(pane.work, None);
+        assert!(episodes.turn(&mut pane, 2, None, 420));
+        assert_eq!(pane.work, None, "an unprompted turn after the pane's first began work");
+
+        let mut saved = episodes.saved(&pane, true);
+        episodes.prepare_handoff(&mut saved);
+        let mut handed = Episodes::handoff(&saved, &mut pane, 2, episodes.work_before_turn, 425);
+        assert!(handed.turn(&mut pane, 3, None, 430));
+        assert_eq!(pane.work, None, "an unprompted turn after a handoff began work");
+
+        assert!(handed.turn(&mut pane, 4, Some(TypedBy::Someone), 440));
+        assert_eq!(pane.work.unwrap().since_ms, 440);
+    }
+
+    #[test]
+    fn a_chore_before_the_first_turn_leaves_it_the_first() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        assert!(episodes.turn(&mut pane, 1, Some(TypedBy::Chore), 410));
+        assert!(episodes.turn(&mut pane, 2, None, 420));
+        assert_eq!(pane.work.unwrap().since_ms, 420);
+    }
+
+    #[test]
     fn a_wake_settling_after_its_turn_begins_counts_from_the_start() {
         let mut episodes = Episodes::default();
         let mut pane = proto::Pane::default();
