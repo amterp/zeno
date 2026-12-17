@@ -1144,7 +1144,7 @@ operation with PNG bytes or a conversion error. Moving focus leaves the destinat
 cannot complete a later operation.
 The upload uses a short-lived answered control connection through the same SSH socket forward, leaving the
 daemon's shared control and input connections free. `StoreImage` needs daemon protocol 1.11. A PNG is at most
-15 MiB within the daemon's 16 MiB frame; the external command socket keeps its separate 8 MiB limit.
+15 MiB within the daemon's 16 MiB frame, which the external command socket shares.
 Admission allows two images app-wide, reserving 15 MiB of encoded PNG per image against a 32 MiB budget.
 Native source, decoder, and framing allocations are additional.
 

@@ -516,7 +516,7 @@ fn read_document(mut file: File) -> io::Result<Document> {
 
 pub(crate) fn validate(document: &proto::CanvasDocument) -> Result<(), String> {
     if document.body.len() > MAX_BODY {
-        return Err("a canvas document is at most 4 MiB".to_string());
+        return Err("a canvas document is at most 12 MiB".to_string());
     }
     validate_title(&document.title)?;
     match document.kind() {

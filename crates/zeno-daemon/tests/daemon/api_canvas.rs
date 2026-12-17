@@ -422,7 +422,10 @@ fn the_api_refuses_new_canvas_urls_when_open_urls_is_denied() {
 fn the_api_round_trips_a_body_at_the_canvas_limit() {
     let daemon = daemon();
     let mut client = daemon.api();
-    let mut large = api::CanvasDocument { body: vec![b'a'; 4 << 20], ..document("Max", "") };
+    let mut large = api::CanvasDocument {
+        body: vec![b'a'; zeno_core::canvas::MAX_BODY],
+        ..document("Max", "")
+    };
     let created = client
         .ask(new_canvas(api::NewCanvas { document: Some(large.clone()), ..opening("large") }));
     let pane_id = &made(&created.answer, Outcome::Done).pane;

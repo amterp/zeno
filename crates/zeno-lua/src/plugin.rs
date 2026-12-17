@@ -1136,8 +1136,8 @@ impl Opts {
                 self.what
             )));
         };
-        // The options of a call hold at most 4 MiB of text, which is the daemon's limit on a
-        // document too, so a body over it never gets this far.
+        // The options of a call hold at most 4 MiB of text, under the daemon's limit on a
+        // document, so a body over that limit never gets this far.
         let body = self.required("body")?;
         Ok(CanvasDocument { kind, body, title: self.string("title")?.unwrap_or_default() })
     }

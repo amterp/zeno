@@ -33,7 +33,7 @@ pub(crate) fn load(
         Trouble::Refused(format!("could not read {} ({error})", from.described()))
     })?;
     if body.len() > MAX_BODY {
-        return Err(Trouble::Refused("a canvas document is at most 4 MiB".into()));
+        return Err(Trouble::Refused("a canvas document is at most 12 MiB".into()));
     }
     if document.kind() == CanvasKind::Image {
         let kind = CanvasImageType::detect(&body).ok_or_else(|| {
@@ -111,7 +111,7 @@ mod tests {
             ..zeno_proto::WriteCanvas::default()
         }));
         let refusal = load(&mut request, &TextSource::Stdin, &mut input).unwrap_err();
-        assert!(refusal.detail().contains("4 MiB"));
+        assert!(refusal.detail().contains("12 MiB"));
         assert_eq!(input.position(), (MAX_BODY + 1) as u64);
     }
 

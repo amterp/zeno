@@ -436,7 +436,7 @@ with `zeno canvas write` and no pane argument. A canvas stays open after its ope
 Since 0.12, `show_in_sidebar = false` omits the canvas from the sidebar. The daemon advertises
 `pane.new_canvas.show_in_sidebar`.
 
-Supply the document kind and up to 4 MiB of body bytes. Markdown and HTML use UTF-8. Images name
+Supply the document kind and up to 12 MiB of body bytes. Markdown and HTML use UTF-8. Images name
 their media type, which must match the bytes. The daemon supports PNG, JPEG, GIF, WebP, and SVG.
 A title may use up to 256 UTF-8 bytes and may not contain control characters.
 

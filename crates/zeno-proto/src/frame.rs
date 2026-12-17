@@ -13,11 +13,11 @@ pub use zeno_frame::{read_frame, read_frame_or_end, write_frame};
 
 /// The most a message either way may be.
 ///
-/// Every request Zeno has is a few hundred bytes and the largest imaginable is a paste. The
-/// largest answer is a pane's text: a whole read is one page from its daemon, up to 4 MiB, so
-/// this is twice that, and a history longer than the limit reaches `zeno pane read` rather
-/// than being refused as a schema mismatch. It is here so that a caller who is not Zeno's CLI -
-/// a port scanner, a truncated write, a client built against a different schema - cannot make
-/// the app reserve a gigabyte by claiming to be about to send one, and so that the CLI is
-/// protected the same way from the same mistake.
-pub const LARGEST_MESSAGE: u32 = 8 << 20;
+/// Most requests are a few hundred bytes. The largest is a canvas document, up to 12 MiB when
+/// `zeno canvas open` needs a window, and the largest answer is a pane's text, one page of up
+/// to 4 MiB from its daemon. This matches the daemon's own ceiling, so whatever a window takes
+/// it can pass on. It is here so that a caller who is not Zeno's CLI - a port scanner, a
+/// truncated write, a client built against a different schema - cannot make the app reserve a
+/// gigabyte by claiming to be about to send one, and so that the CLI is protected the same way
+/// from the same mistake.
+pub const LARGEST_MESSAGE: u32 = 16 << 20;

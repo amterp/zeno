@@ -190,7 +190,7 @@ fn remote_page_resources_reads_a_cut_off_tag_and_a_stray_equals_sign() {
 #[test]
 fn remote_page_resources_reads_a_document_of_stray_brackets_in_one_pass() {
     // Each `<` here starts no tag. Searching past every one for the end of a name was quadratic:
-    // about a second for 32 KiB, so minutes for this, and hours at the 4 MiB document limit.
+    // about a second for 32 KiB, so minutes for this, and hours at the 12 MiB document limit.
     let page = "<1<!<-".repeat(512 * 1024 / 6);
     let started = std::time::Instant::now();
     assert_eq!(canvas::remote_page_resources(&page), Vec::<&str>::new());

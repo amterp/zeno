@@ -20,7 +20,7 @@ window. A pane made since carries the install in the name it is told.
 
 ## What a canvas page can do
 
-A canvas holds up to 4 MiB of Markdown, HTML, or image data. Under the default
+A canvas holds up to 12 MiB of Markdown, HTML, or image data. Under the default
 `canvas_policy = "unrestricted"`, an HTML canvas is an ordinary web page: its scripts run and it
 may load from and send to any host, so a document from a source you do not trust can send out
 whatever it holds. It still cannot replace itself by navigating, open a pop-up window, or use the
@@ -309,7 +309,7 @@ the pane's live modes, so a multi-line message reaches a harness fenced as one p
 than as a submission per line.
 
 `--file` and `-` drop every trailing newline, as command substitution does, and keep the ones
-inside the text. A request carries at most 8 MiB, so a larger file is refused with exit 1 before
+inside the text. A request carries at most 16 MiB, so a larger file is refused with exit 1 before
 anything is sent; send a line pointing at the file instead. Only a hyphen standing alone reads
 stdin, which leaves one way to send a lone hyphen: `printf - | zeno pane send otter -`.
 

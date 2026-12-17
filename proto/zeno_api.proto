@@ -998,7 +998,7 @@ message ReadCanvas {
   string pane = 1;
 }
 
-// A canvas document. The daemon refuses an unspecified or unknown kind, a body over 4 MiB,
+// A canvas document. The daemon refuses an unspecified or unknown kind, a body over 12 MiB,
 // invalid UTF-8 in text, a URL canvas's body that is not an `http://` or `https://` URL of at
 // most 8192 bytes, and a title over 256 UTF-8 bytes or with a control character.
 message CanvasDocument {

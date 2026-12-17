@@ -1877,7 +1877,7 @@ message CanvasInfo {
   string title = 3;
 }
 
-// One document. Text is UTF-8. The body is limited to 4 MiB. A URL canvas's body is its URL:
+// One document. Text is UTF-8. The body is limited to 12 MiB. A URL canvas's body is its URL:
 // `http://` or `https://`, at most 8192 bytes.
 message CanvasDocument {
   CanvasKind kind = 1;

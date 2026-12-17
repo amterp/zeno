@@ -15,8 +15,8 @@ use crate::{ConnectionKind, Hello, HelloRefused, Welcome, hello_answer};
 
 /// The most a message either way may be.
 ///
-/// Larger than the command socket's 8 MiB because this protocol carries a page of a pane's
-/// text and a set of detection manifests, both of which a person can make large. Still a ceiling:
+/// Large because this protocol carries a page of a pane's text, a canvas document and a set of
+/// detection manifests, all of which a person can make large. Still a ceiling:
 /// a peer announcing more than this is not a Zeno peer, and is refused before anything is
 /// allocated for it.
 pub const LARGEST_MESSAGE: u32 = 16 << 20;

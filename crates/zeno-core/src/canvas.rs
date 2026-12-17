@@ -11,7 +11,7 @@ use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
 use crate::mirror::PaneId;
 use crate::open_url;
 
-pub const MAX_BODY: usize = 4 << 20;
+pub const MAX_BODY: usize = 12 << 20;
 const MAX_TITLE: usize = 256;
 
 pub fn terminal_refusal(name: &str) -> String {

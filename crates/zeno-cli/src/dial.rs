@@ -899,6 +899,23 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_canvas_document_at_its_limit_fits_a_request_to_a_window() {
+        let document = zeno_proto::CanvasDocument {
+            kind: zeno_proto::CanvasKind::Html.into(),
+            body: vec![b'a'; zeno_core::canvas::MAX_BODY],
+            title: "t".repeat(256),
+            ..zeno_proto::CanvasDocument::default()
+        };
+        let open = zeno_proto::OpenCanvas {
+            document: Some(document),
+            take_focus: true,
+            ..zeno_proto::OpenCanvas::default()
+        };
+        let request = Request::new(request::Payload::OpenCanvas(open));
+        assert!(fits(&request).is_ok(), "`canvas open --focus` goes through the window");
+    }
+
     fn read_window() -> Request {
         Request::new(request::Payload::ReadWindow(ReadWindow::default()))
     }

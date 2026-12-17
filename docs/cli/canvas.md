@@ -29,7 +29,7 @@ named daemon.
 `open` and `write` take a file path. Omit it or pass `-` to read stdin. `--kind markdown`,
 `--kind html`, or `--kind image` overrides the file extension. Input without a recognized extension
 defaults to Markdown. Markdown and HTML use UTF-8. Image input can be PNG, JPEG, GIF, WebP, or SVG.
-The document limit is 4 MiB. A title can be up to 256 UTF-8 bytes and contains no control characters.
+The document limit is 12 MiB. A title can be up to 256 UTF-8 bytes and contains no control characters.
 An argument that starts `http://` or `https://` is a URL rather than a file, and makes a
 [URL canvas](#url-canvases); `--url URL` says the same explicitly.
 
