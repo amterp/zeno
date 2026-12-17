@@ -39,6 +39,7 @@ mod window_float;
 pub(crate) mod workspace;
 
 use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
+pub(crate) use handoff::SavedResumeLeft;
 pub(crate) use handoff::{HANDING_OVER, HandedPane, Handing, Replacement, Resuming};
 use handoff::{Replacing, changes_anything};
 pub(crate) use helpers::Orphans;
@@ -1765,6 +1766,8 @@ pub(crate) mod tests {
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,
+                    resume_left: None,
+                    prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,
                     block: None,

@@ -112,6 +112,9 @@ pub struct Participant {
     /// reading: never a third (MIP-4, section 5; Fencil: messaging-push-wakes-and-coalescing).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub rewoken: BTreeSet<String>,
+    /// Wakes whose Returns ran out. A cold restart can ring them in the new terminal.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unsent_rings: BTreeSet<String>,
     /// Groups it was removed from with messages by others unread, each with what it may still
     /// read there: `read` hands it those, once, and nothing posted after its removal.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -179,6 +182,7 @@ impl Participant {
             cursors: BTreeMap::new(),
             woken: BTreeSet::new(),
             rewoken: BTreeSet::new(),
+            unsent_rings: BTreeSet::new(),
             removed: BTreeMap::new(),
             folds_owed: BTreeMap::new(),
             closed: None,
@@ -193,7 +197,7 @@ impl Participant {
 }
 
 /// What an agent in a pane is doing, as its host's detection reads the pane (MIP-4, section 7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Activity {
     Working,
     /// At a dialog: a keystroke would answer it.
@@ -462,7 +466,7 @@ impl Sole<'_> {
 /// What a woken participant is told: never a body, since only its own `read` moves its cursor
 /// (MIP-4, section 5; Fencil: messaging-push-wakes-and-coalescing; carried wakes in
 /// wake-carries-message, wake-carried-read).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     pub group: String,
     pub first: u64,
@@ -477,7 +481,7 @@ pub struct Notice {
 }
 
 /// How a wake reaches its participant (MIP-4, section 6).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Via {
     /// A line on a Claude Code session's wake socket (Fencil: adapter-inbox).
     WakeSocket(WakeSocket),
@@ -492,7 +496,7 @@ pub enum Via {
 
 /// A wake for the host to deliver, outside whatever lock it holds this under, and to report
 /// back with [`Messaging::delivered`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wake {
     pub name: String,
     pub via: Via,
@@ -2204,6 +2208,7 @@ impl<S: Store> Messaging<S> {
             }
             participant.woken.remove(&group);
             participant.rewoken.remove(&group);
+            participant.unsent_rings.remove(&group);
             if let Some(silent) = self.told_nothing.get_mut(&name) {
                 silent.remove(&group);
             }
@@ -2300,6 +2305,7 @@ impl<S: Store> Messaging<S> {
         if through >= newest || emptied {
             participant.woken.remove(&group);
             participant.rewoken.remove(&group);
+            participant.unsent_rings.remove(&group);
             if let Some(silent) = self.told_nothing.get_mut(&name) {
                 silent.remove(&group);
             }
@@ -2855,6 +2861,7 @@ impl<S: Store> Messaging<S> {
             participant.cursors.remove(group);
             participant.woken.remove(group);
             participant.rewoken.remove(group);
+            participant.unsent_rings.remove(group);
             participant.removed.remove(group);
         }
         let waiting: Vec<String> = self
@@ -3685,6 +3692,7 @@ impl<S: Store> Messaging<S> {
         if moved {
             participant.woken.clear();
             participant.rewoken.clear();
+            participant.unsent_rings.clear();
         }
         if wake_socket.is_some() {
             participant.wake_socket = wake_socket;
@@ -3820,6 +3828,7 @@ impl<S: Store> Messaging<S> {
         let cursor = from.cursors.remove(group);
         let woken = from.woken.remove(group);
         let rewoken = from.rewoken.remove(group);
+        let unsent = from.unsent_rings.remove(group);
         let Some(into) = self.participants.get_mut(into) else { return };
         if let Some(cursor) = cursor {
             into.cursors.entry(group.to_string()).or_insert(cursor);
@@ -3829,6 +3838,9 @@ impl<S: Store> Messaging<S> {
         }
         if rewoken {
             into.rewoken.insert(group.to_string());
+        }
+        if unsent {
+            into.unsent_rings.insert(group.to_string());
         }
     }
 
@@ -3961,6 +3973,7 @@ impl<S: Store> Messaging<S> {
             participant.cursors.insert(group.to_string(), seq);
             participant.woken.remove(group);
             participant.rewoken.remove(group);
+            participant.unsent_rings.remove(group);
             participant.removed.remove(group);
         }
         Ok(())
@@ -3977,6 +3990,7 @@ impl<S: Store> Messaging<S> {
             participant.cursors.remove(group);
             participant.woken.remove(group);
             participant.rewoken.remove(group);
+            participant.unsent_rings.remove(group);
         }
         Ok(())
     }
@@ -4643,6 +4657,7 @@ impl<S: Store> Messaging<S> {
             let participant = self.participants.get_mut(name).expect("found above");
             participant.woken.remove(group);
             participant.rewoken.remove(group);
+            participant.unsent_rings.remove(group);
         }
         // As a read does: a cursor that moved without being kept would come back after a restart.
         if let Err(refusal) = self.save() {
@@ -4895,6 +4910,35 @@ impl<S: Store> Messaging<S> {
             }
         }
         wakes
+    }
+
+    /// A fresh terminal can take a ring the old one left in its prompt.
+    pub fn recover_unsent_rings(&mut self) -> Vec<Wake> {
+        let mut wakes = Vec::new();
+        let pending: Vec<_> = self
+            .participants
+            .values()
+            .filter(|participant| !participant.gone)
+            .filter_map(|participant| {
+                let pane = participant.pane.as_ref()?.clone();
+                Some((participant.name.clone(), pane, participant.unsent_rings.clone()))
+            })
+            .collect();
+        for (name, pane, groups) in pending {
+            for group in groups {
+                let Some(mut notice) = self.notice(&name, &group) else { continue };
+                notice.now_count = 0;
+                self.participants.get_mut(&name).expect("known participant").woken.insert(group);
+                wakes.push(Wake { name: name.clone(), via: Via::Pane(pane.clone()), notice });
+            }
+        }
+        wakes
+    }
+
+    /// Allows later posts to ring again here, and records the unsent wake for a cold restart.
+    pub fn unsent_ring(&mut self, name: &str, group: &str) -> Option<String> {
+        self.participants.get_mut(name)?.unsent_rings.insert(group.to_string());
+        self.unwake(name, group)
     }
 
     /// Forgets that `name` was woken for `group`: the wake never reached it, so the next post

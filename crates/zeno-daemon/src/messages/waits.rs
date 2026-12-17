@@ -96,7 +96,7 @@ pub(crate) fn exists(pid: u32, started: Option<u64>) -> bool {
 
 /// Messages about to reach an agent, and the wait on a message from one of their authors that
 /// delivering them ends. Captured when they are queued and finished once the agent has them.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct MessageWait {
     pane: String,
     /// The panes the messages are from.

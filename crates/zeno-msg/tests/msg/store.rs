@@ -536,3 +536,16 @@ fn a_participants_wake_socket_saved_as_its_inbox_is_still_read() {
     assert!(written["participants"][0].get("inbox").is_none(), "{written}");
     assert_eq!(written["participants"][0]["wake_socket"]["inode"], 1);
 }
+
+#[test]
+fn state_written_before_unsent_rings_loads_without_them() {
+    let saved: Saved = serde_json::from_value(serde_json::json!({
+        "participants": [
+            { "name": "p1", "pane": "p1", "cursors": { "g": 2 }, "woken": ["g"] },
+        ],
+        "groups": [],
+    }))
+    .expect("preexisting message state");
+    assert!(saved.participants[0].woken.contains("g"));
+    assert!(saved.participants[0].unsent_rings.is_empty());
+}

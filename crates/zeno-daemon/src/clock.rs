@@ -64,6 +64,102 @@ pub(crate) fn now_ms() -> u64 {
     u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Maps moments onto a clock shared by the two processes in a handoff.
+pub(crate) mod handoff_time {
+    use std::sync::OnceLock;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::*;
+
+    fn anchor() -> (Moment, u64) {
+        #[cfg(debug_assertions)]
+        if let Some(held) = held::get() {
+            return held.handoff_anchor();
+        }
+        static ANCHOR: OnceLock<(Moment, u64)> = OnceLock::new();
+        *ANCHOR.get_or_init(|| {
+            let now = now();
+            let wall = machine_wall().duration_since(UNIX_EPOCH).unwrap_or_default();
+            (now, u64::try_from(wall.as_nanos()).unwrap_or(u64::MAX))
+        })
+    }
+
+    fn to_ns(moment: Moment) -> u64 {
+        let (anchor, epoch_ns) = anchor();
+        let ns = |span: Duration| u64::try_from(span.as_nanos()).unwrap_or(u64::MAX);
+        if moment >= anchor {
+            epoch_ns.saturating_add(ns(moment.saturating_duration_since(anchor)))
+        } else {
+            epoch_ns.saturating_sub(ns(anchor.saturating_duration_since(moment)))
+        }
+    }
+
+    fn from_ns(at_ns: u64) -> Option<Moment> {
+        let (anchor, epoch_ns) = anchor();
+        let span = Duration::from_nanos(at_ns.abs_diff(epoch_ns));
+        if at_ns >= epoch_ns { anchor.checked_add(span) } else { anchor.checked_sub(span) }
+    }
+
+    fn from_past_ns(at_ns: u64) -> Option<Moment> {
+        // The two clock samples can differ slightly, including in a held clock whose
+        // read counter restarts. Imported input must precede any new typing.
+        static ADOPTED: OnceLock<Moment> = OnceLock::new();
+        let adopted = *ADOPTED.get_or_init(now);
+        from_ns(at_ns).map(|at| at.min(adopted))
+    }
+
+    pub(crate) fn serialize<S: Serializer>(value: &Moment, output: S) -> Result<S::Ok, S::Error> {
+        to_ns(*value).serialize(output)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Moment, D::Error> {
+        from_past_ns(u64::deserialize(input)?)
+            .ok_or_else(|| serde::de::Error::custom("handoff timestamp is out of range"))
+    }
+
+    pub(crate) mod optional {
+        use super::*;
+
+        pub(crate) fn serialize<S: Serializer>(
+            value: &Option<Moment>,
+            output: S,
+        ) -> Result<S::Ok, S::Error> {
+            value.map(to_ns).serialize(output)
+        }
+
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            input: D,
+        ) -> Result<Option<Moment>, D::Error> {
+            decode_optional(input, from_past_ns)
+        }
+    }
+
+    pub(crate) mod deadline {
+        use super::*;
+
+        pub(crate) use super::optional::serialize;
+
+        pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+            input: D,
+        ) -> Result<Option<Moment>, D::Error> {
+            decode_optional(input, from_ns)
+        }
+    }
+
+    fn decode_optional<'de, D: Deserializer<'de>>(
+        input: D,
+        decode: impl Fn(u64) -> Option<Moment>,
+    ) -> Result<Option<Moment>, D::Error> {
+        Option::<u64>::deserialize(input)?
+            .map(|ns| {
+                decode(ns)
+                    .ok_or_else(|| serde::de::Error::custom("handoff timestamp is out of range"))
+            })
+            .transpose()
+    }
+}
+
 /// How long to sleep until something due in `left` by the daemon's clock. A held clock comes no
 /// nearer to it, so a loop that slept for just `left` could wake over and over to find it no
 /// closer.
@@ -123,6 +219,10 @@ mod held {
                 advanced_ms: AtomicU64::new(0),
                 reads: AtomicU64::new(0),
             }
+        }
+
+        pub(super) fn handoff_anchor(&self) -> (Moment, u64) {
+            (Moment::at(self.began), self.began_ms.saturating_mul(1_000_000))
         }
 
         pub(crate) fn advance(&self, by_ms: u64) {

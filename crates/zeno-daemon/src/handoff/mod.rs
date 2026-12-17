@@ -22,6 +22,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
@@ -37,13 +39,13 @@ use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
 use crate::machine_links::MachineLinks;
-use crate::messages::{Block, BlockNotice};
-use crate::pane::{Turns, TypedBy};
+use crate::messages::{Block, BlockNotice, SavedDoorbell};
+use crate::pane::{PromptInput, Turns, TypedBy};
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
 use crate::server::Socket;
 use crate::session::{
-    HandedPane, Handing, Places, Replacement, Reply, Resuming, Saved, Shared, Stop,
+    HandedPane, Handing, Places, Replacement, Reply, Resuming, Saved, SavedResumeLeft, Shared, Stop,
 };
 use zeno_descriptors::Sealing;
 
@@ -70,7 +72,8 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
 /// `pause-before-freeze`, `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`,
-/// `pause-before-refusal`, `report-before-settle`, which queues a report just before it waits
+/// `pause-before-refusal`, `legacy-session-state` to omit live JSON fields, and
+/// `report-before-settle`, which queues a report just before it waits
 /// for the reports, as a reader does that reports as it parks, `short-launch`, which gives the
 /// successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`, which
 /// makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
@@ -253,8 +256,12 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
         },
     );
     let mut successor = None;
-    match handed(shared, replacement, &mut handing, &mut successor) {
+    let mut writers = Vec::new();
+    match handed(shared, replacement, &mut handing, &mut successor, &mut writers) {
         Ok((accepted, mut link)) => {
+            for retire in writers {
+                let _ = retire.send(());
+            }
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
             shared.plugins.stop(false);
@@ -296,6 +303,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
                 let _ = successor.kill();
                 let _ = successor.wait();
             }
+            drop(writers);
             for pane in &handing.panes {
                 pane.io.release_reader();
             }
@@ -396,6 +404,7 @@ fn handed(
     replacement: &Replacement,
     handing: &mut Handing,
     successor: &mut Option<Child>,
+    writers: &mut Vec<Sender<()>>,
 ) -> Result<(handoff::Accept, UnixStream), Failure> {
     let ours = |why: &str| Err(Failure::ThisDaemon(why.to_string()));
     // Two daemons writing the state file at once would share its temporary file.
@@ -445,9 +454,13 @@ fn handed(
     }
     // Only then are messages refused, since a plugin's refused post is never made again. The links
     // close after, or each would be dialed again at once.
-    shared.messages().handing_over(true);
+    if !shared.doorbell.freeze(shared, STEP) {
+        return ours("the doorbell did not finish its current pass");
+    }
     shared.peers.close_all();
     Faults::read().pause("plugins-frozen", &shared.socket.path);
+
+    park_prompt_writers(shared, &handing.panes, writers)?;
 
     Faults::read().pause("before-hold", &shared.socket.path);
     // Every reader held first, and what they reported applied, before anything is captured:
@@ -481,7 +494,8 @@ fn handed(
     let plugin_states = shared.plugins.quiesce().map_err(Failure::ThisDaemon)?;
     let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
 
-    send_session(&mut link, handing, plugin_states, shared, protocol)?;
+    let live = LiveState::capture(shared, handing);
+    send_session(&mut link, handing, &live, plugin_states, shared, protocol)?;
 
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
@@ -523,6 +537,29 @@ fn handed(
 
 /// Hands the retiring daemon's post-commit log lines to the successor over the handoff link and
 /// waits for its acknowledgement so they are on disk before `hand_over` returns `Done`.
+fn park_prompt_writers(
+    shared: &Shared,
+    panes: &[HandedPane],
+    writers: &mut Vec<Sender<()>>,
+) -> Result<(), Failure> {
+    let with_prompt_input: Vec<_> = {
+        let messages = shared.messages();
+        panes.iter().filter(|pane| messages.owns_prompt_input(&pane.record.pane)).collect()
+    };
+    let deadline = clock::machine_now() + STEP;
+    for pane in with_prompt_input {
+        let within = deadline.saturating_duration_since(clock::machine_now());
+        let Some(retire) = pane.io.park_writer(within) else {
+            return Err(Failure::ThisDaemon(format!(
+                "pane {}'s writer did not stop",
+                pane.record.pane
+            )));
+        };
+        writers.push(retire);
+    }
+    Ok(())
+}
+
 fn send_trailing_logs(link: &mut UnixStream, lines: &[String], protocol: proto::Version) -> bool {
     if protocol.minor < TRAILING_LOGS {
         return false;
@@ -537,10 +574,48 @@ fn send_trailing_logs(link: &mut UnixStream, lines: &[String], protocol: proto::
     matches!(receive(link, "trailing logs acknowledgement"), Ok(handoff::Message::TrailingLogs(_)))
 }
 
+#[derive(Serialize)]
+struct SessionState<'a> {
+    #[serde(flatten)]
+    state: &'a persist::State,
+    #[serde(flatten)]
+    live: &'a LiveState,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct LiveState {
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    resumes_left: HashMap<String, SavedResumeLeft>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    prompt_inputs: HashMap<String, PromptInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    doorbell: Option<SavedDoorbell>,
+}
+
+impl LiveState {
+    fn capture(shared: &Shared, handing: &mut Handing) -> Self {
+        if Faults::read().has("legacy-session-state") {
+            return Self::default();
+        }
+        let messages = shared.messages();
+        Self {
+            resumes_left: std::mem::take(&mut handing.resumes_left),
+            doorbell: Some(messages.save_doorbell()),
+            prompt_inputs: handing
+                .panes
+                .iter()
+                .filter(|pane| messages.owns_prompt_input(&pane.record.pane))
+                .map(|pane| (pane.record.pane.clone(), pane.io.prompt_input()))
+                .collect(),
+        }
+    }
+}
+
 /// Sends the listening socket and the session, then plugin state and SSH forwards.
 fn send_session(
     link: &mut UnixStream,
     handing: &Handing,
+    live: &LiveState,
     plugin_states: Vec<(PluginIdentity, Vec<u8>)>,
     shared: &Shared,
     protocol: proto::Version,
@@ -554,7 +629,8 @@ fn send_session(
     // freeze wrote the file for whichever daemon next reads it.
     let workspace =
         shared.workspace.freeze().filter(|_| protocol.minor >= proto::version::WORKSPACE);
-    let state = serde_json::to_vec(&handing.state).map_err(|error| error.to_string())?;
+    let state = serde_json::to_vec(&SessionState { state: &handing.state, live })
+        .map_err(|error| error.to_string())?;
     let socket = &shared.socket;
     fds::send(link, &[socket.listener.as_fd(), socket.lock.as_fd()])
         .map_err(|error| format!("could not send the socket: {error}"))?;
@@ -776,20 +852,9 @@ pub(crate) fn take_over(
     send(&mut link, handoff::Message::Accept(accept))?;
     faults.pause("after-accept", socket);
 
-    let Built { shared, stopping, stop, persister, tabs, saved, app_manifests, plugin_states } =
-        build(&mut link, socket, data, log)?;
-    if !app_manifests.is_empty() {
-        shared.adopt_manifests(app_manifests);
-    }
-    adopt_panes(&mut link, &shared, offer.panes, &saved)?;
-    // With no manifests from an app, the first load is still compiling on its own thread, and
-    // nothing relabels the panes once it lands.
-    shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE);
-    shared.lock().say_whose_silence_has_an_adapter();
-    let tabs = shared.lock().adopt_tabs(tabs);
-    if let Err(problem) = tabs {
-        return refuse(&mut link, problem);
-    }
+    let mut built = build(&mut link, socket, data, log)?;
+    built.adopt(&mut link, offer.panes)?;
+    let Built { shared, stopping, stop, persister, plugin_states, .. } = built;
     faults.pause("before-ready", socket);
     if faults.has("exit-before-ready") {
         std::process::exit(1);
@@ -804,7 +869,11 @@ pub(crate) fn take_over(
     if let Some(log) = shared.lock().log() {
         log.write_file();
     }
-    shared.lock().release_readers();
+    {
+        let mut session = shared.lock();
+        session.drop_resumes_left(clock::now());
+        session.release_readers();
+    }
     shared.point_link();
     crate::serve(&shared, signals, stopping)?;
     faults.pause("before-serving", socket);
@@ -922,6 +991,7 @@ fn receive_trailing_logs(mut link: UnixStream, log: Arc<DaemonLog>, predecessor:
 /// The daemon this one becomes, built from the socket and the session handed over, with no pane
 /// yet and nothing served.
 struct Built {
+    live: LiveState,
     shared: Arc<Shared>,
     stopping: Sender<Stop>,
     stop: Receiver<Stop>,
@@ -933,6 +1003,48 @@ struct Built {
     app_manifests: Vec<proto::Manifest>,
     /// Each plugin's state as the daemon handing over held it, written once this one serves.
     plugin_states: Vec<(PluginIdentity, Vec<u8>)>,
+}
+
+impl Built {
+    fn adopt(&mut self, link: &mut UnixStream, panes: u32) -> Result<(), String> {
+        if !self.app_manifests.is_empty() {
+            self.shared.adopt_manifests(std::mem::take(&mut self.app_manifests));
+        }
+        adopt_panes(link, &self.shared, panes, &self.saved, &mut self.live)?;
+        if let Some(mut doorbell) = self.live.doorbell.take() {
+            doorbell.restore_waits(&self.shared);
+            self.shared.messages().adopt_doorbell(doorbell);
+        }
+        // With no manifests from an app, the first load is still compiling on its own thread,
+        // and nothing relabels the panes once it lands.
+        self.shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE);
+        let tabs = {
+            let mut session = self.shared.lock();
+            session.say_whose_silence_has_an_adapter();
+            session.adopt_tabs(std::mem::take(&mut self.tabs))
+        };
+        tabs.or_else(|problem| refuse(link, problem))
+    }
+}
+
+fn decode_state(
+    link: &mut UnixStream,
+    bytes: &[u8],
+) -> Result<(Box<persist::State>, LiveState), String> {
+    let state = match persist::parse(bytes) {
+        persist::Loaded::State(state) => state,
+        persist::Loaded::Newer(version) => {
+            return refuse(
+                link,
+                format!("the session is in format {version}, newer than this daemon reads"),
+            );
+        }
+        other => return refuse(link, format!("the session is not readable: {other:?}")),
+    };
+    match serde_json::from_slice(bytes) {
+        Ok(live) => Ok((state, live)),
+        Err(error) => refuse(link, format!("the live session state is not readable: {error}")),
+    }
 }
 
 fn build(
@@ -967,16 +1079,7 @@ fn build(
     }
     let forwards = receive_forward_table(link, session.has_forwards)?;
     let workspace = receive_workspace(link, session.has_workspace)?;
-    let mut state = match persist::parse(&session.state) {
-        persist::Loaded::State(state) => *state,
-        persist::Loaded::Newer(version) => {
-            return refuse(
-                link,
-                format!("the session is in format {version}, newer than this daemon reads"),
-            );
-        }
-        other => return refuse(link, format!("the session is not readable: {other:?}")),
-    };
+    let (mut state, live) = decode_state(link, &session.state)?;
     let data = match Data::locate(data) {
         Ok(data) => data,
         Err(problem) => return refuse(link, problem),
@@ -1027,6 +1130,7 @@ fn build(
     shared.canvases.initialize_saved(path, known, state_on_disk);
 
     Ok(Built {
+        live,
         shared,
         stopping,
         stop,
@@ -1070,6 +1174,7 @@ fn adopt_panes(
     shared: &Shared,
     panes: u32,
     saved: &[persist::Pane],
+    live: &mut LiveState,
 ) -> Result<(), String> {
     if panes as usize != saved.len() {
         return refuse(
@@ -1081,7 +1186,7 @@ fn adopt_panes(
         saved.iter().map(|pane| (pane.name.as_str(), pane)).collect();
     let terminal_count = saved.iter().filter(|pane| pane.grid.is_some()).count();
     for _ in 0..terminal_count {
-        adopt_terminal(link, shared, &mut remaining)?;
+        adopt_terminal(link, shared, &mut remaining, live)?;
     }
     for _ in terminal_count..saved.len() {
         adopt_document(link, shared, &mut remaining)?;
@@ -1096,6 +1201,7 @@ fn adopt_terminal(
     link: &mut UnixStream,
     shared: &Shared,
     remaining: &mut HashMap<&str, &persist::Pane>,
+    live: &mut LiveState,
 ) -> Result<(), String> {
     let master = fds::receive(link, 1)
         .map_err(|error| format!("a pane's terminal did not arrive: {error}"))?
@@ -1140,6 +1246,8 @@ fn adopt_terminal(
         return refuse(link, format!("terminal {} does not match the handed session", record.pane));
     };
     let resume = saved.resume.as_ref();
+    let resume_left = live.resumes_left.remove(&record.pane).and_then(SavedResumeLeft::restore);
+    let prompt_input = live.prompt_inputs.remove(&record.pane);
     let quiet_before_orphaned = saved.quiet_before_orphaned;
     let kept_after_parent_closed = saved.kept_after_parent_closed;
     let hidden_from = saved.hidden_from.as_ref();
@@ -1167,6 +1275,8 @@ fn adopt_terminal(
             },
             session_id: pane.session.as_deref(),
             resume,
+            resume_left,
+            prompt_input,
             crash_resume: saved.crash_resume.as_ref(),
             oldest_row: pane.oldest_row,
             block,
@@ -1342,4 +1452,23 @@ fn refuse<T>(link: &mut UnixStream, reason: String) -> Result<T, String> {
     );
     let _ = send(link, handoff::Message::Refused(handoff::Refused { reason: reason.clone() }));
     Err(reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_legacy_session_payload_loads_without_live_state() {
+        let bytes = include_bytes!("../../tests/fixtures/state-v1.json");
+        let persist::Loaded::State(state) = persist::parse(bytes) else {
+            panic!("the legacy session's pane state should load");
+        };
+        assert!(!state.panes.is_empty());
+
+        let live: LiveState = serde_json::from_slice(bytes).expect("optional handoff state");
+        assert!(live.resumes_left.is_empty());
+        assert!(live.prompt_inputs.is_empty());
+        assert!(live.doorbell.is_none());
+    }
 }

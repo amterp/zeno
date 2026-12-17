@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use proto::event::Event as Payload;
 use proto::request::Service;
 use proto::{pane_request, session_request};
+use serde::{Deserialize, Serialize};
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
@@ -16,7 +18,9 @@ use crate::control::Outbox;
 use crate::daemon_log::DaemonLog;
 use crate::facts;
 use crate::messages::{Block, BlockNotice};
-use crate::pane::{Pane, PaneBody, PaneIo, Process, Turns, TypedBy, Watching};
+use crate::pane::{
+    Pane, PaneBody, PaneIo, Process, PromptInput, ResumeLeft, Turns, TypedBy, Watching,
+};
 use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid};
@@ -58,12 +62,45 @@ pub(crate) struct Replacement {
 /// the panes agree.
 pub(crate) struct Handing {
     pub(crate) state: persist::State,
+    pub(crate) resumes_left: HashMap<String, SavedResumeLeft>,
     pub(crate) app_manifests: Vec<(String, String)>,
     pub(crate) panes: Vec<HandedPane>,
     pub(crate) canvases: Vec<HandedCanvas>,
     pub(crate) conversations: Vec<proto::Pane>,
     pub(crate) persister: Arc<Persister>,
     pub(crate) log: Option<Arc<DaemonLog>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct SavedResumeLeft {
+    resume: persist::Resume,
+    expires_at_ms: u64,
+    restarted: bool,
+}
+
+impl SavedResumeLeft {
+    fn save(left: &ResumeLeft, now: Moment, now_ms: u64) -> Option<Self> {
+        (left.until > now).then(|| Self {
+            resume: left.resume.clone(),
+            expires_at_ms: now_ms.saturating_add(
+                u64::try_from(left.until.saturating_duration_since(now).as_millis())
+                    .unwrap_or(u64::MAX),
+            ),
+            restarted: left.restarted,
+        })
+    }
+
+    pub(crate) fn restore(self) -> Option<ResumeLeft> {
+        let remaining_ms = self.expires_at_ms.checked_sub(clock::now_ms())?;
+        if remaining_ms == 0 {
+            return None;
+        }
+        Some(ResumeLeft {
+            resume: self.resume,
+            until: clock::now().checked_add(Duration::from_millis(remaining_ms))?,
+            restarted: self.restarted,
+        })
+    }
 }
 
 /// Where a pane handed over had got to with its agent, beyond what its record says.
@@ -76,6 +113,8 @@ pub(crate) struct Resuming<'a> {
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
+    pub(crate) resume_left: Option<ResumeLeft>,
+    pub(crate) prompt_input: Option<PromptInput>,
     /// The resume its crashed agent left, when its record says its agent crashed.
     pub(crate) crash_resume: Option<&'a persist::Resume>,
     /// The number of the oldest row the replay holds.
@@ -233,6 +272,7 @@ impl Session {
     pub(crate) fn handing(&self) -> Handing {
         Handing {
             state: self.persisted(),
+            resumes_left: HashMap::new(),
             app_manifests: self.app_manifests.clone(),
             panes: self
                 .panes
@@ -277,12 +317,22 @@ impl Session {
     /// when the panes are no longer the ones captured: a pane that ended since is in no tab of
     /// the state, and one made since was never held.
     pub(crate) fn recapture(&self, handing: &mut Handing) -> Result<(), String> {
+        let (now, now_ms) = (clock::now(), clock::now_ms());
         for handed in &mut handing.panes {
             let Some(pane) = self.panes.iter().find(|pane| {
                 pane.body.terminal().is_some_and(|terminal| Arc::ptr_eq(&terminal.io, &handed.io))
             }) else {
                 return Err(format!("pane {} ended during the handoff", handed.record.pane));
             };
+            let terminal = pane.body.terminal().expect("a matched terminal pane");
+            handed.session_id.clone_from(&terminal.session_id);
+            if let Some(left) = terminal
+                .resume_left
+                .as_ref()
+                .and_then(|left| SavedResumeLeft::save(left, now, now_ms))
+            {
+                handing.resumes_left.insert(pane.record.pane.clone(), left);
+            }
             handed.record = live_record(pane);
             handed.block = pane.dialog();
             handed.work_before_turn = pane.episodes.work_before_turn;
@@ -459,6 +509,7 @@ impl Session {
         .map_err(|error| format!("pane {name}: {error}"))?;
         let terminal = pane.body.terminal_mut().expect("just adopted a terminal pane");
         if resuming.resume.is_some()
+            || resuming.resume_left.as_ref().is_some_and(|left| left.restarted)
             || harness_has_resume(
                 self.detecting.manifests().as_deref(),
                 pane.record.harness.as_deref(),
@@ -468,10 +519,16 @@ impl Session {
         }
         terminal.session_id = resuming.session_id.map(str::to_string);
         terminal.resume = resuming.resume.cloned();
+        terminal.resume_left = resuming.resume_left;
+        if let Some(input) = resuming.prompt_input {
+            terminal.io.adopt_prompt_input(input);
+        }
         if pane.record.crash.is_some() {
             terminal.crash_resume = resuming.crash_resume.cloned();
         }
-        if let Some(resume) = resuming.resume {
+        if let Some(resume) = terminal.resume.as_ref().or_else(|| {
+            terminal.resume_left.as_ref().filter(|left| left.restarted).map(|left| &left.resume)
+        }) {
             terminal.restart_env.clone_from(&resume.env);
         }
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
@@ -591,6 +648,8 @@ mod tests {
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,
+                    resume_left: None,
+                    prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,
                     block: None,
@@ -827,10 +886,7 @@ mod tests {
         // Stopping during draining aborts draining and stops immediately rather than deferring.
         let _in_flight = shared.restarts.enter();
         assert_eq!(session.stop_unless_replacing(), Stopping::Now);
-        assert_eq!(
-            shared.restarts.drain(std::time::Duration::from_secs(1)),
-            crate::restart::Drain::Aborted
-        );
+        assert_eq!(shared.restarts.drain(Duration::from_secs(1)), crate::restart::Drain::Aborted);
         assert!(session.begin_replacing().is_err());
 
         drop(session);

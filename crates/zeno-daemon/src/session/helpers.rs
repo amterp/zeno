@@ -477,6 +477,8 @@ mod tests {
                     turns: Turns::default(),
                     session_id: Some("s2"),
                     resume: None,
+                    resume_left: None,
+                    prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,
                     block: None,

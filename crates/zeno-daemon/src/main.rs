@@ -323,6 +323,7 @@ fn run(
     shared.point_link();
     // Before the restore, which brings the saved panes back on a thread of its own and is not
     // waited for: until it ends, a wake for a pane not yet back is held for it.
+    shared.messages().recover_unsent_rings();
     shared.start_doorbell();
     // Before the plugins load and the panes come back, either of which can fail.
     shared.telemetry.start();

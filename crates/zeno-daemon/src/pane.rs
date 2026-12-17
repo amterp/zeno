@@ -16,10 +16,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::mpsc::{Sender, SyncSender, TrySendError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
@@ -198,6 +199,17 @@ fn kill_what_outlasts(
     }
 }
 
+/// The input and process identity needed to check a prompt after handoff.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PromptInput {
+    #[serde(rename = "last_input_ns", with = "clock::handoff_time::optional")]
+    last_input: Option<Moment>,
+    #[serde(rename = "someone_typed_ns", with = "clock::handoff_time::optional")]
+    someone_typed: Option<Moment>,
+    foreground_group: Option<i32>,
+    agent: Option<(u32, u64)>,
+}
+
 /// What a pane's threads and the daemon's connections share.
 #[derive(Debug)]
 pub(crate) struct PaneIo {
@@ -258,6 +270,7 @@ pub(crate) struct PaneIo {
     /// reader, read by a connection judging who sent a report.
     agent_group: AtomicU32,
     agent_pid: AtomicU32,
+    handed_prompt: OnceLock<PromptInput>,
     agent_pid_last: AtomicU32,
     /// When the writer last wrote input to the program.
     typed: Mutex<Typed>,
@@ -797,6 +810,47 @@ impl PaneIo {
         }
     }
 
+    pub(crate) fn prompt_input(&self) -> PromptInput {
+        let typed = poison::lock(&self.typed, "daemon.pane.typed");
+        let foreground_group = self.foreground_group();
+        let agent = if let Some(pid) = self.agent_pid() {
+            i32::try_from(pid).ok().and_then(pty::process_started).map(|started| (pid, started))
+        } else {
+            self.handed_prompt
+                .get()
+                .filter(|saved| saved.foreground_group == foreground_group)
+                .and_then(|saved| saved.agent)
+        };
+        PromptInput {
+            last_input: typed.input,
+            someone_typed: typed.someones_text,
+            foreground_group,
+            agent,
+        }
+    }
+
+    pub(crate) fn adopt_prompt_input(&self, saved: PromptInput) {
+        let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
+        (typed.input, typed.someones_text) = (saved.last_input, saved.someone_typed);
+        let _ = self.handed_prompt.set(saved);
+    }
+
+    /// Detection may still be identifying the process after handoff. The inherited prompt
+    /// belongs to it only while the same process is alive and its terminal group is in front.
+    pub(crate) fn matches_prompt_agent(&self, pid: u32) -> bool {
+        if let Some(found) = self.agent_pid() {
+            return found == pid;
+        }
+        self.handed_prompt.get().is_some_and(|saved| {
+            saved.foreground_group.is_some()
+                && saved.foreground_group == self.foreground_group()
+                && saved.agent.is_some_and(|(old_pid, started)| {
+                    old_pid == pid
+                        && i32::try_from(pid).ok().and_then(pty::process_started) == Some(started)
+                })
+        })
+    }
+
     /// The process the pane's agent was last found as, which outlives the agent: a crash report
     /// names the process it is about.
     pub(crate) fn agent_pid_last(&self) -> Option<u32> {
@@ -1048,6 +1102,17 @@ impl PaneIo {
         let written = self.screen().close(reason);
         self.flow.change();
         written
+    }
+
+    /// Waits for queued writes before capturing which input belongs to the old prompt.
+    pub(crate) fn park_writer(&self, within: Duration) -> Option<Sender<()>> {
+        let (parked, wait) = std::sync::mpsc::channel();
+        let (retire, resume) = std::sync::mpsc::channel();
+        if !self.queue(Input::HandoffWriter { parked, resume }) {
+            return None;
+        }
+        wait.recv_timeout(within).ok()?;
+        Some(retire)
     }
 
     /// Stops the pane's reader once its terminal has everything the reader took from the PTY,
@@ -1552,6 +1617,7 @@ impl Pane {
             context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
+            handed_prompt: OnceLock::new(),
             agent_pid_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
@@ -2622,6 +2688,7 @@ impl PaneIo {
             context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
+            handed_prompt: OnceLock::new(),
             agent_pid_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::default(),

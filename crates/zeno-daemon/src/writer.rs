@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -100,6 +100,12 @@ pub(crate) enum Input {
         written: Option<SyncSender<RestartWrite>>,
     },
     Focus(bool),
+    /// The predecessor drains writes before sending prompt ownership to the successor. Dropping
+    /// the sender on rollback releases the writer. Sending on it retires the writer.
+    HandoffWriter {
+        parked: Sender<()>,
+        resume: Receiver<()>,
+    },
     /// A full reset of the terminal, as Ghostty's `reset` does: the surface and the daemon's
     /// copy are reset, and the program is not told.
     Reset,
@@ -596,6 +602,13 @@ impl Writer {
                 continue;
             }
             let input = match input {
+                Input::HandoffWriter { parked, resume } => {
+                    let _away = settle::away();
+                    if parked.send(()).is_ok() && resume.recv().is_ok() {
+                        return;
+                    }
+                    continue;
+                }
                 Input::Reset | Input::ClearScreen { .. } => {
                     let Some(input) = self.perform(input, receipt.take()) else { continue };
                     input
@@ -939,7 +952,7 @@ impl Writer {
                 }
                 if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }
             }
-            Input::Reset | Input::ClearScreen { .. } => {
+            Input::Reset | Input::ClearScreen { .. } | Input::HandoffWriter { .. } => {
                 unreachable!("writer handles these inputs before encoding")
             }
         }

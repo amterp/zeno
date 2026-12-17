@@ -934,6 +934,23 @@ fn a_handoff_submits_an_unsent_ring_without_a_new_post() {
     assert!(rung[0].contains("integrator"), "{rung:?}");
 }
 
+#[test]
+fn a_failed_handoff_leaves_the_old_doorbell_to_submit_an_unsent_ring() {
+    let mut agent = Agent::to_come_to(Daemon::start_held_with(&[(
+        "ZENO_DAEMON_HANDOFF_FAULT",
+        "exit-before-ready",
+    )]));
+    agent.daemon.run_starting_agent("p1");
+    agent.post("p1", "a brief");
+    agent.until_ring_shows();
+
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+    agent.daemon.advance(ANSWER);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("integrator"), "{rung:?}");
+}
+
 /// A Return pressed again is a Return typed at the agent, under the ring's own guards, checked
 /// again each time: an agent that turns blocked after its ring - at a permission prompt, say -
 /// is pressed nothing, however long it stays there.
@@ -989,6 +1006,29 @@ fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
         matches!(heard.as_slice(), [ring] if ring.starts_with("[zeno]") && ring.ends_with("end")),
         "Return pressed after typing: {heard:?}"
     );
+}
+
+#[test]
+fn a_handoff_never_submits_a_ring_after_someone_typed_into_its_prompt() {
+    let mut agent = Agent::to_come();
+    agent.daemon.run_starting_agent("p1");
+    agent.post("p1", "a brief");
+    agent.until_ring_shows();
+
+    agent.daemon.advance(Duration::from_secs(1));
+    agent.send(proto::pane_request::Send {
+        pane: "p1".into(),
+        keys: ["x", "backspace"].map(String::from).to_vec(),
+        ..Default::default()
+    });
+    agent.daemon.settle();
+
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+    let after = agent.pass(ANSWER, 2);
+    assert_eq!(agent.logged(after, &[r#""event":"msg.ring.ended""#, "typed into its pane"]), 1);
+    assert!(agent.rung().is_empty());
 }
 
 /// Detection reads a new agent as idle before it has read its screen at all, for the few
@@ -1204,12 +1244,10 @@ fn a_post_its_agent_left_unread_rings_the_next_agent_in_the_pane() {
     assert_eq!(agent.heard_to_here(), ["blocked", "quit", RING]);
 }
 
-/// A daemon that takes the panes over by a handoff does not know whether a wake still unread
-/// was rung, so it rings it again, without waiting for a post or a change in the pane to prompt
-/// it.
+/// An older daemon sends no doorbell state. Its successor recovers unread wakes from disk.
 #[test]
 fn a_daemon_that_took_over_rings_a_wake_still_unread() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::in_a_pane_with(&[("ZENO_DAEMON_HANDOFF_FAULT", "legacy-session-state")]);
     agent.post("p1", "a brief");
     agent.until_rung(1);
     agent.until_painted();

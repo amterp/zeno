@@ -384,6 +384,7 @@ mod tests {
             cursors: std::collections::BTreeMap::default(),
             woken: std::collections::BTreeSet::default(),
             rewoken: std::collections::BTreeSet::default(),
+            unsent_rings: std::collections::BTreeSet::default(),
             removed: std::collections::BTreeMap::default(),
             folds_owed: std::collections::BTreeMap::default(),
             closed: None,

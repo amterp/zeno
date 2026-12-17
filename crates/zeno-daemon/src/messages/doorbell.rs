@@ -47,13 +47,14 @@
 //! the Return, or one left.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::Thread;
 use std::time::Duration;
 
-use zeno_core::diagnostics::log;
+use serde::{Deserialize, Serialize};
+use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto::messaging;
 use zeno_msg::{Activity, Presence, Ringable, Via, Wake};
@@ -138,16 +139,19 @@ fn at_work_spacing(pressed: u8) -> Duration {
 }
 
 /// A ring its agent has not yet taken.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Rung {
     wake: Wake,
     /// The line typed, which its prompt is compared with.
     text: String,
+    #[serde(skip)]
     wait: Option<waits::MessageWait>,
     /// When its text was typed, after which anything else typed into the pane sits beside it.
+    #[serde(rename = "typed_at_ns", with = "clock::handoff_time")]
     typed: Moment,
     agent_pid: Option<u32>,
     /// When it was rung, or Return last pressed for it, or its prompt last looked at.
+    #[serde(rename = "checked_at_ns", with = "clock::handoff_time")]
     at: Moment,
     presses: u8,
     /// Typed while its agent worked, which takes what it is typed as part of the running turn
@@ -196,16 +200,18 @@ impl Rung {
 
 /// A line the doorbell's thread typed with its Return, possibly left unsent in its prompt: a ring
 /// given up, one its agent went to work after without being seen to take it, or a session's name.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Left {
     text: String,
     /// When it was typed: anything typed into the pane after it sits beside it.
+    #[serde(rename = "typed_at_ns", with = "clock::handoff_time")]
     typed: Moment,
     agent_pid: Option<u32>,
     of: LeftOf,
     /// How many times Return has been pressed for it since it was left.
     presses: u8,
     /// The last press or the look that left the ring, used to space the next check.
+    #[serde(rename = "pressed_ns", with = "clock::handoff_time::optional")]
     pressed: Option<Moment>,
     /// The wakes that gave it its Returns again, as each group's newest message when it did: the
     /// same wake looked at again while it waits gives none, so they stay bounded per post, however
@@ -217,8 +223,10 @@ pub(crate) struct Left {
     at_work: bool,
     presses_at_work: u8,
     /// The last prompt check without a Return. This spaces checks independently of presses.
+    #[serde(rename = "looked_ns", with = "clock::handoff_time::optional")]
     looked: Option<Moment>,
     /// How long to keep checking for a returned wake after its prompt first reads empty.
+    #[serde(rename = "check_paint_until_ns", with = "clock::handoff_time::deadline")]
     check_paint_until: Option<Moment>,
     /// Whether it has been said that the Returns pressed for it while its agent works ran out.
     unsent_said: bool,
@@ -229,7 +237,7 @@ pub(crate) struct Left {
     known_unsent: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LeftOf {
     /// A wake for `name` about `group`: sent while what it was for is unread, taken back after.
     Ring(Wake),
@@ -320,7 +328,7 @@ impl Left {
 
     fn unmodified_in(&self, seen: &Seen) -> bool {
         seen.io.someone_typed_at().is_none_or(|at| at < self.typed)
-            && self.agent_pid.is_none_or(|pid| seen.io.agent_pid() == Some(pid))
+            && self.agent_pid.is_none_or(|pid| seen.io.matches_prompt_agent(pid))
     }
 
     /// Whether the doorbell still has something to do with it: take it back, or press its Return.
@@ -904,7 +912,7 @@ fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: (
     }
     let Some(last) = messages.last_rung.get_mut(pane) else { return };
     let typed_since = seen.io.someone_typed_at().is_some_and(|at| at >= last.typed);
-    let replaced = last.agent_pid.is_some_and(|pid| seen.io.agent_pid() != Some(pid));
+    let replaced = last.agent_pid.is_some_and(|pid| !seen.io.matches_prompt_agent(pid));
     let found_by = last.rearmed_by.get(by.0) == Some(&by.1);
     if typed_since || replaced || found_by || !prompt::is_only(held, &last.text) {
         return;
@@ -955,7 +963,7 @@ enum TakenBack {
 /// says a prompt holding [`Carried::line`] was submitted, and then that the same prompt was
 /// accepted: never before, since a line typed and sent can still be blocked by a hook or dropped
 /// by a restart, and a prompt hook sees a prompt before the other hooks may block it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Carried {
     name: String,
     group: String,
@@ -1201,6 +1209,62 @@ fn waits_unseen(wake: &Wake, unseen: &Unseen, judged: &Judged) {
     );
 }
 
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedDoorbell {
+    pending: Vec<Wake>,
+    untried: BTreeSet<(String, String)>,
+    rung: Vec<Rung>,
+    left: HashMap<String, Left>,
+    last_rung: HashMap<String, Left>,
+    carried: HashMap<String, Carried>,
+    before: HashMap<String, Option<Activity>>,
+}
+
+impl SavedDoorbell {
+    pub(crate) fn restore_waits(&mut self, shared: &Shared) {
+        for rung in &mut self.rung {
+            let notice = &rung.wake.notice;
+            rung.wait = Some(waits::MessageWait::for_notice(
+                shared,
+                &rung.wake.name,
+                &notice.group,
+                notice.first,
+                notice.last,
+            ));
+        }
+    }
+}
+
+impl Messages {
+    pub(crate) fn save_doorbell(&self) -> SavedDoorbell {
+        SavedDoorbell {
+            pending: self.pending.clone(),
+            untried: self.untried.clone(),
+            rung: self.rung.clone(),
+            left: self.left.clone(),
+            last_rung: self.last_rung.clone(),
+            carried: self.carried.clone(),
+            before: self.before.clone(),
+        }
+    }
+
+    pub(crate) fn adopt_doorbell(&mut self, saved: SavedDoorbell) {
+        self.pending = saved.pending;
+        self.untried = saved.untried;
+        self.rung = saved.rung;
+        self.left = saved.left;
+        self.last_rung = saved.last_rung;
+        self.carried = saved.carried;
+        self.before = saved.before;
+    }
+
+    pub(crate) fn owns_prompt_input(&self, pane: &str) -> bool {
+        holds_a_ring(self, pane)
+            || self.left.contains_key(pane)
+            || self.last_rung.contains_key(pane)
+    }
+}
+
 /// A post's first attempt to ring, with the channel for its routing outcome.
 #[derive(Debug)]
 pub(super) struct RingRequest {
@@ -1213,6 +1277,7 @@ pub(super) struct RingRequest {
 pub(crate) struct Doorbell {
     thread: OnceLock<Thread>,
     round: Round,
+    typing: Mutex<()>,
 }
 
 impl Doorbell {
@@ -1237,6 +1302,24 @@ impl Doorbell {
                     "check" => "whether the daemon is out of threads",
                 },
             ),
+        }
+    }
+
+    /// Lets a pass put back the rings it was checking before the handoff captures them.
+    pub(crate) fn freeze(&self, shared: &Shared, within: Duration) -> bool {
+        let deadline = clock::machine_now() + within;
+        loop {
+            match self.typing.try_lock() {
+                Ok(_pass) => {
+                    shared.messages().handing_over(true);
+                    return true;
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => return false,
+                Err(std::sync::TryLockError::WouldBlock) if clock::machine_now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(std::sync::TryLockError::WouldBlock) => return false,
+            }
         }
     }
 
@@ -1271,8 +1354,6 @@ impl Doorbell {
 }
 
 fn run(shared: &Weak<Shared>, round: &Round) {
-    // What each watched pane's agent was doing when last looked at, to see it go idle.
-    let mut before: HashMap<String, Option<Activity>> = HashMap::new();
     let mut lines = Lines::default();
     let mut moving = Moving::new();
     let mut parents = Parents::default();
@@ -1291,7 +1372,10 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         // Before the look, so a ring it would make about a pane its agent has just closed is
         // dropped rather than typed.
         super::holding::record_pane_closes(&shared);
-        sleep = look(&shared, &mut before, &mut lines, &mut moving);
+        {
+            let _pass = poison::lock(&shared.doorbell.typing, "daemon.doorbell.typing");
+            sleep = look(&shared, &mut lines, &mut moving);
+        }
         sleep = sleep.min(super::wake_untried(&shared));
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(parents::look(&shared, &mut parents));
@@ -1321,19 +1405,14 @@ fn run(shared: &Weak<Shared>, round: &Round) {
 
 /// Types the panes' names wanted in their agents' sessions, rings what may be rung, and says how
 /// long to sleep before looking again.
-fn look(
-    shared: &Arc<Shared>,
-    before: &mut HashMap<String, Option<Activity>>,
-    lines: &mut Lines,
-    moving: &mut Moving,
-) -> Duration {
+fn look(shared: &Arc<Shared>, lines: &mut Lines, moving: &mut Moving) -> Duration {
     let (quiet, handing_over) = standing(shared);
-    if quiet && lines.is_empty() && !shared.lock().wants_typing() {
-        before.clear();
-        return IDLE;
-    }
     if handing_over {
         return LOOK_AGAIN;
+    }
+    if quiet && lines.is_empty() && !shared.lock().wants_typing() {
+        shared.messages().before.clear();
+        return IDLE;
     }
     let mut next = None;
     let panes = Panes::of(shared);
@@ -1350,7 +1429,7 @@ fn look(
     type_lines(shared, &panes, lines, moving, &mut next, &rung_panes);
     with_a_line.extend(lines.panes());
     if quiet {
-        before.clear();
+        shared.messages().before.clear();
         return until(next, false);
     }
     let mut taken = Vec::new();
@@ -1361,7 +1440,7 @@ fn look(
         }
         forget_gone(&mut messages, &panes);
         agents_found(&mut messages, &panes);
-        went_idle(&mut messages, before, &panes);
+        went_idle(&mut messages, &panes);
         let (ringing, behind, unfound) = ready_wakes(&mut messages, &panes, moving, &mut next);
         let initial = std::mem::take(&mut messages.initial_rings);
         take_in_hand(&mut messages, ringing.iter().map(|(wake, _)| wake));
@@ -1691,16 +1770,12 @@ fn until(next: Option<Moment>, unfound: bool) -> Duration {
 
 /// Wakes once more each agent that went idle since the last look with what it was woken for
 /// still unread, and rings what its hooks were left to hand over once they no longer will.
-fn went_idle(
-    messages: &mut Messages,
-    before: &mut HashMap<String, Option<Activity>>,
-    panes: &Panes,
-) {
+fn went_idle(messages: &mut Messages, panes: &Panes) {
     let watched = messages.service.watched();
-    before.retain(|name, _| watched.iter().any(|(watched, _)| watched == name));
+    messages.before.retain(|name, _| watched.iter().any(|(watched, _)| watched == name));
     for (name, pane) in watched {
         let activity = panes.get(&pane).and_then(|seen| seen.activity);
-        let was = before.insert(name.clone(), activity).flatten();
+        let was = messages.before.insert(name.clone(), activity).flatten();
         let went_idle = matches!(was, Some(Activity::Working | Activity::Blocked))
             && activity == Some(Activity::Idle);
         if !went_idle {
@@ -1746,7 +1821,7 @@ fn unanswered_rings(
         // What was typed waits in its terminal, unread, which is neither taken nor worth a
         // Return pressed again: the agent was rung for nothing until it reads.
         if seen.activity == Some(Activity::Stuck) {
-            ended(messages, &rung, "its program has stopped reading its input");
+            ended(messages, &rung, "its program has stopped reading its input", false);
             continue;
         }
         let urgent = is_urgent(&rung.wake);
@@ -1775,7 +1850,11 @@ fn unanswered_rings(
         }
         let due = rung.at + if rung.returned || rung.covered { ANSWER } else { SETTLE };
         if rung.returned && rung.presses >= PRESSES && due <= now {
-            ended(messages, &rung, "Return was pressed for it as often as it may be");
+            let unsent = !read
+                && !rung.at_work
+                && seen.io.someone_typed_at().is_none_or(|typed| typed < rung.typed)
+                && rung.agent_pid.is_none_or(|pid| seen.io.matches_prompt_agent(pid));
+            ended(messages, &rung, "Return was pressed for it as often as it may be", unsent);
             continue;
         }
         // A ring's own typing starts the quiet period; before its Return, anybody else's ends it
@@ -1818,11 +1897,12 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
                 &mut shared.messages(),
                 &rung,
                 "something was typed into its pane after it was rung",
+                false,
             );
             continue;
         }
-        if rung.agent_pid.is_some_and(|pid| seen.io.agent_pid() != Some(pid)) {
-            end_wake(&mut shared.messages(), &rung, "its pane is running a different agent");
+        if rung.agent_pid.is_some_and(|pid| !seen.io.matches_prompt_agent(pid)) {
+            end_wake(&mut shared.messages(), &rung, "its pane is running a different agent", false);
             continue;
         }
         let text = rung.text.clone();
@@ -1907,7 +1987,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
     messages.rung.extend(pressed);
     messages.left.extend(left_after_empty);
     for (rung, why) in &ending {
-        ended(&mut messages, rung, why);
+        ended(&mut messages, rung, why, false);
     }
     any
 }
@@ -2043,15 +2123,15 @@ fn covered(mut rung: Rung, unseen: &Unseen, judged: &Judged) -> Rung {
 /// and the agent still counted woken: whatever ended it - a person typing, a dialog, a screen
 /// pushed aside - came while the agent works, and it is woken once more as it goes idle with the
 /// message unread, which forgetting would lose.
-fn ended(messages: &mut Messages, rung: &Rung, why: &str) {
+fn ended(messages: &mut Messages, rung: &Rung, why: &str, unsent: bool) {
     if let Via::Pane(pane) = &rung.wake.via {
         // Pressed again only once its prompt was found holding it alone after its Return.
         messages.left.insert(pane.clone(), Left::ring(rung, rung.presses > 0));
     }
-    end_wake(messages, rung, why);
+    end_wake(messages, rung, why, unsent);
 }
 
-fn end_wake(messages: &mut Messages, rung: &Rung, why: &str) {
+fn end_wake(messages: &mut Messages, rung: &Rung, why: &str, unsent: bool) {
     if rung.at_work {
         log::info(
             "msg.ring.left",
@@ -2077,7 +2157,13 @@ fn end_wake(messages: &mut Messages, rung: &Rung, why: &str) {
                         beside something typed after it",
         },
     );
-    if let Some(error) = messages.service.unwake(&rung.wake.name, &rung.wake.notice.group) {
+    let (name, group) = (&rung.wake.name, &rung.wake.notice.group);
+    let unsaved = if unsent {
+        messages.service.unsent_ring(name, group)
+    } else {
+        messages.service.unwake(name, group)
+    };
+    if let Some(error) = unsaved {
         super::kept_nothing(&zeno_msg::Refusal::Store { error });
     }
 }

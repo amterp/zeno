@@ -30,7 +30,7 @@ mod waits;
 mod wire;
 
 pub(crate) use canvas_posts::{html_canvas, linked_html_canvas, post_from_canvas};
-pub(crate) use doorbell::{Doorbell, read_accepted};
+pub(crate) use doorbell::{Doorbell, SavedDoorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
 
 /// The dialog a pane is at, which a handoff carries so the new daemon neither starts its clock
@@ -210,6 +210,8 @@ pub(crate) struct Messages {
     /// Whether each pane's agent could be rung at the doorbell's last look, to see one found
     /// where none could be (`doorbell::agents_found`).
     ringable: HashMap<String, Ringable>,
+    /// The activity last seen for each participant with an unread wake.
+    before: HashMap<String, Option<Activity>>,
     /// The API request whose change is being made under this lock, for the events it causes to
     /// carry its correlation id; none for every other change. Set and cleared within one hold.
     cause: Option<Cause>,
@@ -357,6 +359,7 @@ impl Messages {
             hook_leases: Vec::new(),
             held: HashMap::new(),
             ringable: HashMap::new(),
+            before: HashMap::new(),
             service,
             handing_over: false,
             waits: HashMap::new(),
@@ -377,6 +380,11 @@ impl Messages {
             api,
             cause: None,
         }
+    }
+
+    pub(crate) fn recover_unsent_rings(&mut self) {
+        let wakes = self.service.recover_unsent_rings();
+        doorbell::put_back(&mut self.pending, wakes);
     }
 
     /// The names participants took for themselves, kept current after every request.
@@ -597,7 +605,9 @@ impl Messages {
             self.waits.clear();
             self.delegated_waits.clear();
             self.hook_leases.clear();
-            self.initial_rings.clear();
+            for request in std::mem::take(&mut self.initial_rings) {
+                doorbell::put_back(&mut self.pending, request.wakes);
+            }
         } else {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds. The plugins'
@@ -608,9 +618,6 @@ impl Messages {
             self.service.set_group_defaults(defaults);
             self.published.publish(&self.service, &self.api, None);
             self.human_groups = self.service.human_groups();
-            // Every wake still unread is rung again, so a ring from before is not also pressed.
-            self.rung.clear();
-            self.pending = self.service.outstanding();
         }
     }
 
