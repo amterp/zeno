@@ -293,9 +293,10 @@ and `zeno plugin check` and `zeno pkg add` refuse it too.
 
 Zeno reserves the name `core` for built-in actions such as `core.rename_pane`.
 
-A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` or `enum`, and
-an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. A setting read
-only from `zeno.config` rather than `pane:config()` may declare `scope = "root"` (the default is
+A setting's `type` is `string`, `string_list`, `int`, `number`, `bool`, `duration`, `percent` or
+`enum`. An `enum` lists its `values`. A `string_list` accepts a TOML array of strings, including
+`[]`, and Lua reads it as a sequence starting at index 1. A setting needs a `default` unless it is
+`optional`. A setting read only from `zeno.config` may declare `scope = "root"` (the default is
 `"pane"`), which refuses per-harness, per-directory, and per-pane placement.
 
 Both commands also take a lone `init.lua`, or a directory holding one and no `plugin.toml`, and read

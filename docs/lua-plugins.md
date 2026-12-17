@@ -1338,7 +1338,7 @@ plugin's `default` laid over it field by field, then the named rule for the grou
 that. Plugins are merged built-in first, then from packages, `~/.zeno/plugins/` and `init.lua`,
 and in name order within a layer, a later one's field replacing an earlier one's. So a rule that
 gives only `may_override` keeps the default's `delivery`. The built-in `conversation` plugin
-declares nothing unless `[plugins.conversation]` sets `delivery`, so a group made before any plugin
+declares only the fields set in `[plugins.conversation]`, so a group made before any plugin
 loads starts as one made after. An explicit `group new --policy` wins over every declaration.
 
 Write names as the group's home sees them, including `name@machine` for a remote participant. Use

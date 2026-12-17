@@ -1,6 +1,14 @@
 local function declare()
-  local delivery = zeno.config.delivery
-  zeno.group_defaults{ default = { delivery = delivery } }
+  local config = zeno.config
+  zeno.group_defaults{
+    default = {
+      delivery = config.delivery,
+      may_override = config.may_override,
+      ring = config.ring and { ["*"] = config.ring },
+      allow = config.allow and { ["*"] = config.allow },
+      membership = config.membership,
+    },
+  }
 end
 
 declare()

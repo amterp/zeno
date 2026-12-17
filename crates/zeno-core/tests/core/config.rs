@@ -1089,6 +1089,24 @@ fn a_plugin_setting_nobody_reads_is_refused() {
 }
 
 #[test]
+fn a_plugin_string_list_setting_accepts_only_arrays_of_strings() {
+    use zeno_core::plugin_code::{Installed, declared};
+    let manifest = include_str!("../../../../plugins/conversation/plugin.toml");
+    let (name, settings) = declared(manifest).unwrap();
+    let installed = Installed::from([(name, settings)]);
+    let check = |value: &str| {
+        let parsed = config::parse(&format!("[plugins.conversation]\nring = {value}\n")).unwrap();
+        config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
+    };
+    assert_eq!(check("[]"), Ok(()));
+    assert_eq!(check("['*', '@human']"), Ok(()));
+    for value in ["'@human'", "['@human', 1]", "[['@human']]", "[{ who = '@human' }]"] {
+        let error = check(value).unwrap_err();
+        assert!(error.contains("a list of strings"), "{error}");
+    }
+}
+
+#[test]
 fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
     use zeno_core::plugin_code::{Installed, declared};
     let (name, settings) = declared(

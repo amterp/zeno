@@ -39,6 +39,7 @@ impl SettingScope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingType {
     String,
+    StringList,
     Int,
     Number,
     Bool,
@@ -51,6 +52,7 @@ impl SettingType {
     fn parse(word: &str) -> Option<SettingType> {
         Some(match word {
             "string" => SettingType::String,
+            "string_list" => SettingType::StringList,
             "int" => SettingType::Int,
             "number" => SettingType::Number,
             "bool" => SettingType::Bool,
@@ -63,7 +65,7 @@ impl SettingType {
 }
 
 const SETTING_KEYS: &[&str] = &["type", "optional", "default", "values", "scope"];
-const SETTING_TYPES: &str = "string, int, number, bool, duration, percent or enum";
+const SETTING_TYPES: &str = "string, string_list, int, number, bool, duration, percent or enum";
 
 impl SettingSpec {
     pub fn parse(key: &str, spec: &toml::Value) -> Result<SettingSpec, String> {
@@ -136,6 +138,9 @@ impl SettingSpec {
     pub fn check(&self, key: &str, value: &Json) -> Result<(), String> {
         let right = match self.kind {
             SettingType::String => value.is_string(),
+            SettingType::StringList => {
+                value.as_array().is_some_and(|items| items.iter().all(Json::is_string))
+            }
             SettingType::Int => value.is_i64() || value.is_u64(),
             SettingType::Number => value.is_number(),
             SettingType::Bool => value.is_boolean(),
@@ -154,6 +159,7 @@ impl SettingSpec {
         }
         let wanted = match self.kind {
             SettingType::String => "a string".to_string(),
+            SettingType::StringList => "a list of strings".to_string(),
             SettingType::Int => "a whole number".to_string(),
             SettingType::Number => "a number".to_string(),
             SettingType::Bool => "true or false".to_string(),

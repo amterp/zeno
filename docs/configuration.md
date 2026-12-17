@@ -941,19 +941,25 @@ Before Zeno 0.31 the two were root keys called `compact_at` and `compact_nudge_a
 keys inside `[harness.<name>]` and `[[directory]]`. A file that still has them is refused, saying
 what to write instead.
 
-**`[plugins.conversation]` sets how new groups deliver.** The `conversation` plugin reads its
-one key and declares it as the default every new group starts with (`zeno docs plugins`):
+**`[plugins.conversation]` sets the policy for new groups.** Each setting is optional:
 
 ```toml
 [plugins.conversation]
 delivery = "when_idle"         # or "now", the daemon's own default
+may_override = ["@human"]
+ring = ["*", "@human"]
+allow = ["*"]
+membership = ["*"]
 ```
 
-`delivery` says whether a post reaches an agent at once or once it is idle, as `zeno msg group
-set` does for one group (`zeno docs msg`). It applies to groups made after the change, without
-a restart; a group keeps the policy it was made with. Left out, new groups take the daemon's
-fallback. The rest of a starting policy, who rings whom and who may override, takes a Lua
-declaration (`zeno.group_defaults`, section 11.8 of `docs/lua-plugins.md`).
+`delivery` says whether a post reaches an agent at once or once it is idle. `may_override` names
+who can override delivery, and `membership` names who can join. `ring` names who a post can wake,
+and `allow` names who it can address. Each of those two lists supplies the wildcard sender rule
+(`*`). For rules keyed by sender, use `zeno.group_defaults` in Lua.
+
+Omitted fields use the daemon's defaults unless another plugin supplies them. Changes apply to
+groups created after the next config reload. Use `zeno msg group set` to change an existing group's
+policy.
 
 **`[plugins.models]` colors each agent's model by family.** The `models` plugin shows an agent's
 model and effort, such as `opus·XH`, under the context bar in the agent list and in its header,

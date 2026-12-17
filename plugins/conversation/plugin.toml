@@ -1,8 +1,12 @@
 name = "conversation"
 version = "1.0.0"
 api = "0.3"
-summary = "Sets the delivery new group conversations start with."
-impact = "New groups start with the daemon's own delivery, now, whatever [plugins.conversation] says."
+summary = "Sets the policy new group conversations start with."
+impact = "New groups start with the daemon's own policy."
 
 [settings]
 delivery = { type = "enum", values = ["now", "when_idle"], optional = true }
+may_override = { type = "string_list", optional = true, scope = "root" }
+ring = { type = "string_list", optional = true, scope = "root" }
+allow = { type = "string_list", optional = true, scope = "root" }
+membership = { type = "string_list", optional = true, scope = "root" }
