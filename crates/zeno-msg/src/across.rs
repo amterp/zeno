@@ -1557,10 +1557,7 @@ impl<S: Store> Messaging<S> {
         self.is_person(caller, presence) && self.via_pane(caller, HUMAN, presence).is_none()
     }
 
-    /// The name a caller that is not the person goes by here, for a delete, pause or resume it
-    /// asked of a group kept elsewhere to be carried there as it: the home knows it as this
-    /// name at this machine. None for the person, who is carried as the human, and for a
-    /// caller this machine cannot name.
+    /// The local participant's name, for a group change carried as that participant.
     pub fn carried_as(&mut self, caller: &Caller, presence: &dyn Presence) -> Option<String> {
         if self.is_person(caller, presence) {
             return None;
@@ -1585,18 +1582,19 @@ impl<S: Store> Messaging<S> {
         self.at_home(name)
     }
 
-    /// A participant named in a request carried to the human's home, as this machine writes it:
-    /// one this machine knows - its own, an agent in a pane here, or a member of a group it
-    /// holds, by its own name - as it knows it, the human as the home's, and anyone else as the
-    /// home's too, which the home reads as its own bare name and asks around for if it has none.
-    pub fn carrying_name(&self, name: &str, presence: &dyn Presence) -> String {
+    /// A name for a carried request, in this machine's names. If it means nobody here,
+    /// qualify it for the destination so that machine can resolve it as a bare name.
+    pub fn carrying_name(&self, name: &str, presence: &dyn Presence, machine: &str) -> String {
         let name = self.own(name);
         if name == HUMAN {
-            return self.at_home(name);
+            return self
+                .human_elsewhere(presence)
+                .map_or_else(|| name.to_string(), HumanHome::human);
         }
         let here = self.participants.contains_key(name)
             || self.by_pane(name).is_some()
             || presence.has_pane(name)
+            || presence.pane_named(name).is_some()
             || split_machine(name).is_some();
         if here {
             return name.to_string();
@@ -1609,15 +1607,24 @@ impl<S: Store> Messaging<S> {
             .collect();
         match members.into_iter().collect::<Vec<_>>().as_slice() {
             [only] => (*only).clone(),
-            _ => self.at_home(name),
+            _ => format!("{name}@{machine}"),
         }
     }
 
-    /// A policy in a request carried to the human's home, its names as [`Self::carrying_name`]
+    /// A policy in a carried request, its names as [`Self::carrying_name`]
     /// writes them but for `*` and `@human`, which name roles rather than participants.
-    pub fn carrying_policy(&self, policy: Policy, presence: &dyn Presence) -> Policy {
+    pub fn carrying_policy(
+        &self,
+        policy: Policy,
+        presence: &dyn Presence,
+        machine: &str,
+    ) -> Policy {
         let name = |name: String| {
-            if name == "*" || name == HUMAN { name } else { self.carrying_name(&name, presence) }
+            if name == "*" || name == HUMAN {
+                name
+            } else {
+                self.carrying_name(&name, presence, machine)
+            }
         };
         let names = |names: Vec<String>| names.into_iter().map(name).collect::<Vec<_>>();
         let table = |table: BTreeMap<String, Vec<String>>| {

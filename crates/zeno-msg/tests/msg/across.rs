@@ -2813,7 +2813,7 @@ fn a_carried_request_names_what_the_far_machine_meant() {
     assert_eq!(group("review@devenv"), "review@devenv");
     assert_eq!(group("board"), "board");
     assert_eq!(group("council"), "council");
-    let name = |name: &str| laptop_reads.inward(&devenv.carrying_name(name, sessions));
+    let name = |name: &str| laptop_reads.inward(&devenv.carrying_name(name, sessions, "lap"));
     assert_eq!(name("critic"), "critic@devenv");
     assert_eq!(name("p9"), "p9@devenv");
     assert_eq!(name("builder"), "builder");

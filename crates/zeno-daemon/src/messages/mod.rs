@@ -880,10 +880,7 @@ impl Carrying {
 
     /// The machine the request is to be carried to.
     pub(crate) fn machine(&self) -> &str {
-        match &self.destination {
-            Destination::HumanHome(home) => &home.machine,
-            Destination::GroupHome { machine, .. } => machine,
-        }
+        self.destination.machine()
     }
 
     /// [`Self::run`], also saying whether the request reached the other machine: one that did
@@ -1120,7 +1117,8 @@ fn handle_inner(
         if let Asked::Post(post) = &mut asked {
             post.via_pane = shared.messages().service.via_pane(&caller, zeno_msg::HUMAN, &panes);
         }
-        let asked = carry::outward(&shared.messages().service, asked, &panes);
+        let asked =
+            carry::outward(&shared.messages().service, asked, &panes, destination.machine());
         return Handled::Carrying(Box::new(Carrying {
             destination,
             asked,
@@ -1416,8 +1414,7 @@ fn naming_the_human(shared: &Shared, mut reply: Reply) -> Reply {
 }
 
 /// A request made on `peer`'s machine, carried here: by the person, done as the human, or by
-/// `agent` there, done as it as this machine names it. An agent's is only a delete, pause or
-/// resume of a group kept here, which its policy decides.
+/// `agent` there, done as that agent. The group's policy decides whether it can make the change.
 pub(crate) fn carried(
     shared: &Arc<Shared>,
     peer: &zeno_msg::Peer,
@@ -2467,7 +2464,13 @@ fn membering(
     members: &proto::msg_request::GroupMembers,
     panes: &Panes,
 ) -> Reply {
-    let result = finding(shared, panes, &members.add, |found| {
+    // Only the home should look up who can be added to a replicated group.
+    let added_here = if shared.messages().service.home_of(&members.group).is_some() {
+        &[][..]
+    } else {
+        members.add.as_slice()
+    };
+    let result = finding(shared, panes, added_here, |found| {
         let mut messages = shared.messages();
         if messages.handing_over {
             return Ok(None);
@@ -3457,9 +3460,9 @@ pub(super) fn words(refusal: &Refusal) -> String {
         Refusal::KeptElsewhere { group, machine } => {
             let there = zeno_msg::split_machine(group).map_or(group.as_str(), |(base, _)| base);
             format!(
-                "{group} is kept on {machine}, and this machine only holds a copy. Its delete, \
-                 pause and resume are done there while a link to {machine} is up; its members and \
-                 policy change only there, in a pane on {machine}: `{}`, `{}` or `{}`",
+                "{group} is kept on {machine}, and this machine only holds a copy. Try again \
+                 with the link to {machine} up, or run the command on {machine}. To change the \
+                 policy or members there, use `{}`, `{}` or `{}`",
                 messaging::command(GROUP, &format!("set {there} --policy <file>")),
                 messaging::command(GROUP, &format!("add {there} <name>")),
                 messaging::command(GROUP, &format!("remove {there} <name>")),

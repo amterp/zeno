@@ -4,10 +4,8 @@
 //! the human is homed, or for naming a group this machine does not hold, is carried there over
 //! the link and done as the human, and that machine's answer, in its names, is theirs.
 //!
-//! The other way too: the person on the human's own machine deleting, pausing or resuming a
-//! group kept on a linked machine has it carried to the group's home, which does it as the
-//! human, and its answer is turned into this machine's names. An agent's delete, pause or resume
-//! of such a group is carried the same way, and done there as that agent, as the home names it.
+//! Group changes travel to the machine that keeps the group. It applies them as the human or
+//! the agent who asked and enforces the group's policy.
 
 use proto::msg_answer::Answer;
 use proto::msg_request::Request as Asked;
@@ -28,10 +26,15 @@ pub(super) enum Destination {
     GroupHome { machine: String, agent: Option<String> },
 }
 
-/// Where `asked`, just answered with `reply`, is to be carried: the human's home, when `reply`
-/// refuses the person for acting as the human there, for changing a group kept there, or for
-/// naming a group this machine has none of, which the home may keep; or, for the human or an
-/// agent here, the home of a group kept elsewhere that they asked to delete, pause or resume.
+impl Destination {
+    pub(super) fn machine(&self) -> &str {
+        match self {
+            Self::HumanHome(home) => &home.machine,
+            Self::GroupHome { machine, .. } => machine,
+        }
+    }
+}
+
 pub(super) fn destination(
     shared: &Shared,
     caller: &zeno_msg::Caller,
@@ -54,27 +57,26 @@ pub(super) fn destination(
         return None;
     }
     let mut messages = shared.messages();
-    let Some(home) = messages.service.person_elsewhere(caller, panes) else {
-        let group = carried_to_its_home(asked)?;
-        if code != "kept_elsewhere" {
-            return None;
-        }
-        let machine = messages.service.home_of(group)?;
-        let agent = if messages.service.is_person(caller, panes) {
-            None
-        } else {
-            Some(messages.service.carried_as(caller, panes)?)
-        };
-        return Some(Destination::GroupHome { machine, agent });
-    };
-    match code {
-        "human_elsewhere" | "no_such_group" => Some(Destination::HumanHome(home)),
-        "kept_elsewhere" => {
-            let kept = messages.service.home_of(group_of(asked)?)?;
-            (kept == home.machine).then_some(Destination::HumanHome(home))
-        }
-        _ => None,
+    let home = messages.service.person_elsewhere(caller, panes);
+    if matches!(code, "human_elsewhere" | "no_such_group") {
+        return home.map(Destination::HumanHome);
     }
+    if code != "kept_elsewhere" {
+        return None;
+    }
+    let machine = messages.service.home_of(group_of(asked)?)?;
+    if let Some(home) = home
+        && home.machine == machine
+    {
+        return Some(Destination::HumanHome(home));
+    }
+    carried_to_its_home(asked)?;
+    let agent = if messages.service.is_person(caller, panes) {
+        None
+    } else {
+        Some(messages.service.carried_as(caller, panes)?)
+    };
+    Some(Destination::GroupHome { machine, agent })
 }
 
 /// A refusal for carrying `asked` to `machine`, whose daemon would drop part of it without a word
@@ -155,11 +157,11 @@ pub(super) fn may_carry(
     service.person_elsewhere(caller, panes).is_some() || carried_to_its_home(asked).is_some()
 }
 
-/// The group a request the human here may have carried to the group's home changes. Only the
-/// verbs that name nothing but the group: the names in a policy or a member list are turned
-/// for the other direction, where this machine is not the human's home.
+/// The group an agent or the person may change by carrying a request to its home.
 pub(super) fn carried_to_its_home(asked: &Asked) -> Option<&str> {
     match asked {
+        Asked::GroupSet(set) => Some(&set.group),
+        Asked::GroupMembers(members) => Some(&members.group),
         Asked::GroupDelete(delete) => Some(&delete.group),
         Asked::Pause(pause) => Some(&pause.group),
         Asked::Resume(resume) => Some(&resume.group),
@@ -170,24 +172,25 @@ pub(super) fn carried_to_its_home(asked: &Asked) -> Option<&str> {
 /// The group a request changes, for those that change one.
 fn group_of(asked: &Asked) -> Option<&str> {
     match asked {
-        Asked::GroupSet(set) => Some(&set.group),
-        Asked::GroupMembers(members) => Some(&members.group),
-        Asked::Pause(pause) => Some(&pause.group),
-        Asked::Resume(resume) => Some(&resume.group),
-        Asked::GroupDelete(delete) => Some(&delete.group),
         Asked::Post(post) => post.group.as_deref(),
-        _ => None,
+        _ => carried_to_its_home(asked),
     }
 }
 
-/// `asked` with its names as this machine writes them, for the human's home to turn into its
-/// own.
-pub(super) fn outward(service: &Messaging<Files>, asked: Asked, panes: &Panes) -> Asked {
+/// Writes unknown bare names as the destination's, so it can resolve them locally or ask
+/// its peers. Known names retain their machine until the receiver translates them.
+pub(super) fn outward(
+    service: &Messaging<Files>,
+    asked: Asked,
+    panes: &Panes,
+    machine: &str,
+) -> Asked {
     let group = |group: String| service.carrying_group(&group);
-    let name = |name: String| service.carrying_name(&name, panes);
+    let name = |name: String| service.carrying_name(&name, panes, machine);
     let policy = |policy: proto::msg_request::Policy| {
         let delivery = policy.delivery;
-        let policy = policy_of(&service.carrying_policy(policy_from(policy, false), panes));
+        let policy =
+            policy_of(&service.carrying_policy(policy_from(policy, false), panes, machine));
         proto::msg_request::Policy { delivery, ..policy }
     };
     turned(asked, &group, &name, &policy)
