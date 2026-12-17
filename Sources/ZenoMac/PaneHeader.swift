@@ -344,6 +344,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
+      pluginStatus.alignment = status.hasProgressPercent ? .right : .left
       pluginStatus.textColor = status.legibleColor(
         palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
@@ -481,16 +482,19 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if pluginStatus.superview != nil {
       let available = max(0, (right - left) * 0.35)
-      let showProgress = pluginProgress.superview != nil && available >= 90
+      let hasProgress = pluginProgress.superview != nil
+      let showProgress = hasProgress && available >= 90
       pluginProgress.isHidden = !showProgress
       if showProgress {
         pluginProgress.frame = CGRect(
           x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
         right -= 44
       }
-      let wanted = ceil(pluginStatus.fittingSize.width)
-      let width = min(wanted, available - (showProgress ? 44 : 0))
-      pluginStatus.isHidden = width == 0 || width < min(wanted, 24)
+      let textBudget = available - (showProgress ? 44 : 0)
+      let wanted = hasProgress ? textBudget : ceil(pluginStatus.fittingSize.width)
+      let width = min(wanted, textBudget)
+      let minimumWidth: CGFloat = hasProgress ? 24 : min(wanted, 24)
+      pluginStatus.isHidden = width == 0 || width < minimumWidth
       if !pluginStatus.isHidden {
         place(pluginStatus, x: right - width, width: width)
         right -= width + 8
