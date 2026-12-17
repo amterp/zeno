@@ -70,14 +70,16 @@ pub(crate) mod handoff_time {
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use super::*;
+    #[cfg(debug_assertions)]
+    use super::held;
+    use super::{Duration, Moment, UNIX_EPOCH, machine_wall, now};
 
     fn anchor() -> (Moment, u64) {
+        static ANCHOR: OnceLock<(Moment, u64)> = OnceLock::new();
         #[cfg(debug_assertions)]
         if let Some(held) = held::get() {
             return held.handoff_anchor();
         }
-        static ANCHOR: OnceLock<(Moment, u64)> = OnceLock::new();
         *ANCHOR.get_or_init(|| {
             let now = now();
             let wall = machine_wall().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -119,8 +121,11 @@ pub(crate) mod handoff_time {
     }
 
     pub(crate) mod optional {
-        use super::*;
+        use serde::{Deserializer, Serialize, Serializer};
 
+        use super::{Moment, decode_optional, from_past_ns, to_ns};
+
+        #[expect(clippy::ref_option, reason = "serde passes the field by reference")]
         pub(crate) fn serialize<S: Serializer>(
             value: &Option<Moment>,
             output: S,
@@ -136,7 +141,9 @@ pub(crate) mod handoff_time {
     }
 
     pub(crate) mod deadline {
-        use super::*;
+        use serde::Deserializer;
+
+        use super::{Moment, decode_optional, from_ns};
 
         pub(crate) use super::optional::serialize;
 

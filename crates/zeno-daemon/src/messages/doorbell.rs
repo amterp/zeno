@@ -1314,11 +1314,10 @@ impl Doorbell {
                     shared.messages().handing_over(true);
                     return true;
                 }
-                Err(std::sync::TryLockError::Poisoned(_)) => return false,
                 Err(std::sync::TryLockError::WouldBlock) if clock::machine_now() < deadline => {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                Err(std::sync::TryLockError::WouldBlock) => return false,
+                Err(_) => return false,
             }
         }
     }

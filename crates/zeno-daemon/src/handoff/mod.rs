@@ -454,13 +454,7 @@ fn handed(
     }
     // Only then are messages refused, since a plugin's refused post is never made again. The links
     // close after, or each would be dialed again at once.
-    if !shared.doorbell.freeze(shared, STEP) {
-        return ours("the doorbell did not finish its current pass");
-    }
-    shared.peers.close_all();
-    Faults::read().pause("plugins-frozen", &shared.socket.path);
-
-    park_prompt_writers(shared, &handing.panes, writers)?;
+    freeze_doorbell(shared, &handing.panes, writers)?;
 
     Faults::read().pause("before-hold", &shared.socket.path);
     // Every reader held first, and what they reported applied, before anything is captured:
@@ -537,11 +531,17 @@ fn handed(
 
 /// Hands the retiring daemon's post-commit log lines to the successor over the handoff link and
 /// waits for its acknowledgement so they are on disk before `hand_over` returns `Done`.
-fn park_prompt_writers(
+fn freeze_doorbell(
     shared: &Shared,
     panes: &[HandedPane],
     writers: &mut Vec<Sender<()>>,
 ) -> Result<(), Failure> {
+    if !shared.doorbell.freeze(shared, STEP) {
+        return Err(Failure::ThisDaemon("the doorbell did not finish its current pass".into()));
+    }
+    shared.peers.close_all();
+    Faults::read().pause("plugins-frozen", &shared.socket.path);
+
     let with_prompt_input: Vec<_> = {
         let messages = shared.messages();
         panes.iter().filter(|pane| messages.owns_prompt_input(&pane.record.pane)).collect()
