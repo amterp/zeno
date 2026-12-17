@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IfsrNrOP",
+      "body": "Landed on main as cf6f1abf9 (test) and 45b918ada (fix): registers CGDisplayRegisterReconfigurationCallback to mark early AppKit moves during display reconfiguration as system moves, avoids stale primaryHeight Y-flips, and coalesces 120 Hz work-area-only bursts after 100 ms quiet. Passed ./dev --changed (1086 Swift tests) and independent Claude Opus medium review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797469148772
+    }
+  ],
   "created_at_millis": 1797468300089,
   "creator": "Alexander Terp",
   "description": "Toggling an external monitor off and back on with two Zeno windows open on macOS corrupts and misplaces saved window frames.\n\n`windowDidMove`/`windowDidResize`/`windowDidChangeScreen` fire 4-10 ms before `NSApplication.didChangeScreenParametersNotification` arrives. Because `Displays.rearranging()` is still `false`, `ZenoWindow.reportFrame()` sends those macOS rearrangements with `bySystem = false`, overwriting the daemon's saved frames (`session.workspace.set_frame`) and flipping Y coordinates using the stale `Displays.current` `primaryHeight`. When the monitor returns, `report_displays` restores the mis-flipped frames and yanks windows to the wrong displays/positions.\n\nSeparately, `didChangeScreenParametersNotification` fires in 120 Hz bursts (~240 events over 2 s, likely auto-hiding Dock animations changing `visibleFrame`), flooding `displays.reported` RPCs and re-arming `Displays.rearranging()` for 2 s each time.\n\nFix: do not rely solely on `Displays.changedAt` being set before `windowDidMove` fires (e.g. `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayBeginConfigurationFlag`, live `NSScreen.screens` comparison in `reportFrame()`, and/or brief deferral of user-move persistence). Also suppress `displays.reported` spam and `rearranging` arming when only `visibleFrame` animates with an unchanged display set.\n\nRaised from tooling feedback a_3IZ5xWLKD (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfWmLWKv",
-  "position": "a1",
+  "position": "YwO",
   "provenance": "approved",
   "title": "Monitor unplug and replug corrupts and misplaces window frames",
   "type": "bug",
-  "updated_at_millis": 1797468300089,
+  "updated_at_millis": 1797469149165,
   "history": [
-    {"field":"column","value":"next","at":1797468300089}
+    {"field":"column","value":"next","at":1797468300089},
+    {"field":"column","value":"review","at":1797469149165}
   ]
 }
