@@ -386,12 +386,16 @@ message SessionRequest {
     // The plugin settings in config.toml, as JSON placed as the file places them: `plugins`
     // holds each `[plugins.<name>]` table by name, `harness` each `[harness.<h>]`'s plugin
     // tables by harness, and `directory` a list of each `[[directory]]`'s `path` and `plugins`.
-    // The daemon resolves them for each pane. Empty for none.
+    // The daemon resolves those three for each pane. Beside them, for the whole daemon: `lua`
+    // is the `[lua]` table, `plugin_ui` the `[plugin_ui]` overlay settings, of which the daemon
+    // enforces the publication limits, and `max_spawns` the `plugins.max_spawns` cap. Empty for
+    // none.
     string settings_json = 2;
     // Which app pushed it, for `zeno plugin status`: the last push wins.
     string pushed_by = 3;
-    // Since 1.23. Only the app's workstation attachment sends a generation. An SSH
-    // attachment leaves this empty even when it pushes the same plugin code.
+    // Since 1.23. Only the app's workstation attachment sends a generation, with or without
+    // plugin code, and a generation is what makes this daemon's plugins the workstation's. An
+    // SSH attachment leaves this empty even when it pushes the same plugin code.
     string link_rules_generation = 4;
     // Since 1.24. A local disk reload inherits the generation of the push it replaces.
     bool keep_link_rules_generation = 5;
@@ -3036,11 +3040,11 @@ message PanePort {
 
 // What a canvas holds: one self-contained document. Since 1.17.
 //
-// REFUSED, wherever one is sent, when `kind` is unspecified, `body` is longer than 4 MiB,
+// REFUSED, wherever one is sent, when `kind` is unspecified, `body` is longer than 12 MiB,
 // Markdown or HTML is not UTF-8, an image does not read as the type `image_type` names, or a
-// URL canvas's body is not an `http://` or `https://` URL of at most 8192 bytes. The 4 MiB
-// limit is what every route to a daemon carries: a window's command socket frames at 8 MiB, and
-// an image grows by a third when a view embeds it in a page.
+// URL canvas's body is not an `http://` or `https://` URL of at most 8192 bytes. The 12 MiB
+// limit leaves room for the request around the body in the 16 MiB message that every route to
+// a daemon carries, a window's command socket included.
 message CanvasDocument {
   CanvasKind kind = 1;
   bytes body = 2;
