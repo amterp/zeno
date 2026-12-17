@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqCnLph",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - a write every window shows should not exit 1: give the daemon's canvas write a typed answer for 'landed, durability unknown' and have `zeno canvas write` exit 4, as it does for a lost answer. Daemon protocol minor. The verb and API layers already have the unknown outcome (verbs/canvas.rs:296).",
       "author": "Alexander Terp",
       "created_at_millis": 1797476196572
+    },
+    {
+      "id": "c_3IotGb27B",
+      "body": "Implemented in e415182fd (Codex gpt-6.2-sol high; independent Claude Opus medium review passed with zero findings; ./dev --changed green; daemon 1.26 durability-unknown + CLI exit 4).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797490613935
     }
   ],
   "created_at_millis": 1795032367261,
   "creator": "Alexander Terp",
   "description": "When a canvas write's rename succeeds and the directory sync after it fails, the daemon reads the file back, publishes the new revision, and answers `REFUSED` with a message saying durability is unknown. So `zeno canvas write` exits 1 for a write that every window is now showing, and a script that retries on 1 writes twice (harmless, since a write is whole-document) or reports a failure that did not happen.\n\nA typed answer would let the CLI exit 4, as it does for a write whose answer was lost: `CanvasWritten` with a field saying the revision is not known to be durable, or a distinct outcome. That is a daemon protocol change, a minor.\n\nFound in review of the CLI on 2026-11-18. Left `ai-proposed`: it fails the third test, since it changes a public interface (the daemon protocol and an exit code). Recommendation: do it with the next protocol minor; the path needs a directory fsync to fail, so it is rare.",
   "id": "a_32BR2Tn0W",
-  "position": "YzN",
+  "position": "Yve",
   "provenance": "approved",
   "title": "A canvas write that landed but could not be made durable is answered REFUSED",
   "type": "enhancement",
-  "updated_at_millis": 1797476196572,
+  "updated_at_millis": 1797490614254,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795032367261},
-    {"field":"column","value":"backlog-hi","at":1797476196409}
+    {"field":"column","value":"backlog-hi","at":1797476196409},
+    {"field":"column","value":"review","at":1797490614254}
   ]
 }
