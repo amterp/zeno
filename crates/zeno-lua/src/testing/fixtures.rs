@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+use zeno_api as api;
+use zeno_core::mirror::ProgramStatuses;
 
 use crate::host::{
     Activity, Busy, Can, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState,
@@ -26,6 +28,8 @@ pub struct FixturePane {
     pub session: Option<String>,
     pub state: PaneState,
     pub state_source: StateSource,
+    pub program_status: Json,
+    pub trust_osc_7501: bool,
     #[serde(flatten)]
     pub kind_fields: JsonMap,
     pub state_since_ms: Option<u64>,
@@ -93,6 +97,8 @@ impl Default for FixturePane {
             session: None,
             state: PaneState::Unknown,
             state_source: StateSource::Process,
+            program_status: Json::Array(Vec::new()),
+            trust_osc_7501: false,
             kind_fields: JsonMap::from_iter([("kind".to_string(), Json::Null)]),
             state_since_ms: None,
             last_input_at_ms: None,
@@ -212,13 +218,39 @@ impl FixturePane {
         facts.insert("other".into(), Json::Object(other));
         fields["facts"] = Json::Object(facts);
         fields["can"] = serde_json::to_value(self.harness_can()).map_err(|e| e.to_string())?;
-        let record = super::project::project("zeno.api.Pane", &fields)?;
+        let mut record: api::Pane = super::project::project("zeno.api.Pane", &fields)?;
+        self.project_display(&mut record);
         Ok(Pane {
             record,
             owned: self.owned,
             machine: self.machine.clone(),
             floating: self.floating.clone(),
         })
+    }
+
+    fn project_display(&self, pane: &mut api::Pane) {
+        for report in &mut pane.program_status {
+            if report.source() == api::StateSource::Unspecified {
+                report.source = api::StateSource::Osc7501.into();
+            }
+        }
+        let report = ProgramStatuses::select(
+            &pane.program_status,
+            pane.harness.is_some(),
+            self.trust_osc_7501
+                && pane.state_source() == api::StateSource::Process
+                && pane.state() != api::PaneState::Stuck,
+            |report| (&report.id, program_state(report.state()).0, report.since_ms),
+        );
+        if let Some(report) = report {
+            pane.display_state = program_state(report.state()).1.into();
+            pane.display_state_source = report.source;
+            pane.display_program_status_id = Some(report.id.clone());
+        } else {
+            // The API uses the same numbers for pane and display states.
+            pane.display_state = pane.state;
+            pane.display_state_source = pane.state_source;
+        }
     }
 
     /// What a daemon would say the pane can do: nothing at all without a harness, whatever the
@@ -229,6 +261,19 @@ impl FixturePane {
 
     fn named(&self, name: &str) -> bool {
         self.id == name || self.callsign == name
+    }
+}
+
+fn program_state(state: api::program_status::State) -> (&'static str, api::DisplayState) {
+    use api::DisplayState;
+    use api::program_status::State;
+    match state {
+        State::Unspecified => ("", DisplayState::Unspecified),
+        State::Idle => ("idle", DisplayState::Idle),
+        State::Working => ("working", DisplayState::Working),
+        State::Done => ("done", DisplayState::Done),
+        State::Blocked => ("blocked", DisplayState::Blocked),
+        State::Error => ("error", DisplayState::Error),
     }
 }
 

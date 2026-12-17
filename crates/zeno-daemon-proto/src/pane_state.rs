@@ -20,10 +20,7 @@ pub enum PaneState {
     Crashed,
 }
 
-/// The id of the record that is the daemon's own reading of a plain shell pane's running
-/// command. OSC 7501 names records only in letters, digits, `_.+-` and `/`, so no program can
-/// write over it.
-pub const COMMAND_STATUS_ID: &str = "@command";
+pub use zeno_core::mirror::backend::COMMAND_STATUS_ID;
 
 impl ProgramStatus {
     /// Whether this is the daemon's reading of a shell's command rather than a program's report.
@@ -38,50 +35,20 @@ impl ProgramStatus {
             source => source,
         }
     }
-
-    fn is_active(&self) -> bool {
-        matches!(self.state(), program_status::State::Working | program_status::State::Blocked)
-    }
 }
 
 impl Pane {
     /// The terminal record that provides the state shown alongside agent detection.
     ///
-    /// On a pane with no agent, a program's active OSC 7501 report comes first, then a running
-    /// command, then whichever of a program's report and a finished command is newer: a
-    /// program's finished reports last until it clears them, and would otherwise hide every
-    /// command the pane runs after it.
     pub fn display_program_status(&self) -> Option<&ProgramStatus> {
-        use program_status::State;
-
-        if self.harness.is_some() {
-            if !self.trust_osc_7501
-                || self.state_source() != StateSource::Process
-                || self.state() == PaneState::Stuck
-            {
-                return None;
-            }
-            return self.program_status.iter().find(|record| record.id.is_empty());
-        }
-        let program =
-            self.program_status.iter().filter(|record| !record.is_command()).max_by_key(|record| {
-                match record.state() {
-                    State::Blocked => 5,
-                    State::Working => 4,
-                    State::Error => 3,
-                    State::Done => 2,
-                    State::Idle => 1,
-                    State::Unspecified => 0,
-                }
-            });
-        let command = self.program_status.iter().find(|record| record.is_command());
-        match (program, command) {
-            (Some(program), _) if program.is_active() => Some(program),
-            (Some(program), Some(command)) if !command.is_active() => {
-                Some(if command.since_ms > program.since_ms { command } else { program })
-            }
-            (program, command) => command.or(program),
-        }
+        zeno_core::mirror::ProgramStatuses::select(
+            &self.program_status,
+            self.harness.is_some(),
+            self.trust_osc_7501
+                && self.state_source() == StateSource::Process
+                && self.state() != PaneState::Stuck,
+            |record| (&record.id, record.state().as_str(), record.since_ms),
+        )
     }
 
     pub fn program_status_app<'a>(&'a self, record: &'a ProgramStatus) -> &'a str {

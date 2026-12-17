@@ -1472,7 +1472,7 @@ end)
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, parent)` | Change a pane. |
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
-| `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
+| `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. Both this call and `t.pane` accept a `program_status` list in the same format as a live pane. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.post` with a Zeno author and `via_plugin` adds that plugin's unread post. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
 | `t.emit(name, value)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |

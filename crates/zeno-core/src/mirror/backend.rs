@@ -306,7 +306,43 @@ pub struct ProgramStatuses {
     pub records: Vec<ProgramStatus>,
 }
 
+pub const COMMAND_STATUS_ID: &str = "@command";
+
 impl ProgramStatuses {
+    /// Selects a display record from a terminal's program reports and inferred command.
+    pub fn select<T>(
+        records: &[T],
+        has_agent: bool,
+        trust_agent_report: bool,
+        fields: impl Fn(&T) -> (&str, &str, u64),
+    ) -> Option<&T> {
+        if has_agent {
+            return trust_agent_report
+                .then(|| records.iter().find(|record| fields(record).0.is_empty()))
+                .flatten();
+        }
+        let program = records
+            .iter()
+            .filter(|record| fields(record).0 != COMMAND_STATUS_ID)
+            .max_by_key(|record| match fields(record).1 {
+                "blocked" => 5,
+                "working" => 4,
+                "error" => 3,
+                "done" => 2,
+                "idle" => 1,
+                _ => 0,
+            });
+        let command = records.iter().find(|record| fields(record).0 == COMMAND_STATUS_ID);
+        let active = |record| matches!(fields(record).1, "working" | "blocked");
+        match (program, command) {
+            (Some(program), _) if active(program) => Some(program),
+            (Some(program), Some(command)) if !active(command) => {
+                Some(if fields(command).2 > fields(program).2 { command } else { program })
+            }
+            (program, command) => command.or(program),
+        }
+    }
+
     /// Active OSC 7501 display record, if any.
     pub fn displayed(&self) -> Option<&ProgramStatus> {
         let id = self.display_id.as_deref()?;

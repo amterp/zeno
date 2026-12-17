@@ -101,6 +101,71 @@ fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
 }
 
 #[test]
+fn program_status_fixtures_publish_pane_changes_and_derive_display_state() {
+    passes(
+        r#"
+          local function record(ev)
+            local pane = zeno.pane(ev.pane)
+            zeno.emit("test", "status", {
+              reports = pane.program_status,
+              state = pane.state,
+              display = pane.display_state,
+              source = pane.display_state_source,
+              selected = pane.display_program_status_id,
+              changed = ev.changed,
+            })
+          end
+          zeno.on("pane.opened", record)
+          zeno.on("pane.changed", record)
+        "#,
+        r#"
+          t.case("program reports", function()
+            local build = { id = "build", state = "working", progress_percent = 25 }
+            local command = { id = "@command", state = "working", source = "osc133", since_ms = 50 }
+            local pane = t.pane{ program_status = { command, build } }
+            t.eq(pane.program_status[2], build)
+            local opened = t.emitted()[1].value
+            t.eq(opened.reports[2].progress_percent, 25)
+            t.eq(opened.reports[2].source, "osc7501")
+            t.eq(opened.state, "unknown")
+            t.eq(opened.display, "working")
+            t.eq(opened.source, "osc7501")
+            t.eq(opened.selected, "build")
+
+            t.update_pane(pane, { program_status = { command } })
+            local updated = t.emitted()[2].value
+            t.eq(updated.changed, { "display_program_status_id", "display_state_source", "program_status" })
+            t.eq(updated.display, "working")
+            t.eq(updated.source, "osc133")
+            t.eq(updated.selected, "@command")
+            t.update_pane(pane, { program_status = { command } })
+            t.eq(#t.emitted(), 2)
+
+            t.update_pane(pane, { program_status = {} })
+            local cleared = t.emitted()[3].value
+            t.eq(cleared.display, "unknown")
+            t.eq(cleared.source, "process")
+            t.eq(cleared.selected, nil)
+          end)
+
+          t.case("trusted root report", function()
+            local pane = t.pane{
+              harness = "claude",
+              program_status = { { id = "", state = "error" }, { id = "child", state = "blocked" } },
+            }
+            t.eq(t.emitted()[1].value.display, "unknown")
+            t.update_pane(pane, { trust_osc_7501 = true })
+            t.eq(t.emitted()[2].value.display, "error")
+            t.eq(t.emitted()[2].value.selected, "")
+            t.state(pane, "idle", "hook")
+            t.eq(t.emitted()[3].value.display, "idle")
+            t.eq(t.emitted()[3].value.source, "hook")
+          end)
+        "#,
+    );
+}
+
+#[test]
 fn a_fixture_turn_supplies_the_episode_a_plugin_reads() {
     passes(
         "zeno.on('pane.turn', function(ev)
