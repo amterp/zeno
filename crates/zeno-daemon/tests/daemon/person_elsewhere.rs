@@ -565,17 +565,30 @@ fn a_linked_idle_agent_needs_a_readable_prompt_for_guarded_posts() {
         let replica = join(&mut remote, &in_pane("f1"), "worker", "plan");
         assert!(replica.starts_with("plan@"), "{replica}");
         assert_eq!(ordered(&near, &mut local, "guarded-group plugin n1 plan worker@far"), expected,);
-        let result = near.api().ask(post(api::NewPost {
-            operation: "program".into(),
-            body: "program".into(),
-            group: "plan".into(),
-            to: vec!["worker@far".into()],
-            unless: vec!["out_of_reach".into()],
-            ..Default::default()
-        }));
+        let mut program = near.api();
+        let mut ask = |operation: &str| {
+            program.ask(post(api::NewPost {
+                operation: operation.into(),
+                body: operation.into(),
+                group: "plan".into(),
+                to: vec!["worker@far".into()],
+                unless: vec!["out_of_reach".into()],
+                ..Default::default()
+            }))
+        };
+        let result = ask("program");
         let expected_outcome =
             if expected == OUT_OF_REACH { api::Outcome::Refused } else { api::Outcome::Done };
         assert_eq!(result.outcome(), expected_outcome, "{:?}", result.answer);
+        if expected_outcome == api::Outcome::Done {
+            expect(&mut remote, close_request("f1"), proto::Outcome::Done);
+            assert_eq!(
+                ordered(&near, &mut local, "guarded-group closed n1 plan worker@far"),
+                OUT_OF_REACH,
+            );
+            let closed = ask("program-closed");
+            assert_eq!(closed.outcome(), api::Outcome::Refused, "{:?}", closed.answer);
+        }
     }
 }
 
