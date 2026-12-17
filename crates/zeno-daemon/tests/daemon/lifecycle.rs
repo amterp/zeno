@@ -37,6 +37,7 @@ fn startup_removes_only_stale_window_sockets_for_its_daemon() {
         let beside = home.parent().unwrap();
         drop(UnixListener::bind(beside.join("window-daemon-wgone.sock")).unwrap());
         drop(UnixListener::bind(beside.join("window-other-wgone.sock")).unwrap());
+        drop(UnixListener::bind(beside.join("window-daemon-other-wgone.sock")).unwrap());
         std::fs::write(beside.join("window-daemon-wnotes.sock"), "notes").unwrap();
         symlink("window-other-wgone.sock", beside.join("window-daemon-wlink.sock")).unwrap();
         live.replace(Some(UnixListener::bind(beside.join("window-daemon-wlive.sock")).unwrap()));
@@ -46,6 +47,7 @@ fn startup_removes_only_stale_window_sockets_for_its_daemon() {
     assert!(!beside.join("window-daemon-wgone.sock").exists(), "stale window socket survived");
     for kept in [
         "window-other-wgone.sock",
+        "window-daemon-other-wgone.sock",
         "window-daemon-wnotes.sock",
         "window-daemon-wlink.sock",
         "window-daemon-wlive.sock",

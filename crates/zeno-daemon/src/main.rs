@@ -398,14 +398,14 @@ fn sweep_window_sockets(socket: &Path) {
     let beside = socket.parent().filter(|path| !path.as_os_str().is_empty());
     let Ok(entries) = std::fs::read_dir(beside.unwrap_or(Path::new("."))) else { return };
     let Ok(probe) = UnixDatagram::unbound() else { return };
-    let prefix = format!("window-{install}-");
+    let prefix = format!("window-{install}");
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if !name
+        if name
             .to_str()
-            .and_then(|name| name.strip_prefix(&prefix))
             .and_then(|name| name.strip_suffix(".sock"))
-            .is_some_and(|window| !window.is_empty())
+            .and_then(|name| name.rsplit_once('-'))
+            .is_none_or(|(owner, window)| owner != prefix || window.is_empty())
         {
             continue;
         }
