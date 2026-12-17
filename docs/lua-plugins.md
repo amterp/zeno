@@ -1387,8 +1387,9 @@ publishing plugin is missing, disabled or has no listener. The home must still h
 and answer, and Zeno must still know the pane if the post named one.
 
 A post can wait for the pane's daemon or the conversation's home daemon. The pending intent
-appears in `zeno plugin status`. If either hop would drop tracking metadata, the intent is
-refused with `peer_too_old` before the post is written.
+appears in `zeno plugin status`. Tracked posts require protocol 1.21 on every hop to the home,
+even for notices without options. A daemon on 1.20 would lose the plugin's source. Zeno refuses
+the intent with `peer_too_old` before writing the post.
 
 `ui.banner` also creates a tracked post. During migration, a tracked answer reaches both
 `msg.answered` and any registered `banner.answered` listeners under one delivery mark. See
