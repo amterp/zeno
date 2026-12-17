@@ -1937,6 +1937,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
         wake_socket: None,
         pane: None,
         receives_at_work: None,
+        prompt_unreachable: None,
         state_since_ms: None,
         unread: Vec::new(),
     };

@@ -2214,6 +2214,9 @@ message MsgAnswer {
     optional bool receives_at_work = 8;
     // Since 1.20. When this daemon saw the current activity start.
     optional uint64 state_since_ms = 9;
+    // Since 1.26. Its prompt cannot be read and it has no other way to hear a post in the group.
+    // Absent on older peers, which are taken to be able to read the prompt.
+    optional bool prompt_unreachable = 10;
   }
 
   message Unread {

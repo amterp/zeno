@@ -333,6 +333,7 @@ pub struct Member {
     pub wake_socket: Option<String>,
     pub pane: Option<String>,
     pub receives_at_work: Option<bool>,
+    pub prompt_unreachable: Option<bool>,
     /// Each group where messages wait on it unread, and why it has not read them, as its host
     /// sees it; [`Messaging::who`] leaves this to the host.
     pub unread: Vec<Unread>,
@@ -2529,6 +2530,7 @@ impl<S: Store> Messaging<S> {
                 Member {
                     groups: self.memberships(&name),
                     receives_at_work: None,
+                    prompt_unreachable: None,
                     state_since_ms: None,
                     wake_socket: participant
                         .and_then(|participant| participant.wake_socket.as_ref())

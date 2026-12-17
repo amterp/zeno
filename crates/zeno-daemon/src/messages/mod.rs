@@ -1792,9 +1792,17 @@ impl Messages {
     fn unread(&mut self, members: &mut [zeno_msg::Member], group: Option<&str>, panes: &Panes) {
         let waiting = stalls::members(self, panes);
         let called = stalls::called(self, panes, &waiting);
+        let now_ms = now_ms();
         for member in members {
             if zeno_msg::split_machine(&member.name).is_none() {
-                member.receives_at_work = Some(self.service.hooked(&member.name, now_ms(), panes));
+                member.receives_at_work = Some(self.service.hooked(&member.name, now_ms, panes));
+                member.prompt_unreachable = Some(plugin_posts::prompt_unreachable(
+                    &self.service,
+                    panes,
+                    &member.name,
+                    group,
+                    now_ms,
+                ));
                 member.state_since_ms = member
                     .pane
                     .as_deref()
@@ -3738,6 +3746,7 @@ pub(super) fn member_of(member: zeno_msg::Member) -> msg_answer::Member {
         activity: activity_of(member.activity).into(),
         pane: member.pane,
         receives_at_work: member.receives_at_work,
+        prompt_unreachable: member.prompt_unreachable,
         state_since_ms: member.state_since_ms,
         unread: member
             .unread

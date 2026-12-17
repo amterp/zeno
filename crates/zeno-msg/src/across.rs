@@ -2162,6 +2162,7 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
                 member.activity = said.activity;
                 member.state_since_ms = said.state_since_ms;
                 member.receives_at_work = said.receives_at_work;
+                member.prompt_unreachable = said.prompt_unreachable;
                 member.pane.clone_from(&said.pane);
                 member.wake_socket.clone_from(&said.wake_socket);
                 member.unread.clone_from(&said.unread);

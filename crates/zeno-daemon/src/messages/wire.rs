@@ -301,6 +301,7 @@ fn member_from(member: msg_answer::Member) -> Member {
         wake_socket: member.wake_socket.as_deref().map(plain),
         pane: member.pane.as_deref().map(plain),
         receives_at_work: member.receives_at_work,
+        prompt_unreachable: member.prompt_unreachable,
         state_since_ms: member.state_since_ms,
         unread: member
             .unread

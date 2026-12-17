@@ -632,12 +632,15 @@ fn recipient_can_hear(
     if is_human(name) {
         return service.human_can_be_shown(panes);
     }
-    if remote.is_none() && prompt_unreadable(service, panes, name, group, now_ms) {
-        return false;
-    }
     let (activity, receives_at_work) = if let Some(remote) = remote {
+        if remote.liveness != zeno_msg::Liveness::Alive || remote.prompt_unreachable == Some(true) {
+            return false;
+        }
         (remote.activity, remote.receives_at_work == Some(true))
     } else {
+        if prompt_unreachable(service, panes, name, group, now_ms) {
+            return false;
+        }
         let activity = service.participant(name).and_then(|associated| panes.activity(associated));
         (activity, service.hooked(name, now_ms, panes))
     };
@@ -645,10 +648,8 @@ fn recipient_can_hear(
         || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
-/// Whether `name` is an agent here that Zeno has no way to tell of a post in `group`: it has no wake socket, no
-/// wait to answer and no hooks to read it at work, and it cannot be rung at a prompt Zeno does
-/// not read.
-fn prompt_unreadable(
+/// Whether an unreadable prompt leaves this agent with no way to hear a post in `group`.
+pub(super) fn prompt_unreachable(
     service: &zeno_msg::Messaging<super::store::Files>,
     panes: &Panes,
     name: &str,
@@ -717,7 +718,11 @@ pub(crate) fn tell_between(
         let service = &mut messages.service;
         let group = service.conversation_shared(&[to.clone(), helper.to_string()], &panes);
         let now_ms = clock::now_ms();
-        if !recipient_can_hear(service, &panes, &to, None, group.as_deref(), None, now_ms) {
+        let delivery = match group.as_deref() {
+            Some(group) => service.group_delivery(group),
+            None => Some(service.group_defaults().resolve(None).delivery),
+        };
+        if !recipient_can_hear(service, &panes, &to, None, group.as_deref(), delivery, now_ms) {
             return Said::Refused("recipient_busy");
         }
     }
@@ -767,8 +772,31 @@ fn tell_parent_elsewhere(
         if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
             let busy = match group {
-                Some(group) => super::busy::busy_there(shared, there, &group),
-                None => super::busy::first_notice_busy(shared, &parent, &machine),
+                Some(group) => super::busy::member_there(shared, there, &group).map(|member| {
+                    let panes = Panes::of(shared);
+                    let messages = shared.messages();
+                    let service = &messages.service;
+                    let delivery = service.group_delivery(&group);
+                    !recipient_can_hear(
+                        service,
+                        &panes,
+                        there,
+                        Some(&member),
+                        Some(&group),
+                        delivery,
+                        clock::now_ms(),
+                    )
+                }),
+                None => {
+                    let delivery =
+                        shared.messages().service.group_defaults().resolve(None).delivery;
+                    super::busy::first_notice_busy(
+                        shared,
+                        &parent,
+                        &machine,
+                        delivery == Delivery::Now,
+                    )
+                }
             };
             match busy {
                 Some(false) => {}
