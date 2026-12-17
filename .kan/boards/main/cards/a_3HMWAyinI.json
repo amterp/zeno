@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-canvas-document",
   "alias_explicit": false,
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HyQoNgdP",
@@ -15,19 +15,26 @@
       "body": "2026-12-16 backlog audit (owner-authorized): approved, as the simple answer only: raise the canvas document limit from 4 MiB to 12 MiB, which fits the 16 MiB message between daemons. The owner hit the limit twice with a 5.3 MB page. Keep the Lua call limit where it is unless it shares the constant, and update every place that states 4 MiB (canvas.rs, the Lua reference, docs). Streaming reads and writes in chunks is not approved here.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476204644
+    },
+    {
+      "id": "c_3IkumoA3c",
+      "body": "Implemented in 1cc527874 (Claude opus medium; independent Codex gpt-6.2-sol high review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797481139222
     }
   ],
   "created_at_millis": 1797275231254,
   "creator": "Alexander Terp",
   "description": "A self-contained HTML page can pass the 4 MiB limit on a canvas document: a 3D G-code preview the owner wanted beside an agent was 5.3 MB. A URL canvas has no such limit, so serving the page from localhost and opening its address works, but that takes a server kept running and the canvas does not survive it.\n\nDecide between a higher limit and leaving it. The limit protects the daemon, which keeps each document in memory and on disk, and the links between daemons, which carry a canvas in one message of at most 16 MiB. A limit of 12 MiB would fit that, if a page per pane at that size is acceptable in memory and at each save.\n\nRaised from a question asked for the owner on 2026-12-14.",
   "id": "a_3HMWAyinI",
-  "position": "Zq",
+  "position": "Yvx",
   "provenance": "approved",
   "title": "A canvas document over 4 MiB is refused",
   "type": "enhancement",
-  "updated_at_millis": 1797476204644,
+  "updated_at_millis": 1797481139706,
   "history": [
     {"field":"column","value":"ideas","at":1797275231254},
-    {"field":"column","value":"next","at":1797476204478}
+    {"field":"column","value":"next","at":1797476204478},
+    {"field":"column","value":"review","at":1797481139706}
   ]
 }

@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "api-announce-a",
   "alias_explicit": false,
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqLgho9",
       "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - a defect report from the phone client, possibly already fixed: crates/zeno-daemon/src/api/linked.rs publishes MachineChanged on Topic::Machines when a linked machine's identity first arrives (since 7bd7b9890, the day this was filed). First write the test: subscribe to machines, then link a machine, and expect its event. If it passes, land the test and move this to review; if not, fix it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476202082
+    },
+    {
+      "id": "c_3IkuoAguR",
+      "body": "Verified already fixed by 7bd7b9890; added regression test in 9a751b1d3 (Claude opus medium; independent Codex gpt-6.2-sol high review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797481140061
     }
   ],
   "created_at_millis": 1796223216499,
   "creator": "Alexander Terp",
   "description": "The phone client found (2026-12-02) that TOPIC_MACHINES sends no event, so a machine linked after a client subscribes has no name until the next snapshot, and its panes read with machine ''. Related to MIP-10 stage 3a (a_2q47TGEHt).",
   "id": "a_3AF6T5jQZ",
-  "position": "Zw",
+  "position": "Yvw",
   "provenance": "agent-approved",
   "title": "API: announce a machine linked mid-subscription in the machines topic",
   "type": "enhancement",
-  "updated_at_millis": 1797476202082,
+  "updated_at_millis": 1797481140643,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796223216499},
-    {"field":"column","value":"next","at":1797476201922}
+    {"field":"column","value":"next","at":1797476201922},
+    {"field":"column","value":"review","at":1797481140643}
   ]
 }
