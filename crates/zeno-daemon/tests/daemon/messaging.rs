@@ -1046,7 +1046,10 @@ fn human_notice(window: &mut Control) -> msg_answer::Notice {
     loop {
         match window.next_event().event {
             Some(proto::event::Event::HumanNotice(notice)) => return notice,
-            Some(proto::event::Event::MessagingChanged(_)) => {}
+            Some(
+                proto::event::Event::MessagingChanged(_)
+                | proto::event::Event::PluginActionsChanged(_),
+            ) => {}
             other => panic!("expected what waits for the human, got {other:?}"),
         }
     }
