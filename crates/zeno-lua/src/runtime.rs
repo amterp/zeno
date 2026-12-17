@@ -2478,6 +2478,7 @@ impl Runtime {
         except: Option<&PluginId>,
         notify_watches: bool,
     ) -> Delivered {
+        let is_answer = matches!(observation.kind, Kind::MsgAnswered | Kind::BannerAnswered);
         let subject_pane = match &observation.subject {
             Subject::Pane(pane) => Some(pane.as_str()),
             _ => None,
@@ -2519,7 +2520,7 @@ impl Runtime {
                         continue;
                     }
                     if listener.breaker.is_disabled() {
-                        total.breaker_open = true;
+                        total.breaker_open |= is_answer;
                         continue;
                     }
                     if turned_off {
@@ -2536,7 +2537,7 @@ impl Runtime {
                 let event = match event_table(&self.slots[index], observation) {
                     Ok(event) => event,
                     Err(error) => {
-                        total.failed += 1;
+                        total.failed += usize::from(is_answer);
                         self.failed_outside_a_handler(index, &error);
                         break;
                     }
