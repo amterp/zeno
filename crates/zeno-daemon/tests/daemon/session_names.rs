@@ -5,7 +5,9 @@
 //! harness calls its session reaches the daemon as a report, as Claude Code's statusline sends
 //! it.
 
+use std::io::Write as _;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crate::persistence::{record, stop, until_restored, until_saved};
@@ -27,6 +29,49 @@ const LINE_TYPED: &str = r#""event":"plugin.line.typed""#;
 /// A Return queued for a line left in the prompt.
 const LEFT_RETURN_QUEUED: &str = r#""event":"msg.line.left_return_queued""#;
 const LEFT_UNSENT: &str = r#""event":"msg.line.left_unsent""#;
+
+#[test]
+fn claude_statusline_preserves_who_chose_each_recorded_title() {
+    let corpus = include_str!("../../../../corpus/claude-code-2.1.351/session-titles.jsonl");
+    let statusline =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin/statusline.sh");
+    let mut pane = Pane::named(None);
+    let transcript = pane.daemon.root().join("title.jsonl");
+    let mut written = String::new();
+    for (line, key, from_session) in corpus
+        .lines()
+        .zip([("aiTitle", true), ("customTitle", false)])
+        .map(|(line, (key, from_session))| (line, key, from_session))
+    {
+        let record: serde_json::Value = serde_json::from_str(line).unwrap();
+        let title = record[key].as_str().unwrap();
+        written.push_str(line);
+        written.push('\n');
+        std::fs::write(&transcript, &written).unwrap();
+        let input = serde_json::json!({
+            "session_name": title,
+            "session_id": record["sessionId"],
+            "transcript_path": transcript
+        });
+        let mut script = Command::new("/bin/sh")
+            .args([statusline, "/bin/cat"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
+            .env("ZENO_DAEMON_SOCKET", pane.daemon.socket_path())
+            .env("ZENO_PANE", "p1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        write!(script.stdin.take().unwrap(), "{input}").unwrap();
+        assert!(script.wait().unwrap().success());
+        until_some("the statusline's name in the pane", || {
+            (pane.label().as_deref() == Some(title)).then_some(())
+        });
+        assert_eq!(pane.name_is_from_session(), from_session, "{title}");
+    }
+}
 
 struct Pane {
     daemon: Daemon,
