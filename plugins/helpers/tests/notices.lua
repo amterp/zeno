@@ -234,6 +234,20 @@ t.case("a declared wait is reported once per declaration through handoff", funct
   parent_notice(pane)
 end)
 
+t.case("a helper woken from its declared wait is not reported while it works", function()
+  local pane = helper()
+  declare(pane, "the gate")
+  t.advance("5m")
+  work(pane, 2, "message")
+  t.advance("45m")
+  state(pane, "waiting")
+  t.advance("9m")
+  t.expect_no_intent()
+  t.advance("1m")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("had been waiting on the gate for 10 minutes", 1, true), asked.body)
+end)
+
 t.case("an expired wait explains an unreported turn", function()
   local pane = helper()
   work(pane, 1)

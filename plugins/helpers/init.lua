@@ -184,14 +184,22 @@ local function need(pane, now_ms)
   elseif pane.state == "waiting" and wait then
     -- As today: a declared wait, unless nothing but its own limit ends it.
     if wait.source == "declared" and (wait.ends_on or not wait.limit_ms) then
+      -- A wake does not end the wait, but the turn it began was work, not waiting: count from
+      -- when the helper stopped.
+      local since_ms = wait.since_ms
+      local turn = pane.turn
+      if turn and turn.since_ms and turn.since_ms > since_ms and pane.state_since_ms then
+        since_ms = math.max(since_ms, pane.state_since_ms)
+      end
       -- A deadline is when the helper said to worry. Zeno ends the wait there and wakes the
       -- helper itself, so its parent hears only of a wait still standing a settle later.
       if wait.deadline_ms then
         return { kind = "waiting", episode = wait.number, guard = { "wait" },
-                 since_ms = wait.since_ms, from_ms = wait.deadline_ms, after = "settle" }
+                 since_ms = since_ms, from_ms = math.max(since_ms, wait.deadline_ms),
+                 after = "settle" }
       end
       return { kind = "waiting", episode = wait.number, guard = { "wait" },
-               since_ms = wait.since_ms, from_ms = wait.since_ms, after = "wait_after" }
+               since_ms = since_ms, from_ms = since_ms, after = "wait_after" }
     end
   elseif pane.rest and pane.work and not pane.work.reported then
     -- A parent told that the wait ran long is not told again when it runs out.

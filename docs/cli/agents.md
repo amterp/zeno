@@ -838,11 +838,12 @@ for at most 10 minutes after it went idle, and while its screen shows it waiting
 tasks, as Antigravity's task panel does, it reads as waiting. A declared wait that lasts 10 minutes
 is noticed once, naming what it waits on and how to inspect the helper. The wait stays active:
 a long build may still be progressing. This includes waits on a process or another sender and
-plain waits a harness's jobs are expected to end. An unrelated wake or compaction does not
-restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
-expire earlier and use the expiry notice below. A wait given a deadline with `--until-time` is
-the helper saying when to worry: Zeno ends it and wakes the helper there, so its parent hears of
-it only if it still stands 10 seconds past the deadline.
+plain waits a harness's jobs are expected to end. A wake or compaction does not end the wait,
+but a helper that works through a turn begun after it is not waiting while it works: its 10
+minutes count from when it last stopped. Explicitly declaring a replacement wait restarts them
+too. A limited wait can expire earlier and use the expiry notice below. A wait given a deadline
+with `--until-time` is the helper saying when to worry: Zeno ends it and wakes the helper there,
+so its parent hears of it only if it still stands 10 seconds past the deadline.
 
 A helper whose agent crashed (`zeno docs window`) is told to its parent once, 10 seconds after
 the crash. The notice gives the exit status and signal, the path to a macOS crash report or a systemd
