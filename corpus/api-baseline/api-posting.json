@@ -34,7 +34,7 @@
                   "correlation": "2",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "go ahead", "via": "lookout"}}
                   }
                 }
               },
@@ -91,7 +91,7 @@
                   "source": "*",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "go ahead", "via": "lookout"}}
                   }
                 }
               }
@@ -143,7 +143,7 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "go ahead", "via": "lookout"}}
                     ]
                   }
                 }
@@ -212,8 +212,8 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}},
-                      {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "another-program"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "go ahead", "via": "lookout"}},
+                      {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "go ahead", "via": "another-program"}}
                     ]
                   }
                 }
@@ -307,7 +307,7 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "Ship?", "options": ["Yes", "No"], "via": "lookout", "recommended": "No"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "Ship?", "options": ["Yes", "No"], "via": "lookout", "recommended": "No"}
                       }
                     ]
                   }
@@ -355,12 +355,12 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
                         "atMs": "*",
-                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "Answer: Yes", "answering": {"question": "4", "answer": "Yes"}}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "Answer: Yes", "answering": {"question": "4", "answer": "Yes"}}
                       }
                     ]
                   }
@@ -407,7 +407,7 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
@@ -415,6 +415,8 @@
                         "post": {
                           "delivery": "DELIVERY_NOW", "override": false, "author": "@human",
                           "to": ["a"],
+                          "authorParticipant": {"name": "@human", "daemon": "$daemon"},
+                          "toParticipants": [{"name": "a", "daemon": "$daemon"}],
                           "body": "Answer: Yes\n\nship it today",
                           "answering": {"question": "4", "answer": "Yes"},
                           "via": "lookout"
@@ -480,7 +482,7 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
@@ -488,6 +490,8 @@
                         "post": {
                           "delivery": "DELIVERY_NOW", "override": false, "author": "@human",
                           "to": ["a"],
+                          "authorParticipant": {"name": "@human", "daemon": "$daemon"},
+                          "toParticipants": [{"name": "a", "daemon": "$daemon"}],
                           "body": "Answer: not until the tests pass",
                           "answering": {"question": "4"},
                           "via": "lookout"
@@ -531,7 +535,7 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "done", "via": "lookout"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "done", "via": "lookout"}}
                     ]
                   }
                 }
@@ -596,7 +600,7 @@
                   "outcome": "OUTCOME_DONE",
                   "page": {
                     "group": "g",
-                    "entries": [{"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"]}}]
+                    "entries": [{"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "Ship?", "options": ["Yes", "No"]}}]
                   }
                 }
               }
@@ -630,9 +634,9 @@
             "as": "lookout",
             "read": 4,
             "heard": [
-              {"event": {"epoch": "$epoch", "number": "1", "source": "*", "logged": {"group": "g", "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "one"}}}}},
-              {"event": {"epoch": "$epoch", "number": "2", "source": "*", "unread": {"group": "g", "place": "2", "count": "1", "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}}},
-              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "two"}}}}},
+              {"event": {"epoch": "$epoch", "number": "1", "source": "*", "logged": {"group": "g", "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "one"}}}}},
+              {"event": {"epoch": "$epoch", "number": "2", "source": "*", "unread": {"group": "g", "place": "2", "count": "1", "waiting": [{"number": "4", "atMs": "*", "author": "a", "authorParticipant": {"name": "a", "daemon": "$daemon"}, "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}}},
+              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "two"}}}}},
               {
                 "event": {
                   "epoch": "$epoch",
@@ -642,7 +646,7 @@
                     "group": "g",
                     "place": "2",
                     "count": "2",
-                    "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}, {"number": "5", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]
+                    "waiting": [{"number": "4", "atMs": "*", "author": "a", "authorParticipant": {"name": "a", "daemon": "$daemon"}, "addressed": true, "delivery": "DELIVERY_NOW", "override": false}, {"number": "5", "atMs": "*", "author": "a", "authorParticipant": {"name": "a", "daemon": "$daemon"}, "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]
                   }
                 }
               }
@@ -658,7 +662,7 @@
                   "number": "5",
                   "source": "*",
                   "correlation": "2",
-                  "unread": {"group": "g", "place": "4", "count": "1", "waiting": [{"number": "5", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}
+                  "unread": {"group": "g", "place": "4", "count": "1", "waiting": [{"number": "5", "atMs": "*", "author": "a", "authorParticipant": {"name": "a", "daemon": "$daemon"}, "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}
                 }
               },
               {"answer": {"correlation": "2", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "5"}}

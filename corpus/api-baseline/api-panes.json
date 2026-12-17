@@ -197,7 +197,8 @@
                   "source": "*",
                   "paneClosed": {
                     "pane": "p1",
-                    "reopenable": true
+                    "reopenable": true,
+                    "reason": "requested"
                   }
                 }
               }
@@ -949,7 +950,7 @@
                   "number": "2",
                   "source": "$here",
                   "correlation": "3",
-                  "paneClosed": {"pane": "c1", "reopenable": true}
+                  "paneClosed": {"pane": "c1", "reopenable": true, "reason": "requested"}
                 }
               },
               {
