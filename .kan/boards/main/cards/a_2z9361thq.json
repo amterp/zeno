@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqL0gJv",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - a defect: a pane closed from another machine by the agent waiting on it is still reported as a stall, because Close.by is a pane id only the closing machine can resolve. Carry the closer's messaging identity across the link, as the card says. Shares the peer wire with a_3D0h044cB, a_2xjwSN1CQ and a_2x2j6oIHf: one builder, one protocol minor.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476201663
+    },
+    {
+      "id": "c_3IjeLKQTD",
+      "body": "Implemented in c74376417, 674513068, 7749750fe (Codex gpt-6.2-sol high; independent Claude Opus medium review caught canvas lock ordering, fixed and re-reviewed clean; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478123869
     }
   ],
   "created_at_millis": 1794583390240,
   "creator": "Alexander Terp",
   "description": "Close.by is a pane id from the closing machine, and the other machine's daemon cannot resolve it to that machine's participant (name@lap), so the stall watch's 'closed by its sender' suppression never applies across machines. Found in review of the Close.by change on 2026-11-13. Fixing it means carrying the closer's messaging identity across the link.",
   "id": "a_2z9361thq",
-  "position": "Zx",
+  "position": "Yw8",
   "provenance": "approved",
   "title": "A pane closed from another machine by the agent waiting on it is still reported as a stall",
   "type": "bug",
-  "updated_at_millis": 1797476201663,
+  "updated_at_millis": 1797478124350,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794583390240},
-    {"field":"column","value":"next","at":1797476201500}
+    {"field":"column","value":"next","at":1797476201500},
+    {"field":"column","value":"review","at":1797478124350}
   ]
 }

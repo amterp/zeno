@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_2x2zyJvGs",
@@ -24,24 +24,31 @@
       "body": "2026-12-16 backlog audit (owner-authorized): approved, settling the open choice as push: Zeno wakes rather than polls, so the daemon that owns a pane tells linked daemons when it closes, and a wait declared with --until-message-from that pane ends quietly there as it does locally. A lost link falls back to the 10-minute carry as today. Peer wire: build with a_3D0h044cB, a_2z9361thq and a_2xjwSN1CQ.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476199995
+    },
+    {
+      "id": "c_3IjeMbBnt",
+      "body": "Implemented in c22760adc, ff69cfddb, 7749750fe, 6bd1be6fd (additive daemon protocol 1.26 PeerSenderClosed; Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478124653
     }
   ],
   "created_at_millis": 1794272795532,
   "creator": "Alexander Terp",
   "description": "Since 7def06ab, `report --waiting ... --until-message-from \u003cpane\u003e` ends quietly when that pane closes, but only for a sender on the waiting pane's own daemon. A sender pane on a linked machine (a laptop worker waiting on a devenv reviewer, or the reverse) closing is not seen by the daemon holding the wait, so the wait stands until the 10-minute carry runs out, with the same false 'still waiting' notice to the maker that a_2x1XwUfGo fixed locally. Worth doing if cross-machine reviewers become common.",
   "id": "a_2x2j6oIHf",
-  "position": "YzF",
+  "position": "Yw7",
   "provenance": "approved",
   "related": [
     "a_2x1XwUfGo"
   ],
   "title": "A wait on a message from a pane on a linked machine does not end when that pane closes",
   "type": "bug",
-  "updated_at_millis": 1797476199995,
+  "updated_at_millis": 1797478125159,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794272795532},
     {"field":"column","value":"uncommitted","at":1794273443989},
     {"field":"column","value":"backlog-lo","at":1794368030932},
-    {"field":"column","value":"backlog-hi","at":1797476199832}
+    {"field":"column","value":"backlog-hi","at":1797476199832},
+    {"field":"column","value":"review","at":1797478125159}
   ]
 }

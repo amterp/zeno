@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqIyBS5",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - small parity fix: the peer Member says whether its hooks fetch messages mid-turn, so a hooked maker on another machine is told mid-turn like a local one. One optional field, absent read as 'does not'. Build with a_3D0h044cB's field in the same protocol minor.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476200409
+    },
+    {
+      "id": "c_3IjeKBJpA",
+      "body": "Implemented in 31dd1fe76, 7749750fe, 6bd1be6fd (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797478123150
     }
   ],
   "created_at_millis": 1794375789661,
   "creator": "Alexander Terp",
   "description": "Raised 2026-11-10 from the linked-pair notice fix (8f4a5f4b). A maker on another machine counts as busy whatever its hooks do, because the peer Member does not say whether its hooks fetch messages mid-turn, so a hooked maker elsewhere is told at its turn's end where a local one is told mid-turn. Needs a daemon protocol addition.",
   "id": "a_2xjwSN1CQ",
-  "position": "YzE",
+  "position": "Yw9",
   "provenance": "approved",
   "title": "Say over the peer link whether a member's hooks fetch messages mid-turn",
   "type": "enhancement",
-  "updated_at_millis": 1797476200409,
+  "updated_at_millis": 1797478123570,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794375789661},
-    {"field":"column","value":"backlog-hi","at":1797476200247}
+    {"field":"column","value":"backlog-hi","at":1797476200247},
+    {"field":"column","value":"review","at":1797478123570}
   ]
 }
