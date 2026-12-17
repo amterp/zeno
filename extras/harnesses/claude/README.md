@@ -153,15 +153,17 @@ the statusline, so `refreshInterval` is what brings the new name to the pane wit
 without it, the pane takes it at the session's next message. Renaming the pane renames the
 session either way (`zeno docs harnesses`).
 
+The adapter checks Claude Code's title records to identify a name you chose with `/rename`.
+Clients that hide automatic session titles can still show names you chose.
+
 It also sends the session's id, as the session the context and cost belong to. `/clear` starts a
 session with a new id whose JSON holds no context until its first message, so the pane forgets
 the last session's context and cost rather than keeping them. That id does not change what
 `zeno pane restart` resumes, which is the session the plugin's SessionStart hook reports.
 
-Your command gets the same JSON on stdin it always did. The report needs nothing installed:
-`zeno-daemon report` reads Claude Code's JSON itself. With nothing after it, `statusline.sh`
-draws the model and how full the context is, and that needs `jq`, which macOS ships in `/usr/bin`
-and a Linux devenv may not.
+Your command gets the same JSON on stdin it always did. The report uses standard shell tools
+such as `awk` and `tail`. With nothing after it, `statusline.sh` draws the model and how full the
+context is. That needs `jq`, which macOS ships in `/usr/bin` and a Linux devenv may not.
 
 ## Messages through hooks
 

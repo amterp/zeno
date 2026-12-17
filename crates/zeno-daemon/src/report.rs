@@ -8,11 +8,9 @@
 //! the daemon did not take the report, or `--read-messages` read a message to print.
 
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::io::Read;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, mpsc};
@@ -26,11 +24,6 @@ use crate::session::HANDING_OVER;
 
 /// The most JSON `--from` reads from stdin. A statusline's or a hook's input is a few kilobytes.
 const STDIN_BYTES: u64 = 1 << 20;
-
-/// Recent title records are read by the reporting process so file I/O stays off the daemon lock.
-const CLAUDE_TRANSCRIPT_TAIL_BYTES: u64 = 64 << 10;
-const CLAUDE_TITLE_FILE_BYTES: u64 = 4 << 10;
-pub(crate) const CLAUDE_CUSTOM_TITLE: &str = "claude_custom_title";
 
 /// The most JSON `--unless` alone reads from stdin, where it fills nothing into the report. A
 /// tool-call hook's input carries the tool's whole input and result, which a large file read or
@@ -514,81 +507,18 @@ fn parse(
     derive_context_used(&mut report);
     validate(&report)?;
     let reading = reading(read_messages, print_as, &report.harness)?;
-    report.facts = facts;
-    add_claude_title_evidence(&mut report, transcript_path.as_deref());
     if let (Some(session_id), Some(path), Some(directory)) =
         (report.session.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
     {
         report.session_transcript =
             Some(proto::SessionTranscript { session_id: session_id.clone(), path, directory });
     }
+    report.facts = facts;
     // Distinguish unset from present-but-empty: an empty ZENO_PANE_TOKEN is sent as Some("") so
     // the protocol check and daemon refuse it rather than silently falling back to ZENO_PANE.
     report.token = token.or_else(|| environment("ZENO_PANE_TOKEN"));
     report.pane = resolve_pane(pane, environment("ZENO_PANE"), report.token.is_some())?;
     Ok(Parsed::Report { report: Box::new(report), reading })
-}
-
-fn add_claude_title_evidence(report: &mut pane_request::Report, transcript_path: Option<&str>) {
-    if report.harness == "claude"
-        && let (Some(title), Some(session), Some(path)) = (
-            report.session_name.as_deref().filter(|title| !title.is_empty()),
-            report.context_session.as_deref(),
-            transcript_path,
-        )
-        && claude_custom_title(Path::new(path), session, title) == Some(true)
-    {
-        report.facts.insert(CLAUDE_CUSTOM_TITLE.to_string(), title.to_string());
-    }
-}
-
-fn claude_custom_title(path: &Path, session: &str, title: &str) -> Option<bool> {
-    if !path.is_absolute() || path.extension()?.to_str()? != "jsonl" {
-        return None;
-    }
-    // Current Claude Code keeps the custom title beside the transcript. It can outlive the
-    // transcript's recent lines, for example when a long session is resumed in a fresh pane.
-    if path.file_stem().and_then(|stem| stem.to_str()) == Some(session)
-        && read_custom_title(&path.with_extension("").join("custom-title.json"), title)
-    {
-        return Some(true);
-    }
-    let (mut file, size_bytes) = open_title_file(path)?;
-    let start_bytes = size_bytes.saturating_sub(CLAUDE_TRANSCRIPT_TAIL_BYTES);
-    file.seek(SeekFrom::Start(start_bytes)).ok()?;
-    let mut tail = Vec::new();
-    file.take(CLAUDE_TRANSCRIPT_TAIL_BYTES).read_to_end(&mut tail).ok()?;
-    tail.rsplit(|&byte| byte == b'\n').find_map(|line| {
-        let line = std::str::from_utf8(line).ok()?;
-        if !line.contains("\"custom-title\"") && !line.contains("\"ai-title\"") {
-            return None;
-        }
-        let record: serde_json::Value = serde_json::from_str(line).ok()?;
-        if record["sessionId"].as_str()? != session {
-            return None;
-        }
-        match record["type"].as_str()? {
-            "custom-title" if record["customTitle"].as_str()? == title => Some(true),
-            "ai-title" if record["aiTitle"].as_str()? == title => Some(false),
-            _ => None,
-        }
-    })
-}
-
-fn read_custom_title(path: &Path, title: &str) -> bool {
-    let Some((file, size_bytes)) = open_title_file(path) else { return false };
-    if size_bytes > CLAUDE_TITLE_FILE_BYTES {
-        return false;
-    }
-    let record =
-        serde_json::from_reader::<_, serde_json::Value>(file.take(CLAUDE_TITLE_FILE_BYTES));
-    record.is_ok_and(|record| record["by"] == "user" && record["customTitle"] == title)
-}
-
-fn open_title_file(path: &Path) -> Option<(File, u64)> {
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
-    let metadata = file.metadata().ok()?;
-    metadata.is_file().then_some((file, metadata.len()))
 }
 
 /// What `--read-messages` and `--print-as` ask to read after a report by `agent`, if anything.
@@ -1023,7 +953,7 @@ fn fit_wait_senders(
 }
 
 fn send(
-    socket: &Path,
+    socket: &std::path::Path,
     mut report: pane_request::Report,
     reading: Option<&Reading>,
     race: &Race,

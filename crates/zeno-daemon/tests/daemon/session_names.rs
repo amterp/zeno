@@ -36,7 +36,7 @@ const CLAUDE_TITLE_RECORDS: &str =
 #[test]
 fn claude_statusline_preserves_who_chose_each_recorded_title() {
     let mut pane = Pane::named(None);
-    let transcript = pane.daemon.root().join("title.jsonl");
+    let transcript = pane.daemon.root().join("Claude's title.jsonl");
     let mut written = String::new();
     for (line, (key, from_session)) in
         CLAUDE_TITLE_RECORDS.lines().zip([("aiTitle", true), ("customTitle", false)])

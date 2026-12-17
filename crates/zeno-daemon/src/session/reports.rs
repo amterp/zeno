@@ -468,7 +468,8 @@ impl Session {
         }
         let agent = std::mem::take(&mut report.harness);
         let mut session_name = report.session_name.take();
-        let custom_title = report.facts.remove(crate::report::CLAUDE_CUSTOM_TITLE);
+        let name_chosen =
+            report.facts.remove("session_name_user_chosen").as_deref() == Some("true");
         if session_name.is_some() && agent.is_empty() {
             return Reply::refused("a session's name needs the name of the agent reporting it");
         }
@@ -580,7 +581,7 @@ impl Session {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
         self.adapter_resume_precedence(index, &agent, from_adapter);
-        let label_from = if custom_title.is_some() && custom_title == session_name {
+        let label_from = if name_chosen {
             super::panes::LabelFrom::Given
         } else {
             super::panes::LabelFrom::Session
