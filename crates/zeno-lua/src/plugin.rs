@@ -477,10 +477,14 @@ pub(crate) struct Shared {
     workstation: bool,
     pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
     identity: PluginIdentity,
+    pub(crate) overlay_owner: zeno_core::overlay::Owner,
+    pub(crate) overlay_removals: Mutex<Option<Vec<String>>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
 }
+
+static OVERLAY_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// How much of what a script printed is kept for its caller.
 pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
@@ -540,12 +544,21 @@ impl Shared {
             emitted: Vec::new(),
         };
         let identity = source.identity();
+        let overlay_owner = zeno_core::overlay::Owner {
+            identity: zeno_core::overlay::Identity::Plugin {
+                name: identity.name.to_string(),
+                source: identity.source.clone(),
+            },
+            epoch: OVERLAY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        };
         Shared {
             env,
             source,
             workstation,
             reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
             identity,
+            overlay_owner,
+            overlay_removals: Mutex::new(None),
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -1337,6 +1350,14 @@ fn function_arg(what: &str, value: Value) -> mlua::Result<Function> {
             "{what}: expected a function, and was given a {}",
             other.type_name()
         ))),
+    }
+}
+
+fn overlay_handler(shared: &Shared) -> mlua::Result<()> {
+    if matches!(shared.state().phase, Phase::Handling | Phase::Reconfiguring) {
+        Ok(())
+    } else {
+        Err(wrong("publish and respond to overlays from a handler"))
     }
 }
 
@@ -2411,6 +2432,64 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             }
             state.actions.push(Action { spec, at: caller(lua), func, breaker: Breaker::default() });
             Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "put_overlay",
+        located(lua, move |_, (key, value): (String, Value)| {
+            overlay_handler(&this)?;
+            let spec = json_arg("ui.overlay", &value)?;
+            let Ok(draft) = serde_json::from_value(spec) else {
+                return Ok((None, "invalid".to_string()));
+            };
+            Ok(
+                match this.env.host().put_overlay(
+                    &this.overlay_owner,
+                    this.workstation,
+                    &key,
+                    draft,
+                ) {
+                    Ok((generation, handle)) => (Some(generation), handle),
+                    Err(error) => (None, error.code.name().to_string()),
+                },
+            )
+        })?,
+    )?;
+    let this = Arc::clone(shared);
+    raw.set(
+        "remove_overlay",
+        located(lua, move |_, key: String| {
+            overlay_handler(&this)?;
+            let mut removing =
+                this.overlay_removals.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(deferred) = removing.as_mut() {
+                if !deferred.contains(&key) {
+                    deferred.push(key);
+                }
+            } else {
+                this.env.host().remove_overlay(&this.overlay_owner, &key);
+            }
+            Ok(true)
+        })?,
+    )?;
+    let this = Arc::clone(shared);
+    raw.set(
+        "respond_overlay",
+        located(lua, move |_, (handle, generation, button): (String, u64, String)| {
+            overlay_handler(&this)?;
+            Ok(
+                match this.env.host().respond_overlay(
+                    this.workstation,
+                    &handle,
+                    generation,
+                    &button,
+                ) {
+                    Ok(()) => (Some(true), None),
+                    Err(error) => (None, Some(error.code.name())),
+                },
+            )
         })?,
     )?;
 

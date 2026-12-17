@@ -188,9 +188,20 @@ fn plugin_link_rule(rule: proto::PluginLinkRule) -> Result<PluginLinkRule, Strin
         Some(proto::plugin_link_rule::Target::Action(action)) => (None, Some(action)),
         None => (None, None),
     };
-    let spec = LinkRule::new(rule.pattern, url, action, rule.preview).map_err(|why| {
+    let mut spec = LinkRule::new(rule.pattern, url, action, rule.preview).map_err(|why| {
         format!("Plugin `{}` link rule `{}` is invalid ({why}).", rule.plugin, rule.id)
     })?;
+    if let Some(preview) = &rule.overlay_preview {
+        use zeno_core::overlay::{self, Context, Limits, Scope};
+        let context = Context {
+            scope: Scope::LinkRule,
+            features: overlay::RUNTIME,
+            limits: &Limits::default(),
+        };
+        let draft = proto::overlay::link_preview_draft(preview);
+        spec.overlay =
+            Some(overlay::validate_link_preview(&draft, &context).map_err(|why| why.reason)?);
+    }
     Ok(PluginLinkRule {
         plugin: rule.plugin,
         layer,

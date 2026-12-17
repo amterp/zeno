@@ -7,13 +7,7 @@
 # Welcome leaves them out and the daemon refuses the requests as unsupported, so a client never
 # finds them advertised and then refused. The change that serves one removes it here.
 
-unserved = [
-  "ui.put_overlay",
-  "ui.remove_overlay",
-  "ui.respond",
-  "ui.ack_submission",
-  "ui.overlays",
-]
+unserved = []
 
 [[fields]]
 field = "zeno.api.PaneDecoration.color"

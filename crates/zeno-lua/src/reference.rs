@@ -29,6 +29,9 @@ macro_rules! items {
 }
 
 const FUNCTIONS: &[Item] = items![
+    V08 "ui.overlay" "(key, spec)" "Publish or replace an overlay from a handler. Returns its generation and private response handle, or nil and a reason.";
+    V08 "ui.remove_overlay" "(key)" "Withdraw this load's overlay under key, if present.";
+    V08 "ui.respond" "(handle, generation, button)" "Press a button from a workstation handler using a publisher's response handle. Returns true, or nil and a reason.";
     V01 "zeno.api_version" "" "Version of the Lua API.";
     V01 "zeno.plugin" "" "This plugin's name, version and source.";
     V01 "zeno.config" "" "Settings resolved for this plugin.";
@@ -159,6 +162,9 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.expect_intent" "{...}" "The next thing the plugin asked for must have these fields. Returns all of its fields.";
     V01 "t.expect_no_intent" "()" "The plugin asked for nothing and cancelled nothing since the last assertion.";
     V02 "t.expect_cancel" "(operation)" "The next operation the plugin cancelled must be this one. Forgetting an in-flight operation counts as a cancel.";
+    V08 "t.overlays" "()" "Read the live publications with their plugin, key, generation and spec.";
+    V08 "t.overlay_action" "(key, button)" "Press a button on a live overlay as a person at the window.";
+    V08 "t.overlay_feedback" "(key, fields)" "Report a presentation change or a response for a live overlay. An optional generation must match the live publication.";
     V08 "t.canvas_events" "()" "Read the canvas events the plugin emitted so far, in order, as `{ pane, name, data }` records. Give `t.pane` a `canvas = { kind = \"html\" }` fixture.";
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
     V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
@@ -372,6 +378,7 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
 /// Events newer than the first Lua API release.
 const EVENT_SINCE: &[(&str, &str)] = &[
     ("msg.answered", V08),
+    ("ui.feedback", V08),
     ("pane.parent", V03),
     ("window.opened", V05),
     ("window.closed", V05),

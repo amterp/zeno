@@ -114,7 +114,14 @@ pub struct Features(u32);
 
 /// What this build serves. Each feature joins once the work that serves it end to end has
 /// landed, so nothing is advertised that would be refused or drawn in part.
-pub const RUNTIME: Features = Features::NONE;
+pub const RUNTIME: Features = Features::NONE
+    .with(Feature::Placement)
+    .with(Feature::Stacks)
+    .with(Feature::Expiry)
+    .with(Feature::Markdown)
+    .with(Feature::Actions)
+    .with(Feature::Emphasis)
+    .with(Feature::LinkPreviews);
 
 impl Features {
     pub const NONE: Features = Features(0);
@@ -265,8 +272,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn this_build_advertises_nothing_until_a_track_serves_it() {
-        assert!(RUNTIME.is_empty(), "advertised {}", RUNTIME.names());
+    fn this_build_advertises_the_first_phase() {
+        assert_eq!(RUNTIME, Features::through(Phase::Overlays));
     }
 
     #[test]

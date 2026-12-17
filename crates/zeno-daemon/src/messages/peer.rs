@@ -702,9 +702,11 @@ fn dial(socket: &str, introduce: proto::Introduce) -> Result<Dialed, String> {
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;
+    let welcome_features = zeno_core::overlay::Features::from_wire(&welcome.overlay_features);
+    let overlays = overlay_features(&theirs).negotiate(welcome_features);
     log::debug(
         "msg.peer.introduced",
-        fields! { "machine" => peer.name, "calls_itself" => theirs.name },
+        fields! { "machine" => peer.name, "calls_itself" => theirs.name, "overlay_features" => overlays.names() },
     );
     let home = if theirs.human_here == Some(true) {
         Home::There
@@ -716,6 +718,11 @@ fn dial(socket: &str, introduce: proto::Introduce) -> Result<Dialed, String> {
     let speaks = welcome.protocol.unwrap_or_default();
     let attended = Attended { here, there: theirs.home_attended };
     Ok(Dialed { stream, peer, speaks, home, attended })
+}
+
+fn overlay_features(introduced: &proto::Introduce) -> zeno_core::overlay::Features {
+    zeno_core::overlay::RUNTIME
+        .negotiate(zeno_core::overlay::Features::from_wire(&introduced.overlay_features))
 }
 
 fn introduction(stream: &mut UnixStream) -> Result<proto::Introduce, String> {
@@ -755,6 +762,10 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
             return;
         }
     };
+    log::debug(
+        "msg.peer.introduced",
+        fields! { "machine" => theirs.name, "overlay_features" => overlay_features(&theirs).names() },
+    );
     let human_there = theirs.human_here.unwrap_or(true);
     let claim = shared.machine_links.human_claim(shared);
     let attended = shared.lock().attended();

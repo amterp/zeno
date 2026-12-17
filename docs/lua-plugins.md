@@ -1874,6 +1874,51 @@ Run `zeno plugin check <path>` after editing a plugin, then reload and inspect i
 once, and `--watch` loads it as an ephemeral plugin. Both go to the workstation's daemon from any
 pane; `--here` names the daemon of the pane's own machine and `--daemon <id>` any other.
 
+## Native overlays
+
+Publish from a handler with `ui.overlay(key, spec)`. A successful call returns the card's
+generation and a private response handle. A refusal returns `nil, reason` and keeps the previous
+card. The key belongs to one plugin load. `ui.remove_overlay(key)` withdraws it. The daemon clears
+cards when their publisher reloads or stops.
+
+```lua
+local generation
+zeno.on("pane.opened", function(e)
+  generation = ui.overlay("ready", {
+    at = { role = "pane.header", daemon = zeno.machine.daemon, pane = e.pane },
+    card = { title = "Ready", actions = { { id = "hide", label = "Hide" } } },
+    ttl_ms = 5000
+  })
+end)
+zeno.on("ui.feedback", function(e)
+  if e.key == "ready" and e.generation == generation and e.button == "hide" then
+    ui.remove_overlay("ready")
+  end
+end)
+```
+
+Use `at.role = "window"` or `"pane"` with `at.position` to put a card inside its container.
+Use a pane, sidebar, tab or window control role with `at.side` to attach a card beside it. A
+pane target takes its daemon and pane ID or callsign. A remote daemon accepts only its own pane
+and row targets. `ttl_ms` sets an expiry. Card bodies take either `text` or `markdown`, and cards
+can carry up to two immediate `actions`. Choices, composers and observed workspace effects
+require later overlay features.
+
+Only the owning plugin receives `ui.feedback`. Use `key` and `generation` to match the
+publication that received the event. `resync` means some events might have been lost. A
+workstation plugin that holds a response handle can call `ui.respond(handle, generation, button)`
+to deliver a script-origin button response.
+
+A workstation `zeno.link_rule` can use `preview = { pin = true, overlay = spec }`. Set
+`spec.at.role` to `terminal.match`. The terminal supplies the match when the pointer reaches it.
+Only the card's title and body can use capture templates. Pinning keeps the card after Cmd-click
+and puts the rule's Open or Run action on the card.
+
+Offline plugin tests can inspect live publications with `t.overlays()`, activate a button with
+`t.overlay_action(key, button)` and deliver presentation feedback with
+`t.overlay_feedback(key, { signal = "visible", window = id })`. Advance the test clock to expire
+a card and use `t.reload()` or `t.restart()` to exercise the publisher's lifetime.
+
 ## 20. Building it
 
 ### 20.1 Order

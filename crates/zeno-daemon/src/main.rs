@@ -38,6 +38,7 @@ mod kill;
 mod machine_links;
 mod messages;
 mod operations;
+mod overlays;
 mod own_app;
 mod pane;
 mod pane_ports;

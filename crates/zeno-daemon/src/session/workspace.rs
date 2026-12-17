@@ -75,6 +75,19 @@ impl Session {
                     || api.linked.pane(pane).is_some_and(|(pane, _)| !pane.hidden || window_float)
             });
         }
+        if let Some(before) = &self.workspace {
+            for window in &before.windows {
+                if window.open
+                    && !workspace
+                        .windows
+                        .iter()
+                        .any(|now| now.window_id == window.window_id && now.open)
+                {
+                    zeno_core::diagnostics::poison::lock(&self.overlays, "daemon.overlays")
+                        .close_window(&window.window_id);
+                }
+            }
+        }
         api.workspace_changed(&workspace);
         self.workspace = Some(workspace.clone());
         self.emit_volatile(Payload::WorkspaceChanged(proto::WorkspaceEvent {

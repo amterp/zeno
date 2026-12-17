@@ -637,3 +637,55 @@ fn a_plugin_test_sees_a_batch_as_one_intent_written_as_the_plugin_wrote_it() {
     );
     assert!(report.passed(), "{}", report.render());
 }
+
+#[test]
+fn overlays_follow_the_publisher_lifetime_and_deliver_feedback() {
+    let report = run(
+        "0.8",
+        r#"
+          local generation, seen
+          zeno.action("publish", { title = "Publish" }, function()
+            local id, why = ui.overlay("build", {
+              at = { role = "window", position = "top_right" }, window = "window-1",
+              card = { title = "Building", actions = { { id = "hide", label = "Hide" } } },
+              ttl_ms = 1000,
+            })
+            assert(id, why)
+            generation = id
+            zeno.store:set("last_generation", generation)
+          end)
+          zeno.action("read", { title = "Read feedback" }, function()
+            return { json = { generation = generation, seen = seen } }
+          end)
+          zeno.on("ui.feedback", function(e)
+            assert(e.key == "build", tostring(e.key))
+            assert(e.generation == generation, tostring(e.generation) .. "/" .. tostring(generation))
+            seen = e.signal .. "/" .. (e.reason or e.origin or "")
+            if e.button == "hide" then ui.remove_overlay("build") end
+          end)
+        "#,
+        r#"
+          t.case("feedback, reload, restart and expiry", function()
+            t.run_action("publish")
+            local first = t.overlays()[1].generation
+            t.overlay_feedback("build", { signal = "visible", window = "window-1", generation = first })
+            t.eq(t.run_action("read").json, { generation = first, seen = "visible/" })
+            t.overlay_action("build", "hide")
+            t.eq(#t.overlays(), 0)
+            t.eq(t.run_action("read").json.seen, "ended/removed")
+            t.run_action("publish")
+            t.fail_saves(true)
+            t.reload()
+            t.eq(#t.overlays(), 0)
+            t.run_action("publish")
+            t.restart()
+            t.eq(#t.overlays(), 0)
+            t.run_action("publish")
+            t.advance("1s")
+            t.eq(#t.overlays(), 0)
+            t.eq(t.run_action("read").json.seen, "ended/expired")
+          end)
+        "#,
+    );
+    assert!(report.passed(), "{}", report.render());
+}

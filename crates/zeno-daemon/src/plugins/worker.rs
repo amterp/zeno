@@ -717,7 +717,22 @@ impl Worker {
             self.retry_unwritten();
             self.rewrite_at = clock::machine_now() + REWRITE;
         }
-        let next = self.runtime.run_timers();
+        let overlay_deadline = if let Some(shared) = self.shared.upgrade() {
+            let (notices, deadline) = {
+                let mut overlays = poison::lock(&shared.overlays, "daemon.overlays");
+                overlays.expire(clock::now_ms());
+                (overlays.take_notices(), overlays.next_deadline_ms())
+            };
+            for (owner, notices) in notices {
+                for notice in notices {
+                    self.runtime.overlay_notice(&owner, notice);
+                }
+            }
+            deadline.map(|deadline| Duration::from_millis(deadline.saturating_sub(clock::now_ms())))
+        } else {
+            None
+        };
+        let next = [self.runtime.run_timers(), overlay_deadline].into_iter().flatten().min();
         self.answer_waiting();
         self.end_overdue_scripts(next)
     }
@@ -914,6 +929,9 @@ impl Worker {
             ToWorker::Quiesce { reply } => {
                 self.drain();
                 self.runtime.quiesce();
+                if let Some(shared) = self.shared.upgrade() {
+                    poison::lock(&shared.overlays, "daemon.overlays").handoff();
+                }
                 self.phase = Phase::Quiesced;
                 let mut states = self.runtime.export();
                 for (plugin, bytes) in self.store.unwritten_states() {
@@ -1721,7 +1739,11 @@ fn link_rule(rule: zeno_core::link_rules::PluginLinkRule) -> proto::PluginLinkRu
             Target::Url(url) => proto::plugin_link_rule::Target::Url(url.source().to_string()),
             Target::Action(action) => proto::plugin_link_rule::Target::Action(action),
         }),
-        overlay_preview: None,
+        overlay_preview: rule
+            .rule
+            .overlay
+            .as_ref()
+            .map(zeno_daemon_proto::overlay::link_preview_to_wire),
     }
 }
 

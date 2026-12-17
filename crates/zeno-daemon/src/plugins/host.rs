@@ -59,6 +59,105 @@ pub(super) struct DaemonHost {
 }
 
 impl Host for DaemonHost {
+    fn begin_overlays(&self, owner: &zeno_core::overlay::Owner) {
+        if let Some(shared) = self.shared.upgrade() {
+            let _ = poison::lock(&shared.overlays, "daemon.overlays").begin(owner);
+        }
+    }
+
+    fn retire_overlays(&self, owner: &zeno_core::overlay::Owner) {
+        if let Some(shared) = self.shared.upgrade() {
+            poison::lock(&shared.overlays, "daemon.overlays").retire(owner);
+        }
+    }
+
+    fn put_overlay(
+        &self,
+        owner: &zeno_core::overlay::Owner,
+        workstation: bool,
+        key: &str,
+        mut draft: zeno_core::overlay::Draft,
+    ) -> Result<(u64, String), zeno_core::overlay::Rejection> {
+        let shared = self.shared.upgrade().ok_or_else(overlay_stopped)?;
+        let session = shared.lock();
+        if session.unavailable().is_some() {
+            return Err(overlay_stopped());
+        }
+        let scope = if workstation {
+            zeno_core::overlay::Scope::Workstation
+        } else {
+            zeno_core::overlay::Scope::Remote { daemon: &self.machine.daemon }
+        };
+        session.resolve_overlay_pane(&mut draft, scope)?;
+        let accepted = poison::lock(&shared.overlays, "daemon.overlays").publish(
+            owner,
+            "",
+            key,
+            &draft,
+            scope,
+            self.clock.now_ms(),
+        )?;
+        shared.plugins.feed().overlays_changed();
+        Ok((accepted.generation, accepted.handle))
+    }
+
+    fn remove_overlay(&self, owner: &zeno_core::overlay::Owner, key: &str) {
+        if let Some(shared) = self.shared.upgrade() {
+            poison::lock(&shared.overlays, "daemon.overlays").remove(owner, key);
+            shared.plugins.feed().overlays_changed();
+        }
+    }
+
+    fn respond_overlay(
+        &self,
+        workstation: bool,
+        handle: &str,
+        generation: u64,
+        button: &str,
+    ) -> Result<(), zeno_core::overlay::Rejection> {
+        use flexid::{OsRandom, RandomSource};
+        use zeno_core::overlay::{Rejection, RejectionCode};
+        if !workstation {
+            return Err(Rejection::new(
+                RejectionCode::WrongScope,
+                "scripted responses require the workstation",
+            ));
+        }
+        let shared = self.shared.upgrade().ok_or_else(overlay_stopped)?;
+        let mut bytes = [0u8; 16];
+        OsRandom.fill_bytes(&mut bytes).map_err(|_| overlay_stopped())?;
+        let response = format!("{:032x}", u128::from_le_bytes(bytes));
+        poison::lock(&shared.overlays, "daemon.overlays").respond(
+            &zeno_daemon_proto::RespondOverlay {
+                handle: handle.to_string(),
+                generation,
+                button: button.to_string(),
+                response,
+            },
+        )?;
+        shared.plugins.feed().overlays_changed();
+        Ok(())
+    }
+
+    fn acknowledge_overlay(
+        &self,
+        owner: &zeno_core::overlay::Owner,
+        generation: u64,
+        submission: &str,
+        refusal: Option<String>,
+    ) {
+        if let Some(shared) = self.shared.upgrade() {
+            let _ = poison::lock(&shared.overlays, "daemon.overlays").ack(
+                owner,
+                zeno_daemon_proto::AckSubmission {
+                    generation,
+                    submission: submission.to_string(),
+                    refusal,
+                },
+            );
+        }
+    }
+
     fn exec(&self, plugin: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
         self.exec.submit(plugin, id, exec)
     }
@@ -279,4 +378,11 @@ impl DaemonHost {
             cause.as_ref(),
         )
     }
+}
+
+fn overlay_stopped() -> zeno_core::overlay::Rejection {
+    zeno_core::overlay::Rejection::new(
+        zeno_core::overlay::RejectionCode::Stale,
+        "the daemon is unavailable",
+    )
 }

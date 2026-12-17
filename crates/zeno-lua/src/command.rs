@@ -64,6 +64,7 @@ pub const CORE_CLI_COMMANDS: &[&str] = &[
     "tab",
     "telemetry",
     "theme",
+    "ui",
     "upgrade",
     "window",
     "zoom",

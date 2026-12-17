@@ -1,5 +1,8 @@
 use mlua::{Table, Value};
 use zeno_core::link_rules::{LinkRule, PluginLayer, PluginLinkRule, Target};
+use zeno_core::overlay::{self, Context, Limits, Scope};
+
+use crate::convert::lua_to_json;
 
 use crate::loader::Layer;
 use crate::plugin::State;
@@ -53,13 +56,31 @@ pub(crate) fn parse(
             Value::Integer(priority) => priority,
             _ => return Err(invalid("priority must be an integer")),
         };
-    let rule = LinkRule::new(
+    let preview = spec.raw_get::<Value>("preview").map_err(|_| invalid("invalid preview"))?;
+    let (line, overlay) = match preview {
+        Value::Table(_) => {
+            let json = lua_to_json(&preview).map_err(|_| invalid("invalid overlay preview"))?;
+            let draft =
+                serde_json::from_value(json).map_err(|_| invalid("invalid overlay preview"))?;
+            let context = Context {
+                scope: Scope::LinkRule,
+                features: overlay::RUNTIME,
+                limits: &Limits::default(),
+            };
+            let preview = overlay::validate_link_preview(&draft, &context)
+                .map_err(|why| invalid(&why.reason))?;
+            (None, Some(preview))
+        }
+        _ => (read("preview")?, None),
+    };
+    let mut rule = LinkRule::new(
         read("pattern")?.ok_or_else(|| invalid("pattern is required"))?,
         read("url")?,
         read("action")?,
-        read("preview")?,
+        line,
     )
     .map_err(invalid)?;
+    rule.overlay = overlay;
     Ok(PluginLinkRule { plugin: plugin.to_string(), layer, id, priority, rule })
 }
 

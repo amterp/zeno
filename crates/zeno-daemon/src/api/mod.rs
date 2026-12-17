@@ -18,6 +18,7 @@ mod plugins;
 mod posting;
 mod reading;
 mod topics;
+mod ui;
 mod workspace;
 
 pub(crate) use hub::{Api, Cause};
@@ -78,6 +79,10 @@ const REQUESTS: &[&str] = &[
     "plugin.list_actions",
     "plugin.run_action",
     "plugin.run_command",
+    "ui.ack_submission",
+    "ui.put_overlay",
+    "ui.remove_overlay",
+    "ui.respond",
     "workspace.change",
     "workspace.get",
 ];
@@ -281,6 +286,7 @@ fn serve_as(
     let caller = Caller { connection: id, client: name, outbox: outbox.clone(), reach, carried };
     serve_requests(&mut stream, shared, &caller);
     shared.api.close(id);
+    zeno_core::diagnostics::poison::lock(&shared.overlays, "daemon.overlays").disconnect(&outbox);
     // A program that sent its requests and closed its end still reads their answers.
     outbox.flush(FAREWELL_PATIENCE);
     let _ = stream.shutdown(Shutdown::Both);
@@ -423,6 +429,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::ListActions(_)),
         })) => plugins::list_actions(shared, caller, correlation),
+        Some(Namespace::Ui(asked)) => ui::handle(shared, caller, correlation, asked),
         Some(Namespace::Workspace(asked)) => workspace::handle(shared, caller, correlation, asked),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);

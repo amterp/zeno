@@ -9,6 +9,7 @@ mod harness;
 mod host;
 mod io;
 mod library;
+mod overlays;
 mod project;
 
 use mlua::chunk::ChunkMode;

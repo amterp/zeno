@@ -312,6 +312,10 @@ impl Feed {
         }
     }
 
+    pub(crate) fn overlays_changed(&self) {
+        let _ = self.wake.send(ToWorker::Wake);
+    }
+
     fn tell_worker(&self, message: ToWorker) {
         let _ = self.wake.send(message);
     }

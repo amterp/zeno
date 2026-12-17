@@ -288,6 +288,13 @@ impl Session {
     fn emit_inner(&mut self, mut payload: Payload, persist: bool) {
         self.sync_emitted_last_input(&mut payload);
         self.sync_emitted_episodes(&mut payload);
+        if let Payload::PaneClosed(closed) = &payload {
+            zeno_core::diagnostics::poison::lock(&self.overlays, "daemon.overlays")
+                .close_pane(&self.identity, &closed.pane);
+            if let Some(feed) = self.api.plugin_feed() {
+                feed.overlays_changed();
+            }
+        }
         let closed_by = match &payload {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
@@ -342,6 +349,24 @@ impl Session {
             self.hand_on_ended(&record.pane.clone());
         }
         self.seq += 1;
+        if let Payload::PluginActionsChanged(actions) = payload {
+            self.subscribers.retain(|subscriber| {
+                let mut actions = actions.clone();
+                crate::overlays::filter_rules(
+                    &mut actions,
+                    self.overlay_features.get(&subscriber.id).copied().unwrap_or_default(),
+                );
+                let event = proto::Event {
+                    seq: self.seq,
+                    event: Some(Payload::PluginActionsChanged(actions)),
+                };
+                let message = proto::ControlMessage {
+                    message: Some(proto::control_message::Message::Event(event)),
+                };
+                subscriber.push(message.encode_to_vec().into())
+            });
+            return;
+        }
         let message = proto::ControlMessage {
             message: Some(proto::control_message::Message::Event(proto::Event {
                 seq: self.seq,

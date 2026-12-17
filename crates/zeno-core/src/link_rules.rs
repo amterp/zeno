@@ -8,11 +8,12 @@ pub const MAX_ACTION_ARGS_BYTES: usize = 64 * 1024;
 const MAX_PATTERN_BYTES: usize = 4096;
 const MAX_PREVIEW_CHARS: usize = 240;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LinkRule {
     pub pattern: String,
     pub target: Target,
     pub preview: Option<Template>,
+    pub overlay: Option<crate::overlay::LinkPreview>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,7 +38,7 @@ impl LinkRule {
             _ => return Err("choose exactly one of url and action"),
         };
         let preview = preview.map(Template::preview).transpose()?;
-        Ok(Self { pattern, target, preview })
+        Ok(Self { pattern, target, preview, overlay: None })
     }
 
     pub fn preview_template(&self) -> Option<&Template> {
@@ -48,7 +49,7 @@ impl LinkRule {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConfigLinkRule {
     pub file: Option<PathBuf>,
     pub index: usize,
@@ -72,7 +73,7 @@ pub enum PluginLayer {
     User,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PluginLinkRule {
     pub plugin: String,
     pub layer: PluginLayer,
@@ -81,7 +82,7 @@ pub struct PluginLinkRule {
     pub rule: LinkRule,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PluginLinkRules {
     pub generation: String,
     pub rules: Result<Vec<PluginLinkRule>, String>,

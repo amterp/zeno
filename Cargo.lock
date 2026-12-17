@@ -1334,6 +1334,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "conformance",
+ "flexid",
  "libc",
  "prost",
  "prost-reflect",
@@ -1526,6 +1527,7 @@ dependencies = [
 name = "zeno-lua"
 version = "0.36.0"
 dependencies = [
+ "flexid",
  "libc",
  "mlua",
  "prost",

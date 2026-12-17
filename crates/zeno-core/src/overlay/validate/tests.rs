@@ -434,8 +434,9 @@ fn an_unsupported_control_rejects_the_whole_card_naming_every_gap() {
 }
 
 #[test]
-fn this_build_refuses_every_overlay_until_its_features_are_served() {
-    for draft in [hud(), question(), guide_step()] {
+fn this_build_accepts_huds_and_refuses_controls_from_later_phases() {
+    validate("k", &hud(), &context(Scope::Workstation, RUNTIME)).unwrap();
+    for draft in [question(), guide_step()] {
         assert_eq!(
             rejected(&draft, &context(Scope::Workstation, RUNTIME)).code,
             RejectionCode::Unsupported

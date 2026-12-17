@@ -13,12 +13,18 @@ use zeno_verbs::{
 
 use crate::store::{StoreError, Stored};
 
+use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
+
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
 
 pub use crate::host_io::*;
 pub use crate::identity::PluginIdentity;
 pub use zeno_core::plugin_manifest::PluginId;
+
+fn overlays_unavailable() -> Rejection {
+    Rejection::new(RejectionCode::Unsupported, "this host does not serve overlays")
+}
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
@@ -61,6 +67,36 @@ pub trait Host: Send {
     /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
     /// the stored state.
     fn adopt(&self, heir: &PluginIdentity);
+    fn begin_overlays(&self, _owner: &Owner) {}
+    fn retire_overlays(&self, _owner: &Owner) {}
+    fn put_overlay(
+        &self,
+        _owner: &Owner,
+        _workstation: bool,
+        _key: &str,
+        _draft: Draft,
+    ) -> Result<(u64, String), Rejection> {
+        Err(overlays_unavailable())
+    }
+    fn remove_overlay(&self, _owner: &Owner, _key: &str) {}
+    fn respond_overlay(
+        &self,
+        _workstation: bool,
+        _handle: &str,
+        _generation: u64,
+        _button: &str,
+    ) -> Result<(), Rejection> {
+        Err(overlays_unavailable())
+    }
+    fn acknowledge_overlay(
+        &self,
+        _owner: &Owner,
+        _generation: u64,
+        _submission: &str,
+        _refusal: Option<String>,
+    ) {
+    }
+
     /// Every answer the person has given to a banner `plugin` raised, which the runtime tells
     /// the plugin of until its listeners have all run for it.
     fn banner_answers(&self, _plugin: &PluginIdentity) -> Vec<BannerAnswer> {
@@ -700,6 +736,7 @@ kinds!(
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
     IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
+    UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
     DaemonStarted => "daemon.started" ["how"] "The daemon loaded its plugins after a start, restore or handoff.",

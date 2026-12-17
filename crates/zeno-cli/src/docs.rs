@@ -63,6 +63,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/watch.md"),
     },
     Topic {
+        name: "ui",
+        about: "publish native overlay cards and press their buttons from a script",
+        text: include_str!("../../../docs/cli/ui.md"),
+    },
+    Topic {
         name: "api",
         about: "the daemon's API, for a program rather than an agent; --schema prints it",
         text: include_str!("../../../docs/cli/api.md"),

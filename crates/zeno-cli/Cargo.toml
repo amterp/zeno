@@ -16,6 +16,7 @@ anstream = "0.6"
 anstyle = "1"
 clap = { version = "4", features = ["derive", "wrap_help", "unicode", "string"] }
 clap_complete = "4"
+flexid.workspace = true
 libc.workspace = true
 zeno-frame.workspace = true
 zeno-adapters.workspace = true

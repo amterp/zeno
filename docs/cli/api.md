@@ -49,6 +49,25 @@ an existing answer or event is covered by an entry in `features.fields`, which c
 fields introduced together. The registry in `proto/zeno_api.features.toml` tracks these entries
 for additions above the oldest minor served.
 
+## Publishing an overlay
+
+Since API 0.14, check `Welcome.machine.features.requests` for `ui.put_overlay` and check
+`overlay_features` for every control the card uses. Placement, stacks, expiry, Markdown,
+immediate buttons, emphasis and link previews are served. Choices, a composer and observed
+workspace effects require later features. A refusal leaves the previous generation intact.
+
+Send `Ui.PutOverlay` with a key and an `OverlaySpec`. Its answer gives an `OverlayAccepted` with
+the generation and a private response handle. The connection owns the key, even if another client
+uses the same name in its Hello. It alone receives `DaemonMessage.overlay_feedback`. Feedback is
+outside the numbered event subscription and requires no `api.subscribe`. Use `Ui.RemoveOverlay`
+on the same connection, or close it to withdraw all its cards. An interactive generation ends
+with `NEEDS_WINDOW` if there is no eligible app.
+
+On the workstation, a program holding the handle can send `Ui.Respond` with the generation,
+button ID and a response ID. Retrying the same response ID for the same button delivers it once.
+The publisher sees a script-origin button response. Submission acknowledgments, once a composer
+or choices are advertised, use `Ui.AckSubmission` on the publishing connection.
+
 ## A first session
 
     → Hello            kind KIND_API, api 0.9, client "dashboard"

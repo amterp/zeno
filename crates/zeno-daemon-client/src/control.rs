@@ -49,6 +49,8 @@ pub enum Delivered {
     /// running them.
     RunCoreAction(CoreActionAsked),
     CanvasEvent(proto::CanvasEvent),
+    Overlays(Box<proto::OverlayStream>),
+    OverlayFeedback(zeno_core::overlay::Notice),
     /// The connection is over, for the reason given. Delivered once, including when this side
     /// ended it by dropping its [`Control`].
     Ended(String),
@@ -189,13 +191,42 @@ pub struct Requests {
     to_send: Sender<proto::Request>,
     waiting: Arc<Mutex<Waiting>>,
     next_id: Arc<AtomicU64>,
+    overlay_features: zeno_core::overlay::Features,
 }
 
 impl Requests {
     /// Subscribes again, as a [`Delivered::Gap`] asks, attending and running core actions as the
     /// first subscribe did.
     pub fn subscribe(&self, attends: bool, runs_core_actions: bool) {
-        self.send(subscribe(attends, runs_core_actions), true);
+        self.send(subscribe(attends, runs_core_actions, self.overlay_features), true);
+    }
+
+    pub(crate) fn subscribe_with_overlays(
+        &self,
+        attends: bool,
+        runs_core_actions: bool,
+        receives_overlays: bool,
+    ) -> Pending {
+        let features = if receives_overlays {
+            self.overlay_features
+        } else {
+            zeno_core::overlay::Features::NONE
+        };
+        self.send(subscribe(attends, runs_core_actions, features), true)
+    }
+
+    pub(crate) fn follow_overlays(&self, foreground: bool) -> Pending {
+        use proto::overlay_request::Request;
+        self.send(
+            Service::Overlay(proto::OverlayRequest {
+                request: Some(Request::Follow(proto::FollowOverlays { foreground })),
+            }),
+            false,
+        )
+    }
+
+    pub(crate) fn receives_overlays(&self) -> bool {
+        self.overlay_features.contains(zeno_core::overlay::Feature::Placement)
     }
 
     /// Follows the daemon's log from after record `after`.
@@ -235,7 +266,12 @@ impl Requests {
 #[cfg(test)]
 impl Requests {
     pub(crate) fn to_nobody() -> Requests {
-        Requests { to_send: mpsc::channel().0, waiting: Arc::default(), next_id: Arc::default() }
+        Requests {
+            to_send: mpsc::channel().0,
+            waiting: Arc::default(),
+            next_id: Arc::default(),
+            overlay_features: zeno_core::overlay::Features::NONE,
+        }
     }
 }
 
@@ -305,6 +341,8 @@ impl Control {
             to_send: sender,
             waiting: Arc::new(Mutex::new(Waiting::default())),
             next_id: Arc::new(AtomicU64::new(0)),
+            overlay_features: zeno_core::overlay::RUNTIME
+                .negotiate(zeno_core::overlay::Features::from_wire(&welcome.overlay_features)),
         };
         let writer_end = stream.try_clone()?;
         std::thread::Builder::new()
@@ -336,7 +374,49 @@ impl Control {
     /// `runs_core_actions` is an app that runs the `core.`
     /// actions programs ask the daemon for, delivered as [`Delivered::RunCoreAction`].
     pub fn subscribe(&self, attends: bool, runs_core_actions: bool) -> Pending {
-        self.requests.send(subscribe(attends, runs_core_actions), true)
+        self.requests
+            .send(subscribe(attends, runs_core_actions, self.requests.overlay_features), true)
+    }
+
+    pub(crate) fn subscribe_with_overlays(
+        &self,
+        attends: bool,
+        runs_core_actions: bool,
+        receives_overlays: bool,
+    ) -> Pending {
+        self.requests.subscribe_with_overlays(attends, runs_core_actions, receives_overlays)
+    }
+
+    pub fn overlay_features(&self) -> zeno_core::overlay::Features {
+        self.requests.overlay_features
+    }
+
+    pub fn follow_overlays(&self, foreground: bool) -> Pending {
+        self.requests.follow_overlays(foreground)
+    }
+
+    pub fn report_overlay(&self, report: proto::ReportOverlay) -> Pending {
+        self.overlay(proto::overlay_request::Request::Report(report))
+    }
+
+    pub fn put_overlay(&self, put: proto::PutOverlay) -> Pending {
+        self.overlay(proto::overlay_request::Request::Put(put))
+    }
+
+    pub fn remove_overlay(&self, key: String) -> Pending {
+        self.overlay(proto::overlay_request::Request::Remove(proto::RemoveOverlay { key }))
+    }
+
+    pub fn respond_overlay(&self, respond: proto::RespondOverlay) -> Pending {
+        self.overlay(proto::overlay_request::Request::Respond(respond))
+    }
+
+    pub fn ack_submission(&self, ack: proto::AckSubmission) -> Pending {
+        self.overlay(proto::overlay_request::Request::Ack(ack))
+    }
+
+    fn overlay(&self, request: proto::overlay_request::Request) -> Pending {
+        self.ask(Service::Overlay(proto::OverlayRequest { request: Some(request) }))
     }
 
     /// The daemon's state now, without subscribing.
@@ -567,12 +647,16 @@ fn session(request: session_request::Request) -> Service {
     Service::Session(proto::SessionRequest { request: Some(request) })
 }
 
-fn subscribe(attends: bool, runs_core_actions: bool) -> Service {
+fn subscribe(
+    attends: bool,
+    runs_core_actions: bool,
+    features: zeno_core::overlay::Features,
+) -> Service {
     session(session_request::Request::Subscribe(session_request::Subscribe {
         attends,
         runs_core_actions,
         receives_canvas_events: runs_core_actions,
-        overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
+        overlay_features: features.to_wire(),
     }))
 }
 
@@ -599,6 +683,7 @@ enum Order {
     Lost,
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm per control message and event order")]
 fn read_messages(
     mut stream: UnixStream,
     requests: &Requests,
@@ -701,13 +786,15 @@ fn read_messages(
                 let asked = CoreActionAsked { ask, answer_on: requests.clone() };
                 deliver(Delivered::RunCoreAction(asked), requests);
             }
-            // A daemon sends these only to a connection that followed or published overlays,
-            // and this client does neither.
-            Some(
-                control_message::Message::Overlays(_)
-                | control_message::Message::OverlayFeedback(_),
-            )
-            | None => {}
+            Some(control_message::Message::Overlays(stream)) => {
+                deliver(Delivered::Overlays(Box::new(stream)), requests);
+            }
+            Some(control_message::Message::OverlayFeedback(feedback)) => {
+                if let Some(notice) = proto::overlay::notice(&feedback) {
+                    deliver(Delivered::OverlayFeedback(notice), requests);
+                }
+            }
+            None => {}
         }
     };
     {

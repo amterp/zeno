@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
+use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 
@@ -91,6 +92,7 @@ pub struct Drawn {
 #[derive(Debug)]
 pub struct Recorded {
     pub world: FixtureWorld,
+    pub(super) overlays: super::overlays::Overlays,
     pub linked_settings: BTreeMap<(Option<String>, String), LinkedSettings>,
     pub holdings: Vec<Holding>,
     pub unread_plugin_posts: Vec<(String, Holding)>,
@@ -135,6 +137,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
             world: FixtureWorld::default(),
             linked_settings: BTreeMap::new(),
@@ -405,6 +408,58 @@ impl RecordingHost {
 }
 
 impl Host for RecordingHost {
+    fn begin_overlays(&self, owner: &Owner) {
+        self.recorded().overlays.begin(owner);
+    }
+
+    fn retire_overlays(&self, owner: &Owner) {
+        self.recorded().overlays.retire(owner);
+    }
+
+    fn put_overlay(
+        &self,
+        owner: &Owner,
+        workstation: bool,
+        key: &str,
+        draft: Draft,
+    ) -> Result<(u64, String), Rejection> {
+        let mut recorded = self.recorded();
+        let daemon = recorded.world.machine.daemon.clone();
+        let scope =
+            if workstation { Scope::Workstation } else { Scope::Remote { daemon: &daemon } };
+        recorded.overlays.put(owner, scope, key, draft, self.clock.now_ms())
+    }
+
+    fn remove_overlay(&self, owner: &Owner, key: &str) {
+        self.recorded().overlays.remove(owner, key);
+    }
+
+    fn respond_overlay(
+        &self,
+        workstation: bool,
+        handle: &str,
+        generation: u64,
+        button: &str,
+    ) -> Result<(), Rejection> {
+        if !workstation {
+            return Err(Rejection::new(
+                RejectionCode::WrongScope,
+                "scripted responses require the workstation",
+            ));
+        }
+        self.recorded().overlays.respond(handle, generation, button)
+    }
+
+    fn acknowledge_overlay(
+        &self,
+        owner: &Owner,
+        generation: u64,
+        submission: &str,
+        refusal: Option<String>,
+    ) {
+        self.recorded().overlays.ack(owner, generation, submission, refusal);
+    }
+
     fn exec(&self, _: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
         poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
     }

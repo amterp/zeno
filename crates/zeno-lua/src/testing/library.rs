@@ -787,6 +787,32 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "overlays",
+        lua.create_function(move |lua, ()| {
+            let overlays = with(lua, &this, |harness| Ok(harness.overlays()))?;
+            json_to_lua_with_null(lua, &Json::Array(overlays), &Value::NULL)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "overlay_action",
+        lua.create_function(move |lua, (key, button): (String, String)| {
+            with(lua, &this, |harness| harness.overlay_action(&key, &button))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "overlay_feedback",
+        lua.create_function(move |lua, (key, feedback): (String, Value)| {
+            let feedback = fields(lua, "t.overlay_feedback", &feedback)?;
+            with(lua, &this, |harness| harness.overlay_feedback(&key, &feedback))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "canvas_events",
         lua.create_function(move |lua, ()| {
             let events = with(lua, &this, |harness| Ok(harness.canvas_events()))?;

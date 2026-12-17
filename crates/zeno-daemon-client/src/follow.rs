@@ -42,6 +42,7 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 /// free to make requests of the same daemon, whose answers that reader has to deliver. The
 /// mirror is already current when a notice arrives, and may have moved on since.
 pub type Notify = Arc<dyn Fn(Notice) + Send + Sync>;
+pub type OverlayNotify = Arc<dyn Fn(proto::OverlayStream) + Send + Sync>;
 
 /// One thing worth telling the window or the run log about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +156,7 @@ pub struct Connection {
     presence: Mutex<Option<PresenceSource>>,
     /// How to time the daemon, if at all.
     measuring: Mutex<Option<Measuring>>,
+    overlay_foreground: Mutex<bool>,
     stopping: AtomicBool,
     /// Which connection is current. A reader ending after its connection was replaced says
     /// nothing about the one that replaced it.
@@ -195,6 +197,17 @@ impl Connection {
     /// The control connection, while one is open.
     pub fn control(&self) -> Option<Arc<Control>> {
         lock(&self.control).clone()
+    }
+
+    /// Changes the overlay stream's foreground status and remembers it across reconnection.
+    pub fn follow_overlays(&self, foreground: bool) -> Option<Pending> {
+        let mut preferred = lock(&self.overlay_foreground);
+        *preferred = foreground;
+        self.control()
+            .filter(|control| {
+                control.overlay_features().contains(zeno_core::overlay::Feature::Placement)
+            })
+            .map(|control| control.follow_overlays(foreground))
     }
 
     /// The protocol heard with the last complete snapshot, also while its mirror is stale.
@@ -355,6 +368,15 @@ impl Follower {
         mirror: Arc<Mutex<Mirror>>,
         notify: Notify,
     ) -> std::io::Result<Follower> {
+        Self::start_with_overlays(following, mirror, notify, None)
+    }
+
+    pub fn start_with_overlays(
+        following: Following,
+        mirror: Arc<Mutex<Mirror>>,
+        notify: Notify,
+        overlays: Option<OverlayNotify>,
+    ) -> std::io::Result<Follower> {
         let connection =
             Arc::new(Connection { patience: following.patience, ..Connection::default() });
         let notify = notifier(&following.daemon, &connection, notify)?;
@@ -363,7 +385,7 @@ impl Follower {
         let remote = following.remote;
         let thread = std::thread::Builder::new()
             .name(format!("zeno-follow-{}", following.daemon))
-            .spawn(move || follow(&following, &shared, &mirror, &notify))?;
+            .spawn(move || follow(&following, &shared, &mirror, &notify, overlays.as_ref()))?;
         Ok(Follower { connection, daemon, remote, thread: Some(thread) })
     }
 
@@ -575,6 +597,7 @@ fn follow(
     connection: &Arc<Connection>,
     mirror: &Arc<Mutex<Mirror>>,
     notify: &Notify,
+    overlays: Option<&OverlayNotify>,
 ) {
     let log_position = Arc::new(Mutex::new(LogPosition::default()));
     let mut attempts = Attempts::new();
@@ -583,7 +606,15 @@ fn follow(
         connection.replace();
         *lock(&connection.ended) = None;
         connection.input_closed.store(false, Ordering::Relaxed);
-        match connect(following, connection, mirror, notify, &log_position, connected_before) {
+        match connect(
+            following,
+            connection,
+            mirror,
+            notify,
+            &log_position,
+            connected_before,
+            overlays,
+        ) {
             Ok(()) => {
                 connected_before = true;
                 attempts.holding(monotonic_now());
@@ -642,8 +673,10 @@ fn connect(
     notify: &Notify,
     log_position: &Arc<Mutex<LogPosition>>,
     reconnecting: bool,
+    overlays: Option<&OverlayNotify>,
 ) -> Result<(), String> {
-    let deliver = delivery(following, connection, mirror, notify, log_position, reconnecting);
+    let deliver =
+        delivery(following, connection, mirror, notify, log_position, reconnecting, overlays);
     let control = Arc::new(
         Control::open(&following.socket, &following.client, deliver)
             .map_err(|error| format!("could not open a control connection: {error}"))?,
@@ -671,8 +704,9 @@ fn connect(
 
     // The human is homed on the machine the app runs on, so a window attends only the daemon
     // there (MIP-4, sections 10 and 11; Fencil: messaging-human-participant-and-home).
-    let subscribed =
-        control.subscribe(!following.remote, following.runs_core_actions).wait(following.patience);
+    let subscribed = control
+        .subscribe_with_overlays(!following.remote, following.runs_core_actions, overlays.is_some())
+        .wait(following.patience);
     // Published by the snapshot's delivery, unless the subscribe failed.
     lock(&connection.connecting).take();
     let subscribed =
@@ -746,9 +780,11 @@ fn delivery(
     notify: &Notify,
     log_position: &Arc<Mutex<LogPosition>>,
     reconnecting: bool,
+    overlays: Option<&OverlayNotify>,
 ) -> impl FnMut(Delivered, &Requests) + Send + 'static {
     let mirror = Arc::clone(mirror);
     let notify = Arc::clone(notify);
+    let overlays = overlays.cloned();
     let log_position = Arc::clone(log_position);
     let daemon = following.daemon.clone();
     let remote = following.remote;
@@ -791,6 +827,10 @@ fn delivery(
                 }
             }
             drop(input);
+            if overlays.is_some() && requests.receives_overlays() {
+                let foreground = lock(&connection.overlay_foreground);
+                drop(requests.follow_overlays(*foreground));
+            }
             notify(Notice::Bootstrapped { changes, unreadable });
             if std::mem::take(&mut reconnected) {
                 notify(Notice::Reconnected);
@@ -809,8 +849,16 @@ fn delivery(
             }
         }
         // The snapshot that answers says where things stand, and arrives as `Subscribed`.
-        Delivered::Gap { .. } => requests.subscribe(!remote, runs_core_actions),
+        Delivered::Gap { .. } => {
+            drop(requests.subscribe_with_overlays(!remote, runs_core_actions, overlays.is_some()));
+        }
         Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
+        Delivered::Overlays(stream) => {
+            if let Some(overlays) = &overlays {
+                overlays(*stream);
+            }
+        }
+        Delivered::OverlayFeedback(_) => {}
         Delivered::CanvasEvent(canvas) => {
             if let Some(event) = canvas.event {
                 notify(Notice::CanvasEvent {
@@ -1189,7 +1237,7 @@ mod tests {
         let reader = || {
             connection.replace();
             let mut deliver =
-                delivery(&following, &connection, &mirror, &notify, &log_position, false);
+                delivery(&following, &connection, &mirror, &notify, &log_position, false, None);
             move |instance, restored_from_file| {
                 let snapshot =
                     proto::Snapshot { instance, restored_from_file, ..Default::default() };

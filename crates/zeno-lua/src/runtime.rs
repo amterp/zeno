@@ -1851,6 +1851,7 @@ impl Runtime {
     fn unload(&mut self, index: usize) {
         self.cancel_plugin_io(index, "cancelled");
         let Some(mut loaded) = self.slots[index].loaded.take() else { return };
+        self.env.host().retire_overlays(&loaded.shared.overlay_owner);
         self.env.host().remove_plugin_records(loaded.shared.id());
         {
             let state = loaded.shared.state();
@@ -1945,6 +1946,7 @@ impl Runtime {
                     ]),
                 );
                 drop(state);
+                self.env.host().begin_overlays(&loaded.shared.overlay_owner);
                 self.told_stopped.remove(&id);
                 (counts, Some(loaded))
             }
@@ -2149,6 +2151,65 @@ impl Runtime {
         for watch in &mut loaded.shared.state().watches {
             watch.mark_all(&world);
         }
+    }
+
+    pub fn overlay_notice(
+        &mut self,
+        identity: &zeno_core::overlay::Identity,
+        notice: zeno_core::overlay::Notice,
+    ) {
+        use zeno_core::overlay::{Notice, Signal};
+
+        let Some(shared) = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.loaded.as_ref())
+            .find(|loaded| {
+                loaded.stopped.is_none() && &loaded.shared.overlay_owner.identity == identity
+            })
+            .map(|loaded| Arc::clone(&loaded.shared))
+        else {
+            return;
+        };
+        let now_ms = self.env.clock.now_ms();
+        let mut observation = match &notice {
+            Notice::Overlay(_) => Observation::new(Kind::UiFeedback, Subject::None, now_ms),
+            Notice::Resync => Observation::new(Kind::Resync, Subject::None, now_ms),
+        }
+        .only_for(shared.identity());
+        observation.body = notice.to_json().as_object().cloned().unwrap_or_default();
+        let submission = match notice {
+            Notice::Overlay(feedback) => match feedback.signal {
+                Signal::Submitted { submission, .. } => Some((feedback.generation, submission)),
+                _ => None,
+            },
+            Notice::Resync => None,
+        };
+        let Some((generation, submission)) = submission else {
+            self.deliver(observation);
+            return;
+        };
+
+        // A handler may remove its own card. Confirm delivery while the generation still exists.
+        *shared.overlay_removals.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Vec::new());
+        self.world.take();
+        let delivered = self.deliver_now(&observation);
+        let removing = shared
+            .overlay_removals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .unwrap_or_default();
+        let refused =
+            (delivered.ran == 0).then(|| "no listener received the submission".to_string());
+        let host = self.env.host();
+        host.acknowledge_overlay(&shared.overlay_owner, generation, &submission, refused);
+        for key in removing {
+            host.remove_overlay(&shared.overlay_owner, &key);
+        }
+        drop(host);
+        self.settle();
     }
 
     /// Runs every listener the observation is for, in layering order then registration order,
@@ -2770,6 +2831,7 @@ impl Runtime {
             return;
         }
         loaded.stopped = Some(format!("it ran out of its {} MiB of memory", limit / 1024 / 1024));
+        self.env.host().retire_overlays(&loaded.shared.overlay_owner);
         self.env.host().remove_plugin_records(loaded.shared.id());
         {
             let mut state = loaded.shared.state();
@@ -3166,6 +3228,7 @@ impl Runtime {
             self.env.log(LogLevel::Warn, event, common(extra));
         }
         if newly_disabled {
+            self.env.host().retire_overlays(&loaded.shared.overlay_owner);
             self.env.log(
                 LogLevel::Error,
                 "plugin.handler.disabled",

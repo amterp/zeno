@@ -554,6 +554,9 @@ zeno = setmetatable_({
 
 -- What a plugin asks of the person (`docs/contracts.md`, section 5.9).
 ui = {
+  overlay = raw.put_overlay,
+  remove_overlay = raw.remove_overlay,
+  respond = raw.respond_overlay,
   -- The post verb addressed to the person. `banner.answered` tells how they answered.
   banner = function(opts)
     opts = copied(opts, "ui.banner")

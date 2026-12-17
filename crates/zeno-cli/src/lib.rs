@@ -47,6 +47,7 @@ mod setup;
 mod starting;
 mod telemetry;
 mod themes;
+mod ui;
 pub mod usage;
 pub mod windowless;
 mod workspace;
@@ -192,6 +193,13 @@ fn run_command<W: Write>(
     let no_window = invocation.no_window;
 
     let request = match invocation.asking {
+        args::Asking::Ui(command) => {
+            return match ui::run(command, environment, here, out) {
+                Ok(()) => 0,
+                Err(trouble) => report(&trouble, json, errors),
+            };
+        }
+
         args::Asking::Print(text) => {
             if let Some(shell) = args::completion_shell(argv) {
                 let (specs, stale) = plugins::command_catalog(environment);

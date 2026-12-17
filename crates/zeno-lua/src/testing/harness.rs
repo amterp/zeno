@@ -248,6 +248,7 @@ impl Harness {
         let reads: Arc<dyn Clock> = clock.clone();
         let mut runtime =
             Runtime::new(Box::new(host.clone()), reads, Box::new(store.clone()), Limits::default());
+        runtime.set_workstation(true);
         let captured = runtime.capture_log();
         (runtime, captured)
     }
@@ -292,6 +293,7 @@ impl Harness {
             recorded.restart_acting();
             recorded.decorations.clear();
             recorded.records.clear();
+            recorded.overlays = super::overlays::Overlays::default();
         }
         self.store = store;
         (self.runtime, self.captured) = Harness::runtime(&self.host, &self.clock, &self.store);
@@ -327,13 +329,18 @@ impl Harness {
                 recorded.deadlines();
                 recorded.completions.pop_front()
             };
+            let notice = self.host.recorded().overlays.take(self.clock.now_ms());
+            let had_notice = notice.is_some();
+            if let Some((owner, notice)) = notice {
+                self.runtime.overlay_notice(&owner, notice);
+            }
             if let Some(done) = next {
                 self.runtime.deliver(done);
             } else if let Some((id, result)) = self.host.take_exec() {
                 self.runtime.exec_finished(id, &result);
             } else if let Some(event) = self.host.take_process() {
                 self.runtime.process_event(event);
-            } else {
+            } else if !had_notice {
                 break;
             }
         }
@@ -1195,6 +1202,22 @@ impl Harness {
             .collect()
     }
 
+    pub fn overlays(&self) -> Vec<Json> {
+        self.host.recorded().overlays.current()
+    }
+
+    pub fn overlay_action(&mut self, key: &str, button: &str) -> Result<(), String> {
+        self.host.recorded().overlays.action(key, button)?;
+        self.settle();
+        Ok(())
+    }
+
+    pub fn overlay_feedback(&mut self, key: &str, fields: &JsonMap) -> Result<(), String> {
+        self.host.recorded().overlays.feedback(key, fields)?;
+        self.settle();
+        Ok(())
+    }
+
     pub fn canvas_events(&self) -> Vec<Json> {
         self.host.recorded().canvas_events.clone()
     }
@@ -1398,5 +1421,48 @@ impl Harness {
 
     pub fn now(&self) -> u64 {
         self.now_ms()
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+    use crate::loader::Layer;
+    use zeno_core::overlay::{Delivery, Features};
+
+    #[test]
+    fn a_submitted_handler_that_removes_its_card_acknowledges_delivery_first() {
+        let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
+        let source = PluginSource::in_memory(
+            manifest,
+            &[(
+                "init.lua",
+                r#"
+                zeno.action("ask", { title = "Ask" }, function()
+                    local generation, why = ui.overlay("reply", {
+                        window = "window-1", at = { role = "window", position = "center" },
+                        card = { title = "A note", composer = {} }
+                    })
+                    assert(generation, why)
+                end)
+                zeno.on("ui.feedback", function(e)
+                    if e.signal == "submitted" then ui.remove_overlay(e.key) end
+                end)
+            "#,
+            )],
+            Layer::Local,
+        )
+        .unwrap();
+        let mut harness = Harness::new(&source).unwrap();
+        harness.host.recorded().overlays.features = Some(Features::all());
+        let action = harness.run_action("ask", JsonMap::new(), None).unwrap();
+        assert!(matches!(action, Ran::Done(outcome) if outcome.exit == 0));
+        let watch =
+            serde_json::json!({ "signal": "submitted", "submission": "one", "text": "Hello" });
+        harness.overlay_feedback("reply", watch.as_object().unwrap()).unwrap();
+        assert!(harness.overlays().is_empty());
+        let host = harness.host.recorded();
+        assert_eq!(host.overlays.receipts.len(), 1);
+        assert_eq!(host.overlays.receipts[0].delivery, Delivery::Delivered);
     }
 }

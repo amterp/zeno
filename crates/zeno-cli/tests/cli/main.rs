@@ -25,6 +25,7 @@ mod schedule;
 mod ssh_links;
 mod telemetry;
 mod two_windows;
+mod ui;
 mod unknown_harness;
 mod upgrading;
 mod usage;

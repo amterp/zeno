@@ -175,25 +175,68 @@ fn a_topic_or_request_the_daemon_does_not_serve_is_refused_and_the_connection_st
 }
 
 #[test]
-fn overlay_requests_are_neither_advertised_nor_served_until_their_daemon_side_lands() {
+fn overlay_features_and_requests_are_advertised_and_feedback_is_private_to_the_owner() {
+    use api::ui_request::Request as Ui;
     let daemon = daemon();
-    let mut api = daemon.api();
-    let features = api.welcome().machine.as_ref().unwrap().features.clone().unwrap();
-    assert!(!features.requests.iter().any(|name| name.starts_with("ui.")), "{features:?}");
-    assert!(!features.fields.iter().any(|name| name.starts_with("ui.")), "{features:?}");
-    assert!(features.overlay_features.is_empty(), "{features:?}");
-    let put = api::request::Request::Ui(api::UiRequest {
-        request: Some(api::ui_request::Request::PutOverlay(api::PutOverlay {
-            key: "build".to_string(),
-            spec: Some(api::OverlaySpec::default()),
-        })),
-    });
-    let asked = api.ask(put);
+    let mut owner = daemon.api();
+    let mut other = daemon.api();
+    let features = owner.welcome().machine.as_ref().unwrap().features.clone().unwrap();
+    for name in ["ui.put_overlay", "ui.remove_overlay", "ui.respond", "ui.ack_submission"] {
+        assert!(features.requests.iter().any(|held| held == name));
+    }
+    assert!(features.fields.iter().any(|name| name == "ui.overlays"));
+    assert_eq!(features.overlay_features, zeno_core::overlay::RUNTIME.to_wire());
+
+    let ask = |request| api::request::Request::Ui(api::UiRequest { request: Some(request) });
+    let put = api::PutOverlay { key: "build".to_string(), spec: Some(api::OverlaySpec::default()) };
+    let invalid = owner.ask(ask(Ui::PutOverlay(put)));
     assert_eq!(
-        (asked.outcome(), asked.refusal()),
-        (api::Outcome::Refused, api::Refusal::Unsupported)
+        (invalid.outcome(), invalid.refusal()),
+        (api::Outcome::Refused, api::Refusal::Invalid)
     );
-    api.subscribe(&[]);
+
+    let card = api::OverlayCard { title: Some("Building".into()), ..Default::default() };
+    let spec = api::OverlaySpec {
+        window: Some("window-1".into()),
+        at: Some(api::OverlayAnchor {
+            role: api::OverlayRole::Window.into(),
+            position: api::OverlayPosition::TopRight.into(),
+            ..Default::default()
+        }),
+        card: Some(card),
+        ..Default::default()
+    };
+    let put =
+        owner.ask(ask(Ui::PutOverlay(api::PutOverlay { key: "build".into(), spec: Some(spec) })));
+    let Some(api::answer::Detail::OverlayAccepted(accepted)) = put.answer.detail else {
+        panic!("expected overlay acceptance: {:?}", put.answer);
+    };
+    assert!(!accepted.handle.is_empty());
+    let remove = api::RemoveOverlay { key: "build".into() };
+    assert_eq!(other.ask(ask(Ui::RemoveOverlay(remove.clone()))).outcome(), api::Outcome::Done);
+    let ack = api::AckSubmission {
+        generation: accepted.generation,
+        submission: "none".into(),
+        refusal: None,
+    };
+    assert_eq!(other.ask(ask(Ui::AckSubmission(ack))).refusal(), api::Refusal::Stale);
+    let correlation = owner.send(ask(Ui::RemoveOverlay(remove)));
+    match owner.next_message(zeno_harness::PATIENCE) {
+        Some(api::daemon_message::Message::OverlayFeedback(feedback)) => {
+            assert_eq!(feedback.generation, accepted.generation);
+            assert_eq!(feedback.end_reason(), api::OverlayEndReason::Removed);
+        }
+        message => panic!("expected private overlay feedback, got {message:?}"),
+    }
+    assert!(matches!(owner.next_message(zeno_harness::PATIENCE),
+        Some(api::daemon_message::Message::Answer(answer)) if answer.correlation == correlation));
+    let stale = other.ask(ask(Ui::Respond(api::RespondOverlay {
+        handle: accepted.handle,
+        generation: accepted.generation,
+        button: "stop".into(),
+        response: "one".into(),
+    })));
+    assert_eq!(stale.refusal(), api::Refusal::Stale);
 }
 
 /// Every answer repeats its request's correlation id, so a request that fits in a frame could

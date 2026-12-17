@@ -152,6 +152,7 @@ pub(crate) struct Shared {
     pub(crate) session: Mutex<Session>,
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
+    pub(crate) overlays: Arc<Mutex<crate::overlays::Overlays>>,
     /// In-flight agent restarts, drained before a daemon handoff freezes the session.
     pub(crate) restarts: Arc<crate::restart::Restarts>,
     /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
@@ -251,7 +252,9 @@ impl Shared {
             let human = messages.human();
             let joined = messages.joined();
             let peers = Arc::new(Peers::beside(&socket.path));
+            let overlays = Arc::new(Mutex::new(crate::overlays::Overlays::default()));
             Shared {
+                overlays: Arc::clone(&overlays),
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
                 restarts: Arc::clone(&restarts),
@@ -282,6 +285,9 @@ impl Shared {
                     manifest_loads: 0,
                     manifests_adopted: 0,
                     subscribers: Vec::new(),
+                    overlay_features: HashMap::new(),
+                    remote_overlay_host: false,
+                    overlays,
                     canvas_subscribers: HashSet::new(),
                     attending: HashSet::new(),
                     runs_core_actions: Vec::new(),
@@ -493,6 +499,9 @@ impl Deferred {
 
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about one daemon run")]
 pub(crate) struct Session {
+    overlay_features: HashMap<u64, zeno_core::overlay::Features>,
+    remote_overlay_host: bool,
+    overlays: Arc<Mutex<crate::overlays::Overlays>>,
     instance: u64,
     /// The last event's sequence number.
     seq: u64,
@@ -865,8 +874,12 @@ impl Session {
             Service::Session(proto::SessionRequest { request: Some(request) }) => match request {
                 S::ReopenAt(reopen) => return self.reopen_at(reopen),
                 S::Snapshot(_) => {
+                    let mut snapshot = self.snapshot();
+                    if let Some(actions) = &mut snapshot.plugin_actions {
+                        crate::overlays::filter_rules(actions, self.overlay_features(asker.id));
+                    }
                     return Handled::Snapshot(Reply {
-                        detail: Some(Box::new(Detail::Snapshot(self.snapshot()))),
+                        detail: Some(Box::new(Detail::Snapshot(snapshot))),
                         ..Reply::done()
                     });
                 }
@@ -1031,6 +1044,7 @@ impl Session {
     /// Stops listening to a connection that has gone.
     pub(crate) fn unsubscribe(&mut self, connection: u64) {
         self.subscribers.retain(|subscriber| subscriber.id != connection);
+        self.overlay_features.remove(&connection);
         self.attending.remove(&connection);
         self.canvas_subscribers.remove(&connection);
         self.runs_core_actions.retain(|runner| *runner != connection);
@@ -1166,7 +1180,80 @@ impl Session {
         if !self.subscribers.iter().any(|subscriber| subscriber.id == asker.id) {
             self.subscribers.push(asker.clone());
         }
-        Reply { detail: Some(Box::new(Detail::Snapshot(self.snapshot()))), ..Reply::done() }
+        let features = zeno_core::overlay::RUNTIME
+            .negotiate(zeno_core::overlay::Features::from_wire(&subscribe.overlay_features));
+        self.overlay_features.insert(asker.id, features);
+        if subscribe.runs_core_actions {
+            self.remote_overlay_host =
+                !subscribe.attends && self.workspace.is_none() && !self.attended();
+            poison::lock(&self.overlays, "daemon.overlays").app_subscribed(asker.id, features);
+        }
+        let mut snapshot = self.snapshot();
+        if let Some(actions) = &mut snapshot.plugin_actions {
+            crate::overlays::filter_rules(actions, features);
+        }
+        Reply { detail: Some(Box::new(Detail::Snapshot(snapshot))), ..Reply::done() }
+    }
+
+    pub(crate) fn overlay_features(&self, connection: u64) -> zeno_core::overlay::Features {
+        self.overlay_features.get(&connection).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn overlay_daemon(&self) -> &str {
+        &self.identity
+    }
+
+    pub(crate) fn overlay_scope(&self) -> zeno_core::overlay::Scope<'_> {
+        if !self.remote_overlay_host || self.workspace.is_some() || self.attended() {
+            zeno_core::overlay::Scope::Workstation
+        } else {
+            zeno_core::overlay::Scope::Remote { daemon: &self.identity }
+        }
+    }
+
+    pub(crate) fn resolve_overlay_pane(
+        &self,
+        draft: &mut zeno_core::overlay::Draft,
+        scope: zeno_core::overlay::Scope<'_>,
+    ) -> Result<(), zeno_core::overlay::Rejection> {
+        use zeno_core::overlay::{Rejection, RejectionCode, Scope};
+        let Some((pane, daemon)) = draft.at.pane.as_mut().zip(draft.at.daemon.as_mut()) else {
+            return Ok(());
+        };
+        let invalid = || {
+            Rejection::new(RejectionCode::Invalid, "the overlay's pane is not open on that daemon")
+        };
+        if *daemon == self.identity || daemon == "local" {
+            let id = self
+                .resolve_pane_name(pane)
+                .map_err(|reply| Rejection::new(RejectionCode::Invalid, reply.reason))?;
+            if self.pane_index(&id).is_none() {
+                return Err(invalid());
+            }
+            *pane = id;
+            daemon.clone_from(&self.identity);
+        } else if matches!(scope, Scope::Workstation) {
+            let records = self.api.linked.pane_records();
+            let mut matching = records.into_iter().filter(|(record, name)| {
+                (daemon == name
+                    || record.source.as_ref().is_some_and(|source| source.daemon == *daemon))
+                    && (record.pane == *pane
+                        || record.callsign.as_ref() == Some(pane)
+                        || record.name.as_ref() == Some(pane))
+            });
+            let (held, _) = matching.next().ok_or_else(invalid)?;
+            if matching.next().is_some() {
+                return Err(Rejection::new(
+                    RejectionCode::Invalid,
+                    "the overlay's pane name is ambiguous",
+                ));
+            }
+            *pane = held.pane;
+            if let Some(source) = held.source {
+                *daemon = source.daemon;
+            }
+        }
+        Ok(())
     }
 
     /// The app to run a program's `core.` action: one on this machine, which attends, before

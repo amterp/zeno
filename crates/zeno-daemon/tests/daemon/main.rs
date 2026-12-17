@@ -51,6 +51,7 @@ mod machine_links;
 mod messaging;
 mod migration;
 mod opencode_live;
+mod overlays;
 #[cfg(target_os = "macos")]
 mod own_app;
 mod pane_names;

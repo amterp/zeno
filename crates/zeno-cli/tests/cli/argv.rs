@@ -609,6 +609,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Schedule(_) => Some(json!("asking a daemon about its schedules")),
         Asking::Telemetry(_) => Some(json!("reading the usage records on this machine")),
         Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
+        Asking::Ui(_) => Some(json!("publishing or responding to an overlay")),
         Asking::Links(_) => Some(json!("asking the SSH coordinator to reconnect a machine")),
         Asking::OpenForward(_) => Some(json!("opening a pane's port in the browser")),
         Asking::Copy { .. } => Some(json!("copying a file over the SSH coordinator's master")),

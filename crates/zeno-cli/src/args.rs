@@ -56,6 +56,7 @@ pub struct Invocation {
 /// Either something to ask a window, or something this CLI can answer by itself.
 #[derive(Debug)]
 pub enum Asking {
+    Ui(crate::ui::Command),
     /// Boxed because a `Request` is two orders of magnitude the size of the other variants, and
     /// every invocation would otherwise carry room for the largest message Zeno has.
     Send(Box<Request>),
@@ -319,6 +320,12 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum What {
+    /// Publish native overlays and activate their buttons
+    Ui {
+        #[command(subcommand)]
+        command: crate::ui::Command,
+    },
+
     /// Manage TCP and Unix socket forwards on configured SSH machines
     Forward {
         #[command(subcommand)]
@@ -2647,6 +2654,7 @@ pub fn parse(
         What::Daemons { command: None } => send(request::Payload::ReadDaemons(ReadDaemons {})),
         What::Daemons { command: Some(command) } => Asking::Links(command.clone()),
         What::Events => Asking::Events,
+        What::Ui { command } => Asking::Ui(command.clone()),
         What::Forward { command } => forwarding(command, environment),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
         What::Upgrade => send(request::Payload::UpgradeZeno(UpgradeZeno {})),

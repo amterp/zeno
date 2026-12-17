@@ -453,6 +453,19 @@ pub(crate) fn serve(
                 request: Some(pane_request::Request::Report(report)),
             })) if report.accepted_prompt_id.is_some()
         );
+        if let Some(Service::Overlay(overlay)) = request.service {
+            let session = locked();
+            let mut store = poison::lock(&shared.overlays, "daemon.overlays");
+            let reply = if let Some(reason) = session.unavailable() {
+                Reply::refused(reason)
+            } else {
+                store.control(&outbox, client, overlay, &session, clock::now_ms())
+            };
+            answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
+            drop(store);
+            shared.plugins.feed().overlays_changed();
+            continue;
+        }
         let handled = match request.service {
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::StoreImage(image)),
@@ -825,6 +838,7 @@ pub(crate) fn serve(
     messages::connection_closed(shared, outbox.id);
     shared.plugins.connection_closed(outbox.id);
     shared.lock().unsubscribe(outbox.id);
+    poison::lock(&shared.overlays, "daemon.overlays").disconnect(&outbox);
     let _ = stream.shutdown(Shutdown::Both);
     log::info("daemon.connection.closed", fields! { "connection" => outbox.id });
 }
