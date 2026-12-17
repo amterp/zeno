@@ -590,7 +590,7 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
         }];
         let joining = shared.api.begin(connection);
         if let Some(joining) = &joining {
-            topics::join_under_session(&session, shared, joining, &topics, &mut snapshot);
+            topics::join_under_session(&session, shared, joining, reach, &topics, &mut snapshot);
         }
         joining
     };

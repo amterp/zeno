@@ -337,6 +337,7 @@ impl Shared {
                     deferred_closes: Vec::new(),
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
+                    api_pane_closes: VecDeque::new(),
                     tab_peers: Vec::new(),
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
@@ -546,6 +547,7 @@ pub(crate) struct Session {
     /// Each pane as the API last described it, which the snapshot holds and a change is weighed
     /// against (`api::panes::news`).
     api_panes: BTreeMap<String, zeno_api::Pane>,
+    api_pane_closes: VecDeque<zeno_api::PaneClosed>,
     tab_peers: Vec<Weak<crate::messages::peer::Link>>,
     /// The API request being carried out under this lock, whose events carry its correlation id
     /// to the connection that sent it.

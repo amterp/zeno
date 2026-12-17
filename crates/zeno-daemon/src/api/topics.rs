@@ -21,6 +21,7 @@ pub(super) fn join_under_session(
     session: &Session,
     shared: &Shared,
     joining: &Joining,
+    reach: Reach,
     topics: &BTreeSet<api::Topic>,
     snapshot: &mut api::Snapshot,
 ) {
@@ -34,6 +35,9 @@ pub(super) fn join_under_session(
     if topics.contains(&api::Topic::Panes) {
         snapshot.panes = session.api_panes();
         snapshot.reopenable_panes = Some(session.api_reopenable_panes());
+        if reach == Reach::OwnOnly {
+            snapshot.recent_pane_closes = session.api_pane_closes();
+        }
         shared.api.join(joining, api::Topic::Panes);
     }
     if topics.contains(&api::Topic::Workspace) {

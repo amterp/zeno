@@ -344,26 +344,20 @@ impl Known {
         }
     }
 
-    fn drop_pane(
-        &mut self,
-        hub: &Api,
-        pane: &str,
-        reopenable: Option<bool>,
-        cause: Option<&Cause>,
-    ) {
-        if let Some(gone) = self.panes.remove(pane) {
+    fn drop_pane(&mut self, hub: &Api, close: api::PaneClosed, cause: Option<&Cause>) {
+        if let Some(gone) = self.panes.remove(&close.pane) {
             if let Some(feed) = hub.plugin_feed()
                 && feed.wants(Kind::PaneClosed)
             {
                 let closed = crate::plugins::pane_deltas::linked_close(
                     crate::plugins::mirrored_pane(&gone, &self.peer.name),
                     crate::clock::now_ms(),
-                    None,
-                    None,
+                    close.reason.as_deref(),
+                    close.by.as_deref(),
                 );
                 feed.push(Observation { forgetting_unreported: !self.reports_lifecycle, ..closed });
             }
-            if reopenable != Some(false) {
+            if close.reopenable != Some(false) {
                 if self.closed.len() == CLOSED_REMEMBERED {
                     self.closed.pop_front();
                     if let Some(feed) = hub.plugin_feed() {
@@ -373,10 +367,7 @@ impl Known {
                 self.closed.push_back(PanePlacement::from(&gone));
             }
             let source = gone.source.unwrap_or_else(|| self.source());
-            let pane = pane.to_string();
-            hub.publish_from(&source, Feed::Linked, cause, || {
-                api::event::Event::PaneClosed(api::PaneClosed { pane, reopenable })
-            });
+            hub.publish_from(&source, Feed::Linked, cause, || api::event::Event::PaneClosed(close));
         }
     }
 
@@ -565,11 +556,21 @@ impl Linked {
                 .collect::<VecDeque<_>>()
         });
         let previously_closed = reopenable.as_ref().map(|_| std::mem::take(&mut held.closed));
+        let mut closes: BTreeMap<_, _> = snapshot
+            .recent_pane_closes
+            .into_iter()
+            .map(|close| (close.pane.clone(), close))
+            .collect();
         for pane in &gone {
             let can_reopen = reopenable
                 .as_ref()
                 .map(|closed| closed.iter().any(|placement| placement.pane == *pane));
-            held.drop_pane(hub, pane, can_reopen, None);
+            let mut close = closes.remove(pane).unwrap_or_else(|| api::PaneClosed {
+                pane: pane.clone(),
+                ..api::PaneClosed::default()
+            });
+            close.reopenable = can_reopen;
+            held.drop_pane(hub, close, None);
         }
         for pane in panes.into_values() {
             held.take(hub, pane, None);
@@ -632,7 +633,7 @@ impl Linked {
                 }
             }
             Some(api::event::Event::PaneClosed(closed)) => {
-                held.drop_pane(hub, &closed.pane, closed.reopenable, cause);
+                held.drop_pane(hub, closed, cause);
             }
             Some(api::event::Event::PaneForgotten(forgotten)) => {
                 held.closed.retain(|closed| closed.pane != forgotten.pane);
@@ -1450,6 +1451,11 @@ mod tests {
     #[test]
     fn a_pane_gone_while_the_link_was_down_closes_when_the_machine_catches_up() {
         let (hub, linked) = (hub(), Linked::default());
+        let feed = Arc::new(crate::plugins::Feed::new());
+        let mut wanted = zeno_lua::host::Wanted::NONE;
+        wanted.add(Kind::PaneClosed);
+        feed.set_wanted(wanted);
+        hub.set_plugin_feed(Arc::clone(&feed));
         let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let panes = vec![pane("p1", api::PaneState::Idle), pane("p2", api::PaneState::Idle)];
         caught_up(&linked, &hub, &first, panes, None, api::SourceState::Current, 6);
@@ -1458,19 +1464,30 @@ mod tests {
 
         let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let _ = next_event(&mut client);
-        caught_up(
-            &linked,
+        let close = api::PaneClosed {
+            pane: "p1".into(),
+            reason: Some("exited".into()),
+            by: None,
+            reopenable: Some(false),
+        };
+        linked.caught_up(
             &hub,
             &second,
-            vec![pane("p2", api::PaneState::Idle)],
-            None,
+            api::Snapshot {
+                panes: vec![pane("p2", api::PaneState::Idle)],
+                recent_pane_closes: vec![close.clone()],
+                reopenable_panes: Some(api::ReopenablePanes::default()),
+                ..api::Snapshot::default()
+            },
             api::SourceState::Current,
             9,
         );
         match next_event(&mut client) {
-            api::event::Event::PaneClosed(closed) => assert_eq!(closed.pane, "p1"),
+            api::event::Event::PaneClosed(closed) => assert_eq!(closed, close),
             other => panic!("expected p1 closed, got {other:?}"),
         }
+        let observations = feed.take(8);
+        assert_eq!(observations[0].body["reason"], "exited");
         match next_event(&mut client) {
             api::event::Event::PaneChanged(changed) => {
                 let pane = changed.pane.unwrap();
@@ -1528,6 +1545,7 @@ mod tests {
             event: Some(api::event::Event::PaneClosed(api::PaneClosed {
                 pane: "p1".to_string(),
                 reopenable: None,
+                ..api::PaneClosed::default()
             })),
             ..api::Event::default()
         };
@@ -1741,6 +1759,7 @@ mod tests {
                 event: Some(Event::PaneClosed(api::PaneClosed {
                     pane: "old".into(),
                     reopenable: None,
+                    ..api::PaneClosed::default()
                 })),
                 ..api::Event::default()
             },
@@ -1772,6 +1791,8 @@ mod tests {
                 event: Some(Event::PaneClosed(api::PaneClosed {
                     pane: "cur".into(),
                     reopenable: None,
+                    reason: Some("requested".into()),
+                    by: Some("closer".into()),
                 })),
                 ..api::Event::default()
             },
@@ -1780,6 +1801,8 @@ mod tests {
         );
         let events = feed.take(8);
         assert_eq!(told(&events), [(Kind::PaneClosed, false)]);
+        assert_eq!(events[0].body["reason"], "requested");
+        assert_eq!(events[0].body["by"], "closer");
     }
 
     #[test]

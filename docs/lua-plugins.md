@@ -392,9 +392,10 @@ event gives `from` and `to` as session IDs and gives `change` when the context s
 The pane record's `context_generation` distinguishes a clear or compaction within the same
 session and can guard an intent.
 
-`pane.closed` carries the last published pane record under `last`. A local close reports
-`reason` as `exited` or `requested`, and gives `by` when the closer is known. A pane on a
-linked machine can close with `reason` and `by` absent.
+`pane.closed` carries the last published pane record under `last`. The event gives `reason`
+as `exited` or `requested`, and `by` when the closer is known. A linked daemon speaking API
+0.14 or later sends those fields and includes its most recent 256 closes when the link catches
+up. The fields are absent when the owner supplied no close record.
 
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner

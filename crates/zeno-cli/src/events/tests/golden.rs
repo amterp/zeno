@@ -117,7 +117,7 @@ fn json_stream_matches_the_recording() {
             guard: "context_generation".into(),
             step: "line".into(),
         }),
-        PaneClosed(api::PaneClosed { pane: "p1".into(), reopenable: Some(true) }),
+        PaneClosed(recorded_close()),
         MachineLinkChanged(api::MachineLinkChanged {
             link: Some(api::MachineLink {
                 name: "devenv".into(),
@@ -151,6 +151,15 @@ fn json_stream_matches_the_recording() {
     };
     emit_line(&mut output, &format_ended(&ended, true)).unwrap();
     assert_eq!(String::from_utf8(output).unwrap(), CURRENT);
+}
+
+fn recorded_close() -> api::PaneClosed {
+    api::PaneClosed {
+        pane: "p1".into(),
+        reopenable: Some(true),
+        reason: Some("requested".into()),
+        by: Some("p2".into()),
+    }
 }
 
 #[test]

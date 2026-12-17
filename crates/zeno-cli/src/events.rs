@@ -463,6 +463,8 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "number": event.number,
             "source": source,
             "pane": closed.pane,
+            "reason": closed.reason,
+            "by": closed.by,
         })),
         api::event::Event::SourceChanged(changed) => Some(json!({
             "type": "source_changed",
@@ -870,6 +872,7 @@ mod tests {
             event: Some(api::event::Event::PaneClosed(api::PaneClosed {
                 pane: "p1".to_string(),
                 reopenable: None,
+                ..api::PaneClosed::default()
             })),
             ..api::Event::default()
         };

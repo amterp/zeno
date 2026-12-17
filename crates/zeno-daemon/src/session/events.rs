@@ -18,6 +18,8 @@ use super::Session;
 use super::lifecycle;
 use super::resume::forget_crash;
 
+const API_PANE_CLOSES_KEPT: usize = 256;
+
 /// Keeps `record` as the API describes it, and tells subscribers when it appears, or changes in
 /// something they read.
 fn api_pane(
@@ -424,13 +426,20 @@ impl Session {
                         }
                     };
                     self.plugins.closed(&last, reason, closed_by);
-                    let pane = closed.pane.clone();
-                    let reopenable = closed.at_ms.map(|_| closed.remembered.is_some());
+                    let event = zeno_api::PaneClosed {
+                        pane: closed.pane.clone(),
+                        reopenable: closed.at_ms.map(|_| closed.remembered.is_some()),
+                        reason: Some(reason.to_string()),
+                        by: closed_by.map(str::to_string),
+                    };
+                    if closed.at_ms.is_some() {
+                        if self.api_pane_closes.len() == API_PANE_CLOSES_KEPT {
+                            self.api_pane_closes.pop_front();
+                        }
+                        self.api_pane_closes.push_back(event.clone());
+                    }
                     self.publish(zeno_api::Topic::Panes, || {
-                        zeno_api::event::Event::PaneClosed(zeno_api::PaneClosed {
-                            pane,
-                            reopenable,
-                        })
+                        zeno_api::event::Event::PaneClosed(event)
                     });
                 }
             }
@@ -579,6 +588,14 @@ impl Session {
                 }
                 pane
             })
+            .collect()
+    }
+
+    pub(crate) fn api_pane_closes(&self) -> Vec<zeno_api::PaneClosed> {
+        self.api_pane_closes
+            .iter()
+            .filter(|closed| !self.api_panes.contains_key(&closed.pane))
+            .cloned()
             .collect()
     }
 }

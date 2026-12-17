@@ -1519,6 +1519,8 @@ message Snapshot {
   repeated PluginHoldings plugin_holdings = 19;
   // TOPIC_WORKSPACE, since 0.11. Absent from a daemon that keeps no workspace.
   WorkspaceSnapshot workspace = 20;
+  // Since 0.14. On TOPIC_PANES for daemon peers, recent closes on the owning daemon.
+  repeated PaneClosed recent_pane_closes = 21;
 }
 
 // Since 1.23. The unread plugin posts for panes here, in one group. A peer replaces the
@@ -1745,6 +1747,10 @@ message PaneClosed {
   string pane = 1;
   // Since 1.23. Absent when the daemon is stopping or does not report reopenability.
   optional bool reopenable = 2;
+  // Since 0.14. "exited" or "requested", when the owner reports the close.
+  optional string reason = 3;
+  // Since 0.14. The closing pane's id, when known.
+  optional string by = 4;
 }
 
 // Since 1.23. The pane can no longer be reopened on its daemon.

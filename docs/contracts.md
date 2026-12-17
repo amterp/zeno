@@ -1113,6 +1113,9 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `daemon.started` | once after the first load | `how`: `fresh`, `restored` or `handoff` |
 | `plugin.<id>.<namespace>.<name>` | another plugin calls `zeno.emit` | `plugin`, `namespace`, `name`, `value` (3.6) |
 
+A linked close carries the same fields when the owner speaks API 0.14 or later. Catch-up can
+recover them from the owner's most recent 256 closes.
+
 A change fires `pane.changed` and also the narrower kind that covers the field, so every field a
 plugin can read has an event that announces it, apart from two quiet ones: `title` and
 `last_input_at_ms` change with no event, and a plugin reads their current value when something else
@@ -1839,7 +1842,7 @@ The key an event adds, and what is under it:
 | `type` | Key | Holds |
 |---|---|---|
 | `pane_appeared`, `pane_changed` | `pane` | the event's `pane` field, a whole `Pane` |
-| `pane_closed` | `pane` | the event's `pane` field, the pane's id alone |
+| `pane_closed` | `pane`, `reason`, `by` | the pane's id, the reported close reason, and the closing pane's id when known |
 | `source_changed` | `status` | the event's `status` field |
 | `machine_link_changed` | `machine_link` | the event's whole message, `MachineLinkChanged` |
 | `machine_removed` | `removed_source` | the event's `source` field, renamed because the envelope has a `source` |

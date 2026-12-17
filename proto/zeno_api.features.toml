@@ -197,3 +197,18 @@ entry = "ui.overlays"
 field = "zeno.api.Features.overlay_features"
 minor = 14
 entry = "ui.overlays"
+
+[[fields]]
+field = "zeno.api.PaneClosed.reason"
+minor = 14
+entry = "pane.closed.details"
+
+[[fields]]
+field = "zeno.api.PaneClosed.by"
+minor = 14
+entry = "pane.closed.details"
+
+[[fields]]
+field = "zeno.api.Snapshot.recent_pane_closes"
+minor = 14
+entry = "pane.closed.details"
