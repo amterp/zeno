@@ -257,6 +257,10 @@ impl Link {
         self.queue(Frame::TabMetadata(tab), None);
     }
 
+    pub(crate) fn tell_sender_closed(&self, closed: proto::PeerSenderClosed) {
+        self.queue(Frame::SenderClosed(closed), None);
+    }
+
     pub(crate) fn tab_metadata(&self, tab: &str) -> Option<proto::TabPartMetadata> {
         poison::lock(&self.tabs, "linked tab metadata").get(tab).cloned()
     }
@@ -919,6 +923,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
             Some(Frame::TabMetadata(tab)) => link.receive_tab(tab),
+            Some(Frame::SenderClosed(closed)) => sender_closed(shared, link, closed),
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, link, frame);
             }
@@ -943,6 +948,30 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::Introduce(_)) | None => {}
         }
+    }
+}
+
+fn sender_closed(shared: &Shared, link: &Link, closed: proto::PeerSenderClosed) {
+    if zeno_msg::split_machine(&closed.pane).is_some()
+        || crate::session::valid_name("pane", &closed.pane).is_err()
+    {
+        return;
+    }
+    let pane = link.peer.inward(&closed.pane);
+    let participants = closed
+        .participants
+        .iter()
+        .filter(|name| {
+            zeno_msg::split_machine(name).is_none()
+                && !zeno_msg::is_human(name)
+                && !zeno_msg::is_zeno(name)
+                && zeno_msg::check_participant(name).is_ok()
+        })
+        .map(|name| link.peer.inward(name))
+        .collect::<Vec<_>>();
+    let mut session = shared.lock();
+    if shared.peers.has(link) {
+        session.linked_sender_closed(&pane, &participants);
     }
 }
 

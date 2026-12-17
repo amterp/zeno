@@ -1117,6 +1117,7 @@ impl Session {
         let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());
         if ending {
+            self.tell_sender_closed(pane);
             let asked = self.closing_by.take_if(|closing| closing.pane == pane);
             let said = asked.is_some();
             let (by, linked_author) =
@@ -1183,6 +1184,23 @@ impl Session {
             _ => proto::DetachReason::Closed,
         };
         self.deferred.push(Deferred::HangUp(Box::new(removed), reason));
+    }
+
+    fn tell_sender_closed(&self, pane: &str) {
+        let links = self.peers.speaking(proto::version::PEER_SENDER_CLOSES);
+        if links.is_empty() {
+            return;
+        }
+        let joined = poison::lock(&self.joined, "daemon.messages.joined");
+        let participants = joined
+            .values()
+            .filter(|known| known.pane.as_deref() == Some(pane))
+            .map(|known| known.name.clone())
+            .collect();
+        let closed = proto::PeerSenderClosed { pane: pane.to_string(), participants };
+        for link in links {
+            link.tell_sender_closed(closed.clone());
+        }
     }
 
     pub(crate) fn rename_pane(&mut self, rename: pane_request::Rename) -> Reply {

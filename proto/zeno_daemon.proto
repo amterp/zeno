@@ -5348,9 +5348,18 @@ message PeerFrame {
     HomeAttended home_attended = 110;
     // Since 1.23. The tab parts a linked daemon runs, for the workstation's Lua tab reads.
     TabPartMetadata tab_metadata = 111;
+    // Since 1.26. A pane on the sending daemon closed. The receiver drops it from declared
+    // message waits. There is no reply or catch-up after a link goes down.
+    PeerSenderClosed sender_closed = 112;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
+}
+
+message PeerSenderClosed {
+  string pane = 1;
+  // The messaging names of the agents associated with that pane, as the sender writes them.
+  repeated string participants = 2;
 }
 
 message TabPartMetadata {

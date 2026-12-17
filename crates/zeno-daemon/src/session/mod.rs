@@ -165,7 +165,7 @@ pub(crate) struct Shared {
     /// Rings agents in panes once they can be rung.
     pub(crate) doorbell: Doorbell,
     /// Links to other machines' daemons, which groups span machines over.
-    pub(crate) peers: Peers,
+    pub(crate) peers: Arc<Peers>,
     pub(crate) machine_links: crate::machine_links::MachineLinks,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
@@ -250,6 +250,7 @@ impl Shared {
             messages.tell_plugins(crate::plugins::MessageObserver::new(plugins.feed()));
             let human = messages.human();
             let joined = messages.joined();
+            let peers = Arc::new(Peers::beside(&socket.path));
             Shared {
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
@@ -258,7 +259,7 @@ impl Shared {
                 messages: Mutex::new(messages),
                 applying_prompt_reports: Mutex::new(()),
                 doorbell: Doorbell::default(),
-                peers: Peers::beside(&socket.path),
+                peers: Arc::clone(&peers),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 detecting: Arc::clone(&detecting),
                 session: Mutex::new(Session {
@@ -313,6 +314,7 @@ impl Shared {
                     released: VecDeque::new(),
                     callsigns_elsewhere: Vec::new(),
                     closes: VecDeque::new(),
+                    peers,
                     closing_by: None,
                     closed_by: None,
                     closed: closed_panes,
@@ -597,6 +599,7 @@ pub(crate) struct Session {
     /// The panes closed since the stall watch last took them, oldest first, which it records
     /// with each pane's participants.
     closes: VecDeque<Close>,
+    peers: Arc<Peers>,
     /// The pane `close_pane` is closing, with the pane whose agent asked.
     closing_by: Option<panes::ClosingBy>,
     /// Who closed the pane whose `PaneClosed` is emitted next, for the plugins' `pane.closed`.

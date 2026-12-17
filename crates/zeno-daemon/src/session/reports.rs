@@ -976,18 +976,33 @@ impl Session {
     /// may long since have reported and gone idle, and a wake would start a turn for nothing.
     /// One whose senders died before answering reads idle in the window instead.
     pub(super) fn end_waits_on_unavailable_sender(&mut self, sender: &str, over: Over) {
+        self.drop_wait_senders(sender, |from| from == sender, over);
+    }
+
+    pub(crate) fn linked_sender_closed(&mut self, pane: &str, participants: &[String]) {
+        if !self.stopping && !self.replacing.is_frozen() {
+            self.drop_wait_senders(
+                pane,
+                |from| from == pane || participants.iter().any(|name| name == from),
+                Over::SenderClosed,
+            );
+        }
+    }
+
+    fn drop_wait_senders(&mut self, sender: &str, unavailable: impl Fn(&str) -> bool, over: Over) {
         let mut held = Vec::new();
         for wait in self.declared_waits() {
-            if !wait.until_messages_from.iter().any(|from| from == sender) {
+            let lost = wait.until_messages_from.iter().filter(|from| unavailable(from)).count();
+            if lost == 0 {
                 continue;
             }
-            if wait.until_messages_from.len() == 1 {
+            if lost == wait.until_messages_from.len() {
                 held.push((wait.pane, wait.serial));
                 continue;
             }
             let Some(index) = self.pane_index(&wait.pane) else { continue };
             if let Some(facts) = self.panes[index].record.facts.as_mut() {
-                facts.waiting_until_messages_from.retain(|from| from != sender);
+                facts.waiting_until_messages_from.retain(|from| !unavailable(from));
             }
             log::info(
                 "daemon.wait.sender_unavailable",
