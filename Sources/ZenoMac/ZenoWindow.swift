@@ -1169,7 +1169,8 @@ extension ZenoWindow: NSMenuItemValidation {
       let actionID = item.representedObject as? String,
       actionID == "tour.start"
     {
-      return speaking { Core.hasPluginAction(actionID) }
+      return window.attachedSheet == nil && !SetupSheet.shared.isPresented
+        && speaking { Core.hasPluginAction(actionID) }
     }
     if item.action == #selector(toggleFloatingPane(_:)) { return tabView.topFloat != nil }
     if item.action == #selector(restoreFloatingPane(_:)) {
@@ -1948,6 +1949,7 @@ extension ZenoWindow {
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
+    if id == "tour.start", window.attachedSheet != nil || SetupSheet.shared.isPresented { return }
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
@@ -2476,7 +2478,8 @@ extension ZenoWindow {
     close()
   }
 
-  @objc public func setUpZeno(_ sender: Any?) {
+  @discardableResult
+  public func openSetup() -> Bool {
     SetupSheet.open(
       over: window,
       tourAvailable: { [weak self] in
@@ -2485,6 +2488,10 @@ extension ZenoWindow {
       startTour: { [weak self] in
         self?.runPluginAction("tour.start")
       })
+  }
+
+  @objc public func setUpZeno(_ sender: Any?) {
+    openSetup()
   }
 
   @objc public func showShortcuts(_ sender: Any?) {

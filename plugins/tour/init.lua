@@ -86,6 +86,9 @@ local generation
 local starting = false
 local pending_bring_back
 local next_op = 0
+local pause_epoch = 0
+local resume_seq = 0
+local active_resume
 
 local function operation_id(kind)
   while true do
@@ -100,6 +103,8 @@ local function failure(reason)
 end
 
 local function pause()
+  pause_epoch = pause_epoch + 1
+  active_resume = nil
   generation = nil
   pending_bring_back = nil
   ui.remove_overlay("guide")
@@ -113,14 +118,46 @@ local function find_window(window_id)
   return nil
 end
 
-local function window_exists(window_id)
-  if not window_id then return false end
-  local windows = zeno.windows()
-  if #windows == 0 then return true end
-  for _, window in ipairs(windows) do
-    if window.id == window_id then return true end
+local function list_contains(list, target)
+  if type(list) ~= "table" then return false end
+  for _, value in ipairs(list) do
+    if value == target then return true end
   end
   return false
+end
+
+local function add_tab(list, tab_id)
+  if not tab_id or list_contains(list, tab_id) then return false end
+  list[#list + 1] = tab_id
+  return true
+end
+
+local function remember_window_tabs(s)
+  if not s or not s.window then return end
+  s.practice_tabs = s.practice_tabs or {}
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    add_tab(s.practice_tabs, tab.id)
+  end
+  if s.tab then add_tab(s.practice_tabs, s.tab) end
+end
+
+local function window_holds_practice_tab(s)
+  if not s or not s.window then return false end
+  if type(s.practice_tabs) ~= "table" or #s.practice_tabs == 0 then
+    return true
+  end
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if list_contains(s.practice_tabs, tab.id) then return true end
+  end
+  return false
+end
+
+local function is_practice_window(s)
+  if not s or not s.window then return false end
+  local windows = zeno.windows()
+  if #windows == 0 then return true end
+  if not find_window(s.window) then return false end
+  return window_holds_practice_tab(s)
 end
 
 local function tab_in_window(window_id, tab_id)
@@ -139,14 +176,6 @@ local function tab_owner_window(tab_id)
     end
   end
   return nil
-end
-
-local function list_contains(list, target)
-  if type(list) ~= "table" then return false end
-  for _, value in ipairs(list) do
-    if value == target then return true end
-  end
-  return false
 end
 
 local function build_spec(s)
@@ -256,6 +285,7 @@ end
 local function start_new_tour()
   if starting then return failure("A tour is already starting.") end
   starting = true
+  local epoch = pause_epoch
   local made = zeno.window.new {
     machine = zeno.machine.daemon,
     operation = operation_id("start"),
@@ -265,7 +295,32 @@ local function start_new_tour()
   if made.outcome ~= "done" or not made.window then
     return failure(made.reason or "Could not open the practice window.")
   end
-  return present({ window = made.window, step = 0, spotlight = false })
+  local s = { window = made.window, step = 0, spotlight = false }
+  remember_window_tabs(s)
+  if pause_epoch ~= epoch then
+    zeno.store:set("tour", s)
+    return { exit = 0 }
+  end
+  return present(s)
+end
+
+local function prompt_unavailable_window()
+  starting = true
+  local choice = ui.pick({
+    title = "The practice window is unavailable. Start a new tour?",
+    options = { "Start over", "Leave tour" },
+  })
+  starting = false
+  if choice == "Start over" then
+    pause()
+    zeno.store:delete("tour")
+    return start_new_tour()
+  elseif choice == "Leave tour" then
+    pause()
+    zeno.store:delete("tour")
+    return { exit = 0 }
+  end
+  return failure("The practice window is unavailable.")
 end
 
 zeno.action("start", {
@@ -279,7 +334,7 @@ zeno.action("start", {
     if existing.step and existing.step > #steps then
       pause()
       zeno.store:delete("tour")
-    elseif window_exists(existing.window) then
+    elseif is_practice_window(existing) then
       return failure("A tour is already in progress. Use Resume Zeno Tour to return to it.")
     else
       starting = true
@@ -304,30 +359,30 @@ zeno.action("resume", {
   if starting then return failure("A tour is already starting.") end
   local s = zeno.store:get("tour")
   if not s then return failure("No tour is in progress. Run Start Zeno Tour to begin.") end
+  if not is_practice_window(s) then
+    return prompt_unavailable_window()
+  end
+  resume_seq = resume_seq + 1
+  local my_resume = resume_seq
+  local epoch = pause_epoch
+  active_resume = my_resume
   local result = zeno.window.focus(s.window, {
     operation = operation_id("resume"),
     await = true,
   })
+  if active_resume ~= my_resume or pause_epoch ~= epoch then
+    return { exit = 0 }
+  end
+  active_resume = nil
   if result.outcome ~= "done" then
-    starting = true
-    local choice = ui.pick({
-      title = "The practice window is unavailable. Start a new tour?",
-      options = { "Start over", "Leave tour" },
-    })
-    starting = false
-    if choice == "Start over" then
-      pause()
-      zeno.store:delete("tour")
-      return start_new_tour()
-    elseif choice == "Leave tour" then
-      pause()
-      zeno.store:delete("tour")
-      return { exit = 0 }
-    end
-    return failure("The practice window is unavailable.")
+    return prompt_unavailable_window()
   end
   s = zeno.store:get("tour")
   if not s then return { exit = 0 } end
+  if not is_practice_window(s) then
+    return prompt_unavailable_window()
+  end
+  remember_window_tabs(s)
   if s.step == 0 then
     s.recover = nil
     s.need_tile_reason = nil
@@ -371,6 +426,7 @@ zeno.on("ui.feedback", function(e)
   if e.signal == "ended" and e.reason == "target_gone" and steps[s.step] and not s.recover then
     local owner = tab_owner_window(s.tab)
     if owner and owner ~= s.window then
+      remember_window_tabs(s)
       s.recover = "tab_moved"
     else
       s.recover = "pane_missing"
@@ -403,6 +459,7 @@ zeno.on("ui.feedback", function(e)
       end
     end
   elseif e.signal == "button" and e.button == "begin" then
+    if not is_practice_window(s) then return pause() end
     local w, p = zeno.window.focused(), zeno.pane.focused()
     local t = zeno.tab.active(s.window)
     local next_step = math.max(1, s.step or 0)
@@ -424,6 +481,7 @@ zeno.on("ui.feedback", function(e)
       s.daemon = p.source.daemon
       s.tab = t.id
       s.step = next_step
+      remember_window_tabs(s)
     end
   elseif steps[s.step] and not s.recover and (
     (e.signal == "button" and e.button == "skip")
@@ -458,6 +516,16 @@ zeno.on("intent.ended", function(e)
   end
 end)
 
+zeno.on("tab.opened", function(e)
+  local s = zeno.store:get("tour")
+  if not s or s.window ~= e.window or not e.tab then return end
+  if type(s.practice_tabs) ~= "table" or #s.practice_tabs == 0 then return end
+  if not window_holds_practice_tab(s) then return end
+  if add_tab(s.practice_tabs, e.tab) then
+    zeno.store:set("tour", s)
+  end
+end)
+
 zeno.on("tab.reordered", function(e)
   if not generation then return end
   local s = zeno.store:get("tour")
@@ -465,6 +533,7 @@ zeno.on("tab.reordered", function(e)
   if not list_contains(e.tabs, s.tab) then return end
   local practice = find_window(s.window)
   if practice and practice.open then
+    remember_window_tabs(s)
     s.recover = "tab_moved"
     s.need_tile_reason = nil
     local result = present(s)

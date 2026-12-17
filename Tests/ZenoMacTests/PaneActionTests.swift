@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import os
 
 @testable import ZenoMac
 
@@ -326,7 +327,7 @@ struct PaneActionTests {
   }
 }
 
-@Suite("the menu is where a macOS keybinding lives", .ownsTheSeam)
+@Suite("the menu is where a macOS keybinding lives", .ownsTheSeam, .serialized)
 struct AppMenuTests {
   /// What the core publishes, as it publishes it.
   ///
@@ -473,6 +474,143 @@ struct AppMenuTests {
     #expect(tour.action == #selector(ZenoWindow.runBoundPluginAction(_:)))
     #expect(tour.representedObject as? String == "tour.start")
     #expect(tour.keyEquivalent.isEmpty)
+  }
+
+  @MainActor
+  @Test("SetupSheet dismisses completely before running startTour")
+  func startTourRunsAfterSheetDismissal() async {
+    _ = NSApplication.shared
+    let parent = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    parent.isReleasedWhenClosed = false
+    defer {
+      if SetupSheet.shared.isPresented {
+        SetupSheet.shared.finish(startTour: false)
+      }
+      parent.close()
+    }
+
+    var startedAfterDismissal = false
+    var ranCount = 0
+    let opened = SetupSheet.open(
+      over: parent,
+      tourAvailable: { true },
+      startTour: {
+        ranCount += 1
+        startedAfterDismissal = !SetupSheet.shared.isPresented && parent.attachedSheet == nil
+      })
+    #expect(opened)
+    #expect(SetupSheet.shared.isPresented)
+    #expect(ranCount == 0)
+
+    SetupSheet.shared.finish(startTour: true)
+    await until("setup sheet runs startTour after dismissal") { ranCount == 1 }
+    #expect(startedAfterDismissal)
+    #expect(!SetupSheet.shared.isPresented)
+    #expect(parent.attachedSheet == nil)
+  }
+
+  @MainActor
+  @Test("Setup and global tour dispatch honor plugin availability and modal sheet ordering")
+  func tourSetupAndSheetGuards() async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let tourInstalled = OSAllocatedUnfairLock(initialState: false)
+    let recording = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .searchOmniBar:
+          let items: [Zeno_OmniBarItem] =
+            tourInstalled.withLock({ $0 })
+            ? [
+              .with {
+                $0.pluginAction = .with {
+                  $0.id = "tour.start"
+                  $0.title = "Start Zeno Tour"
+                }
+              }
+            ]
+            : []
+          return .omniBarResults(.with { $0.items = items })
+        default:
+          return nil
+        }
+      })
+
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(renderer: renderer, executable: "/unused")
+    zeno.opened(as: "window-tour-test")
+    defer {
+      if SetupSheet.shared.isPresented {
+        SetupSheet.shared.finish(startTour: false)
+      }
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+
+    let menuItem = NSMenuItem(
+      title: "Start Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
+      keyEquivalent: "")
+    menuItem.representedObject = "tour.start"
+
+    // Disabled plugin: Help item is disabled and first-run setup hides Start Zeno Tour.
+    #expect(!zeno.validateMenuItem(menuItem))
+    #expect(zeno.openSetup())
+    #expect(SetupSheet.shared.currentModel?.tourAvailable == false)
+    SetupSheet.shared.finish(startTour: false)
+    await until("disabled setup sheet closes") {
+      !SetupSheet.shared.isPresented && zeno.window.attachedSheet == nil
+    }
+
+    // Enabled plugin: Help item enables, first-run setup offers Start Zeno Tour, and a global
+    // tour.start binding cannot fire while the sheet is attached.
+    tourInstalled.withLock { $0 = true }
+    #expect(zeno.validateMenuItem(menuItem))
+    #expect(zeno.openSetup())
+    #expect(SetupSheet.shared.currentModel?.tourAvailable == true)
+    #expect(!zeno.validateMenuItem(menuItem))
+
+    let markDuringSheet = recording.requests.count
+    GlobalHotkeys.dispatch(
+      "tour.start", frontWindow: { zeno }, isAppActive: true, activate: {},
+      toggleQuickTerminal: {})
+    await settled()
+    let duringSheet = recording.sent(since: markDuringSheet) {
+      if case .runAction(let run) = $0.payload { return run.action == "tour.start" }
+      return false
+    }
+    #expect(duringSheet.isEmpty, "global tour.start must not run while a sheet is attached")
+
+    // Choosing Start Zeno Tour dismisses Setup first, then dispatches tour.start.
+    SetupSheet.shared.finish(startTour: true)
+    await until("setup sheet finishes and dispatches tour.start") {
+      !SetupSheet.shared.isPresented
+        && zeno.window.attachedSheet == nil
+        && recording.sent(since: markDuringSheet) {
+          if case .runAction(let run) = $0.payload { return run.action == "tour.start" }
+          return false
+        }.count == 1
+    }
+
+    // Reopening via Help -> Set Up Zeno wires the same availability and Done does not start tour.
+    let markHelp = recording.requests.count
+    zeno.setUpZeno(nil)
+    #expect(SetupSheet.shared.isPresented)
+    #expect(SetupSheet.shared.currentModel?.tourAvailable == true)
+    SetupSheet.shared.finish(startTour: false)
+    await until("help setup sheet closes") {
+      !SetupSheet.shared.isPresented && zeno.window.attachedSheet == nil
+    }
+    await settled()
+    let afterDone = recording.sent(since: markHelp) {
+      if case .runAction(let run) = $0.payload { return run.action == "tour.start" }
+      return false
+    }
+    #expect(afterDone.isEmpty, "Done/Skip Setup must not start the tour")
   }
 
   @MainActor

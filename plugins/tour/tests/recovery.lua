@@ -193,6 +193,14 @@ t.case("discarded practice window offers start over on start and resume", functi
   local waiting = t.answer_prompt("Start over", restart_prompt)
   t.eq(waiting.waits, true)
   local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-3", tabs = { { id = "tab-practice-3" } } },
+    },
+    focused_window = "window-3",
+    focused_pane = t.null,
+  }
   t.finish(asked, "done", { window = "window-3" })
   t.eq(t.resumed().exit, 0)
   t.eq(t.overlays()[1].spec.window, "window-3")
@@ -233,4 +241,127 @@ t.case("failed store saves keep reload working and leave restart clean", functio
   t.eq(#t.overlays(), 0)
   resume_ok()
   t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+end)
+
+t.case("reused window name after discarding practice window never targets work window", function()
+  local work_pane = t.pane { id = "p-work", callsign = "raven", state = "idle" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice" } } },
+    },
+    focused_window = "window-2",
+    focused_pane = t.null,
+  }
+  local started = t.run_action("start", {}, { interactive = true })
+  t.eq(started.waits, true)
+  local asked = t.expect_intent { intent = "window.new" }
+  t.finish(asked, "done", { window = "window-2" })
+  t.eq(t.resumed().exit, 0)
+  t.eq(t.overlays()[1].spec.card.title, "Make this window your own")
+
+  -- Practice window-2 closes and is discarded; a work window reuses window-2 with a different tab.
+  t.window_closed("window-2")
+  t.eq(#t.overlays(), 0)
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-work-new" } } },
+    },
+    focused_window = "window-2",
+    focused_pane = work_pane,
+  }
+
+  -- Resume must not focus or publish into the reused work window.
+  local resume_prompt = t.run_action("resume", {}, { interactive = true })
+  t.expect_no_intent()
+  t.eq(#t.overlays(), 0)
+  assert(resume_prompt.prompt, "expected unavailable-window prompt on resume")
+  t.eq(resume_prompt.prompt.options, { "Start over", "Leave tour" })
+  t.eq(t.dismiss_prompt(resume_prompt).exit, 1)
+
+  -- Start offers Start over rather than refusing as already in progress.
+  local start_prompt = t.run_action("start", {}, { interactive = true })
+  assert(start_prompt.prompt, "expected Start over prompt on reused window name")
+  t.eq(start_prompt.prompt.options, { "Start over", "Cancel" })
+  local waiting = t.answer_prompt("Start over", start_prompt)
+  t.eq(waiting.waits, true)
+  local fresh = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-work-new" } } },
+      { id = "window-3", tabs = { { id = "tab-practice-fresh" } } },
+    },
+    focused_window = "window-3",
+    focused_pane = t.null,
+  }
+  t.finish(fresh, "done", { window = "window-3" })
+  t.eq(t.resumed().exit, 0)
+  t.eq(t.overlays()[1].spec.window, "window-3")
+end)
+
+t.case("moved tab recovery still resumes genuine practice window but rejects reused name", function()
+  local pane = begin_at_step_one()
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" }, { id = "tab-practice" } } },
+      { id = "window-2", tabs = { { id = "tab-other" } } },
+    },
+    focused_window = "window-1",
+    focused_pane = pane,
+  }
+  t.tab_reordered("window-1", { "tab-work", "tab-practice" })
+  t.eq(t.overlays()[1].spec.card.title, "Practice tab moved")
+
+  -- Pause and resume while window-2 still holds tab-other: resumes cleanly into window-2.
+  t.overlay_feedback("guide", { signal = "dismissed" })
+  t.eq(#t.overlays(), 0)
+  resume_ok()
+  t.eq(t.overlays()[1].spec.window, "window-2")
+  t.eq(t.overlays()[1].spec.card.title, "Practice tab moved")
+
+  -- Discard window-2 and reuse its name for a work window: resume refuses to touch it.
+  t.window_closed("window-2")
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" }, { id = "tab-practice" } } },
+      { id = "window-2", tabs = { { id = "tab-work-reused" } } },
+    },
+    focused_window = "window-1",
+    focused_pane = pane,
+  }
+  local prompt = t.run_action("resume", {}, { interactive = true })
+  t.expect_no_intent()
+  t.eq(#t.overlays(), 0)
+  assert(prompt.prompt, "expected unavailable-window prompt after name reuse")
+  t.eq(t.answer_prompt("Leave tour", prompt).exit, 0)
+end)
+
+t.case("pending resume does not republish after resync or pause", function()
+  begin_at_step_one()
+
+  -- Start a resume while the guide is active, then deliver resync before window.focus ends.
+  local resuming = t.run_action("resume", {}, { interactive = true })
+  t.eq(resuming.waits, true)
+  local focus = t.expect_intent { intent = "window.focus", window = "window-2" }
+  t.overlay_feedback("guide", { signal = "resync" })
+  t.eq(#t.overlays(), 0)
+  t.finish(focus, "done")
+  t.eq(t.resumed().exit, 0)
+  t.eq(#t.overlays(), 0)
+
+  -- An explicit Resume afterward restores the guide.
+  resume_ok()
+  t.eq(t.overlays()[1].spec.observe, "pane.split_right")
+
+  -- Same guard when Pause is clicked while a Resume focus is pending.
+  local resuming_again = t.run_action("resume", {}, { interactive = true })
+  t.eq(resuming_again.waits, true)
+  local focus_again = t.expect_intent { intent = "window.focus", window = "window-2" }
+  t.overlay_action("guide", "pause")
+  t.eq(#t.overlays(), 0)
+  t.finish(focus_again, "done")
+  t.eq(t.resumed().exit, 0)
+  t.eq(#t.overlays(), 0)
 end)

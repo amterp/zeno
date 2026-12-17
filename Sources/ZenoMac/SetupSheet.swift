@@ -11,13 +11,17 @@ public final class SetupSheet {
   private var model: SetupModel?
   private var tourAvailableCheck: (@MainActor () -> Bool)?
   private var startTourAction: (@MainActor () -> Void)?
+  private var finishAction: (@MainActor (Bool) -> Void)?
   private var launchTourAfterDismiss = false
+
+  var isPresented: Bool { sheet != nil }
+  var currentModel: SetupModel? { model }
 
   @discardableResult
   public static func open(
     over parent: NSWindow,
-    tourAvailable: @escaping @MainActor () -> Bool = { false },
-    startTour: @escaping @MainActor () -> Void = {}
+    tourAvailable: @escaping @MainActor () -> Bool,
+    startTour: @escaping @MainActor () -> Void
   ) -> Bool {
     shared.open(over: parent, tourAvailable: tourAvailable, startTour: startTour)
   }
@@ -50,6 +54,7 @@ public final class SetupSheet {
       }
       parent.endSheet(window)
     }
+    finishAction = finish
     let view = SetupView(
       model: model,
       applyLook: { [weak window] look in
@@ -70,11 +75,16 @@ public final class SetupSheet {
       self?.launchTourAfterDismiss = false
       self?.tourAvailableCheck = nil
       self?.startTourAction = nil
+      self?.finishAction = nil
       self?.sheet = nil
       self?.model = nil
       runTour?()
     }
     return true
+  }
+
+  func finish(startTour: Bool) {
+    finishAction?(startTour)
   }
 
   func apply(bindings: [Core.Binding]) {

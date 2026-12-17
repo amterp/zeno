@@ -230,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // After the window, because the permission prompt should land over a Zeno somebody
       // can see rather than over whatever they were doing. Only defer it on the launch that
       // opens the setup sheet so skipping setup does not silence notifications permanently.
-      let presentedSetup = showSetup && SetupSheet.open(over: zeno.window)
+      let presentedSetup = showSetup && zeno.openSetup()
       if !presentedSetup {
         PaneNotifier.shared.start()
       }
