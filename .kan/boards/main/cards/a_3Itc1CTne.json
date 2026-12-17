@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "refused-critical",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797501867467,
+  "creator": "Alexander Terp",
+  "description": "When the daemon message store refuses tell_person_as_zeno (schedules/mod.rs, own_app.rs, plugins/worker.rs), the refusal is only logged because no daemon-to-app channel exists to report Problems. Add a daemon protocol field to surface refused critical posts in the app's Problems list. Discovered during a_3IfZ58MxN Phase 2.",
+  "id": "a_3Itc1CTne",
+  "position": "b6l",
+  "provenance": "ai-proposed",
+  "title": "Refused critical daemon posts should surface in Problems",
+  "type": "bug",
+  "updated_at_millis": 1797501867467,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797501867467}
+  ]
+}
