@@ -2543,7 +2543,7 @@ enum WithTab {
         bare_tab: Option<String>,
     },
 
-    /// Hand a tab to another window, with every pane in it still running
+    /// Move a tab within its window or hand it to another window
     //
     // Where it goes is the global `--window`: a window's name, as `zeno window` prints it, open
     // or closed. The app's pid is still taken, from when each window was a process of its own,
@@ -2557,6 +2557,14 @@ enum WithTab {
         /// The tab, as --tab names it
         #[arg(value_name = "REF", value_parser = reference, conflicts_with = "tab")]
         bare_tab: Option<String>,
+
+        /// Place the tab before this tab in the same window
+        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "after")]
+        before: Option<String>,
+
+        /// Place the tab after this tab in the same window
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        after: Option<String>,
     },
 
     /// Call a tab something. An empty name takes the name away again
@@ -2597,7 +2605,7 @@ impl WithTab {
             WithTab::Focus { tab, bare_tab, .. }
             | WithTab::Close { tab, bare_tab }
             | WithTab::Hide { tab, bare_tab }
-            | WithTab::Move { tab, bare_tab }
+            | WithTab::Move { tab, bare_tab, .. }
             | WithTab::Reorder { tab, bare_tab, .. } => {
                 if let Some(bare) = bare_tab.take() {
                     *tab = Some(bare);
@@ -3785,14 +3793,21 @@ fn tab(
         WithTab::Hide { tab, .. } => {
             send(request::Payload::HideTab(HideTab { tab_id: tab.clone().unwrap_or_default() }))
         }
-        WithTab::Move { tab, .. } => send(request::Payload::MoveTab(MoveTab {
-            tab_id: tab.clone().unwrap_or_default(),
-            window: window.unwrap_or_default().to_string(),
-            ..MoveTab::default()
-        })),
-        WithTab::Reorder { tab, before, after, .. } => {
+        WithTab::Move { before: None, after: None, tab, .. } => {
+            send(request::Payload::MoveTab(MoveTab {
+                tab_id: tab.clone().unwrap_or_default(),
+                window: window.unwrap_or_default().to_string(),
+                ..MoveTab::default()
+            }))
+        }
+        WithTab::Move { tab, before, after, .. } | WithTab::Reorder { tab, before, after, .. } => {
+            if matches!(doing, WithTab::Move { .. }) && window.is_some() {
+                return Err(usage_conflict("--before and --after move a tab within its window"));
+            }
+            let tab =
+                tab.clone().ok_or_else(|| usage_missing("name the tab to move with --tab"))?;
             Asking::ReorderTab(Box::new(zeno_api::workspace_request::TabReorder {
-                tab: tab.clone().unwrap_or_default(),
+                tab,
                 window: window.map(str::to_string),
                 before: before.clone(),
                 after: after.clone(),

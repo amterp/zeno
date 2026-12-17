@@ -1442,6 +1442,8 @@ fn tab_reorder_and_pane_move_use_the_workstation_with_no_app() {
         proto::Outcome::Done,
     );
     ok(&here.zeno(&["tab", "reorder", "t2", "--before", "t1"]));
+    ok(&here.zeno(&["tab", "move", "--tab", "t2", "--after", "t1"]));
+    ok(&here.zeno(&["tab", "move", "--tab", "t2", "--before", "t1"]));
     ok(&here.zeno(&["pane", "move", "p3", "--tab", "t1"]));
     let held = snapshot(&mut control);
     assert!(held.panes.iter().any(|pane| pane.pane == "p3"));

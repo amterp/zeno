@@ -372,6 +372,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `place` - where it sits in the window's tab order, counting from one. What `next_tab` walks. The
   number ⌘1 to ⌘9 name, once the window holds more than one tab. A relaunch puts each tab back
   where it was, whichever machine answers first and a tab on two machines included.
+  Run `zeno tab move --tab TAB --before ANCHOR` or `--after ANCHOR` to change the order. Both
+  tabs must belong to the same window.
 - `label` - what to call it to somebody who did not open it. `given_name` is what somebody typed,
   empty when nobody has.
 - `color` - the tab's assigned palette hue or lowercase `#rrggbb`, or `null` when unset. For a

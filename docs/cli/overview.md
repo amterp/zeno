@@ -206,6 +206,7 @@ same time. Which window holds each tab is written down in the install's state di
 `~/.zeno/state/<install>/holding/tabs.toml`, for the next launch to read.
 
 A pane moves to another window with its tab, `zeno tab move --tab <TAB> --window <WINDOW>`.
+`zeno tab move --tab TAB --before ANCHOR` and `--after ANCHOR` move a tab within its own window.
 `zeno tab reorder TAB --before ANCHOR` and `--after ANCHOR` change the order within a window.
 Add `--window WINDOW` to place the tab in another window. Pane processes stay on their daemons.
 
