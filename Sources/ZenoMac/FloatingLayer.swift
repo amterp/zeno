@@ -127,15 +127,48 @@ struct FloatEdges: OptionSet {
   static let top = FloatEdges(rawValue: 4)
   static let bottom = FloatEdges(rawValue: 8)
 
+  private static func grabWidthPoints(in bounds: CGRect) -> CGFloat {
+    min(10, bounds.width / 4, bounds.height / 4)
+  }
+
   static func hit(_ point: CGPoint, in bounds: CGRect, flipped: Bool) -> FloatEdges {
     guard bounds.contains(point) else { return [] }
-    let grab = min(6, bounds.width / 4, bounds.height / 4)
+    let grab = grabWidthPoints(in: bounds)
     var edges: FloatEdges = []
     if point.x - bounds.minX < grab { edges.insert(.left) }
     if bounds.maxX - point.x < grab { edges.insert(.right) }
     if point.y - bounds.minY < grab { edges.insert(flipped ? .top : .bottom) }
     if bounds.maxY - point.y < grab { edges.insert(flipped ? .bottom : .top) }
     return edges
+  }
+
+  static func trackingRects(in bounds: CGRect) -> [CGRect] {
+    let grab = grabWidthPoints(in: bounds)
+    guard grab > 0 else { return [] }
+    let xs = [bounds.minX, bounds.minX + grab, bounds.maxX - grab, bounds.maxX]
+    let ys = [bounds.minY, bounds.minY + grab, bounds.maxY - grab, bounds.maxY]
+    var rects: [CGRect] = []
+    for column in 0..<3 {
+      for row in 0..<3 where column != 1 || row != 1 {
+        rects.append(
+          CGRect(
+            x: xs[column], y: ys[row],
+            width: xs[column + 1] - xs[column], height: ys[row + 1] - ys[row]))
+      }
+    }
+    return rects
+  }
+
+  @MainActor var cursor: NSCursor? {
+    switch self {
+    case .left, .right: .resizeLeftRight
+    case .top, .bottom: .resizeUpDown
+    case [.top, .left]: .frameResize(position: .topLeft, directions: .all)
+    case [.top, .right]: .frameResize(position: .topRight, directions: .all)
+    case [.bottom, .left]: .frameResize(position: .bottomLeft, directions: .all)
+    case [.bottom, .right]: .frameResize(position: .bottomRight, directions: .all)
+    default: nil
+    }
   }
 
   func adjusted(_ frame: CGRect, dx: CGFloat, dy: CGFloat, in area: CGRect) -> CGRect {

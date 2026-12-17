@@ -631,11 +631,17 @@ impl Session {
         let Some(direction) = side(resize.direction) else {
             return Reply::refused("the direction is not one of left, right, up or down");
         };
-        let Some(root) =
-            self.tabs[index].layout.root.as_mut().filter(|root| root.contains(&resize.pane))
-        else {
-            return Reply::refused("this pane is floating; change its floating bounds");
-        };
+        let tab = &mut self.tabs[index];
+        if let Some(floating) = tab.layout.float_index(&resize.pane) {
+            let placement = &mut tab.layout.floating[floating].placement;
+            let bounds = placement.bounds.resized(direction.shared(), resize.fraction);
+            if placement.bounds == bounds {
+                return Reply::already();
+            }
+            placement.bounds = bounds;
+            return self.changed_float(index, &resize.pane);
+        }
+        let root = tab.layout.root.as_mut().expect("a non-floating pane is in the split tree");
         match root.resize(&resize.pane, direction, resize.fraction) {
             Resized::Moved => {
                 let record = self.tabs[index].record();
@@ -800,8 +806,13 @@ impl Session {
                 }
             }
         }
+        self.changed_float(index, &set.pane)
+    }
+
+    fn changed_float(&mut self, index: usize, pane: &str) -> Reply {
+        let tab = &mut self.tabs[index];
         tab.local_float_revision += 1;
-        tab.layout.float_edits.insert(set.pane.clone(), tab.local_float_revision);
+        tab.layout.float_edits.insert(pane.to_string(), tab.local_float_revision);
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()

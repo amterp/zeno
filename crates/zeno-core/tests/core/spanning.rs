@@ -154,7 +154,8 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
     let while_down = spanning::merge(std::slice::from_ref(&laptop), &down).unwrap();
     assert_eq!(while_down.floating, [on_laptop.with_daemon(second.clone())]);
     let up = BTreeMap::from([(first, true), (second.clone(), true)]);
-    let rejoined = spanning::merge(&[laptop, devenv], &up).unwrap();
+    let parts = [laptop, devenv];
+    let rejoined = spanning::merge(&parts, &up).unwrap();
     assert_eq!(rejoined.tree, while_down.tree);
     assert_eq!(rejoined.floating, while_down.floating);
     assert_eq!(rejoined.writes.len(), 1);
@@ -162,6 +163,26 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
     assert_eq!(catch_up.daemon, second);
     assert_eq!(catch_up.generation, 3);
     assert_eq!(catch_up.layout.floating, [on_laptop.with_daemon(None)]);
+
+    let resized = spanning::rearrange(
+        &parts,
+        &up,
+        &Change::Resize { pane: on_laptop.pane, side: Side::Right, fraction: Some(0.125) },
+    )
+    .unwrap();
+    assert_eq!(resized.tree, rejoined.tree);
+    assert_eq!(resized.writes.len(), parts.len());
+    for write in resized.writes {
+        let old = &rejoined.floating[0];
+        let float = &write.layout.floating[0];
+        assert_eq!(float.pane, old.pane);
+        assert_eq!(float.minimized, old.minimized);
+        assert_eq!(
+            float.bounds,
+            Bounds { width_fraction: old.bounds.width_fraction + 0.125, ..old.bounds }
+        );
+        assert_eq!(write.generation, 4);
+    }
 }
 
 #[test]

@@ -7,10 +7,10 @@
 use zeno::proto::set_window_float::{Change, Tile};
 use zeno::proto::{
     ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab, FloatPlacement, FloatingBounds,
-    FocusPane, OpenWindow, ReadPane, Request, Response, RunAction, SearchOmniBar, SendText,
-    SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers, SplitPane, TerminalLinkClick,
-    copy_mode_result, copy_mode_step, request, response, set_floating_pane, terminal_link_click,
-    view_tree,
+    FocusPane, OpenWindow, ReadPane, Request, ResizePane, Response, RunAction, SearchOmniBar,
+    SendText, SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers, SplitPane,
+    TerminalLinkClick, copy_mode_result, copy_mode_step, request, response, set_floating_pane,
+    terminal_link_click, view_tree,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -109,6 +109,50 @@ fn floats_over(control: &mut Control, pane: &str) -> Option<String> {
 
 fn runs(control: &mut Control, pane: &str) -> bool {
     snapshot(control).panes.iter().any(|held| held.pane == pane)
+}
+
+#[test]
+fn resizing_the_focused_window_float_uses_the_configured_distance_and_saves_it() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config_with("resize_step = \"20px\"\n");
+    one_window(&daemon, &config);
+    let window = "window-1";
+    let pane = a_floating_pane(window);
+    assert_eq!(keyboard_in(window), Some(pane.clone()));
+    let before = floating(window)[0].1.bounds.unwrap();
+
+    for direction in ["right", "up"] {
+        assert_ok(&answer(&in_window(
+            window,
+            request::Payload::ResizePane(ResizePane {
+                direction: direction.into(),
+                cell_width: 5.0,
+                cell_height: 10.0,
+                region_width: 160.0,
+                region_height: 80.0,
+                ..Default::default()
+            }),
+        )));
+    }
+    let expected = FloatingBounds {
+        width_fraction: before.width_fraction + 0.125,
+        height_fraction: before.height_fraction - 0.25,
+        ..before
+    };
+    assert_eq!(floating(window)[0].1.bounds, Some(expected));
+    assert_eq!(keyboard_in(window), Some(pane.clone()));
+    until_workspace(&mut daemon.connect(), "the daemon to save the resized float", |state| {
+        state.windows.iter().flat_map(|window| &window.floating).any(|float| {
+            float.pane_id == pane
+                && float.bounds.is_some_and(|bounds| {
+                    bounds.x_fraction.to_bits() == expected.x_fraction.to_bits()
+                        && bounds.y_fraction.to_bits() == expected.y_fraction.to_bits()
+                        && bounds.width_fraction.to_bits() == expected.width_fraction.to_bits()
+                        && bounds.height_fraction.to_bits() == expected.height_fraction.to_bits()
+                })
+        })
+    });
 }
 
 #[test]

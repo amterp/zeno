@@ -258,6 +258,7 @@ public final class PaneChrome: NSView {
       layer?.shadowRadius = isFloating ? 9 : 0
       layer?.shadowOffset = CGSize(width: 0, height: -3)
       layer?.shadowColor = NSColor.black.cgColor
+      updateTrackingAreas()
       applyAppearance()
     }
   }
@@ -348,19 +349,41 @@ public final class PaneChrome: NSView {
   }
 
   public override func hitTest(_ point: NSPoint) -> NSView? {
-    if isFloating {
-      let local = convert(point, from: superview)
-      if !FloatEdges.hit(local, in: bounds, flipped: isFlipped).isEmpty { return self }
-    }
+    if !resizeEdges(at: convert(point, from: superview)).isEmpty { return self }
     return super.hitTest(point)
+  }
+
+  func resizeEdges(at point: NSPoint) -> FloatEdges {
+    isFloating ? FloatEdges.hit(point, in: bounds, flipped: isFlipped) : []
+  }
+
+  public override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    guard isFloating else { return }
+    for rect in FloatEdges.trackingRects(in: bounds) {
+      addTrackingArea(
+        NSTrackingArea(rect: rect, options: [.cursorUpdate, .activeInKeyWindow], owner: self))
+    }
+  }
+
+  public override func cursorUpdate(with event: NSEvent) {
+    let location = event.locationInWindow
+    if let content = window?.contentView,
+      content.hitTest(content.superview?.convert(location, from: nil) ?? location) === self,
+      let cursor = resizeEdges(at: convert(location, from: nil)).cursor
+    {
+      cursor.set()
+    } else {
+      super.cursorUpdate(with: event)
+    }
   }
 
   public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { isFloating }
 
   public override func mouseDown(with event: NSEvent) {
     guard isFloating else { return super.mouseDown(with: event) }
-    resizing = FloatEdges.hit(
-      convert(event.locationInWindow, from: nil), in: bounds, flipped: isFlipped)
+    resizing = resizeEdges(at: convert(event.locationInWindow, from: nil))
     guard !resizing.isEmpty else { return super.mouseDown(with: event) }
     if let paneID { onFocusRequested?(paneID) }
     onFloatingResize?(event, .start, resizing)

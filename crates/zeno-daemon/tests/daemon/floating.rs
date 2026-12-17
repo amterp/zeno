@@ -22,6 +22,51 @@ fn layout(control: &mut Control, name: &str) -> proto::Tab {
 }
 
 #[test]
+fn resizing_a_float_changes_its_bounds_without_touching_the_split_tree() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("a", in_new_tab("work")));
+    make(&mut control, create("b", beside("a", proto::Side::Down)));
+    let bounds = proto::FloatingBounds {
+        x_fraction: 0.25,
+        y_fraction: 0.125,
+        width_fraction: 0.5,
+        height_fraction: 0.5,
+    };
+    expect(&mut control, set("b", Change::Float(bounds)), proto::Outcome::Done);
+    let before = layout(&mut control, "work");
+    let resize = |side, fraction| {
+        pane(pane_request::Request::Resize(pane_request::Resize {
+            pane: "b".into(),
+            direction: side,
+            fraction: Some(fraction),
+        }))
+    };
+    for (side, fraction, outcome, width_fraction, height_fraction) in [
+        (proto::Side::Right, 0.125, proto::Outcome::Done, 0.625, 0.5),
+        (proto::Side::Down, 0.125, proto::Outcome::Done, 0.625, 0.625),
+        (proto::Side::Left, 0.125, proto::Outcome::Done, 0.5, 0.625),
+        (proto::Side::Up, 0.5, proto::Outcome::Done, 0.5, 0.125),
+        (proto::Side::Up, 0.5, proto::Outcome::Done, 0.5, 0.1),
+        (proto::Side::Up, 0.5, proto::Outcome::AlreadySo, 0.5, 0.1),
+        (proto::Side::Right, 0.5, proto::Outcome::Done, 0.75, 0.1),
+        (proto::Side::Right, 0.5, proto::Outcome::AlreadySo, 0.75, 0.1),
+    ] {
+        expect(&mut control, resize(side.into(), fraction), outcome);
+        let after = layout(&mut control, "work");
+        assert_eq!(after.root, before.root);
+        assert_eq!(after.layout_generation, before.layout_generation);
+        let floated = &after.floating.unwrap().panes[0];
+        assert_eq!(
+            floated.bounds,
+            Some(proto::FloatingBounds { width_fraction, height_fraction, ..bounds })
+        );
+        assert_eq!(floated.tiled, before.floating.as_ref().unwrap().panes[0].tiled);
+    }
+    assert_eq!(layout(&mut control, "work").local_float_revision, before.local_float_revision + 6);
+}
+
+#[test]
 fn floating_from_a_split_and_returning_keeps_its_neighbours_and_ratio() {
     let daemon = daemon();
     let mut control = daemon.connect();

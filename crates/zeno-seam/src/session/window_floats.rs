@@ -19,7 +19,7 @@ use zeno_core::composition::workspace::WindowFloat;
 use zeno_core::composition::{DaemonId, PaneKey, WindowName};
 use zeno_core::diagnostics::poison;
 use zeno_core::floating::{Bounds, Change};
-use zeno_core::intent::{BackendChannel, BackendIntent, Refusal};
+use zeno_core::intent::{BackendChannel, BackendIntent, Outcome, Refusal, Side};
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::Health;
 use zeno_core::window_float::{Claim, Entry, Owner, OwnerAsk, Verdict, reconcile};
@@ -66,6 +66,21 @@ pub(crate) fn floats(pane: &PaneKey) -> bool {
     poison::lock(&SESSION, "session").window_floating(pane).is_some()
 }
 
+pub(super) fn resize(pane: &PaneKey, side: Side, fraction: Option<f32>) -> Option<Outcome> {
+    let moved = edit(pane, |floats, at| {
+        let bounds = &mut floats[at].bounds;
+        let resized = bounds.resized(side, fraction);
+        let moved = resized != *bounds;
+        *bounds = resized;
+        moved
+    })
+    .ok()?;
+    if moved {
+        publish("window_float");
+    }
+    Some(Outcome { unchanged: !moved, ..Outcome::default() })
+}
+
 /// Changes how a pane floats over a window: `Float` puts it over `asked`, out of whatever tab
 /// or window holds it, and every other change is to a pane already floating over one.
 pub(crate) fn change(asked: WindowId, pane: &PaneKey, change: Change) -> Result<(), Refusal> {
@@ -98,14 +113,16 @@ fn not_floating(pane: &PaneKey) -> Refusal {
     Refusal::NotThere(format!("pane {} floats over no window here", pane.pane))
 }
 
-fn edit(pane: &PaneKey, apply: impl FnOnce(&mut Vec<WindowFloat>, usize)) -> Result<(), Refusal> {
+fn edit<T>(
+    pane: &PaneKey,
+    apply: impl FnOnce(&mut Vec<WindowFloat>, usize) -> T,
+) -> Result<T, Refusal> {
     let mut session = poison::lock(&SESSION, "session");
     let window = session.window_floating(pane).ok_or_else(|| not_floating(pane))?;
     let floats = &mut session.windows[window].floating;
     let at =
         floats.iter().position(|float| &float.pane == pane).ok_or_else(|| not_floating(pane))?;
-    apply(floats, at);
-    Ok(())
+    Ok(apply(floats, at))
 }
 
 fn float(asked: WindowId, pane: &PaneKey, bounds: Bounds) -> Result<(), Refusal> {

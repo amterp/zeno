@@ -46,10 +46,14 @@ pub fn divider(path: &[Turn], side: Side) -> Option<usize> {
 /// Where a divider at `ratio` goes on one resize toward `side`, `fraction` of its split's area
 /// at a time or [`DEFAULT_STEP`] when that is `None`. `None` when it is already as far as it goes.
 pub fn stepped(ratio: f32, side: Side, fraction: Option<f32>) -> Option<f32> {
-    let step = fraction.unwrap_or(DEFAULT_STEP).abs().min(LARGEST_STEP);
-    let moved = if after(side) { ratio + step } else { ratio - step };
+    let moved = ratio + signed_step(side, fraction);
     let moved = moved.clamp(NEAREST_EDGE, 1.0 - NEAREST_EDGE);
     ((moved - ratio).abs() > f32::EPSILON).then_some(moved)
+}
+
+pub(crate) fn signed_step(side: Side, fraction: Option<f32>) -> f32 {
+    let step = fraction.unwrap_or(DEFAULT_STEP).abs().min(LARGEST_STEP);
+    if after(side) { step } else { -step }
 }
 
 fn axis_of(side: Side) -> SplitAxis {

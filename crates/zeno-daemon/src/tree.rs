@@ -41,7 +41,7 @@ impl Side {
     }
 
     /// The core's word for it, whose resize rule this tree shares with a window's.
-    fn shared(self) -> intent::Side {
+    pub(crate) fn shared(self) -> intent::Side {
         match self {
             Side::Left => intent::Side::Left,
             Side::Right => intent::Side::Right,

@@ -517,8 +517,8 @@ consulted. It is keyed by chord where `[keymap]` is keyed by action, because an 
 one chord and text has no name to key on.
 
 The other root keys are small answers a terminal is expected to let you change, each one line
-because each is one value. `resize_step` is how far a resize chord moves a divider; omit it
-and the daemon decides, which is what a chord meant before the key existed.
+because each is one value. `resize_step` sets how far a resize chord moves a split divider or
+changes the size of a floating pane. Omit it to use the default step.
 `scroll_multiplier` scales whatever your trackpad or wheel reported, so `1` is the device's
 own answer and `0.5` is half of it - a multiplier rather than a line count, because how big
 one notch is belongs to the device. It scales both what the pane scrolls and what a program
@@ -578,6 +578,12 @@ are resizing along, and less than you asked for when the divider you are moving 
 part of it. The alternative is Zeno keeping its own copy of the pane tree to work out which
 divider a direction refers to, which is a large thing to carry for a number that is already
 close, so this is a known limit rather than an oversight.
+
+On a focused floating pane, `core.resize_right` and `core.resize_down` grow the pane to the
+right or down. `core.resize_left` and `core.resize_up` shrink it along those axes. The top-left
+corner stays in place. The size stays within the window and stops shrinking at a tenth of the
+available width or height. A float already smaller than that can still grow. Drag any edge or
+corner when you want to resize from that side. The pointer shows which way the edge moves.
 
 `pane_padding` stays a bare number of points, which is a decision rather than an oversight: a
 unit is worth its cost only where two of them are genuinely plausible, and nobody wants

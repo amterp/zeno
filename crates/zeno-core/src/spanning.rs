@@ -842,6 +842,12 @@ fn apply_change(
             return Ok(());
         }
     }
+    if let Change::Resize { pane, side, fraction } = change
+        && let Some(float) = layout.floating.iter_mut().find(|float| &float.pane == pane)
+    {
+        float.bounds = float.bounds.resized(*side, *fraction);
+        return Ok(());
+    }
     refuse_floating(layout, change)?;
     let tree = layout.tree.as_ref().ok_or("the tab has no tiled panes")?;
     let drawable = drawable(tree, parts, settled);

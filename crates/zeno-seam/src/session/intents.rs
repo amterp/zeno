@@ -112,6 +112,12 @@ pub(crate) fn submit_from(
     keyboard: Keyboard,
     split: Option<&Beside>,
 ) -> Result<Outcome, Refusal> {
+    if let BackendIntent::ResizePane { pane, direction, fraction } = intent
+        && let Some(outcome) =
+            super::window_floats::resize(&PaneKey::new(daemon, pane), *direction, *fraction)
+    {
+        return Ok(outcome);
+    }
     if keyboard.wants_to_follow()
         && let BackendIntent::CreatePane {
             placement: PanePlacement::Beside { pane, side, ratio, .. },
@@ -408,7 +414,10 @@ fn resize_zoomed_tile(
         let view = session.view(window);
         let mirror = poison::lock(&session.backends.get(daemon)?.mirror, "mirror");
         let tab = &mirror.pane(pane)?.tab;
-        if view.tab.as_ref() != Some(tab) || view.zoomed_panes.is_empty() {
+        if view.tab.as_ref() != Some(tab)
+            || view.zoomed_panes.is_empty()
+            || mirror.tab(tab)?.float(pane).is_some()
+        {
             return None;
         }
         let root = mirror.tree(tab)?;

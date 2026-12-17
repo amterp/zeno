@@ -294,6 +294,48 @@ struct TabViewTests {
   }
 
   @MainActor
+  @Test("float hover and hit testing share the expanded edge and corner regions")
+  func floatingResizeCursors() throws {
+    let frame = NSRect(x: 0, y: 0, width: 200, height: 140)
+    let chrome = PaneChrome(frame: frame, content: SurfaceView(frame: frame))
+    let cases: [(NSPoint, FloatEdges, NSCursor)] = [
+      (NSPoint(x: 8, y: 70), .left, .resizeLeftRight),
+      (NSPoint(x: 192, y: 70), .right, .resizeLeftRight),
+      (NSPoint(x: 100, y: 132), .top, .resizeUpDown),
+      (NSPoint(x: 100, y: 8), .bottom, .resizeUpDown),
+      (NSPoint(x: 8, y: 132), [.top, .left], .frameResize(position: .topLeft, directions: .all)),
+      (
+        NSPoint(x: 192, y: 132), [.top, .right], .frameResize(position: .topRight, directions: .all)
+      ),
+      (
+        NSPoint(x: 8, y: 8), [.bottom, .left], .frameResize(position: .bottomLeft, directions: .all)
+      ),
+      (
+        NSPoint(x: 192, y: 8), [.bottom, .right],
+        .frameResize(position: .bottomRight, directions: .all)
+      ),
+    ]
+
+    chrome.isFloating = true
+    for (point, edges, cursor) in cases {
+      #expect(chrome.hitTest(point) === chrome)
+      #expect(chrome.resizeEdges(at: point) == edges)
+      #expect(chrome.trackingAreas.filter { $0.rect.contains(point) }.count == 1)
+      let actual = try #require(chrome.resizeEdges(at: point).cursor)
+      #expect(actual.hotSpot == cursor.hotSpot)
+      #expect(actual.image.tiffRepresentation == cursor.image.tiffRepresentation)
+    }
+    let middle = NSPoint(x: 100, y: 70)
+    #expect(chrome.resizeEdges(at: middle).cursor == nil)
+    #expect(!chrome.trackingAreas.contains { $0.rect.contains(middle) })
+    #expect(chrome.resizeEdges(at: NSPoint(x: -1, y: 70)).cursor == nil)
+
+    chrome.isFloating = false
+    #expect(chrome.trackingAreas.isEmpty)
+    #expect(chrome.resizeEdges(at: cases[0].0).cursor == nil)
+  }
+
+  @MainActor
   @Test("a pane without a terminal can take focus, park, and close without starting a bridge")
   func aPaneCanHoldOtherContent() throws {
     let window = NSWindow(
