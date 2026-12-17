@@ -155,13 +155,7 @@ pub(crate) fn expand_preview_card(
         .filter(|title| !title.trim().is_empty());
     card.body = match card.body {
         Some(Body::Text(body)) => Some(Body::Text(expand_lines(&body, text, &captures).join("\n"))),
-        Some(Body::Markdown(body)) => {
-            let text = escape_markdown(text);
-            let escaped: Vec<_> =
-                captures.iter().map(|capture| capture.map(escape_markdown)).collect();
-            let escaped: Vec<_> = escaped.iter().map(Option::as_deref).collect();
-            Some(Body::Markdown(expand_lines(&body, &text, &escaped).join("\n")))
-        }
+        Some(Body::Markdown(body)) => Some(Body::Markdown(expand_markdown(&body, text, &captures))),
         None => None,
     };
     Some(card)
@@ -183,15 +177,187 @@ fn expand_lines(template: &str, text: &[u8], captures: &[Option<&[u8]>]) -> Vec<
         .collect()
 }
 
-/// A capture as literal Markdown text: every character CommonMark could read as markup is
-/// backslash-escaped.
-fn escape_markdown(bytes: &[u8]) -> Vec<u8> {
-    let mut escaped = Vec::with_capacity(bytes.len());
-    for &byte in bytes {
-        if byte.is_ascii_punctuation() {
-            escaped.push(b'\\');
+/// A Markdown body with its captures as text. Each line is expanded on its own, and each capture
+/// is written for where it lands: backslash-escaped in running text, and as it is inside code,
+/// where CommonMark reads a backslash literally. A capture cannot end a code span or a fenced
+/// block it sits in, so nothing after it turns into markup.
+fn expand_markdown(template: &str, text: &[u8], captures: &[Option<&[u8]>]) -> String {
+    let mut fence: Option<Fence> = None;
+    let mut lines = Vec::new();
+    for line in template.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let marker = Fence::at(line);
+        let in_code = match (fence, marker) {
+            (Some(open), Some(marker)) if marker.closes(open) => {
+                fence = None;
+                false
+            }
+            (Some(_), _) => true,
+            (None, marker) => {
+                fence = marker;
+                false
+            }
+        };
+        let Some(segments) = Template::preview(line.to_string()).ok().map(|_| segments(line))
+        else {
+            lines.push(String::new());
+            continue;
+        };
+        let spans = code_spans(&segments);
+        let mut out = String::new();
+        for (at, segment) in segments.iter().enumerate() {
+            match *segment {
+                Segment::Literal(literal) => out.push_str(literal),
+                Segment::Capture(index) => {
+                    let value = if index == 0 {
+                        Some(text)
+                    } else {
+                        captures.get(index - 1).copied().flatten()
+                    };
+                    let shown = shown_capture(value);
+                    if in_code {
+                        // Indented past three spaces, a capture at the start of a line cannot
+                        // read as the fence that closes the block.
+                        if out.trim().is_empty() && Fence::at(&shown).is_some() {
+                            out = format!("{out:<4}");
+                        }
+                        out.push_str(&shown);
+                    } else if spans.iter().any(|span| span.contains(&at)) {
+                        out.push_str(&shown.replace('`', "\u{2cb}"));
+                    } else {
+                        out.push_str(&escape_markdown(&shown));
+                    }
+                }
+            }
         }
-        escaped.push(byte);
+        lines.push(out);
+    }
+    lines.join("\n")
+}
+
+/// A capture's text as a preview shows it: control and invisible characters removed, and cut.
+fn shown_capture(value: Option<&[u8]>) -> String {
+    Template::preview("$1".to_string())
+        .ok()
+        .and_then(|template| template.expand_preview(b"", &[value]))
+        .unwrap_or_default()
+}
+
+/// A fence that opens or closes a fenced code block: its character and length.
+#[derive(Clone, Copy)]
+struct Fence {
+    ch: char,
+    len: usize,
+    bare: bool,
+}
+
+impl Fence {
+    fn at(line: &str) -> Option<Self> {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if indent > 3 {
+            return None;
+        }
+        let rest = &line[indent..];
+        let ch = rest.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
+        let len = rest.len() - rest.trim_start_matches(ch).len();
+        let info = &rest[len..];
+        if len < 3 || (ch == '`' && info.contains('`')) {
+            return None;
+        }
+        Some(Self { ch, len, bare: info.trim().is_empty() })
+    }
+
+    fn closes(self, open: Self) -> bool {
+        self.bare && self.ch == open.ch && self.len >= open.len
+    }
+}
+
+enum Segment<'a> {
+    Literal(&'a str),
+    Capture(usize),
+}
+
+/// A preview template line cut into literal text and captures, by the template grammar: `$0`
+/// to `$9`, and `${1:raw}` to `${9:raw}`.
+fn segments(line: &str) -> Vec<Segment<'_>> {
+    let bytes = line.as_bytes();
+    let mut segments = Vec::new();
+    let (mut literal, mut at) = (0, 0);
+    while at < bytes.len() {
+        let capture = match bytes[at..] {
+            [b'$', digit @ b'0'..=b'9', ..] => Some((digit - b'0', 2)),
+            [b'$', b'{', digit @ b'1'..=b'9', b':', b'r', b'a', b'w', b'}', ..] => {
+                Some((digit - b'0', 8))
+            }
+            _ => None,
+        };
+        let Some((index, len)) = capture else {
+            at += 1;
+            continue;
+        };
+        if literal < at {
+            segments.push(Segment::Literal(&line[literal..at]));
+        }
+        segments.push(Segment::Capture(usize::from(index)));
+        at += len;
+        literal = at;
+    }
+    if literal < bytes.len() {
+        segments.push(Segment::Literal(&line[literal..]));
+    }
+    segments
+}
+
+/// The segments inside each inline code span of a line, by CommonMark's rule: a run of
+/// backticks opens a span that the next run of the same length closes, and a run with no match
+/// is plain text. Captures hold no backtick the span could see, so only literals count.
+fn code_spans(segments: &[Segment<'_>]) -> Vec<std::ops::Range<usize>> {
+    let mut runs = Vec::new();
+    for (at, segment) in segments.iter().enumerate() {
+        let Segment::Literal(literal) = segment else { continue };
+        let bytes = literal.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if bytes[i] != b'`' {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            runs.push((at, i - start));
+        }
+    }
+    let mut spans = Vec::new();
+    let mut open = 0;
+    while open < runs.len() {
+        let (start, len) = runs[open];
+        match runs[open + 1..].iter().position(|&(_, other)| other == len) {
+            Some(offset) => {
+                let close = open + 1 + offset;
+                spans.push(start..runs[close].0 + 1);
+                open = close + 1;
+            }
+            None => open += 1,
+        }
+    }
+    spans
+}
+
+/// Text as literal Markdown: every character CommonMark could read as markup is
+/// backslash-escaped.
+fn escape_markdown(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_ascii_punctuation() {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
     }
     escaped
 }
@@ -356,6 +522,24 @@ mod tests {
         );
         // The rule's own literal markup is untouched, and its blank line stays a paragraph break.
         assert_eq!(body.split('\n').count(), 3);
+    }
+
+    #[test]
+    fn a_capture_in_markdown_code_is_shown_as_it_is_and_cannot_end_the_code() {
+        let template = "Ref `$1`\n```\nid $1\n```\n$1\n`$1";
+        let rule = preview(None, Some(Body::Markdown(template.into())), false);
+        let card = expand(&rule, "x", &[Some("a*b`c")]);
+        let Some(Body::Markdown(body)) = card.body else { panic!("a markdown body") };
+        assert_eq!(
+            body.split('\n').collect::<Vec<_>>(),
+            ["Ref `a*b\u{2cb}c`", "```", "id a*b`c", "```", "a\\*b\\`c", "`a\\*b\\`c"],
+            "in a span, in a fence, in text, and after a backtick nothing closes"
+        );
+
+        let rule = preview(None, Some(Body::Markdown("```\n$1\n```\nafter".into())), false);
+        let card = expand(&rule, "x", &[Some("```")]);
+        let Some(Body::Markdown(body)) = card.body else { panic!("a markdown body") };
+        assert_eq!(body, "```\n    ```\n```\nafter", "a capture cannot close the fence");
     }
 
     #[test]
