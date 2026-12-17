@@ -1349,10 +1349,15 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
 /// The card a rule's overlay preview shows for one match, its template filled in from the match.
 /// None for a rule with no overlay preview, which keeps the shell's one-line preview.
 fn rule_preview(
-    _session: &Session,
-    _started: &proto::LinkMatchStarted,
+    session: &Session,
+    started: &proto::LinkMatchStarted,
 ) -> Option<(OverlaySpec, Card)> {
-    None
+    let preview = super::link_rules::rule_overlay(session, &started.rule)?;
+    let matched = started.matched.as_ref()?;
+    let captures: Vec<Option<&[u8]>> =
+        matched.captures.iter().map(|capture| capture.value.as_deref()).collect();
+    let card = super::link_rules::expand_preview_card(&preview, &matched.text, &captures)?;
+    Some((preview.overlay, card))
 }
 
 /// Withdraws every link card made against an older rule list: a new list invalidates every

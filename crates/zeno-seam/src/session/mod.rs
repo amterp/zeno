@@ -367,6 +367,8 @@ pub(crate) struct Session {
     backends: BTreeMap<DaemonId, Backend>,
     link_rules: Vec<zeno_core::link_rules::ConfigLinkRule>,
     link_rules_candidate: Option<crate::proto::TerminalLinkRules>,
+    /// The overlay preview of each rule in `link_rules_candidate` that has one, by its label.
+    link_rule_overlays: BTreeMap<String, zeno_core::overlay::LinkPreview>,
     quick_terminal: quick_terminal::QuickTerminal,
     tab_color_generation: u64,
     pending_tab_metadata: spanning_tabs::PendingTabMetadata,

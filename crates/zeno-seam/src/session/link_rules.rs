@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use prost::Message;
@@ -69,9 +70,10 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
             }
         }
     }
+    let mut overlays = BTreeMap::new();
     let rules = if refusal.is_empty() {
         match link_rules::ordered(&session.link_rules, &plugins) {
-            Ok(rules) => rules.iter().map(write_rule).collect(),
+            Ok(rules) => rules.iter().map(|rule| write_rule(rule, &mut overlays)).collect(),
             Err(problem) => {
                 refusal = problem;
                 Vec::new()
@@ -87,25 +89,38 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
         failures,
         refusal,
     };
-    if previous != Some(&candidate) {
+    // A card's text is not on the wire, so a change to it alone counts as a new list too: a
+    // match the renderer made against the old one would draw the old card.
+    if previous != Some(&candidate) || session.link_rule_overlays != overlays {
         candidate.revision += 1;
         session.link_rules_candidate = Some(candidate.clone());
+        session.link_rule_overlays = overlays;
     }
     Some(candidate)
 }
 
-fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
+fn write_rule(
+    rule: &OrderedRule<'_>,
+    overlays: &mut BTreeMap<String, LinkPreview>,
+) -> proto::TerminalLinkRule {
     let (label, plugin, rule) = match rule {
         OrderedRule::Config(config) => (config.label(), String::new(), &config.rule),
         OrderedRule::Plugin(plugin) => (plugin.label(), plugin.plugin.clone(), &plugin.rule),
     };
+    if let Some(preview) = overlay_preview(rule) {
+        overlays.insert(label.clone(), preview.clone());
+    }
     write_link_rule(label, plugin, rule, overlay_preview(rule))
 }
 
 /// The card a rule's hover draws, when its plugin declared one.
-// Returns nothing until the rule itself carries the compiled preview.
-fn overlay_preview(_rule: &LinkRule) -> Option<&LinkPreview> {
-    None
+fn overlay_preview(rule: &LinkRule) -> Option<&LinkPreview> {
+    rule.overlay.as_ref()
+}
+
+/// The overlay preview of the rule labelled `label` in the list the shell was last sent.
+pub(crate) fn rule_overlay(session: &Session, label: &str) -> Option<LinkPreview> {
+    session.link_rule_overlays.get(label).cloned()
 }
 
 fn write_link_rule(
@@ -137,10 +152,6 @@ fn write_link_rule(
 /// string preview, so a capture holding a line break cannot add a line, and a Markdown body has
 /// its captures escaped so they cannot add markup either. Nothing else of a card takes captures:
 /// the validator refuses a preview whose other fields mention one.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "instantiated when the seam handles LinkMatchOverlay.started")
-)]
 pub(crate) fn expand_preview_card(
     preview: &LinkPreview,
     text: &[u8],
