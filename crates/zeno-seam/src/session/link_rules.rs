@@ -4,8 +4,9 @@ use prost::Message;
 use zeno_core::Severity;
 use zeno_core::composition::{DaemonId, PaneKey};
 use zeno_core::intent::{PluginActionStep, PluginLinkClick, Refusal};
-use zeno_core::link_rules::{self, MAX_ACTION_ARGS_BYTES, OrderedRule, Target, Template};
+use zeno_core::link_rules::{self, LinkRule, MAX_ACTION_ARGS_BYTES, OrderedRule, Target, Template};
 use zeno_core::mirror::backend::PaneId;
+use zeno_core::overlay::{Body, Card, LinkPreview};
 
 use crate::proto::{self, terminal_link_click::Match};
 
@@ -98,6 +99,21 @@ fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
         OrderedRule::Config(config) => (config.label(), String::new(), &config.rule),
         OrderedRule::Plugin(plugin) => (plugin.label(), plugin.plugin.clone(), &plugin.rule),
     };
+    write_link_rule(label, plugin, rule, overlay_preview(rule))
+}
+
+/// The card a rule's hover draws, when its plugin declared one.
+// Returns nothing until the rule itself carries the compiled preview.
+fn overlay_preview(_rule: &LinkRule) -> Option<&LinkPreview> {
+    None
+}
+
+fn write_link_rule(
+    label: String,
+    plugin: String,
+    rule: &LinkRule,
+    overlay: Option<&LinkPreview>,
+) -> proto::TerminalLinkRule {
     let (url, action) = match &rule.target {
         Target::Url(url) => (Some(url.source().to_string()), None),
         Target::Action(action) => (None, Some(action.clone())),
@@ -109,9 +125,75 @@ fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
         preview: rule.preview.as_ref().map(|preview| preview.source().to_string()),
         url,
         action,
-        overlay_preview: false,
-        pin: false,
+        overlay_preview: overlay.is_some(),
+        pin: overlay.is_some_and(|preview| preview.pin),
     }
+}
+
+/// The card a hover over `text` shows for a rule's overlay preview: its title and body with the
+/// match's captures filled in, and everything else as the rule declared it.
+///
+/// Each literal line of a template is expanded on its own, by the same plain-text rules as a
+/// string preview, so a capture holding a line break cannot add a line, and a Markdown body has
+/// its captures escaped so they cannot add markup either. Nothing else of a card takes captures:
+/// the validator refuses a preview whose other fields mention one.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "instantiated when the seam handles LinkMatchOverlay.started")
+)]
+pub(crate) fn expand_preview_card(
+    preview: &LinkPreview,
+    text: &[u8],
+    captures: &[Option<&[u8]>],
+) -> Option<Card> {
+    let mut card = preview.overlay.card.clone()?;
+    let captures: Vec<_> = captures.iter().take(9).copied().collect();
+    card.title = card
+        .title
+        .as_deref()
+        .map(|title| expand_lines(title, text, &captures).join(" "))
+        .filter(|title| !title.trim().is_empty());
+    card.body = match card.body {
+        Some(Body::Text(body)) => Some(Body::Text(expand_lines(&body, text, &captures).join("\n"))),
+        Some(Body::Markdown(body)) => {
+            let text = escape_markdown(text);
+            let escaped: Vec<_> =
+                captures.iter().map(|capture| capture.map(escape_markdown)).collect();
+            let escaped: Vec<_> = escaped.iter().map(Option::as_deref).collect();
+            Some(Body::Markdown(expand_lines(&body, &text, &escaped).join("\n")))
+        }
+        None => None,
+    };
+    Some(card)
+}
+
+fn expand_lines(template: &str, text: &[u8], captures: &[Option<&[u8]>]) -> Vec<String> {
+    template
+        .split('\n')
+        .map(|line| {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.is_empty() {
+                return String::new();
+            }
+            Template::preview(line.to_string())
+                .ok()
+                .and_then(|line| line.expand_preview(text, captures))
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A capture as literal Markdown text: every character CommonMark could read as markup is
+/// backslash-escaped.
+fn escape_markdown(bytes: &[u8]) -> Vec<u8> {
+    let mut escaped = Vec::with_capacity(bytes.len());
+    for &byte in bytes {
+        if byte.is_ascii_punctuation() {
+            escaped.push(b'\\');
+        }
+        escaped.push(byte);
+    }
+    escaped
 }
 
 pub(super) fn changed(daemon: &DaemonId) {
@@ -202,5 +284,113 @@ pub(crate) fn report(problem: &str) {
         problems::clear_problem(KEY, "accepted");
     } else {
         problems::raise_problem(KEY, Severity::Warning, problem);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeno_core::overlay::{Anchor, Emphasis, OverlaySpec, Placement, Side, Tone};
+
+    use super::*;
+
+    fn preview(title: Option<&str>, body: Option<Body>, pin: bool) -> LinkPreview {
+        LinkPreview {
+            pin,
+            overlay: OverlaySpec {
+                window: None,
+                tab: None,
+                anchor: Anchor {
+                    target: zeno_core::overlay::Target::TerminalMatch { handle: None },
+                    placement: Placement::Beside { side: Side::Above, gap_pt: 6.0 },
+                },
+                emphasis: Emphasis::None,
+                observe: None,
+                card: Some(Card {
+                    title: title.map(str::to_string),
+                    tone: Tone::Info,
+                    shortcut: None,
+                    body,
+                    actions: Vec::new(),
+                    choices: Vec::new(),
+                    composer: None,
+                    status: Some("Cached".into()),
+                }),
+                ttl_ms: None,
+            },
+        }
+    }
+
+    fn expand(preview: &LinkPreview, text: &str, captures: &[Option<&str>]) -> Card {
+        let captures: Vec<_> = captures.iter().map(|c| c.map(str::as_bytes)).collect();
+        expand_preview_card(preview, text.as_bytes(), &captures).unwrap()
+    }
+
+    #[test]
+    fn title_and_body_take_captures_and_nothing_else_changes() {
+        let rule = preview(Some("ZEN-$1"), Some(Body::Text("Ticket $1\nmatched $0".into())), false);
+        let card = expand(&rule, "ZEN-42", &[Some("42")]);
+        assert_eq!(card.title.as_deref(), Some("ZEN-42"));
+        assert_eq!(card.body, Some(Body::Text("Ticket 42\nmatched ZEN-42".into())));
+        assert_eq!(card.tone, Tone::Info);
+        assert_eq!(card.status.as_deref(), Some("Cached"));
+    }
+
+    #[test]
+    fn a_capture_cannot_add_a_line() {
+        let rule = preview(Some("Issue $1"), Some(Body::Text("first $1\nsecond".into())), false);
+        let card = expand(&rule, "x", &[Some("one\ntwo\r\nthree\u{2028}four")]);
+        assert_eq!(card.title.as_deref(), Some("Issue onetwothreefour"));
+        let Some(Body::Text(body)) = card.body else { panic!("a text body") };
+        assert_eq!(body.lines().count(), 2, "{body:?}");
+        assert_eq!(body, "first onetwothreefour\nsecond");
+    }
+
+    #[test]
+    fn a_capture_in_a_markdown_body_is_text_not_markup() {
+        let rule = preview(None, Some(Body::Markdown("**Ticket** $1\n\n- $0".into())), false);
+        let card = expand(&rule, "[x](https://evil.test)", &[Some("*bold* `code` # h")]);
+        let Some(Body::Markdown(body)) = card.body else { panic!("a markdown body") };
+        assert_eq!(
+            body,
+            "**Ticket** \\*bold\\* \\`code\\` \\# h\n\n- \\[x\\]\\(https\\:\\/\\/evil\\.test\\)"
+        );
+        // The rule's own literal markup is untouched, and its blank line stays a paragraph break.
+        assert_eq!(body.split('\n').count(), 3);
+    }
+
+    #[test]
+    fn a_long_capture_is_cut_per_line_and_a_missing_one_is_empty() {
+        let rule = preview(Some("$2"), Some(Body::Text("$1\nafter".into())), false);
+        let long = "a".repeat(400);
+        let card = expand(&rule, "x", &[Some(&long), None]);
+        assert_eq!(card.title, None, "a title that expands to nothing is dropped");
+        let Some(Body::Text(body)) = card.body else { panic!("a text body") };
+        let first = body.lines().next().unwrap();
+        assert_eq!(first.chars().count(), 241, "240 characters and an ellipsis");
+        assert!(first.ends_with('…'));
+        assert_eq!(body.lines().nth(1), Some("after"));
+    }
+
+    #[test]
+    fn a_rule_forwards_whether_it_has_a_card_and_pins_it() {
+        let rule = LinkRule::new(
+            "ZEN-([0-9]+)".into(),
+            Some("https://issues.example.test/$1".into()),
+            None,
+            Some("ZEN-$1".into()),
+        )
+        .unwrap();
+        let plain = write_link_rule("rule".into(), "tickets".into(), &rule, None);
+        assert!(!plain.overlay_preview && !plain.pin);
+        assert_eq!(plain.preview.as_deref(), Some("ZEN-$1"));
+
+        let card = preview(Some("ZEN-$1"), None, false);
+        let hover = write_link_rule("rule".into(), "tickets".into(), &rule, Some(&card));
+        assert!(hover.overlay_preview && !hover.pin);
+        assert_eq!(hover.preview.as_deref(), Some("ZEN-$1"), "the string stays as a fallback");
+
+        let pinned = preview(Some("ZEN-$1"), None, true);
+        let pins = write_link_rule("rule".into(), "tickets".into(), &rule, Some(&pinned));
+        assert!(pins.overlay_preview && pins.pin);
     }
 }
