@@ -13,6 +13,12 @@
       "body": "Design study + interactive mock-up page ready (zero implementation): published to a review tool as zeno-native-ui-foundations v1 (project: zeno), design doc at /Users/amterp/Documents/zeno-spikes/native-ui-foundations-2026-12-16/design.md. Authored by Astra xhigh (onyx) and reviewed by Claude Fable medium (all findings addressed; gallery check passed with zero problems). Recommends Approach A (Native anchors: ui.mark / ui.unmark / ui.feedback) with one card renderer serving both guidance and link-rule previews (a_3I9rSqojl) and a 6-step pure-Lua interactive Zeno tour.",
       "author": "Alexander Terp",
       "created_at_millis": 1797470442826
+    },
+    {
+      "id": "c_3IisD8sa5",
+      "body": "2026-12-16 owner review notes on v1 mock-up study: (1) mock-up page LGTM overall, agrees with Approach A (Anchors) as foundation; (2) generalize beyond guidance to support spatial container placement (e.g. top-right with inset + stacking) and make the layer general enough that in-window banner UI can be built on top of it (rethinking whether ui.banner stays justified); (3) real Zeno Tour (pending native UI primitives) should run in a dedicated tour window with strong intro copy, and weigh scoped action/shortcut guarding (related a_3HyPpp2P1) vs lightweight recovery.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476273664
     }
   ],
   "created_at_millis": 1797468388626,
@@ -26,7 +32,7 @@
   ],
   "title": "Native UI foundations for plugins to highlight, annotate, and guide",
   "type": "feature",
-  "updated_at_millis": 1797470442826,
+  "updated_at_millis": 1797476273664,
   "history": [
     {"field":"column","value":"ideas","at":1797468388626}
   ]
