@@ -658,6 +658,9 @@ fn read_messages(
                     );
                     continue;
                 };
+                if matches!(&answer.detail, Some(answer::Detail::Followed(_))) {
+                    deliver(Delivered::LogFollowed, requests);
+                }
                 if waiter.subscribes
                     && let Some(answer::Detail::Snapshot(snapshot)) = &answer.detail
                 {
@@ -681,9 +684,6 @@ fn read_messages(
                 } else if matches!(order, Order::Lost) {
                     held_back.push((waiter, (answer, read)));
                     continue;
-                }
-                if matches!(&answer.detail, Some(answer::Detail::Followed(_))) {
-                    deliver(Delivered::LogFollowed, requests);
                 }
                 // A caller that stopped waiting has dropped its receiver.
                 waiter.deliver((answer, read));

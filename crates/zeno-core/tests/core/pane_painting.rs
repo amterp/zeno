@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use zeno_core::PaneKey;
 use zeno_core::composition::DaemonId;
 use zeno_core::mirror::backend::PaneId;
-use zeno_core::painting::{Cleared, Painting, Reader};
+use zeno_core::painting::{Cleared, Painting, Reader, RemoteLogTime};
 
 use crate::support::remedy;
 
@@ -86,14 +86,20 @@ fn the_ssh_problem_says_how_late_delivery_was_and_leaves_other_machines_alone() 
     let start_ns = 50_000 * PER_MILLI;
     let daemon_start_ns = 100_000 * PER_MILLI;
     let deadline_ns = 10_000 * PER_MILLI;
-    painting.remote_log(&pane.daemon, daemon_start_ns, start_ns);
+    log_received(&mut painting, &pane.daemon, daemon_start_ns, start_ns, start_ns);
     painting.typed(&pane, start_ns);
     painting.typed(&local, start_ns);
 
     let next_line_ns = 100 * PER_MILLI;
     let delay_ns = 38_000 * PER_MILLI;
     let arrived_ns = start_ns + next_line_ns + delay_ns;
-    painting.remote_log(&pane.daemon, daemon_start_ns + next_line_ns, arrived_ns);
+    log_received(
+        &mut painting,
+        &pane.daemon,
+        daemon_start_ns + next_line_ns,
+        arrived_ns,
+        arrived_ns,
+    );
     let reported = painting.reconcile(arrived_ns, deadline_ns);
     assert_eq!(reported.raise.len(), 2);
     assert_eq!(reported.raise[0].0, zeno_core::painting::key(&local));
@@ -101,6 +107,20 @@ fn the_ssh_problem_says_how_late_delivery_was_and_leaves_other_machines_alone() 
     assert!(reported.raise[1].1.contains("about 38 seconds late"));
     assert_eq!(reported.raise[1].2, None);
     assert_eq!(painting.next_wake(arrived_ns, deadline_ns), Some(10_000 * PER_MILLI));
+
+    let next_arrival_ns = arrived_ns + 5_000 * PER_MILLI;
+    log_received(
+        &mut painting,
+        &pane.daemon,
+        daemon_start_ns + 200 * PER_MILLI,
+        next_arrival_ns,
+        next_arrival_ns,
+    );
+    let reported = painting.reconcile(next_arrival_ns, deadline_ns);
+    assert_eq!(reported.raise.len(), 1);
+    assert_eq!(reported.raise[0].0, zeno_core::painting::link_key(&pane.daemon));
+    assert!(reported.raise[0].1.contains("about 43 seconds late"));
+    assert!(reported.clear.is_empty());
 }
 
 #[test]
@@ -157,7 +177,17 @@ fn pane_painting_conformance() {
                 }
                 painting.showing(visible);
             } else if let Some(daemon) = step.get("remoteLog").and_then(Value::as_str) {
-                painting.remote_log(&DaemonId::new(daemon), millis(step, "daemonMono")?, now);
+                let awake_ns = match step.get("receiverAwake") {
+                    Some(_) => millis(step, "receiverAwake")?,
+                    None => now,
+                };
+                log_received(
+                    &mut painting,
+                    &DaemonId::new(daemon),
+                    millis(step, "daemonMono")?,
+                    now,
+                    awake_ns,
+                );
             } else if let Some(millis) = step.get("tick").and_then(Value::as_u64) {
                 now = now.saturating_add(millis.saturating_mul(PER_MILLI));
             } else {
@@ -192,6 +222,16 @@ fn pane_painting_conformance() {
 
     assert_eq!(ran, corpus.cases.len());
     assert!(ran > 0);
+}
+
+fn log_received(
+    painting: &mut Painting,
+    daemon: &DaemonId,
+    daemon_mono_ns: u64,
+    received_ns: u64,
+    receiver_awake_ns: u64,
+) {
+    painting.remote_log(daemon, RemoteLogTime { daemon_mono_ns, received_ns, receiver_awake_ns });
 }
 
 fn millis(value: &Value, key: &str) -> Result<u64, CaseError> {

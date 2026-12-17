@@ -16,8 +16,8 @@
           { "typed": "devenv/p2" },
           { "tick": 9000 },
           { "remoteLog": "devenv", "daemonMono": 50100 },
-          { "tick": 1000 },
           { "remoteLog": "devenv", "daemonMono": 50200 },
+          { "tick": 1000 },
           { "painted": "devenv/p1" },
           { "painted": "devenv/p2" },
           { "tick": 10000 }
@@ -42,6 +42,25 @@
         ]
       },
       "expect": { "raised": ["pane:devenv/p1:painting"], "cleared": [] }
+    },
+    {
+      "name": "time the receiver spent asleep does not count as link delay",
+      "why": "The receiver clock that includes sleep jumps ahead while remote records wait to be read. Its awake clock stays near its prior value as the receiver reads the backlog, and a subsequent network delay still counts.",
+      "given": {
+        "deadline": 10000,
+        "steps": [
+          { "tick": 100 },
+          { "remoteLog": "devenv", "daemonMono": 50000, "receiverAwake": 100 },
+          { "tick": 600000 },
+          { "remoteLog": "devenv", "daemonMono": 50100, "receiverAwake": 110 },
+          { "remoteLog": "devenv", "daemonMono": 650000, "receiverAwake": 120 },
+          { "tick": 10001 },
+          { "remoteLog": "devenv", "daemonMono": 660000, "receiverAwake": 10121 },
+          { "tick": 10000 },
+          { "remoteLog": "devenv", "daemonMono": 660100, "receiverAwake": 20121 }
+        ]
+      },
+      "expect": { "raised": ["ssh-delivery:devenv"], "cleared": [] }
     },
     {
       "name": "a pane that answers what reached it says nothing",

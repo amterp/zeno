@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::composition::DaemonId;
 
-use super::{Cleared, Reported};
+use super::{Cleared, RemoteLogTime, Reported};
 
 /// Healthy SSH links vary by tens of milliseconds. A gap of this size warrants a warning.
 const DELAY_THRESHOLD_NS: u64 = 2_000_000_000;
@@ -13,7 +13,7 @@ const WARNING_HOLD_NS: u64 = 10_000_000_000;
 #[derive(Debug, Default)]
 pub(super) struct Links {
     samples: BTreeMap<DaemonId, Delivery>,
-    reported: BTreeSet<DaemonId>,
+    reported: BTreeMap<DaemonId, u64>,
 }
 
 #[derive(Debug)]
@@ -25,25 +25,23 @@ struct Delivery {
 
 #[derive(Debug)]
 struct Lateness {
-    delay_ns: u64,
+    delay_sec: u64,
     keep_until_ns: u64,
 }
 
 impl Links {
     pub(super) const fn new() -> Self {
-        Self { samples: BTreeMap::new(), reported: BTreeSet::new() }
+        Self { samples: BTreeMap::new(), reported: BTreeMap::new() }
     }
 
-    pub(super) fn record(
-        &mut self,
-        daemon: &DaemonId,
-        daemon_mono_ns: u64,
-        received_ns: u64,
-    ) -> bool {
-        if daemon_mono_ns == 0 || received_ns == 0 {
+    pub(super) fn record(&mut self, daemon: &DaemonId, time: RemoteLogTime) -> bool {
+        let RemoteLogTime { daemon_mono_ns, received_ns, receiver_awake_ns } = time;
+        if daemon_mono_ns == 0 || received_ns == 0 || receiver_awake_ns == 0 {
             return false;
         }
-        let offset_ns = i128::from(received_ns) - i128::from(daemon_mono_ns);
+        // Records queued while this machine slept arrive together when it wakes. Measure
+        // delivery on its awake clock so the time asleep does not count as link delay.
+        let offset_ns = i128::from(receiver_awake_ns) - i128::from(daemon_mono_ns);
         let Some(sample) = self.samples.get_mut(daemon) else {
             self.samples.insert(daemon.clone(), Delivery { offset_ns, daemon_mono_ns, late: None });
             return false;
@@ -60,14 +58,17 @@ impl Links {
         if delay_ns < DELAY_THRESHOLD_NS {
             return false;
         }
+        let delay_sec = delay_ns.saturating_add(500_000_000) / 1_000_000_000;
         let keep_until_ns = received_ns.saturating_add(WARNING_HOLD_NS);
         if let Some(late) = &mut sample.late
             && late.keep_until_ns > received_ns
         {
             late.keep_until_ns = keep_until_ns;
-            return false;
+            let worsened = delay_sec > late.delay_sec;
+            late.delay_sec = late.delay_sec.max(delay_sec);
+            return worsened;
         }
-        sample.late = Some(Lateness { delay_ns, keep_until_ns });
+        sample.late = Some(Lateness { delay_sec, keep_until_ns });
         true
     }
 
@@ -86,10 +87,12 @@ impl Links {
                 delivery.late = None;
             }
             if let Some(late) = &delivery.late
-                && self.reported.insert(daemon.clone())
+                && self.reported.get(daemon) != Some(&late.delay_sec)
             {
-                changes.delayed_links.push(daemon.clone());
-                let delay_sec = late.delay_ns.saturating_add(500_000_000) / 1_000_000_000;
+                let delay_sec = late.delay_sec;
+                if self.reported.insert(daemon.clone(), delay_sec).is_none() {
+                    changes.delayed_links.push(daemon.clone());
+                }
                 changes.raise.push((
                     super::link_key(daemon),
                     format!(
@@ -100,7 +103,7 @@ impl Links {
                 ));
             }
         }
-        self.reported.retain(|daemon| {
+        self.reported.retain(|daemon, _| {
             let why = match self.samples.get(daemon) {
                 Some(delivery) if delivery.late.is_some() => return true,
                 Some(_) => Cleared::LinkDelayPassed,
@@ -113,14 +116,14 @@ impl Links {
     }
 
     pub(super) fn next_wake(&self, now_ns: u64) -> Option<u64> {
-        if self.reported.iter().any(|daemon| !self.samples.contains_key(daemon)) {
+        if self.reported.keys().any(|daemon| !self.samples.contains_key(daemon)) {
             return Some(0);
         }
         self.samples
             .iter()
             .filter_map(|(daemon, delivery)| {
                 let late = delivery.late.as_ref()?;
-                Some(if self.reported.contains(daemon) {
+                Some(if self.reported.get(daemon) == Some(&late.delay_sec) {
                     late.keep_until_ns.saturating_sub(now_ns)
                 } else {
                     0

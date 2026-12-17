@@ -39,7 +39,7 @@ use zeno_core::PaneKey;
 use zeno_core::composition::DaemonId;
 use zeno_core::diagnostics::{clock, log, poison};
 use zeno_core::fields;
-use zeno_core::painting::{Painting, Reader};
+use zeno_core::painting::{Painting, Reader, RemoteLogTime};
 use zeno_core::problems::Severity;
 use zeno_core::respawn::{Ended, Ending};
 use zeno_core::typeable::{Ask, Waiting};
@@ -276,8 +276,8 @@ pub(crate) fn daemon_away(daemon: &DaemonId, away: bool) {
     KNOCK.notify_all();
 }
 
-pub(crate) fn remote_log(daemon: &DaemonId, daemon_mono_ns: u64, received_ns: u64) {
-    let delay = poison::lock(&PAINTING, "painting").remote_log(daemon, daemon_mono_ns, received_ns);
+pub(crate) fn remote_log(daemon: &DaemonId, time: RemoteLogTime) {
+    let delay = poison::lock(&PAINTING, "painting").remote_log(daemon, time);
     if delay {
         let _waiting = poison::lock(&WAITING, "typeable");
         start();

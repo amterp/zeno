@@ -13,9 +13,22 @@
 ///
 /// Not `std::time::Instant`, which is opaque: two processes cannot subtract two of them.
 pub fn monotonic_now() -> u64 {
+    read_monotonic(libc::CLOCK_MONOTONIC)
+}
+
+/// Monotonic nanoseconds excluding time this machine spent suspended.
+pub fn awake_monotonic_now() -> u64 {
+    #[cfg(target_os = "macos")]
+    let clock = libc::CLOCK_UPTIME_RAW;
+    #[cfg(not(target_os = "macos"))]
+    let clock = libc::CLOCK_MONOTONIC;
+    read_monotonic(clock)
+}
+
+fn read_monotonic(clock: libc::clockid_t) -> u64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: clock_gettime writes into a timespec we own and touches nothing else.
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut t) } != 0 {
+    if unsafe { libc::clock_gettime(clock, &raw mut t) } != 0 {
         return 0;
     }
     // Both are non-negative by definition: this clock counts from boot.

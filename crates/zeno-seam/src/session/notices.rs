@@ -99,9 +99,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return emit_canvas_event(daemon, &pane, revision, name, data_json);
         }
         Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
-        Notice::RemoteLog { daemon_mono_ns, received_ns } => {
-            return watchdog::remote_log(daemon, daemon_mono_ns, received_ns);
-        }
+        Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {
             return watchdog::input_written(&PaneKey::new(daemon, &pane), sent_at_ns);

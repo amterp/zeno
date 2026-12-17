@@ -17,11 +17,12 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use zeno_core::daemon_settings::DaemonSettings;
-use zeno_core::diagnostics::{log, monotonic_now};
+use zeno_core::diagnostics::{clock, log, monotonic_now};
 use zeno_core::fields;
 use zeno_core::input::NotSent;
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::mirror::{BackendEvent, Change, Mirror};
+use zeno_core::painting::RemoteLogTime;
 use zeno_core::presence::{self, Report};
 use zeno_core::reconnect::Attempts;
 use zeno_daemon_proto::version::PANE_KINDS;
@@ -72,10 +73,7 @@ pub enum Notice {
     /// How long the daemon took to answer a request that changes nothing, or none when it had not
     /// within [`Measuring::within`]. Only from a daemon on another machine.
     RoundTrip(Option<Duration>),
-    RemoteLog {
-        daemon_mono_ns: u64,
-        received_ns: u64,
-    },
+    RemoteLog(RemoteLogTime),
     /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
     /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
     RunCoreAction(CoreActionAsked),
@@ -832,7 +830,11 @@ fn delivery(
                 && let Some(daemon_mono_ns) = log::record_mono_ns(&line.line)
                 && connection.generation.load(Ordering::Relaxed) == generation
             {
-                notify(Notice::RemoteLog { daemon_mono_ns, received_ns });
+                notify(Notice::RemoteLog(RemoteLogTime {
+                    daemon_mono_ns,
+                    received_ns,
+                    receiver_awake_ns: clock::awake_monotonic_now(),
+                }));
             }
             log::relay(&line.line, &daemon, received);
             lock(&log_position).last = Some(line.number);

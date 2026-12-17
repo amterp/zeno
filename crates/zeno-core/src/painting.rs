@@ -75,6 +75,14 @@ pub struct Reported {
     pub delayed_links: Vec<DaemonId>,
 }
 
+/// The clocks paired at receipt of a live remote daemon log record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteLogTime {
+    pub daemon_mono_ns: u64,
+    pub received_ns: u64,
+    pub receiver_awake_ns: u64,
+}
+
 /// Why a problem this watch raised was taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cleared {
@@ -284,8 +292,8 @@ impl Painting {
     }
 
     /// Takes the paired clocks of a live log record from a remote daemon.
-    pub fn remote_log(&mut self, daemon: &DaemonId, daemon_mono_ns: u64, received_ns: u64) -> bool {
-        !self.away.contains(daemon) && self.links.record(daemon, daemon_mono_ns, received_ns)
+    pub fn remote_log(&mut self, daemon: &DaemonId, time: RemoteLogTime) -> bool {
+        !self.away.contains(daemon) && self.links.record(daemon, time)
     }
 
     pub fn link_ended(&mut self, daemon: &DaemonId) {
