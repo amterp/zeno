@@ -43,6 +43,7 @@
                         "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
+                        "participants": [{"name": "@human", "daemon": "$daemon"}, {"name": "a", "daemon": "$daemon"}],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
@@ -110,6 +111,7 @@
                       "group": "g",
                       "home": {"daemon": "$daemon", "machine": "*"},
                       "members": ["@human"],
+                      "participants": [{"name": "@human", "daemon": "$daemon"}],
                       "policy": {
                         "ring": {"*": {"names": ["*", "@human"]}},
                         "allow": {"*": {"names": ["*"]}},
@@ -155,6 +157,7 @@
                       "group": "g",
                       "home": {"daemon": "$daemon", "machine": "*"},
                       "members": ["@human", "a"],
+                      "participants": [{"name": "@human", "daemon": "$daemon"}, {"name": "a", "daemon": "$daemon"}],
                       "policy": {
                         "ring": {"*": {"names": ["*", "@human"]}},
                         "allow": {"*": {"names": ["*"]}},
@@ -174,7 +177,7 @@
                   "source": "*",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "need input"}}
                   }
                 }
               },
@@ -187,7 +190,7 @@
                     "group": "g",
                     "place": "2",
                     "count": "1",
-                    "waiting": [{"number": "4", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false, "atMs": "*"}]
+                    "waiting": [{"number": "4", "author": "a", "authorParticipant": {"name": "a", "daemon": "$daemon"}, "addressed": true, "delivery": "DELIVERY_NOW", "override": false, "atMs": "*"}]
                   }
                 }
               }
@@ -235,6 +238,7 @@
                         "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
+                        "participants": [{"name": "@human", "daemon": "$daemon"}, {"name": "a", "daemon": "$daemon"}],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
@@ -265,7 +269,7 @@
                       {"number": "1", "atMs": "*", "made": {"by": "@human"}},
                       {"number": "2", "atMs": "*", "joined": {"who": "@human"}},
                       {"number": "3", "atMs": "*", "joined": {"who": "a"}},
-                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "need input"}}
                     ]
                   }
                 }
@@ -285,7 +289,7 @@
                     "group": "g",
                     "entries": [
                       {"number": "3", "atMs": "*", "joined": {"who": "a"}},
-                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "authorParticipant": {"name": "a", "daemon": "$daemon"}, "toParticipants": [{"name": "@human", "daemon": "$daemon"}], "body": "need input"}}
                     ]
                   }
                 }
@@ -325,6 +329,7 @@
                         "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
+                        "participants": [{"name": "@human", "daemon": "$daemon"}, {"name": "a", "daemon": "$daemon"}],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
@@ -393,7 +398,7 @@
             "as": "lookout",
             "read": 2,
             "heard": [
-              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "over to you"}}}}},
+              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "authorParticipant": {"name": "@human", "daemon": "$daemon"}, "toParticipants": [{"name": "a", "daemon": "$daemon"}], "body": "over to you"}}}}},
               {"event": {"epoch": "$epoch", "number": "4", "source": "*", "places": {"group": "g", "places": {"@human": "4", "a": "5"}}}}
             ]
           }

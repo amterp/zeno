@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 use zeno_api as api;
-use zeno_msg::{Delivery, Entry, GroupSummary, Messaging, Policy, Store, What};
+use zeno_msg::{Delivery, Entry, GroupSummary, HUMAN, Messaging, Policy, Store, What, ZENO};
 
 use super::hub::{Api, Cause, Feed, ForPeers};
+use super::linked::FarParticipants;
 
 /// How many of a group's waiting messages an `Unread` lists. A backlog past it is still counted,
 /// and keeps every frame bounded however long the human stays away.
@@ -39,7 +40,7 @@ struct Kept {
 #[derive(Debug)]
 struct Told {
     /// What the unread state was worked out from: the same again cannot have changed it.
-    from: (u64, Option<u64>, Policy),
+    from: (u64, Option<u64>, Policy, Vec<api::Participant>),
     unread: api::Unread,
 }
 
@@ -61,6 +62,7 @@ impl Published {
         cause: Option<&Cause>,
     ) {
         let telling = Telling { api, cause, peers: ForPeers::Projected(without_human_place) };
+        let whereabouts = Whereabouts::new(service, api);
         let summaries = service.groups();
         let held: BTreeSet<&str> = summaries.iter().map(|summary| summary.name.as_str()).collect();
         let replicas: BTreeSet<String> = summaries
@@ -84,7 +86,8 @@ impl Published {
         for summary in summaries {
             let api = &telling.about_summary(&summary);
             let place = service.human_place(&summary.name);
-            let group = self.group_of(&summary, place);
+            let mut group = self.group_of(&summary, place);
+            group.participants = whereabouts.each(&group.members);
             let places = service.places(&summary.name);
             let previous = self.groups.remove(&summary.name);
             let plugin_holdings = if previous.as_ref().is_some_and(|kept| {
@@ -118,11 +121,11 @@ impl Published {
             let kept = match previous {
                 Some(kept) if replaced(&kept.group, &group) => {
                     deleted(api, kept);
-                    made(api, service, group)
+                    made(api, &whereabouts, group)
                 }
                 Some(mut kept) => {
                     if group.latest > kept.group.latest {
-                        logged(api, service, &summary.name, kept.group.latest);
+                        logged(api, &whereabouts, &summary.name, kept.group.latest);
                     }
                     if !same_but_where_read(&kept.group, &group) {
                         let changed = group.clone();
@@ -135,9 +138,9 @@ impl Published {
                     kept.group = group;
                     kept
                 }
-                None => made(api, service, group),
+                None => made(api, &whereabouts, group),
             };
-            let unread = unread(api, service, &summary, place, kept.unread);
+            let unread = unread(api, &whereabouts, &summary, place, &kept.group, kept.unread);
             if places != kept.places {
                 api.publish(api::Topic::Places, || {
                     api::event::Event::Places(api::Places {
@@ -195,6 +198,7 @@ impl Published {
     pub(crate) fn history<S: Store>(
         &self,
         service: &Messaging<S>,
+        api: &Api,
         asked: &api::History,
         own_only: bool,
     ) -> Result<api::Page, String> {
@@ -215,10 +219,12 @@ impl Published {
             .filter(|entry| entry.seq > asked.after && entry.seq <= through)
             .collect();
         let answers = answers(entries);
+        let whereabouts = Whereabouts::new(service, api);
         let mut page = Vec::new();
         let mut bytes = 0;
         for entry in range.iter().rev() {
-            let entry = entry_of(entry, answers.get(&entry.seq).copied(), str::to_string);
+            let answered_by = answers.get(&entry.seq).copied();
+            let entry = placed_entry(entry, answered_by, &whereabouts);
             // A field's tag and length come to a few bytes past the entry's own.
             bytes += entry.encoded_len() + 8;
             if !page.is_empty() && bytes > PAGE_BYTES {
@@ -251,8 +257,58 @@ impl Published {
             latest: summary.latest,
             human_place: place,
             held_after: summary.held_after,
+            participants: Vec::new(),
         }
     }
+}
+
+/// Where the participants a group names run, as this daemon knows it now: its own participants'
+/// panes, and what each linked machine last said of its panes and its groups' participants.
+struct Whereabouts<'a, S: Store> {
+    service: &'a Messaging<S>,
+    here: String,
+    far: BTreeMap<String, FarParticipants>,
+}
+
+impl<'a, S: Store> Whereabouts<'a, S> {
+    fn new(service: &'a Messaging<S>, api: &Api) -> Whereabouts<'a, S> {
+        Whereabouts { service, here: api.source().daemon, far: api.linked.whereabouts() }
+    }
+
+    fn place(&self, entry: &mut api::Entry) {
+        if let Some(api::entry::What::Post(post)) = &mut entry.what {
+            post.author_participant = Some(self.participant(&post.author));
+            post.to_participants = self.each(&post.to);
+        }
+    }
+
+    fn each(&self, names: &[String]) -> Vec<api::Participant> {
+        names.iter().map(|name| self.participant(name)).collect()
+    }
+
+    fn participant(&self, name: &str) -> api::Participant {
+        let (daemon, pane) = match zeno_msg::split_machine(name) {
+            Some((base, machine)) => match self.far.get(machine) {
+                Some(far) => (far.daemon.clone(), far_pane(far, base)),
+                None => (String::new(), None),
+            },
+            None if name == HUMAN || name == ZENO => (self.here.clone(), None),
+            None => {
+                let held = self.service.participant(name);
+                (self.here.clone(), held.and_then(|held| held.pane.clone()))
+            }
+        };
+        api::Participant { name: name.to_string(), pane, daemon }
+    }
+}
+
+/// The pane `name`, a participant on the linked machine `far` in that machine's own names, is.
+fn far_pane(far: &FarParticipants, name: &str) -> Option<String> {
+    if name == HUMAN {
+        return None;
+    }
+    let pane = far.participant_panes.get(name).cloned();
+    pane.or_else(|| far.panes.contains(name).then(|| name.to_string()))
 }
 
 /// The subscribers being told, the API request that caused what they are told, if one did, and
@@ -336,6 +392,7 @@ fn same_but_where_read(before: &api::Group, now: &api::Group) -> bool {
     before.group == now.group
         && before.home == now.home
         && before.members == now.members
+        && before.participants == now.participants
         && before.policy == now.policy
         && before.paused == now.paused
         && before.held_after == now.held_after
@@ -343,13 +400,13 @@ fn same_but_where_read(before: &api::Group, now: &api::Group) -> bool {
 
 /// Tells the subscribers of a group that appeared, then of each of its entries, so that a post
 /// that made its group arrives with its body like any other.
-fn made<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: api::Group) -> Kept {
+fn made<S: Store>(api: &Telling<'_>, whereabouts: &Whereabouts<'_, S>, group: api::Group) -> Kept {
     let before_its_entries =
         api::Group { latest: group.held_after, human_place: None, ..group.clone() };
     api.publish(api::Topic::Messages, || {
         api::event::Event::GroupMade(api::GroupMade { group: Some(before_its_entries) })
     });
-    logged(api, service, &group.group, group.held_after);
+    logged(api, whereabouts, &group.group, group.held_after);
     Kept { group, unread: None, places: BTreeMap::new(), plugin_holdings: Vec::new() }
 }
 
@@ -372,14 +429,14 @@ fn deleted(api: &Telling<'_>, kept: Kept) {
 }
 
 /// Publishes each entry of `group` after `after`.
-fn logged<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: &str, after: u64) {
-    let entries = service.entries(group).unwrap_or_default();
+fn logged<S: Store>(api: &Telling<'_>, whereabouts: &Whereabouts<'_, S>, group: &str, after: u64) {
+    let entries = whereabouts.service.entries(group).unwrap_or_default();
     let new = entries.partition_point(|entry| entry.seq <= after);
     for entry in &entries[new..] {
         api.publish(api::Topic::Messages, || {
             api::event::Event::Logged(api::Logged {
                 group: group.to_string(),
-                entry: Some(entry_of(entry, None, str::to_string)),
+                entry: Some(placed_entry(entry, None, whereabouts)),
             })
         });
     }
@@ -388,19 +445,20 @@ fn logged<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: &str, afte
 /// The human's unread state in a group, published when it changed since `told`.
 fn unread<S: Store>(
     api: &Telling<'_>,
-    service: &Messaging<S>,
+    whereabouts: &Whereabouts<'_, S>,
     summary: &GroupSummary,
     place: Option<u64>,
+    group: &api::Group,
     told: Option<Told>,
 ) -> Option<Told> {
     if place.is_none() && told.is_none() {
         return None;
     }
-    let from = (summary.latest, place, summary.policy.clone());
+    let from = (summary.latest, place, summary.policy.clone(), group.participants.clone());
     if let Some(told) = told.as_ref().filter(|told| told.from == from) {
         return Some(Told { from, unread: told.unread.clone() });
     }
-    let unread = unread_of(service, &summary.name, place);
+    let unread = unread_of(whereabouts, &summary.name, place);
     if told.is_none_or(|told| told.unread != unread) {
         let event = unread.clone();
         api.publish(Feed::Unread, || api::event::Event::Unread(event));
@@ -408,8 +466,12 @@ fn unread<S: Store>(
     place.map(|_| Told { from, unread })
 }
 
-fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) -> api::Unread {
-    let waiting = service.human_waiting(group);
+fn unread_of<S: Store>(
+    whereabouts: &Whereabouts<'_, S>,
+    group: &str,
+    place: Option<u64>,
+) -> api::Unread {
+    let waiting = whereabouts.service.human_waiting(group);
     let listed = &waiting[waiting.len().saturating_sub(WAITING_LISTED)..];
     api::Unread {
         group: group.to_string(),
@@ -421,6 +483,7 @@ fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) 
                 number: post.seq,
                 at_ms: post.at_ms,
                 author: post.author.clone(),
+                author_participant: Some(whereabouts.participant(&post.author)),
                 addressed: post.addressed,
                 delivery: post.delivery.delivery.map(|mode| delivery_of(mode).into()),
                 r#override: post.delivery.override_delivery,
@@ -446,6 +509,32 @@ fn delivery_of(mode: Delivery) -> api::Delivery {
         Delivery::Now => api::Delivery::Now,
         Delivery::WhenIdle => api::Delivery::WhenIdle,
     }
+}
+
+/// `entry`, with where its author and addressees run.
+fn placed_entry<S: Store>(
+    entry: &Entry,
+    answered_by: Option<u64>,
+    whereabouts: &Whereabouts<'_, S>,
+) -> api::Entry {
+    let mut placed = entry_of(entry, answered_by, str::to_string);
+    whereabouts.place(&mut placed);
+    placed
+}
+
+/// Gives a post in `entry` where its author and addressees run, for a reader outside the API's
+/// own publishing, such as the plugins.
+pub(crate) fn place_entry<S: Store>(entry: &mut api::Entry, service: &Messaging<S>, api: &Api) {
+    Whereabouts::new(service, api).place(entry);
+}
+
+/// Where each of `names` runs, as [`place_entry`] places a post's names.
+pub(crate) fn participants_of<S: Store>(
+    names: &[String],
+    service: &Messaging<S>,
+    api: &Api,
+) -> Vec<api::Participant> {
+    Whereabouts::new(service, api).each(names)
 }
 
 pub(crate) fn entry_of(
@@ -489,6 +578,8 @@ pub(crate) fn entry_of(
             author_kind: author_kind.map(|kind| match kind {
                 zeno_msg::AuthorKind::Canvas => api::AuthorKind::Canvas.into(),
             }),
+            author_participant: None,
+            to_participants: Vec::new(),
         }),
         What::Created { by, .. } => Is::Made(api::Made { by: by.clone() }),
         What::Joined { who } => Is::Joined(api::Joined { who: who.clone() }),

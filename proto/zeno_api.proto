@@ -2364,6 +2364,25 @@ message Group {
   // No entry at or below this number is held: they were a group's of the same name that was
   // deleted before this one was made. 0 when every entry is held.
   uint64 held_after = 8;
+  // Since 0.14. Each of `members`, in the same order, with its pane and daemon.
+  repeated Participant participants = 9;
+}
+
+// Since 0.14. A name a group gives a participant, with the pane it is and the daemon it runs on,
+// so that a client need not take the name apart to find them. Address it by `name`. Both are
+// as this daemon knows them when it tells of the group or the entry, and not a record of where
+// the participant was when it posted.
+message Participant {
+  // As the group writes it: in `members`, a post's `author` or `to`, or a waiting post's
+  // `author`.
+  string name = 1;
+  // Its pane's id, for an agent in a pane. Absent for the human, for Zeno, for a participant
+  // with no pane, and for one on another machine whose pane this daemon has not been told.
+  optional string pane = 2;
+  // The identity of the daemon it runs on, as a Source names it: this daemon's for a name with
+  // no machine, the linked machine's for `name@machine`, and empty when that machine is not
+  // linked. The human's is the daemon of the machine the name says.
+  string daemon = 3;
 }
 
 // The daemon that keeps a group.
@@ -2453,6 +2472,10 @@ message Post {
   // posts as its canvas's pane, which nobody reads at: show it as "sage (canvas)", and address
   // nothing to it. Absent for an agent, the human and Zeno.
   optional AuthorKind author_kind = 22;
+  // Since 0.14. `author`, with its pane and daemon.
+  Participant author_participant = 23;
+  // Since 0.14. Each of `to`, in the same order, with its pane and daemon.
+  repeated Participant to_participants = 24;
 }
 
 // Since 0.11.
@@ -2614,6 +2637,8 @@ message WaitingPost {
   // Since 0.8. As a Post's `delivery` and `override`.
   optional Delivery delivery = 6;
   optional bool override = 7;
+  // Since 0.14. `author`, with its pane and daemon.
+  Participant author_participant = 8;
 }
 
 // The human at the desk, as Zeno's app on this machine reports it. The app reports every 15

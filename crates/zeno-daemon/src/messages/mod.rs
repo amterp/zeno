@@ -478,7 +478,8 @@ impl Messages {
         }
         self.published.publish(&self.service, &self.api, self.cause.as_ref());
         if let Some(plugins) = &mut self.plugins {
-            plugins.observe(&self.service);
+            let (service, api) = (&self.service, &self.api);
+            plugins.observe(service, |entry| crate::api::place_entry(entry, service, api));
         }
         for answer in self.service.take_banner_answers() {
             self.banner_answered(answer);
@@ -539,7 +540,10 @@ impl Messages {
 
     pub(crate) fn plugin_groups(&self, world: &mut zeno_lua::host::World) {
         for summary in self.service.groups() {
-            let record = self.published.group_of(&summary, self.service.human_place(&summary.name));
+            let mut record =
+                self.published.group_of(&summary, self.service.human_place(&summary.name));
+            record.participants =
+                crate::api::participants_of(&record.members, &self.service, &self.api);
             for member in &record.members {
                 if let Some(pane) =
                     self.service.participant(member).and_then(|held| held.pane.as_ref())
@@ -571,7 +575,7 @@ impl Messages {
         own_only: bool,
     ) -> Result<zeno_api::Page, String> {
         self.published.publish(&self.service, &self.api, None);
-        self.published.history(&self.service, asked, own_only)
+        self.published.history(&self.service, &self.api, asked, own_only)
     }
 
     /// Marks a handoff as under way, or as over because it failed. Taken under this lock, so a

@@ -359,6 +359,12 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("PaneCrash.report_pending", V04),
     ("PaneCrash.harness", V04),
     ("PaneCrash.resumes", V04),
+    ("Group.participants", V08),
+    ("Post.author_participant", V08),
+    ("Post.to_participants", V08),
+    ("Participant.name", V08),
+    ("Participant.pane", V08),
+    ("Participant.daemon", V08),
 ];
 
 /// Events newer than the first Lua API release.

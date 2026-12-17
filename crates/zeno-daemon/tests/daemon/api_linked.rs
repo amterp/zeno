@@ -933,6 +933,63 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
     });
 }
 
+/// A participant named apart from its pane is placed beside its name: the far daemon's own API
+/// gives its pane and daemon, and the near daemon passes them on under the near names, so a client
+/// ties a member and a post's author to a pane without taking the name apart.
+#[test]
+fn a_member_and_an_author_come_with_their_pane_and_daemon_across_a_link() {
+    use crate::linked::{join, named, post as post_as, read};
+
+    let (near, far) = (daemon(), Daemon::start_detecting());
+    let far_machine = identity(&far);
+    let mut far_control = far.connect();
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    let in_p1 = proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
+    join(&mut far_control, &in_p1, "builder", "pair");
+    join(&mut far_control, &named("critic"), "critic", "pair");
+    read(&mut far_control, &in_p1);
+    let posted = post_as(&in_p1, Some("pair"), &["critic"], "rebased");
+    expect(&mut far_control, posted, proto::Outcome::Done);
+
+    let placed = |name: &str, pane: Option<&str>| api::Participant {
+        name: name.to_string(),
+        pane: pane.map(str::to_string),
+        daemon: far_machine.clone(),
+    };
+    let own = far.api().subscribe(&[api::Topic::Messages]).snapshot().groups.clone();
+    assert_eq!(
+        own[0].participants,
+        [placed("builder", Some("p1")), placed("critic", None)],
+        "the far daemon's own account, by the far names"
+    );
+
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Messages]);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    let made = client.event_matching("the far group", |event| {
+        matches!(&event.event, Some(Event::GroupMade(made))
+            if made.group.as_ref().is_some_and(|group| group.group == "pair@far"))
+    });
+    let Some(Event::GroupMade(api::GroupMade { group: Some(pair) })) = made.event else {
+        unreachable!()
+    };
+    assert_eq!(pair.members, ["builder@far", "critic@far"]);
+    assert_eq!(pair.participants, [placed("builder@far", Some("p1")), placed("critic@far", None)]);
+
+    let asked = client.ask(history("pair@far", 0, 0));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    let post = asked.page().entries.iter().find_map(|entry| match &entry.what {
+        Some(api::entry::What::Post(post)) => Some(post.clone()),
+        _ => None,
+    });
+    let post = post.expect("the far post, paged from the far daemon");
+    assert_eq!(post.author, "builder@far");
+    assert_eq!(post.author_participant, Some(placed("builder@far", Some("p1"))));
+    assert_eq!(post.to_participants, [placed("critic@far", None)]);
+}
+
 /// A member here joins a group kept on the far daemon, so this daemon holds a replica of it: a
 /// client already subscribed is told the followed group is gone before it is told of the replica,
 /// and the other way round once the member leaves, so it holds one group of that name throughout.

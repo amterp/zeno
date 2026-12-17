@@ -157,3 +157,23 @@ entry = "pane.read_canvas.script_errors"
 field = "zeno.api.CanvasRead.url"
 minor = 13
 entry = "pane.read_canvas.url"
+
+[[fields]]
+field = "zeno.api.Group.participants"
+minor = 14
+entry = "msg.participants"
+
+[[fields]]
+field = "zeno.api.Post.author_participant"
+minor = 14
+entry = "msg.participants"
+
+[[fields]]
+field = "zeno.api.Post.to_participants"
+minor = 14
+entry = "msg.participants"
+
+[[fields]]
+field = "zeno.api.WaitingPost.author_participant"
+minor = 14
+entry = "msg.participants"

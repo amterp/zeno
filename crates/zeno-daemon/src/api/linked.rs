@@ -61,6 +61,15 @@ pub(crate) struct Feeding {
     id: u64,
 }
 
+/// A linked machine's daemon, with the panes it last published and the pane its own groups say
+/// each of its participants is, by the far daemon's names for them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FarParticipants {
+    pub(crate) daemon: String,
+    pub(crate) panes: BTreeSet<String>,
+    pub(crate) participant_panes: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Linked {
     view: Mutex<View>,
@@ -908,6 +917,24 @@ impl Linked {
             .values()
             .filter(|held| held.state == api::SourceState::Current)
             .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.clone())))
+    }
+
+    /// What this daemon knows of where each linked machine's participants run, by the name the
+    /// link gives the machine.
+    pub(crate) fn whereabouts(&self) -> BTreeMap<String, FarParticipants> {
+        let view = self.view();
+        let far = |(daemon, held): (&String, &Known)| {
+            let panes = held.panes.keys().cloned().collect();
+            let mut participant_panes = BTreeMap::new();
+            for participant in held.groups.values().flat_map(|group| &group.participants) {
+                if let Some(pane) = &participant.pane {
+                    participant_panes.insert(participant.name.clone(), pane.clone());
+                }
+            }
+            let known = FarParticipants { daemon: daemon.clone(), panes, participant_panes };
+            (held.peer.name.clone(), known)
+        };
+        view.machines.iter().map(far).collect()
     }
 
     /// How to reach the linked machine the link calls `name`. `None` when none is linked.

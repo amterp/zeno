@@ -591,6 +591,15 @@ is paused, the number of its latest entry and the human's place in it. An event 
 made, changes or is deleted, and one for every entry logged, a post with its body. A post can be
 up to 1 MiB, so `msg.history` is how a client catches up on a long backlog.
 
+Since 0.14 (`msg.participants` in `features.fields`), each name a group gives a participant comes
+with a `Participant` beside it: a group's `participants` beside its `members`, a post's
+`author_participant` and `to_participants` beside `author` and `to`, and a waiting post's
+`author_participant`. Each gives the participant's pane id, when it is an agent in a pane, and the
+identity of the daemon it runs on, as `Source.daemon` names it, so a client need not take
+`name@machine` apart to find either. A pane on another machine is given when that machine's daemon
+said it; the daemon is empty for a machine that is not linked. They say where the participant is
+now, not where it was when it posted. Address a participant by its name, as before.
+
 ### Attention
 
 `TOPIC_ATTENTION`: what waits on the human now, as state rather than as a record of

@@ -21,6 +21,7 @@ pub(super) fn group(peer: &Peer, daemon: &str, group: &api::Group) -> api::Group
         group: name(peer, &group.group),
         home: Some(api::Home { daemon: daemon.to_string(), machine: peer.name.clone() }),
         members: group.members.iter().map(|member| peer.inward(member)).collect(),
+        participants: participants(peer, &group.participants),
         policy: group.policy.as_ref().map(|policy| self::policy(peer, policy)),
         human_place: None,
         ..group.clone()
@@ -34,6 +35,8 @@ pub(super) fn entry(peer: &Peer, entry: api::Entry) -> api::Entry {
         What::Post(post) => What::Post(api::Post {
             author: peer.inward(&post.author),
             to: post.to.iter().map(|name| peer.inward(name)).collect(),
+            author_participant: post.author_participant.as_ref().map(|who| participant(peer, who)),
+            to_participants: participants(peer, &post.to_participants),
             ..post
         }),
         What::Made(made) => What::Made(api::Made { by: peer.inward(&made.by) }),
@@ -46,6 +49,16 @@ pub(super) fn entry(peer: &Peer, entry: api::Entry) -> api::Entry {
         }),
     });
     api::Entry { what, ..entry }
+}
+
+/// A participant the far daemon placed, renamed as its name is: where it runs stays as the far
+/// daemon said, since a pane's id and a daemon's identity are the same on every machine.
+fn participant(peer: &Peer, participant: &api::Participant) -> api::Participant {
+    api::Participant { name: peer.inward(&participant.name), ..participant.clone() }
+}
+
+fn participants(peer: &Peer, participants: &[api::Participant]) -> Vec<api::Participant> {
+    participants.iter().map(|each| participant(peer, each)).collect()
 }
 
 /// A policy's names turned like any other, but for `*` and `@human`, which name roles rather
@@ -81,11 +94,24 @@ mod tests {
         Peer { name: "winbox".to_string(), calls_us: "mac".to_string() }
     }
 
+    fn placed(name: &str, pane: Option<&str>, daemon: &str) -> api::Participant {
+        api::Participant {
+            name: name.to_string(),
+            pane: pane.map(str::to_string),
+            daemon: daemon.to_string(),
+        }
+    }
+
     #[test]
     fn a_followed_group_reads_as_a_replica_of_it_would() {
         let kept = api::Group {
             group: "pair".to_string(),
             members: vec!["builder".to_string(), "@human@mac".to_string(), "otter@mac".to_string()],
+            participants: vec![
+                placed("builder", Some("p2b"), "dwin"),
+                placed("@human@mac", None, "dmac"),
+                placed("otter@mac", Some("p2o"), "dmac"),
+            ],
             latest: 7,
             human_place: Some(3),
             ..api::Group::default()
@@ -93,6 +119,15 @@ mod tests {
         let shown = group(&peer(), "dwin", &kept);
         assert_eq!(shown.group, "pair@winbox");
         assert_eq!(shown.members, ["builder@winbox", "@human", "otter"]);
+        assert_eq!(
+            shown.participants,
+            [
+                placed("builder@winbox", Some("p2b"), "dwin"),
+                placed("@human", None, "dmac"),
+                placed("otter", Some("p2o"), "dmac"),
+            ],
+            "renamed as the members are, each still where the far daemon placed it"
+        );
         assert_eq!(shown.home, Some(api::Home { daemon: "dwin".into(), machine: "winbox".into() }));
         assert_eq!((shown.latest, shown.human_place), (7, None));
     }
@@ -104,6 +139,11 @@ mod tests {
             what: Some(api::entry::What::Post(api::Post {
                 author: "builder".to_string(),
                 to: vec!["critic".to_string(), "otter@mac".to_string()],
+                author_participant: Some(placed("builder", Some("p2b"), "dwin")),
+                to_participants: vec![
+                    placed("critic", None, "dwin"),
+                    placed("otter@mac", Some("p2o"), "dmac"),
+                ],
                 body: "rebased".to_string(),
                 ..api::Post::default()
             })),
@@ -112,6 +152,11 @@ mod tests {
         let Some(api::entry::What::Post(post)) = entry(&peer(), post).what else { panic!() };
         assert_eq!(post.author, "builder@winbox");
         assert_eq!(post.to, ["critic@winbox", "otter"]);
+        assert_eq!(post.author_participant, Some(placed("builder@winbox", Some("p2b"), "dwin")));
+        assert_eq!(
+            post.to_participants,
+            [placed("critic@winbox", None, "dwin"), placed("otter", Some("p2o"), "dmac")]
+        );
         assert_eq!(post.body, "rebased");
     }
 }

@@ -165,7 +165,11 @@ impl MessageObserver {
 
     /// What changed in `service` since it was last observed: every entry posted, then every
     /// read cursor that moved.
-    pub(crate) fn observe<S: Store>(&mut self, service: &Messaging<S>) {
+    pub(crate) fn observe<S: Store>(
+        &mut self,
+        service: &Messaging<S>,
+        place: impl Fn(&mut zeno_api::Entry),
+    ) {
         if !self.listening() {
             return;
         }
@@ -186,8 +190,9 @@ impl MessageObserver {
                     let What::Message { .. } = &entry.what else {
                         continue;
                     };
-                    let entry =
+                    let mut entry =
                         crate::api::message_entry(entry, None, |body| clipped(body).to_string());
+                    place(&mut entry);
                     let entry = zeno_api::json::message_json("zeno.api.Entry", &entry);
                     let mut observation =
                         Observation::new(Kind::MsgPosted, subject.clone(), now_ms)
