@@ -212,6 +212,23 @@ impl Board {
     }
 
     /// The run the board holds a daemon's cards under.
+    /// Has every held overlay that names a pane on daemon `from` name it on `to` instead, and
+    /// says whether any did: a daemon learned to be called `to` here after its panes were named.
+    pub fn rename_daemon(&mut self, from: &str, to: &str) -> bool {
+        let mut renamed = false;
+        for stream in self.streams.values_mut() {
+            for publication in stream.publications.values_mut() {
+                if let Some(pane) = publication.spec.anchor.target.subject_mut()
+                    && pane.daemon == from
+                {
+                    pane.daemon = to.to_string();
+                    renamed = true;
+                }
+            }
+        }
+        renamed
+    }
+
     pub fn instance(&self, daemon: &str) -> Option<u64> {
         self.streams.get(daemon).map(|stream| stream.instance)
     }

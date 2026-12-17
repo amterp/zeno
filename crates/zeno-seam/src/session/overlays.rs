@@ -50,6 +50,12 @@ pub(crate) fn connect(link: Arc<dyn DaemonOverlays>) {
     poison::lock(&OVERLAYS, "overlays").link = Some(link);
 }
 
+/// The same, keeping a link already connected: a test's record of the traffic stays in place
+/// of the daemons it follows.
+pub(crate) fn connect_unless_connected(link: Arc<dyn DaemonOverlays>) {
+    poison::lock(&OVERLAYS, "overlays").link.get_or_insert(link);
+}
+
 static OVERLAYS: LazyLock<Mutex<Overlays>> = LazyLock::new(|| Mutex::new(Overlays::default()));
 
 #[derive(Default)]
@@ -62,11 +68,14 @@ struct Overlays {
     /// Cards under link matches, by the renderer's handle.
     links: BTreeMap<String, LinkCard>,
     next_link_sequence: u64,
-    /// What each card's daemon was last told about where it shows, so it is told only changes.
-    reported: HashMap<CardId, Presence>,
+    /// What each card's daemon was last told about where it shows, and on which of its streams,
+    /// so it is told only changes.
+    reported: HashMap<CardId, (u64, Presence)>,
     /// Cards scoped to a window that closed. Closing a window ends them, so a window opened
     /// again under the same name never shows them, or credits them, again.
     closed_with_window: HashSet<CardId>,
+    /// The name this app attached each daemon under, by the identity its overlays name it by.
+    identities: BTreeMap<String, DaemonId>,
     link: Option<Arc<dyn DaemonOverlays>>,
 }
 
@@ -120,12 +129,26 @@ pub(crate) fn configure(limits: Limits) {
     poison::lock(&OVERLAYS, "overlays").limits = limits;
 }
 
-/// One message of `daemon`'s overlay stream, from its run `instance`.
-pub(crate) fn received(daemon: &DaemonId, instance: u64, stream: daemon_proto::OverlayStream) {
+/// One message of `daemon`'s overlay stream, from its run `instance`, which lands only while
+/// `followed` still says this follower's stream is the one heard: checked with the board locked,
+/// so a message from a follower let go of cannot land after its daemon's cards were cleared.
+pub(crate) fn received(
+    daemon: &DaemonId,
+    instance: u64,
+    stream: daemon_proto::OverlayStream,
+    followed: &dyn Fn() -> bool,
+) {
     use daemon_proto::overlay_stream::Change;
     let scope = scope_of(daemon);
+    let mut stream = stream;
+    let mut reports = Vec::new();
     let (applied, receipt, follow_again) = {
         let mut overlays = poison::lock(&OVERLAYS, "overlays");
+        if !followed() {
+            return;
+        }
+        let answerable_before = newly_answerable(&overlays, daemon, instance, &stream);
+        name_as_attached(&overlays.identities, &mut stream);
         let limits = overlays.limits.clone();
         let epoch = stream.stream_epoch;
         let sequence = stream.sequence;
@@ -164,12 +187,22 @@ pub(crate) fn received(daemon: &DaemonId, instance: u64, stream: daemon_proto::O
         if applied.gap {
             overlays.observer.forget_daemon(daemon.as_str());
         }
+        if !applied.gap && !applied.stale {
+            tell_again_what_shows(
+                &mut overlays,
+                daemon,
+                instance,
+                &answerable_before,
+                &mut reports,
+            );
+        }
         let follow_again = applied.gap.then(|| overlays.link.clone()).flatten();
         // A receipt counts only once the stream took it in order: one from an older stream, or
         // one that arrives after a gap, could settle a draft against cards no longer held.
         let receipt = receipt.filter(|_| !applied.gap && !applied.stale);
         (applied, receipt, follow_again)
     };
+    send(reports);
     log::info(
         "overlay.stream",
         fields! {
@@ -183,7 +216,7 @@ pub(crate) fn received(daemon: &DaemonId, instance: u64, stream: daemon_proto::O
         },
     );
     if let Some(link) = follow_again {
-        link.follow(daemon, true);
+        link.follow(daemon, super::daemon_overlays::in_front());
     }
     if let Some(wire) = receipt {
         announce_receipt(daemon, instance, &wire);
@@ -199,6 +232,7 @@ pub(crate) fn detached(daemon: &DaemonId) {
         let mut overlays = poison::lock(&OVERLAYS, "overlays");
         let gone = overlays.board.detach(daemon.as_str());
         overlays.observer.forget_daemon(daemon.as_str());
+        overlays.identities.retain(|_, attached| attached != daemon);
         for card in &gone {
             overlays.reported.remove(card);
         }
@@ -220,6 +254,101 @@ fn scope_of(daemon: &DaemonId) -> OwnedScope {
     } else {
         OwnedScope::Workstation
     }
+}
+
+/// `daemon` said its identity, which its overlays, and another daemon's that name its panes,
+/// call it by. A card that named it before this was known now names it as this app does.
+pub(crate) fn bound(daemon: &DaemonId, identity: String) {
+    let renamed = {
+        let mut overlays = poison::lock(&OVERLAYS, "overlays");
+        overlays.identities.retain(|known, attached| attached != daemon && *known != identity);
+        let renamed = overlays.board.rename_daemon(&identity, daemon.as_str());
+        overlays.identities.insert(identity, daemon.clone());
+        renamed
+    };
+    if renamed {
+        refresh();
+    }
+}
+
+/// Tells `daemon` again where the cards in its latest stream message show. A daemon that
+/// streams to this app again forgets what was visible here, and a card this app has only now
+/// come to answer was reported to the app that answered it before. The window says only what
+/// changed, so this repeats what it last said.
+fn tell_again_what_shows(
+    overlays: &mut Overlays,
+    daemon: &DaemonId,
+    instance: u64,
+    newly_answerable: &[(u64, bool)],
+    reports: &mut Reports,
+) {
+    let Some(stream_epoch) = overlays.board.epoch(daemon.as_str()) else { return };
+    for &(generation, newly) in newly_answerable {
+        let card = CardId { daemon: daemon.to_string(), instance, generation };
+        let Some((told_epoch, presence)) = overlays.reported.get(&card).cloned() else {
+            continue;
+        };
+        if told_epoch != stream_epoch || newly {
+            overlays.reported.remove(&card);
+            report_presence(overlays, &card, presence, reports);
+        }
+    }
+}
+
+/// The publications in a stream message, by generation, each with whether this app answers it
+/// now and did not before.
+fn newly_answerable(
+    overlays: &Overlays,
+    daemon: &DaemonId,
+    instance: u64,
+    stream: &daemon_proto::OverlayStream,
+) -> Vec<(u64, bool)> {
+    use daemon_proto::overlay_stream::Change;
+    let publications: &[daemon_proto::OverlayPublication] = match &stream.change {
+        Some(Change::Snapshot(snapshot)) => &snapshot.publications,
+        Some(Change::Upsert(wire)) => std::slice::from_ref(&**wire),
+        _ => &[],
+    };
+    publications
+        .iter()
+        .map(|wire| {
+            let card = CardId { daemon: daemon.to_string(), instance, generation: wire.generation };
+            let was = overlays.board.publication(&card).is_some_and(|held| held.answerable);
+            (wire.generation, wire.answerable && !was)
+        })
+        .collect()
+}
+
+/// The stream message with the daemon each anchor names put as this app attached it. A daemon
+/// names a pane by the identity of the daemon holding it, which a window never sees.
+fn name_as_attached(
+    identities: &BTreeMap<String, DaemonId>,
+    stream: &mut daemon_proto::OverlayStream,
+) {
+    use daemon_proto::overlay_stream::Change;
+    let wires: Vec<&mut daemon_proto::OverlayPublication> = match &mut stream.change {
+        Some(Change::Snapshot(snapshot)) => snapshot.publications.iter_mut().collect(),
+        Some(Change::Upsert(wire)) => vec![&mut **wire],
+        _ => Vec::new(),
+    };
+    for wire in wires {
+        let Some(named) = wire.spec.as_mut().and_then(|spec| spec.at.as_mut()?.daemon.as_mut())
+        else {
+            continue;
+        };
+        if let Some(attached) = identities.get(named.as_str()) {
+            *named = attached.to_string();
+        }
+    }
+}
+
+/// The identity of the daemon attached here as `daemon`, once it has said it.
+fn identity_of(overlays: &Overlays, daemon: &str) -> Option<String> {
+    overlays
+        .identities
+        .iter()
+        .find(|(_, attached)| attached.as_str() == daemon)
+        .map(|(identity, _)| identity.clone())
 }
 
 #[derive(Clone, Debug)]
@@ -697,11 +826,11 @@ fn report_presence(
     presence: Presence,
     reports: &mut Reports,
 ) {
-    if overlays.reported.get(card) == Some(&presence) {
+    let Some(stream_epoch) = overlays.board.epoch(&card.daemon) else { return };
+    if overlays.reported.get(card).is_some_and(|told| *told == (stream_epoch, presence.clone())) {
         return;
     }
-    let Some(stream_epoch) = overlays.board.epoch(&card.daemon) else { return };
-    overlays.reported.insert(card.clone(), presence.clone());
+    overlays.reported.insert(card.clone(), (stream_epoch, presence.clone()));
     let report = match presence {
         Presence::Visible { window } => {
             let tab = overlays
@@ -1507,7 +1636,8 @@ fn complete(invocation: &str, outcome: &Outcome) {
                     effect: effect_message(credit.effect).into(),
                     invocation: credit.invocation.clone(),
                     subject: Some(daemon_proto::OverlayPane {
-                        daemon: credit.subject.daemon.clone(),
+                        daemon: identity_of(&overlays, &credit.subject.daemon)
+                            .unwrap_or_else(|| credit.subject.daemon.clone()),
                         pane: credit.subject.pane.clone(),
                     }),
                 });

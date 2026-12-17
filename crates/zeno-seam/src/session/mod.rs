@@ -80,6 +80,7 @@ use intents::{bring_back_tab_of, submit_on};
 
 use bridges::{DARK, ask_for_bridges_again, typeable};
 pub(crate) use bridges::{bridge_ended, bridge_exited, bridge_stalled, bridge_started, reattach};
+pub(crate) mod daemon_overlays;
 pub(crate) mod lifecycle;
 pub(crate) mod link_rules;
 pub(crate) mod machine_links;
@@ -565,6 +566,7 @@ pub(crate) fn reset() {
     problems::forget();
     ssh_latency::forget();
     overlays::forget();
+    daemon_overlays::forget();
     starting_again::forget();
     telemetry::forget();
     telemetry_gather::forget();
@@ -605,6 +607,7 @@ impl Session {
         }
         self.banners.detached(daemon);
         self.tree_writers.close(daemon);
+        daemon_overlays::stopped(daemon);
         self.backends.remove(daemon)
     }
 
@@ -623,7 +626,8 @@ impl Session {
 
         let mirror = Arc::new(Mutex::new(Mirror::new()));
         let reporting = id.clone();
-        let follower = Follower::start(
+        let overlay_stream = daemon_overlays::starting(&id);
+        let follower = Follower::start_with_overlays(
             Following {
                 socket: reached.socket_path.clone().into(),
                 client: format!("zeno {}", env!("CARGO_PKG_VERSION")),
@@ -634,8 +638,12 @@ impl Session {
             },
             Arc::clone(&mirror),
             Arc::new(move |notice| announce(&reporting, notice)),
+            Some(overlay_stream),
         )
-        .map_err(|error| format!("could not start following {id} ({error})"))?;
+        .map_err(|error| {
+            daemon_overlays::stopped(&id);
+            format!("could not start following {id} ({error})")
+        })?;
         if let Some(settings) = poison::lock(&SETTINGS, "daemon-settings").as_ref() {
             follower.configure(settings);
         }
@@ -646,6 +654,7 @@ impl Session {
         }
         follower.measure(ssh_latency::measuring());
         let connection = follower.connection();
+        daemon_overlays::started(&id, &connection);
         let description = match &reached.remote_host {
             Some(host) => format!("the daemon {id} on {host}"),
             None => format!("the daemon {id}"),

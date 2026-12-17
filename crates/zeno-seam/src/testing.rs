@@ -274,10 +274,12 @@ fn lock_traffic() -> MutexGuard<'static, OverlayTraffic> {
 }
 
 /// Sends what the window tells daemons about overlays to a record the test reads with
-/// [`overlay_traffic`], in place of the daemons.
+/// [`overlay_traffic`], in place of the daemons, whose own overlay streams the window then no
+/// longer hears: the test hands it each message with [`overlay_stream`].
 pub fn record_overlay_traffic() {
     *lock_traffic() = OverlayTraffic::default();
     session::overlays::connect(std::sync::Arc::new(Recorder));
+    session::daemon_overlays::stand_in_for_daemons();
 }
 
 /// Takes what the window has told daemons about overlays since the last call.
@@ -287,7 +289,12 @@ pub fn overlay_traffic() -> OverlayTraffic {
 
 /// Hands the window one message of `daemon`'s overlay stream, as following it would.
 pub fn overlay_stream(daemon: &str, instance: u64, stream: zeno_daemon_proto::OverlayStream) {
-    session::overlays::received(&DaemonId::new(daemon), instance, stream);
+    session::overlays::received(&DaemonId::new(daemon), instance, stream, &|| true);
+}
+
+/// `daemon` said its identity is `identity`, as it does before its overlays are followed.
+pub fn overlay_identity(daemon: &str, identity: &str) {
+    session::overlays::bound(&DaemonId::new(daemon), identity.to_string());
 }
 
 /// `daemon` stopped answering, as far as its overlays go.

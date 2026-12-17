@@ -79,6 +79,22 @@ fn a_snapshot_tells_the_window_its_cards_and_a_layout_places_them() {
 }
 
 #[test]
+fn a_card_naming_a_daemon_by_an_identity_learned_later_shows_once_it_is_learned() {
+    let (_turn, _daemon) = window_on_one_pane();
+    let mut named = guide(None);
+    named.at.daemon = Some("dfar".into());
+    snapshot(1, vec![publication("blocked", 1, &named)]);
+    let last = CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().cloned();
+    assert!(last.as_ref().is_none_or(|changed| changed.cards.is_empty()), "{last:?}");
+
+    zeno::testing::overlay_identity("local", "dfar");
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    assert_eq!(changed.targets[0].daemon_id, "local");
+    assert_eq!(changed.cards[0].target, "sidebar.row:local/p1");
+    assert_eq!(lay_out(&changed).placements[0].presentation(), OverlayPresentation::Shown);
+}
+
+#[test]
 fn a_layout_of_an_older_revision_places_nothing() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("blocked", 1, &guide(None))]);

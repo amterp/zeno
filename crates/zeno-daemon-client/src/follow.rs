@@ -44,7 +44,11 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 /// free to make requests of the same daemon, whose answers that reader has to deliver. The
 /// mirror is already current when a notice arrives, and may have moved on since.
 pub type Notify = Arc<dyn Fn(Notice) + Send + Sync>;
-pub type OverlayNotify = Arc<dyn Fn(proto::OverlayStream) + Send + Sync>;
+/// What the follower hands its owner of the daemon's overlay stream: each message with the
+/// daemon run (`Welcome.instance`) it came from. Called on the same thread as [`Notify`], and
+/// in order with its notices, so a stream message never lands after the disconnect that
+/// ended its stream.
+pub type OverlayNotify = Arc<dyn Fn(u64, proto::OverlayStream) + Send + Sync>;
 
 /// One thing worth telling the window or the run log about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,7 +388,7 @@ impl Follower {
     ) -> std::io::Result<Follower> {
         let connection =
             Arc::new(Connection { patience: following.patience, ..Connection::default() });
-        let notify = notifier(&following.daemon, &connection, notify)?;
+        let (notify, overlays) = notifier(&following.daemon, &connection, notify, overlays)?;
         let shared = Arc::clone(&connection);
         let daemon = following.daemon.clone();
         let remote = following.remote;
@@ -543,14 +547,35 @@ impl Follower {
 /// Not joined when the follower is dropped: its owner may be holding whatever a reaction is
 /// waiting for. It says nothing once the follower is stopping, and ends when the last sender
 /// goes with the threads that hold one.
-fn notifier(daemon: &str, connection: &Arc<Connection>, notify: Notify) -> std::io::Result<Notify> {
-    let (tell, told) = std::sync::mpsc::channel::<Notice>();
+/// What the notice thread hands on, in the order the follower heard it.
+enum Told {
+    Notice(Notice),
+    Overlays(u64, proto::OverlayStream),
+}
+
+fn notifier(
+    daemon: &str,
+    connection: &Arc<Connection>,
+    notify: Notify,
+    overlays: Option<OverlayNotify>,
+) -> std::io::Result<(Notify, Option<OverlayNotify>)> {
+    let (tell, told) = std::sync::mpsc::channel::<Told>();
     let connection = Arc::clone(connection);
+    let hand_on = overlays.clone();
     std::thread::Builder::new().name(format!("zeno-notice-{daemon}")).spawn(move || {
-        for notice in told {
+        for told in told {
             if connection.stopping.load(Ordering::Relaxed) {
                 return;
             }
+            let notice = match told {
+                Told::Notice(notice) => notice,
+                Told::Overlays(instance, stream) => {
+                    if let Some(overlays) = &hand_on {
+                        overlays(instance, stream);
+                    }
+                    continue;
+                }
+            };
             let replaced = match &notice {
                 Notice::ProcessesReplaced { generation } => Some(*generation),
                 _ => None,
@@ -566,9 +591,16 @@ fn notifier(daemon: &str, connection: &Arc<Connection>, notify: Notify) -> std::
             }
         }
     })?;
-    Ok(Arc::new(move |notice| {
-        let _ = tell.send(notice);
-    }))
+    let overlays = overlays.map(|_| {
+        let tell = tell.clone();
+        Arc::new(move |instance, stream| {
+            let _ = tell.send(Told::Overlays(instance, stream));
+        }) as OverlayNotify
+    });
+    let notify: Notify = Arc::new(move |notice| {
+        let _ = tell.send(Told::Notice(notice));
+    });
+    Ok((notify, overlays))
 }
 
 impl Drop for Follower {
@@ -790,6 +822,8 @@ fn delivery(
     let mirror = Arc::clone(mirror);
     let notify = Arc::clone(notify);
     let overlays = overlays.cloned();
+    // The run the overlay stream belongs to: this connection's, from its snapshot.
+    let mut overlay_instance = 0;
     let log_position = Arc::clone(log_position);
     let daemon = following.daemon.clone();
     let remote = following.remote;
@@ -805,6 +839,7 @@ fn delivery(
     move |delivered, requests| match delivered {
         Delivered::Subscribed(snapshot) => {
             let instance = snapshot.instance;
+            overlay_instance = instance;
             let restarted = convert::restarted(&snapshot);
             let (mut snapshot, unreadable) = convert::snapshot(*snapshot);
             if remote {
@@ -861,7 +896,7 @@ fn delivery(
         Delivered::TakeCanvasScreenshot(asked) => notify(Notice::TakeCanvasScreenshot(asked)),
         Delivered::Overlays(stream) => {
             if let Some(overlays) = &overlays {
-                overlays(*stream);
+                overlays(overlay_instance, *stream);
             }
         }
         Delivered::OverlayFeedback(_) => {}

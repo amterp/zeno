@@ -1,0 +1,220 @@
+//! The overlay half of following a daemon: its overlay stream into [`super::overlays`], and what
+//! the window tells it back, over the follower's own connection.
+//!
+//! A daemon gives an interactive card to one app, the foreground one among those following it,
+//! so every daemon hears whenever this app comes to the front or leaves it. The connection
+//! remembers that across a reconnect.
+//!
+//! A daemon names a pane in its overlays by the identity of the daemon holding it, which this
+//! app never chose, so each daemon is asked its identity before its overlays are followed.
+
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::thread;
+
+use zeno_core::composition::DaemonId;
+use zeno_core::diagnostics::{log, poison};
+use zeno_core::fields;
+use zeno_daemon_client::follow::{Connection, OverlayNotify};
+use zeno_daemon_proto as daemon_proto;
+
+use super::overlays::{self, DaemonOverlays};
+
+static FOLLOWED: LazyLock<Mutex<Followed>> = LazyLock::new(|| Mutex::new(Followed::default()));
+
+#[derive(Default)]
+struct Followed {
+    daemons: HashMap<DaemonId, Following>,
+    in_front: bool,
+    next_token: u64,
+    /// Set by a test that hands the window each stream message itself, in place of the daemons.
+    stood_in_for: bool,
+}
+
+/// One daemon being followed. The token tells this follower's stream from one a follower of the
+/// same daemon, since let go of, may still be handing over.
+struct Following {
+    token: u64,
+    /// None until the follower has started.
+    connection: Option<Arc<Connection>>,
+    /// Whether the daemon was asked its identity and its overlays followed.
+    overlays_followed: bool,
+}
+
+struct Link;
+
+impl DaemonOverlays for Link {
+    fn follow(&self, daemon: &DaemonId, foreground: bool) {
+        if let Some(connection) = connection(daemon) {
+            drop(connection.follow_overlays(foreground));
+        }
+    }
+
+    fn report(&self, daemon: &DaemonId, report: daemon_proto::ReportOverlay) {
+        match connection(daemon).and_then(|connection| connection.control()) {
+            Some(control) => drop(control.report_overlay(report)),
+            None => log::info(
+                "overlay.report.unconnected",
+                fields! { "daemon" => daemon.to_string(), "generation" => report.generation },
+            ),
+        }
+    }
+}
+
+fn connection(daemon: &DaemonId) -> Option<Arc<Connection>> {
+    poison::lock(&FOLLOWED, "followed-overlays").daemons.get(daemon)?.connection.clone()
+}
+
+/// What a follower of `daemon` hands its overlay stream to, before the follower starts so that
+/// not even its first snapshot is missed.
+pub(super) fn starting(daemon: &DaemonId) -> OverlayNotify {
+    let token = {
+        let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+        followed.next_token += 1;
+        let token = followed.next_token;
+        followed.daemons.insert(
+            daemon.clone(),
+            Following { token, connection: None, overlays_followed: false },
+        );
+        token
+    };
+    let daemon = daemon.clone();
+    Arc::new(move |instance, stream| {
+        let heard = || {
+            let followed = poison::lock(&FOLLOWED, "followed-overlays");
+            !followed.stood_in_for && current(&followed, &daemon, token)
+        };
+        overlays::received(&daemon, instance, stream, &heard);
+    })
+}
+
+fn current(followed: &Followed, daemon: &DaemonId, token: u64) -> bool {
+    followed.daemons.get(daemon).is_some_and(|following| following.token == token)
+}
+
+/// The follower of `daemon` started: reports and follows go over `connection`, and it follows
+/// as the foreground app if this app is in front.
+pub(super) fn started(daemon: &DaemonId, connection: &Arc<Connection>) {
+    let token = {
+        let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+        let Some(following) = followed.daemons.get_mut(daemon) else { return };
+        following.connection = Some(Arc::clone(connection));
+        following.token
+    };
+    overlays::connect_unless_connected(Arc::new(Link));
+    let daemon = daemon.clone();
+    let connection = Arc::clone(connection);
+    let asking = thread::Builder::new()
+        .name("overlay-identity".to_string())
+        .spawn(move || follow_once_identified(&daemon, token, &connection));
+    if let Err(error) = asking {
+        log::warn("overlay.identity.unasked", fields! { "error" => error.to_string() });
+    }
+}
+
+/// Asks the daemon its identity once it first answers, then follows its overlays again. The
+/// client follows them on its own at every connection, so a card that arrived first and could
+/// not be checked against the identity arrives again, in the snapshot that follow starts. A
+/// daemon that does not say is still followed: a card naming one of its panes may then be
+/// refused, which the run log says.
+fn follow_once_identified(daemon: &DaemonId, token: u64, connection: &Connection) {
+    let identity = identity_of(daemon, token, connection);
+    let in_front = {
+        let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+        let in_front = followed.in_front;
+        let Some(following) = followed.daemons.get_mut(daemon).filter(|it| it.token == token)
+        else {
+            return;
+        };
+        following.overlays_followed = true;
+        in_front
+    };
+    match identity {
+        Ok(identity) => overlays::bound(daemon, identity),
+        Err(why) => log::warn(
+            "overlay.identity.unknown",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "why" => why,
+                "impact" => "a card this daemon aims at one of its panes is not drawn",
+            },
+        ),
+    }
+    drop(connection.follow_overlays(in_front));
+}
+
+/// The identity the daemon drew for itself, which the answer to a request for its usage
+/// records carries. Asking for no file's records costs it a directory listing.
+fn identity_of(daemon: &DaemonId, token: u64, connection: &Connection) -> Result<String, String> {
+    use daemon_proto::session_request::Request;
+    use zeno_daemon_client::follow::SnapshotFailure;
+    loop {
+        match connection.wait_for_snapshot(super::patience::patience(super::FIRST_SNAPSHOT)) {
+            Ok(()) => break,
+            Err(SnapshotFailure::Unsupported(why)) => return Err(why),
+            Err(SnapshotFailure::TimedOut) => {
+                if !current(&poison::lock(&FOLLOWED, "followed-overlays"), daemon, token) {
+                    return Err("no longer followed".to_string());
+                }
+            }
+        }
+    }
+    let control = connection.control().ok_or("not connected")?;
+    let asked = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+        request: Some(Request::PullTelemetry(daemon_proto::PullTelemetry {
+            cursors: Vec::new(),
+            max_bytes: 0,
+        })),
+    });
+    let answer = control.ask(asked).wait(connection.patience()).map_err(|_| "unanswered")?;
+    match answer.detail {
+        Some(daemon_proto::answer::Detail::TelemetryPull(pull)) if !pull.daemon.is_empty() => {
+            Ok(pull.daemon)
+        }
+        _ => Err(answer.reason),
+    }
+}
+
+/// `daemon` is no longer followed: nothing more of its stream lands and nothing more is sent.
+/// Its cards go with [`overlays::detached`], which the caller runs once the session is unlocked.
+pub(super) fn stopped(daemon: &DaemonId) {
+    poison::lock(&FOLLOWED, "followed-overlays").daemons.remove(daemon);
+}
+
+/// Whether this app is in front, as the daemons were last told.
+pub(super) fn in_front() -> bool {
+    poison::lock(&FOLLOWED, "followed-overlays").in_front
+}
+
+/// This app came to the front or left it: every daemon followed hears, so it gives the
+/// interactive cards to whichever app is in front.
+pub(super) fn app_in_front(in_front: bool) {
+    let connections: Vec<Arc<Connection>> = {
+        let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+        if followed.in_front == in_front {
+            return;
+        }
+        followed.in_front = in_front;
+        followed
+            .daemons
+            .values()
+            .filter(|following| following.overlays_followed)
+            .filter_map(|following| following.connection.clone())
+            .collect()
+    };
+    log::info("overlay.foreground", fields! { "in_front" => in_front });
+    for connection in connections {
+        drop(connection.follow_overlays(in_front));
+    }
+}
+
+/// Stops hearing the daemons' own overlay streams, for a test that hands the window each message
+/// itself.
+pub(crate) fn stand_in_for_daemons() {
+    poison::lock(&FOLLOWED, "followed-overlays").stood_in_for = true;
+}
+
+/// Puts everything back as a fresh process has it.
+pub(super) fn forget() {
+    *poison::lock(&FOLLOWED, "followed-overlays") = Followed::default();
+}

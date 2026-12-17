@@ -160,6 +160,17 @@ impl Target {
             Target::Tab { .. } | Target::TerminalMatch { .. } | Target::Window => None,
         }
     }
+
+    pub fn subject_mut(&mut self) -> Option<&mut PaneRef> {
+        match self {
+            Target::PaneHeader(pane)
+            | Target::PaneBody(pane)
+            | Target::SidebarRow(pane)
+            | Target::Pane(pane) => Some(pane),
+            Target::WindowChrome { subject } | Target::OmniBar { subject } => subject.as_mut(),
+            Target::Tab { .. } | Target::TerminalMatch { .. } | Target::Window => None,
+        }
+    }
 }
 
 /// A pane by its stable ids, never a callsign: callsigns are resolved once, before a draft.

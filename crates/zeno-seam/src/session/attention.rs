@@ -1113,6 +1113,7 @@ pub(crate) fn window_focused(window: WindowId, focused: bool, by_workspace: bool
         (noticed, session.focus_reports(told), session.attention.focused())
     };
     crate::presence::in_front(in_front);
+    super::daemon_overlays::app_in_front(in_front);
     tell_focus(focus);
     for pane in &noticed.settled {
         announce_state(pane);
