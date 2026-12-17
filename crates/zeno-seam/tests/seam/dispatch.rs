@@ -294,6 +294,92 @@ fn pane_animation_reloads_an_include_and_keeps_the_last_valid_settings() {
     std::fs::remove_file(&included).unwrap();
 }
 
+#[test]
+fn global_hotkeys_publish_on_launch_and_reload_keep_the_last_valid_settings() {
+    use std::sync::Mutex;
+
+    use zeno::proto::{
+        Event, GlobalHotkeySettings, ReloadConfig, ReportGlobalHotkeyProblems, event,
+    };
+
+    static SETTINGS: Mutex<Vec<GlobalHotkeySettings>> = Mutex::new(Vec::new());
+    static PROBLEMS: Mutex<Vec<zeno::proto::Problem>> = Mutex::new(Vec::new());
+
+    extern "C" fn record(bytes: *const u8, len: usize) {
+        // SAFETY: The event buffer is valid for the duration of this callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        match Event::decode(bytes).unwrap().payload {
+            Some(event::Payload::GlobalHotkeySettings(settings)) => {
+                SETTINGS.lock().unwrap().push(settings);
+            }
+            Some(event::Payload::ProblemsChanged(changed)) => {
+                *PROBLEMS.lock().unwrap() = changed.problems;
+            }
+            _ => {}
+        }
+    }
+
+    let config =
+        std::env::temp_dir().join(format!("zeno-global-hotkeys-{}.toml", std::process::id()));
+    let write = |text| std::fs::write(&config, text).unwrap();
+    write(
+        "[global_keymap]\nnotepad.toggle = 'ctrl+opt+n'\n\
+           [quick_terminal]\nglobal_hotkey = 'ctrl+shift+space'",
+    );
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(record));
+    let reply = answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert!(is_ok(&reply), "{reply:?}");
+    let take_settings = || std::mem::take(&mut *SETTINGS.lock().unwrap());
+    let settings = take_settings();
+    assert_eq!(settings.len(), 1);
+    let quick = settings[0].quick_terminal.as_ref().unwrap();
+    assert_eq!((&*quick.action, &*quick.key), ("core.toggle_quick_terminal", "Space"));
+    let [note] = &settings[0].global_keymap[..] else { panic!("{settings:?}") };
+    assert_eq!((&*note.action, &*note.key), ("notepad.toggle", "KeyN"));
+    assert!(note.modifiers.iter().any(|modifier| modifier == "alt"));
+    assert!(note.modifiers.iter().any(|modifier| modifier == "control"));
+
+    let reload = || answer(&Request::new(request::Payload::ReloadConfig(ReloadConfig::default())));
+    write(
+        "[global_keymap]\nnotepad.toggle = 'ctrl+space'\n\
+           [quick_terminal]\nglobal_hotkey = 'ctrl+space'",
+    );
+    assert!(is_ok(&reload()));
+    assert!(take_settings().is_empty(), "a refused config changed the registered hotkeys");
+    assert!(PROBLEMS.lock().unwrap().iter().any(|problem| {
+        problem.key == "config" && problem.detail.contains("[quick_terminal] global_hotkey")
+    }));
+
+    write("[global_keymap]\nnotepad.toggle = ''\ncore.split_right = 'ctrl+opt+r'");
+    assert!(is_ok(&reload()));
+    let settings = take_settings();
+    assert_eq!(settings.len(), 1);
+    assert!(settings[0].quick_terminal.is_none());
+    let [split] = &settings[0].global_keymap[..] else { panic!("{settings:?}") };
+    assert_eq!((&*split.action, &*split.key), ("core.split_right", "KeyR"));
+    assert!(!PROBLEMS.lock().unwrap().iter().any(|problem| problem.key == "config"));
+
+    let report = |problem: &str| {
+        answer(&Request::new(request::Payload::ReportGlobalHotkeyProblems(
+            ReportGlobalHotkeyProblems { global_keymap: problem.into(), ..Default::default() },
+        )))
+    };
+    assert!(is_ok(&report("macOS reports the chord is already in use.")));
+    assert!(PROBLEMS.lock().unwrap().iter().any(|problem| problem.key == "config.global_keymap"));
+    assert!(is_ok(&report("")));
+    assert!(!PROBLEMS.lock().unwrap().iter().any(|problem| problem.key == "config.global_keymap"));
+
+    write("");
+    assert!(is_ok(&reload()));
+    assert_eq!(take_settings(), [GlobalHotkeySettings::default()]);
+    zeno::ffi::zeno_set_event_callback(None);
+    std::fs::remove_file(config).unwrap();
+}
+
 /// A save that breaks `[text]` keeps the running `[keymap]` as well as the running `[text]`, and the
 /// other way round, since the file's two blocks were checked for chords both take only against
 /// each other. The rest of the file still applies.

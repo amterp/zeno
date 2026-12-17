@@ -159,7 +159,7 @@ message Request {
     TerminalLinkClick terminal_link_click = 270;
     SetWindowFloat set_window_float = 280;
     SetQuickTerminal set_quick_terminal = 260;
-    ReportQuickTerminalHotkey report_quick_terminal_hotkey = 261;
+    ReportGlobalHotkeyProblems report_global_hotkey_problems = 261;
     QuickTerminalInput quick_terminal_input = 262;
     RelayDaemonControl relay_daemon_control = 300;
     CopyMode copy_mode = 310;
@@ -1475,8 +1475,9 @@ message SetQuickTerminal {
   optional uint64 presentation = 2;
 }
 
-message ReportQuickTerminalHotkey {
-  string problem = 1;
+message ReportGlobalHotkeyProblems {
+  string quick_terminal = 1;
+  string global_keymap = 2;
 }
 
 // Input originating in the panel belongs to that presentation even when another pane has the
@@ -4233,6 +4234,7 @@ message Event {
     WindowFrameChanged window_frame_changed = 130;
     QuickTerminalChanged quick_terminal_changed = 170;
     QuickTerminalSettings quick_terminal_settings = 171;
+    GlobalHotkeySettings global_hotkey_settings = 172;
     WorkspaceChangeRefused workspace_change_refused = 230;
     CopyModeRequested copy_mode_requested = 240;
   }
@@ -4273,9 +4275,14 @@ message QuickTerminalChanged {
 }
 
 message QuickTerminalSettings {
-  Binding global_hotkey = 1;
+  reserved 1;
   double height_fraction = 2;
   bool hide_on_focus_loss = 3;
+}
+
+message GlobalHotkeySettings {
+  Binding quick_terminal = 1;
+  repeated Binding global_keymap = 2;
 }
 
 // Files and directories that can change the next config read. Sent after a startup or reload

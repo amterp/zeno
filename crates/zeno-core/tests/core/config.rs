@@ -21,6 +21,7 @@ fn global_keymap_uses_the_same_action_ids_as_keymap() {
         r#"
         [keymap]
         notepad.toggle = "ctrl+opt+n"
+        core.new_tab = "ctrl+opt+f4"
         [global_keymap]
         "core.split_right" = "Control+Alt+F4"
         notepad.toggle = "ctrl+opt+n"
@@ -37,6 +38,10 @@ fn global_keymap_uses_the_same_action_ids_as_keymap() {
     ] {
         assert_eq!(parsed.global_keymap[action], Chord::parse(chord).unwrap());
     }
+    assert_eq!(
+        parsed.bindings.chord(Action::NewTab),
+        Some(parsed.global_keymap["core.split_right"])
+    );
     assert!(!parsed.global_keymap.contains_key("notepad.clear"));
 }
 

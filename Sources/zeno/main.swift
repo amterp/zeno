@@ -287,6 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    GlobalHotkeys.stop()
     QuickTerminalController.stop()
   }
 

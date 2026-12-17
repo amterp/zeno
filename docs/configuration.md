@@ -1501,6 +1501,29 @@ the renderer", which is the first question when a colour does not take.
 The daemon has no such file: what it is told arrives over its connection, and nothing is
 downloaded, so Zeno keeps no cache directory either.
 
+## Global Shortcuts on macOS
+
+`[global_keymap]` binds Zeno and Lua plugin actions from any app while Zeno is running. Use the same
+action IDs and chord syntax as `[keymap]`, with at least one of `cmd`, `ctrl`, or `opt`.
+
+```toml
+[global_keymap]
+notepad.toggle = "ctrl+opt+n"              # requires the notepad plugin
+"core.split_right" = "ctrl+opt+r"
+```
+
+Zeno runs the action in its frontmost window, or the last focused Zeno window if you are in another
+app. It brings that window forward before running the action. `core.toggle_quick_terminal` shows
+or hides its own panel without bringing the workspace forward. Plugin actions use their default
+arguments and must be available in the target window when pressed.
+
+Saving the file updates global shortcuts immediately. Remove a binding or set it to `""` to release
+it. When Zeno has focus, global shortcuts take precedence over the same chords in `[keymap]` or
+`[text]`. A chord shared by two global bindings, including `[quick_terminal] global_hotkey`, causes
+Zeno to reject the edit and keep the running config. If macOS refuses a chord, for example because
+another app holds it, Zeno lists the action and chord in Problems. The other global shortcuts still
+work.
+
 ## Quick Terminal
 
 **Toggle Quick Terminal** in the View menu or omni bar opens a shell in a panel on the display
@@ -1520,8 +1543,9 @@ show_in_sidebar = false
 Zeno ships with `global_hotkey` unset. Set a chord with Command, Control, or Option using the
 same syntax as `[keymap]`. The shortcut works from other apps while Zeno is running. If macOS
 refuses a new shortcut, Zeno reports it in Problems and keeps the previous shortcut active.
-Remove `global_hotkey` to release it. To bind a foreground-only shortcut, set
-`toggle_quick_terminal` under `[keymap]`.
+Remove `global_hotkey` to release it. You can also bind `core.toggle_quick_terminal` under
+`[global_keymap]` or use `[keymap]` for a foreground shortcut. Assign a system-wide chord in one
+table at a time.
 
 `height_fraction` sets the share of the display's usable height, greater than zero and at most
 one. The panel takes the usable width. `hide_on_focus_loss` hides the panel when you click away.

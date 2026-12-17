@@ -6,11 +6,10 @@ use zeno_core::config::QuickTerminal as Settings;
 use zeno_core::diagnostics::poison;
 use zeno_core::mirror::Health;
 use zeno_core::mirror::backend::Pane;
-use zeno_core::problems::Severity;
 
 use crate::{command, ffi, proto};
 
-use super::{AttachedPane, SESSION, Session, machine_links, problems, publish::publish};
+use super::{AttachedPane, SESSION, Session, machine_links, publish::publish};
 
 #[derive(Debug, Default)]
 pub(super) struct QuickTerminal {
@@ -37,24 +36,10 @@ pub(crate) fn configure(settings: Settings) {
     poison::lock(&SESSION, "session").quick_terminal.settings = settings;
     ffi::emit(&proto::Event::new(proto::event::Payload::QuickTerminalSettings(
         proto::QuickTerminalSettings {
-            global_hotkey: settings.global_hotkey.map(|chord| proto::Binding {
-                key: chord.key.as_str().to_string(),
-                modifiers: chord.modifiers.names().into_iter().map(str::to_string).collect(),
-                ..proto::Binding::default()
-            }),
             height_fraction: settings.height_fraction,
             hide_on_focus_loss: settings.hide_on_focus_loss,
         },
     )));
-}
-
-pub(crate) fn hotkey_problem(problem: &str) {
-    const KEY: &str = "config.quick_terminal.global_hotkey";
-    if problem.is_empty() {
-        problems::clear_problem(KEY, "the quick terminal hotkey is ready");
-    } else {
-        problems::raise_problem(KEY, Severity::Warning, problem);
-    }
 }
 
 pub(crate) fn input_pane(presentation: u64) -> Option<Arc<AttachedPane>> {

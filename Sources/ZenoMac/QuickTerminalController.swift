@@ -8,13 +8,6 @@ public final class QuickTerminalController: NSObject {
   typealias StartTerminal = @MainActor (SurfaceView, WindowContents.Machine, PaneTree.Leaf) -> Void
 
   private let startTerminal: StartTerminal
-  private let registry = CarbonHotkeyRegistry()
-  private lazy var hotkey = QuickTerminalHotkey(
-    register: registry.register, report: Core.reportQuickTerminalHotkey,
-    toggle: {
-      Core.actionUsed("core.toggle_quick_terminal", .chord)
-      Core.setQuickTerminal()
-    })
   private var panel: QuickTerminalPanel?
   private var presentation: QuickTerminalPresentation?
   private var placement: Placement?
@@ -45,9 +38,6 @@ public final class QuickTerminalController: NSObject {
   init(startTerminal: @escaping StartTerminal) {
     self.startTerminal = startTerminal
     super.init()
-    registry.receive = { [weak self] id, pressed in
-      self?.hotkey.receive(id: id, pressed: pressed) ?? false
-    }
   }
 
   public static func start(renderer: Renderer, executable: String) {
@@ -59,8 +49,6 @@ public final class QuickTerminalController: NSObject {
 
   public static func stop() {
     guard let controller = current else { return }
-    controller.hotkey.stop()
-    controller.registry.stop()
     controller.endQuestions()
     controller.panel?.dismiss()
     controller.panel?.terminal?.tearDown()
@@ -73,12 +61,6 @@ public final class QuickTerminalController: NSObject {
     hideOnFocusLoss = settings.hideOnFocusLoss
     panel?.heightFraction = heightFraction
     presentation?.hideOnFocusLoss = hideOnFocusLoss
-    let binding = settings.globalHotkey
-    hotkey.apply(
-      settings.hasGlobalHotkey
-        ? Core.Binding(
-          action: "toggle_quick_terminal", key: binding.key, modifiers: binding.modifiers)
-        : nil)
   }
 
   func apply(_ changed: Zeno_QuickTerminalChanged) {

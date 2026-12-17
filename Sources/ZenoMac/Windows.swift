@@ -188,7 +188,7 @@ public final class KeyWindowActions: NSObject, NSMenuItemValidation {
   @MainActor public static let shared = KeyWindowActions()
 
   /// The window an item acts on, or none when no window is open.
-  @MainActor private static var window: ZenoWindow? {
+  @MainActor static var window: ZenoWindow? {
     (Windows.inFront ?? Windows.named(Core.windowInFront)) as? ZenoWindow
   }
 

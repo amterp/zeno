@@ -1528,9 +1528,12 @@ public enum Core {
     }
   }
 
-  static func reportQuickTerminalHotkey(_ problem: String) {
+  static func reportGlobalHotkeyProblems(_ quickTerminal: String, _ globalKeymap: String) {
     var request = Zeno_Request()
-    request.reportQuickTerminalHotkey.problem = problem
+    request.reportGlobalHotkeyProblems = .with {
+      $0.quickTerminal = quickTerminal
+      $0.globalKeymap = globalKeymap
+    }
     send(request)
   }
 
@@ -2151,11 +2154,13 @@ public enum Core {
   /// One decoding for the launch-time read and the reload event, on the same terms as
   /// `read(_:)` for appearance.
   static func read(_ answer: Zeno_Bindings) -> [Binding] {
-    answer.bindings.map {
-      Binding(
-        action: $0.action, key: $0.key, modifiers: $0.modifiers, inTextField: $0.inTextField,
-        inURLCanvas: $0.inURLCanvas)
-    }
+    answer.bindings.map(read)
+  }
+
+  private static func read(_ binding: Zeno_Binding) -> Binding {
+    Binding(
+      action: binding.action, key: binding.key, modifiers: binding.modifiers,
+      inTextField: binding.inTextField, inURLCanvas: binding.inURLCanvas)
   }
 
   /// Points this window's keyboard at a pane the window is drawing: a click on it.
@@ -3260,7 +3265,7 @@ public enum Core {
     case .zoomSelection: return "zoom_selection"
     case .toggleSidebar: return "toggle_sidebar"
     case .setQuickTerminal: return "set_quick_terminal"
-    case .reportQuickTerminalHotkey: return "report_quick_terminal_hotkey"
+    case .reportGlobalHotkeyProblems: return "report_global_hotkey_problems"
     case .quickTerminalInput: return "quick_terminal_input"
     case .focusTabRelative: return "focus_tab_relative"
     case .focusRosterRelative: return "focus_roster_relative"
@@ -3410,6 +3415,10 @@ public enum Core {
       QuickTerminalController.current?.apply(changed)
     case .quickTerminalSettings(let settings):
       QuickTerminalController.current?.apply(settings)
+    case .globalHotkeySettings(let settings):
+      GlobalHotkeys.shared.apply(
+        quickTerminal: settings.hasQuickTerminal ? read(settings.quickTerminal) : nil,
+        globalKeymap: settings.globalKeymap.map(read))
     case .paneTypeable(let typeable):
       info("pane.typeable", ["daemon": typeable.daemonID, "pane": typeable.paneID])
     case .paneStateChanged(let changed):

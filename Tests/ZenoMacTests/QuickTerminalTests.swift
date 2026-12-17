@@ -1,5 +1,4 @@
 import AppKit
-import Carbon
 import Testing
 
 @testable import ZenoMac
@@ -143,48 +142,6 @@ struct QuickTerminalTests {
       QuickTerminalPanel.frame(on: usable, heightFraction: 0.4)
         == CGRect(x: -1920, y: 830, width: 1880, height: 400))
     #expect(QuickTerminalPanel.frame(on: usable, heightFraction: 1) == usable)
-  }
-
-  @Test("a refused hotkey leaves the earlier chord and successful replacement releases it")
-  func hotkeyReplacement() {
-    var attempts: [UInt32] = []
-    var releases: [UInt32] = []
-    var reports: [String] = []
-    var toggles = 0
-    let hotkey = QuickTerminalHotkey(
-      register: { _, id in
-        attempts.append(id)
-        if id == 2 { return .failure(.init(status: OSStatus(eventHotKeyExistsErr))) }
-        return .success { releases.append(id) }
-      },
-      report: { reports.append($0) }, toggle: { toggles += 1 })
-
-    func binding(_ key: String) -> Core.Binding {
-      .init(action: "toggle_quick_terminal", key: key, modifiers: ["control", "alt"])
-    }
-
-    hotkey.apply(binding("Space"))
-    #expect(hotkey.receive(id: 1, pressed: true))
-    #expect(hotkey.receive(id: 1, pressed: true))
-    #expect(toggles == 1)
-    hotkey.apply(binding("KeyQ"))
-    #expect(releases.isEmpty)
-    #expect(reports.last?.contains("still active") == true)
-    #expect(hotkey.receive(id: 1, pressed: false))
-    #expect(hotkey.receive(id: 1, pressed: true))
-    #expect(!hotkey.receive(id: 2, pressed: true))
-    #expect(toggles == 2)
-    hotkey.apply(binding("KeyG"))
-    #expect(releases == [1])
-    #expect(!hotkey.receive(id: 1, pressed: false))
-    #expect(hotkey.receive(id: 3, pressed: true))
-    #expect(toggles == 3)
-    hotkey.apply(binding("KeyG"))
-    #expect(attempts == [1, 2, 3])
-    #expect(reports.last == "")
-    hotkey.apply(nil)
-    #expect(releases == [1, 3])
-    #expect(!hotkey.receive(id: 3, pressed: true))
   }
 
   @Test("only the standard copy and paste chords are handled without the app menu")

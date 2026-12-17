@@ -20,7 +20,7 @@ use zeno_core::daemons::Holding;
 use zeno_core::equalize::Evenly;
 use zeno_core::font::{self, FontReport};
 use zeno_core::input::{
-    CompositionOutcome, InputEvent, Modifiers, Mouse, MouseAction, MouseButton, Wheel,
+    Action, CompositionOutcome, InputEvent, Modifiers, Mouse, MouseAction, MouseButton, Wheel,
     check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::Refusal;
@@ -148,10 +148,8 @@ fn nothing_was_asked() -> Response {
 /// The refusal for a request that only the window may send, when a program sent it over the
 /// command socket, which every pane can reach.
 fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Option<Response> {
-    if matches!(payload, request::Payload::ReportQuickTerminalHotkey(_)) {
-        return Some(Response::failure(
-            "only the shell reports quick terminal hotkey registration",
-        ));
+    if matches!(payload, request::Payload::ReportGlobalHotkeyProblems(_)) {
+        return Some(Response::failure("only the shell reports global hotkey registration"));
     }
     if matches!(payload, request::Payload::QuickTerminalInput(_)) {
         return Some(Response::failure("quick terminal input comes from its panel"));
@@ -350,7 +348,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::AttentionShown(_)
             | request::Payload::ReloadConfig(_)
             | request::Payload::SetQuickTerminal(_)
-            | request::Payload::ReportQuickTerminalHotkey(_)
+            | request::Payload::ReportGlobalHotkeyProblems(_)
             | request::Payload::QuickTerminalInput(_)
             | request::Payload::ReadDaemons(_)
             | request::Payload::Quitting(_)
@@ -584,8 +582,8 @@ fn route(
             Ok(()) => Response::ok(),
             Err(why) => Response::failure(why),
         },
-        request::Payload::ReportQuickTerminalHotkey(report) => {
-            session::quick_terminal::hotkey_problem(&report.problem);
+        request::Payload::ReportGlobalHotkeyProblems(report) => {
+            report_global_hotkey_problems(&report);
             Response::ok()
         }
         request::Payload::AdjustFontSize(adjust) => adjust_font_size(window, &adjust.change),
@@ -3262,8 +3260,6 @@ fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
 // correspondence broken up.
 #[allow(clippy::too_many_lines)]
 fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
-    use zeno_core::input::Action;
-
     let Some(action) = Action::parse_catalog(&asked.action) else {
         return Response::failure(format!(
             "unknown action {}; `zeno action list` lists available actions",
@@ -3787,6 +3783,34 @@ fn binding_message(name: &str, chord: Option<zeno_core::input::Chord>) -> proto:
             .map(|(name, _)| name.to_string())
             .collect(),
         ..proto::Binding::default()
+    }
+}
+
+fn announce_global_hotkeys(config: &config::Config) {
+    let settings = proto::GlobalHotkeySettings {
+        quick_terminal: config
+            .quick_terminal
+            .global_hotkey
+            .map(|chord| binding_message(&Action::ToggleQuickTerminal.catalog_id(), Some(chord))),
+        global_keymap: config
+            .global_keymap
+            .iter()
+            .map(|(action, chord)| binding_message(action, Some(*chord)))
+            .collect(),
+    };
+    crate::ffi::emit(&proto::Event::new(event::Payload::GlobalHotkeySettings(settings)));
+}
+
+fn report_global_hotkey_problems(report: &proto::ReportGlobalHotkeyProblems) {
+    for (key, problem) in [
+        ("config.quick_terminal.global_hotkey", &report.quick_terminal),
+        ("config.global_keymap", &report.global_keymap),
+    ] {
+        if problem.is_empty() {
+            session::problems::clear_problem(key, "the global hotkeys are ready");
+        } else {
+            session::problems::raise_problem(key, Severity::Warning, problem);
+        }
     }
 }
 
@@ -5078,6 +5102,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
     session::set_open_urls(config.open_urls);
     session::set_canvas_policy(config.canvas_policy);
     session::quick_terminal::configure(config.quick_terminal);
+    announce_global_hotkeys(&config);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
     session::set_daemon_settings(daemon_settings(&config, path), config.links.clone());
@@ -5437,6 +5462,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
         session::refetch_policy_canvases();
     }
     session::quick_terminal::configure(config.quick_terminal);
+    announce_global_hotkeys(&config);
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.
     session::startup::set_configured_daemons(&config.daemons);
