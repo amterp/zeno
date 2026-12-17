@@ -101,19 +101,31 @@ public enum MessageNotification {
     var info: [String: Any] = [PaneNotification.daemonKey: daemon, groupKey: group]
     if !helpersOf.isEmpty {
       info[helpersOfKey] = helpersOf
-      info[messageSeqKey] = seq
+      info[messageSeqKey] = NSNumber(value: seq)
     }
     return info
   }
 
-  @MainActor
-  static func activate(_ info: [AnyHashable: Any], requests: BannerRequests = .core) {
-    guard let daemon = info[PaneNotification.daemonKey] as? String,
-      let group = info[groupKey] as? String
-    else { return }
-    requests.activate(
-      daemon: daemon, group: group, seq: info[messageSeqKey] as? UInt64 ?? 0,
-      helpersOf: info[helpersOfKey] as? String ?? "")
+  struct Activation: Sendable {
+    let daemon: String
+    let group: String
+    let seq: UInt64
+    let helpersOf: String
+
+    init?(_ info: [AnyHashable: Any]) {
+      guard let daemon = info[PaneNotification.daemonKey] as? String,
+        let group = info[groupKey] as? String
+      else { return nil }
+      self.daemon = daemon
+      self.group = group
+      seq = info[messageSeqKey] as? UInt64 ?? 0
+      helpersOf = info[helpersOfKey] as? String ?? ""
+    }
+
+    @MainActor
+    func open(requests: BannerRequests = .core) {
+      requests.activate(daemon: daemon, group: group, seq: seq, helpersOf: helpersOf)
+    }
   }
 
   /// Whether the operating system is asked to show a message at all. While Zeno is in front it
@@ -311,23 +323,17 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
       ? [.banner, .sound] : []
   }
 
-  /// Somebody activated a banner, so send them to the pane that raised it.
-  ///
-  /// An ordinary focus request through the one action path, which is what makes the pane
-  /// reachable at all: a focus naming a pane no region shows retargets a region onto it, so
-  /// this reaches a hidden pane the same way a chord or the CLI would. Nothing here is a
-  /// second way to move the keyboard.
   nonisolated public func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse
   ) async {
     let info = response.notification.request.content.userInfo
     guard let daemon = info[PaneNotification.daemonKey] as? String else { return }
-    if let group = info[MessageNotification.groupKey] as? String {
+    if let message = MessageNotification.Activation(info) {
       await MainActor.run {
-        Core.info("notifications.activated", ["daemon": daemon, "group": group])
+        Core.info("notifications.activated", ["daemon": message.daemon, "group": message.group])
         NSApp.activate(ignoringOtherApps: true)
-        MessageNotification.activate(info)
+        message.open()
       }
       return
     }

@@ -290,7 +290,7 @@ mod tests {
         assert!(matches!(read.what, What::Message { helpers_of: None, .. }));
         assert_eq!(serde_json::to_string(&read).unwrap(), old);
 
-        let with_parent = old.replace("}", r#","helpers_of":"p1"}"#);
+        let with_parent = old.replace('}', r#","helpers_of":"p1"}"#);
         let read: Entry = serde_json::from_str(&with_parent).expect("a closed-parent notice reads");
         assert!(matches!(&read.what, What::Message { helpers_of: Some(id), .. } if &**id == "p1"));
         assert_eq!(serde_json::to_string(&read).unwrap(), with_parent);

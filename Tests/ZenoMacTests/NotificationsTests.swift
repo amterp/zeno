@@ -76,14 +76,16 @@ struct NotificationsTests {
 struct MessageNotificationsTests {
   @MainActor
   @Test("notification activation directs a closed-parent notice to its helpers")
-  func activationUsesTheNoticeTarget() {
+  func activationUsesTheNoticeTarget() throws {
     let recorder = BannerRecorder()
     let closed = MessageNotification.userInfo(
       daemon: "local", group: "parent@remote", helpersOf: "parent", seq: 4)
     let ordinary = MessageNotification.userInfo(
       daemon: "local", group: "review", helpersOf: "", seq: 5)
-    MessageNotification.activate(closed, requests: recorder.requests)
-    MessageNotification.activate(ordinary, requests: recorder.requests)
+    let helpers = try #require(MessageNotification.Activation(closed))
+    let conversation = try #require(MessageNotification.Activation(ordinary))
+    helpers.open(requests: recorder.requests)
+    conversation.open(requests: recorder.requests)
     #expect(
       recorder.sent == ["show helpers parent from local/parent@remote#4", "open local/review"])
   }

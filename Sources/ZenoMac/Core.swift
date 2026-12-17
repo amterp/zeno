@@ -1305,7 +1305,7 @@ public enum Core {
   /// keyboard goes to the first of them brought back unless the person has put it somewhere else
   /// since asking, which the core checks as it moves the keyboard.
   @MainActor
-  public static func showHelpers(
+  static func showHelpers(
     daemonID: String, paneID: String,
     notice: Zeno_DismissBanner? = nil,
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
