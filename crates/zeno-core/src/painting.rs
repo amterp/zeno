@@ -43,6 +43,8 @@
 //! Pure - no clock, no sockets, no processes. Time arrives as a number, so every rule here is
 //! driven by a recorded case.
 
+mod link;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::composition::{DaemonId, PaneKey};
@@ -68,6 +70,9 @@ pub struct Reported {
     /// more, which cleared identically and had to be told apart by cross-referencing a bridge's
     /// byte counts against the daemon's own log (kan a_2LWqtPd8E).
     pub clear: Vec<(String, Cleared)>,
+
+    /// Links whose delayed delivery now accounts for silence on their panes.
+    pub delayed_links: Vec<DaemonId>,
 }
 
 /// Why a problem this watch raised was taken back.
@@ -84,6 +89,9 @@ pub enum Cleared {
 
     /// The pane's daemon stopped answering, and the machine's own problem says so instead.
     DaemonAway,
+
+    LinkDelayed,
+    LinkDelayPassed,
 
     /// Another window's bridge took the pane over, so its output is painted there.
     DrawnElsewhere,
@@ -103,6 +111,8 @@ impl Cleared {
             Cleared::Closed => "closed",
             Cleared::Hidden => "hidden",
             Cleared::DaemonAway => "daemon_away",
+            Cleared::LinkDelayed => "link_delayed",
+            Cleared::LinkDelayPassed => "link_delay_passed",
             Cleared::DrawnElsewhere => "drawn_elsewhere",
             Cleared::ReadingAgain => "reading_again",
             Cleared::Off => "off",
@@ -159,6 +169,7 @@ pub struct Painting {
 
     /// Daemons that have stopped answering, whose panes cannot paint and are not at fault.
     away: BTreeSet<DaemonId>,
+    links: link::Links,
 
     /// Panes another window's bridge took over, until a bridge of this window's dials them again.
     elsewhere: BTreeSet<PaneKey>,
@@ -180,6 +191,7 @@ impl Painting {
             not_reading: BTreeMap::new(),
             settled: BTreeMap::new(),
             away: BTreeSet::new(),
+            links: link::Links::new(),
             elsewhere: BTreeSet::new(),
             visible: None,
         }
@@ -254,6 +266,7 @@ impl Painting {
     pub fn daemon_away(&mut self, daemon: &DaemonId, away: bool) {
         if away {
             self.away.insert(daemon.clone());
+            self.links.ended(daemon);
             let stranded: BTreeSet<PaneKey> = self
                 .asked
                 .keys()
@@ -268,6 +281,19 @@ impl Painting {
         } else {
             self.away.remove(daemon);
         }
+    }
+
+    /// Takes the paired clocks of a live log record from a remote daemon.
+    pub fn remote_log(&mut self, daemon: &DaemonId, daemon_mono_ns: u64, received_ns: u64) -> bool {
+        !self.away.contains(daemon) && self.links.record(daemon, daemon_mono_ns, received_ns)
+    }
+
+    pub fn link_ended(&mut self, daemon: &DaemonId) {
+        self.links.ended(daemon);
+    }
+
+    pub fn link_delayed(&self, daemon: &DaemonId) -> bool {
+        self.links.delayed(daemon)
     }
 
     /// Whether the pane's program has stopped reading its input, as its daemon says: the reader
@@ -340,6 +366,7 @@ impl Painting {
     /// `deadline` is how long a pane may owe output, in the caller's own units. Zero switches
     /// this off, which is the honest answer for a run with no output to wait for.
     pub fn reconcile(&mut self, now: u64, deadline: u64) -> Reported {
+        let links = self.links.reconcile(now);
         let overdue: BTreeSet<&PaneKey> = if deadline == 0 {
             BTreeSet::new()
         } else {
@@ -351,7 +378,7 @@ impl Painting {
 
         let causes: BTreeMap<PaneKey, Option<Reader>> =
             overdue.into_iter().map(|pane| (pane.clone(), self.reader(pane).cloned())).collect();
-        let reported = Reported {
+        let mut reported = Reported {
             raise: causes
                 .iter()
                 // New, or said before in the words of another cause.
@@ -380,11 +407,20 @@ impl Painting {
                 .map(|pane| {
                     // Every other way out of `overdue` settles first, so this is a deadline of
                     // zero.
-                    let why = self.settled.get(pane).copied().unwrap_or(Cleared::Off);
+                    let why = self.settled.get(pane).copied().unwrap_or_else(|| {
+                        if self.link_delayed(&pane.daemon) {
+                            Cleared::LinkDelayed
+                        } else {
+                            Cleared::Off
+                        }
+                    });
                     (key(pane), why)
                 })
                 .collect(),
+            delayed_links: links.delayed_links,
         };
+        reported.raise.extend(links.raise);
+        reported.clear.extend(links.clear);
         self.settled.clear();
         self.reported = causes;
         reported
@@ -400,10 +436,8 @@ impl Painting {
     /// answers zero, because a pane that fell overdue while the caller was busy elsewhere must
     /// not be slept through.
     pub fn next_wake(&self, now: u64, deadline: u64) -> Option<u64> {
-        if deadline == 0 {
-            return None;
-        }
         self.waits()
+            .filter(|_| deadline != 0)
             .filter_map(|(pane, asked)| {
                 let waited = now.saturating_sub(asked);
                 if waited < deadline {
@@ -414,6 +448,7 @@ impl Painting {
                     (said.is_none_or(|cause| cause.as_ref() != self.reader(pane))).then_some(0)
                 }
             })
+            .chain(self.links.next_wake(now))
             .min()
     }
 
@@ -446,8 +481,13 @@ impl Painting {
         let drawn = self.visible.as_ref().is_none_or(|visible| visible.contains(pane));
         (drawn || self.reported.contains_key(pane))
             && !self.away.contains(&pane.daemon)
+            && !self.link_delayed(&pane.daemon)
             && !self.elsewhere.contains(pane)
     }
+}
+
+pub fn link_key(daemon: &DaemonId) -> String {
+    format!("ssh-delivery:{daemon}")
 }
 
 /// Names the condition: this one pane has stopped painting.

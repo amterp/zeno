@@ -92,6 +92,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
         drop(backend);
         unconfirmed_panes::let_go(daemon);
         clear_problem(&reconnect::key(daemon.as_str()), "removed from configuration");
+        crate::watchdog::link_ended(daemon);
         ssh_latency::disconnected(daemon);
     }
     // Preserve configuration order when deciding which local daemon owns the SSH links.

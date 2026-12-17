@@ -79,6 +79,31 @@ fn unread_pty_bytes_explain_a_fully_blocked_writer_after_its_last_paint() {
 }
 
 #[test]
+fn the_ssh_problem_says_how_late_delivery_was_and_leaves_other_machines_alone() {
+    let pane = pane_key("devenv/p1").unwrap();
+    let local = pane_key("local/p1").unwrap();
+    let mut painting = Painting::new();
+    let start_ns = 50_000 * PER_MILLI;
+    let daemon_start_ns = 100_000 * PER_MILLI;
+    let deadline_ns = 10_000 * PER_MILLI;
+    painting.remote_log(&pane.daemon, daemon_start_ns, start_ns);
+    painting.typed(&pane, start_ns);
+    painting.typed(&local, start_ns);
+
+    let next_line_ns = 100 * PER_MILLI;
+    let delay_ns = 38_000 * PER_MILLI;
+    let arrived_ns = start_ns + next_line_ns + delay_ns;
+    painting.remote_log(&pane.daemon, daemon_start_ns + next_line_ns, arrived_ns);
+    let reported = painting.reconcile(arrived_ns, deadline_ns);
+    assert_eq!(reported.raise.len(), 2);
+    assert_eq!(reported.raise[0].0, zeno_core::painting::key(&local));
+    assert_eq!(reported.raise[1].0, zeno_core::painting::link_key(&pane.daemon));
+    assert!(reported.raise[1].1.contains("about 38 seconds late"));
+    assert_eq!(reported.raise[1].2, None);
+    assert_eq!(painting.next_wake(arrived_ns, deadline_ns), Some(10_000 * PER_MILLI));
+}
+
+#[test]
 fn pane_painting_conformance() {
     let corpus = Conformance::load("pane-painting.json");
 
@@ -131,6 +156,8 @@ fn pane_painting_conformance() {
                     visible.insert(pane_key(named)?);
                 }
                 painting.showing(visible);
+            } else if let Some(daemon) = step.get("remoteLog").and_then(Value::as_str) {
+                painting.remote_log(&DaemonId::new(daemon), millis(step, "daemonMono")?, now);
             } else if let Some(millis) = step.get("tick").and_then(Value::as_u64) {
                 now = now.saturating_add(millis.saturating_mul(PER_MILLI));
             } else {

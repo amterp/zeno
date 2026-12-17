@@ -262,20 +262,32 @@ pub fn relay(line: &str, daemon: &str, received: Option<u64>) {
     ));
 }
 
+const MONO_NS: &str = ",\"mono_ns\":";
+
+fn clock_field(line: &str) -> Option<(usize, &str)> {
+    let at = line.find(MONO_NS)? + MONO_NS.len();
+    let digits = line[at..].bytes().take_while(u8::is_ascii_digit).count();
+    (digits > 0).then(|| (at, &line[at..at + digits]))
+}
+
+/// The writing daemon's monotonic clock in one record of its log.
+pub fn record_mono_ns(line: &str) -> Option<u64> {
+    let (_, clock) = clock_field(line)?;
+    clock.parse().ok()
+}
+
 /// A daemon's record, naming the daemon, and with this machine's clock when `received` says.
 /// None for a line that is not one of the records this log writes.
 pub fn relabelled(line: &str, daemon: &str, received: Option<u64>) -> Option<String> {
-    const CLOCK: &str = ",\"mono_ns\":";
     let body = line.trim_end().strip_prefix('{')?.strip_suffix('}')?;
     let body = match received {
         Some(received) => {
-            let at = body.find(CLOCK)? + CLOCK.len();
-            let digits = body[at..].bytes().take_while(u8::is_ascii_digit).count();
-            if digits == 0 {
-                return None;
-            }
-            let theirs = &body[at..at + digits];
-            format!("{}{received},\"daemon_mono_ns\":{theirs}{}", &body[..at], &body[at + digits..])
+            let (at, theirs) = clock_field(body)?;
+            format!(
+                "{}{received},\"daemon_mono_ns\":{theirs}{}",
+                &body[..at],
+                &body[at + theirs.len()..]
+            )
         }
         None => body.to_string(),
     };

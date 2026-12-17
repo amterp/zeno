@@ -119,6 +119,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             }
             return;
         }
+        Notice::RemoteLog { daemon_mono_ns, received_ns } => {
+            return watchdog::remote_log(daemon, daemon_mono_ns, received_ns);
+        }
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {
             return watchdog::input_written(&PaneKey::new(daemon, &pane), sent_at_ns);

@@ -72,6 +72,10 @@ pub enum Notice {
     /// How long the daemon took to answer a request that changes nothing, or none when it had not
     /// within [`Measuring::within`]. Only from a daemon on another machine.
     RoundTrip(Option<Duration>),
+    RemoteLog {
+        daemon_mono_ns: u64,
+        received_ns: u64,
+    },
     /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
     /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
     RunCoreAction(CoreActionAsked),
@@ -754,6 +758,7 @@ fn delivery(
     let connection = Arc::clone(connection);
     let generation = connection.generation.load(Ordering::Relaxed);
     let mut reconnected = reconnecting;
+    let mut log_is_live = false;
     // The human is homed on the machine the app runs on, so only the daemon here says what
     // waits for the human (MIP-4, section 10; Fencil: messaging-human-participant-and-home). One
     // over ssh that no link has dialed yet still has
@@ -818,8 +823,17 @@ fn delivery(
                 });
             }
         }
+        // The answer comes after the retained records offered by this follow request.
+        Delivered::LogFollowed => log_is_live = true,
         Delivered::Log(line) => {
             let received = remote.then(monotonic_now);
+            if log_is_live
+                && let Some(received_ns) = received
+                && let Some(daemon_mono_ns) = log::record_mono_ns(&line.line)
+                && connection.generation.load(Ordering::Relaxed) == generation
+            {
+                notify(Notice::RemoteLog { daemon_mono_ns, received_ns });
+            }
             log::relay(&line.line, &daemon, received);
             lock(&log_position).last = Some(line.number);
         }

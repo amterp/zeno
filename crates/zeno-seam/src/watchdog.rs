@@ -27,8 +27,8 @@
 //!
 //! Both watches are leaves, on the same terms and for the same reason: either may be taken
 //! while `SESSION` is held, and nothing may take `SESSION` while holding one. They are also
-//! never held at once - the loop below reconciles one, drops it, then the other - so no order
-//! between them exists to get wrong.
+//! reconciled separately. When going to sleep the watchdog takes `WAITING` before `PAINTING`
+//! so a remote log sample can wake it without losing the notification.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -276,6 +276,24 @@ pub(crate) fn daemon_away(daemon: &DaemonId, away: bool) {
     KNOCK.notify_all();
 }
 
+pub(crate) fn remote_log(daemon: &DaemonId, daemon_mono_ns: u64, received_ns: u64) {
+    let delay = poison::lock(&PAINTING, "painting").remote_log(daemon, daemon_mono_ns, received_ns);
+    if delay {
+        let _waiting = poison::lock(&WAITING, "typeable");
+        start();
+    }
+}
+
+pub(crate) fn link_ended(daemon: &DaemonId) {
+    poison::lock(&PAINTING, "painting").link_ended(daemon);
+    let _waiting = poison::lock(&WAITING, "typeable");
+    KNOCK.notify_all();
+}
+
+pub(crate) fn link_delayed(daemon: &DaemonId) -> bool {
+    poison::lock(&PAINTING, "painting").link_delayed(daemon)
+}
+
 /// The pane is gone, so nothing is owed about it.
 pub(crate) fn closed(pane: &PaneKey) {
     poison::lock(&WAITING, "typeable").closed(pane);
@@ -319,9 +337,6 @@ pub(crate) fn forget_everything() {
 /// condvar rather than ticking, because a window whose panes are all typeable has nothing for
 /// it to do and an idle window should cost no wakeups at all.
 fn start() {
-    if deadlines() == (0, 0) {
-        return;
-    }
     if WATCHING.swap(true, Ordering::AcqRel) {
         KNOCK.notify_all();
         return;
@@ -361,6 +376,12 @@ fn watch() {
             let mut painting = poison::lock(&PAINTING, "painting");
             painting.reconcile(clock::monotonic_now(), painting_deadline)
         };
+        for daemon in painted.delayed_links {
+            session::ssh_latency::delivery_delayed(&daemon);
+        }
+        for (key, why) in painted.clear {
+            session::problems::clear_problem(&key, why.as_str());
+        }
         for (key, detail, remedy) in painted.raise {
             session::problems::raise_problem_with_remedy(
                 &key,
@@ -369,9 +390,6 @@ fn watch() {
                 remedy.as_ref(),
             );
         }
-        for (key, why) in painted.clear {
-            session::problems::clear_problem(&key, why.as_str());
-        }
 
         // Asked again under the guard this waits on, rather than reused from above. A pane
         // opened while those problems were being published would otherwise be slept through -
@@ -379,14 +397,9 @@ fn watch() {
         // to wake this up. Holding the lock across the wait is what makes a later knock
         // reliable.
         //
-        // The painting watch is asked first and its answer carried in, because only one lock
-        // can be held across the wait and the other has to be given up before this one is
-        // taken. What that costs is a pane that fell silent in the moment between the two
-        // readings waiting one wake longer to be reported, which is a wake it would have spent
-        // asleep anyway.
+        let waiting = poison::lock(&WAITING, "typeable");
         let owed = poison::lock(&PAINTING, "painting")
             .next_wake(clock::monotonic_now(), painting_deadline);
-        let waiting = poison::lock(&WAITING, "typeable");
         let sleep = match (waiting.next_wake(clock::monotonic_now(), deadline), owed) {
             (Some(waited), Some(owed)) => Some(waited.min(owed)),
             (waited, owed) => waited.or(owed),

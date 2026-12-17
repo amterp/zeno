@@ -44,6 +44,7 @@ pub enum Delivered {
     },
     /// One record of the daemon's own log, on a connection that asked to follow it.
     Log(proto::LogLine),
+    LogFollowed,
     /// A `core.` action a program asked the daemon for, on a connection that subscribed as
     /// running them.
     RunCoreAction(CoreActionAsked),
@@ -159,8 +160,8 @@ impl Pending {
                         "impact" => "the caller is told the daemon did not answer; the request \
                                      may still take effect",
                         "check" => "the daemon's daemon.request.answered line for this id, \
-                                    which says whether it answered late or the answer waited \
-                                    here, and the machine's load",
+                                    for time spent there, and for an SSH daemon whether its \
+                                    log records were also delivered late",
                     },
                 );
                 Err(Unanswered::TimedOut)
@@ -680,6 +681,9 @@ fn read_messages(
                 } else if matches!(order, Order::Lost) {
                     held_back.push((waiter, (answer, read)));
                     continue;
+                }
+                if matches!(&answer.detail, Some(answer::Detail::Followed(_))) {
+                    deliver(Delivered::LogFollowed, requests);
                 }
                 // A caller that stopped waiting has dropped its receiver.
                 waiter.deliver((answer, read));

@@ -75,7 +75,7 @@ pub(super) fn forget() {
 pub(super) fn measured(daemon: &DaemonId, took: Option<Duration>) {
     let limits = limits();
     // Turned off since this one was sent.
-    if limits.measure_every.is_none() {
+    if limits.measure_every.is_none() || crate::watchdog::link_delayed(daemon) {
         return;
     }
     let _telling = poison::lock(&TELLING, "telling-ssh-latency");
@@ -108,6 +108,14 @@ pub(super) fn measured(daemon: &DaemonId, took: Option<Duration>) {
     }
 }
 
+pub(crate) fn delivery_delayed(daemon: &DaemonId) {
+    let _telling = poison::lock(&TELLING, "telling-ssh-latency");
+    if let Some(backend) = poison::lock(&SESSION, "session").backends.get_mut(daemon) {
+        backend.latency = LinkLatency::default();
+    }
+    clear_problem(&problem_key(daemon), "daemon log delivery was delayed");
+}
+
 /// The connection to `daemon` ended, or nothing follows it any more: what it took before says
 /// nothing about the next one.
 pub(super) fn disconnected(daemon: &DaemonId) {
@@ -124,6 +132,9 @@ fn word_and_raise(daemon: DaemonId, limits: SshLatency) {
         std::thread::Builder::new().name("zeno-ssh-latency".to_string()).spawn(move || {
             let times = times(&daemon);
             let _telling = poison::lock(&TELLING, "telling-ssh-latency");
+            if crate::watchdog::link_delayed(&daemon) {
+                return;
+            }
             let worded = worded(&daemon, &times, &limits);
             {
                 let mut session = poison::lock(&SESSION, "session");
