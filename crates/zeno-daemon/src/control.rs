@@ -628,10 +628,10 @@ pub(crate) fn serve(
                             }
                         }
                         None => match &left_by {
-                            Some(wake_socket) => messages::handle_left_running(
+                            Some(marker) => messages::handle_left_running(
                                 shared,
                                 message,
-                                wake_socket,
+                                marker,
                                 conn,
                                 &|| hung_up(&stream),
                             ),
@@ -943,8 +943,7 @@ fn held_until_idle(shared: &Shared, send: &pane_request::Send) -> Reply {
 struct SentFrom {
     /// The nearest agent or server above the process that sent it.
     sender: Option<attribution::Sender>,
-    /// The variable its environment names an agent's wake socket in, when that agent's session seems to
-    /// have left the process running ([`left_running`]).
+    /// The variable that marks the process as left running by an agent ([`left_running`]).
     left_by: Option<String>,
 }
 
@@ -991,7 +990,7 @@ fn attribute(
     let sender = attribution::sender(peer, &manifests);
     let left_by = match service {
         Service::Msg(message) if sender.is_none() && kind == Attributed::Message => {
-            left_running(shared, peer, message, unfound)
+            left_running(shared, peer, message, unfound, &manifests)
         }
         _ => None,
     };
@@ -1000,8 +999,8 @@ fn attribute(
 
 /// What can still be told of a msg request whose sender has no agent above it, because the
 /// processes between them have gone. One that names no session, sent from the session of a
-/// pane's shell, is made that pane's. One whose environment names an agent's wake socket, in the
-/// variable `unfound`, with no session found by it was left by that agent: the variable is returned.
+/// pane's shell, is made that pane's. A declared marker in the environment, or an agent's wake
+/// socket with no session found by it, marks a process left running by an agent.
 ///
 /// Neither holds below a pane's own process, which is the person's shell there: no agent is above
 /// it, whatever its environment, and after a handoff nothing else is either.
@@ -1010,6 +1009,7 @@ fn left_running(
     peer: u32,
     request: &mut proto::MsgRequest,
     unfound: Option<String>,
+    manifests: &zeno_detect::Manifests,
 ) -> Option<String> {
     let above = attribution::ancestors(peer);
     let session = shared.lock();
@@ -1021,7 +1021,14 @@ fn left_running(
     {
         request.caller.get_or_insert_default().pane = Some(pane.to_string());
     }
-    unfound
+    drop(session);
+    unfound.or_else(|| {
+        let names = manifests
+            .adapters()
+            .into_iter()
+            .filter_map(|(_, adapter)| adapter.adapter.process_marker_environment.as_deref());
+        zeno_detect::System::environment_marker(peer, names).map(str::to_string)
+    })
 }
 
 fn authenticate_report_token(

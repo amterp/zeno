@@ -112,6 +112,7 @@ thinking:
     contract = 1
     name = "Sprocket"
     reports = true
+    process_marker_environment = "SPROCKET_SESSION_ID"
 
     [install]
     then = ["Restart Sprocket to load the hook."]
@@ -132,6 +133,12 @@ no report arrives, so an adapter that declares only `[wake_socket]` is not flagg
 the three programs below. `[wake_socket]` says each Sprocket session listens on the socket whose path it
 puts in `SPROCKET_WAKE_SOCKET`, and that Zeno wakes it by writing the `wake` line there, which reaches
 a session running outside any pane ("The harness directory", below).
+
+`process_marker_environment` optionally names a variable the harness sets in its child processes.
+If Zeno finds that variable in the process running `zeno msg` and cannot attribute the request to
+a session, it can refuse to let a job the agent left running act implicitly as the person.
+Explicit attribution still works, and a command started from a pane's own shell still belongs to
+the person. Zeno checks only whether the variable exists.
 
 The hook tells the daemon that owns the pane what Sprocket is doing. Sprocket runs it with the
 event's name and hands it the session as JSON, as real harnesses hand their hooks a payload, and

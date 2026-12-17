@@ -157,6 +157,27 @@ impl Processes for System {
 const AGENT_HINT: &[u8] = b"ZENO_AGENT=";
 const RESUME_HINT: &[u8] = b"ZENO_RESUME=";
 
+impl System {
+    /// Which of the named markers is present in the process's initial environment.
+    pub fn environment_marker<'a>(
+        pid: u32,
+        mut names: impl Iterator<Item = &'a str>,
+    ) -> Option<&'a str> {
+        let first = names.next()?;
+        let find = |environ: &[u8]| {
+            std::iter::once(first).chain(names).find(|name| {
+                environ.split(|&byte| byte == 0).any(|entry| {
+                    entry.strip_prefix(name.as_bytes()).is_some_and(|value| value.starts_with(b"="))
+                })
+            })
+        };
+        #[cfg(target_os = "macos")]
+        return macos::with_environment(pid, find);
+        #[cfg(target_os = "linux")]
+        return linux::with_environment(pid, find);
+    }
+}
+
 /// The first value `assigning` (`NAME=`) gives in a NUL-separated environment block. The first
 /// decides, as the C library's `getenv` would: a later duplicate is not the process's value.
 fn variable_in(environ: &[u8], assigning: &[u8]) -> Option<String> {

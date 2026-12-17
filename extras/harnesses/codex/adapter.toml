@@ -5,6 +5,7 @@
 contract = 1
 name = "Codex"
 reports = true
+process_marker_environment = "CODEX_THREAD_ID"
 
 [install]
 then = [

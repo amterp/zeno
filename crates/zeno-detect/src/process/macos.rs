@@ -22,7 +22,11 @@ pub(super) fn leader(group: u32) -> Option<Job> {
 }
 
 pub(super) fn variable(pid: u32, assigning: &[u8]) -> Option<String> {
-    variable_in(procargs2_env(&kern_procargs2(pid)?)?, assigning)
+    with_environment(pid, |environ| variable_in(environ, assigning))
+}
+
+pub(super) fn with_environment<T>(pid: u32, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
+    read(procargs2_env(&kern_procargs2(pid)?)?)
 }
 
 pub(super) fn placed(pid: u32) -> Option<Placed> {

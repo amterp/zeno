@@ -1,4 +1,4 @@
-"""Give a native test process a home separate from the running app."""
+"""Isolate native test processes from the running app and agent session."""
 
 import os
 import subprocess
@@ -7,7 +7,10 @@ import tempfile
 from contextlib import contextmanager
 
 
-LIVE_ZENO_VARIABLES = {
+LIVE_SESSION_VARIABLES = {
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CODEX_THREAD_ID",
+    "OPENCODE_PID",
     "ZENO_CALLSIGN",
     "ZENO_COMMAND_SOCKET",
     "ZENO_CONFIG",
@@ -26,7 +29,7 @@ LIVE_ZENO_VARIABLES = {
 
 @contextmanager
 def test_environment(environment):
-    clean = {key: value for key, value in environment.items() if key not in LIVE_ZENO_VARIABLES}
+    clean = {key: value for key, value in environment.items() if key not in LIVE_SESSION_VARIABLES}
     # A daemon socket under this home has to fit in sockaddr_un even on macOS.
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="zeno-test-home-") as home:
         yield {**clean, "ZENO_HOME": home}

@@ -950,22 +950,15 @@ pub(crate) fn handle_from_agent(
 }
 
 /// [`handle`], for a request from a process an agent's session seems to have left running: the
-/// variable `wake_socket` in its environment names that session's wake socket, and the session is not found.
+/// variable `marker` in its environment identifies its harness, and the session is not found.
 pub(crate) fn handle_left_running(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
-    wake_socket: &str,
+    marker: &str,
     connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(
-        shared,
-        request,
-        By::LeftRunning(wake_socket),
-        FromApi::default(),
-        connection,
-        hung_up,
-    )
+    handle_inner(shared, request, By::LeftRunning(marker), FromApi::default(), connection, hung_up)
 }
 
 /// Who a request is known to be from, before its caller is looked up.
@@ -974,7 +967,7 @@ enum By<'a> {
     Anyone,
     /// Some agent, found above the process that sent it.
     Agent,
-    /// Some agent whose session is not found, by the variable naming its wake socket.
+    /// Some agent whose session is not found, by a variable in its environment.
     LeftRunning(&'a str),
     /// The agent in a pane, by the token it gave.
     Token(&'a crate::delegation::Authenticated),
@@ -1344,8 +1337,8 @@ fn not_the_human(
                       (--as @human for the person), or ask again once `zeno window` shows the \
                       agent in its pane"
             .to_string(),
-        By::LeftRunning(wake_socket) => format!(
-            "this seems to come from something an agent left running: {wake_socket} is set, and Zeno \
+        By::LeftRunning(marker) => format!(
+            "this seems to come from something an agent left running: {marker} is set, and Zeno \
              cannot find the session it is from. It names nobody, so it would be taken as the \
              person's. Say who with --as NAME, or --as @human if you are the person"
         ),

@@ -58,6 +58,8 @@ pub struct AdapterFile {
     pub helpers: Helpers,
     /// The session's wake socket, for a harness that has one.
     pub wake_socket: Option<WakeSocketSpec>,
+    /// A variable the harness gives the processes it starts.
+    pub process_marker_environment: Option<String>,
 }
 
 /// A harness directory's helpers, each the path of an executable relative to the directory.
@@ -194,6 +196,7 @@ fn parse(text: &str) -> Result<Read, String> {
         Some(toml::Value::Boolean(reports)) => reports,
         Some(_) => return Err("has a reports that is not true or false".to_string()),
     };
+    let process_marker_environment = process_marker(table.remove("process_marker_environment"))?;
     let mut unknown_keys = Vec::new();
     let (mut run, mut then, mut on_failure) = (Vec::new(), Vec::new(), None);
     match table.remove("install") {
@@ -257,9 +260,28 @@ fn parse(text: &str) -> Result<Read, String> {
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
     Ok(Read {
-        adapter: AdapterFile { name, reports, run, then, on_failure, helpers, wake_socket },
+        adapter: AdapterFile {
+            name,
+            reports,
+            run,
+            then,
+            on_failure,
+            helpers,
+            wake_socket,
+            process_marker_environment,
+        },
         unknown_keys,
     })
+}
+
+fn process_marker(value: Option<toml::Value>) -> Result<Option<String>, String> {
+    match value {
+        None => Ok(None),
+        Some(toml::Value::String(name)) if !name.is_empty() && !name.contains(['=', '\0']) => {
+            Ok(Some(name))
+        }
+        Some(_) => Err("needs a variable name for process_marker_environment".to_string()),
+    }
 }
 
 /// A helper's path inside the directory, from a value written `{dir}/<path>`: a helper is always

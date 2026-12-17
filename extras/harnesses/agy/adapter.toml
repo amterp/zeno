@@ -4,6 +4,7 @@
 contract = 1
 name = "Antigravity"
 reports = true
+process_marker_environment = "ANTIGRAVITY_CONVERSATION_ID"
 
 [install]
 run = [["agy", "plugin", "install", "{dir}/plugin"]]

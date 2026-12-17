@@ -47,7 +47,12 @@ pub(super) fn leader(group: u32) -> Option<Job> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn variable(pid: u32, assigning: &[u8]) -> Option<String> {
-    variable_in(&std::fs::read(format!("/proc/{pid}/environ")).ok()?, assigning)
+    with_environment(pid, |environ| variable_in(environ, assigning))
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn with_environment<T>(pid: u32, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
+    read(&std::fs::read(format!("/proc/{pid}/environ")).ok()?)
 }
 
 #[cfg(target_os = "linux")]

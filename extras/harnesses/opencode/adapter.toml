@@ -3,6 +3,7 @@
 contract = 1
 name = "OpenCode"
 reports = true
+process_marker_environment = "OPENCODE_PID"
 
 [install]
 # OpenCode's own `plugin` command installs npm modules, not a file, and Zeno does not write into
