@@ -134,6 +134,7 @@ message Request {
     OpenPanePort open_pane_port = 125;
     RunAction run_action = 126;
     SetPanePluginSettings set_pane_plugin_settings = 127;
+    FindPane find_pane = 128;
     ListActions list_actions = 157;
     AnswerPluginPrompt answer_plugin_prompt = 177;
     SearchPluginPrompt search_plugin_prompt = 178;
@@ -2394,6 +2395,12 @@ message ReadPane {
   bool turn = 4;
 }
 
+message FindPane {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string text = 3;
+}
+
 // Captures a pane's screen as its agent detection reads it, and changes nothing: what
 // `zeno pane detect` explains and `zeno pane capture` saves. A round trip to the pane's
 // daemon at the moment somebody asks, and only then, since a screen holds whatever was printed or
@@ -3073,11 +3080,17 @@ message Response {
     KeyboardMoves keyboard_moves = 151;
     FocusWaits focus_waits = 152;
     UpgradeCommand upgrade_command = 153;
+    PaneMatches pane_matches = 154;
     OverlayLayout overlay_layout = 160;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
   reserved 6, 11;
+}
+
+message PaneMatches {
+  repeated uint64 rows = 1;
+  bool alternate = 2;
 }
 
 // A web link somebody cmd-clicked in a terminal pane. When it names a port on the loopback of

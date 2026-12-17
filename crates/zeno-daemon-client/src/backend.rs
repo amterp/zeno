@@ -23,7 +23,7 @@ use zeno_core::intent::{
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::Minter;
-use zeno_core::pane_text::{PaneText, Scope};
+use zeno_core::pane_text::{PaneMatches, PaneText, Scope};
 use zeno_core::plugin_action::ActionTab;
 use zeno_daemon_proto::{
     self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
@@ -1153,6 +1153,21 @@ impl BackendChannel for DaemonBackend {
                 Ok(PaneText { text: turn.text, truncated: turn.truncated, turn: true })
             }
         }
+    }
+
+    fn find(&self, pane: &PaneId, text: &str) -> Result<PaneMatches, Refusal> {
+        self.speaks_since(proto::version::PANE_SEARCH, "search a pane's history")?;
+        let answer = self.pane_request(pane_request::Request::Find(pane_request::Find {
+            pane: pane.to_string(),
+            text: text.to_string(),
+        }))?;
+        let Some(answer::Detail::PaneMatches(matches)) = answer.detail else {
+            return Err(Refusal::Declined(format!(
+                "{} did not return pane search results",
+                self.description
+            )));
+        };
+        Ok(PaneMatches { rows: matches.rows, alternate: matches.alternate })
     }
 
     fn capture(&self, pane: &PaneId, base: Option<&str>) -> Result<Vec<u8>, Refusal> {

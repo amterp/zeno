@@ -818,6 +818,11 @@ fn a_pane_can_be_read_back(pane: &str, environment: &[(&str, String)]) {
         "a pane's text came back with escape codes in it, so anything matching on it has to \
          strip them first: {read:?}"
     );
+    let found = run(&["pane", "read", "--pane", pane, "--find", "TOLD", "--json"], environment);
+    assert_eq!(found.code, 0, "{}", found.errors);
+    let found = json_from(&found);
+    assert!(found["rows"].as_array().is_some_and(|rows| !rows.is_empty()));
+    assert_eq!(found["alternate"], false);
 
     let described = json_from(&run(&["pane", "read", "--pane", pane, "--json"], environment));
     assert!(

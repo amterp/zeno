@@ -34,6 +34,40 @@ fn rows_from(row: u64, count: u32) -> Rows {
     Rows::From(api::RowsFrom { row, count })
 }
 
+#[test]
+fn search_returns_the_same_rows_over_control_and_the_public_api() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    counted(&daemon, &mut control);
+    let mut api = daemon.api();
+    let found = api.ask(read_pane("p1", Some(Rows::Find("40".into()))));
+    let Some(api::answer::Detail::PaneMatches(found)) = found.answer.detail else {
+        panic!("search answered {:?}", found.answer);
+    };
+    let control_answer = expect(
+        &mut control,
+        pane(pane_request::Request::Find(pane_request::Find {
+            pane: "p1".into(),
+            text: "40".into(),
+        })),
+        proto::Outcome::Done,
+    );
+    assert_eq!(
+        control_answer.answer.detail,
+        Some(proto::answer::Detail::PaneMatches(proto::PaneMatches {
+            rows: found.rows.clone(),
+            alternate: false,
+        }))
+    );
+    assert!(!found.alternate);
+    assert!(found.rows.iter().any(|&row| read_text(&mut control, "p1", row, 1).text == "40"));
+    let absent = api.ask(read_pane("p1", Some(Rows::Find(".*".into()))));
+    assert_eq!(
+        absent.answer.detail,
+        Some(api::answer::Detail::PaneMatches(api::PaneMatches::default()))
+    );
+}
+
 /// A pane that has printed 1 to 40, one to a row, and is back at its prompt.
 fn counted(daemon: &Daemon, control: &mut Control) {
     make(control, create("p1", in_new_tab("t1")));

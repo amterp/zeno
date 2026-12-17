@@ -352,6 +352,13 @@ there is history the read did not reach, whether because you asked for fewer row
 pane holds more than a read can reach. History the pane has already trimmed at its scrollback
 limit is gone for every read, and does not count.
 
+Use `zeno pane read --pane p1w3r0ab2n --find FAIL` to search the active screen and its history
+without fetching pages of text. Search treats the text literally and ignores ASCII case.
+It prints one zero-based row number for each row where a match starts, oldest first. These are
+the same numbers the daemon API reads, which stay stable as scrollback trims rows above them
+and can change on reflow. `--json` returns `rows` and `alternate`, which says whether the numbers
+refer to the alternate screen. Search requires daemon protocol 1.26.
+
 To collect what an agent reported when its turn ended, read the turn instead of guessing a
 count:
 

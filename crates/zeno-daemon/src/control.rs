@@ -757,6 +757,7 @@ pub(crate) fn serve(
             }
             Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
+            Handled::Find(finding) => finding.find(),
             Handled::Capture(capturing) => capturing.capture(),
             Handled::Plugin(asked)
                 if matches!(

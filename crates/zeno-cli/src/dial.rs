@@ -573,6 +573,9 @@ pub fn named(request: &Request) -> Option<Names<'_>> {
         request::Payload::ReadPane(read) if !read.pane_id.is_empty() => {
             Some(Names::Pane(&read.pane_id))
         }
+        request::Payload::FindPane(find) if !find.pane_id.is_empty() => {
+            Some(Names::Pane(&find.pane_id))
+        }
         request::Payload::WatchPanes(watch) => {
             watch.pane_ids.first().filter(|pane| !pane.is_empty()).map(|pane| Names::Pane(pane))
         }

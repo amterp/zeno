@@ -17,6 +17,7 @@ pub(crate) fn asked(asked: &api::ReadPane) -> pane_request::Read {
             pane_request::Read { first_row: from.row, rows: from.count, ..read }
         }
         Some(Rows::Turn(api::LastTurn {})) => pane_request::Read { turn: true, ..read },
+        Some(Rows::Find(_)) => unreachable!("searches are dispatched before translating a page"),
     }
 }
 

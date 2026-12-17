@@ -319,6 +319,7 @@ fn noted(mut answer: Value, note: &str) -> String {
 }
 
 /// [`answer`], for a CLI that knows what is true of the machine it is on.
+#[allow(clippy::too_many_lines)]
 pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<String, Trouble> {
     match &response.payload {
         Some(response::Payload::Failure(failure)) => Err(Trouble::Refused(failure.reason.clone())),
@@ -373,10 +374,13 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         Some(response::Payload::PaneText(read)) => Ok(if json {
             json!({ "text": read.text, "rows": read.rows, "truncated": read.truncated }).to_string()
         } else {
-            // The text and nothing else. Whatever a pane printed is what somebody asked for,
-            // and a row count printed under it would be this CLI writing into an answer a
-            // reader is about to grep. `--json` is where the two facts beside it live.
+            // Leave the text by itself so callers can pipe it to another command.
             read.text.clone()
+        }),
+        Some(response::Payload::PaneMatches(matches)) => Ok(if json {
+            json!({ "rows": matches.rows, "alternate": matches.alternate }).to_string()
+        } else {
+            matches.rows.iter().map(u64::to_string).collect::<Vec<_>>().join("\n")
         }),
         Some(response::Payload::CanvasWritten(written)) => Ok(if json {
             noted(json!({ "revision": written.revision }), &written.note)
@@ -587,6 +591,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::Made(_) => "a pane",
         response::Payload::WindowFrame(_) => "a window frame",
         response::Payload::PaneText(_) => "a pane's text",
+        response::Payload::PaneMatches(_) => "a pane's search results",
         response::Payload::Daemons(_) => "a list of daemons",
         response::Payload::PaneState(_) => "a pane's state",
         response::Payload::PaneThresholds(_) => "a pane's compaction thresholds",

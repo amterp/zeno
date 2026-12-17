@@ -26,6 +26,12 @@ pub struct PaneText {
     pub turn: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneMatches {
+    pub rows: Vec<u64>,
+    pub alternate: bool,
+}
+
 /// Which of a pane's rows a read is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {

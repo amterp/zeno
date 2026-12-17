@@ -606,6 +606,33 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
 /// Reads the page outside the session's lock, as the control connection's `pane.read` does: a
 /// page of 4 MiB takes a while to format, and nothing else should wait on it.
 fn read_pane(shared: &Shared, connection: u64, correlation: String, asked: &api::ReadPane) {
+    if let Some(api::read_pane::Rows::Find(text)) = &asked.rows {
+        let finding = shared
+            .lock()
+            .finding(proto::pane_request::Find { pane: asked.pane.clone(), text: text.clone() });
+        let reply = finding.map_or_else(|refused| refused, |finding| finding.find());
+        let answer = if let Some(proto::answer::Detail::PaneMatches(matches)) =
+            reply.detail.map(|detail| *detail)
+        {
+            api::Answer {
+                correlation,
+                outcome: api::Outcome::Done.into(),
+                detail: Some(api::answer::Detail::PaneMatches(api::PaneMatches {
+                    rows: matches.rows,
+                    alternate: matches.alternate,
+                })),
+                ..api::Answer::default()
+            }
+        } else {
+            let kind = if reply.outcome == proto::Outcome::NotThere {
+                api::Refusal::NotFound
+            } else {
+                api::Refusal::Invalid
+            };
+            refused(correlation, kind, reply.reason)
+        };
+        return shared.api.answer(connection, answer);
+    }
     let reading = shared.lock().reading(&reading::asked(asked));
     let answer = match reading {
         Err(rejected) => {

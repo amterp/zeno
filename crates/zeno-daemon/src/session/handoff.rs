@@ -182,7 +182,7 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                         ..
                     })
             )
-        }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
+        }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_) | P::Find(_)) })
     )
 }
 

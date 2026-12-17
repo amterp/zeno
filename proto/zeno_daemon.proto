@@ -607,6 +607,8 @@ message PaneRequest {
     Adopt adopt = 32;
     // Since 1.26. Answered DONE if an attached app was queued the event.
     EmitCanvas emit_canvas = 33;
+    // Since 1.26. Answered with PaneMatches.
+    Find find = 34;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -1047,6 +1049,11 @@ message PaneRequest {
     // typing, and answers what it holds in `PaneText.prompt`. A daemon that predates it, a pane
     // with no agent, and a prompt that is empty or cannot be read all answer without it.
     bool prompt = 6;
+  }
+
+  message Find {
+    string pane = 1;
+    string text = 2;
   }
 
   // Facts the agent in a pane states about itself, sent from inside the pane
@@ -2442,7 +2449,15 @@ message Answer {
     OverlayRefused overlay_refused = 123;
     // Since 1.26.
     OverlayReceipt overlay_receipt = 124;
+    // Since 1.26.
+    PaneMatches pane_matches = 125;
   }
+}
+
+message PaneMatches {
+  // One entry for each row where a match starts, oldest first, numbered as PaneText.
+  repeated uint64 rows = 1;
+  bool alternate = 2;
 }
 
 message QuickTerminalPane {

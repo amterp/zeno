@@ -212,3 +212,13 @@ entry = "pane.closed.details"
 field = "zeno.api.Snapshot.recent_pane_closes"
 minor = 14
 entry = "pane.closed.details"
+
+[[options]]
+field = "zeno.api.ReadPane.find"
+minor = 14
+entry = "api.read_pane.find"
+
+[[fields]]
+field = "zeno.api.Answer.pane_matches"
+minor = 14
+entry = "api.read_pane.matches"

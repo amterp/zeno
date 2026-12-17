@@ -1,0 +1,38 @@
+--- a/src/terminal/search/screen.zig
++++ b/src/terminal/search/screen.zig
+@@ -90,6 +90,10 @@
+         /// the top of the new active area and the previous start point
+         /// to determine if we need to search more history.
+         start_pin: *Pin,
++
++        // Snapshot the node identity for ticks, which can run while the
++        // terminal changes or frees the tracked pin.
++        start_node: *PageList.List.Node,
+ 
+         pub fn deinit(self: *HistorySearch, screen: *Screen) void {
+             self.searcher.deinit();
+@@ -472,7 +476,7 @@
+         while (history.searcher.next()) |hl| {
+             // Ignore selections that are found within the starting
+             // node since those are covered by the active area search.
+-            if (hl.chunks.items(.node)[0] == history.start_pin.node) continue;
++            if (hl.chunks.items(.node)[0] == history.start_node) continue;
+ 
+             // Same note as tickActive for error handling.
+             var hl_cloned = try hl.clone(alloc);
+@@ -571,6 +575,7 @@
+                 self.history = .{
+                     .searcher = search,
+                     .start_pin = pin,
++                    .start_node = history_node,
+                 };
+ 
+                 // We don't need to update any history since we had no history
+@@ -598,6 +603,7 @@
+                 if (history.start_pin.node == history_node) break;
+                 const next = history.start_pin.node.next orelse break;
+                 history.start_pin.node = next;
++                history.start_node = next;
+             }
+             assert(history.start_pin.node == history_node);
+ 

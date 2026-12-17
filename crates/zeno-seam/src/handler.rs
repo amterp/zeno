@@ -555,6 +555,7 @@ fn route(
         request::Payload::ReadBindings(_) => read_bindings(),
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
+        request::Payload::FindPane(find) => find_pane(window, &find),
         request::Payload::CapturePane(capture) => capture_pane(window, &capture),
         request::Payload::OpenPanePort(open) => open_pane_port(window, &open, from_pane),
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
@@ -929,6 +930,19 @@ fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
         },
         Err(refusal) => Response::failure(refusal),
     }
+}
+
+fn find_pane(window: WindowId, find: &proto::FindPane) -> Response {
+    let (daemon, pane) = match terminal_pane(window, &find.daemon_id, &find.pane_id, "search") {
+        Ok(found) => found,
+        Err(refused) => return Response::failure(refused),
+    };
+    relayed(session::find_pane(&daemon, &pane, &find.text).map(|matches| Response {
+        payload: Some(response::Payload::PaneMatches(proto::PaneMatches {
+            rows: matches.rows,
+            alternate: matches.alternate,
+        })),
+    }))
 }
 
 /// The terminal pane a read-only request names, and the daemon holding it, or why there is none

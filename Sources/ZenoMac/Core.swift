@@ -3383,6 +3383,7 @@ public enum Core {
     case .reportLinkRules: return "report_link_rules"
     case .readWindow: return "read_window"
     case .readPane: return "read_pane"
+    case .findPane: return "find_pane"
     case .readDaemons: return "read_daemons"
     case .watchPanes: return "watch_panes"
     case .readWindowFrame: return "read_window_frame"

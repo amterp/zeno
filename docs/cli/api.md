@@ -106,6 +106,11 @@ agent printed in its last turn, the pages `zeno pane read` reads. Rows are numbe
 start of the pane's history, so a page's `first_row` and `rows` say where the next one starts. A
 pane read is not a pane seen: a finished agent stays DONE.
 
+Since API 0.14, set `find` to nonempty literal text to search the active screen and its history,
+ignoring ASCII case. The owning daemon returns `pane_matches` with a row number for each row
+where a match starts, oldest first. The numbers use the same coordinates as a page read.
+`alternate` identifies results from the alternate screen, which has its own row numbering.
+
 ### msg.history
 
 A page of a group's log: the entries after `after` up to `through`, oldest first, bounded by bytes
@@ -797,6 +802,9 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   `source_changed`, `machine_link_changed`, or `machine_removed`, carrying `epoch`, `number`,
   `source`, and the event's payload. Each `pane` object carries the full `zeno.api.Pane` record,
   including linked machines' panes with their `source` identity.
+- A `pane_closed` line carries the pane id under `pane`, the close `reason` (`exited` or
+  `requested`), and `by` when the closing pane is known. The last two keys are null when the
+  owner could not supply them.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
 - Since 0.8, an `intent_ended` line carries the `IntentEnded` event under `intent`: how a verb

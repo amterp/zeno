@@ -752,6 +752,7 @@ pub(crate) enum Handled {
     /// A pane's text to read with the session unlocked, since a long page takes a while to
     /// format. It holds the pane's lock a batch of rows at a time.
     Read(Box<Reading>),
+    Find(Finding),
     /// A pane's screen to capture with the session unlocked: it lists the pane's foreground
     /// processes.
     Capture(Box<crate::capture::Capturing>),
@@ -852,6 +853,38 @@ impl Reading {
             crate::messages::prompt_holds(&self.io, agent, detecting)
         });
         Some(proto::PaneText { prompt, ..text })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Finding {
+    io: Arc<PaneIo>,
+    text: String,
+}
+
+impl Finding {
+    pub(crate) fn matches(&self) -> Result<proto::PaneMatches, &'static str> {
+        // SAFETY: the same PaneIo owns the terminal under its screen lock for the whole search.
+        let matches = unsafe {
+            zeno_vt::search::find(
+                &self.text,
+                || self.io.screen(),
+                |screen| (screen.terminal(), screen.oldest_row()),
+            )
+        }?;
+        let mut rows = matches.rows;
+        rows.sort_unstable();
+        rows.dedup();
+        Ok(proto::PaneMatches { rows, alternate: matches.alternate })
+    }
+
+    pub(crate) fn find(&self) -> Reply {
+        match self.matches() {
+            Ok(matches) => {
+                Reply { detail: Some(Box::new(Detail::PaneMatches(matches))), ..Reply::done() }
+            }
+            Err(why) => Reply::refused(why),
+        }
     }
 }
 
@@ -1022,6 +1055,10 @@ impl Session {
             },
             P::Read(read) => match self.reading(&read) {
                 Ok(reading) => return Handled::Read(Box::new(reading)),
+                Err(refused) => refused,
+            },
+            P::Find(asked) => match self.finding(asked) {
+                Ok(finding) => return Handled::Find(finding),
                 Err(refused) => refused,
             },
             P::Capture(capture) => match self.capturing(&capture.pane, capture.base) {
@@ -1463,6 +1500,11 @@ impl Session {
                 .flatten()
                 .map(|agent| (agent, Arc::clone(&self.detecting))),
         })
+    }
+
+    pub(crate) fn finding(&self, asked: pane_request::Find) -> Result<Finding, Reply> {
+        let pane = Self::need_terminal(self.find_pane(&asked.pane)?)?;
+        Ok(Finding { io: Arc::clone(&pane.io), text: asked.text })
     }
 
     fn pane_index(&self, pane: &str) -> Option<usize> {

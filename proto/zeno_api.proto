@@ -1369,6 +1369,9 @@ message ReadPane {
     // it, the newest rows kept when that passes a page. Refused when no turn has started since
     // the daemon began watching the pane.
     LastTurn turn = 4;
+    // Since 0.14. Search the active screen and its history for literal text, ignoring ASCII
+    // case. Answered with PaneMatches. Empty text is refused.
+    string find = 5;
   }
 }
 
@@ -1438,9 +1441,18 @@ message Answer {
     MadeWindow made_window = 66;
     // Since 0.14. "ui.put_overlay".
     OverlayAccepted overlay_accepted = 67;
+    // Since 0.14. "api.read_pane" with find.
+    PaneMatches pane_matches = 68;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
+}
+
+message PaneMatches {
+  // One entry for each row where a match starts, oldest first, numbered as PaneText.
+  repeated uint64 rows = 1;
+  // When true, rows refer to the alternate screen, which numbers its rows separately.
+  bool alternate = 2;
 }
 
 // The schema's header says what each outcome promises.

@@ -17,6 +17,7 @@ mod modes;
 mod mouse_encoder;
 mod paste;
 mod replay;
+pub mod search;
 mod state;
 mod terminal;
 

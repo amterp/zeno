@@ -1966,6 +1966,10 @@ enum Doing {
         /// the turn before it or the line that started it
         #[arg(long)]
         turn: bool,
+
+        /// Find literal text and print matching row numbers, ignoring ASCII case
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["turn", "rows"])]
+        find: Option<String>,
     },
 
     /// Say what agent detection makes of a pane's screen, rule by rule
@@ -3538,6 +3542,13 @@ fn pane(
             }
         }
         Doing::Wait { pane, until, context, timeout, .. } => wait(pane, until, *context, *timeout),
+        Doing::Read { pane, find: Some(text), .. } => {
+            send(request::Payload::FindPane(zeno_proto::FindPane {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                text: text.clone(),
+                ..zeno_proto::FindPane::default()
+            }))
+        }
         Doing::Read { pane, rows, turn, .. } => send(request::Payload::ReadPane(ReadPane {
             pane_id: pane_ref(pane.as_ref(), environment),
             // Zero is what the window reads as "as far as you will go", and it is also what

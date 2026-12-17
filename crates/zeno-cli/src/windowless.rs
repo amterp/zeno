@@ -50,6 +50,7 @@ pub fn can_answer(request: &Request) -> bool {
             Some(
                 request::Payload::ReadWindow(_)
                     | request::Payload::ReadPane(_)
+                    | request::Payload::FindPane(_)
                     | request::Payload::CapturePane(_)
                     | request::Payload::ReadCanvas(_)
                     | request::Payload::EmitCanvas(_)
@@ -145,6 +146,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
                 },
                 Err(refusal) => failure(refusal),
             })
+        }
+        Some(request::Payload::FindPane(find)) => {
+            let pane = named(&find.pane_id, "search")?;
+            respond(find_pane(&socket, pane, &find.text)?)
         }
         Some(request::Payload::CapturePane(capture)) => {
             let pane = named(&capture.pane_id, "capture")?;
@@ -285,6 +290,7 @@ fn terminal_request(payload: &request::Payload) -> bool {
     matches!(
         payload,
         request::Payload::ReadPane(_)
+            | request::Payload::FindPane(_)
             | request::Payload::CapturePane(_)
             | request::Payload::SendToPane(_)
             | request::Payload::CompactPane(_)
@@ -576,6 +582,33 @@ fn read_pane(socket: &Path, pane: &str, scope: Scope) -> Result<PaneText, String
                 socket.display()
             )),
         },
+    }
+}
+
+fn find_pane(socket: &Path, pane: &str, text: &str) -> Result<Response, Trouble> {
+    use daemon_proto::{answer::Detail, pane_request};
+
+    let answer = asked_of_one_since(
+        socket,
+        pane_service(pane_request::Request::Find(pane_request::Find {
+            pane: pane.to_string(),
+            text: text.to_string(),
+        })),
+        daemon_proto::version::PANE_SEARCH,
+        "search a pane's history",
+    )?;
+    match answer.detail {
+        Some(Detail::PaneMatches(matches)) => Ok(Response {
+            payload: Some(response::Payload::PaneMatches(zeno_proto::PaneMatches {
+                rows: matches.rows,
+                alternate: matches.alternate,
+            })),
+        }),
+        _ if answer.outcome() == daemon_proto::Outcome::NotThere => {
+            Ok(not_held(socket, pane, "searched"))
+        }
+        _ if !answer.reason.is_empty() => Ok(failure(answer.reason)),
+        _ => Err(Trouble::Refused("the daemon did not return pane search results".into())),
     }
 }
 

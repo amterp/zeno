@@ -926,6 +926,8 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// about a change just made - carry answers to things that changed nothing.
     fn read(&self, pane: &PaneId, scope: Scope) -> Result<PaneText, Refusal>;
 
+    fn find(&self, pane: &PaneId, text: &str) -> Result<crate::pane_text::PaneMatches, Refusal>;
+
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal>;
     fn emit_canvas(
         &self,

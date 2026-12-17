@@ -1004,6 +1004,14 @@ pub(crate) fn read_pane(
         .map_err(|refusal| format!("the daemon {daemon} would not read pane {pane}: {refusal}"))
 }
 
+pub(crate) fn find_pane(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    text: &str,
+) -> Result<zeno_core::pane_text::PaneMatches, Refusal> {
+    channel(daemon).map_err(Refusal::Declined)?.find(pane, text)
+}
+
 /// A pane's screen as its daemon captured it, encoded, and changes nothing. A round trip at the
 /// moment somebody asks, with the session let go before it, as [`read_pane`] is.
 pub(crate) fn capture_pane(

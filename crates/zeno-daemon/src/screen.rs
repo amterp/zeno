@@ -1152,6 +1152,24 @@ mod tests {
     }
 
     #[test]
+    fn searching_history_keeps_pages_compressed() {
+        let screen = Mutex::new(with_history(true));
+        let lock = || screen.lock().unwrap();
+        let before = lock().terminal().memory_usage().primary.compressed_pages;
+        // SAFETY: this mutex owns the same terminal for the duration of the search.
+        let found = unsafe {
+            zeno_vt::search::find("LINE 100", lock, |screen| {
+                (screen.terminal(), screen.oldest_row())
+            })
+        }
+        .unwrap();
+        assert!(!found.alternate);
+        assert!(found.rows.contains(&100));
+        assert!(found.rows.contains(&1000));
+        assert_eq!(lock().terminal().memory_usage().primary.compressed_pages, before);
+    }
+
+    #[test]
     fn a_compressed_pane_resizes_and_is_handed_over_as_a_raw_one_is() {
         let narrow = Grid { cols: 7, rows: 24, width_px: 0, height_px: 0 };
         let all = |screen: &Screen| page(0, 0, PAGE_BYTES, |at, n| screen.rows(at, n));

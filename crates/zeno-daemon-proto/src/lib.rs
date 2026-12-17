@@ -348,6 +348,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Rename(_)) => "pane.rename",
         Some(pane_request::Request::SetColor(_)) => "pane.set_color",
         Some(pane_request::Request::Read(_)) => "pane.read",
+        Some(pane_request::Request::Find(_)) => "pane.find",
         Some(pane_request::Request::Report(_)) => "pane.report",
         Some(pane_request::Request::Seen(_)) => "pane.seen",
         Some(pane_request::Request::Compact(_)) => "pane.compact",

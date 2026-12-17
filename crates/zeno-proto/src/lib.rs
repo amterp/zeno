@@ -136,6 +136,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadWindowFrame(_)
             | request::Payload::ReportFontFamily(_)
             | request::Payload::ReadPane(_)
+            | request::Payload::FindPane(_)
             | request::Payload::CapturePane(_)
             | request::Payload::ReadCanvas(_)
             | request::Payload::CanvasPage(_)
@@ -294,6 +295,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::QuietPane(quiet) => vec![&mut quiet.pane_id],
         Payload::SendToPane(send) => vec![&mut send.pane_id],
         Payload::ReadPane(read) => vec![&mut read.pane_id],
+        Payload::FindPane(find) => vec![&mut find.pane_id],
         Payload::CapturePane(capture) => vec![&mut capture.pane_id],
         Payload::OpenPanePort(open) => vec![&mut open.pane_id],
         Payload::ReattachPane(reattach) => vec![&mut reattach.pane_id],

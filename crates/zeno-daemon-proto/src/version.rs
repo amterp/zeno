@@ -166,6 +166,9 @@ pub const CANVASES: u32 = 17;
 /// An app can subscribe to transient HTML canvas events.
 pub const CANVAS_EVENTS: u32 = 26;
 
+/// A terminal's history can be searched by literal text.
+pub const PANE_SEARCH: u32 = 26;
+
 /// A linked daemon can end declared message waits when a sender's pane closes.
 pub const PEER_SENDER_CLOSES: u32 = 26;
 
