@@ -103,9 +103,14 @@ final class OverlayHost {
   private var announced: Set<String> = []
   private var dismissed: Set<String> = []
   private var drawn: [String: DrawnCard] = [:]
+  /// Where every card's draft is kept. A test gives each window a store of its own.
+  var draftStore = OverlayDrafts.shared
   /// What is written and picked in each card that asks, by card id. An id names one
   /// generation, so a replacement starts empty and never inherits these words.
-  private var drafts: [String: OverlayDraft] = [:]
+  private var drafts: [String: OverlayDraft] {
+    get { draftStore.byCard }
+    set { draftStore.byCard = newValue }
+  }
   /// Cards that went away holding unsent words, drawn where they were until the person copies
   /// or discards them. The core places none of them.
   private var orphans: [String: DrawnCard] = [:]
@@ -115,6 +120,8 @@ final class OverlayHost {
   private var messageShown: [String: Bool] = [:]
   private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
+  /// The send chord the cards' keycaps were drawn with.
+  private var drawnChord = ""
   private var outsideClicks: Any?
   /// Where the keyboard was before the person moved it into a card.
   private weak var keyboardBefore: NSResponder?
@@ -147,16 +154,25 @@ final class OverlayHost {
     cards = changed.cards
     wanted = changed.targets
     let ids = Set(cards.map(\.id))
+    // A card gone from this window but not ended is shown in another tab or window, and its
+    // draft waits for it there.
+    let ended = Set(changed.ended)
     for (id, card) in drawn where !ids.contains(id) {
       returnKeyboard(from: card.chrome)
       drawn[id] = nil
-      if let draft = drafts[id], draft.hasUnsent, !card.chrome.isHidden {
+      if ended.contains(id), let draft = drafts[id], draft.hasUnsent {
         keepOrphan(id, card, draft)
       } else {
         card.chrome.removeFromSuperview()
       }
     }
-    drafts = drafts.filter { ids.contains($0.key) || orphans[$0.key] != nil }
+    for id in ended where orphans[id] == nil {
+      if let draft = drafts[id], draft.hasUnsent, let model = draft.card {
+        keepOrphan(id, makeDrawn(model), draft)
+      } else {
+        drafts[id] = nil
+      }
+    }
     told = told.filter { ids.contains($0.key) }
     announced.formIntersection(ids)
     dismissed.formIntersection(ids)
@@ -340,12 +356,16 @@ final class OverlayHost {
   private func refreshCards() {
     let look = look()
     let contrast = increaseContrast()
+    // A card's keycap names the send chord, which a rebind changes with no change to the card.
+    let chord = BannerReplyField.chord(sendChord())
+    let rechorded = chord != drawnChord
+    drawnChord = chord
     for card in cards where card.hasContent {
       let target = wanted.first { $0.id == card.target }
       var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction))
       model.entered = entered == card.id
       if var existing = drawn[card.id] {
-        if existing.model != model {
+        if existing.model != model || rechorded {
           existing.model = model
           existing.hosting.rootView = content(model, card: card)
           drawn[card.id] = existing
@@ -354,20 +374,27 @@ final class OverlayHost {
         existing.chrome.increasedContrast = contrast
         continue
       }
-      let hosting = OverlayHostingView(rootView: content(model, card: card))
-      hosting.sizingOptions = [.intrinsicContentSize]
-      hosting.layer?.backgroundColor = .clear
-      hosting.onEscape = { [weak self] in self?.leaveCard() }
-      let chrome = OverlayCardChrome(content: hosting)
-      chrome.look = look
-      chrome.increasedContrast = contrast
-      chrome.isHidden = true
-      chrome.setAccessibilityElement(true)
-      chrome.setAccessibilityRole(.group)
-      chrome.setAccessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
-      view.addSubview(chrome)
-      drawn[card.id] = DrawnCard(chrome: chrome, hosting: hosting, model: model)
+      let made = makeDrawn(model)
+      made.hosting.rootView = content(model, card: card)
+      drawn[card.id] = made
     }
+  }
+
+  /// A card's chrome and hosting view, hidden until the core places it.
+  private func makeDrawn(_ model: OverlayCardModel) -> DrawnCard {
+    let hosting = OverlayHostingView(rootView: AnyView(EmptyView()))
+    hosting.sizingOptions = [.intrinsicContentSize]
+    hosting.layer?.backgroundColor = .clear
+    hosting.onEscape = { [weak self] in self?.leaveCard() }
+    let chrome = OverlayCardChrome(content: hosting)
+    chrome.look = look()
+    chrome.increasedContrast = increaseContrast()
+    chrome.isHidden = true
+    chrome.setAccessibilityElement(true)
+    chrome.setAccessibilityRole(.group)
+    chrome.setAccessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
+    view.addSubview(chrome)
+    return DrawnCard(chrome: chrome, hosting: hosting, model: model)
   }
 
   private func content(_ model: OverlayCardModel, card: Zeno_OverlayCardView) -> AnyView {
@@ -379,16 +406,16 @@ final class OverlayHost {
       link: { [weak self] url in self?.onOpenLink(url, card.daemonID) })
     return AnyView(
       OverlayCardContent(
-        model: model, actions: actions, draft: model.asks ? draft(for: id) : nil,
+        model: model, actions: actions, draft: model.asks ? draft(for: id, model) : nil,
         reply: replyActions(for: id, choices: model.choices),
         chord: BannerReplyField.chord(sendChord())
       ).inPaneLook())
   }
 
-  private func draft(for id: String) -> OverlayDraft {
-    if let draft = drafts[id] { return draft }
-    let draft = OverlayDraft()
+  private func draft(for id: String, _ model: OverlayCardModel) -> OverlayDraft {
+    let draft = drafts[id] ?? OverlayDraft()
     drafts[id] = draft
+    draft.card = model
     return draft
   }
 
@@ -449,14 +476,31 @@ final class OverlayHost {
         }), draft: draft, reply: replyActions(for: id, choices: card.model.choices)
       ).inPaneLook())
     orphans[id] = orphan
+    // Shown where it was, at the size its words now take: even a card that was folded or
+    // dismissed when it ended, or never drawn in this window, so the words are never lost
+    // unseen.
+    let size = orphan.hosting.fittingSize
+    let origin =
+      orphan.chrome.cardRect.isEmpty
+      ? CGPoint(x: view.bounds.minX + 16, y: view.bounds.minY + 16) : orphan.chrome.cardRect.origin
+    orphan.chrome.place(
+      card: CGRect(origin: origin, size: size), arrowTip: nil, side: .unspecified)
+    orphan.chrome.isHidden = false
     Core.debug("overlays.orphaned", ["card": id])
   }
 
   /// Takes an orphaned card's words away with it.
   func discardOrphan(_ id: String) {
-    guard let orphan = orphans.removeValue(forKey: id) else { return }
-    returnKeyboard(from: orphan.chrome)
-    orphan.chrome.removeFromSuperview()
+    if let orphan = orphans.removeValue(forKey: id) {
+      returnKeyboard(from: orphan.chrome)
+      orphan.chrome.removeFromSuperview()
+    } else if let card = drawn[id] {
+      // Orphaned by a stale submit while this window still lists it: hidden until the change
+      // that takes it away arrives.
+      returnKeyboard(from: card.chrome)
+      dismissed.insert(id)
+      card.chrome.isHidden = true
+    }
     drafts[id] = nil
   }
 
@@ -911,8 +955,11 @@ final class OverlayHostView: NSView {
   }
 
   override func setFrameSize(_ newSize: NSSize) {
+    let heightChanged = newSize.height != frame.height
     super.setFrameSize(newSize)
     backdrop.frame = bounds
+    // A message card's height depends on the room the window has, so they are drawn again.
+    if heightChanged { host?.messagesChanged() }
     host?.setNeedsLayout()
   }
 

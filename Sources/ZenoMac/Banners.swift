@@ -454,6 +454,9 @@ struct BannerCard: View {
   var conversation: String?
   let onLeave: () -> Void
   let endComposition: () -> Bool
+  /// How tall the message may draw before it scrolls, so that every banner in the stack fits
+  /// the window.
+  var bodyLimit: CGFloat = .infinity
   @FocusState private var focus: BannerFocus?
   @Environment(\.paneLook) private var look
 
@@ -486,7 +489,12 @@ struct BannerCard: View {
   private var content: some View {
     VStack(alignment: .leading, spacing: 6) {
       header
-      messageBody
+      ScrollView(.vertical) {
+        VStack(alignment: .leading, spacing: 6) { messageBody }
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(maxHeight: bodyLimit)
+      .fixedSize(horizontal: false, vertical: true)
       if !banner.answers.isEmpty {
         AnswerButtons(
           answers: banner.answers, picked: banner.hasPicked ? Int(banner.picked) : nil,
@@ -776,6 +784,21 @@ public final class BannerHost: MessageCards {
     }
   }
 
+  /// How tall each banner's message may draw, so that `full` banners and the summary line fit a
+  /// window `roomPt` tall: the core folds a message card that does not fit, and the one folded
+  /// would be one the person cannot reach. The rest of a banner (header, answers, reply field)
+  /// is reckoned from what it takes with a question's answers on one row.
+  static func bodyLimit(roomPt: CGFloat, full: Int, summary: Bool) -> CGFloat {
+    guard full > 0, roomPt > 0 else { return .infinity }
+    let marginsPt: CGFloat = 2 * 16
+    let gapPt: CGFloat = 8
+    let summaryPt: CGFloat = summary ? 36 + gapPt : 0
+    let restOfBannerPt: CGFloat = 130
+    let cards = CGFloat(full)
+    let each = (roomPt - marginsPt - summaryPt - gapPt * (cards - 1)) / cards
+    return max(40, (each - restOfBannerPt).rounded(.down))
+  }
+
   /// Draws the board's banners again now.
   func changed() {
     if board.banners.isEmpty { expanded = false }
@@ -788,6 +811,9 @@ public final class BannerHost: MessageCards {
   var messageCards: [MessageCard] {
     let layout = BannerStackModel.layout(
       banners: board.banners, others: board.folded, keeps: board.keeps, expanded: expanded)
+    let bodyLimit = Self.bodyLimit(
+      roomPt: overlays?.view.bounds.height ?? 0, full: layout.full.count,
+      summary: layout.summary != nil)
     var cards = layout.full.map { banner in
       MessageCard(
         id: Self.id(of: banner),
@@ -797,7 +823,8 @@ public final class BannerHost: MessageCards {
             banner: banner, board: board, author: identify(banner.author),
             conversation: conversationName(banner.daemonID, banner.group),
             onLeave: { [weak self] in self?.onLeave?() },
-            endComposition: { [weak self] in self?.endComposition() ?? false }
+            endComposition: { [weak self] in self?.endComposition() ?? false },
+            bodyLimit: bodyLimit
           )
           .environment(
             \.openURL,

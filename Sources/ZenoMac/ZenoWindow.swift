@@ -883,6 +883,7 @@ public final class ZenoWindow: NSObject {
     for chrome in surfaces.chromes {
       (chrome.content as? ConversationPaneView)?.host.take(bindings: bindings)
     }
+    overlays.refresh()
   }
 
   /// Every divider on screen.

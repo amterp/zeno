@@ -105,6 +105,27 @@ fn a_message_stack_moves_to_the_corner_the_config_names() {
 }
 
 #[test]
+fn a_card_whose_generation_ends_is_named_to_the_window_that_drew_it() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(
+        1,
+        vec![publication("blocked", 1, &guide(None)), publication("build", 2, &guide(None))],
+    );
+    until_changed(|changed| changed.cards.len() == 2);
+
+    let replaced = publication("blocked", 3, &guide(None));
+    stream_change(1, 2, daemon_proto::overlay_stream::Change::Upsert(Box::new(replaced)));
+    let changed = until_changed(|changed| !changed.ended.is_empty());
+    assert_eq!(changed.ended, [card_id(1)], "the live card is not ended");
+    assert!(changed.cards.iter().any(|card| card.id == card_id(3)));
+
+    let withdrawn = daemon_proto::OverlayWithdrawn { generation: 2, ..Default::default() };
+    stream_change(1, 3, daemon_proto::overlay_stream::Change::Withdrawn(withdrawn));
+    let changed = until_changed(|changed| changed.ended == [card_id(2)]);
+    assert_eq!(changed.cards.len(), 1);
+}
+
+#[test]
 fn a_card_naming_a_daemon_by_an_identity_learned_later_shows_once_it_is_learned() {
     let (_turn, _daemon) = window_on_one_pane();
     let mut named = guide(None);
@@ -444,6 +465,14 @@ fn snapshot(epoch: u64, publications: Vec<daemon_proto::OverlayPublication>) {
                 daemon_proto::OverlaySnapshot { publications },
             )),
         },
+    );
+}
+
+fn stream_change(epoch: u64, sequence: u64, change: daemon_proto::overlay_stream::Change) {
+    zeno::testing::overlay_stream(
+        "local",
+        INSTANCE,
+        daemon_proto::OverlayStream { stream_epoch: epoch, sequence, change: Some(change) },
     );
 }
 

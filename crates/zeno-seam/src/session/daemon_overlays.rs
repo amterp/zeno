@@ -11,14 +11,16 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use zeno_core::composition::DaemonId;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_daemon_client::control::Pending;
 use zeno_daemon_client::follow::{Connection, OverlayNotify};
 use zeno_daemon_proto as daemon_proto;
 
-use super::overlays::{self, DaemonOverlays};
+use super::overlays::{self, DaemonOverlays, Unsettled};
 
 static FOLLOWED: LazyLock<Mutex<Followed>> = LazyLock::new(|| Mutex::new(Followed::default()));
 
@@ -51,13 +53,56 @@ impl DaemonOverlays for Link {
     }
 
     fn report(&self, daemon: &DaemonId, report: daemon_proto::ReportOverlay) {
-        match connection(daemon).and_then(|connection| connection.control()) {
-            Some(control) => drop(control.report_overlay(report)),
-            None => log::info(
-                "overlay.report.unconnected",
-                fields! { "daemon" => daemon.to_string(), "generation" => report.generation },
-            ),
+        let submitted = if let Some(daemon_proto::report_overlay::Report::Submitted(submitted)) =
+            &report.report
+        {
+            Some((report.generation, submitted.submission.clone()))
+        } else {
+            None
+        };
+        if let Some(control) = connection(daemon).and_then(|connection| connection.control()) {
+            let pending = control.report_overlay(report);
+            if let Some((generation, submission)) = submitted {
+                settle_submission(daemon.clone(), generation, submission, pending);
+            }
+            return;
         }
+        log::info(
+            "overlay.report.unconnected",
+            fields! { "daemon" => daemon.to_string(), "generation" => report.generation },
+        );
+        if let Some((generation, submission)) = submitted {
+            overlays::submission_unsettled(
+                daemon,
+                generation,
+                &submission,
+                Unsettled::Uncertain("Zeno is not connected to the machine that asked"),
+            );
+        }
+    }
+}
+
+/// How long the daemon has to answer a submission before the person is told it may not have
+/// arrived.
+const SUBMISSION_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Waits off the main thread for the daemon's answer to a submission. The stream carries every
+/// receipt for a submission the daemon took, so only a refusal, or no answer at all, is for this
+/// thread to tell the window.
+fn settle_submission(daemon: DaemonId, generation: u64, submission: String, pending: Pending) {
+    let named = format!("zeno-overlay-submit-{generation}");
+    let spawned = thread::Builder::new().name(named).spawn(move || {
+        let unsettled = match pending.wait(SUBMISSION_PATIENCE) {
+            Ok(answer) if answer.outcome() == daemon_proto::Outcome::Refused => {
+                Unsettled::Refused(answer.reason)
+            }
+            Ok(_) => return,
+            Err(_) => Unsettled::Uncertain("the machine that asked did not answer"),
+        };
+        overlays::submission_unsettled(&daemon, generation, &submission, unsettled);
+    });
+    if let Err(error) = spawned {
+        log::warn("overlay.submit.unwatched", fields! { "error" => error.to_string() });
     }
 }
 

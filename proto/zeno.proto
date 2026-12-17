@@ -5661,6 +5661,10 @@ message OverlaysChanged {
   // The targets the shell reports geometry for, and no others.
   repeated OverlayTarget targets = 2;
   repeated OverlayCardView cards = 3;
+  // Cards this window drew last whose generation has since ended, so words written in one are
+  // offered to copy or discard. A card missing from `cards` but not named here is still live,
+  // shown in another tab or window, and the shell keeps its draft.
+  repeated string ended = 4;
 }
 
 // Something a card points at or sits inside.

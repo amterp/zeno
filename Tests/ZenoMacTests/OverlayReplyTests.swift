@@ -41,6 +41,7 @@ final class OverlayTestWindow: OverlayTargets {
       Core.Binding(action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true)
     }
     host.copy = { [unowned self] in copied.append($0) }
+    host.draftStore = OverlayDrafts()
     host.requests = OverlayRequests(
       layout: { [unowned self] request in
         asked.append(request)
@@ -131,11 +132,12 @@ func aQuestionCard(_ id: String = "7.3@local", generation: UInt64 = 3, answerabl
   return card
 }
 
-func overlaysChanged(revision: UInt64 = 1, _ cards: Zeno_OverlayCardView...)
-  -> Zeno_OverlaysChanged
-{
+func overlaysChanged(
+  revision: UInt64 = 1, ended: [String] = [], _ cards: Zeno_OverlayCardView...
+) -> Zeno_OverlaysChanged {
   var changed = Zeno_OverlaysChanged()
   changed.revision = revision
+  changed.ended = ended
   var window = Zeno_OverlayTarget()
   window.id = "window"
   changed.targets = cards.isEmpty ? [] : [window]
@@ -208,6 +210,17 @@ struct OverlayDraftTests {
     let edited = try #require(draft.beginSubmit())
     #expect(edited.submission == "s2")
     #expect(edited.text == "for now, and later" && edited.choice == "keep")
+  }
+
+  @Test("a retry with canonically equivalent but different bytes is a new submission")
+  func retryIdentityIsTheBytes() throws {
+    let draft = draft()
+    draft.text = "caf\u{E9}"
+    _ = draft.beginSubmit()
+    draft.receive(.refused, submission: "s1", reason: "busy")
+    draft.text = "cafe\u{301}"
+    #expect(draft.text == "caf\u{E9}", "Swift takes the two as equal")
+    #expect(try #require(draft.beginSubmit()).submission == "s2")
   }
 
   @Test("delivery clears the draft, and a receipt for another submission changes nothing")
@@ -306,6 +319,10 @@ struct OverlayReplyTests {
     fixture.host.submit("7.3@local")
     #expect(draft.delivery == .orphaned)
     #expect(draft.text == "too late")
+
+    fixture.host.discardOrphan("7.3@local")
+    #expect(fixture.host.draftFor("7.3@local") == nil, "Discard kept the words")
+    #expect(fixture.host.chrome(for: "7.3@local")?.isHidden == true)
   }
 
   @Test("a card withdrawn with unsent words stays to be copied or discarded, never handed on")
@@ -317,11 +334,15 @@ struct OverlayReplyTests {
     let rect = chrome.cardRect
 
     // The publisher replaces the card: a new generation under the same key.
-    fixture.host.apply(overlaysChanged(revision: 2, aQuestionCard("7.4@local", generation: 4)))
+    fixture.host.apply(
+      overlaysChanged(
+        revision: 2, ended: ["7.3@local"], aQuestionCard("7.4@local", generation: 4)))
     fixture.host.layoutNow()
     #expect(fixture.host.orphanIDs == ["7.3@local"])
     #expect(draft.delivery == .orphaned)
-    #expect(fixture.host.chrome(for: "7.3@local")?.cardRect == rect, "it stays where it was")
+    #expect(
+      fixture.host.chrome(for: "7.3@local")?.cardRect.origin == rect.origin,
+      "it stays where it was")
     #expect(fixture.host.chrome(for: "7.3@local")?.isHidden == false)
     let fresh = try #require(fixture.host.draftFor("7.4@local"))
     #expect(fresh.text.isEmpty, "the new generation inherited the old words")
@@ -340,9 +361,61 @@ struct OverlayReplyTests {
   func withdrawnEmptyCardGoes() throws {
     let fixture = OverlayTestWindow()
     _ = try shown(fixture, aQuestionCard())
-    fixture.host.apply(overlaysChanged(revision: 2))
+    fixture.host.apply(overlaysChanged(revision: 2, ended: ["7.3@local"]))
     #expect(fixture.host.orphanIDs.isEmpty)
     #expect(fixture.host.chrome(for: "7.3@local") == nil)
+    #expect(fixture.host.draftFor("7.3@local") == nil)
+  }
+
+  @Test("a card that only leaves the window, for another tab, keeps its draft for its return")
+  func aCardAwayKeepsItsDraft() throws {
+    let fixture = OverlayTestWindow()
+    let draft = try shown(fixture, aQuestionCard())
+    draft.text = "half a thought"
+    fixture.host.apply(overlaysChanged(revision: 2))
+    #expect(fixture.host.orphanIDs.isEmpty, "a live card was orphaned")
+    #expect(fixture.host.chrome(for: "7.3@local") == nil)
+
+    let back = try shown(fixture, aQuestionCard())
+    #expect(back === draft)
+    #expect(back.text == "half a thought" && back.delivery == .editing)
+  }
+
+  @Test("a card moved to another window takes its draft along")
+  func aCardMovedTakesItsDraft() throws {
+    let first = OverlayTestWindow()
+    let second = OverlayTestWindow()
+    second.host.draftStore = first.host.draftStore
+    let draft = try shown(first, aQuestionCard())
+    draft.toggle("clear")
+    first.host.apply(overlaysChanged(revision: 2))
+    let moved = try shown(second, aQuestionCard())
+    #expect(moved === draft && moved.pick == "clear")
+  }
+
+  @Test("a dismissed card with unsent words is offered to copy once it ends")
+  func aDismissedCardKeepsItsWords() throws {
+    let fixture = OverlayTestWindow()
+    let draft = try shown(fixture, aQuestionCard())
+    draft.text = "a long note"
+    fixture.host.pressDismiss("7.3@local")
+    #expect(fixture.host.chrome(for: "7.3@local")?.isHidden == true)
+    fixture.host.apply(overlaysChanged(revision: 2, ended: ["7.3@local"]))
+    #expect(fixture.host.orphanIDs == ["7.3@local"])
+    #expect(fixture.host.chrome(for: "7.3@local")?.isHidden == false)
+  }
+
+  @Test("a card that ends while away from the window is offered back with its words")
+  func aCardEndingAwayIsOfferedBack() throws {
+    let fixture = OverlayTestWindow()
+    let draft = try shown(fixture, aQuestionCard())
+    draft.text = "half a thought"
+    fixture.host.apply(overlaysChanged(revision: 2))
+    fixture.host.apply(overlaysChanged(revision: 3, ended: ["7.3@local"]))
+    #expect(fixture.host.orphanIDs == ["7.3@local"])
+    let chrome = try #require(fixture.host.chrome(for: "7.3@local"))
+    #expect(!chrome.isHidden && !chrome.cardRect.isEmpty)
+    #expect(draft.delivery == .orphaned)
   }
 
   @Test("a card withdrawn while its submit is pending orphans the words")
@@ -351,7 +424,7 @@ struct OverlayReplyTests {
     let draft = try shown(fixture, aQuestionCard())
     draft.toggle("keep")
     fixture.host.submit("7.3@local")
-    fixture.host.apply(overlaysChanged(revision: 2))
+    fixture.host.apply(overlaysChanged(revision: 2, ended: ["7.3@local"]))
     #expect(draft.delivery == .orphaned)
     #expect(fixture.host.orphanIDs == ["7.3@local"])
   }
@@ -471,6 +544,30 @@ struct MessageCardTests {
     fixture.host.layoutNow()
     #expect(fixture.window.firstResponder === fixture.typing)
     #expect(!banners.holdsKeyboard)
+  }
+
+  @Test("long banners scroll their messages so that every one drawn in full fits a short window")
+  func longBannersFitAShortWindow() throws {
+    func long(_ group: String, seq: UInt64) -> Zeno_Banner {
+      var banner = aBanner(group, seq: seq)
+      banner.body = (1...30).map { line in
+        var paragraph = Zeno_MarkdownBlock()
+        var run = Zeno_MarkdownRun()
+        run.text = "Line \(line) of a long message about the build."
+        paragraph.paragraph.runs = [run]
+        return paragraph
+      }
+      return banner
+    }
+    let (fixture, banners, _) = messageWindow(long("a", seq: 1), long("b", seq: 2))
+    banners.board.setReply("keeps it in full", for: long("b", seq: 2))
+    banners.changed()
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 480))
+    fixture.host.layoutNow()
+    let request = try #require(fixture.asked.last)
+    #expect(request.messageCards == ["msg.local/a#1", "msg.local/b#2"])
+    let stacked = request.measured.map(\.heightPt).reduce(0, +) + 8
+    #expect(stacked <= 480 - 2 * 16, "the stack is \(stacked) points tall")
   }
 
   @Test("the folded line's Show draws every banner in full")

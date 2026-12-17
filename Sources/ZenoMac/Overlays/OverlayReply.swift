@@ -24,7 +24,18 @@ final class OverlayDraft: ObservableObject {
   struct Payload: Equatable {
     var choice: String?
     var text: String?
+
+    /// Byte for byte, as the daemon compares a retry with what it was first sent: Swift's own
+    /// String equality takes canonically equivalent text, "é" and "e" with a combining accent,
+    /// as equal, and a retry of either would reuse the other's id.
+    static func == (a: Payload, b: Payload) -> Bool {
+      a.choice.map { Array($0.utf8) } == b.choice.map { Array($0.utf8) }
+        && a.text.map { Array($0.utf8) } == b.text.map { Array($0.utf8) }
+    }
   }
+
+  /// The card as it was last drawn, to draw its words again should it end somewhere else.
+  var card: OverlayCardModel?
 
   /// The words, which cannot change while a submission of them is pending or orphaned.
   var text: String {
@@ -109,6 +120,14 @@ final class OverlayDraft: ObservableObject {
     let picked = pick.flatMap { id in choices.first { $0.id == id }?.label }
     return [picked, text.isEmpty ? nil : text].compactMap { $0 }.joined(separator: "\n\n")
   }
+}
+
+/// Every card's draft, by card id, for the whole app. A card in a tab switched away from, or in
+/// a tab moved to another window, is still live, and what was written in it waits for it there.
+@MainActor
+final class OverlayDrafts {
+  static let shared = OverlayDrafts()
+  var byCard: [String: OverlayDraft] = [:]
 }
 
 /// What a card's reply area asks of its host.

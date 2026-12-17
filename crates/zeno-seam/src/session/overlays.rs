@@ -79,6 +79,8 @@ struct Overlays {
     closed_with_window: HashSet<CardId>,
     /// The name this app attached each daemon under, by the identity its overlays name it by.
     identities: BTreeMap<String, DaemonId>,
+    /// The window that last drew each live card, which is told when its generation ends.
+    last_window: HashMap<CardId, String>,
     link: Option<Arc<dyn DaemonOverlays>>,
 }
 
@@ -546,10 +548,25 @@ fn settle(overlays: &mut Overlays, places: &Places) -> (Vec<Event>, Reports) {
     for (handle, link) in &overlays.links {
         drawn.entry(link.window.clone()).or_default().push(drawn_from_link(handle, link));
     }
+    let mut ended: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let board = &overlays.board;
+    overlays.last_window.retain(|card, window| {
+        let live = board.publication(card).is_some();
+        if !live {
+            ended.entry(window.clone()).or_default().push(card.to_string());
+        }
+        live
+    });
+    for (window, cards) in &drawn {
+        for card in cards.iter().filter_map(|drawn| drawn.card.clone()) {
+            overlays.last_window.insert(card, window.clone());
+        }
+    }
     let names: BTreeSet<String> = drawn.keys().chain(overlays.windows.keys()).cloned().collect();
     let mut events = Vec::new();
     for window in names {
         let cards = drawn.remove(&window).unwrap_or_default();
+        let ended = ended.remove(&window).unwrap_or_default();
         for card in &cards {
             if let (Some(id), Some(_), false) = (&card.card, &card.observe, card.answerable) {
                 // Another app answers this generation, so only that app may credit it.
@@ -574,13 +591,14 @@ fn settle(overlays: &mut Overlays, places: &Places) -> (Vec<Event>, Reports) {
         shown.cards = cards;
         let mut unrevised = shown.sent.clone();
         unrevised.revision = 0;
-        if unrevised == message {
+        if unrevised == message && ended.is_empty() {
             continue;
         }
         shown.revision += 1;
         let mut message = message;
         message.revision = shown.revision;
         shown.sent = message.clone();
+        message.ended = ended;
         log::info(
             "overlay.changed",
             fields! {
@@ -678,7 +696,7 @@ fn changed_message(overlays: &Overlays, cards: &[Drawn]) -> proto::OverlaysChang
             observing: drawn.card.as_ref().is_some_and(|id| overlays.observer.is_observing(id)),
         });
     }
-    proto::OverlaysChanged { revision: 0, targets, cards: views }
+    proto::OverlaysChanged { revision: 0, targets, cards: views, ended: Vec::new() }
 }
 
 fn target_message(target: &TargetRef) -> proto::OverlayTarget {
@@ -1278,6 +1296,53 @@ fn suspend_reason(because: proto::OverlayVisibility) -> daemon_proto::OverlaySus
             daemon_proto::OverlaySuspendReason::Hidden
         }
     }
+}
+
+/// A submission the daemon never took in, so no receipt for it will come on the stream.
+pub(crate) enum Unsettled {
+    Refused(String),
+    Uncertain(&'static str),
+}
+
+/// Tells the window holding `daemon`'s card of `generation` that its submission was refused, or
+/// may not have arrived, so the draft is not left waiting.
+pub(crate) fn submission_unsettled(
+    daemon: &DaemonId,
+    generation: u64,
+    submission: &str,
+    unsettled: Unsettled,
+) {
+    let held = {
+        let overlays = poison::lock(&OVERLAYS, "overlays");
+        overlays.windows.iter().find_map(|(window, shown)| {
+            shown.cards.iter().find_map(|drawn| {
+                let card = drawn.card.as_ref()?;
+                (card.daemon == daemon.as_str() && card.generation == generation)
+                    .then(|| (window.clone(), drawn.id.clone()))
+            })
+        })
+    };
+    let Some((window, card)) = held else { return };
+    let (state, reason) = match unsettled {
+        Unsettled::Refused(reason) => (proto::OverlaySubmissionState::Refused, reason),
+        Unsettled::Uncertain(reason) => {
+            (proto::OverlaySubmissionState::Uncertain, reason.to_string())
+        }
+    };
+    log::info(
+        "overlay.submission.unsettled",
+        fields! { "window" => window.clone(), "card" => card.clone(), "state" => state.as_str_name() },
+    );
+    ffi::emit(
+        &Event::new(event::Payload::OverlaySubmissionChanged(proto::OverlaySubmissionChanged {
+            card,
+            generation,
+            submission: submission.to_string(),
+            state: state.into(),
+            reason,
+        }))
+        .for_window(window),
+    );
 }
 
 /// A submission's final receipt, for the window that sent it.
