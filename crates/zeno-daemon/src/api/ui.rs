@@ -41,6 +41,7 @@ pub(super) fn handle(
                         &draft,
                         scope,
                         crate::clock::now_ms(),
+                        false,
                     )
                 })
                 .map(|accepted| {

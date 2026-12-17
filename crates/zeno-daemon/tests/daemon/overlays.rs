@@ -359,3 +359,53 @@ fn pinned_previews_are_filtered_in_live_updates_and_snapshots() {
     check(subscribe(&mut old, Features::NONE, true).plugin_actions.unwrap(), false);
     check(subscribe(&mut current, RUNTIME, true).plugin_actions.unwrap(), true);
 }
+
+#[test]
+fn plugin_ui_limits_apply_from_the_next_push_and_only_a_person_keeps_a_spotlight() {
+    let daemon = daemon();
+    let mut workstation = daemon.connect();
+    let mut app = daemon.connect();
+    subscribe(&mut app, RUNTIME, true);
+    follow(&mut app, true);
+    let push = |workstation: &mut Control, plugin_ui: &str| {
+        let set = proto::session_request::SetPlugins {
+            settings_json: format!(r#"{{ "plugin_ui": {plugin_ui} }}"#),
+            ..Default::default()
+        };
+        let asked = workstation.ask(session(proto::session_request::Request::SetPlugins(set)));
+        assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    };
+    let spotlight = || proto::OverlaySpec {
+        emphasis: proto::OverlayEmphasis::Spotlight.into(),
+        ..spec("Look here")
+    };
+    let emphasis = |app: &mut Control| match stream(app).change {
+        Some(Change::Upsert(card)) => card.spec.unwrap().emphasis(),
+        other => panic!("expected an upsert, got {other:?}"),
+    };
+
+    push(&mut workstation, r#"{ "max_overlays_per_publisher": 1, "allow_spotlight": false }"#);
+    let mut client = daemon.connect();
+    accepted(&mut client, put("one", spotlight()));
+    assert_eq!(emphasis(&mut app), proto::OverlayEmphasis::None, "spotlights are turned off");
+    rejected(&mut client, put("two", spec("Two")), proto::OverlayRejection::Limit);
+
+    push(&mut workstation, r#"{ "max_overlays_per_publisher": 2 }"#);
+    accepted(&mut client, put("two", spotlight()));
+    assert_eq!(
+        emphasis(&mut app),
+        proto::OverlayEmphasis::Ring,
+        "a client answering nobody gets a ring in place of a spotlight"
+    );
+    rejected(&mut client, put("three", spec("Three")), proto::OverlayRejection::Limit);
+
+    push(&mut workstation, r#"{ "max_card_bytes": 1 }"#);
+    let mut clamped = daemon.connect();
+    accepted(&mut clamped, put("held", spec("Held to the least the config allows")));
+    // Past the 256 bytes it is clamped to, and well inside the default.
+    let mut long = spec("Long");
+    long.card.as_mut().expect("spec has a card").body = Some(proto::OverlayBody {
+        content: Some(proto::overlay_body::Content::Text("x".repeat(300))),
+    });
+    rejected(&mut clamped, put("past", long), proto::OverlayRejection::Limit);
+}

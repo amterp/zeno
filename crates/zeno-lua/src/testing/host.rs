@@ -426,12 +426,13 @@ impl Host for RecordingHost {
         workstation: bool,
         key: &str,
         draft: Draft,
+        by_person: bool,
     ) -> Result<(u64, String), Rejection> {
         let mut recorded = self.recorded();
         let daemon = recorded.world.machine.daemon.clone();
         let scope =
             if workstation { Scope::Workstation } else { Scope::Remote { daemon: &daemon } };
-        recorded.overlays.put(owner, scope, key, draft, self.clock.now_ms())
+        recorded.overlays.put(owner, scope, key, draft, self.clock.now_ms(), by_person)
     }
 
     fn remove_overlay(&self, owner: &Owner, key: &str) {

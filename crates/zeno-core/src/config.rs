@@ -1404,12 +1404,23 @@ fn directory_path(path: &str) -> &str {
 }
 
 pub const MAX_SPAWNS_KEY: &str = "max_spawns";
+/// Where the pushed plugin settings carry `[plugin_ui]`.
+pub const PLUGIN_UI_KEY: &str = "plugin_ui";
 
 /// The plugin settings and spawn cap as [`Panes::plugin_settings`] holds them.
 fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut placed = serde_json::Map::new();
     if let Some(lua) = read_lua(root)? {
         placed.insert("lua".to_string(), lua);
+    }
+    // Each daemon enforces `[plugin_ui]` on what its plugins and clients publish, so it travels
+    // with the plugin settings, which an app pushes again whenever they change.
+    if let Some(block) = block(root, "plugin_ui", &PLUGIN_UI_KEYS)? {
+        let limits = read_plugin_ui(Some(&block))?;
+        placed.insert(
+            PLUGIN_UI_KEY.to_string(),
+            serde_json::to_value(limits).map_err(|error| error.to_string())?,
+        );
     }
     if let Some(value) = root
         .get("plugins")

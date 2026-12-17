@@ -420,6 +420,15 @@ pub(crate) struct OverlaySubmission {
     pub(crate) id: String,
 }
 
+/// Who caused what a plugin's listeners are hearing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hearing {
+    /// The person, through one of the plugin's cards: a button they pressed, an answer they
+    /// sent, or an effect they produced.
+    Person,
+    Other,
+}
+
 /// Everything one plugin holds that its Lua functions reach.
 pub(crate) struct State {
     pub(crate) phase: Phase,
@@ -474,6 +483,8 @@ pub(crate) struct State {
     pub(crate) told_but_for_stopped: Vec<(String, u64)>,
     /// Set while a handler that may ask the person runs.
     pub(crate) suspending: Option<Suspending>,
+    /// Who caused what the listeners running now are hearing.
+    pub(crate) hearing: Hearing,
     /// What `zeno.emit` queued for the other plugins.
     pub(crate) emitted: Vec<Observation>,
 }
@@ -506,6 +517,7 @@ impl Shared {
         let state = State {
             phase: Phase::Idle,
             overlay_submission: None,
+            hearing: Hearing::Other,
             listeners: Vec::new(),
             watches: Vec::new(),
             running_watch: None,
@@ -737,6 +749,7 @@ pub(crate) struct Suspending {
     pub(crate) room: bool,
     /// Whether a window is there to show the person a question.
     pub(crate) may_ask: bool,
+    pub(crate) caller: crate::runtime::Caller,
     pub(crate) pane: Option<String>,
     pub(crate) asked: Option<Asks>,
     /// The operation and the submission whose ending the handler waits for.
@@ -2450,12 +2463,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let Ok(draft) = serde_json::from_value(spec) else {
                 return Ok((None, "invalid".to_string()));
             };
+            let by_person = {
+                let state = this.state();
+                state.hearing == Hearing::Person
+                    || state
+                        .suspending
+                        .as_ref()
+                        .is_some_and(|handler| handler.may_ask && handler.caller.is_gesture())
+            };
             Ok(
                 match this.env.host().put_overlay(
                     &this.overlay_owner,
                     this.workstation,
                     &key,
                     draft,
+                    by_person,
                 ) {
                     Ok((generation, handle)) => (Some(generation), handle),
                     Err(error) => (None, error.code.name().to_string()),

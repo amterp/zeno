@@ -419,6 +419,7 @@ fn place_pushed_settings(
     let home = shared.lock().home().to_path_buf();
     let placed = pushed.placed(&home, physical);
     shared.lock().set_pushed_plugin_settings(placed);
+    poison::lock(&shared.overlays, "daemon.overlays").configure(pushed.overlay_limits());
 }
 
 fn machine_of(shared: &Weak<Shared>) -> Machine {

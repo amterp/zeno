@@ -78,6 +78,7 @@ impl Host for DaemonHost {
         workstation: bool,
         key: &str,
         mut draft: zeno_core::overlay::Draft,
+        by_person: bool,
     ) -> Result<(u64, String), zeno_core::overlay::Rejection> {
         let shared = self.shared.upgrade().ok_or_else(overlay_stopped)?;
         let session = shared.lock();
@@ -97,6 +98,7 @@ impl Host for DaemonHost {
             &draft,
             scope,
             self.clock.now_ms(),
+            by_person,
         )?;
         shared.plugins.feed().overlays_changed();
         Ok((accepted.generation, accepted.handle))

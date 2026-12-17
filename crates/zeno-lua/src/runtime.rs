@@ -327,6 +327,12 @@ impl Caller {
             Caller::Link => "link",
         }
     }
+
+    /// Whether the call is a person's own gesture at a window: a key, the omni bar or a
+    /// clicked link. A canvas's page can call an action with nobody touching anything.
+    pub fn is_gesture(self) -> bool {
+        matches!(self, Caller::Omni | Caller::Key | Caller::Link)
+    }
 }
 
 /// How a run of an action or a command stands: finished, or suspended.
@@ -2178,13 +2184,22 @@ impl Runtime {
         }
         .only_for(shared.identity());
         observation.body = notice.to_json().as_object().cloned().unwrap_or_default();
+        shared.state().hearing = match &notice {
+            Notice::Overlay(feedback) if feedback.signal.is_by_person() => plugin::Hearing::Person,
+            _ => plugin::Hearing::Other,
+        };
         let Notice::Overlay(Feedback {
             key,
             generation,
             signal: Signal::Submitted { submission, .. },
         }) = notice
         else {
-            self.deliver(observation);
+            // Only the listeners answer the person: a watch one of them calls for runs after.
+            let resynced = self.run_listeners(vec![observation]);
+            shared.state().hearing = plugin::Hearing::Other;
+            if let Some(resynced) = resynced {
+                self.finish_delivery(resynced);
+            }
             return;
         };
 
@@ -2192,6 +2207,7 @@ impl Runtime {
             Some(plugin::OverlaySubmission { key, generation, id: submission });
         self.world.take();
         let delivered = self.deliver_now(&observation);
+        shared.state().hearing = plugin::Hearing::Other;
         let pending = shared.state().overlay_submission.take();
         if let Some(submission) = pending {
             let refused =
@@ -2215,9 +2231,17 @@ impl Runtime {
     /// Takes what one change produced as one delivery: the listeners of each observation run in
     /// order, and then each watch runs once for each pane any of them called for.
     pub fn deliver_batch(&mut self, observations: Vec<Observation>) {
+        if let Some(resynced) = self.run_listeners(observations) {
+            self.finish_delivery(resynced);
+        }
+    }
+
+    /// Runs the listeners of each observation, and says whether one was a resync. None when
+    /// the runtime is quiesced and holds them for later.
+    fn run_listeners(&mut self, observations: Vec<Observation>) -> Option<bool> {
         if self.quiesced {
             self.held.push_back(observations);
-            return;
+            return None;
         }
         self.world.take();
         self.linked_batch = self.prepare_linked_batch(&observations);
@@ -2233,6 +2257,11 @@ impl Runtime {
             self.resume_awaiting(&observation, ended.as_ref());
             resynced |= observation.kind == Kind::Resync;
         }
+        Some(resynced)
+    }
+
+    /// What follows the listeners of one delivery: the watches they called for.
+    fn finish_delivery(&mut self, resynced: bool) {
         // What a feed dropped may have held an answer, which nothing else would tell again
         // before the next load.
         if resynced {
@@ -4269,6 +4298,7 @@ impl Runtime {
                 running.call.command_pane.clone().or_else(|| running.call.pane.clone())
             }),
             terminal_link: running.call.link.is_some(),
+            caller: running.call.caller,
             asked: None,
             awaited: None,
             exec: None,

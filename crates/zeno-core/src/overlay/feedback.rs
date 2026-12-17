@@ -68,6 +68,19 @@ impl Signal {
         }
     }
 
+    /// Whether the person at a window caused it: a button they pressed there, an answer they
+    /// sent, or an effect they produced that the card observed.
+    pub fn is_by_person(&self) -> bool {
+        match self {
+            Signal::Button { origin, .. } => *origin == Origin::Window,
+            Signal::Submitted { .. } | Signal::Applied { .. } => true,
+            Signal::Visible { .. }
+            | Signal::Suspended { .. }
+            | Signal::Dismissed
+            | Signal::Ended { .. } => false,
+        }
+    }
+
     /// Whether the signal retires its generation, which happens before it is delivered.
     pub fn is_terminal(&self) -> bool {
         matches!(self, Signal::Dismissed | Signal::Ended { .. })

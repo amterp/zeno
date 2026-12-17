@@ -148,6 +148,19 @@ pub fn validate_key(key: &str) -> Result<(), Rejection> {
     }
 }
 
+/// The emphasis a publication is given for the one it asked for. A spotlight dims everything but
+/// its target, so it is kept only for a publisher answering the person at a window - running an
+/// interactive action, or pressing one of its card's buttons - and only while `[plugin_ui]`
+/// allows spotlights. Otherwise it is a ring around the target, or nothing at all once
+/// spotlights are turned off, since `allow_spotlight = false` draws no ring in their place.
+pub fn granted_emphasis(asked: Emphasis, limits: &Limits, by_person: bool) -> Emphasis {
+    match asked {
+        Emphasis::Spotlight if !limits.allow_spotlight => Emphasis::None,
+        Emphasis::Spotlight if !by_person => Emphasis::Ring,
+        asked => asked,
+    }
+}
+
 /// Validates `draft` for publication under `key`.
 pub fn validate(key: &str, draft: &Draft, context: &Context<'_>) -> Result<OverlaySpec, Rejection> {
     validate_key(key)?;

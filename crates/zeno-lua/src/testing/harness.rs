@@ -1431,6 +1431,76 @@ mod overlay_tests {
     use zeno_core::overlay::{Delivery, Features};
 
     #[test]
+    fn a_spotlight_is_kept_only_while_the_plugin_answers_a_persons_gesture() {
+        let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
+        let source = PluginSource::in_memory(
+            manifest,
+            &[(
+                "init.lua",
+                r#"
+                local function spot(key)
+                    assert(ui.overlay(key, {
+                        window = "window-1", at = { role = "window", position = "top_right" },
+                        emphasis = "spotlight",
+                        card = { title = key, actions = { { id = "next", label = "Next" } } },
+                    }))
+                end
+                local asked = false
+                local later = zeno.watch({ "pane.state" }, function()
+                    if asked then spot("from_watch") end
+                end)
+                local runs = 0
+                zeno.action("guide", { title = "Guide" }, function()
+                    runs = runs + 1
+                    spot("run" .. runs)
+                end)
+                zeno.on("ui.feedback", function(e)
+                    if e.button ~= "next" then return end
+                    spot("next")
+                    asked = true
+                    later:run()
+                end)
+            "#,
+            )],
+            Layer::Local,
+        )
+        .unwrap();
+        let mut harness = Harness::new(&source).unwrap();
+        harness.host.recorded().overlays.features = Some(Features::all());
+        let emphasis = |harness: &Harness, key: &str| {
+            let cards = harness.overlays();
+            let card = cards.iter().find(|card| card["key"] == key);
+            card.map(|card| card["spec"]["emphasis"].clone())
+        };
+        let run = |harness: &mut Harness, caller: Caller| {
+            let id = format!("{}.guide", harness.source.id());
+            let call = Call { interactive: true, ..Call::from(caller) };
+            let ran = harness.runtime.start_action(&id, &call);
+            harness.settle();
+            assert!(matches!(&ran, Ran::Done(outcome) if outcome.exit == 0), "{ran:?}");
+        };
+
+        run(&mut harness, Caller::Key);
+        assert_eq!(emphasis(&harness, "run1"), Some("spotlight".into()));
+        run(&mut harness, Caller::Canvas);
+        assert_eq!(
+            emphasis(&harness, "run2"),
+            Some("ring".into()),
+            "a canvas's page can run an action with nobody touching anything"
+        );
+        harness.run_action("guide", JsonMap::new(), None).unwrap();
+        assert_eq!(emphasis(&harness, "run3"), Some("ring".into()));
+
+        harness.overlay_action("run1", "next").unwrap();
+        assert_eq!(emphasis(&harness, "next"), Some("spotlight".into()));
+        assert_eq!(
+            emphasis(&harness, "from_watch"),
+            Some("ring".into()),
+            "a watch the listener asked for runs after the listener, answering nobody"
+        );
+    }
+
+    #[test]
     fn a_submitted_handler_that_removes_its_card_acknowledges_delivery_first() {
         let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
         let source = PluginSource::in_memory(

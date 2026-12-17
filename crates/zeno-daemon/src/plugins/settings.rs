@@ -39,6 +39,9 @@ pub(crate) struct Pushed {
     /// `[lua]`: the budgets every plugin runs under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lua: Option<Lua>,
+    /// `[plugin_ui]`: what plugins and clients may publish as overlays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin_ui: Option<zeno_core::overlay::Limits>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +122,27 @@ impl Pushed {
             limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
         }
         limits
+    }
+
+    /// The overlay limits: the defaults, or what `[plugin_ui]` set, each held to the range the
+    /// config file's reader allows.
+    pub(crate) fn overlay_limits(&self) -> zeno_core::overlay::Limits {
+        let Some(set) = self.plugin_ui.clone() else {
+            return zeno_core::overlay::Limits::default();
+        };
+        zeno_core::overlay::Limits {
+            allow_spotlight: set.allow_spotlight,
+            stack_gap_pt: if set.stack_gap_pt.is_finite() {
+                set.stack_gap_pt.clamp(0.0, 64.0)
+            } else {
+                zeno_core::overlay::DEFAULT_GAP_PT
+            },
+            max_stack_height_pct: set.max_stack_height_pct.clamp(1, 100),
+            max_window_coverage_pct: set.max_window_coverage_pct.clamp(1, 100),
+            max_overlays_per_publisher: set.max_overlays_per_publisher.clamp(1, 64),
+            max_card_bytes: set.max_card_bytes.clamp(256, 65_536),
+            max_updates_per_second: set.max_updates_per_second.clamp(1, 1000),
+        }
     }
 
     pub(crate) fn to_json(&self) -> Json {

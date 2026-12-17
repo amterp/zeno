@@ -831,6 +831,9 @@ any card that would take the window's stacked cards past `max_window_coverage_pc
 card whose editor has the keyboard never folds. `max_overlays_per_publisher`, `max_card_bytes` and
 `max_updates_per_second` bound what each publisher sends; a daemon refuses anything past them and
 keeps the last version it accepted. Removing an overlay is never refused. Saving the file is enough.
+A plugin keeps a spotlight only while it answers a person: in an action somebody ran from a window,
+or in its handler for a button, an answer or an observed change on one of its cards. Any other
+spotlight, and every one from `zeno ui overlay` or an API client, is drawn as a ring.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
 small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it

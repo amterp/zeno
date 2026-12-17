@@ -52,14 +52,22 @@ impl Overlays {
         owner: &Owner,
         scope: Scope<'_>,
         key: &str,
-        draft: Draft,
+        mut draft: Draft,
         now_ms: u64,
+        by_person: bool,
     ) -> Result<(u64, String), Rejection> {
         let limits = Limits::default();
         let features = overlay::RUNTIME;
         #[cfg(test)]
         let features = self.features.unwrap_or(features);
-        let spec = overlay::validate(key, &draft, &Context { scope, features, limits: &limits })?;
+        let mut spec =
+            overlay::validate(key, &draft, &Context { scope, features, limits: &limits })?;
+        // As a daemon does, so a plugin's test sees the emphasis its card would be drawn with.
+        let granted = overlay::granted_emphasis(spec.emphasis, &limits, by_person);
+        if granted != spec.emphasis {
+            spec.emphasis = granted;
+            draft.emphasis = Some(granted.name().to_string());
+        }
         let accepted = self.ledger.put(owner, key, spec, now_ms, &limits, &mut self.random)?;
         for ended in accepted.ended {
             self.ended(&ended);

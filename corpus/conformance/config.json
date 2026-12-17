@@ -2304,6 +2304,9 @@
         "keymap": [],
         "option_as_alt": "never",
         "text": [],
+        "panes": [
+          "plugin_settings={\"plugin_ui\":{\"allow_spotlight\":false,\"max_card_bytes\":2048,\"max_overlays_per_publisher\":4,\"max_stack_height_pct\":50,\"max_updates_per_second\":10,\"max_window_coverage_pct\":20,\"stack_gap_pt\":4.5}}"
+        ],
         "plugin_ui": [
           "allow_spotlight=false",
           "stack_gap_pt=4.5",

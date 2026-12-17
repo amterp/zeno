@@ -31,6 +31,8 @@ pub(crate) struct Overlays {
     notices: HashMap<Identity, VecDeque<Notice>>,
     submissions: HashMap<(u64, String), u64>,
     stream_epoch: u64,
+    /// `[plugin_ui]`, as the last plugin settings an app pushed set it.
+    limits: Limits,
 }
 
 #[derive(Debug)]
@@ -151,6 +153,15 @@ impl Overlays {
         }
     }
 
+    /// Takes `[plugin_ui]` for every publication from now on. What is published already stays.
+    pub(crate) fn configure(&mut self, limits: Limits) {
+        self.limits = limits;
+    }
+
+    /// Publishes `draft` under `key`. `by_person` says the publisher is answering something the
+    /// person at a window just did - running an interactive action, or pressing a card's button -
+    /// the only case a spotlight may dim the workspace.
+    #[expect(clippy::too_many_arguments, reason = "every publisher's one way in")]
     pub(crate) fn publish(
         &mut self,
         owner: &Owner,
@@ -159,13 +170,15 @@ impl Overlays {
         draft: &Draft,
         scope: Scope<'_>,
         now_ms: u64,
+        by_person: bool,
     ) -> Result<proto::OverlayAccepted, Rejection> {
-        let limits = Limits::default();
-        let spec = overlay::validate(
+        let limits = self.limits.clone();
+        let mut spec = overlay::validate(
             key,
             draft,
             &Context { scope, features: overlay::RUNTIME, limits: &limits },
         )?;
+        spec.emphasis = overlay::granted_emphasis(spec.emphasis, &limits, by_person);
         self.publish_validated(owner, label, key, spec, now_ms, &limits)
     }
 
@@ -617,7 +630,7 @@ impl Overlays {
                     let scope = session.overlay_scope();
                     session.resolve_overlay_pane(&mut draft, scope)?;
                     let owner = self.begin_connection(outbox, false)?;
-                    self.publish(&owner, client, &put.key, &draft, scope, now_ms)
+                    self.publish(&owner, client, &put.key, &draft, scope, now_ms, false)
                 })
                 .map(|accepted| detail(Detail::OverlayAccepted(accepted))),
             Some(Request::Remove(remove)) => {

@@ -75,12 +75,15 @@ pub trait Host: Send {
     fn adopt(&self, heir: &PluginIdentity);
     fn begin_overlays(&self, _owner: &Owner) {}
     fn retire_overlays(&self, _owner: &Owner) {}
+    /// Publishes an overlay. `by_person` says the plugin is answering something the person at a
+    /// window just did, the only case a spotlight is kept (`overlay::granted_emphasis`).
     fn put_overlay(
         &self,
         _owner: &Owner,
         _workstation: bool,
         _key: &str,
         _draft: Draft,
+        _by_person: bool,
     ) -> Result<(u64, String), Rejection> {
         Err(overlays_unavailable())
     }
