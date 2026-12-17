@@ -113,6 +113,9 @@ impl Links {
     }
 
     pub(super) fn next_wake(&self, now_ns: u64) -> Option<u64> {
+        if self.reported.iter().any(|daemon| !self.samples.contains_key(daemon)) {
+            return Some(0);
+        }
         self.samples
             .iter()
             .filter_map(|(daemon, delivery)| {

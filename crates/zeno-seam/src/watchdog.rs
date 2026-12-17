@@ -396,7 +396,6 @@ fn watch() {
         // its knock lands while nobody is waiting, and on a quiet window nothing else arrives
         // to wake this up. Holding the lock across the wait is what makes a later knock
         // reliable.
-        //
         let waiting = poison::lock(&WAITING, "typeable");
         let owed = poison::lock(&PAINTING, "painting")
             .next_wake(clock::monotonic_now(), painting_deadline);

@@ -98,27 +98,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::CanvasEvent { pane, revision, name, data_json } => {
             return emit_canvas_event(daemon, &pane, revision, name, data_json);
         }
-        Notice::RunCoreAction(asked) => {
-            // Off the daemon's reader thread, which the action's own requests to this daemon
-            // are answered on.
-            let running = daemon.clone();
-            let spawned = std::thread::Builder::new()
-                .name(format!("zeno-core-action-{daemon}"))
-                .spawn(move || crate::handler::run_for_program(&running, asked));
-            if let Err(error) = spawned {
-                log::warn(
-                    "core_action.unstarted",
-                    fields! {
-                        "daemon" => daemon.to_string(),
-                        "error" => error.to_string(),
-                        "impact" => "a program's core action was not run, and the program is \
-                                     told it may have run once the daemon's wait runs out",
-                        "check" => "how many threads this process has; the system refused one",
-                    },
-                );
-            }
-            return;
-        }
+        Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
         Notice::RemoteLog { daemon_mono_ns, received_ns } => {
             return watchdog::remote_log(daemon, daemon_mono_ns, received_ns);
         }
@@ -206,6 +186,27 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
     }
     announce_asking();
+}
+
+fn run_core_action(daemon: &DaemonId, asked: zeno_daemon_client::control::CoreActionAsked) {
+    // Off the daemon's reader thread, which the action's own requests to this daemon
+    // are answered on.
+    let running = daemon.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("zeno-core-action-{daemon}"))
+        .spawn(move || crate::handler::run_for_program(&running, asked));
+    if let Err(error) = spawned {
+        log::warn(
+            "core_action.unstarted",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "error" => error.to_string(),
+                "impact" => "a program's core action was not run, and the program is \
+                             told it may have run once the daemon's wait runs out",
+                "check" => "how many threads this process has; the system refused one",
+            },
+        );
+    }
 }
 
 /// The daemon that answers now may have taken over from the one last looked at.
