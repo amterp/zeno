@@ -1709,6 +1709,10 @@ fn write_canvas(
     use daemon_proto::{answer::Detail, pane_request};
     let write = pane_request::WriteCanvas { pane, document: Some(canvas_document(document)?) };
     let answer = ask_canvas(socket, pane_request::Request::WriteCanvas(write), "write a canvas")?;
+    if matches!(&answer.detail, Some(Detail::CanvasWritten(written)) if written.durability_unknown)
+    {
+        return Err(Trouble::Unanswered(answer.reason));
+    }
     if answer.outcome() != daemon_proto::Outcome::Done {
         return Ok(failure(answer.reason));
     }

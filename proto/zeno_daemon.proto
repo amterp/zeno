@@ -3019,9 +3019,11 @@ enum CanvasKind {
   CANVAS_KIND_URL = 4;
 }
 
-// A WriteCanvas's DONE: the revision the write became.
+// A WriteCanvas's revision. Older readers see REFUSED if the rename landed but sync failed.
 message CanvasWritten {
   uint64 revision = 1;
+  // Since 1.26. The rename landed, but syncing the directory failed. Sent with REFUSED.
+  bool durability_unknown = 2;
 }
 
 // A ReadCanvas's DONE.

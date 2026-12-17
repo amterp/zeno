@@ -151,9 +151,9 @@ new tab even from inside a pane. `--focus` and `--daemon` need a window. Without
 
 Canvas commands require daemon protocol 1.17 or later. If a write exits with status 4, read the
 canvas to check whether it arrived before sending another.
-If a directory sync fails after the daemon replaces the document file, `write` exits 1 and
-prints the daemon's durability message. The daemon rereads the file and publishes the revision
-it finds. Read the canvas before sending another write.
+If a directory sync fails after the daemon replaces the document file, the daemon rereads the
+file and publishes the revision it finds. With daemon protocol 1.26 or later, `write` prints
+the durability error and exits 4. Older daemons report this as exit 1.
 
 ## Sending events to HTML canvases
 

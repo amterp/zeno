@@ -216,7 +216,7 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
 }
 
 #[test]
-fn a_canvas_write_displays_the_daemons_durability_refusal() {
+fn a_canvas_write_with_unknown_durability_exits_four() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_with(
         zeno_harness::built_daemon(),
@@ -226,7 +226,7 @@ fn a_canvas_write_displays_the_daemons_durability_refusal() {
     let opened = run_reading(&["canvas", "open"], &environment, b"Original");
     assert_eq!(opened.code, 0, "{}", opened.errors);
     let refused = run_reading(&["canvas", "write"], &environment, b"Replacement");
-    assert_eq!(refused.code, 1, "{}", refused.errors);
+    assert_eq!(refused.code, 4, "{}", refused.errors);
     assert!(refused.errors.contains("The durability of this write is unknown."));
     let current = run(&["canvas", "read"], &environment);
     assert_eq!(current.code, 0, "{}", current.errors);

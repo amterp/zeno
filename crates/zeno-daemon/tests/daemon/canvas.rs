@@ -256,6 +256,10 @@ fn a_write_with_unknown_durability_publishes_the_revision_it_reads_back() {
     let failed =
         expect(&mut control, writing("paper", markdown("second", "new")), Outcome::Refused);
     assert!(failed.answer.reason.contains("durability of this write is unknown"));
+    assert_eq!(
+        failed.answer.detail,
+        Some(Detail::CanvasWritten(proto::CanvasWritten { revision: 2, durability_unknown: true }))
+    );
     assert!(failed.events.iter().any(|event| {
         matches!(event.event.as_ref(), Some(Event::PaneChanged(changed))
             if changed.pane.as_ref().and_then(proto::Pane::canvas).is_some_and(|canvas|

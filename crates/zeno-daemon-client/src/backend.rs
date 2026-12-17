@@ -159,6 +159,12 @@ impl DaemonBackend {
         match answer.outcome() {
             proto::Outcome::Done | proto::Outcome::AlreadySo => Ok(answer),
             proto::Outcome::NotThere => Err(Refusal::NotThere(answer.reason)),
+            proto::Outcome::Refused
+                if matches!(&answer.detail, Some(answer::Detail::CanvasWritten(written))
+                    if written.durability_unknown) =>
+            {
+                Err(Refusal::Unanswered { detail: answer.reason, made: None })
+            }
             proto::Outcome::Refused | proto::Outcome::Unspecified => {
                 Err(Refusal::Declined(answer.reason))
             }

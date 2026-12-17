@@ -205,7 +205,13 @@ fn written(
     match shared.canvases.write(name, &document, false, |stage| fault(shared, stage, false)) {
         Ok(()) => changed(shared, name, serial, &document, cause)?,
         Err(failed) => {
+            let mut refusal = write_refusal(shared, name, &failed);
             if failed.stage == Stage::AfterRename {
+                refusal.reply.detail =
+                    Some(Box::new(Detail::CanvasWritten(proto::CanvasWritten {
+                        revision,
+                        durability_unknown: true,
+                    })));
                 *recovering = true;
                 if let Err(refused) = read_document(shared, name, serial, recovering, cause) {
                     log::warn(
@@ -214,11 +220,14 @@ fn written(
                     );
                 }
             }
-            return Err(write_refusal(shared, name, &failed));
+            return Err(refusal);
         }
     }
     Ok(Reply {
-        detail: Some(Box::new(Detail::CanvasWritten(proto::CanvasWritten { revision }))),
+        detail: Some(Box::new(Detail::CanvasWritten(proto::CanvasWritten {
+            revision,
+            durability_unknown: false,
+        }))),
         ..Reply::done()
     })
 }
