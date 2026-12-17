@@ -15,7 +15,7 @@
 //! The run log names each card by id and generation, its role, why it is hidden and where it
 //! went. Never its text, a match's text, a button's label or anything typed.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
@@ -64,6 +64,9 @@ struct Overlays {
     next_link_sequence: u64,
     /// What each card's daemon was last told about where it shows, so it is told only changes.
     reported: HashMap<CardId, Presence>,
+    /// Cards scoped to a window that closed. Closing a window ends them, so a window opened
+    /// again under the same name never shows them, or credits them, again.
+    closed_with_window: HashSet<CardId>,
     link: Option<Arc<dyn DaemonOverlays>>,
 }
 
@@ -162,8 +165,9 @@ pub(crate) fn received(daemon: &DaemonId, instance: u64, stream: daemon_proto::O
             overlays.observer.forget_daemon(daemon.as_str());
         }
         let follow_again = applied.gap.then(|| overlays.link.clone()).flatten();
-        let instance = overlays.board.instance(daemon.as_str());
-        let receipt = receipt.zip(instance);
+        // A receipt counts only once the stream took it in order: one from an older stream, or
+        // one that arrives after a gap, could settle a draft against cards no longer held.
+        let receipt = receipt.filter(|_| !applied.gap && !applied.stale);
         (applied, receipt, follow_again)
     };
     log::info(
@@ -181,7 +185,7 @@ pub(crate) fn received(daemon: &DaemonId, instance: u64, stream: daemon_proto::O
     if let Some(link) = follow_again {
         link.follow(daemon, true);
     }
-    if let Some((wire, instance)) = receipt {
+    if let Some(wire) = receipt {
         announce_receipt(daemon, instance, &wire);
     }
     if applied.changed {
@@ -369,10 +373,14 @@ fn settle(overlays: &mut Overlays, places: &Places) -> (Vec<Event>, Reports) {
         };
         report_presence(overlays, card, Presence::Suspended(reason), &mut reports);
     }
+    let closed = &overlays.closed_with_window;
     let mut drawn: BTreeMap<String, Vec<Drawn>> = projection
         .windows
         .into_iter()
-        .map(|(window, cards)| (window, cards.iter().map(drawn_from_board).collect()))
+        .map(|(window, cards)| {
+            let cards = cards.iter().filter(|view| !closed.contains(&view.id));
+            (window, cards.map(drawn_from_board).collect())
+        })
         .collect();
     for (handle, link) in &overlays.links {
         drawn.entry(link.window.clone()).or_default().push(drawn_from_link(handle, link));
@@ -382,7 +390,13 @@ fn settle(overlays: &mut Overlays, places: &Places) -> (Vec<Event>, Reports) {
     for window in names {
         let cards = drawn.remove(&window).unwrap_or_default();
         for card in &cards {
-            if let (Some(id), Some((effect, subject))) = (&card.card, &card.observe) {
+            if let (Some(id), Some(_), false) = (&card.card, &card.observe, card.answerable) {
+                // Another app answers this generation, so only that app may credit it.
+                overlays.observer.end(id);
+            }
+            if let (Some(id), Some((effect, subject)), true) =
+                (&card.card, &card.observe, card.answerable)
+            {
                 let tab = places.active_tab(&window);
                 overlays.observer.watch(
                     id.clone(),
@@ -787,7 +801,11 @@ pub(crate) fn layout(window: WindowId, asked: &proto::LayoutOverlays) -> Respons
     let revision = shown.revision;
     for (drawn, placement) in cards.iter().zip(&placed.placements) {
         if let Some(card) = &drawn.card {
-            overlays.observer.set_visible(card, placement.presentation == Presentation::Shown);
+            // Only the shell's own report that it drew a card makes it visible; a placement it may
+            // still discard never does. One the solver folded or suspended is not visible.
+            if placement.presentation != Presentation::Shown {
+                overlays.observer.set_visible(card, false);
+            }
         }
         log_placement(&name, drawn, placement);
     }
@@ -979,6 +997,7 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
                 let handle = drawn.id.trim_start_matches("link.").to_string();
                 withdrawn_link = overlays.links.remove(&handle).is_some();
             }
+            drop(overlays);
             return finish_link(withdrawn_link);
         };
         if card.generation != asked.generation {
@@ -991,7 +1010,21 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
         let Some(stream_epoch) = overlays.board.epoch(&card.daemon) else {
             return Response::failure("the daemon that published that overlay is gone");
         };
+        let revision = overlays.windows.get(&name).map_or(0, |shown| shown.revision);
         match &asked.response {
+            // A presentation of an older revision says nothing about what is on screen now.
+            Some(Asked::Presented(_)) if asked.revision != revision => {
+                log::info(
+                    "overlay.response.stale",
+                    fields! {
+                        "window" => name,
+                        "card" => asked.card.clone(),
+                        "revision" => asked.revision,
+                        "current_revision" => revision,
+                    },
+                );
+                return Response::ok();
+            }
             Some(Asked::Presented(presented)) => {
                 overlays.observer.set_visible(&card, presented.visible);
                 let presence = if presented.visible {
@@ -1005,30 +1038,12 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
             Some(_) if !drawn.answerable => {
                 return Response::failure("another window answers that overlay");
             }
-            Some(Asked::Button(button)) => {
-                let report = daemon_proto::report_overlay::Report::Button(
-                    daemon_proto::OverlayButtonPressed { button: button.clone() },
-                );
+            Some(answer) => {
+                let Some((report, said)) = answer_report(answer) else {
+                    return Response::failure("an overlay response said nothing");
+                };
                 queue_report(&overlays, &card, stream_epoch, report, &mut reports);
-                "button"
-            }
-            Some(Asked::Submit(submit)) => {
-                let report = daemon_proto::report_overlay::Report::Submitted(
-                    daemon_proto::OverlaySubmitted {
-                        submission: submit.submission.clone(),
-                        choice: submit.choice.clone(),
-                        text: submit.text.clone(),
-                    },
-                );
-                queue_report(&overlays, &card, stream_epoch, report, &mut reports);
-                "submitted"
-            }
-            Some(Asked::Dismiss(_)) => {
-                let report = daemon_proto::report_overlay::Report::Dismissed(
-                    daemon_proto::OverlayDismissed {},
-                );
-                queue_report(&overlays, &card, stream_epoch, report, &mut reports);
-                "dismissed"
+                said
             }
             None => return Response::failure("an overlay response said nothing"),
         }
@@ -1055,6 +1070,30 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
     }
     send(reports);
     Response::ok()
+}
+
+/// What a person's answer to a card tells its publisher, and its name in the run log.
+fn answer_report(
+    answer: &proto::overlay_response::Response,
+) -> Option<(daemon_proto::report_overlay::Report, &'static str)> {
+    use daemon_proto::report_overlay::Report;
+    use proto::overlay_response::Response as Asked;
+    Some(match answer {
+        Asked::Presented(_) => return None,
+        Asked::Button(button) => (
+            Report::Button(daemon_proto::OverlayButtonPressed { button: button.clone() }),
+            "button",
+        ),
+        Asked::Submit(submit) => (
+            Report::Submitted(daemon_proto::OverlaySubmitted {
+                submission: submit.submission.clone(),
+                choice: submit.choice.clone(),
+                text: submit.text.clone(),
+            }),
+            "submitted",
+        ),
+        Asked::Dismiss(_) => (Report::Dismissed(daemon_proto::OverlayDismissed {}), "dismissed"),
+    })
 }
 
 fn finish_link(withdrawn: bool) -> Response {
@@ -1207,6 +1246,22 @@ pub(crate) fn link_rules_changed() {
 pub(crate) fn window_closed(window: &str) {
     {
         let mut overlays = poison::lock(&OVERLAYS, "overlays");
+        let scoped: Vec<CardId> = overlays
+            .windows
+            .get(window)
+            .into_iter()
+            .flat_map(|shown| shown.cards.iter().filter_map(|drawn| drawn.card.clone()))
+            .filter(|card| {
+                overlays
+                    .board
+                    .publication(card)
+                    .is_some_and(|publication| publication.spec.window.as_deref() == Some(window))
+            })
+            .collect();
+        for card in &scoped {
+            overlays.observer.end(card);
+        }
+        overlays.closed_with_window.extend(scoped);
         overlays.links.retain(|_, link| link.window != window);
         overlays.observer.forget_window(window);
         overlays.windows.remove(window);
@@ -1300,11 +1355,13 @@ fn gesture_of(
         P::SplitPane(split) if split.side == "right" && split.floating.is_none() => {
             Some(Gesture::SplitRight { pane: pane_or_focused(&split.daemon_id, &split.pane_id)? })
         }
+        P::PressNumberedChord(_) => Some(Gesture::Select { pane: None }),
         P::FocusPane(focus) => {
-            Some(Gesture::Select { pane: pane_or_focused(&focus.daemon_id, &focus.pane_id)? })
+            Some(Gesture::Select { pane: Some(pane_or_focused(&focus.daemon_id, &focus.pane_id)?) })
         }
         P::ZoomPane(zoom) if zoom.mode() == proto::ZoomMode::Clear => Some(Gesture::Unzoom),
-        P::ZoomPane(zoom) if zoom.pane_ids.is_empty() => {
+        // Only the toggle: setting, adding to and removing from a zoom set are other gestures.
+        P::ZoomPane(zoom) if zoom.mode() == proto::ZoomMode::Toggle && zoom.pane_ids.is_empty() => {
             Some(Gesture::ToggleZoom { pane: pane_or_focused(&zoom.daemon_id, &zoom.pane_id)? })
         }
         P::SetFloatingPane(float)
@@ -1378,7 +1435,12 @@ pub(crate) fn gesture_ended(window: WindowId, began: &Began, answered: &Response
             let session = poison::lock(&SESSION, "session");
             match &began.gesture {
                 Gesture::SplitRight { .. } => Outcome::Split,
-                Gesture::Select { .. } => Outcome::Selected,
+                // Where the keyboard rests now: a focus that gave way to a later move by hand, or a
+                // chord that went to a tab, answers success without selecting the pane.
+                Gesture::Select { .. } => match focused(&session, window) {
+                    Some(pane) => Outcome::Selected { pane },
+                    None => Outcome::Superseded,
+                },
                 Gesture::ToggleZoom { .. } | Gesture::Unzoom => {
                     let (pane, before) = began.zoom.clone().unwrap_or_else(|| {
                         (PaneRef { daemon: String::new(), pane: String::new() }, Vec::new())

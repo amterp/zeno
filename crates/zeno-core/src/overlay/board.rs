@@ -75,8 +75,10 @@ struct Stream {
     publications: BTreeMap<u64, Publication>,
 }
 
-/// A publisher's key on one daemon, which keeps its place in a stack across replacements.
-type Slot = (String, Publisher, String);
+/// A publisher's key on one daemon, at one load or connection of that publisher, which keeps
+/// its place in a stack across replacements. Two connections that give the same client name
+/// are two publishers.
+type Slot = (String, Publisher, u64, String);
 
 /// The overlays of every daemon this app follows.
 #[derive(Clone, Debug, Default)]
@@ -145,7 +147,11 @@ impl Board {
         let replaced: Vec<u64> = stream
             .publications
             .values()
-            .filter(|held| held.publisher == publication.publisher && held.key == publication.key)
+            .filter(|held| {
+                held.publisher == publication.publisher
+                    && held.epoch == publication.epoch
+                    && held.key == publication.key
+            })
             .map(|held| held.generation)
             .filter(|&generation| generation != publication.generation)
             .collect();
@@ -248,7 +254,7 @@ impl Board {
     }
 
     fn slot(&mut self, daemon: &str, publication: &Publication) {
-        let slot = (daemon.to_string(), publication.publisher.clone(), publication.key.clone());
+        let slot = slot_of(daemon, publication);
         if !self.slots.contains_key(&slot) {
             self.next_slot += 1;
             self.slots.insert(slot, self.next_slot);
@@ -257,12 +263,11 @@ impl Board {
 
     fn forget_empty_slots(&mut self) {
         let streams = &self.streams;
-        self.slots.retain(|(daemon, publisher, key), _| {
+        self.slots.retain(|(daemon, publisher, epoch, key), _| {
             streams.get(daemon).is_some_and(|stream| {
-                stream
-                    .publications
-                    .values()
-                    .any(|held| &held.publisher == publisher && &held.key == key)
+                stream.publications.values().any(|held| {
+                    &held.publisher == publisher && held.epoch == *epoch && &held.key == key
+                })
             })
         });
     }
@@ -280,8 +285,8 @@ impl Board {
                     instance: stream.instance,
                     generation: publication.generation,
                 };
-                let slot = (daemon.clone(), publication.publisher.clone(), publication.key.clone());
-                let sequence = self.slots.get(&slot).copied().unwrap_or_default();
+                let sequence =
+                    self.slots.get(&slot_of(daemon, publication)).copied().unwrap_or_default();
                 match locate(&publication.spec, workspace) {
                     Ok(window) => {
                         let view = card_view(card, daemon, publication, sequence);
@@ -298,6 +303,10 @@ impl Board {
         }
         projection
     }
+}
+
+fn slot_of(daemon: &str, publication: &Publication) -> Slot {
+    (daemon.to_string(), publication.publisher.clone(), publication.epoch, publication.key.clone())
 }
 
 /// What the board needs to know about the app's windows.

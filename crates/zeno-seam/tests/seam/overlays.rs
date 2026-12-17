@@ -115,16 +115,10 @@ fn a_gap_in_the_stream_hides_the_daemons_cards_and_follows_it_again() {
 fn what_the_person_does_with_a_card_reaches_its_publisher() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("blocked", 1, &guide(None))]);
-    until_changed(|changed| changed.cards.len() == 1);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
 
-    assert_ok(&respond(
-        1,
-        overlay_response::Response::Presented(OverlayPresented {
-            visible: true,
-            because: OverlayVisibility::Unspecified.into(),
-        }),
-    ));
-    assert_ok(&respond(1, overlay_response::Response::Button("skip".into())));
+    assert_ok(&respond(changed.revision, 1, presented(true)));
+    assert_ok(&respond(changed.revision, 1, overlay_response::Response::Button("skip".into())));
     let told = reports();
     assert!(matches!(&told[0], Report::Visible(visible) if !visible.window.is_empty()), "{told:?}");
     assert!(matches!(&told[1], Report::Button(button) if button.button == "skip"), "{told:?}");
@@ -145,7 +139,7 @@ fn an_observed_split_is_credited_once_for_a_persons_gesture() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
     let changed = until_changed(|changed| changed.cards.len() == 1);
-    lay_out(&changed);
+    show(&changed);
 
     assert_made(&gesture("i1", split_right()));
     let applied = applied_reports();
@@ -163,7 +157,7 @@ fn a_split_nobody_gestured_is_never_credited() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
     let changed = until_changed(|changed| changed.cards.len() == 1);
-    lay_out(&changed);
+    show(&changed);
 
     // From the window but without an invocation, as a restore or a script's echo arrives.
     assert_made(&dispatch(split_right()));
@@ -171,33 +165,64 @@ fn a_split_nobody_gestured_is_never_credited() {
 }
 
 #[test]
-fn a_gesture_before_the_card_is_laid_out_earns_nothing() {
+fn a_gesture_before_the_shell_draws_the_card_earns_nothing() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
-    until_changed(|changed| changed.cards.len() == 1);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    // Placed, but the shell has not said it drew it: it may yet discard that layout.
+    lay_out(&changed);
     assert_made(&gesture("i1", split_right()));
-    assert!(applied_reports().is_empty(), "the card was never visible");
+    assert!(applied_reports().is_empty(), "the card was never drawn");
+}
+
+#[test]
+fn a_presentation_of_an_older_revision_shows_nothing() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    lay_out(&changed);
+    assert_ok(&respond(changed.revision.wrapping_sub(1), 1, presented(true)));
+    assert_made(&gesture("i1", split_right()));
+    assert!(applied_reports().is_empty());
 }
 
 #[test]
 fn a_gesture_in_a_second_window_earns_nothing() {
     let (_turn, daemon) = window_on_one_pane();
-    let opened = dispatch(request::Payload::OpenWindow(OpenWindow {
-        state_path: daemon.root().join("window-2.json").to_string_lossy().into_owned(),
-        ..OpenWindow::default()
-    }));
-    let Some(response::Payload::Opened(opened)) = opened.payload else {
-        panic!("opening a second window answered {opened:?}");
-    };
+    let second = open_second_window(&daemon);
     snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
     let changed = until_changed(|changed| changed.cards.len() == 1);
-    lay_out(&changed);
+    show(&changed);
 
-    let mut elsewhere = Request::new(split_right()).for_window(opened.window);
+    let mut elsewhere = Request::new(split_right()).for_window(second);
     elsewhere.invocation =
         Some(HumanInvocation { id: "i1".into(), input: HumanInput::Menu.into() });
-    let _ = answer(&elsewhere);
+    assert_made(&answer(&elsewhere));
     assert!(applied_reports().is_empty());
+}
+
+#[test]
+fn a_card_its_app_may_no_longer_answer_credits_nothing() {
+    let (_turn, _daemon) = window_on_one_pane();
+    snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
+    let changed = until_changed(|changed| changed.cards.len() == 1);
+    show(&changed);
+    let revoked = daemon_proto::OverlayPublication {
+        answerable: false,
+        ..publication("guide", 1, &guide(Some("pane.split_right")))
+    };
+    zeno::testing::overlay_stream(
+        "local",
+        INSTANCE,
+        daemon_proto::OverlayStream {
+            stream_epoch: 1,
+            sequence: 2,
+            change: Some(daemon_proto::overlay_stream::Change::Upsert(Box::new(revoked))),
+        },
+    );
+    until_changed(|changed| changed.cards.len() == 1 && !changed.cards[0].answerable);
+    assert_made(&gesture("i1", split_right()));
+    assert!(applied_reports().is_empty(), "another app answers it now");
 }
 
 #[test]
@@ -205,7 +230,7 @@ fn a_reconnected_daemons_cards_credit_nothing_until_shown_again() {
     let (_turn, _daemon) = window_on_one_pane();
     snapshot(1, vec![publication("guide", 1, &guide(Some("pane.split_right")))]);
     let changed = until_changed(|changed| changed.cards.len() == 1);
-    lay_out(&changed);
+    show(&changed);
 
     zeno::testing::overlays_detached("local");
     until_changed(|changed| changed.cards.is_empty());
@@ -217,10 +242,11 @@ fn a_reconnected_daemons_cards_credit_nothing_until_shown_again() {
 
 #[test]
 fn the_omni_bar_is_credited_only_once_the_shell_confirms_it_in_the_same_window() {
-    let (_turn, _daemon) = window_on_one_pane();
+    let (_turn, daemon) = window_on_one_pane();
+    let second = open_second_window(&daemon);
     snapshot(1, vec![publication("guide", 1, &guide(Some("omni_bar.opened")))]);
     let changed = until_changed(|changed| changed.cards.len() == 1);
-    lay_out(&changed);
+    show(&changed);
 
     assert_ok(&gesture(
         "i1",
@@ -235,6 +261,14 @@ fn the_omni_bar_is_credited_only_once_the_shell_confirms_it_in_the_same_window()
     };
     assert_ok(&confirm("never-begun"));
     assert!(applied_reports().is_empty());
+    let from_elsewhere =
+        Request::new(request::Payload::ConfirmOverlayEffect(ConfirmOverlayEffect {
+            effect: OverlayConfirmedEffect::OmniBarOpened.into(),
+            invocation: "i1".into(),
+        }))
+        .for_window(second);
+    let _ = answer(&from_elsewhere);
+    assert!(applied_reports().is_empty(), "another window cannot confirm it");
     assert_ok(&confirm("i1"));
     assert_eq!(applied_reports().len(), 1);
     assert_ok(&confirm("i1"));
@@ -291,6 +325,17 @@ fn window_on_one_pane() -> (zeno::testing::Turn, Daemon) {
     })));
     assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
     (turn, daemon)
+}
+
+fn open_second_window(daemon: &Daemon) -> String {
+    let opened = dispatch(request::Payload::OpenWindow(OpenWindow {
+        state_path: daemon.root().join("window-2.json").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }));
+    let Some(response::Payload::Opened(opened)) = opened.payload else {
+        panic!("opening a second window answered {opened:?}");
+    };
+    opened.window
 }
 
 fn until_changed(holds: impl Fn(&OverlaysChanged) -> bool) -> OverlaysChanged {
@@ -413,13 +458,28 @@ fn lay_out(changed: &OverlaysChanged) -> OverlayLayout {
     placed
 }
 
-fn respond(generation: u64, response: overlay_response::Response) -> Response {
+fn respond(revision: u64, generation: u64, response: overlay_response::Response) -> Response {
     dispatch(request::Payload::OverlayResponse(OverlayResponse {
         card: card_id(generation),
         generation,
+        revision,
         response: Some(response),
-        ..OverlayResponse::default()
     }))
+}
+
+fn presented(visible: bool) -> overlay_response::Response {
+    overlay_response::Response::Presented(OverlayPresented {
+        visible,
+        because: OverlayVisibility::Unspecified.into(),
+    })
+}
+
+/// Lays the window's cards out and reports them drawn, as the shell does once it mounts them.
+fn show(changed: &OverlaysChanged) {
+    lay_out(changed);
+    for card in &changed.cards {
+        assert_ok(&respond(changed.revision, card.generation, presented(true)));
+    }
 }
 
 fn split_right() -> request::Payload {

@@ -327,7 +327,11 @@ fn an_expanded_stack_shows_every_card_in_a_bounded_view() {
     );
     assert_eq!(rect(&layout, "h1").y_pt, 288.0);
     let view = &layout.folds[0];
-    assert_eq!((view.hidden, view.rect.height_pt), (0, 280.0), "the stack's own budget");
+    assert_eq!(
+        (view.hidden, view.rect.y_pt, view.rect.height_pt),
+        (0, 16.0, 332.0),
+        "spans its cards"
+    );
 }
 
 #[test]
@@ -532,4 +536,66 @@ fn a_card_the_shell_has_not_measured_waits() {
     let layout =
         place(&geometry(vec![target("row", row)], &[]), &[beside("c", "row", Side::Right)]);
     assert_eq!(placement(&layout, "c").presentation, Presentation::Suspended);
+}
+
+#[test]
+fn a_tab_in_the_windows_chrome_is_pointed_at_from_inside_the_content_area() {
+    let mut measured =
+        geometry(vec![target("tab", Rect::new(300.0, 10.0, 120.0, 22.0))], &[("c", 240.0, 80.0)]);
+    measured.safe_rect = Rect::new(0.0, 40.0, 1000.0, 760.0);
+    let layout = place(&measured, &[beside("c", "tab", Side::Below)]);
+    let card = placement(&layout, "c");
+    assert_eq!(card.presentation, Presentation::Shown);
+    assert_eq!(card.rect, Some(Rect::new(240.0, 40.0, 240.0, 80.0)));
+    assert_eq!(card.arrow_tip, Some(Point { x_pt: 360.0, y_pt: 32.0 }));
+}
+
+#[test]
+fn an_attached_card_counts_against_the_window_budget_too() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let measured =
+        geometry(vec![target("row", row)], &[("big", 700.0, 350.0), ("h1", 240.0, 60.0)]);
+    let layout = place(
+        &measured,
+        &[beside("big", "row", Side::Right), inside("h1", WINDOW_TARGET, Position::BottomRight, 1)],
+    );
+    let big = placement(&layout, "big");
+    assert_eq!(
+        (big.presentation, big.suspended_because),
+        (Presentation::Suspended, Some(Visibility::Covered)),
+        "245,000 of 200,000 pt²"
+    );
+
+    let measured =
+        geometry(vec![target("row", row)], &[("guide", 400.0, 300.0), ("h1", 300.0, 280.0)]);
+    let layout = place(
+        &measured,
+        &[
+            beside("guide", "row", Side::Right),
+            inside("h1", WINDOW_TARGET, Position::BottomRight, 1),
+        ],
+    );
+    assert_eq!(placement(&layout, "guide").presentation, Presentation::Shown);
+    assert_eq!(
+        placement(&layout, "h1").presentation,
+        Presentation::Folded,
+        "the guide spent the budget first"
+    );
+}
+
+#[test]
+fn a_fold_row_never_covers_the_sheet_that_folded_its_cards() {
+    let (mut measured, cards) = huds(1);
+    measured.safe_rect = Rect::new(0.0, 0.0, 1000.0, 400.0);
+    let sheet = Rect::new(0.0, 0.0, 1000.0, 120.0);
+    measured.reserved.push(Reserved { rect: sheet, layer: Layer::Sheet });
+    let layout = place(&measured, &cards);
+    assert_eq!(
+        placement(&layout, "h1").presentation,
+        Presentation::Folded,
+        "past the sheet is past the budget"
+    );
+    for fold in &layout.folds {
+        assert!(!fold.rect.overlaps(&sheet), "{fold:?}");
+    }
 }

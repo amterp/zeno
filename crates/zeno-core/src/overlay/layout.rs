@@ -456,6 +456,8 @@ struct Stack {
     /// The largest inset any member asked for, which they all share.
     inset_pt: f64,
     expanded: bool,
+    /// Its highest member's layer, which its fold row reserves room in.
+    layer: Layer,
 }
 
 #[derive(Debug, Default)]
@@ -482,6 +484,7 @@ impl Stacks {
                     position,
                     members: Vec::new(),
                     inset_pt: 0.0,
+                    layer: card.layer,
                 });
                 stacks.list.len() - 1
             };
@@ -586,9 +589,9 @@ impl<'a> Pass<'a> {
             };
         };
         match (target.visibility, target.visible_rect) {
+            // A control in the window's chrome, such as a tab, lies outside the safe area and is
+            // still pointed at; only the card itself has to stay inside it.
             (Visibility::Visible | Visibility::Clipped, Some(rect)) => {
-                let rect =
-                    rect.intersection(&self.geometry.safe_rect).ok_or(Visibility::Covered)?;
                 if rect.width_pt < MIN_TARGET_PT || rect.height_pt < MIN_TARGET_PT {
                     return Err(Visibility::Covered);
                 }
@@ -597,6 +600,20 @@ impl<'a> Pass<'a> {
             (Visibility::Visible | Visibility::Clipped, None) => Err(Visibility::Gone),
             (because, _) => Err(because),
         }
+    }
+
+    /// A container's visible part that cards may go in: inside the safe area too.
+    fn container(&self, id: &str) -> Result<Rect, Visibility> {
+        let rect = self.target(id)?;
+        let inside = rect.intersection(&self.geometry.safe_rect).ok_or(Visibility::Covered)?;
+        if inside.width_pt < MIN_TARGET_PT || inside.height_pt < MIN_TARGET_PT {
+            return Err(Visibility::Covered);
+        }
+        Ok(inside)
+    }
+
+    fn coverage_budget_pt2(&self) -> f64 {
+        self.geometry.safe_rect.area() * f64::from(self.limits.max_window_coverage_pct) / 100.0
     }
 
     fn measured(&self, id: &str) -> Option<Size> {
@@ -670,6 +687,14 @@ impl<'a> Pass<'a> {
             return placement;
         };
         debug_assert!(safe.contains(&rect));
+        // Every card counts against the window's one budget, attached or stacked; only the
+        // focused editor may exceed it.
+        if layer != Layer::Editor {
+            if self.covered_pt2 + rect.area() > self.coverage_budget_pt2() + EPSILON {
+                return CardPlacement::suspended(&card.id, Visibility::Covered);
+            }
+            self.covered_pt2 += rect.area();
+        }
         self.take(rect, layer);
         let fallback = if asked != Side::Auto && taken_side != asked {
             Fallback::Flipped
@@ -791,7 +816,7 @@ impl<'a> Pass<'a> {
         if members.is_empty() {
             return Vec::new();
         }
-        let container = match self.target(&stack.container) {
+        let container = match self.container(&stack.container) {
             Ok(container) => container,
             Err(because) => {
                 return members
@@ -800,16 +825,16 @@ impl<'a> Pass<'a> {
                     .collect();
             }
         };
+        let interior = interior_of(&container, stack.inset_pt);
         let frame = Frame {
-            interior: interior_of(&container, stack.inset_pt),
+            // An expanded stack shows what its container holds; the rest stays counted.
             budget_pt: if stack.expanded {
-                f64::INFINITY
+                interior.height_pt
             } else {
                 container.height_pt * f64::from(self.limits.max_stack_height_pct) / 100.0
             },
-            coverage_budget_pt2: self.geometry.safe_rect.area()
-                * f64::from(self.limits.max_window_coverage_pct)
-                / 100.0,
+            interior,
+            coverage_budget_pt2: self.coverage_budget_pt2(),
             gap_pt: self.limits.stack_gap_pt.max(0.0),
         };
         let mut state = self.stacks.get(&stack.name).copied().unwrap_or_default();
@@ -1018,60 +1043,86 @@ impl<'a> Pass<'a> {
         }
     }
 
-    fn fold_of(&self, stack: &Stack) -> Option<Fold> {
-        let state = self.stacks.get(&stack.name)?;
+    /// The count and Show button of a stack that folded, or the view an expanded stack shows
+    /// its cards in. It reserves its room like a card of the stack's highest layer, and is left
+    /// out when no room clear of higher layers is left for it.
+    fn fold_of(&mut self, stack: &Stack) -> Option<Fold> {
+        let state = *self.stacks.get(&stack.name)?;
         if state.hidden == 0 && !stack.expanded {
             return None;
         }
-        let container = self.target(&stack.container).ok()?;
-        let inset = stack.inset_pt.min(container.width_pt / 2.0).min(container.height_pt / 2.0);
-        let interior = Rect::new(
-            container.x_pt + inset,
-            container.y_pt + inset,
-            (container.width_pt - 2.0 * inset).max(0.0),
-            (container.height_pt - 2.0 * inset).max(0.0),
-        );
+        let interior = interior_of(&self.container(&stack.container).ok()?, stack.inset_pt);
         let gap = self.limits.stack_gap_pt.max(0.0);
+        let width = state.widest_pt.max(FOLD_MIN_WIDTH_PT).min(interior.width_pt);
+        let x = horizontal(stack.position, &interior, width);
         if stack.expanded {
-            let budget = container.height_pt * f64::from(self.limits.max_stack_height_pct) / 100.0;
-            let height = budget.min(interior.height_pt);
-            let width = state.widest_pt.max(FOLD_MIN_WIDTH_PT).min(interior.width_pt);
-            let x = horizontal(stack.position, &interior, width);
-            let y = match stack.position {
-                Position::TopLeft | Position::TopCenter | Position::TopRight => interior.y_pt,
+            // The view spans the cards it shows, which already hold their room.
+            let (top, bottom) = match stack.position {
+                _ if !state.any_shown => return None,
                 Position::BottomLeft | Position::BottomCenter | Position::BottomRight => {
-                    interior.bottom() - height
+                    (state.end_pt, interior.bottom())
                 }
-                _ => interior.center_y() - height / 2.0,
+                Position::TopLeft | Position::TopCenter | Position::TopRight => {
+                    (interior.y_pt, state.end_pt)
+                }
+                _ => {
+                    let half = state.used_pt / 2.0;
+                    (interior.center_y() - half, interior.center_y() + half)
+                }
             };
             return Some(Fold {
                 container: stack.container.clone(),
                 position: stack.position,
-                rect: Rect::new(x, y, width, height),
-                hidden: 0,
+                rect: Rect::new(x, top, width, bottom - top),
+                hidden: state.hidden,
                 stack: stack.name.clone(),
             });
         }
-        let width = state.widest_pt.max(FOLD_MIN_WIDTH_PT).min(interior.width_pt);
-        let x = horizontal(stack.position, &interior, width);
+        let height = FOLD_HEIGHT_PT.min(interior.height_pt);
         let y = match stack.position {
             Position::BottomLeft | Position::BottomCenter | Position::BottomRight => {
                 let edge = if state.any_shown { state.end_pt } else { interior.bottom() + gap };
-                (edge - gap - FOLD_HEIGHT_PT).max(interior.y_pt)
+                edge - gap - height
             }
             Position::TopLeft | Position::TopCenter | Position::TopRight => {
-                let edge = if state.any_shown { state.end_pt + gap } else { interior.y_pt };
-                edge.min(interior.bottom() - FOLD_HEIGHT_PT)
+                if state.any_shown {
+                    state.end_pt + gap
+                } else {
+                    interior.y_pt
+                }
             }
             _ => {
-                let edge = if state.any_shown { state.end_pt + gap } else { interior.center_y() };
-                edge.min(interior.bottom() - FOLD_HEIGHT_PT)
+                if state.any_shown {
+                    state.end_pt + gap
+                } else {
+                    interior.center_y() - height / 2.0
+                }
             }
         };
+        let mut rect = Rect::new(x, y, width, height);
+        if !is_centered(stack.position) {
+            while !self.is_clear(&rect, stack.layer) {
+                let Some(past) = self.past_obstacle(&rect, stack.position, &interior, stack.layer)
+                else {
+                    break;
+                };
+                rect = stacked_rect(
+                    stack.position,
+                    &interior,
+                    past,
+                    Size { width_pt: width, height_pt: height },
+                );
+            }
+        }
+        if !interior.contains(&rect) || !self.is_clear(&rect, stack.layer) {
+            return None;
+        }
+        self.covered_pt2 += rect.area();
+        self.take(rect, stack.layer);
         Some(Fold {
             container: stack.container.clone(),
             position: stack.position,
-            rect: Rect::new(x, y, width, FOLD_HEIGHT_PT.min(interior.height_pt)),
+            rect,
             hidden: state.hidden,
             stack: stack.name.clone(),
         })

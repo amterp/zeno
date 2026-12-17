@@ -215,3 +215,18 @@ fn a_link_card_is_hover_help_until_pinned() {
     assert_eq!(layer_of(&spec, false), Layer::Hover);
     assert_eq!(layer_of(&spec, true), Layer::PinnedLink);
 }
+
+#[test]
+fn two_connections_with_one_name_and_key_keep_both_cards() {
+    let mut board = Board::default();
+    let first = Publication {
+        publisher: Publisher::Client { name: "ci".into() },
+        epoch: 4,
+        ..hud("status", 1, "building")
+    };
+    let second = Publication { epoch: 5, generation: 2, ..first.clone() };
+    board.snapshot("laptop", 7, 1, 1, vec![first]);
+    let applied = board.upsert("laptop", 1, 2, second);
+    assert!(applied.gone.is_empty(), "the other connection's card stays");
+    assert_eq!(shown(&board, "window-1"), [2, 1]);
+}

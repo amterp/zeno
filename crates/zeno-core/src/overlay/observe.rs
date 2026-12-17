@@ -26,8 +26,10 @@ pub enum Gesture {
     SplitRight {
         pane: PaneRef,
     },
+    /// An explicit selection. `pane` is None for a numbered chord, whose pane is known only
+    /// once the chord resolves, so the outcome names it.
     Select {
-        pane: PaneRef,
+        pane: Option<PaneRef>,
     },
     /// `core.zoom`, which zooms or unzooms depending on what is zoomed.
     ToggleZoom {
@@ -59,8 +61,10 @@ impl Gesture {
     fn could_produce(&self, effect: Effect, subject: &PaneRef) -> bool {
         match (self, effect) {
             (Gesture::SplitRight { pane }, Effect::PaneSplitRight)
-            | (Gesture::Select { pane }, Effect::PaneSelected)
             | (Gesture::Float { pane }, Effect::PaneFloated) => pane == subject,
+            (Gesture::Select { pane }, Effect::PaneSelected) => {
+                pane.as_ref().is_none_or(|pane| pane == subject)
+            }
             (Gesture::ToggleZoom { .. }, Effect::TabZoomed | Effect::TabUnzoomed)
             | (Gesture::Unzoom, Effect::TabUnzoomed)
             | (Gesture::OmniBar, Effect::OmniBarOpened)
@@ -92,8 +96,8 @@ pub enum Outcome {
     Uncertain,
     /// A split the daemon accepted, which made a sibling beside the pane.
     Split,
-    /// An explicit selection the daemon accepted.
-    Selected,
+    /// An explicit selection that left the keyboard on `pane`.
+    Selected { pane: PaneRef },
     /// A zoom change the daemon accepted: what was zoomed in the pane's tab before and after.
     Zoom { before: Vec<PaneRef>, after: Vec<PaneRef> },
     /// The shell confirmed the omni bar presented in the gesture's window.
@@ -196,10 +200,11 @@ impl Observer {
     /// Takes cards off every pending gesture, so that a card id seen again cannot inherit a
     /// gesture made before it went.
     fn untag(&mut self, gone: impl Fn(&CardId) -> bool) {
+        // A gesture left with no card stays pending, so that a retry under its invocation is not
+        // tagged afresh with a card that appeared after the person made it.
         for pending in &mut self.pending {
             pending.tagged.retain(|tagged| !gone(tagged));
         }
-        self.pending.retain(|pending| !pending.tagged.is_empty());
     }
 
     /// Every card shown in a window that closed.
@@ -225,13 +230,19 @@ impl Observer {
             })
             .map(|(card, _)| card.clone())
             .collect();
+        // A retry under the same invocation, such as a focus that had to wait for its pane, keeps
+        // what the gesture was tagged with when the person made it.
+        if let Some(pending) =
+            self.pending.iter().find(|pending| pending.invocation.id == invocation.id)
+        {
+            return pending.tagged.clone();
+        }
         if tagged.is_empty() {
             return tagged;
         }
         tagged.sort_by(|a, b| {
             (&a.daemon, a.instance, a.generation).cmp(&(&b.daemon, b.instance, b.generation))
         });
-        self.pending.retain(|pending| pending.invocation.id != invocation.id);
         if self.pending.len() == MAX_PENDING_GESTURES {
             self.pending.pop_front();
         }
@@ -283,16 +294,18 @@ impl Observer {
 fn confirms(invocation: &Invocation, outcome: &Outcome, watch: &Watch) -> bool {
     let subject = &watch.subject;
     match (watch.effect, outcome) {
-        (Effect::PaneSplitRight, Outcome::Split)
-        | (Effect::PaneSelected, Outcome::Selected)
-        | (Effect::PaneFloated, Outcome::Floated) => {
+        (Effect::PaneSplitRight, Outcome::Split) | (Effect::PaneFloated, Outcome::Floated) => {
             invocation.gesture.could_produce(watch.effect, subject)
+        }
+        (Effect::PaneSelected, Outcome::Selected { pane }) => {
+            pane == subject && invocation.gesture.could_produce(watch.effect, subject)
         }
         (Effect::TabZoomed, Outcome::Zoom { after, .. }) => {
             after.as_slice() == std::slice::from_ref(subject)
         }
+        // Cleared, not moved: a zoom that went from this pane to another still zooms the tab.
         (Effect::TabUnzoomed, Outcome::Zoom { before, after }) => {
-            before.contains(subject) && !after.contains(subject)
+            before.contains(subject) && after.is_empty()
         }
         (Effect::OmniBarOpened, Outcome::OmniBarOpened) => true,
         (Effect::TabCreated, Outcome::TabCreated { window }) => *window == invocation.window,

@@ -42,10 +42,10 @@ fn an_accepted_split_of_the_subject_is_credited_once() {
 #[test]
 fn a_double_click_earns_one_credit() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") }));
-    observer.begin(gesture("i2", Gesture::Select { pane: pane("finch") }));
-    assert_eq!(observer.complete("i1", &Outcome::Selected).len(), 1);
-    assert!(observer.complete("i2", &Outcome::Selected).is_empty());
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
+    observer.begin(gesture("i2", Gesture::Select { pane: Some(pane("finch")) }));
+    assert_eq!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).len(), 1);
+    assert!(observer.complete("i2", &Outcome::Selected { pane: pane("finch") }).is_empty());
 }
 
 #[test]
@@ -61,10 +61,13 @@ fn a_refused_split_credits_nothing_and_leaves_the_observer_watching() {
 #[test]
 fn only_the_focus_that_survives_coalescing_counts() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") }));
-    observer.begin(gesture("i2", Gesture::Select { pane: pane("otter") }));
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
+    observer.begin(gesture("i2", Gesture::Select { pane: Some(pane("otter")) }));
     assert!(observer.complete("i1", &Outcome::Superseded).is_empty());
-    assert!(observer.complete("i2", &Outcome::Selected).is_empty(), "another pane");
+    assert!(
+        observer.complete("i2", &Outcome::Selected { pane: pane("otter") }).is_empty(),
+        "another pane"
+    );
     assert!(observer.is_observing(&card(1)));
 }
 
@@ -78,10 +81,10 @@ fn selecting_another_pane_or_splitting_another_pane_is_not_the_subjects_effect()
 #[test]
 fn a_gesture_in_a_second_window_credits_nothing() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    let mut elsewhere = gesture("i1", Gesture::Select { pane: pane("finch") });
+    let mut elsewhere = gesture("i1", Gesture::Select { pane: Some(pane("finch")) });
     elsewhere.window = "window-2".into();
     assert!(observer.begin(elsewhere).is_empty());
-    assert!(observer.complete("i1", &Outcome::Selected).is_empty());
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).is_empty());
 }
 
 #[test]
@@ -89,7 +92,7 @@ fn an_outcome_nobody_began_credits_nothing() {
     // A program's request, a restore or a reconciliation echo carries no invocation, so the
     // shell never begins one for it.
     let mut observer = shown(Effect::PaneSelected, 1);
-    assert!(observer.complete("unbegun", &Outcome::Selected).is_empty());
+    assert!(observer.complete("unbegun", &Outcome::Selected { pane: pane("finch") }).is_empty());
 }
 
 #[test]
@@ -97,32 +100,32 @@ fn a_gesture_before_the_overlay_shows_earns_no_credit() {
     let mut observer = Observer::default();
     observer.watch(card(1), "guide", Effect::PaneSelected, pane("finch"), "window-1", None);
     assert!(
-        observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") })).is_empty(),
+        observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) })).is_empty(),
         "not yet visible"
     );
     observer.set_visible(&card(1), true);
-    assert!(observer.complete("i1", &Outcome::Selected).is_empty());
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).is_empty());
 }
 
 #[test]
 fn a_replaced_generation_is_not_credited_with_the_old_ones_gesture() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") }));
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
     observer.end(&card(1));
     observer.watch(card(2), "guide", Effect::PaneSelected, pane("finch"), "window-1", None);
     observer.set_visible(&card(2), true);
-    assert!(observer.complete("i1", &Outcome::Selected).is_empty());
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).is_empty());
     assert!(observer.is_observing(&card(2)));
 }
 
 #[test]
 fn a_reconnection_forgets_every_gesture_against_the_old_cards() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") }));
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
     observer.forget_daemon("laptop");
     observer.watch(card(1), "guide", Effect::PaneSelected, pane("finch"), "window-1", None);
     observer.set_visible(&card(1), true);
-    assert!(observer.complete("i1", &Outcome::Selected).is_empty());
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).is_empty());
 }
 
 #[test]
@@ -182,7 +185,7 @@ fn an_uncertain_outcome_credits_nothing() {
 #[test]
 fn a_closed_window_forgets_its_cards_and_gestures() {
     let mut observer = shown(Effect::PaneSelected, 1);
-    observer.begin(gesture("i1", Gesture::Select { pane: pane("finch") }));
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
     observer.forget_window("window-1");
     assert!(!observer.is_pending("i1"));
     assert!(!observer.is_observing(&card(1)));
@@ -192,8 +195,46 @@ fn a_closed_window_forgets_its_cards_and_gestures() {
 fn gestures_whose_outcome_never_arrives_are_bounded() {
     let mut observer = shown(Effect::PaneSelected, 1);
     for n in 0..=MAX_PENDING_GESTURES {
-        observer.begin(gesture(&format!("i{n}"), Gesture::Select { pane: pane("finch") }));
+        observer.begin(gesture(&format!("i{n}"), Gesture::Select { pane: Some(pane("finch")) }));
     }
     assert!(!observer.is_pending("i0"));
     assert!(observer.is_pending(&format!("i{MAX_PENDING_GESTURES}")));
+}
+
+#[test]
+fn a_numbered_chord_is_credited_with_the_pane_it_selected() {
+    let mut observer = shown(Effect::PaneSelected, 1);
+    observer.begin(gesture("i1", Gesture::Select { pane: None }));
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("otter") }).is_empty());
+    observer.begin(gesture("i2", Gesture::Select { pane: None }));
+    assert_eq!(observer.complete("i2", &Outcome::Selected { pane: pane("finch") }).len(), 1);
+}
+
+#[test]
+fn a_selection_that_gave_way_to_a_later_move_is_not_credited() {
+    // The focus was restored but the keyboard had moved on, so it rests on another pane.
+    let mut observer = shown(Effect::PaneSelected, 1);
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("otter") }).is_empty());
+}
+
+#[test]
+fn a_retry_under_the_same_invocation_keeps_its_first_tags() {
+    let mut observer = shown(Effect::PaneSelected, 1);
+    observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) }));
+    observer.end(&card(1));
+    observer.watch(card(2), "guide", Effect::PaneSelected, pane("finch"), "window-1", None);
+    observer.set_visible(&card(2), true);
+    assert!(
+        observer.begin(gesture("i1", Gesture::Select { pane: Some(pane("finch")) })).is_empty()
+    );
+    assert!(observer.complete("i1", &Outcome::Selected { pane: pane("finch") }).is_empty());
+}
+
+#[test]
+fn moving_the_zoom_to_another_pane_does_not_unzoom_the_tab() {
+    let mut observer = shown(Effect::TabUnzoomed, 1);
+    observer.begin(gesture("i1", Gesture::ToggleZoom { pane: pane("otter") }));
+    let moved = Outcome::Zoom { before: vec![pane("finch")], after: vec![pane("otter")] };
+    assert!(observer.complete("i1", &moved).is_empty());
 }
