@@ -2182,6 +2182,91 @@ fn a_helper_waits_for_its_busy_parent_on_the_linked_machine_and_tells_only_what_
 }
 
 #[test]
+fn a_linked_parent_with_live_tool_hooks_hears_its_helper_mid_turn() {
+    let (near, far) = (Daemon::start_detecting(), Daemon::start_detecting());
+    configure_policies(&far, serde_json::json!({"helpers": {"settle": "1s"}}));
+    let (mut local, mut remote) = (near.connect(), far.connect());
+    make(&mut local, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let _holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    make(&mut remote, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
+    far.run_agent("p2");
+    let parent = in_pane("p1");
+    expect(&mut local, post(&parent, None, &["p2"], "a brief"), proto::Outcome::Done);
+    read(&mut remote, &in_pane("p2"));
+    near.set_agent_state("p1", proto::AgentState::Working);
+    let hook = || {
+        msg(
+            &parent,
+            Asked::Read(msg_request::Read {
+                hook: msg_request::read::Hook::AtWork.into(),
+                ..Default::default()
+            }),
+        )
+    };
+    expect(&mut local, hook(), proto::Outcome::Done);
+    far.set_agent_state("p2", proto::AgentState::Blocked);
+    until_some("the linked parent's hook to read its helper's notice", || {
+        let answer = expect(&mut local, hook(), proto::Outcome::Done);
+        let Some(Answer::Entries(entries)) = &msg_answer(&answer).answer else {
+            return None;
+        };
+        entries
+            .groups
+            .iter()
+            .flat_map(|group| &group.entries)
+            .any(|entry| {
+                matches!(&entry.what, Some(msg_answer::entry::What::Post(post))
+                if post.body.contains(" is blocked at a dialog: "))
+            })
+            .then_some(())
+    });
+    assert_eq!(snapshot(&mut local).panes[0].agent_state(), proto::AgentState::Working);
+}
+
+#[test]
+fn a_pane_closed_by_its_unread_author_on_a_linked_machine_is_no_stall() {
+    let (near, far) = (Daemon::start_detecting(), Daemon::start_detecting());
+    let (mut local, mut remote) = (near.connect(), far.connect());
+    make(&mut local, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let _holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    for (pane_id, by) in [("p2", "p1"), ("p3", "")] {
+        make(&mut remote, create(pane_id, in_new_tab(pane_id)));
+        far.run_agent(pane_id);
+        let group = format!("review-{pane_id}");
+        let reader = in_pane(pane_id);
+        join(&mut remote, &reader, pane_id, &group);
+        let author = in_pane("p1");
+        let replica = join(&mut local, &author, "reviewer", &group);
+        assert_eq!(replica, format!("{group}@far"));
+        expect(
+            &mut local,
+            post(&author, Some(&replica), &[pane_id], "Thanks"),
+            proto::Outcome::Done,
+        );
+        expect(&mut remote, close_request_by(pane_id, by), proto::Outcome::Done);
+        let closed = |line: &str| {
+            line.contains(r#""event":"msg.pane.closed""#)
+                && line.contains(&format!(r#""pane":"{pane_id}""#))
+        };
+        let lines = far_log.logged_matching_until(closed, LINKING);
+        assert!(lines.iter().any(|line| closed(&line.line)), "{lines:?}");
+        let asked = Asked::Who(msg_request::Who { group: Some(group) });
+        let answer = expect(&mut remote, msg(&named("app"), asked), proto::Outcome::Done);
+        let Some(Answer::Members(members)) = &msg_answer(&answer).answer else {
+            panic!("{answer:?}");
+        };
+        let member = members.members.iter().find(|member| member.name == pane_id).unwrap();
+        assert_eq!(member.unread.is_empty(), !by.is_empty(), "{member:?}");
+    }
+}
+
+#[test]
 fn a_declared_wait_can_end_on_a_sender_from_the_linked_machine() {
     let near = Daemon::start_detecting();
     let far = Daemon::start_detecting();
@@ -2213,6 +2298,73 @@ fn a_declared_wait_can_end_on_a_sender_from_the_linked_machine() {
             .is_none_or(|facts| facts.waiting.is_none())
             .then_some(())
     });
+}
+
+#[test]
+fn a_linked_sender_closing_removes_only_that_sender_and_ends_the_wait_quietly() {
+    let (near, far) = (Daemon::start_detecting(), Daemon::start_detecting());
+    let (mut local, mut remote) = (near.connect(), far.connect());
+    make(&mut local, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    for pane_id in ["p2", "p3", "p4"] {
+        make(&mut remote, create(pane_id, in_new_tab(pane_id)));
+        far.run_agent(pane_id);
+    }
+    join(&mut remote, &in_pane("p2"), "reviewer", "review");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let _holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    let last = format!("{}@far", callsign(&mut remote, "p3"));
+    let report = proto::pane_request::Report {
+        pane: "p1".into(),
+        waiting: Some("either review".into()),
+        waiting_until_messages_from: vec!["reviewer@far".into(), last],
+        ..Default::default()
+    };
+    expect(&mut local, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    let waiting = |local: &mut Control| snapshot(local).panes[0].facts.clone().unwrap();
+    assert_eq!(waiting(&mut local).waiting_until_messages_from.len(), 2);
+    expect(&mut remote, close_request("p4"), proto::Outcome::Done);
+    expect(&mut remote, close_request("p2"), proto::Outcome::Done);
+    until_some("only the closed sender to leave the wait", || {
+        let facts = waiting(&mut local);
+        (facts.waiting.is_some() && facts.waiting_until_messages_from == ["p3@far"]).then_some(())
+    });
+    expect(&mut remote, close_request("p3"), proto::Outcome::Done);
+    until_some("the last linked sender's close to end the wait", || {
+        waiting(&mut local).waiting.is_none().then_some(())
+    });
+    assert!(read(&mut local, &in_pane("p1")).0.is_empty());
+    assert!(rung(&near).is_empty());
+}
+
+#[test]
+fn a_link_does_not_replay_a_senders_close_from_while_it_was_down() {
+    let (near, far) = (Daemon::start_held(), Daemon::start_held());
+    let (mut local, mut remote) = (near.connect(), far.connect());
+    make(&mut local, create("p1", in_new_tab("t1")));
+    make(&mut remote, create("p2", in_new_tab("t2")));
+    near.run_agent("p1");
+    far.run_agent("p2");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    wait_for_links(&mut far_log, 1);
+    let report = proto::pane_request::Report {
+        pane: "p1".into(),
+        waiting: Some("the remote review".into()),
+        waiting_until_message_from: Some("p2@far".into()),
+        ..Default::default()
+    };
+    expect(&mut local, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    cut(holding, &mut near_log, &mut far_log, 1);
+    expect(&mut remote, close_request("p2"), proto::Outcome::Done);
+    far.settle();
+    let _holding = link(&near, &far, &mut near_log, 2);
+    wait_for_links(&mut far_log, 2);
+    near.settle();
+    let waiting = snapshot(&mut local).panes[0].facts.clone().unwrap();
+    assert_eq!(waiting.waiting.as_deref(), Some("the remote review"));
+    assert_eq!(waiting.waiting_until_messages_from, ["p2@far"]);
 }
 
 /// An agent on the dialed machine waits on the person, who is homed on the near one: their

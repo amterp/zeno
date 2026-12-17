@@ -549,6 +549,36 @@ fn an_idle_agent_whose_prompt_cannot_be_read_is_out_of_reach() {
     }
 }
 
+#[test]
+fn a_linked_idle_agent_needs_a_readable_prompt_for_guarded_posts() {
+    let manifest = zeno_harness::fake_agent_manifest("claude");
+    let unreadable =
+        manifest.lines().filter(|line| !line.starts_with("prompt")).collect::<Vec<_>>().join("\n");
+    for (manifest, expected) in [(&unreadable, OUT_OF_REACH), (&manifest, "done:")] {
+        let ((near, mut local), (far, mut remote)) =
+            (posting("n1"), posting_detected_by("f1", manifest));
+        let person = msg_request::Caller::default();
+        join(&mut local, &person, "@human", "plan");
+        let (mut near_log, mut far_log) = (following(&near), following(&far));
+        let _holding = link(&near, &far, &mut near_log, 1);
+        crate::linked::wait_for_links(&mut far_log, 1);
+        let replica = join(&mut remote, &in_pane("f1"), "worker", "plan");
+        assert!(replica.starts_with("plan@"), "{replica}");
+        assert_eq!(ordered(&near, &mut local, "guarded-group plugin n1 plan worker@far"), expected,);
+        let result = near.api().ask(post(api::NewPost {
+            operation: "program".into(),
+            body: "program".into(),
+            group: "plan".into(),
+            to: vec!["worker@far".into()],
+            unless: vec!["out_of_reach".into()],
+            ..Default::default()
+        }));
+        let expected_outcome =
+            if expected == OUT_OF_REACH { api::Outcome::Refused } else { api::Outcome::Done };
+        assert_eq!(result.outcome(), expected_outcome, "{:?}", result.answer);
+    }
+}
+
 /// What Zeno posted in `group`.
 fn bodies_of(control: &mut Control, group: &str) -> Vec<String> {
     let posted = entries_of(control, group).into_iter().filter_map(|entry| match entry.what {
