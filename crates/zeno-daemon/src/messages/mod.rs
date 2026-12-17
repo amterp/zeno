@@ -262,8 +262,9 @@ pub(crate) struct Messages {
     /// told once this lock is let go.
     told: Vec<msg_answer::Notice>,
     /// Each hook's ack that moved a place, with the agent it read for and who wrote what it
-    /// handed over, for that agent's waits to be ended once this lock is let go.
-    handed: Vec<(String, Vec<String>)>,
+    /// handed over, and who of them asked no reply, for that agent's waits to be ended once this
+    /// lock is let go.
+    handed: Vec<(String, Vec<String>, Vec<String>)>,
     /// How many times the human's notices have been handed out, which orders them.
     tellings: u64,
     /// The groups the human is in, as the windows were last told: one joined since is told of
@@ -676,7 +677,11 @@ impl Messages {
                         });
                     }
                     if acked.moved {
-                        self.handed.push((acked.reader, acked.handed_over));
+                        self.handed.push((
+                            acked.reader,
+                            acked.handed_over,
+                            acked.handed_over_no_reply,
+                        ));
                     }
                     let answer = msg_answer::Acked {
                         group: acked.group,
@@ -1083,23 +1088,26 @@ fn handle_inner(
     let context = RequestContext { api, delegated, connection };
     let reply = respond(shared, &caller, asked, hung_up, &panes, context);
     let handed = std::mem::take(&mut shared.messages().handed);
-    for (name, authors) in handed {
+    for (name, authors, no_reply_from) in handed {
         waits::heard(shared, &name, &authors);
+        waits::heard_no_reply(shared, &name, &no_reply_from);
     }
     if reading
         && let Some(Detail::Msg(answer)) = reply.detail.as_deref()
         && let Some(Answer::Entries(entries)) = &answer.answer
     {
-        let authors = entries
-            .groups
-            .iter()
-            .flat_map(|g| &g.entries)
-            .filter_map(|entry| match &entry.what {
-                Some(msg_answer::entry::What::Post(message)) => Some(message.author.clone()),
+        let posts =
+            entries.groups.iter().flat_map(|g| &g.entries).filter_map(|entry| match &entry.what {
+                Some(msg_answer::entry::What::Post(message)) => Some(message),
                 _ => None,
-            })
-            .collect::<Vec<_>>();
+            });
+        let authors = posts.clone().map(|message| message.author.clone()).collect::<Vec<_>>();
+        let no_reply_from = zeno_msg::stood_down_by(
+            &answer.caller,
+            posts.map(|message| (message.author.as_str(), message.to.as_slice(), message.no_reply)),
+        );
         waits::heard(shared, &answer.caller, &authors);
+        waits::heard_no_reply(shared, &answer.caller, &no_reply_from);
     }
     shared.messages().note_joined();
     if let Some(mut asked) = kept

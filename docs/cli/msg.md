@@ -336,7 +336,8 @@ a blocked agent is never rung; the post waits, and says what for.
 **A post can ask for no reply.** `post --no-reply` marks a message that wants nothing back, as
 "stand by" or "nothing further" does. It wakes whom it is for as any post does, but a turn it
 starts is not their going to work, so a helper that reads it and ends its turn without posting is
-not reported to its parent as gone idle without posting:
+not reported to its parent as gone idle without posting. From the helper's parent it also settles
+the work the helper was already doing, an earlier brief's included:
 
     zeno msg post --no-reply --to maple "Landed, thanks. Stand by for the next brief."
 

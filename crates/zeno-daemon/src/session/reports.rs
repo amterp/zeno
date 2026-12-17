@@ -970,6 +970,21 @@ impl Session {
         }
     }
 
+    /// `pane`'s agent was handed a post asking no reply from one of `authors`: from its parent,
+    /// that says the parent needs nothing more from the work at hand.
+    pub(crate) fn told_no_reply(&mut self, pane: &str, authors: &[String]) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let held = &mut self.panes[index];
+        let Some(parent) = held.record.parent.as_deref() else { return };
+        if !authors.iter().any(|author| author == parent) {
+            return;
+        }
+        if crate::episodes::Episodes::excused_work(&mut held.record) {
+            let record = held.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
     /// Forgets that `pane`'s agent was given messages from the panes `others`, because it has
     /// since posted to them (`TerminalPane::heard_from`).
     pub(crate) fn forget_heard_from(&mut self, pane: &str, others: &[String]) {

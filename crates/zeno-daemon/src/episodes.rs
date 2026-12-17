@@ -419,6 +419,15 @@ impl Episodes {
         true
     }
 
+    /// Whoever asked for the work said, with a post asking no reply, that it needs nothing more,
+    /// so it is owed no report. Unlike [`Episodes::reported_work`], the agent itself posted
+    /// nothing, so a wake in this turn may still begin work.
+    pub(crate) fn excused_work(pane: &mut proto::Pane) -> bool {
+        let Some(work) = pane.work.as_mut().filter(|work| !work.reported) else { return false };
+        work.reported = true;
+        true
+    }
+
     pub(crate) fn turn(
         &mut self,
         pane: &mut proto::Pane,

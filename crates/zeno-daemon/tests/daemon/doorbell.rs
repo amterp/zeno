@@ -3596,6 +3596,81 @@ fn post_from_pane(control: &mut Control, pane: &str, to: &str, body: &str) {
     expect(control, service, proto::Outcome::Done);
 }
 
+/// A post from the agent in `pane` to `to` asking for no reply, as `zeno msg post --no-reply`.
+fn post_no_reply_from_pane(control: &mut Control, pane: &str, to: &str, body: &str) {
+    let asked = Asked::Post(msg_request::Post {
+        body: body.to_string(),
+        to: vec![to.to_string()],
+        no_reply: true,
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    });
+    let caller = msg_request::Caller { pane: Some(pane.to_string()), ..Default::default() };
+    let service = Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(asked) });
+    expect(control, service, proto::Outcome::Done);
+}
+
+/// A parent that tells a helper at work to stand by, asking no reply, has said it needs nothing
+/// more from that work: the helper reads it and goes idle without posting, and its parent is not
+/// told it went idle without posting. A no-reply post from anybody else excuses nothing.
+#[test]
+fn a_helper_its_parent_tells_to_stand_by_mid_work_is_not_reported() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.type_in_pane("p2", "the brief", true);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    assert!(crate::api_panes::current_pane(&agent.daemon, "p2").work.is_some());
+    post_no_reply_from_pane(&mut agent.control, "p1", "p2", "stand by");
+    agent.reading(msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() });
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    let stood_by = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(stood_by, &[HELPER_TOLD]), 0, "told after its parent said stand by");
+    assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told after its parent said stand by");
+
+    agent.type_in_pane("p2", "the next brief", true);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    let asked = Asked::Post(msg_request::Post {
+        body: "thanks".to_string(),
+        to: vec!["p2".to_string()],
+        no_reply: true,
+        ..Default::default()
+    });
+    let caller =
+        msg_request::Caller { as_name: Some("bystander".to_string()), ..Default::default() };
+    let service = Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(asked) });
+    expect(&mut agent.control, service, proto::Outcome::Done);
+    agent.reading(msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() });
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let told = agent.read_as("p1");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("went idle without posting"), "{told:?}");
+}
+
+/// A helper that has just gone idle without posting is woken by its parent's post asking no
+/// reply before the settle runs out, and goes idle again without posting: the post says the
+/// parent needs nothing more from that work, so the parent is not told it went idle without
+/// posting.
+#[test]
+fn a_helper_its_parent_rings_to_stand_by_is_not_reported() {
+    use crate::api_panes::current_pane;
+
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.type_in_pane("p2", "the brief", true);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    post_no_reply_from_pane(&mut agent.control, "p1", "p2", "stand by");
+    let rung = agent.daemon.advance(QUIET);
+    assert_eq!(agent.logged(rung, &[r#""event":"msg.rang""#]), 1);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    until_some("the ring to excuse the helper's work", || {
+        current_pane(&agent.daemon, "p2").work.filter(|work| work.reported)
+    });
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    let stood_by = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(stood_by, &[HELPER_TOLD]), 0, "told after its parent said stand by");
+    assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told after its parent said stand by");
+}
+
 /// A helper that ended its turn with a post to somebody other than its parent has reported, and
 /// one that went idle while a helper of its own works is waiting on that work: neither is told
 /// to its parent as gone idle without posting.

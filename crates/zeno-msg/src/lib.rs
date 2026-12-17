@@ -22,7 +22,9 @@ pub use across::{
     Answered, Applied, Away, CAUGHT_BYTES, Call, Caught, Folded, Found, HumanHome, Peer, Reply,
     Route, Settle, Settled, Tell, heard,
 };
-pub use entry::{Answering, AuthorKind, Change, Entry, OperationId, PostedDelivery, Raised, What};
+pub use entry::{
+    Answering, AuthorKind, Change, Entry, OperationId, PostedDelivery, Raised, What, stood_down_by,
+};
 pub use names::{
     HUMAN, LONGEST_GROUP, ZENO, asked_of, check_group, check_participant, default_name, is_human,
     is_machine, is_zeno, pair_group, split_machine,

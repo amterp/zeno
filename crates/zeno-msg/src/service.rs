@@ -699,6 +699,8 @@ pub struct Acked {
     /// Who wrote the messages a hook's ack counted read, which ends its agent's waits on them:
     /// found by the same call that moved the place, so a read in between cannot add to them.
     pub handed_over: Vec<String>,
+    /// Who of them last asked the reader no reply ([`crate::stood_down_by`]).
+    pub handed_over_no_reply: Vec<String>,
     /// The participant a hook's ack read for; empty for the human's ack.
     pub reader: String,
 }
@@ -2263,13 +2265,20 @@ impl<S: Store> Messaging<S> {
                 && entry.author() != Some(name.as_str())
                 && entry.subject() != Some(name.as_str())
         });
-        let handed_over: Vec<String> = self
-            .unread_in(&name, &group)
-            .into_iter()
+        let unread = self.unread_in(&name, &group);
+        let posts: Vec<_> = unread
+            .iter()
             .filter(|entry| entry.seq <= through)
-            .filter(|entry| matches!(entry.what, What::Message { .. }))
-            .filter_map(|entry| entry.author().map(str::to_string))
+            .filter_map(|entry| match &entry.what {
+                What::Message { author, to, no_reply, .. } => {
+                    Some((author.as_str(), to.as_slice(), *no_reply))
+                }
+                _ => None,
+            })
             .collect();
+        let handed_over: Vec<String> =
+            posts.iter().map(|(author, _, _)| (*author).to_string()).collect();
+        let handed_over_no_reply = crate::stood_down_by(&name, posts);
         let before = self.participants[&name].clone();
         let participant = self.participants.get_mut(&name).expect("found above");
         // A removed member is left what came before its removal, so passing the last of that on
@@ -2296,7 +2305,14 @@ impl<S: Store> Messaging<S> {
             }
         }
         if !moved {
-            return Ok(Acked { group, place, moved: false, handed_over: Vec::new(), reader: name });
+            return Ok(Acked {
+                group,
+                place,
+                moved: false,
+                handed_over: Vec::new(),
+                handed_over_no_reply: Vec::new(),
+                reader: name,
+            });
         }
         if let Err(refusal) = self.save() {
             self.participants.insert(name, before);
@@ -2305,7 +2321,14 @@ impl<S: Store> Messaging<S> {
         if emptied {
             self.drop_unheld_replica(&group);
         }
-        Ok(Acked { group, place: through.max(place), moved: true, handed_over, reader: name })
+        Ok(Acked {
+            group,
+            place: through.max(place),
+            moved: true,
+            handed_over,
+            handed_over_no_reply,
+            reader: name,
+        })
     }
 
     /// The group's log, moving nothing.
@@ -4720,6 +4743,7 @@ impl<S: Store> Messaging<S> {
                 place,
                 moved: false,
                 handed_over: Vec::new(),
+                handed_over_no_reply: Vec::new(),
                 reader: String::new(),
             });
         }
@@ -4744,6 +4768,7 @@ impl<S: Store> Messaging<S> {
             place: through,
             moved: true,
             handed_over: Vec::new(),
+            handed_over_no_reply: Vec::new(),
             reader: String::new(),
         })
     }

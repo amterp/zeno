@@ -368,3 +368,47 @@ mod tests {
         assert_eq!(serde_json::to_string(&read).expect("an entry writes"), line);
     }
 }
+
+/// Of `posts` handed to `reader`, oldest first as `(author, to, no_reply)`, the authors whose last
+/// post addressed to `reader` asked no reply: a stand-by settles what that author asked of
+/// `reader` before it, and a brief after it asks again. A post with no `to` is for everyone.
+pub fn stood_down_by<'a>(
+    reader: &str,
+    posts: impl IntoIterator<Item = (&'a str, &'a [String], bool)>,
+) -> Vec<String> {
+    let mut last: Vec<(&str, bool)> = Vec::new();
+    for (author, to, no_reply) in posts {
+        if author == reader || author == crate::ZENO {
+            continue;
+        }
+        if !to.is_empty() && !to.iter().any(|name| name == reader) {
+            continue;
+        }
+        last.retain(|(earlier, _)| *earlier != author);
+        last.push((author, no_reply));
+    }
+    last.into_iter()
+        .filter(|(_, no_reply)| *no_reply)
+        .map(|(author, _)| author.to_string())
+        .collect()
+}
+
+#[cfg(test)]
+mod stood_down_by {
+    use super::stood_down_by;
+
+    fn to(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    #[test]
+    fn only_a_last_stand_by_addressed_to_the_reader_counts() {
+        let (me, sibling, all) = (to(&["me"]), to(&["sibling"]), to(&[]));
+        let posts = [("lead", &sibling[..], true), ("other", &all[..], true)];
+        assert_eq!(stood_down_by("me", posts), ["other"]);
+        let posts = [("lead", &me[..], true), ("lead", &me[..], false)];
+        assert!(stood_down_by("me", posts).is_empty(), "a brief after the stand-by asks again");
+        let posts = [("lead", &me[..], false), ("lead", &me[..], true)];
+        assert_eq!(stood_down_by("me", posts), ["lead"]);
+    }
+}

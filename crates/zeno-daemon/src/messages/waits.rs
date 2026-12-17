@@ -104,6 +104,8 @@ pub(super) struct MessageWait {
     /// The serial of the agent's wait on one of those panes, if it holds one.
     ends: Option<u64>,
     wake: Option<((u64, u64), Vec<crate::episodes::Post>)>,
+    /// The panes of those who asked no reply in what the agent was handed.
+    no_reply_from: Vec<String>,
 }
 
 impl MessageWait {
@@ -114,14 +116,16 @@ impl MessageWait {
         first: u64,
         last: u64,
     ) -> Self {
-        let (authors, posts) = {
+        let (authors, posts, no_reply_from) = {
             let held = shared.messages();
             let entries = held.service.notice_posts(reader, group, first, last);
             let mut authors = Vec::new();
             let mut posts = Vec::new();
+            let mut handed = Vec::new();
             for entry in entries {
-                if let zeno_msg::What::Message { author, no_reply, .. } = &entry.what {
+                if let zeno_msg::What::Message { author, to, no_reply, .. } = &entry.what {
                     authors.push(author.clone());
+                    handed.push((author.as_str(), to.as_slice(), *no_reply));
                     if !no_reply && author != reader && author != zeno_msg::ZENO {
                         posts.push(crate::episodes::Post {
                             group: group.to_string(),
@@ -130,9 +134,14 @@ impl MessageWait {
                     }
                 }
             }
-            (authors, posts)
+            let no_reply_from: Vec<String> = zeno_msg::stood_down_by(reader, handed)
+                .iter()
+                .flat_map(|author| wait_names(&held, author))
+                .collect();
+            (authors, posts, no_reply_from)
         };
         let mut wait = Self::capture(shared, reader, &authors);
+        wait.no_reply_from = no_reply_from;
         if !posts.is_empty() {
             wait.wake = shared.lock().turn_and_posts(&wait.pane).map(|before| (before, posts));
         }
@@ -156,13 +165,16 @@ impl MessageWait {
                     && wait.until_messages_from.iter().any(|from| authors.contains(from))
             })
             .map(|wait| wait.serial);
-        Self { pane, authors, ends, wake: None }
+        Self { pane, authors, ends, wake: None, no_reply_from: Vec::new() }
     }
 
     pub(super) fn finish(self, shared: &Shared) {
         let mut session = shared.lock();
         if let Some((before, posts)) = self.wake {
             session.woken_for(&self.pane, before, posts);
+        }
+        if !self.no_reply_from.is_empty() {
+            session.told_no_reply(&self.pane, &self.no_reply_from);
         }
         if let Some(serial) = self.ends {
             session.wait_over(&self.pane, serial, Over::Message);
@@ -219,6 +231,20 @@ pub(super) fn posted(
 
 pub(super) fn heard(shared: &Shared, name: &str, authors: &[String]) {
     MessageWait::capture(shared, name, authors).finish(shared);
+}
+
+/// `name` read posts whose `authors` last asked it no reply ([`zeno_msg::stood_down_by`]).
+pub(super) fn heard_no_reply(shared: &Shared, name: &str, authors: &[String]) {
+    if authors.is_empty() {
+        return;
+    }
+    let (pane, authors) = {
+        let messages = shared.messages();
+        let authors: Vec<String> =
+            authors.iter().flat_map(|author| wait_names(&messages, author)).collect();
+        (wait_name(&messages, name), authors)
+    };
+    shared.lock().told_no_reply(&pane, &authors);
 }
 
 pub(super) fn heard_notice(shared: &Shared, name: &str, group: &str, first: u64, last: u64) {
