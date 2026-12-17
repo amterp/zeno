@@ -459,6 +459,23 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("Help offers Start Zeno Tour through the plugin action path")
+  func helpOffersStartZenoTour() throws {
+    let menu = AppMenu.build(
+      target: ZenoWindow.self,
+      bindings: [
+        Core.Binding(action: "set_up_zeno", key: "", modifiers: []),
+        Core.Binding(action: "show_shortcuts", key: "Slash", modifiers: ["super"]),
+      ])
+    let help = try #require(menu.items.first { $0.submenu?.title == "Help" }?.submenu)
+    #expect(help.items.map(\.title) == ["Set Up Zeno…", "Start Zeno Tour", "zeno Shortcuts"])
+    let tour = help.items[1]
+    #expect(tour.action == #selector(ZenoWindow.runBoundPluginAction(_:)))
+    #expect(tour.representedObject as? String == "tour.start")
+    #expect(tour.keyEquivalent.isEmpty)
+  }
+
+  @MainActor
   @Test("the menu's upgrade is the request `zeno upgrade` sends, and hands back a refusal")
   func upgradingIsOneRequest() async {
     let recorder = recorder()

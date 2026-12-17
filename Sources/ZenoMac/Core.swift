@@ -1052,6 +1052,15 @@ public enum Core {
     }
   }
 
+  /// Whether a plugin action with `id` (such as `"tour.start"`) is currently registered for this
+  /// window.
+  public static func hasPluginAction(_ id: String) -> Bool {
+    searchOmniBar(query: ">", actions: []).contains { item in
+      if case .pluginAction(let action) = item { return action.id == id }
+      return false
+    }
+  }
+
   public enum OmniBarItem: Equatable, Sendable {
     case pane(OmniBarPane)
     /// An action, by the config file's name for it.

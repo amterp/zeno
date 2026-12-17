@@ -1165,6 +1165,12 @@ extension ZenoWindow: NSMenuItemValidation {
     if item.action == #selector(quietPane(_:)) {
       item.state = keyboard?.quiet == true ? .on : .off
     }
+    if item.action == #selector(runBoundPluginAction(_:)),
+      let actionID = item.representedObject as? String,
+      actionID == "tour.start"
+    {
+      return speaking { Core.hasPluginAction(actionID) }
+    }
     if item.action == #selector(toggleFloatingPane(_:)) { return tabView.topFloat != nil }
     if item.action == #selector(restoreFloatingPane(_:)) {
       return tabView.lastMinimizedFloat != nil
@@ -1930,6 +1936,7 @@ extension ZenoWindow {
 
   func pluginActionsChanged() {
     omniBar.refresh()
+    SetupSheet.shared.refreshTourAvailability()
   }
 
   @objc public func runBoundPluginAction(_ sender: NSMenuItem) {
@@ -2470,7 +2477,14 @@ extension ZenoWindow {
   }
 
   @objc public func setUpZeno(_ sender: Any?) {
-    SetupSheet.open(over: window)
+    SetupSheet.open(
+      over: window,
+      tourAvailable: { [weak self] in
+        self?.speaking { Core.hasPluginAction("tour.start") } ?? false
+      },
+      startTour: { [weak self] in
+        self?.runPluginAction("tour.start")
+      })
   }
 
   @objc public func showShortcuts(_ sender: Any?) {

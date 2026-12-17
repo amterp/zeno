@@ -5,6 +5,7 @@ struct SetupView: View {
   @Bindable var model: SetupModel
   var applyLook: (WindowLook) -> Void = { _ in }
   let dismiss: () -> Void
+  var startTour: (() -> Void)? = nil
 
   private var colors: ChromePalette.Surface { model.appearance.colors }
 
@@ -100,6 +101,9 @@ struct SetupView: View {
       }
       if let previous = SetupStep(rawValue: model.step.rawValue - 1) {
         Button("Back") { model.go(to: previous) }
+      }
+      if model.step == .shortcuts, model.tourAvailable, let startTour {
+        Button("Start Zeno Tour", action: startTour)
       }
       Button(primaryTitle) {
         if let next = SetupStep(rawValue: model.step.rawValue + 1) {

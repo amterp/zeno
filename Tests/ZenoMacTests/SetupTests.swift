@@ -196,7 +196,8 @@ struct SetupTests {
       Core.Binding(action: "numbered_chord_\($0)", key: "ArrowRight", modifiers: ["control"])
     }
     let model = SetupModel(
-      bindings: bindings, bundleURL: URL(fileURLWithPath: "/test/Zeno.app"), reload: {})
+      bindings: bindings, bundleURL: URL(fileURLWithPath: "/test/Zeno.app"), tourAvailable: true,
+      reload: {})
     model.themes = SetupThemes(
       selected: "tokyo-night",
       previews: [
@@ -245,7 +246,7 @@ struct SetupTests {
         model.go(to: step)
         model.importingMode = prompt
         model.promptTool = .iterm
-        let setup = SetupView(model: model, dismiss: {})
+        let setup = SetupView(model: model, dismiss: {}, startTour: {})
         let host = NSHostingView(rootView: setup.content.frame(width: 580, alignment: .leading))
         let size = host.fittingSize
         host.frame.size = size

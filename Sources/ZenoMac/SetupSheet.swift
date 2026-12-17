@@ -9,36 +9,54 @@ public final class SetupSheet {
   static let heightPoints: CGFloat = 510
   private var sheet: NSWindow?
   private var model: SetupModel?
+  private var tourAvailableCheck: (@MainActor () -> Bool)?
+  private var startTourAction: (@MainActor () -> Void)?
+  private var launchTourAfterDismiss = false
 
   @discardableResult
-  public static func open(over parent: NSWindow) -> Bool {
-    shared.open(over: parent)
+  public static func open(
+    over parent: NSWindow,
+    tourAvailable: @escaping @MainActor () -> Bool = { false },
+    startTour: @escaping @MainActor () -> Void = {}
+  ) -> Bool {
+    shared.open(over: parent, tourAvailable: tourAvailable, startTour: startTour)
   }
 
-  private func open(over parent: NSWindow) -> Bool {
+  private func open(
+    over parent: NSWindow,
+    tourAvailable: @escaping @MainActor () -> Bool,
+    startTour: @escaping @MainActor () -> Void
+  ) -> Bool {
     guard sheet == nil, parent.attachedSheet == nil else { return false }
     let state = InstallState.directory
-    let model = SetupModel(bindings: Core.bindings(), state: state)
+    let model = SetupModel(
+      bindings: Core.bindings(), state: state, tourAvailable: tourAvailable())
+    tourAvailableCheck = tourAvailable
+    startTourAction = startTour
+    launchTourAfterDismiss = false
     let width = min(Self.widthPoints, (parent.screen?.visibleFrame.width ?? 720) - 32)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: width, height: Self.heightPoints),
       styleMask: [.titled], backing: .buffered, defer: false)
     model.appearance.look.apply(to: window)
     window.isReleasedWhenClosed = false
+    let finish: @MainActor (Bool) -> Void = { [weak self, weak parent, weak window] start in
+      guard let parent, let window else { return }
+      self?.launchTourAfterDismiss = start
+      do {
+        try SetupLaunch.dismissed(in: state)
+      } catch {
+        Core.warn("setup.dismissal.failed", ["error": error.localizedDescription])
+      }
+      parent.endSheet(window)
+    }
     let view = SetupView(
       model: model,
       applyLook: { [weak window] look in
         if let window { look.apply(to: window) }
       },
-      dismiss: { [weak parent, weak window] in
-        guard let parent, let window else { return }
-        do {
-          try SetupLaunch.dismissed(in: state)
-        } catch {
-          Core.warn("setup.dismissal.failed", ["error": error.localizedDescription])
-        }
-        parent.endSheet(window)
-      }
+      dismiss: { finish(false) },
+      startTour: { finish(true) }
     )
     let host = NSHostingView(rootView: view)
     host.sizingOptions = []
@@ -48,8 +66,13 @@ public final class SetupSheet {
     model.rememberStep()
     parent.beginSheet(window) { [weak self, weak window] _ in
       window?.orderOut(nil)
+      let runTour = self?.launchTourAfterDismiss == true ? self?.startTourAction : nil
+      self?.launchTourAfterDismiss = false
+      self?.tourAvailableCheck = nil
+      self?.startTourAction = nil
       self?.sheet = nil
       self?.model = nil
+      runTour?()
     }
     return true
   }
@@ -60,6 +83,11 @@ public final class SetupSheet {
 
   func refreshAppearance() {
     model?.apply(appearance: .current)
+  }
+
+  func refreshTourAvailability() {
+    guard let check = tourAvailableCheck else { return }
+    model?.tourAvailable = check()
   }
 }
 
@@ -88,6 +116,7 @@ final class SetupModel {
   var copyFailed = false
   var feedback: Feedback?
   var showingDetails = false
+  var tourAvailable = false
   private var queuedTheme: SetupTheme?
   private let command = SetupCommand()
   private let state: URL?
@@ -97,7 +126,7 @@ final class SetupModel {
 
   init(
     bindings: [Core.Binding], bundleURL: URL = Bundle.main.bundleURL, state: URL? = nil,
-    appearance: SetupAppearance = .current,
+    appearance: SetupAppearance = .current, tourAvailable: Bool = false,
     saveTheme: (@MainActor (String) async throws -> Void)? = nil,
     reload: @escaping @MainActor () -> Void = {
       Core.reloadConfig(automatic: true)
@@ -107,6 +136,7 @@ final class SetupModel {
     self.bindings = bindings
     self.state = state
     activeAppearance = appearance
+    self.tourAvailable = tourAvailable
     self.saveTheme =
       saveTheme ?? { name in
         let _: Saved = try await SetupCommand().run(["theme", name])

@@ -149,6 +149,14 @@ public enum AppMenu {
         if item.name == "reopen_pane" {
           groupMenu.addItem(RecentlyClosedMenu.shared.item())
         }
+        if item.name == "set_up_zeno" {
+          let tour = NSMenuItem(
+            title: "Start Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
+            keyEquivalent: "")
+          tour.target = target
+          tour.representedObject = "tour.start"
+          groupMenu.addItem(tour)
+        }
       }
       if group == .tab {
         groupMenu.addItem(MoveTabMenu.shared.item())
