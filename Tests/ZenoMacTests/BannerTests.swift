@@ -103,12 +103,17 @@ struct BannerTests {
   }
 
   @MainActor
-  @Test("a banner is reported shown once for each message it comes up on")
+  @Test("a banner is reported shown once for each message a window presents it on")
   func shownOncePerMessage() {
     let (board, recorder) = recordedBoard()
     board.apply(bannerStack(aBanner("g", seq: 4)))
+    #expect(recorder.shown.isEmpty, "standing on the board is not being presented")
+    board.present(aBanner("g", seq: 4))
     board.apply(bannerStack(aBanner("g", seq: 4), aBanner("h", seq: 2)))
+    board.present(aBanner("g", seq: 4))
+    board.present(aBanner("h", seq: 2))
     board.apply(bannerStack(aBanner("g", seq: 5), aBanner("h", seq: 2)))
+    board.present(aBanner("g", seq: 5))
 
     #expect(recorder.shown == ["local/g", "local/h", "local/g"])
   }

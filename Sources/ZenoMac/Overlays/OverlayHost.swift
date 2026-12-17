@@ -5,7 +5,9 @@ import SwiftUI
 //
 // The core decides where each card goes; this measures the cards, reports where each target the
 // core asked about is visible, draws the placements it answers, and tells it what the person did.
-// With no overlays it does nothing at all: no pass, no measuring, no request.
+// The main window's message cards for the person are drawn here too, in the same chrome and the
+// same stacks, though their content and what they send are the banners' (`Banners.swift`). With
+// no overlays and no messages it does nothing at all: no pass, no measuring, no request.
 
 /// Where the targets an overlay names are, as only the window knows.
 @MainActor
@@ -15,15 +17,35 @@ protocol OverlayTargets: AnyObject {
     -> (place: OverlayGeometry.Place, covers: [CGRect])
   /// The window's content area, clear of permanent chrome, in `root`.
   func overlaySafeRect(in root: NSView) -> CGRect
-  /// Room no plugin card may cover, such as the message banners.
+  /// Room no plugin card may cover, such as a sheet.
   func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved]
+}
+
+/// One message card for the person, which the host places in the message stack and draws in a
+/// card's chrome. What it shows and sends is its source's.
+struct MessageCard {
+  /// Unique among the window's cards, and the same for as long as the card shows one message.
+  let id: String
+  let title: String
+  let view: AnyView
+}
+
+/// Where a window's message cards come from: the banners, while it is the main window.
+@MainActor
+protocol MessageCards: AnyObject {
+  /// The cards in the order they stand from the stack's corner.
+  var messageCards: [MessageCard] { get }
+  /// Whether a card is now drawn where the person can see it, said once per change. A card
+  /// folded into the stack's count was not presented.
+  func messageCard(_ id: String, shown: Bool)
 }
 
 /// What the host asks of the core, through the core unless a test says otherwise.
 @MainActor
 struct OverlayRequests {
   var layout: (Zeno_LayoutOverlays) -> Zeno_OverlayLayout?
-  var respond: (Zeno_OverlayResponse, Zeno_HumanInput?) -> Void
+  /// Nil when the core took the response, or its reason for refusing it.
+  var respond: (Zeno_OverlayResponse, Zeno_HumanInput?) -> String?
 
   static let core = OverlayRequests(
     layout: { Core.layoutOverlays($0) },
@@ -56,6 +78,18 @@ final class OverlayHost {
   var onDismissLink: (String) -> Void = { _ in }
   /// A link in a card's text, with the daemon that published the card.
   var onOpenLink: (URL, String) -> Void = { _, _ in }
+  /// The chord that sends a card's reply, as the core binds `send_message`.
+  var sendChord: () -> Core.Binding? = { BannerBoard.shared.sendChord }
+  /// Where unsent words go when the person copies them from a card that went away.
+  var copy: (String) -> Void = { text in
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
+  /// The window's message cards, while it draws them.
+  weak var messages: MessageCards? {
+    didSet { if messages !== oldValue { messagesChanged() } }
+  }
 
   private(set) var revision: UInt64 = 0
   private(set) var cards: [Zeno_OverlayCardView] = []
@@ -69,6 +103,16 @@ final class OverlayHost {
   private var announced: Set<String> = []
   private var dismissed: Set<String> = []
   private var drawn: [String: DrawnCard] = [:]
+  /// What is written and picked in each card that asks, by card id. An id names one
+  /// generation, so a replacement starts empty and never inherits these words.
+  private var drafts: [String: OverlayDraft] = [:]
+  /// Cards that went away holding unsent words, drawn where they were until the person copies
+  /// or discards them. The core places none of them.
+  private var orphans: [String: DrawnCard] = [:]
+  private var messageOrder: [String] = []
+  private var drawnMessages:
+    [String: (chrome: OverlayCardChrome, hosting: OverlayHostingView<AnyView>)] = [:]
+  private var messageShown: [String: Bool] = [:]
   private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
   private var outsideClicks: Any?
@@ -95,7 +139,7 @@ final class OverlayHost {
     view.host = self
   }
 
-  var isEmpty: Bool { cards.isEmpty }
+  var isEmpty: Bool { cards.isEmpty && messageOrder.isEmpty }
 
   /// Takes a window's overlays and lays them out on the next pass.
   func apply(_ changed: Zeno_OverlaysChanged) {
@@ -105,18 +149,76 @@ final class OverlayHost {
     let ids = Set(cards.map(\.id))
     for (id, card) in drawn where !ids.contains(id) {
       returnKeyboard(from: card.chrome)
-      card.chrome.removeFromSuperview()
       drawn[id] = nil
+      if let draft = drafts[id], draft.hasUnsent, !card.chrome.isHidden {
+        keepOrphan(id, card, draft)
+      } else {
+        card.chrome.removeFromSuperview()
+      }
     }
+    drafts = drafts.filter { ids.contains($0.key) || orphans[$0.key] != nil }
     told = told.filter { ids.contains($0.key) }
     announced.formIntersection(ids)
     dismissed.formIntersection(ids)
     if let entered, !ids.contains(entered) { self.entered = nil }
     if cards.isEmpty {
       clear()
+      setNeedsLayout()
       return
     }
     refreshCards()
+    setNeedsLayout()
+  }
+
+  /// What became of a submission this window sent.
+  func receive(_ changed: Zeno_OverlaySubmissionChanged) {
+    guard let draft = drafts[changed.card] else { return }
+    draft.receive(changed.state, submission: changed.submission, reason: changed.reason)
+    if changed.state == .orphaned, let card = drawn[changed.card] {
+      returnKeyboard(from: card.chrome)
+    }
+    setNeedsLayout()
+  }
+
+  /// The window's message cards changed: what they say, or which there are.
+  func messagesChanged() {
+    let wanted = messages?.messageCards ?? []
+    let ids = Set(wanted.map(\.id))
+    for (id, message) in drawnMessages where !ids.contains(id) {
+      returnKeyboard(from: message.chrome)
+      message.chrome.removeFromSuperview()
+      drawnMessages[id] = nil
+      if messageShown.removeValue(forKey: id) == true { messages?.messageCard(id, shown: false) }
+    }
+    let look = look()
+    let contrast = increaseContrast()
+    for card in wanted {
+      if let drawn = drawnMessages[card.id] {
+        drawn.hosting.rootView = card.view
+        drawn.chrome.look = look
+        drawn.chrome.increasedContrast = contrast
+        drawn.chrome.setAccessibilityLabel(card.title)
+        continue
+      }
+      let hosting = OverlayHostingView(rootView: card.view)
+      hosting.sizingOptions = [.intrinsicContentSize]
+      hosting.layer?.backgroundColor = .clear
+      let chrome = OverlayCardChrome(content: hosting)
+      chrome.look = look
+      chrome.increasedContrast = contrast
+      chrome.isHidden = true
+      chrome.setAccessibilityElement(true)
+      chrome.setAccessibilityRole(.group)
+      chrome.setAccessibilityLabel(card.title)
+      view.addSubview(chrome)
+      drawnMessages[card.id] = (chrome, hosting)
+    }
+    messageOrder = wanted.map(\.id)
+    if isEmpty {
+      lastLayout = nil
+      placeFolds([])
+      return
+    }
     setNeedsLayout()
   }
 
@@ -124,7 +226,7 @@ final class OverlayHost {
   /// pass runs at the end of this turn of the run loop, however many times this is called, and
   /// none at all while there are no overlays.
   func setNeedsLayout() {
-    guard !cards.isEmpty, !passQueued else { return }
+    guard !isEmpty, !passQueued else { return }
     passQueued = true
     RunLoop.main.perform(inModes: [.common]) { [weak self] in
       MainActor.assumeIsolated { self?.layoutNow() }
@@ -134,15 +236,16 @@ final class OverlayHost {
   /// Something a card draws from changed - the theme, the text size, a link card's pin - so
   /// every card is drawn and measured again.
   func refresh() {
-    guard !cards.isEmpty else { return }
+    guard !isEmpty else { return }
     refreshCards()
+    messagesChanged()
     setNeedsLayout()
   }
 
   /// Measures, reports and places every card now.
   func layoutNow() {
     passQueued = false
-    guard !cards.isEmpty, let targets, view.window != nil else { return }
+    guard !isEmpty, let targets, view.window != nil else { return }
     // The person clicked away from a card they entered: it gives up the keyboard it held.
     if let entered, focusedCard != entered {
       drawn[entered]?.hosting.takesKeyboard = false
@@ -163,15 +266,18 @@ final class OverlayHost {
       return OverlayGeometry.geometry(id: target.id, of: place, in: view, covers: covers)
     }
     request.reserved = targets.overlayReserved(in: view)
-    request.measured = cards.compactMap { card in
-      guard let drawn = drawn[card.id] else { return nil }
-      let size = drawn.hosting.fittingSize
+    let hostings =
+      cards.compactMap { card in drawn[card.id].map { (card.id, $0.hosting) } }
+      + messageOrder.compactMap { id in drawnMessages[id].map { (id, $0.hosting) } }
+    request.measured = hostings.map { id, hosting in
+      let size = hosting.fittingSize
       var measured = Zeno_OverlayMeasuredCard()
-      measured.id = card.id
+      measured.id = id
       measured.widthPt = Double(size.width)
       measured.heightPt = Double(size.height)
       return measured
     }
+    request.messageCards = messageOrder
     request.backingScale = Double(view.window?.backingScaleFactor ?? 2)
     if let focused = focusedCard { request.focusedCard = focused }
     request.expandedStacks = expandedStacks.sorted()
@@ -186,7 +292,8 @@ final class OverlayHost {
       "overlays.laid_out",
       [
         "revision": String(revision), "epoch": String(asked),
-        "cards": String(cards.count), "us": String(started.duration(to: .now).microseconds),
+        "cards": String(cards.count), "messages": String(messageOrder.count),
+        "us": String(started.duration(to: .now).microseconds),
       ])
   }
 
@@ -203,6 +310,10 @@ final class OverlayHost {
     var rings: [CGRect] = []
     var pinned = false
     for placement in layout.placements {
+      if let message = drawnMessages[placement.id] {
+        placeMessage(placement.id, message.chrome, at: placement)
+        continue
+      }
       guard let card = byID[placement.id] else { continue }
       let shown = placement.presentation == .shown && !dismissed.contains(card.id)
       if shown, placement.hasRing { rings.append(OverlayGeometry.rect(placement.ring)) }
@@ -266,7 +377,104 @@ final class OverlayHost {
       dismiss: { [weak self] in self?.dismiss(id) },
       host: { [weak self] in self?.pressedHostAction(on: id) },
       link: { [weak self] url in self?.onOpenLink(url, card.daemonID) })
-    return AnyView(OverlayCardContent(model: model, actions: actions).inPaneLook())
+    return AnyView(
+      OverlayCardContent(
+        model: model, actions: actions, draft: model.asks ? draft(for: id) : nil,
+        reply: replyActions(for: id, choices: model.choices),
+        chord: BannerReplyField.chord(sendChord())
+      ).inPaneLook())
+  }
+
+  private func draft(for id: String) -> OverlayDraft {
+    if let draft = drafts[id] { return draft }
+    let draft = OverlayDraft()
+    drafts[id] = draft
+    return draft
+  }
+
+  private func replyActions(for id: String, choices: [Zeno_OverlayCardChoice])
+    -> OverlayReplyActions
+  {
+    OverlayReplyActions(
+      submit: { [weak self] in self?.submit(id) },
+      copy: { [weak self] in
+        guard let self, let draft = drafts[id] else { return }
+        copy(draft.unsentText(choices: choices))
+      },
+      discard: { [weak self] in self?.discardOrphan(id) },
+      leave: { [weak self] in self?.leaveCard() },
+      endComposition: { [weak self] in self?.endComposition() ?? false },
+      sends: { [weak self] press in SendChord.matches(self?.sendChord(), press) })
+  }
+
+  /// Sends what is written and picked in card `id`. A refusal of the response itself means the
+  /// card is no longer this window's to answer, which leaves the words orphaned here.
+  func submit(_ id: String) {
+    guard let card = cards.first(where: { $0.id == id }), card.answerable,
+      let draft = drafts[id], let submit = draft.beginSubmit()
+    else { return }
+    var response = response(to: card)
+    response.submit = submit
+    if send(response, input: Self.input(of: NSApp.currentEvent)) != nil {
+      draft.orphan()
+      if let drawn = drawn[id] { returnKeyboard(from: drawn.chrome) }
+    }
+    setNeedsLayout()
+  }
+
+  /// Sends from the card whose reply holds the keyboard: the menu's Send Message.
+  func sendFocused() {
+    guard let id = focusedCard, drafts[id] != nil else { return }
+    submit(id)
+  }
+
+  /// Ends an input method's composition in the card field holding the keyboard, discarding what
+  /// was being composed. False when nothing was being composed.
+  func endComposition() -> Bool {
+    guard let field = view.window?.firstResponder as? NSTextView, field.isDescendant(of: view)
+    else { return false }
+    return field.endComposition()
+  }
+
+  private func keepOrphan(_ id: String, _ card: DrawnCard, _ draft: OverlayDraft) {
+    draft.orphan()
+    var orphan = card
+    orphan.model.entered = false
+    orphan.hosting.takesKeyboard = false
+    orphan.hosting.rootView = AnyView(
+      OverlayCardContent(
+        model: orphan.model,
+        actions: OverlayCardActions(dismiss: { [weak self] in
+          self?.discardOrphan(id)
+        }), draft: draft, reply: replyActions(for: id, choices: card.model.choices)
+      ).inPaneLook())
+    orphans[id] = orphan
+    Core.debug("overlays.orphaned", ["card": id])
+  }
+
+  /// Takes an orphaned card's words away with it.
+  func discardOrphan(_ id: String) {
+    guard let orphan = orphans.removeValue(forKey: id) else { return }
+    returnKeyboard(from: orphan.chrome)
+    orphan.chrome.removeFromSuperview()
+    drafts[id] = nil
+  }
+
+  private func placeMessage(
+    _ id: String, _ chrome: OverlayCardChrome, at placement: Zeno_OverlayPlacement
+  ) {
+    let shown = placement.presentation == .shown && placement.hasRect
+    if shown {
+      let appearing = chrome.isHidden
+      chrome.place(card: OverlayGeometry.rect(placement.rect), arrowTip: nil, side: .unspecified)
+      chrome.isHidden = false
+      if appearing { fadeIn(chrome) }
+    } else {
+      chrome.isHidden = true
+    }
+    guard messageShown[id] != shown else { return }
+    messageShown[id] = shown
+    messages?.messageCard(id, shown: shown)
   }
 
   private func place(_ drawn: DrawnCard, at placement: Zeno_OverlayPlacement) {
@@ -277,15 +485,19 @@ final class OverlayHost {
       side: placement.side)
     drawn.chrome.isHidden = false
     guard appearing else { return }
+    fadeIn(drawn.chrome)
+  }
+
+  private func fadeIn(_ chrome: OverlayCardChrome) {
     lastAppearanceAnimated = !reduceMotion()
     if lastAppearanceAnimated {
-      drawn.chrome.alphaValue = 0
+      chrome.alphaValue = 0
       NSAnimationContext.runAnimationGroup { context in
         context.duration = 0.12
-        drawn.chrome.animator().alphaValue = 1
+        chrome.animator().alphaValue = 1
       }
     } else {
-      drawn.chrome.alphaValue = 1
+      chrome.alphaValue = 1
     }
   }
 
@@ -317,7 +529,8 @@ final class OverlayHost {
     return response
   }
 
-  private func send(_ response: Zeno_OverlayResponse, input: Zeno_HumanInput?) {
+  @discardableResult
+  private func send(_ response: Zeno_OverlayResponse, input: Zeno_HumanInput?) -> String? {
     Core.speaking(for: windowName()) { requests.respond(response, input) }
   }
 
@@ -414,6 +627,20 @@ final class OverlayHost {
   var focusedCard: String? {
     guard let responder = view.window?.firstResponder as? NSView else { return nil }
     return drawn.first { responder.isDescendant(of: $0.value.hosting) }?.key
+      ?? drawnMessages.first { responder.isDescendant(of: $0.value.hosting) }?.key
+  }
+
+  /// Whether a card's field or answer, a message's included, holds the keyboard.
+  var holdsKeyboard: Bool {
+    guard let responder = view.window?.firstResponder as? NSView else { return false }
+    return responder.isDescendant(of: view)
+  }
+
+  /// Notes where the keyboard is as a click lands in a card, so Escape can give it back there.
+  func noteClick() {
+    guard let window = view.window else { return }
+    let inside = (window.firstResponder as? NSView).map { $0.isDescendant(of: view) } ?? false
+    if !inside { keyboardBefore = window.firstResponder }
   }
 
   /// Moves the keyboard into a card, which only the person asks for: by a host command, or by
@@ -427,7 +654,38 @@ final class OverlayHost {
     drawn.hosting.takesKeyboard = true
     entered = id
     refreshCards()
-    return window.makeFirstResponder(drawn.hosting)
+    guard window.makeFirstResponder(drawn.hosting) else { return false }
+    // A card that asks takes the keyboard into its field, where the person writes.
+    if drawn.model.composer != nil, let field = Self.firstField(in: drawn.hosting) {
+      window.makeFirstResponder(field)
+    }
+    return true
+  }
+
+  /// Moves the keyboard into a message card's reply field. False when it has none.
+  @discardableResult
+  func enterMessage(_ id: String) -> Bool {
+    guard let message = drawnMessages[id], !message.chrome.isHidden, let window = view.window,
+      let field = Self.firstField(in: message.hosting)
+    else { return false }
+    releaseEntered(in: window)
+    return window.makeFirstResponder(field)
+  }
+
+  /// The first editable text view in a card's hosting view. SwiftUI builds a `TextEditor`'s
+  /// text view only once the hosting view is laid out, which a card that has not been drawn
+  /// since it changed has not been.
+  static func firstField(in hosting: NSView) -> NSTextView? {
+    hosting.layoutSubtreeIfNeeded()
+    return editableText(in: hosting)
+  }
+
+  private static func editableText(in view: NSView) -> NSTextView? {
+    if let field = view as? NSTextView, field.isEditable { return field }
+    for subview in view.subviews {
+      if let field = editableText(in: subview) { return field }
+    }
+    return nil
   }
 
   /// Moves the keyboard onto a fold's pill, where Space or Return presses its Show or Hide.
@@ -443,6 +701,7 @@ final class OverlayHost {
 
   /// One stop on the keyboard's walk through the window's overlays.
   private enum Stop: Equatable {
+    case message(String)
     case card(String)
     case fold(String)
   }
@@ -453,11 +712,22 @@ final class OverlayHost {
   @discardableResult
   func enterNext() -> Bool {
     let shown = cards.filter { drawn[$0.id].map { !$0.chrome.isHidden } ?? false }
-    let stops = shown.map { Stop.card($0.id) } + folds.keys.sorted().map { Stop.fold($0) }
+    let messages = messageOrder.filter { id in
+      drawnMessages[id].map { !$0.chrome.isHidden && Self.firstField(in: $0.hosting) != nil }
+        ?? false
+    }
+    let stops =
+      messages.map(Stop.message) + shown.map { Stop.card($0.id) }
+      + folds.keys.sorted().map { Stop.fold($0) }
     guard !stops.isEmpty else { return false }
-    let current = entered.map(Stop.card) ?? enteredFold.map(Stop.fold)
+    let holding = focusedCard.flatMap { id in drawnMessages[id] != nil ? Stop.message(id) : nil }
+    let current = holding ?? entered.map(Stop.card) ?? enteredFold.map(Stop.fold)
     let next = current.flatMap { stops.firstIndex(of: $0) }.map { stops[($0 + 1) % stops.count] }
     switch next ?? stops[0] {
+    case .message(let id):
+      guard enterMessage(id) else { return false }
+      announce(drawnMessages[id]?.chrome.accessibilityLabel() ?? "Message")
+      return true
     case .card(let id):
       guard enterCard(id), let model = drawn[id]?.model else { return false }
       let title = model.title.isEmpty ? "Overlay" : model.title
@@ -494,6 +764,8 @@ final class OverlayHost {
       drawn.hosting.takesKeyboard = false
       entered = nil
       refreshCards()
+    } else if focusedCard != nil {
+      // A message card's field, which needs no taking back.
     } else if let stack = enteredFold, let fold = folds[stack], window.firstResponder === fold {
       fold.takesKeyboard = false
       enteredFold = nil
@@ -557,6 +829,7 @@ final class OverlayHost {
 
   // MARK: Nothing to show
 
+  /// Takes down every plugin card and fold. Message cards and orphaned drafts stay.
   private func clear() {
     for card in drawn.values {
       returnKeyboard(from: card.chrome)
@@ -579,6 +852,8 @@ final class OverlayHost {
   func windowClosed() {
     cards = []
     wanted = []
+    messages = nil
+    for id in Array(orphans.keys) { discardOrphan(id) }
     clear()
   }
 
@@ -595,8 +870,14 @@ final class OverlayHost {
 
   // MARK: For tests
 
-  func chrome(for id: String) -> OverlayCardChrome? { drawn[id]?.chrome }
-  func hosting(for id: String) -> OverlayHostingView<AnyView>? { drawn[id]?.hosting }
+  func chrome(for id: String) -> OverlayCardChrome? {
+    drawn[id]?.chrome ?? orphans[id]?.chrome ?? drawnMessages[id]?.chrome
+  }
+  func hosting(for id: String) -> OverlayHostingView<AnyView>? {
+    drawn[id]?.hosting ?? orphans[id]?.hosting ?? drawnMessages[id]?.hosting
+  }
+  func draftFor(_ id: String) -> OverlayDraft? { drafts[id] }
+  var orphanIDs: [String] { orphans.keys.sorted() }
   func fold(for stack: String) -> NSView? { folds[stack] }
   func press(_ button: String, on id: String) { pressed(button, on: id) }
   func pressDismiss(_ id: String) { dismiss(id) }
@@ -624,7 +905,9 @@ final class OverlayHostView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     let hit = super.hitTest(point)
-    return hit === self || hit === backdrop ? nil : hit
+    if hit === self || hit === backdrop { return nil }
+    if hit != nil, NSApp.currentEvent?.type == .leftMouseDown { host?.noteClick() }
+    return hit
   }
 
   override func setFrameSize(_ newSize: NSSize) {

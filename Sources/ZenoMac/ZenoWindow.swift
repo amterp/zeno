@@ -291,10 +291,10 @@ public final class ZenoWindow: NSObject {
     tabView.onWindowFloatBounds = { [weak self] pane, bounds, then in
       self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, then: then) }
     }
-    split.attach(banners: banners.hosting, room: banners.room)
     split.attach(openUrlNotice: openUrlNotice)
     split.attach(overlays: overlays.view)
     attachOverlays()
+    banners.overlays = overlays
     banners.show(window.isMainWindow)
     banners.onLink = { [weak self] url, daemon, group in
       self?.open(messageLink: url, daemon: daemon, group: group)
@@ -1184,7 +1184,7 @@ extension ZenoWindow: NSMenuItemValidation {
     }
     return Self.isAvailable(
       item.action, keyboard: keyboard,
-      replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
+      replying: overlays.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
       conversationFocused: focusedConversation != nil,
       urlCanvasFocused: keyboardKey.flatMap(webCanvas) != nil,
       markableUnread: keyboardKey.flatMap { agents[$0]?.markableUnread } ?? false)
@@ -1985,8 +1985,10 @@ extension ZenoWindow {
   @objc public func sendMessage(_ sender: Any?) {
     if let host = focusedConversation?.host, host.holdsKeyboard {
       host.box.send()
-    } else {
+    } else if banners.holdsKeyboard {
       banners.sendFocused()
+    } else {
+      overlays.sendFocused()
     }
   }
 
@@ -2610,6 +2612,10 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     overlays.apply(changed)
   }
 
+  func apply(submission changed: Zeno_OverlaySubmissionChanged) {
+    overlays.receive(changed)
+  }
+
   fileprivate func attachOverlays() {
     overlays.targets = self
     overlays.windowName = { [weak self] in self?.name ?? "" }
@@ -2641,17 +2647,8 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     return rect
   }
 
-  /// The message banners' stack, which no plugin card may cover.
-  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] {
-    let stack = banners.hosting
-    guard banners.isShown, !stack.isHiddenOrHasHiddenAncestor, stack.bounds.width > 0,
-      stack.bounds.height > 0
-    else { return [] }
-    var reserved = Zeno_OverlayReserved()
-    reserved.rect = OverlayGeometry.wire(root.convert(stack.bounds, from: stack))
-    reserved.layer = .messages
-    return [reserved]
-  }
+  /// Nothing yet: the message stack is placed with the cards rather than reserved around them.
+  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { [] }
 
   func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
     -> (place: OverlayGeometry.Place, covers: [CGRect])
@@ -2733,9 +2730,6 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
 final class WindowLayout: NSView {
   private var sidebar: NSView?
   private var strip: NSView?
-  private weak var banners: NSView?
-  private weak var room: BannerRoom?
-  private var bannersTop: NSLayoutConstraint?
   private weak var overlays: NSView?
 
   /// The band across the top of the window that the traffic lights and the drag strip take,
@@ -2802,26 +2796,6 @@ final class WindowLayout: NSView {
     needsLayout = true
   }
 
-  /// The banners, over the top right of the panes and sized to what they show, up to the room the
-  /// panes leave, which this keeps current in `room`: the stack scrolls inside it rather than
-  /// standing taller than the window. Laid out by constraints against the panes' frame, since their
-  /// height is whatever SwiftUI says the stack needs.
-  func attach(banners: NSView, room: BannerRoom) {
-    guard let strip else { return }
-    self.banners = banners
-    self.room = room
-    banners.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(banners)
-    let inset = BannerStackView.edgeInset
-    let top = banners.topAnchor.constraint(equalTo: strip.topAnchor, constant: inset)
-    bannersTop = top
-    NSLayoutConstraint.activate([
-      top,
-      banners.trailingAnchor.constraint(equalTo: strip.trailingAnchor, constant: -inset),
-      banners.bottomAnchor.constraint(lessThanOrEqualTo: strip.bottomAnchor, constant: -inset),
-    ])
-  }
-
   /// The overlays, over everything else and as big as the window: they pass every click that
   /// misses a card through to what is under them.
   func attach(overlays: NSView) {
@@ -2831,7 +2805,7 @@ final class WindowLayout: NSView {
   }
 
   /// Transient notice for `zeno open`, anchored at the bottom right of the pane area so it
-  /// stays clear of both the bottom-left hover link banner and top-right message banners.
+  /// stays clear of the bottom-left hover link banner and of the message stack's default corner.
   func attach(openUrlNotice: NSView) {
     guard let strip else { return }
     openUrlNotice.translatesAutoresizingMaskIntoConstraints = false
@@ -2844,9 +2818,9 @@ final class WindowLayout: NSView {
     ])
   }
 
-  /// The framed views are placed before Auto Layout solves, since the banners and the open-URL
-  /// notice are pinned to `strip`: placed after, those would be solved against the frame it had
-  /// before a resize, until some later pass.
+  /// The framed views are placed before Auto Layout solves, since the open-URL notice is pinned
+  /// to `strip`: placed after, it would be solved against the frame it had before a resize,
+  /// until some later pass.
   override func layout() {
     let (listWidth, regionWidth) = SidebarModel.widths(
       in: bounds.width, shown: sidebarShown, wanted: sidebarWidth)
@@ -2883,14 +2857,8 @@ final class WindowLayout: NSView {
     chromeBandHeightPoints = max(
       headerHeightPoints, controls.isNull ? 0 : controls.maxY)
     overlays?.frame = bounds
-
-    let bannerOffsetPoints = visible ? 0 : headerHeightPoints
-    bannersTop?.constant = BannerStackView.edgeInset + bannerOffsetPoints
     super.layout()
     onLaidOut?()
-    let bannerRoomPoints = max(
-      0, bounds.height - 2 * BannerStackView.edgeInset - bannerOffsetPoints)
-    if room?.height != bannerRoomPoints { room?.height = bannerRoomPoints }
   }
 
   private func trafficLights() -> CGRect {

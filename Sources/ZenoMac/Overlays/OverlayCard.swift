@@ -5,9 +5,8 @@ import SwiftUI
 // stack inside a window or pane. The core has already validated, parsed and labelled what it
 // shows (`OverlayCardView`); this draws it in the terminal's colors and says what was pressed.
 //
-// The chrome - the rounded card and its arrow - is AppKit, and what is inside it is SwiftUI, as
-// the message banners are, so that a message card can later be drawn in the same chrome with its
-// own answers and reply field.
+// The chrome - the rounded card and its arrow - is AppKit, and what is inside it is SwiftUI. A
+// message card for the person is drawn in the same chrome with its own content (`Banners.swift`).
 
 /// What a card shows, read from the core's card and from what only this window knows.
 struct OverlayCardModel: Equatable {
@@ -17,6 +16,8 @@ struct OverlayCardModel: Equatable {
   var shortcut: String
   var body: [Zeno_MarkdownBlock]
   var actions: [Zeno_OverlayCardButton]
+  var choices: [Zeno_OverlayCardChoice]
+  var composer: Zeno_OverlayCardComposer?
   var status: String
   /// Who published it and where, drawn outside the publisher's own text.
   var provenance: String
@@ -36,11 +37,16 @@ struct OverlayCardModel: Equatable {
     shortcut = card.content.shortcutLabel
     body = card.content.body
     actions = card.content.actions
+    choices = card.content.choices
+    composer = card.content.hasComposer ? card.content.composer : nil
     status = card.content.status
     provenance = card.provenance
     answerable = card.answerable
     self.hostAction = hostAction
   }
+
+  /// Whether the card asks for an answer: one of its choices, words in its field, or both.
+  var asks: Bool { !choices.isEmpty || composer != nil }
 
   /// What VoiceOver says when the card first appears: its title, then its text.
   var announcement: String {
@@ -115,6 +121,11 @@ struct OverlayCardActions {
 struct OverlayCardContent: View {
   let model: OverlayCardModel
   let actions: OverlayCardActions
+  /// What is written and picked in a card that asks, kept by the host across redraws.
+  var draft: OverlayDraft?
+  var reply = OverlayReplyActions()
+  /// The send chord as drawn on a keycap.
+  var chord = ""
 
   @Environment(\.paneLook) private var look
 
@@ -130,6 +141,11 @@ struct OverlayCardContent: View {
       }
       if !model.status.isEmpty {
         Text(model.status).font(.caption).foregroundStyle(look.dimText)
+      }
+      if model.asks, let draft {
+        OverlayReplyArea(
+          choices: model.choices, composer: model.composer, draft: draft,
+          answerable: model.answerable, chord: chord, actions: reply)
       }
       buttons
       if !model.provenance.isEmpty {

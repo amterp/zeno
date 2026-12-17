@@ -157,6 +157,10 @@ max_overlays_per_publisher = 8 # 1 to 64
 max_card_bytes = 4096          # text in one card, 256 to 65536
 max_updates_per_second = 20    # each publisher's, 1 to 1000
 
+[message_banners]              # where messages for you stand in the main window
+position = "top_right"         # any of the nine an overlay's "at" takes, top_left to bottom_right
+inset_pt = 8                   # from the window's edges, 0 to 64
+
 [ssh_latency]                  # when to warn that an SSH machine is slow to answer
 warn_above_ms = 500            # three answers in a row slower than this raise the warning
 clear_below_ms = 300           # two in a row within this clear it
@@ -838,6 +842,20 @@ spotlight, and every one from `zeno ui overlay` or an API client, is drawn as a 
 `core.focus_overlay` moves the keyboard to the next card showing in the window, then to each
 folded stack's Show button, where Space or Return presses it. Escape gives the keyboard back to
 whatever had it. It ships without a chord and is in the View menu and the omni bar.
+
+A card that asks has up to six answers, at most one marked recommended and none picked for you, a
+field for a note, or both. The send chord sends what you picked and wrote. Tab and Shift-Tab move
+between the field and the answers, Space or Return picks one, and a digit is only ever text. What
+you write stays in the app with that card and is never handed to a card that replaces it. A send
+that was refused or may not have arrived keeps your words and a Retry button. A card that goes
+away while it holds words you did not send stays where it was, with Copy and Discard.
+
+`[message_banners]` puts the banners for messages to you in the main window's stack at
+`position`, `inset_pt` points from the window's edges. `position` is one of the nine an overlay's
+`"at"` takes (`zeno docs ui`): `top_left`, `top_center`, `top_right`, `center_left`, `center`,
+`center_right`, `bottom_left`, `bottom_center` or `bottom_right`. A plugin card in the same corner
+stands past them. The `[plugin_ui]` budgets do not apply to banners, which fold only when the
+window runs out of room. Saving the file moves them.
 
 `[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
 small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it

@@ -821,21 +821,22 @@ focused window and its first page of messages has loaded, Zeno tells the daemon 
 (Fencil: `conversation-reading-and-composer-addressing`). The banner comes down when the daemon says nothing waits. A
 pane running `zeno msg log --follow` is an ordinary pane, and reads nothing for the human.
 
-**While Zeno is in front, a message is answered where it is read** (MIP-9, Fencil: `zeno-own-message-ui`). Zeno
-draws its own banner over the top right of the panes rather than posting the operating system's: the message's first
-lines, its Markdown parsed in the core (`markdown.rs`) into blocks every shell draws alike, and a reply field addressed
-to its author. The core keeps the banners (`banners.rs`), one per group, newest on top, three at most. It fetches the
-message the daemon's notice numbers from the group's log as the human, and posts a reply as the human with the request
-`zeno msg post` sends. A banner holds the message it shows, so a reply goes to that author whatever arrives meanwhile,
-and a banner the human is writing in is not replaced: the newer message waits behind it, named. A question's answers are
-buttons in its banner; a pick holds the banner as writing does and goes with the reply, whose body the core composes
-(`posting.rs`), as `zeno msg post --answer` does. A reply the daemon kept takes the banner down at once and
+**While Zeno is in front, a message is answered where it is read** (MIP-9, Fencil: `zeno-own-message-ui`). Zeno draws
+its own banner rather than posting the operating system's: the message's first lines, its Markdown parsed in the core
+(`markdown.rs`) into blocks every shell draws alike, and a reply field addressed to its author. Each banner is a card in
+the main window's overlay stack, placed by the same core layout as plugin cards in the corner `[message_banners]` names,
+top right by default. The core keeps the banners (`banners.rs`), one per group, newest on top, three at most. It fetches
+the message the daemon's notice numbers from the group's log as the human, and posts a reply as the human with the
+request `zeno msg post` sends. A banner holds the message it shows, so a reply goes to that author whatever arrives
+meanwhile, and a banner the human is writing in is not replaced: the newer message waits behind it, named. A question's
+answers are buttons in its banner; a pick holds the banner as writing does and goes with the reply, whose body the core
+composes (`posting.rs`), as `zeno msg post --answer` does. A reply the daemon kept takes the banner down at once and
 acknowledges the group through the banner's message (`msg.ack`) when no older message still waits, leaving anything
 newer unread; dismissing a banner still reads nothing (Fencil: `banner-reply-reads`, superseding MIP-9's earlier rule).
-A post has four outcomes - pending, posted, refused, unknown - and an unknown one is never sent again: the core asks
-the group's log once whether it was kept (Fencil: `human-window-send-four-outcomes`). While a reply is on its way the
-banner cannot be dismissed, since it is where the outcome shows. While Zeno is not in front, or is in front with no
-window on screen to draw the banner, the operating system's notification is the pointer back, with no reply in it.
+A post has four outcomes - pending, posted, refused, unknown - and an unknown one is never sent again: the core asks the
+group's log once whether it was kept (Fencil: `human-window-send-four-outcomes`). While a reply is on its way the banner
+cannot be dismissed, since it is where the outcome shows. While Zeno is not in front, or is in front with no window on
+screen to draw the banner, the operating system's notification is the pointer back, with no reply in it.
 
 **The banner and the conversation share their messaging.** Both read a group's log through the daemon client's
 `convert::messaging`, where the daemon's wire types become the core's entries, and both post as the human through the

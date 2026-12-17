@@ -53,8 +53,8 @@ for additions above the oldest minor served.
 
 Since API 0.14, check `Welcome.machine.features.requests` for `ui.put_overlay` and check
 `overlay_features` for every control the card uses. Placement, stacks, expiry, Markdown,
-immediate buttons, emphasis and link previews are served. Choices, a composer and observed
-workspace effects require later features. A refusal leaves the previous generation intact.
+immediate buttons, emphasis, link previews, choices and a composer are served. Observed workspace
+effects require a later feature. A refusal leaves the previous generation intact.
 
 Send `Ui.PutOverlay` with a key and an `OverlaySpec`. Its answer gives an `OverlayAccepted` with
 the generation and a private response handle. The connection owns the key, even if another client
@@ -65,8 +65,10 @@ with `NEEDS_WINDOW` if there is no eligible app.
 
 On the workstation, a program holding the handle can send `Ui.Respond` with the generation,
 button ID and a response ID. Retrying the same response ID for the same button delivers it once.
-The publisher sees a script-origin button response. Submission acknowledgments, once a composer
-or choices are advertised, use `Ui.AckSubmission` on the publishing connection.
+The publisher sees a script-origin button response. A card with choices or a composer sends what
+the person picked and wrote as a `submitted` feedback with a submission ID. Acknowledge it with
+`Ui.AckSubmission` on the publishing connection, with a refusal reason if it was not taken. The
+window shows the submission as sending until then, and as uncertain if the connection closes first.
 
 ## A first session
 

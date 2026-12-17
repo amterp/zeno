@@ -78,6 +78,7 @@ protocol CopyModeWindow: AnyObject {
 @MainActor
 protocol OverlayWindow: AnyObject {
   func apply(overlays: Zeno_OverlaysChanged)
+  func apply(submission: Zeno_OverlaySubmissionChanged)
 }
 
 @MainActor

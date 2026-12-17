@@ -434,14 +434,10 @@ fn an_unsupported_control_rejects_the_whole_card_naming_every_gap() {
 }
 
 #[test]
-fn this_build_accepts_huds_and_observe_and_refuses_reply_controls() {
-    for draft in [hud(), guide_step()] {
+fn this_build_accepts_huds_questions_and_guide_steps() {
+    for draft in [hud(), question(), guide_step()] {
         validate("k", &draft, &context(Scope::Workstation, RUNTIME)).unwrap();
     }
-    assert_eq!(
-        rejected(&question(), &context(Scope::Workstation, RUNTIME)).code,
-        RejectionCode::Unsupported
-    );
 }
 
 #[test]

@@ -122,6 +122,8 @@ pub const RUNTIME: Features = Features::NONE
     .with(Feature::Actions)
     .with(Feature::Emphasis)
     .with(Feature::LinkPreviews)
+    .with(Feature::Choices)
+    .with(Feature::Composer)
     .with(Feature::Observe);
 
 impl Features {
@@ -273,8 +275,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn this_build_advertises_overlays_and_observe() {
-        assert_eq!(RUNTIME, Features::through(Phase::Overlays).with(Feature::Observe));
+    fn this_build_advertises_all_overlay_phases_and_draws_messages() {
+        assert_eq!(RUNTIME, Features::through(Phase::Practice));
+        assert!(RUNTIME.renders_messages());
     }
 
     #[test]

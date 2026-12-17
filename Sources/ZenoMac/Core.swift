@@ -1777,16 +1777,18 @@ public enum Core {
   }
 
   /// Tells the core what the person did with a card, or whether it can be seen. A press carries
-  /// the person's invocation; a presentation report is the window's own and carries none.
+  /// the person's invocation; a presentation report is the window's own and carries none. Nil
+  /// when the core took it, or why it refused: the card is no longer this window's to answer.
   @MainActor
-  static func respond(toOverlay response: Zeno_OverlayResponse, input: Zeno_HumanInput?) {
+  @discardableResult
+  static func respond(toOverlay response: Zeno_OverlayResponse, input: Zeno_HumanInput?)
+    -> String?
+  {
     var request = Zeno_Request()
     request.overlayResponse = response
-    if let input {
-      invoked(by: input) { send(request) }
-    } else {
-      send(request)
-    }
+    let answer = input.map { input in invoked(by: input) { send(request) } } ?? send(request)
+    if case .failure(let failure) = answer { return failure.reason }
+    return nil
   }
 
   /// Starts, pins or ends a link rule's card for a match under the pointer. False when the core
@@ -3944,10 +3946,9 @@ public enum Core {
       info(
         "overlays.received",
         ["revision": String(changed.revision), "cards": String(changed.cards.count)])
-    // What became of a card's submission. No card this window draws takes one yet: choices and
-    // the reply field arrive with message cards.
-    case .overlaySubmissionChanged:
-      break
+    case .overlaySubmissionChanged(let changed):
+      (window(for: event) as? OverlayWindow)?.apply(submission: changed)
+      info("overlays.submission", ["card": changed.card, "state": "\(changed.state)"])
     case nil:
       break
     }

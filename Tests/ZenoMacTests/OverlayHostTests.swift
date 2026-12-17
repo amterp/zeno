@@ -45,7 +45,10 @@ struct OverlayHostTests {
           asked.append(request)
           return answer(request)
         },
-        respond: { [unowned self] in responses.append(($0, $1)) })
+        respond: { [unowned self] in
+          responses.append(($0, $1))
+          return nil
+        })
     }
 
     func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)

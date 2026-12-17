@@ -1,12 +1,13 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // The banners Zeno draws for messages to the human (mip/0009-group-conversation.md, section 5;
 // Fencil: zeno-own-message-ui).
 // What stands, what each shows and what a reply came to are the core's (`banners.rs`); this file
-// draws its last word and says what the person did. Hosted in SwiftUI on the terms
-// `FindBar.swift` sets out: the hosting view's layer is forced clear, and the view is sized to
-// its content so the panes around it keep their clicks.
+// draws its last word and says what the person did. Each banner is a message card the main
+// window's overlay host places in the `[message_banners]` stack and draws in a card's chrome
+// (`OverlayHost.swift`), beside whatever plugin cards share that corner.
 
 /// The banners the core last sent, and the reply being written in each.
 ///
@@ -54,12 +55,10 @@ final class BannerBoard: ObservableObject {
       oldest.group = changed.oldestGroup
       self.oldest = oldest
     }
+    presented.formIntersection(changed.shown.map(\.identity))
     for banner in changed.shown {
       let key = Self.key(daemon: banner.daemonID, group: banner.group)
       let was = before[key]
-      if was?.seq != banner.seq {
-        core.shown(banner.daemonID, banner.group)
-      }
       switch banner.sent.state {
       case .refused, .unknown:
         // The words stay the human's: a field emptied while the reply was pending gets back
@@ -78,6 +77,17 @@ final class BannerBoard: ObservableObject {
     for key in replies.keys where !standing.contains(key) {
       replies[key] = nil
     }
+  }
+
+  /// The banners a window drew where the person could see them, by identity, so each message
+  /// is told shown once whichever window drew it.
+  private var presented: Set<String> = []
+
+  /// A window drew `banner` in full where the person can see it. A banner folded into a count,
+  /// or a stack drawn behind another window, has not been presented. Neither marks it read.
+  func present(_ banner: Zeno_Banner) {
+    guard presented.insert(banner.identity).inserted else { return }
+    core.shown(banner.daemonID, banner.group)
   }
 
   func reply(for banner: Zeno_Banner) -> String {
@@ -190,8 +200,6 @@ struct BannerRequests {
     open: { Core.openConversation(daemonID: $0, group: $1) },
     focusPane: { Core.focus(daemonID: "", paneID: $0) },
     shown: { daemon, group in
-      // Only drawn while a window draws banners; otherwise the system's notification says it.
-      guard MessageNotification.bannerOnScreen else { return }
       Core.shown(daemonID: daemon, group: group, as: .banner, why: "message")
     })
 }
@@ -407,85 +415,6 @@ final class BannerAuthors: ObservableObject {
   }
 }
 
-/// How tall the stack may stand: what the panes leave it, as the window's layout measures it.
-///
-/// One per window, since windows differ in height, where the board is shared by all of them.
-/// Unbounded until a layout has measured.
-@MainActor
-final class BannerRoom: ObservableObject {
-  @Published var height: CGFloat = .infinity
-}
-
-/// The stack: the first banner in full, and one line for the rest.
-struct BannerStackView: View {
-  /// How far inside the panes' edge the hosting view sits. The cards stand `edgeInset + gutter` in.
-  static let edgeInset: CGFloat = 2
-  /// Room around the cards inside the scroll view, which clips to its bounds: without it the
-  /// cards' shadows would be cut off.
-  static let gutter: CGFloat = 6
-
-  @ObservedObject var board: BannerBoard
-  @ObservedObject var room: BannerRoom
-  /// Finds an author by callsign among this window's panes.
-  let identify: (String) -> BannerAuthor?
-  /// What the agent is called when the conversation a banner is in is one with a single agent.
-  let conversation: (String, String) -> String?
-  @ObservedObject var authors: BannerAuthors
-  @State private var expanded = false
-  /// Gives the keyboard back to the pane it came from.
-  let onLeave: () -> Void
-  /// Ends an input method's composition in the reply field holding the keyboard, if there is one.
-  let endComposition: () -> Bool
-  /// Opens a link in a banner's message, by the window's link policy, with its daemon and group.
-  let onLink: (URL, String, String) -> Void
-
-  var body: some View {
-    let layout = BannerStackModel.layout(
-      banners: board.banners, others: board.folded, keeps: board.keeps, expanded: expanded)
-    // Scrolls inside the room the panes leave. Held to it here rather than left to the layout's
-    // constraints: a stack taller than the frame it is given is centered in it, which cut off its
-    // top. Always a scroll view, since swapping one in on overflow would rebuild the cards and
-    // lose a reply being typed.
-    ScrollView(.vertical) {
-      VStack(alignment: .trailing, spacing: 8) {
-        ForEach(layout.full, id: \.identity) { banner in
-          BannerCard(
-            banner: banner, board: board, author: identify(banner.author),
-            conversation: conversation(banner.daemonID, banner.group),
-            onLeave: onLeave, endComposition: endComposition
-          )
-          .environment(
-            \.openURL,
-            OpenURLAction { url in
-              onLink(url, banner.daemonID, banner.group)
-              return .handled
-            })
-        }
-        if let summary = layout.summary {
-          FoldedBannersLine(
-            summary: summary,
-            show: {
-              if !layout.folded.isEmpty {
-                expanded = true
-              } else if let oldest = board.oldest {
-                board.core.open(oldest.daemonID, oldest.group)
-              }
-            })
-        }
-      }
-      .frame(width: 380)
-      .padding(Self.gutter)
-    }
-    .frame(width: 380 + 2 * Self.gutter)
-    .frame(maxHeight: room.height)
-    .inPaneLook()
-    // Show is for the burst it was pressed on, not for the window from then on.
-    .onChange(of: board.banners.isEmpty) { _, empty in
-      if empty { expanded = false }
-    }
-  }
-}
-
 /// The banners past the first as one line. Show draws them in full; with none of them shown, it
 /// opens the oldest conversation, as the count of unshown ones always did.
 struct FoldedBannersLine: View {
@@ -503,11 +432,10 @@ struct FoldedBannersLine: View {
     .font(.callout)
     .padding(.horizontal, 10)
     .padding(.vertical, 6)
-    .frame(width: 380)
+    .frame(width: BannerHost.width)
     .background(look.background)
     .overlay(alignment: .leading) { Rectangle().fill(look.accent).frame(width: 3) }
-    .clipShape(RoundedRectangle(cornerRadius: 8))
-    .shadow(radius: 3)
+    .clipShape(RoundedRectangle(cornerRadius: OverlayCardChrome.cornerRadius))
   }
 }
 
@@ -540,13 +468,13 @@ struct BannerCard: View {
       content
     }
     .padding(10)
+    .frame(width: BannerHost.width, alignment: .leading)
     .background(look.background)
     .overlay(alignment: .leading) {
       // A banner is a message to the person, which the conversation marks with the same bar.
       Rectangle().fill(look.accent).frame(width: 3)
     }
-    .clipShape(RoundedRectangle(cornerRadius: 8))
-    .shadow(radius: 4)
+    .clipShape(RoundedRectangle(cornerRadius: OverlayCardChrome.cornerRadius))
   }
 
   private var caption: (title: String, suffix: String?) {
@@ -777,26 +705,24 @@ extension Zeno_Banner {
   var identity: String { "\(daemonID)/\(group)#\(seq)" }
 }
 
-/// The stack over one window's panes, and the only thing outside this file that knows one
-/// exists. Shown only while its window is the main one.
+/// One window's message cards, and the only thing outside this file that knows banners exist.
+/// Drawn by the window's overlay host while its window is the main one.
 @MainActor
-public final class BannerHost {
-  let board: BannerBoard
-  /// How much height the panes leave the stack, which the window's layout keeps current.
-  let room = BannerRoom()
+public final class BannerHost: MessageCards {
+  static let width: CGFloat = 380
+  static let moreID = "msg.more"
 
-  private(set) lazy var hosting: NSHostingView<BannerStackView> = {
-    let view = NSHostingView(
-      rootView: BannerStackView(
-        board: board, room: room, identify: { [weak self] in self?.identify($0) },
-        conversation: { [weak self] in self?.conversationName($0, $1) }, authors: authors,
-        onLeave: { [weak self] in self?.onLeave?() },
-        endComposition: { [weak self] in self?.endComposition() ?? false },
-        onLink: { [weak self] url, daemon, group in self?.onLink?(url, daemon, group) }))
-    view.sizingOptions = [.intrinsicContentSize]
-    view.layer?.backgroundColor = .clear
-    return view
-  }()
+  let board: BannerBoard
+  /// The window's overlay host, which places and draws the cards.
+  weak var overlays: OverlayHost? {
+    didSet { overlays?.messages = isShown ? self : nil }
+  }
+  private(set) var isShown = false
+  /// Whether the person pressed Show on the folded line, which draws every banner in full until
+  /// the stack empties.
+  private(set) var expanded = false
+  private var watching: AnyCancellable?
+  private var changeQueued = false
 
   /// Gives the keyboard back to the window's pane.
   var onLeave: (() -> Void)?
@@ -813,9 +739,11 @@ public final class BannerHost {
   }
 
   /// Looks the banners' authors and conversations up again after this window's agents, panes or
-  /// groups changed.
+  /// groups changed, and redraws the cards when an answer moved.
   func refreshAuthors() {
+    let before = authors.revision
     authors.refresh(banners: board.banners, identify: identify, conversation: conversationName)
+    if authors.revision != before { changed() }
   }
   let authors = BannerAuthors()
 
@@ -824,29 +752,104 @@ public final class BannerHost {
 
   init(board: BannerBoard = .shared) {
     self.board = board
+    watching = board.objectWillChange.sink { [weak self] _ in
+      MainActor.assumeIsolated { self?.changeSoon() }
+    }
   }
 
   func show(_ shown: Bool) {
-    hosting.isHidden = !shown
+    guard shown != isShown else { return }
+    isShown = shown
+    overlays?.messages = shown ? self : nil
   }
 
-  var isShown: Bool { !hosting.isHidden }
+  /// The board changes before its new value is readable, so the cards are rebuilt once on the
+  /// run loop's next turn, however many changes arrive in this one.
+  private func changeSoon() {
+    guard !changeQueued else { return }
+    changeQueued = true
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      MainActor.assumeIsolated {
+        self?.changeQueued = false
+        self?.changed()
+      }
+    }
+  }
 
-  /// Whether a reply field of this stack holds the keyboard. While it is being typed in, what
-  /// AppKit calls first responder is a text view inside the hosting view.
+  /// Draws the board's banners again now.
+  func changed() {
+    if board.banners.isEmpty { expanded = false }
+    guard isShown else { return }
+    overlays?.messagesChanged()
+  }
+
+  /// The cards in stack order: the first banner in full and those that must stay so, then one
+  /// line for the rest.
+  var messageCards: [MessageCard] {
+    let layout = BannerStackModel.layout(
+      banners: board.banners, others: board.folded, keeps: board.keeps, expanded: expanded)
+    var cards = layout.full.map { banner in
+      MessageCard(
+        id: Self.id(of: banner),
+        title: "Message from \(banner.author.isEmpty ? banner.group : banner.author)",
+        view: AnyView(
+          BannerCard(
+            banner: banner, board: board, author: identify(banner.author),
+            conversation: conversationName(banner.daemonID, banner.group),
+            onLeave: { [weak self] in self?.onLeave?() },
+            endComposition: { [weak self] in self?.endComposition() ?? false }
+          )
+          .environment(
+            \.openURL,
+            OpenURLAction { [weak self] url in
+              self?.onLink?(url, banner.daemonID, banner.group)
+              return .handled
+            }
+          )
+          .inPaneLook()))
+    }
+    if let summary = layout.summary {
+      let folded = !layout.folded.isEmpty
+      cards.append(
+        MessageCard(
+          id: Self.moreID, title: summary,
+          view: AnyView(
+            FoldedBannersLine(
+              summary: summary,
+              show: { [weak self] in
+                guard let self else { return }
+                if folded {
+                  expanded = true
+                  changed()
+                } else if let oldest = board.oldest {
+                  board.core.open(oldest.daemonID, oldest.group)
+                }
+              }
+            ).inPaneLook())))
+    }
+    return cards
+  }
+
+  func messageCard(_ id: String, shown: Bool) {
+    guard shown, let banner = board.banners.first(where: { Self.id(of: $0) == id }) else { return }
+    board.present(banner)
+  }
+
+  static func id(of banner: Zeno_Banner) -> String { "msg.\(banner.identity)" }
+
+  /// Whether a reply field or answer of these cards holds the keyboard. While it is being typed
+  /// in, what AppKit calls first responder is a text view inside a card's hosting view.
   var holdsKeyboard: Bool {
-    guard let responder = hosting.window?.firstResponder as? NSView else { return false }
-    return responder.isDescendant(of: hosting)
+    guard isShown, let id = overlays?.focusedCard else { return false }
+    return id.hasPrefix("msg.")
   }
 
   /// Ends an input method's composition in the reply field holding the keyboard, discarding what
-  /// was being composed, as Esc does in a composing input method: told first, so one that keeps a
-  /// composition of its own drops it, and then the field's marked text replaced with nothing in
-  /// case it kept none. False when nothing was being composed.
+  /// was being composed, as Esc does in a composing input method. False when nothing was being
+  /// composed.
   func endComposition() -> Bool {
-    guard let field = hosting.window?.firstResponder as? NSTextView, field.isDescendant(of: hosting)
-    else { return false }
-    return field.endComposition()
+    guard holdsKeyboard else { return false }
+    return overlays?.endComposition() ?? false
   }
 
   /// Sends the reply in the banner whose field holds the keyboard: the menu's Send Message.

@@ -1918,8 +1918,25 @@ Use `at.role = "window"` or `"pane"` with `at.position` to put a card inside its
 Use a pane, sidebar, tab or window control role with `at.side` to attach a card beside it. A
 pane target takes its daemon and pane ID or callsign. A remote daemon accepts only its own pane
 and row targets. `ttl_ms` sets an expiry. Card bodies take either `text` or `markdown`, and cards
-can carry up to two immediate `actions`. Choices, composers and observed workspace effects
-require later overlay features.
+can carry up to two immediate `actions`. A card can also ask: `choices` offers up to six answers,
+each `{ id, label, recommended }` with at most one recommended, and `composer = { placeholder,
+submit }` adds a field for a note and a button labeled `submit` (default "Send"). Observed workspace
+effects require a later overlay feature.
+
+What the person sends arrives as `ui.feedback` with `signal = "submitted"`, the `choice` id they
+picked if any, the `text` they wrote, and a `submission` id. A submission counts as delivered once
+a listener runs, and as refused when none does. Until then the window shows it as sending and
+keeps the person's words; a refused one stays there for them to retry, and a retry with unchanged
+words carries the same `submission` id.
+
+```lua
+zeno.on("ui.feedback", function(e)
+  if e.key == "cache" and e.signal == "submitted" then
+    ui.remove_overlay("cache")
+    -- act on e.choice ("keep" or "clear") and e.text
+  end
+end)
+```
 
 Only the owning plugin receives `ui.feedback`. Use `key` and `generation` to match the
 publication that received the event. `resync` means some events might have been lost. A

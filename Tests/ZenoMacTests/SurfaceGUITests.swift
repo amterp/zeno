@@ -1670,36 +1670,45 @@ private func bannerWindow(
     Core.Binding(action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true)
   ])
   board.apply(bannerStack(aBanner("g", seq: 4, author: author, answers: answers)))
+  let fixture = OverlayTestWindow()
+  GUIFixtures.keep(fixture)
   let host = BannerHost(board: board)
-  let window = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled],
-    backing: .buffered, defer: false)
-  host.hosting.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
-  window.contentView?.addSubview(host.hosting)
-  host.hosting.layoutSubtreeIfNeeded()
-  return (window, host, recorder)
+  host.overlays = fixture.host
+  host.show(true)
+  fixture.host.layoutNow()
+  return (fixture.window, host, recorder)
+}
+
+/// Keeps a test's overlay window alive for as long as the test runs.
+@MainActor
+private enum GUIFixtures {
+  static var kept: [OverlayTestWindow] = []
+  static func keep(_ fixture: OverlayTestWindow) { kept.append(fixture) }
+}
+
+extension BannerHost {
+  /// The view its message cards are drawn in.
+  var hosting: NSView { overlays?.view ?? NSView() }
 }
 
 /// Shows `banner`, whose answer has been picked, and waits for it to be drawn: until then a key
-/// press is handled as if nothing were picked. The picked answer is a line of its own, so the stack
+/// press is handled as if nothing were picked. The picked answer is a line of its own, so the card
 /// grows.
 @MainActor
 private func showPicked(_ banner: Zeno_Banner, in host: BannerHost) async throws {
-  let before = host.hosting.intrinsicContentSize.height
+  let id = BannerHost.id(of: banner)
+  let before = host.overlays?.hosting(for: id)?.fittingSize.height ?? 0
   host.board.apply(bannerStack(banner))
   try await answered("the picked answer to be drawn") {
-    host.hosting.intrinsicContentSize.height > before
+    host.overlays?.layoutNow()
+    return (host.overlays?.hosting(for: id)?.fittingSize.height ?? 0) > before
   }
 }
 
 /// The text view SwiftUI draws a reply field's `TextEditor` as.
 @MainActor
 private func replyEditor(in view: NSView) -> NSTextView? {
-  if let editor = view as? NSTextView, editor.isEditable { return editor }
-  for subview in view.subviews {
-    if let editor = replyEditor(in: subview) { return editor }
-  }
-  return nil
+  OverlayHost.firstField(in: view)
 }
 
 @MainActor
@@ -1978,5 +1987,156 @@ private struct CanvasGUISource: CanvasPageSource {
       policy: CanvasPolicy(
         loadSchemes: ["zeno-canvas", "data", "blob", "about"], scriptsEnabled: scripts,
         externalLinkSchemes: ["http", "https", "mailto"], lockdownMode: scripts))
+  }
+}
+
+/// A plugin card's question in a real window, entered from the keyboard: the field and the
+/// answers SwiftUI draws take the keyboard here, which the default suite never lets them do.
+@MainActor
+private func questionWindow(
+  sendChord: Core.Binding = Core.Binding(
+    action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true)
+) throws -> (OverlayTestWindow, OverlayDraft, NSTextView) {
+  let fixture = OverlayTestWindow()
+  GUIFixtures.keep(fixture)
+  fixture.host.sendChord = { sendChord }
+  fixture.host.apply(overlaysChanged(aQuestionCard()))
+  fixture.host.layoutNow()
+  let draft = try #require(fixture.host.draftFor("7.3@local"))
+  #expect(fixture.host.enterCard("7.3@local"))
+  let field = try #require(fixture.window.firstResponder as? NSTextView)
+  #expect(field !== fixture.typing, "entering the card left the keyboard where it was")
+  return (fixture, draft, field)
+}
+
+@MainActor
+private func type(_ text: String, into field: NSTextView, reaching draft: OverlayDraft)
+  async throws
+{
+  let before = draft.text
+  field.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+  try await answered("the field's words to reach the draft") {
+    await polled(within: .milliseconds(250)) { draft.text == before + text }
+  }
+}
+
+extension SurfaceGUITests {
+  /// A digit typed in a question's field is text, since a note may start with "1."; Tab and
+  /// Shift-Tab reach the first and the last answer, and Space or Return picks one and only picks.
+  @MainActor
+  @Test(
+    "a question card's digits are text, Tab and Shift-Tab reach its answers, Space or Return picks")
+  func aQuestionCardsAnswersAreReachedFromItsField() async throws {
+    let (fixture, draft, field) = try questionWindow()
+    let window = fixture.window
+
+    try await type("1. because", into: field, reaching: draft)
+    #expect(draft.pick == nil, "a digit picked an answer")
+
+    window.sendEvent(press("\t", keyCode: 0x30, flags: [], in: window))
+    try await answered("Tab to move the keyboard to the first answer") {
+      window.firstResponder !== field && fixture.host.holdsKeyboard
+    }
+    #expect(draft.text == "1. because", "Tab wrote itself into the note")
+    window.sendEvent(press("\r", keyCode: 0x24, flags: [], in: window))
+    try await answered("Return to pick the first answer") { draft.pick == "keep" }
+    window.sendEvent(press(" ", keyCode: 0x31, flags: [], in: window))
+    try await answered("Space to take the pick back") { draft.pick == nil }
+    #expect(fixture.submits.isEmpty, "picking an answer sent it")
+
+    window.makeFirstResponder(field)
+    window.sendEvent(press("\t", keyCode: 0x30, flags: .shift, in: window))
+    try await answered("Shift-Tab to move the keyboard to the last answer") {
+      window.firstResponder !== field && fixture.host.holdsKeyboard
+    }
+    window.sendEvent(press(" ", keyCode: 0x31, flags: [], in: window))
+    try await answered("Space to pick the last answer") { draft.pick == "clear" }
+  }
+
+  /// The send chord is whatever `send_message` is bound to, Return alone included, and it sends
+  /// from the field and from an answer alike.
+  @MainActor
+  @Test("a question card sends on the send chord as bound", arguments: [true, false])
+  func aQuestionCardSendsOnTheBoundChord(withCommand: Bool) async throws {
+    let (fixture, draft, field) = try questionWindow(
+      sendChord: Core.Binding(
+        action: "send_message", key: "Enter", modifiers: withCommand ? ["super"] : [],
+        inTextField: true))
+    let window = fixture.window
+    try await type("the disk is full", into: field, reaching: draft)
+    // Any other Return is a new line, since a note may run to several.
+    window.sendEvent(press("\r", keyCode: 0x24, flags: .option, in: window))
+    try await answered("Option-Return to start a new line") {
+      await polled(within: .milliseconds(250)) { draft.text == "the disk is full\n" }
+    }
+    #expect(fixture.submits.isEmpty, "a chord that is not send_message sent")
+
+    window.sendEvent(press("\r", keyCode: 0x24, flags: withCommand ? .command : [], in: window))
+    let submit = try #require(fixture.submits.last)
+    #expect(fixture.submits.count == 1)
+    #expect(submit.text == "the disk is full\n" && submit.choice.isEmpty)
+    #expect(draft.isLocked, "the draft can change while its send is pending")
+  }
+
+  /// Esc ends an input method's composition before it means anything to the card, and only Esc
+  /// with nothing being composed gives the keyboard back to where it was.
+  @MainActor
+  @Test("Esc in a question's field ends a composition first, then gives the keyboard back")
+  func escapeInAQuestionsFieldEndsTheCompositionFirst() async throws {
+    let (fixture, _, field) = try questionWindow()
+    let window = fixture.window
+    field.setMarkedText(
+      "か", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(field.hasMarkedText())
+
+    window.sendEvent(press("\u{1B}", keyCode: 0x35, flags: [], in: window))
+    #expect(!field.hasMarkedText(), "the composition is still open")
+    #expect(window.firstResponder === field, "Esc during a composition left the field")
+
+    window.sendEvent(press("\u{1B}", keyCode: 0x35, flags: [], in: window))
+    try await answered("Esc to give the keyboard back to the typing view") {
+      window.firstResponder === fixture.typing
+    }
+  }
+
+  /// Undo in a question's field, as the Edit menu's item carries it out, takes the words back out
+  /// of the draft too.
+  @MainActor
+  @Test("a question's field undoes what was typed, as the Edit menu asks")
+  func aQuestionsFieldUndoesWhatWasTyped() async throws {
+    let (fixture, draft, field) = try questionWindow()
+    let editing = EditMenu.editedText
+    defer { EditMenu.editedText = editing }
+    EditMenu.editedText = { fixture.window.firstResponder as? NSTextView }
+    #expect(field.allowsUndo)
+
+    try await type("keep it", into: field, reaching: draft)
+    field.breakUndoCoalescing()
+    try await answered("the typing to be something Undo can take back") {
+      await polled(within: .milliseconds(250)) { field.undoManager?.canUndo == true }
+    }
+    TextUndo.shared.undo(nil)
+    #expect(field.string.isEmpty, "the undo took nothing back")
+    try await answered("the undone words to leave the draft") { draft.text.isEmpty }
+  }
+
+  /// A card published while somebody types into another card's field takes nothing from them:
+  /// the keyboard stays in the field and the next keystroke lands in the same draft.
+  @MainActor
+  @Test("a card published mid-sentence never takes the keyboard from a question's field")
+  func aPublishedCardNeverInterceptsTyping() async throws {
+    let (fixture, draft, field) = try questionWindow()
+    try await type("half a", into: field, reaching: draft)
+
+    var another = aQuestionCard("9.1@local", generation: 1)
+    another.content.title = "Another question"
+    fixture.host.apply(overlaysChanged(revision: 2, aQuestionCard(), another))
+    fixture.host.layoutNow()
+    #expect(fixture.window.firstResponder === field, "the new card took the keyboard")
+
+    try await type(" sentence", into: field, reaching: draft)
+    #expect(draft.text == "half a sentence")
+    #expect(fixture.host.draftFor("9.1@local")?.text.isEmpty ?? true)
   }
 }

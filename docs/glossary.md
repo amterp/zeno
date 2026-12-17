@@ -15,7 +15,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **backend** - the daemon system that owns sessions: `zeno-daemon`, Zeno's own since it replaced herdr (MIP-3,
   Fencil: `own-daemon-replacing-herdr`).
 - **backend session** - one live connection to one daemon.
-- **banner** - a message for the human drawn by Zeno over the top right of the panes while Zeno is in front, with a
+- **banner** - a message for the human drawn by Zeno over the panes while Zeno is in front, in the corner
+  `[message_banners]` names, with a
   reply field to answer it in place (MIP-9, Fencil: `zeno-own-message-ui`). The operating system's notification is
   only a pointer back to Zeno.
 - **bridge** - the subprocess a surface runs to deliver a pane channel; output only.
