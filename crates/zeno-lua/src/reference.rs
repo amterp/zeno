@@ -166,11 +166,15 @@ const TEST_FUNCTIONS: &[Item] = items![
     V08 "t.overlays" "()" "Read the live publications with their plugin, key, generation and spec.";
     V08 "t.overlay_action" "(key, button)" "Press a button on a live overlay as a person at the window.";
     V08 "t.overlay_feedback" "(key, fields)" "Report a presentation change or a response for a live overlay. An optional generation must match the live publication.";
+    V08 "t.overlay_applied" "(key, [opts])" "Deliver a confirmed human `applied` effect for a live overlay. Defaults `effect`, `subject` and `generation` from the live publication, or takes explicit overrides (including a stale `generation`).";
+    V08 "t.workspace" "{...}" "Update the workstation's workspace snapshot: `windows`, `focused_window` and `focused_pane`. Use `t.null` to clear focus.";
+    V08 "t.window_closed" "(window)" "Mark a workspace window closed and deliver `window.closed`.";
+    V08 "t.tab_reordered" "(window, tabs)" "Deliver `tab.reordered` for a window and its resulting tab ID list.";
     V08 "t.canvas_events" "()" "Read the canvas events the plugin emitted so far, in order, as `{ pane, name, data }` records. Give `t.pane` a `canvas = { kind = \"html\" }` fixture.";
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
     V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
     V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
-    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending, since 0.5) `pane`, `callsign` and `revision`: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { pane = \"p2\", callsign = \"otter\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending) `pane`, `callsign`, `revision`, `window` and `tab`: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { window = \"window-2\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
     V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";

@@ -7,7 +7,7 @@ use mlua::chunk::ChunkMode;
 use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::poison;
 
-use super::harness::{Finishing, Harness, ending};
+use super::harness::{EndingFields, Finishing, Harness, ending};
 use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, json_to_lua_with_null, lua_to_json, map_to_lua};
 use crate::duration;
@@ -813,6 +813,48 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "overlay_applied",
+        lua.create_function(move |lua, (key, opts): (String, Value)| {
+            let opts = fields(lua, "t.overlay_applied", &opts)?;
+            with(lua, &this, |harness| harness.overlay_applied(&key, &opts))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "workspace",
+        lua.create_function(move |lua, spec: Value| {
+            let spec = fields(lua, "t.workspace", &spec)?;
+            with(lua, &this, |harness| harness.workspace(&spec))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "window_closed",
+        lua.create_function(move |lua, window: String| {
+            with(lua, &this, |harness| {
+                harness.window_closed(&window);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "tab_reordered",
+        lua.create_function(move |lua, (window, tabs): (String, Table)| {
+            let tabs: Vec<String> =
+                tabs.sequence_values::<String>().collect::<mlua::Result<_>>()?;
+            with(lua, &this, |harness| {
+                harness.tab_reordered(&window, tabs);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "canvas_events",
         lua.create_function(move |lua, ()| {
             let events = with(lua, &this, |harness| Ok(harness.canvas_events()))?;
@@ -889,13 +931,14 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 other => fields(lua, "t.finish", other)?,
             };
             if let Some(unknown) = why.keys().find(|key| {
-                !["reason", "guard", "step", "pane", "callsign", "revision"].contains(&key.as_str())
+                !["reason", "guard", "step", "pane", "callsign", "revision", "window", "tab"]
+                    .contains(&key.as_str())
             }) {
                 return Err(failed(
                     lua,
                     format!(
                         "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
-                         step, pane, callsign and revision"
+                         step, pane, callsign, revision, window and tab"
                     ),
                 ));
             }
@@ -909,6 +952,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             };
             let pane = text_field("pane")?;
             let callsign = text_field("callsign")?;
+            let window = text_field("window")?;
+            let tab = text_field("tab")?;
             let revision = match why.get("revision") {
                 None => None,
                 Some(Json::Number(number)) => match number.as_u64() {
@@ -926,12 +971,16 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             };
             let ending = ending(
                 &outcome,
-                word("reason"),
-                word("guard"),
-                word("step"),
-                pane,
-                callsign,
-                revision,
+                &EndingFields {
+                    reason: word("reason"),
+                    guard: word("guard"),
+                    step: word("step"),
+                    pane,
+                    callsign,
+                    revision,
+                    window,
+                    tab,
+                },
             )
             .map_err(|error| failed(lua, error))?;
             with(lua, &this, |harness| harness.finish(&which, ending))

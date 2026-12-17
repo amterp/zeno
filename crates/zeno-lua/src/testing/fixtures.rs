@@ -65,7 +65,7 @@ pub struct FixturePane {
     pub hidden: bool,
     pub last_post_ms: Option<u64>,
     pub asked_since_post: bool,
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub floating: Option<PaneFloat>,
 }
 

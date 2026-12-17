@@ -31,18 +31,22 @@ pub enum Finishing {
     Submission(u64),
 }
 
+#[derive(Default)]
+pub(super) struct EndingFields<'a> {
+    pub reason: Option<&'a str>,
+    pub guard: Option<&'a str>,
+    pub step: Option<&'a str>,
+    pub pane: Option<&'a str>,
+    pub callsign: Option<&'a str>,
+    pub revision: Option<u64>,
+    pub window: Option<&'a str>,
+    pub tab: Option<&'a str>,
+}
+
 /// An ending as a test writes it: the outcome, whichever of the reason, the guard that failed and
-/// the step it gives, and optional detail fields (`pane`, `callsign`, `revision`) on a `done`
-/// ending. A guard alone is refused for the reason `guard`.
-pub(super) fn ending(
-    outcome: &str,
-    reason: Option<&str>,
-    guard: Option<&str>,
-    step: Option<&str>,
-    pane: Option<&str>,
-    callsign: Option<&str>,
-    revision: Option<u64>,
-) -> Result<Ending, String> {
+/// the step it gives, and optional detail fields (`pane`, `callsign`, `revision`, `window`, `tab`)
+/// on a `done` ending. A guard alone is refused for the reason `guard`.
+pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending, String> {
     fn word<T: Copy>(
         what: &str,
         given: Option<&str>,
@@ -59,28 +63,46 @@ pub(super) fn ending(
     use zeno_verbs::Outcome as Ended;
     let outcome = word("an outcome", Some(outcome), Ended::parse, Ended::ALL, Ended::as_str)?
         .unwrap_or(Ended::Done);
-    let guard = word("a guard", guard, GuardWord::parse, GuardWord::ALL, GuardWord::as_str)?;
-    let reason = word("a reason", reason, Reason::parse, Reason::ALL, Reason::as_str)?
+    let guard = word("a guard", fields.guard, GuardWord::parse, GuardWord::ALL, GuardWord::as_str)?;
+    let reason = word("a reason", fields.reason, Reason::parse, Reason::ALL, Reason::as_str)?
         .or(guard.map(|_| Reason::Guard));
-    let step = word("a step", step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
-    let detail = match (pane, callsign, revision) {
-        (None, None, None) => None,
+    let step =
+        word("a step", fields.step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
+    let detail = match (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab) {
+        (None, None, None, None, None) => None,
         _ if outcome != Ended::Done => {
             return Err(
-                "t.finish: `pane`, `callsign` and `revision` are only valid on a `done` ending"
+                "t.finish: `pane`, `callsign`, `revision`, `window` and `tab` are only valid on a \
+                 `done` ending"
                     .to_string(),
             );
         }
-        (Some(pane), Some(callsign), Some(revision)) => Some(Detail::MadeCanvas {
+        (None, None, None, Some(window), None) => {
+            Some(Detail::MadeWindow { window: window.to_string() })
+        }
+        (Some(pane), Some(callsign), None, None, Some(tab)) => Some(Detail::MadeTab {
+            tab: tab.to_string(),
+            pane: pane.to_string(),
+            callsign: callsign.to_string(),
+        }),
+        (Some(pane), Some(callsign), Some(revision), None, None) => Some(Detail::MadeCanvas {
             pane: pane.to_string(),
             callsign: callsign.to_string(),
             revision,
         }),
-        (Some(pane), Some(callsign), None) => {
+        (Some(pane), Some(callsign), None, None, None) => {
             Some(Detail::Made { pane: pane.to_string(), callsign: callsign.to_string() })
         }
-        (None, None, Some(revision)) => Some(Detail::CanvasWritten { revision }),
-        (Some(_), None, _) | (None, Some(_), _) => {
+        (None, None, Some(revision), None, None) => Some(Detail::CanvasWritten { revision }),
+        (None, None, None, Some(_), Some(_)) | (_, _, _, Some(_), _) => {
+            return Err(
+                "t.finish: `window` cannot be combined with other detail fields".to_string()
+            );
+        }
+        (_, _, Some(_), _, Some(_)) | (None, _, _, _, Some(_)) | (_, None, _, _, Some(_)) => {
+            return Err("t.finish: `tab` requires `pane` and `callsign`".to_string());
+        }
+        (Some(_), None, _, _, _) | (None, Some(_), _, _, _) => {
             return Err("t.finish: `pane` and `callsign` must be given together".to_string());
         }
     };
@@ -1218,6 +1240,78 @@ impl Harness {
         Ok(())
     }
 
+    pub fn overlay_applied(&mut self, key: &str, fields: &JsonMap) -> Result<(), String> {
+        self.host.recorded().overlays.applied(key, fields)?;
+        self.settle();
+        Ok(())
+    }
+
+    pub fn workspace(&mut self, given: &JsonMap) -> Result<(), String> {
+        for key in given.keys() {
+            if !["windows", "focused_window", "focused_pane"].contains(&key.as_str()) {
+                return Err(format!(
+                    "t.workspace: `{key}` is not a field. The fields are windows, focused_window \
+                     and focused_pane"
+                ));
+            }
+        }
+        let windows_update = given.get("windows").map(parse_fixture_windows).transpose()?;
+        let focused_window_update = match given.get("focused_window") {
+            None => None,
+            Some(Json::Null) => Some(None),
+            Some(Json::String(id)) => Some(Some(id.clone())),
+            Some(_) => {
+                return Err("t.workspace: `focused_window` must be a string or t.null".into());
+            }
+        };
+        let focused_pane_update = match given.get("focused_pane") {
+            None => None,
+            Some(Json::Null) => Some(None),
+            Some(Json::String(reference)) => {
+                Some(Some(self.pane_id(reference).map_err(|e| format!("t.workspace: {e}"))?))
+            }
+            Some(_) => return Err("t.workspace: `focused_pane` must be a pane or t.null".into()),
+        };
+        let mut recorded = self.host.recorded();
+        if let Some(windows) = windows_update {
+            recorded.world.workspace.windows = windows;
+        }
+        if let Some(focused_window) = focused_window_update {
+            recorded.world.workspace.focused_window = focused_window;
+        }
+        if let Some(focused_pane) = focused_pane_update {
+            recorded.world.workspace.focused_pane = focused_pane;
+        }
+        Ok(())
+    }
+
+    pub fn window_closed(&mut self, window: &str) {
+        {
+            let mut recorded = self.host.recorded();
+            if let Some(found) =
+                recorded.world.workspace.windows.iter_mut().find(|entry| entry.id == window)
+            {
+                found.open = false;
+            }
+            if recorded.world.workspace.focused_window.as_deref() == Some(window) {
+                recorded.world.workspace.focused_window = None;
+                recorded.world.workspace.focused_pane = None;
+            }
+        }
+        let event = Observation::new(Kind::WindowClosed, Subject::None, self.now_ms())
+            .with("window", window);
+        self.send(event);
+        self.settle();
+    }
+
+    pub fn tab_reordered(&mut self, window: &str, tabs: Vec<String>) {
+        let event = Observation::new(Kind::TabReordered, Subject::None, self.now_ms())
+            .with("window", window)
+            .with("tabs", tabs);
+        self.send(event);
+        self.settle();
+    }
+
     pub fn canvas_events(&self) -> Vec<Json> {
         self.host.recorded().canvas_events.clone()
     }
@@ -1422,6 +1516,89 @@ impl Harness {
     pub fn now(&self) -> u64 {
         self.now_ms()
     }
+}
+
+fn parse_fixture_windows(raw_windows: &Json) -> Result<Vec<crate::workspace::Window>, String> {
+    use crate::workspace::{Tab, Window};
+    let list = match raw_windows {
+        Json::Array(list) => list.as_slice(),
+        Json::Object(empty) if empty.is_empty() => &[],
+        _ => return Err("t.workspace: `windows` must be a list".into()),
+    };
+    let mut windows = Vec::with_capacity(list.len());
+    for raw in list {
+        let Some(obj) = raw.as_object() else {
+            return Err("t.workspace: each window must be a table".into());
+        };
+        let id = obj
+            .get("id")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or("t.workspace: each window needs a non-empty `id`")?
+            .to_string();
+        let open = obj.get("open").and_then(Json::as_bool).unwrap_or(true);
+        let title = obj.get("title").and_then(Json::as_str).map(str::to_string);
+        let tabs = match obj.get("tabs") {
+            None => Vec::new(),
+            Some(raw_tabs) => {
+                let tab_list = match raw_tabs {
+                    Json::Array(list) => list.as_slice(),
+                    Json::Object(empty) if empty.is_empty() => &[],
+                    _ => return Err("t.workspace: window `tabs` must be a list".into()),
+                };
+                let mut parsed = Vec::with_capacity(tab_list.len());
+                for raw_tab in tab_list {
+                    let Some(tab_obj) = raw_tab.as_object() else {
+                        return Err("t.workspace: each tab must be a table".into());
+                    };
+                    let tab_id = tab_obj
+                        .get("id")
+                        .and_then(Json::as_str)
+                        .filter(|s| !s.is_empty())
+                        .ok_or("t.workspace: each tab needs a non-empty `id`")?
+                        .to_string();
+                    let zoomed = tab_obj
+                        .get("zoomed")
+                        .and_then(Json::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    parsed.push(Tab {
+                        id: tab_id,
+                        window: id.clone(),
+                        name: tab_obj.get("name").and_then(Json::as_str).map(str::to_string),
+                        color: tab_obj.get("color").and_then(Json::as_str).map(str::to_string),
+                        zoomed,
+                    });
+                }
+                parsed
+            }
+        };
+        let active_tab = match obj.get("active_tab") {
+            Some(Json::Null) => None,
+            Some(Json::String(tab_id)) => Some(tab_id.clone()),
+            Some(_) => return Err("t.workspace: `active_tab` must be a string".into()),
+            None => tabs.first().map(|tab| tab.id.clone()),
+        };
+        windows.push(Window {
+            id,
+            title,
+            open,
+            active_tab,
+            frame: None,
+            display: None,
+            full_screen: false,
+            sidebar: obj.get("sidebar").and_then(Json::as_bool).unwrap_or(true),
+            sidebar_width_points: None,
+            floating: Vec::new(),
+            tabs,
+        });
+    }
+    Ok(windows)
 }
 
 #[cfg(test)]

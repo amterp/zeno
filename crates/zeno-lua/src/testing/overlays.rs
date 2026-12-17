@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, VecDeque};
 use flexid::{RandomError, RandomSource};
 use serde_json::json;
 use zeno_core::overlay::{
-    self, Context, Draft, EndReason, Feedback, Identity, Ledger, Limits, Notice, Owner, Rejection,
-    Responded, Scope, Signal, Submission, SuspendReason,
+    self, Context, Draft, Effect, EndReason, Feedback, Identity, Ledger, Limits, Notice, Owner,
+    PaneRef, Rejection, Responded, Scope, Signal, Submission, SuspendReason,
 };
 
 use crate::host::{Json, JsonMap};
@@ -16,6 +16,7 @@ pub(super) struct Overlays {
     notices: VecDeque<(Identity, Notice)>,
     random: Numbers,
     response: u64,
+    invocation: u64,
     #[cfg(test)]
     pub(super) features: Option<overlay::Features>,
     #[cfg(test)]
@@ -185,6 +186,10 @@ impl Overlays {
                 self.ended(&ended);
                 return Ok(());
             }
+            Some("applied") => {
+                let draft = self.entries.get(&generation).ok_or("overlay is gone")?.2.clone();
+                self.applied_signal(fields, &draft)?
+            }
             Some("button") => return self.action(key, word("button").ok_or("button is required")?),
             Some("submitted") => {
                 let submission = Submission {
@@ -201,6 +206,55 @@ impl Overlays {
         };
         self.tell(Feedback { key: key.to_string(), generation, signal });
         Ok(())
+    }
+
+    pub(super) fn applied(&mut self, key: &str, fields: &JsonMap) -> Result<(), String> {
+        let live_generation = self.generation(key, None)?;
+        let (owner, _, draft) =
+            self.entries.get(&live_generation).cloned().ok_or("overlay is gone")?;
+        let generation = fields.get("generation").and_then(Json::as_u64).unwrap_or(live_generation);
+        let signal = self.applied_signal(fields, &draft)?;
+        let feedback = Feedback { key: key.to_string(), generation, signal };
+        self.notices.push_back((owner.identity, Notice::Overlay(feedback)));
+        Ok(())
+    }
+
+    fn applied_signal(&mut self, fields: &JsonMap, draft: &Draft) -> Result<Signal, String> {
+        let word = |name: &str| fields.get(name).and_then(Json::as_str);
+        let effect_name =
+            word("effect").or(draft.observe.as_deref()).ok_or("applied requires effect")?;
+        let effect = Effect::from_name(effect_name)
+            .ok_or_else(|| format!("unknown overlay effect `{effect_name}`"))?;
+        let subject = Self::applied_subject(fields, draft)?;
+        let invocation = if let Some(id) = word("invocation") {
+            id.to_string()
+        } else {
+            self.invocation += 1;
+            format!("test-inv-{}", self.invocation)
+        };
+        Ok(Signal::Applied { effect, invocation, subject })
+    }
+
+    fn applied_subject(fields: &JsonMap, draft: &Draft) -> Result<PaneRef, String> {
+        match fields.get("subject") {
+            Some(Json::Object(map)) => Ok(PaneRef {
+                daemon: map
+                    .get("daemon")
+                    .and_then(Json::as_str)
+                    .ok_or("applied subject requires daemon")?
+                    .to_string(),
+                pane: map
+                    .get("pane")
+                    .and_then(Json::as_str)
+                    .ok_or("applied subject requires pane")?
+                    .to_string(),
+            }),
+            Some(_) => Err("applied subject must be a table of daemon and pane".into()),
+            None => Ok(PaneRef {
+                daemon: draft.at.daemon.clone().ok_or("applied requires subject")?,
+                pane: draft.at.pane.clone().ok_or("applied requires subject")?,
+            }),
+        }
     }
 
     fn generation(&self, key: &str, expected: Option<u64>) -> Result<u64, String> {
