@@ -2893,6 +2893,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "screenshot_canvas",
         located(lua, move |lua, pane: String| match this.env.host().screenshot_canvas(&pane) {
+            // A picture this plugin's memory cannot hold would stop the plugin, where a reason
+            // lets it carry on.
+            Ok(shot) if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) => {
+                Ok((
+                    Value::Nil,
+                    Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
+                ))
+            }
             Ok(shot) => {
                 let table = lua.create_table()?;
                 table.set("png", lua.create_string(&shot.png)?)?;
@@ -3302,6 +3310,13 @@ fn humanize(length: Duration) -> String {
         ms if ms % 1000 == 0 => format!("{}s", ms / 1000),
         ms => format!("{ms}ms"),
     }
+}
+
+/// Whether `bytes` more fit under the plugin's memory limit, with room left for the call that
+/// receives them.
+fn fits_in_memory(lua: &Lua, limit_bytes: usize, bytes: usize) -> bool {
+    const LEFT_FOR_THE_CALLER_BYTES: usize = 256 * 1024;
+    lua.used_memory().saturating_add(bytes).saturating_add(LEFT_FOR_THE_CALLER_BYTES) <= limit_bytes
 }
 
 #[cfg(test)]

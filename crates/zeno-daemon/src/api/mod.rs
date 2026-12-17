@@ -151,8 +151,9 @@ const BUDGET: Budget = Budget { messages: 4096, bytes: 2 * connection::LARGEST_M
 /// told why. The schema's header promises it.
 const FAREWELL_PATIENCE: Duration = Duration::from_secs(5);
 
-/// Plugin calls that can wait independently on a daemon's shared link channel.
-const MAX_CARRIED_PLUGIN_CALLS: usize = 64;
+/// Plugin calls and canvas screenshots that can wait independently on a daemon's shared link
+/// channel.
+const MAX_CARRIED_WAITING_CALLS: usize = 64;
 
 /// The byte budget a debug build uses instead of [`BUDGET`]'s, when set: the one way a test
 /// gets a client past its budget without queueing 32 MiB. A shipped daemon never reads it.
@@ -295,15 +296,15 @@ fn serve_as(
 }
 
 fn serve_requests(stream: &mut UnixStream, shared: &Arc<Shared>, caller: &Caller) {
-    let mut plugin_calls = Vec::new();
+    let mut waiting_calls = Vec::new();
     loop {
         match connection::receive::<api::Request>(stream) {
             Ok(Some(request))
                 if caller.reach == hub::Reach::OwnOnly
                     && request.correlation.len() <= LONGEST_CORRELATION
-                    && runs_plugin(&request) =>
+                    && waits_on_another_party(&request) =>
             {
-                run_carried_plugin(shared, caller, request, &mut plugin_calls);
+                run_carried_apart(shared, caller, request, &mut waiting_calls);
             }
             Ok(Some(request)) => handle(shared, caller, request),
             Ok(None) => break,
@@ -346,7 +347,19 @@ fn runs_plugin(request: &api::Request) -> bool {
     )
 }
 
-fn run_carried_plugin(
+/// A request whose answer waits on a plugin or on a window, which can take seconds and so runs on
+/// a thread of its own when carried, leaving the link channel free for other requests.
+fn waits_on_another_party(request: &api::Request) -> bool {
+    runs_plugin(request)
+        || matches!(
+            request.request,
+            Some(api::request::Request::Pane(api::PaneRequest {
+                request: Some(api::pane_request::Request::ScreenshotCanvas(_)),
+            }))
+        )
+}
+
+fn run_carried_apart(
     shared: &Arc<Shared>,
     caller: &Caller,
     request: api::Request,
@@ -356,10 +369,10 @@ fn run_carried_plugin(
     // their in-order replies on each connection.
     calls.retain(|call| !call.is_finished());
     let correlation = request.correlation.clone();
-    let failed = if calls.len() == MAX_CARRIED_PLUGIN_CALLS {
-        "too many plugin calls are waiting on this link".to_string()
+    let failed = if calls.len() == MAX_CARRIED_WAITING_CALLS {
+        "too many plugin calls and screenshots are waiting on this link".to_string()
     } else {
-        let started = std::thread::Builder::new().name("carried-plugin".to_string()).spawn({
+        let started = std::thread::Builder::new().name("carried-waiting".to_string()).spawn({
             let (shared, caller) = (Arc::clone(shared), caller.clone());
             move || handle(&shared, &caller, request)
         });
@@ -368,7 +381,7 @@ fn run_carried_plugin(
                 calls.push(call);
                 return;
             }
-            Err(error) => format!("could not run the plugin request: {error}"),
+            Err(error) => format!("could not run the request: {error}"),
         }
     };
     shared.api.answer(caller.connection, refused(correlation, api::Refusal::Unavailable, failed));

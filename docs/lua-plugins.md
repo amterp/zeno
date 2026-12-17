@@ -653,8 +653,9 @@ end
 
 A refusal returns `nil, reason`: `no_pane` for a pane this daemon does not run, `invalid` for a
 pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it,
-`cannot` when the window could not (the canvas is hidden or still loading), and `no_answer` when
-the window did not answer in time. An offline plugin test has no window, so the call returns
+`cannot` when the window could not (the canvas is hidden or still loading) or the picture is more
+than the plugin's memory (`memory_mib`) holds, and `no_answer` when the window did not answer in
+time. An offline plugin test has no window, so the call returns
 `nil, "needs_window"` there.
 
 ## 6. Observations and intents

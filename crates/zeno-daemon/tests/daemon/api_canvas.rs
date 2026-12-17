@@ -592,3 +592,48 @@ fn a_canvas_screenshot_is_asked_of_the_attached_app_and_only_it_answers() {
     assert_eq!(refused.outcome(), Outcome::Refused, "{:?}", refused.answer);
     assert_eq!(refused.answer.reason, "the canvas is still loading its page");
 }
+
+#[test]
+fn a_carried_screenshot_leaves_the_link_free_for_other_requests_while_its_window_answers() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let far = daemon();
+    make(&mut far.connect(), create("p1", in_new_tab("t1")));
+    let opened = far.api().ask(new_canvas(opening("shot")));
+    let canvas = made(&opened.answer, Outcome::Done).pane.clone();
+    let mut app = far.connect();
+    runs_core_actions(&mut app);
+
+    let near = daemon();
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    client.event_matching("the far canvas", |event| {
+        matches!(&event.event, Some(Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == canvas))
+    });
+
+    let asking = std::thread::spawn({
+        let mut client = near.api();
+        let canvas = canvas.clone();
+        move || client.ask(screenshot_canvas(&canvas))
+    });
+    let asked = app.next_canvas_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
+    // The window has not answered, and a read carried over the same link is answered anyway.
+    assert_eq!(read(&mut near.api(), &canvas).revision, 1);
+
+    app.ask(session(proto::session_request::Request::CanvasScreenshotTaken(
+        proto::CanvasScreenshotTaken {
+            asked: asked.asked,
+            png: PNG.to_vec(),
+            width_px: 640,
+            height_px: 480,
+            refusal: String::new(),
+        },
+    )));
+    let shot = asking.join().unwrap();
+    assert_eq!(shot.outcome(), Outcome::Done, "{:?}", shot.answer);
+    let Some(Detail::CanvasScreenshot(shot)) = shot.answer.detail else {
+        panic!("expected the picture: {:?}", shot.answer);
+    };
+    assert_eq!(shot.png, PNG);
+}

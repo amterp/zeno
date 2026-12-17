@@ -646,7 +646,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     guard let webView, displayed != nil else {
       throw CanvasScreenshotRefusal(reason: "the canvas shows no page yet")
     }
-    guard webView.window != nil, !webView.bounds.isEmpty else {
+    guard webView.window != nil, !webView.isHiddenOrHasHiddenAncestor, !webView.bounds.isEmpty
+    else {
       throw CanvasScreenshotRefusal(
         reason: "the canvas is not on screen in any window, so it has no picture to take")
     }

@@ -409,6 +409,10 @@ fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
            local kept = pcall(function() shot.png = 'x' end)
            return table.concat({ #shot.png, shot.png:sub(2, 4), shot.width_px, shot.height_px,
              tostring(none), why, tostring(kept) }, '|')
+         end)
+         zeno.action('large', { title = 'Large' }, function()
+           local shot, why = zeno.canvas.screenshot('otter')
+           return tostring(shot) .. '|' .. why
          end)",
     );
     let otter = bench.pane("otter");
@@ -424,6 +428,17 @@ fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
         format!("{}|PNG|800|600|nil|needs_window|false", png.len()),
         "{outcome:?}"
     );
+
+    // A picture can be more than a plugin's memory holds, which is a reason rather than the
+    // plugin stopped.
+    let large = [png.as_slice(), &vec![0; bench.runtime.limits().memory_bytes]].concat();
+    bench
+        .host
+        .recorded()
+        .canvas_screenshots
+        .insert(otter.id.clone(), CanvasScreenshot { png: large, width_px: 4000, height_px: 4000 });
+    let outcome = bench.runtime.run_action("subject.large", &Call::from(Caller::Cli));
+    assert_eq!(outcome.stdout.trim(), "nil|cannot", "{outcome:?}");
 }
 
 #[test]

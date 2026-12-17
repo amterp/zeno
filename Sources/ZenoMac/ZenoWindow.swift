@@ -1294,8 +1294,13 @@ extension ZenoWindow: CanvasWindow {
     surfaces.chrome(for: pane)?.canvas?.receive(event)
   }
 
+  /// A canvas in a background tab or hidden is parked under a hidden view in this window, and is
+  /// not shown.
   func shownCanvas(_ pane: PaneKey) -> CanvasView? {
-    surfaces.chrome(for: pane)?.canvas
+    guard let chrome = surfaces.chrome(for: pane), !chrome.isHiddenOrHasHiddenAncestor else {
+      return nil
+    }
+    return chrome.canvas
   }
 
   func step(canvas pane: PaneKey, _ step: CanvasStep) {

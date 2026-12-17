@@ -460,6 +460,13 @@ struct CanvasWebKitTests {
     #expect(middle.redComponent > 0.8, "\(middle)")
     #expect(middle.greenComponent < 0.3, "\(middle)")
     #expect(middle.blueComponent < 0.3, "\(middle)")
+
+    // Parked under a hidden view, as a canvas in a background tab is, it is not on screen.
+    let parking = NSView(frame: content.bounds)
+    parking.isHidden = true
+    content.addSubview(parking)
+    parking.addSubview(canvas.browser.view)
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.browser.screenshot() }
   }
 
   @Test("the canvas browser exposes the JavaScript dialog callbacks to WebKit")

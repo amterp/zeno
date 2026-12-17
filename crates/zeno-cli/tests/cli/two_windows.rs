@@ -370,7 +370,7 @@ fn a_canvas_screenshot_is_written_where_the_command_runs_from_the_app_holding_th
     );
 
     assert_eq!(code, 0, "{errors}");
-    let png = "\u{89}PNG of p-canvas".as_bytes().to_vec();
+    let png = picture_of("p-canvas");
     assert_eq!(std::fs::read(&out).unwrap(), png);
     assert_eq!(std::fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
     let printed: serde_json::Value = serde_json::from_str(printed.trim()).unwrap();
@@ -382,6 +382,33 @@ fn a_canvas_screenshot_is_written_where_the_command_runs_from_the_app_holding_th
     );
     assert_eq!(asked(&holder).len(), 1);
     assert!(asked(&elsewhere).is_empty());
+}
+
+/// What the stand-in window sends for a screenshot of `pane`: PNG data, except for `p-not-png`.
+fn picture_of(pane: &str) -> Vec<u8> {
+    let signature: &[u8] = if pane == "p-not-png" { b"GIF89a" } else { b"\x89PNG\r\n\x1a\n" };
+    [signature, pane.as_bytes()].concat()
+}
+
+/// A reply that is not a PNG is refused before anything is written, so the file already at the
+/// path survives.
+#[test]
+fn a_canvas_screenshot_that_is_not_png_data_is_refused_and_leaves_the_file_alone() {
+    let scratch = Scratch::new("notpng");
+    let home = scratch.home();
+    let _holder = holding(&first_socket(home, 444), "p-not-png");
+    let out = home.join("page.png");
+    std::fs::write(&out, "earlier").unwrap();
+
+    let (code, _, errors) = run(
+        &["canvas", "screenshot", "--pane", "p-not-png", "--out", out.to_str().unwrap()],
+        home,
+        None,
+    );
+
+    assert_ne!(code, 0);
+    assert!(errors.contains("not PNG data"), "{errors}");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier");
 }
 
 /// A pane with no `$ZENO_SOCKET` - restored after its daemon restarted, or run under something
@@ -488,7 +515,7 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                 }
                 (Some(request::Payload::ScreenshotCanvas(_)), _) => {
                     response::Payload::CanvasScreenshot(zeno_proto::CanvasScreenshot {
-                        png: format!("\u{89}PNG of {pane}").into_bytes(),
+                        png: picture_of(&pane),
                         width_px: 640,
                         height_px: 480,
                     })

@@ -605,7 +605,9 @@ final class CanvasView: NSView, PaneContent {
           ? "the canvas could not show its page, so there is nothing to picture"
           : "the canvas is still loading its page; ask again once it shows")
     }
-    return try await browser.screenshot()
+    let shot = try await browser.screenshot()
+    guard !closed else { throw CanvasScreenshotRefusal(reason: "the canvas closed") }
+    return shot
   }
 
   func receive(_ event: CanvasPageEvent) {

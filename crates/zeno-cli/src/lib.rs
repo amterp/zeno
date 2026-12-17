@@ -482,6 +482,7 @@ fn run_command<W: Write>(
                             "the request did not return a canvas screenshot".into(),
                         ));
                     };
+                    zeno_core::canvas::check_screenshot(&shot.png).map_err(Trouble::Refused)?;
                     canvas::write_file(path.as_path(), &shot.png)?;
                     let text = if json {
                         serde_json::json!({

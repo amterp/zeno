@@ -848,9 +848,16 @@ struct CanvasViewTests {
     #expect(try await canvas.screenshot() == browser.shot)
     #expect(browser.screenshots == 1)
 
+    // A canvas closed while its picture is being taken does not hand that picture out.
+    browser.holdScreenshot = true
+    let taking = Task { try await canvas.screenshot() }
+    await until("the picture to start") { browser.screenshots == 2 }
     canvas.tearDown()
+    browser.finishScreenshot()
+    await #expect(throws: CanvasScreenshotRefusal.self) { try await taking.value }
+
     await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
-    #expect(browser.screenshots == 1)
+    #expect(browser.screenshots == 2)
   }
 
   @Test("the browser sees only the latest HTML when a revision arrives during rule installation")
@@ -1805,9 +1812,17 @@ private final class TestCanvasBrowser: CanvasBrowser {
 
   var shot = CanvasScreenshot(png: Data([0x89, 0x50, 0x4E, 0x47]), widthPx: 2, heightPx: 1)
   var screenshots = 0
+  var holdScreenshot = false
+  private var screenshotReply: CheckedContinuation<Void, Never>?
   func screenshot() async throws -> CanvasScreenshot {
     screenshots += 1
+    if holdScreenshot { await withCheckedContinuation { screenshotReply = $0 } }
     return shot
+  }
+
+  func finishScreenshot() {
+    screenshotReply?.resume()
+    screenshotReply = nil
   }
 
   var holdRules = false
