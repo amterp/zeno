@@ -2047,9 +2047,10 @@ extension ZenoWindow {
 
   /// The menu of a group, from the envelope on its agent's row.
   private func groupMenu(daemon: String, group: String) -> NSMenu {
-    ContextMenus.groupRow(daemon: daemon, group: group, window: name) {
-      [weak self] in self?.confirmDelete(daemon: daemon, group: group)
-    }
+    ContextMenus.groupRow(
+      daemon: daemon, group: group, window: name,
+      refused: { [weak self] why in self?.tell("Couldn’t leave \(group)", why) },
+      delete: { [weak self] in self?.confirmDelete(daemon: daemon, group: group) })
   }
 
   /// A right-clicked row's menu. A machine's row has none: clicking it already makes a tab
@@ -2151,8 +2152,8 @@ extension ZenoWindow {
       speaking { Core.openConversation(daemonID: entry.daemon, group: entry.group) }
     case .leave:
       speaking {
-        Core.leaveGroup(daemonID: entry.daemon, group: entry.group) { left in
-          if !left { NSSound.beep() }
+        Core.leaveGroup(daemonID: entry.daemon, group: entry.group) { [weak self] why in
+          if let why { self?.tell("Couldn’t leave \(entry.group)", why) }
         }
       }
     case .delete:
@@ -2192,8 +2193,8 @@ extension ZenoWindow {
       confirm: "Delete Group", confirmOnReturn: true,
       then: { [weak self] in
         self?.speaking {
-          Core.deleteGroup(daemonID: daemon, group: group) { deleted in
-            if !deleted { NSSound.beep() }
+          Core.deleteGroup(daemonID: daemon, group: group) { [weak self] why in
+            if let why { self?.tell("Couldn’t delete \(group)", why) }
           }
         }
       })

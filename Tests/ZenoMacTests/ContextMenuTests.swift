@@ -908,7 +908,10 @@ struct ContextMenuTests {
   func aGroupRowsMenu() async {
     let recorder = recorder()
     var deletes = 0
-    let menu = ContextMenus.groupRow(daemon: "laptop", group: "review@devenv") { deletes += 1 }
+    let menu = ContextMenus.groupRow(
+      daemon: "laptop", group: "review@devenv",
+      refused: { Issue.record("Leave failed: \($0)") },
+      delete: { deletes += 1 })
     let mark = recorder.requests.count
 
     #expect(titles(menu) == ["Leave Group", "-", "Delete Group…"])

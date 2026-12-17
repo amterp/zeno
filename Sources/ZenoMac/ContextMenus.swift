@@ -622,6 +622,7 @@ public enum ContextMenus {
   /// because a delete takes every member's log with it and the window asks first.
   public static func groupRow(
     daemon: String, group: String, window: String = "",
+    refused: @escaping @MainActor (String) -> Void,
     delete: @escaping @MainActor () -> Void
   ) -> NSMenu {
     ContextMenu.build(
@@ -629,8 +630,8 @@ public enum ContextMenus {
     ) { choice in
       switch choice {
       case .leaveGroup:
-        Core.leaveGroup(daemonID: daemon, group: group) { left in
-          if !left { NSSound.beep() }
+        Core.leaveGroup(daemonID: daemon, group: group) { why in
+          if let why { refused(why) }
         }
       case .deleteGroup: delete()
       default: unhandled(choice, menu: "group")

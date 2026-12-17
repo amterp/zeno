@@ -2471,33 +2471,33 @@ public enum Core {
   }
 
   /// Takes the human out of a group, which takes it off the sidebar: `zeno msg leave --group G`
-  /// from their own shell. Answers on the main thread; its refusal is in the run log.
+  /// from their own shell. Returns any refusal reason on the main thread.
   @MainActor
   public static func leaveGroup(
     daemonID: String, group: String,
-    then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var leave = Zeno_LeaveGroup()
     leave.daemonID = daemonID
     leave.group = group
     var request = Zeno_Request()
     request.leaveGroup = leave
-    sendLater(request) { then(!isRefused($0)) }
+    sendLater(request) { then(refusal($0)) }
   }
 
   /// Deletes a group and its log for every member, on the machine that keeps it: `zeno msg
-  /// group delete G` from the human's own shell. Answers on the main thread.
+  /// group delete G` from the human's own shell. Returns any refusal reason on the main thread.
   @MainActor
   public static func deleteGroup(
     daemonID: String, group: String,
-    then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var delete = Zeno_DeleteGroup()
     delete.daemonID = daemonID
     delete.group = group
     var request = Zeno_Request()
     request.deleteGroup = delete
-    sendLater(request) { then(!isRefused($0)) }
+    sendLater(request) { then(refusal($0)) }
   }
 
   /// The core's reason for refusing a request, for a window to show the person who asked. No
@@ -2505,15 +2505,6 @@ public enum Core {
   private static func refusal(_ payload: Zeno_Response.OneOf_Payload?) -> String? {
     guard case .failure(let failure) = payload else { return nil }
     return failure.reason
-  }
-
-  /// A refusal, or no answer at all. An unanswered request may still have happened, so it is not
-  /// one.
-  private static func isRefused(_ payload: Zeno_Response.OneOf_Payload?) -> Bool {
-    switch payload {
-    case .failure, nil: true
-    default: false
-    }
   }
 
   /// Steps the keyboard one pane along: `next` or `previous`.

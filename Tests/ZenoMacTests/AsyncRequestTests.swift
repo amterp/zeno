@@ -160,12 +160,14 @@ struct AsyncRequestTests {
     let dispatcher = HoldingDispatcher()
     _ = seam(dispatcher)
     defer { dispatcher.release() }
-    var deleted: Bool?
+    var deletionRefusal: String?
+    var deleted = false
     var created = false
 
     Core.deleteGroup(daemonID: "local", group: "review@devenv") {
       MainActor.preconditionIsolated()
-      deleted = $0
+      deletionRefusal = $0
+      deleted = true
     }
     await until("the held group deletion") {
       dispatcher.requests.contains {
@@ -178,7 +180,7 @@ struct AsyncRequestTests {
       created = true
     }
     await until("a tab completion while the group answer is held") { created }
-    #expect(deleted == nil)
+    #expect(!deleted)
     let tab = dispatcher.requests.first {
       if case .createTab = $0.payload { true } else { false }
     }
@@ -186,8 +188,8 @@ struct AsyncRequestTests {
     #expect(tab?.createTab.paneID == "remote-pane")
 
     dispatcher.release()
-    await until("the group completion after its answer is released") { deleted != nil }
-    #expect(deleted == true)
+    await until("the group completion after its answer is released") { deleted }
+    #expect(deletionRefusal == nil)
   }
 
   @Test("requests and their refusal logs keep the originating window and dispatcher")
@@ -234,7 +236,7 @@ struct AsyncRequestTests {
     _ = seam(dispatcher)
     var results = 0
     var created: String?
-    var left: Bool?
+    var left: String?
     Core.createTab(daemonID: "remote", paneID: "source") { why in
       MainActor.preconditionIsolated()
       created = why
@@ -247,7 +249,7 @@ struct AsyncRequestTests {
     }
     await until("both asynchronous outcomes") { results == 2 }
     #expect(created == (reply == .refused ? "refused by daemon" : nil))
-    #expect(left == (reply != .refused && reply != .missing))
+    #expect(left == (reply == .refused ? "refused by daemon" : nil))
     #expect(
       dispatcher.recorder.requests.filter {
         if case .createTab = $0.payload { true } else { false }
