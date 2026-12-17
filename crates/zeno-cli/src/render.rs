@@ -3100,6 +3100,28 @@ mod tests {
         assert_eq!(json["answered_without_window"], false);
     }
 
+    #[test]
+    fn daemon_json_names_only_the_apps_that_are_gone() {
+        let gone = "/Applications/Old Zeno.app";
+        let daemon = |socket: &str| zeno_proto::KnownDaemon {
+            socket: socket.to_string(),
+            state: "answering".to_string(),
+            ..Default::default()
+        };
+        let answer = zeno_proto::Response {
+            payload: Some(zeno_proto::response::Payload::Daemons(zeno_proto::Daemons {
+                daemons: vec![daemon("/s/gone.sock"), daemon("/s/live.sock")],
+                ..Default::default()
+            })),
+        };
+        let local =
+            Local { gone_apps: [("/s/gone.sock".into(), gone.into())].into(), ..Local::default() };
+        let json = super::answer_on(&answer, true, &local).expect("daemon list");
+        let json: serde_json::Value = serde_json::from_str(&json).expect("daemon list JSON");
+        assert_eq!(json["daemons"][0]["gone_app"], gone);
+        assert!(json["daemons"][1].get("gone_app").is_none(), "{json}");
+    }
+
     /// With no window to ask, which daemons a window uses is unknown, and the output says it is
     /// reading the records alone instead of printing a `false` that means "not this window".
     #[test]
