@@ -700,6 +700,8 @@ SKIPPED_SUITES = [
       "note": "needs a quiet machine; ./dev --perf runs it" },
     { "language": "Rust", "suite": "zeno-daemon's live Claude Code checks", "skipped": 16,
       "note": "reach the network and spend model turns; ./dev --claude-code runs them" },
+    { "language": "Rust", "suite": "zeno-daemon's Claude Code folder-trust check", "skipped": 1,
+      "note": "needs the installed Claude Code; ./dev --claude-code runs it without a model turn" },
     { "language": "Rust", "suite": "zeno-daemon's live Codex checks", "skipped": 9,
       "note": "reach the network and spend model turns; ./dev --codex runs them" },
     { "language": "Rust", "suite": "zeno-daemon's live OpenCode checks", "skipped": 3,

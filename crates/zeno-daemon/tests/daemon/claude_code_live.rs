@@ -183,6 +183,63 @@ fn two_panes(extra: &str, grid: proto::Grid) -> Option<(Daemon, Control, Input)>
 const PANES: [&str; 2] = ["hooked", "screen"];
 
 #[test]
+#[ignore = "uses the installed Claude Code; run through ./dev --claude-code"]
+fn folder_trust_takes_a_down_arrow_and_return_in_one_send() {
+    if std::env::var_os("ZENO_CLAUDE_CODE_TESTS").is_none() {
+        return;
+    }
+    // The folder-trust dialog in corpus/claude-code-2.1.290/dialog-keys.txt starts on "No, exit".
+    // Use the same fresh-folder case without using the user's login or writing its config.
+    let daemon = daemon();
+    let project = daemon.root().join("project");
+    let config = daemon.root().join("claude-config");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&config).unwrap();
+    let key = "sk-ant-api03-not-a-key-0000000000000000000000000000000000000000";
+    let approved = &key[key.len() - 20..];
+    std::fs::write(
+        config.join(".claude.json"),
+        serde_json::json!({
+            "hasCompletedOnboarding": true,
+            "theme": "dark",
+            "customApiKeyResponses": { "approved": [approved] },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let command = format!(
+        "CLAUDE_CONFIG_DIR={} ANTHROPIC_API_KEY={key} ANTHROPIC_BASE_URL=http://127.0.0.1:9 \
+         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+         claude --permission-mode default --setting-sources project",
+        quoted(&config.display().to_string())
+    );
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(command),
+            directory: Some(project.display().to_string()),
+            grid: Some(proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 }),
+            ..create("trust", in_new_tab("t1"))
+        },
+    );
+    let dialog = until_text(&mut control, "trust", "❯ No, exit");
+    assert!(dialog.contains("Yes, I trust this folder"), "{dialog}");
+    daemon.until_agent("trust", proto::AgentState::Blocked);
+
+    let sent = Command::new(crate::codex_live::built_zeno())
+        .args(["pane", "send", "--pane", "trust", "--key", "down", "--enter"])
+        .env_clear()
+        .env("HOME", daemon.root())
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .output()
+        .expect("the zeno binary runs");
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    until_text(&mut control, "trust", "? for shortcuts");
+    eprintln!("claude-code: Down then Return opened the composer from folder trust");
+}
+
+#[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
 fn claude_code_reads_working_then_idle_through_its_hooks_and_through_its_screen() {
     let grid = proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 };
