@@ -5,29 +5,36 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IfZ7j1kK",
       "body": "2026-12-16 re-triage: second instance from tooling feedback a_3HqSxXjas (wanting notepad.toggle floating scratchpad reachable from any app via global hotkey). Promoted to approved in next per owner direction.",
       "author": "Alexander Terp",
       "created_at_millis": 1797468390116
+    },
+    {
+      "id": "c_3IgqKtSyl",
+      "body": "Landed on main as c59d92299 (config validation \u0026 keycodes) and 3c61ef0ad (shared Carbon GlobalHotkeys registry, live reload, Problems reporting, window activation, and docs/configuration.md): [global_keymap] binds system-wide chords to any core.* or Lua plugin action, brings the target Zeno window forward when Zeno is in the background (while keeping Quick Terminal nonactivating), and lets system-wide bindings take precedence over local keymap chords. Passed ./dev --changed (1091 Swift tests) and Claude Opus medium review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797471435037
     }
   ],
   "created_at_millis": 1797365551760,
   "creator": "Alexander Terp",
   "description": "Only `[quick_terminal] global_hotkey` registers a system-wide chord; `[keymap]` bindings fire only while Zeno has focus. A `[global_keymap]` could bind macOS-wide chords to any action, built-in or a plugin's, so a person could summon a pane or run a plugin from any app without Alfred or Karabiner. It could reuse the Carbon registration and the Problems reporting built for the quick terminal (`Sources/ZenoMac/QuickTerminalHotkey.swift`).\n\nRaised from tooling feedback a_3HqSxXjas (2026-12-15).",
   "id": "a_3HyPpFVMB",
-  "position": "Zy",
+  "position": "YwF",
   "provenance": "approved",
   "related": [
     "a_3B65NpXLm"
   ],
   "title": "Global hotkeys that run any Zeno or plugin action",
   "type": "feature",
-  "updated_at_millis": 1797468390627,
+  "updated_at_millis": 1797471435332,
   "history": [
     {"field":"column","value":"ideas","at":1797365551760},
-    {"field":"column","value":"next","at":1797468390627}
+    {"field":"column","value":"next","at":1797468390627},
+    {"field":"column","value":"review","at":1797471435332}
   ]
 }
