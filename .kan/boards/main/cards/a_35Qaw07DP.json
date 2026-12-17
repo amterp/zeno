@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3IiqGHS2a",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved - a defect: a daemon replaced mid-restart drops the pending resume (resume_left is in memory only). Fix by handing over the pending resume and its expiry; it adds to what a handoff carries, so an older daemon's handoff without it must still be taken. Same file as a_35XfjZhFE: same builder, after it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476198734
+    }
+  ],
   "created_at_millis": 1795511786913,
   "creator": "Alexander Terp",
   "description": "From the review of a_32xpDCgAL in factory run zeno-1124-lemon, declined there. Through 'zeno pane restart' a pane keeps the session and resume it was restarted with until the resumed agent reports. That kept resume lives in memory (resume_left) and is not part of what a handoff carries: handing and recapture take persisted(), whose saved_pane serializes only terminal.resume. If the daemon is replaced after detection publishes the old agent's exit and before it sees the resumed one, the new daemon adopts a pane with no session, and Restart Agent is disabled until the agent's next report. A fix hands over the pending resume and its expiry, or defers replacement until the restart settles; it changes what a handoff carries. Review: round/review-1b-report.md in the run directory, third finding.",
   "id": "a_35Qaw07DP",
-  "position": "b3X",
-  "provenance": "ai-proposed",
+  "position": "YzI",
+  "provenance": "approved",
   "title": "A daemon replaced mid-restart drops the pending resume, so the resumed agent shows no session",
   "type": "bug",
-  "updated_at_millis": 1795511786913,
+  "updated_at_millis": 1797476198735,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1795511786913}
+    {"field":"column","value":"backlog-lo","at":1795511786913},
+    {"field":"column","value":"backlog-hi","at":1797476198574}
   ]
 }

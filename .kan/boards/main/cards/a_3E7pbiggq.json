@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3IiqEuIvr",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved - extends the owner's plain-pane decision (exit 130 settles idle, Fencil plain-pane-command-status) to tools that exit 1 or 2 on Ctrl-C: if ^C was typed while the command ran and it exits within a few seconds of it, read it as interrupted, not error. Keep the window short so a program that handled ^C and failed later still reads error. Typed text is not logged.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476197883
+    }
+  ],
   "created_at_millis": 1796796938888,
   "creator": "Alexander Terp",
   "description": "Tools like pytest and node exit 1 or 2 on Ctrl-C instead of 130, so interrupting a long run currently reads as `error`. Consider recording that ^C was typed while the command was running so its exit reads as interrupted/idle rather than error. Raised from a_3E47p6pRi; needs owner call.",
   "id": "a_3E7pbiggq",
-  "position": "b5L",
-  "provenance": "ai-proposed",
+  "position": "YzK",
+  "provenance": "approved",
   "title": "Treat typed Ctrl-C during a plain-pane command as an interrupt regardless of exit code",
   "type": "enhancement",
-  "updated_at_millis": 1796796938888,
+  "updated_at_millis": 1797476197883,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796796938888}
+    {"field":"column","value":"backlog-lo","at":1796796938888},
+    {"field":"column","value":"backlog-hi","at":1797476197718}
   ]
 }

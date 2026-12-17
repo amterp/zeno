@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3HWcFR6F9",
       "body": "2026-12-14 evidence (Codex worker, static reads plus a live Codex probe): each harness marks what it runs. Codex 0.177.4 sets CODEX_THREAD_ID (and CODEX_SESSION_ID) in tool shells, and they survived a detached nohup job after its starter exited. OpenCode sets OPENCODE_PID and OPENCODE=1 in its shell tool's children (installed binary and v1.3.15 source). Antigravity documents ANTIGRAVITY_CONVERSATION_ID for shell commands, and Zeno's agy report.py already reads it. Survival past the agent's own exit is measured for none of them.\n\nUsing a marker needs a new optional key in adapter.toml (say process_marker_environment), read by the daemon from the posting process's environment at the existing left-running fallback, so that a process carrying it is refused implicit attribution to the person. [wake_socket] cannot carry it: it declares a socket path. That key is a public harness-directory interface, which fails test 3 of agent approval, so the card is back to needing the owner. Recommend: approve the key. It is optional, additive, declared per harness (harness-catalog holds), and the adapter format is 0.x. Full plan: the worker's plan-4x, summarized here: adapter key, daemon reads it once outside the session lock, reuse the existing refusal, CLI tests in left_running.rs, adapter reference docs.",
       "author": "Alexander Terp",
       "created_at_millis": 1797299297338
+    },
+    {
+      "id": "c_3IiqEDrRM",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved, as the 2026-12-14 plan recommends: an optional adapter.toml key naming the environment variable a harness sets in what it runs (CODEX_THREAD_ID, OPENCODE_PID, ANTIGRAVITY_CONVERSATION_ID), read by the daemon at the left-running fallback so a process carrying it is not taken for the person. Reuse the existing refusal; CLI tests in left_running.rs; adapter reference docs. Name it with the plan's `process_marker_environment` unless the adapter format has a closer word.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476197451
     }
   ],
   "created_at_millis": 1796729746888,
   "creator": "Alexander Terp",
   "description": "Only Claude Code's adapter declares an inbox, whose variable marks every process it starts. So a job another harness left running is the person's when it runs `zeno msg`, once its agent has left the pane, or if it has neither `ZENO_PANE` nor the pane's terminal. Nothing on the process is left to go by (2b3f06eca looked), so this needs new evidence before anybody tries again: for example, a variable that one of those harnesses sets in what it runs.",
   "id": "a_3DfddXhU1",
-  "position": "b4r",
-  "provenance": "ai-proposed",
+  "position": "YzL",
+  "provenance": "approved",
   "tags": [
     "retro-2026-12-07",
     "needs-decision"
   ],
   "title": "A job that Codex, OpenCode or Antigravity left running can still be taken for the person",
   "type": "bug",
-  "updated_at_millis": 1797299307136,
+  "updated_at_millis": 1797476197451,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796729746888}
+    {"field":"column","value":"backlog-lo","at":1796729746888},
+    {"field":"column","value":"backlog-hi","at":1797476197282}
   ]
 }

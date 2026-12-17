@@ -5,24 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3I9rrtkZY",
       "body": "2026-12-15 re-triage (from tooling feedback a_2ionPWKdG, Zeno 0.34.0): another instance with an HTML canvas whose CSS class collision stretched rows to 100vh while `zeno canvas read --json` reported no script errors. For canvases specifically, `WKWebView.takeSnapshot(with:)` captures a PNG in-process with zero Screen Recording TCC permission and works behind other windows, so `zeno canvas screenshot` (or `zeno pane screenshot`) would solve canvas inspection without OS permissioning.",
       "author": "Alexander Terp",
       "created_at_millis": 1797392845699
+    },
+    {
+      "id": "c_3IiqC7ojU",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved, canvas first: `zeno canvas screenshot [--pane REF] --out PATH` answered by the app with WKWebView.takeSnapshot, which needs no Screen Recording grant and works behind other windows. Through the one action path (CLI, API, Lua). For a caller on an SSH machine, land the file the way other app-to-remote copies do or refuse saying why. A terminal pane's screenshot is approved only if the app can read its own surface in process; otherwise leave that half on this card with what was found. Needs ./dev --contract.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476196157
     }
   ],
   "created_at_millis": 1792197593617,
   "creator": "Alexander Terp",
   "description": "From tooling feedback, 2026-10-16, the 0.16 cask on the laptop. An agent asked to check whether Zeno renders Kitty graphics, iterating on screenshots, could not capture anything from its pane: `screencapture -x out.png` and `screencapture -l\u003cwindow id\u003e` both failed with \"could not create image from display/window\". The responsible process for its pane was `Zeno.app/Contents/Library/ZenoSessions.app/.../zeno-daemon` (`dev.amterp.zeno.sessions`). The person granted Screen Recording to that app and capture still failed, perhaps because a grant applies only once the daemon restarts, which ends every pane. docs/observations/macos-26.4.1.md sections 8 and 9 say pane requests are judged against Zeno.app's grant, so which grant was missing is not established. The person took the screenshot by hand.\n\nA `zeno pane screenshot [--pane REF] [--out PATH]`, or a window-level one, answered by the app would let an agent check what `pane read` text cannot show: images, colors, layout. The app draws those pixels and needs no Screen Recording permission to read its own views. Failing that, once it is measured, `zeno docs limits` could say which app a pane's capture needs granted and when the grant takes effect.",
   "id": "a_2izzcnNeP",
-  "position": "b19",
+  "position": "YzO",
+  "provenance": "approved",
   "title": "An agent cannot screenshot its own window",
   "type": "feature",
-  "updated_at_millis": 1797392845699,
+  "updated_at_millis": 1797476196157,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1792197593617}
+    {"field":"column","value":"backlog-lo","at":1792197593617},
+    {"field":"column","value":"backlog-hi","at":1797476195988}
   ]
 }

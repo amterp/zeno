@@ -3,6 +3,14 @@
   "alias": "commit-the-messaging",
   "alias_explicit": false,
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3IiqY8KeW",
+      "body": "2026-12-16 backlog audit (owner-authorized): not approved, probably obsolete: corpus/conformance/messaging.json now says \"source\": \"authored\" and recent commits edit it directly (75cce7573, cd1abc1f0). No generator is in the repo to confirm it was retired, so the owner should confirm and close.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476209803
+    }
+  ],
   "created_at_millis": 1790617333318,
   "creator": "Alexander Terp",
   "description": "corpus/conformance/messaging.json is produced by a generator script kept outside the repo, and rebases have had to merge the JSON by hand. Commit the generator (and say in the file that it is generated) so cases are edited at their source.",
@@ -11,7 +19,7 @@
   "position": "b06",
   "title": "Commit the messaging.json generator",
   "type": "chore",
-  "updated_at_millis": 1790617333318,
+  "updated_at_millis": 1797476209923,
   "history": [
     {"field":"column","value":"backlog-lo","at":1790617333318}
   ]

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_2xggbkI74",
@@ -24,22 +24,29 @@
       "body": "2026-12-15: agent-approved - fixes a defect (test 1: report before detection leaves harness empty); overturns no owner decision, adds no public interface, persisted format, or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797396243335
+    },
+    {
+      "id": "c_3IiqWt434",
+      "body": "2026-12-16 backlog audit (owner-authorized): moved to review. The fix is on main: a03fb0a35 (fix(detect): Find an agent that was still starting when first probed) opens the acquisition window a silent agent missed and brings the first probe forward on a report. The reported sequence did not reproduce before or after it (2026-11-11 comment: 3 runs of eight panes, and the phone client's smoke steps 16 of 16). What is left is outside this repo: drop the report-after-the-agent-shows workaround in the phone client's smoke test and run it against a current build.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476209039
     }
   ],
   "created_at_millis": 1793564864425,
   "creator": "Alexander Terp",
   "description": "Found 2026-11-01 by the phone client's smoke test (phone-client server v1 stage 5, against the 0.20.0 build). A 'zeno-daemon report --agent claude ...' that arrives before the daemon's detection has named the pane's agent leaves the pane's harness empty, in API snapshots and events alike, and it stays empty after detection runs. Confirmed with a raw API subscriber. Separately, a pane running a silent process under the name 'claude' (a sleep) was sometimes never detected as an agent, about 1 run in 5; a process that prints was detected every time. The phone client lists only panes with a harness, so such a pane drops out of its Agents list. The phone client's smoke test works around it by reporting only after the agent shows.",
   "id": "a_2sFgaTSdZ",
-  "position": "Zz",
+  "position": "YwC",
   "provenance": "agent-approved",
   "title": "A report sent before detection names a pane's agent leaves its harness empty for good",
   "type": "bug",
-  "updated_at_millis": 1797396243335,
+  "updated_at_millis": 1797476209039,
   "history": [
     {"field":"column","value":"uncommitted","at":1793564864425},
     {"field":"column","value":"backlog-hi","at":1794368030680},
     {"field":"column","value":"in-progress","at":1794374423283},
     {"field":"column","value":"backlog-hi","at":1794378016062},
-    {"field":"column","value":"next","at":1794385015945}
+    {"field":"column","value":"next","at":1794385015945},
+    {"field":"column","value":"review","at":1797476208871}
   ]
 }

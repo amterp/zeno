@@ -5,16 +5,25 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IiqXb687",
+      "body": "2026-12-16 backlog audit (owner-authorized): moved to review as obsolete. The Stop hook's `zeno msg wait --due` this card wants checked no longer exists: Fencil message-delivery-path@r1 (owner-nodded, 2026-11-11) says 'There is no Stop hook', and extras/harnesses/claude/plugin/hooks/hooks.json's Stop entry (line 151) only runs `report --state idle`. `wait --due` appears nowhere under extras/harnesses. Nothing is left to test.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476209475
+    }
+  ],
   "created_at_millis": 1794276841268,
   "creator": "Alexander Terp",
   "description": "22efc8e9 and 925923c5 end a Claude Code Stop hook's `zeno msg wait --due` when its pane closes (refusal pane_closed) or the agent starts a new turn (new_turn), both exit 1, which the hook `wait --due \u003e\u00262 \u0026\u0026 exit 2; exit 0` should treat as an ordinary end. That reading was checked against the hook text, not a real Claude Code. The --claude-code tier could close a hooked pane and start a second turn and check the hook's wait process is gone and no 'Stop hook feedback' arrived.",
   "id": "a_2x4QMBJHd",
-  "position": "b2k",
+  "position": "YwB",
   "title": "./dev --claude-code does not check that a Stop hook's msg wait ends on a pane close or a new turn",
   "type": "chore",
-  "updated_at_millis": 1794276841268,
+  "updated_at_millis": 1797476209475,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1794276841268}
+    {"field":"column","value":"backlog-lo","at":1794276841268},
+    {"field":"column","value":"review","at":1797476209308}
   ]
 }

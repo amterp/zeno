@@ -2,25 +2,32 @@
   "_v": 4,
   "alias": "a-canvas-document",
   "alias_explicit": false,
-  "column": "ideas",
+  "column": "next",
   "comments": [
     {
       "id": "c_3HyQoNgdP",
       "body": "Seen again 2026-12-15 (tooling feedback a_3HMuQJkM4): a 5.3 MB self-contained G-code toolpath preview from a personal project did not fit. The workarounds were shrinking the data into a custom 2D viewer or serving the page from a local http.server for a URL canvas. The feedback proposes streaming canvas reads and writes in chunks over the daemon socket with a 32-64 MiB ceiling, and keeping Lua calls on a smaller limit.",
       "author": "Alexander Terp",
       "created_at_millis": 1797365589552
+    },
+    {
+      "id": "c_3IiqPoAIj",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved, as the simple answer only: raise the canvas document limit from 4 MiB to 12 MiB, which fits the 16 MiB message between daemons. The owner hit the limit twice with a 5.3 MB page. Keep the Lua call limit where it is unless it shares the constant, and update every place that states 4 MiB (canvas.rs, the Lua reference, docs). Streaming reads and writes in chunks is not approved here.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476204644
     }
   ],
   "created_at_millis": 1797275231254,
   "creator": "Alexander Terp",
   "description": "A self-contained HTML page can pass the 4 MiB limit on a canvas document: a 3D G-code preview the owner wanted beside an agent was 5.3 MB. A URL canvas has no such limit, so serving the page from localhost and opening its address works, but that takes a server kept running and the canvas does not survive it.\n\nDecide between a higher limit and leaving it. The limit protects the daemon, which keeps each document in memory and on disk, and the links between daemons, which carry a canvas in one message of at most 16 MiB. A limit of 12 MiB would fit that, if a page per pane at that size is acceptable in memory and at each save.\n\nRaised from a question asked for the owner on 2026-12-14.",
   "id": "a_3HMWAyinI",
-  "position": "b0u",
-  "provenance": "ai-proposed",
+  "position": "Zq",
+  "provenance": "approved",
   "title": "A canvas document over 4 MiB is refused",
   "type": "enhancement",
-  "updated_at_millis": 1797365589552,
+  "updated_at_millis": 1797476204644,
   "history": [
-    {"field":"column","value":"ideas","at":1797275231254}
+    {"field":"column","value":"ideas","at":1797275231254},
+    {"field":"column","value":"next","at":1797476204478}
   ]
 }

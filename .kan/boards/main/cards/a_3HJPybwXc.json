@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "zeno-daemons-json",
   "alias_explicit": false,
-  "column": "ideas",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IiqSasTA",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved - parity for agents: `zeno daemons --json` carries what the plain output already says through gone_apps (crates/zeno-cli/src/daemon.rs). One field per daemon naming the missing app's path, absent when the app is there. --json is the agents' output and free to change (AGENTS.md).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476206361
+    }
+  ],
   "created_at_millis": 1797267843096,
   "creator": "Alexander Terp",
   "description": "a_3GeyN15km adds a line to the plain output of zeno daemons when macOS charges a daemon to an app that is no longer on disk, so its panes are refused protected files without a prompt. The JSON output says nothing, so an agent reading it misses the warning. Add a field. It is a public interface, so it needs the owner.",
   "id": "a_3HJPybwXc",
-  "position": "b0s",
-  "provenance": "ai-proposed",
+  "position": "Zm",
+  "provenance": "approved",
   "title": "zeno daemons --json does not say that a daemon's app is gone from disk",
   "type": "feature",
-  "updated_at_millis": 1797267843096,
+  "updated_at_millis": 1797476206361,
   "history": [
-    {"field":"column","value":"ideas","at":1797267843096}
+    {"field":"column","value":"ideas","at":1797267843096},
+    {"field":"column","value":"next","at":1797476206203}
   ]
 }

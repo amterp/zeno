@@ -5,24 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "next",
   "comments": [
     {
       "id": "c_3Gx0o75OM",
       "body": "2026-12-13: the Lua verb zeno.pane.restart landed on main with M1.1 (a_3GnaTRl4l), carried across daemons. The Restart button on the crash banner is not built.",
       "author": "Alexander Terp",
       "created_at_millis": 1797214443311
+    },
+    {
+      "id": "c_3IiqOQ5Oy",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved - the remaining half: the crash notice in plugins/stalls offers a 'Restart it' option that calls zeno.pane.restart, when crash.resumes is true. The Lua verb landed with M1.1. Keep the words naming `zeno pane restart` for readers with no button. Plugin test for answered and dismissed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476203781
     }
   ],
   "created_at_millis": 1796889051749,
   "creator": "Alexander Terp",
   "description": "Follow-up from a_35XX7th6d: crash banners in plugins/stalls currently tell the person to run 'zeno pane restart' or use Restart Agent. Adding a pane:restart Lua verb (including cross-daemon intent forwarding) lets the crash banner offer a one-click 'Restart it' button.",
   "id": "a_3EkTsqzcL",
-  "position": "b5r",
+  "position": "Zs",
+  "provenance": "approved",
   "title": "Add pane:restart Lua verb and Restart button on the crash banner",
   "type": "enhancement",
-  "updated_at_millis": 1797214443312,
+  "updated_at_millis": 1797476203781,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796889051749}
+    {"field":"column","value":"backlog-lo","at":1796889051749},
+    {"field":"column","value":"next","at":1797476203615}
   ]
 }

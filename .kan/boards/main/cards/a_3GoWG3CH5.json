@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "an-unsent-ring-is",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3IiqFbnUK",
+      "body": "2026-12-16 backlog audit (owner-authorized): approved - a defect: rings not yet taken, lines left in prompts and the last ring per pane are lost at a handoff or restart, so a wake sits unsent and later wakes are held as a draft. Carry that state in the handoff and persist what a restart needs; a state file or handoff from before the change must still load.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476198314
+    }
+  ],
   "created_at_millis": 1797194202918,
   "creator": "Alexander Terp",
   "description": "Found building a_3EixgjUsg. Rings not yet taken, lines left in prompts and the last ring per pane live in memory only, so after a handoff or restart nothing presses Return for a wake sitting in a prompt, and later wakes are held as a draft.",
   "id": "a_3GoWG3CH5",
-  "position": "b6C",
-  "provenance": "ai-proposed",
+  "position": "YzJ",
+  "provenance": "approved",
   "title": "An unsent ring is orphaned by a daemon handoff or restart",
   "type": "bug",
-  "updated_at_millis": 1797194202918,
+  "updated_at_millis": 1797476198314,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797194202918}
+    {"field":"column","value":"backlog-lo","at":1797194202918},
+    {"field":"column","value":"backlog-hi","at":1797476198148}
   ]
 }

@@ -5,16 +5,26 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Iiq7zGvC",
+      "body": "2026-12-16 backlog audit (owner-authorized): agent-approved - upkeep no user sees: a ./dev --claude-code check that `--key down --enter` passes the folder-trust dialog, against corpus/claude-code-2.1.290/dialog-keys.txt. It needs no model turn; run the one check with the tier's isolation, not the whole tier.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797476193594
+    }
+  ],
   "created_at_millis": 1791249592407,
   "creator": "Alexander Terp",
   "description": "So a Claude Code update that stops reading arrows in its dialogs is caught. The trust dialog needs no model turn; corpus/claude-code-2.1.290/dialog-keys.txt has the by-hand recording.",
   "id": "a_2caDmnukP",
-  "position": "b0k",
+  "position": "YzU",
+  "provenance": "agent-approved",
   "title": "A ./dev --claude-code check that --key down --enter passes folder trust",
   "type": "chore",
-  "updated_at_millis": 1791249592407,
+  "updated_at_millis": 1797476193594,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1791249592407}
+    {"field":"column","value":"backlog-lo","at":1791249592407},
+    {"field":"column","value":"backlog-hi","at":1797476193436}
   ]
 }
