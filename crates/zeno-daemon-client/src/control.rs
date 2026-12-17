@@ -683,7 +683,34 @@ enum Order {
     Lost,
 }
 
-#[expect(clippy::too_many_lines, reason = "one arm per control message and event order")]
+impl Order {
+    fn receive(&mut self, event: proto::Event) -> Option<Delivered> {
+        match *self {
+            Order::Next(expected) if event.seq == expected => {
+                *self = Order::Next(expected + 1);
+                Some(Delivered::Event(Box::new(event)))
+            }
+            Order::Next(expected) if event.seq > expected => {
+                log::warn(
+                    "daemon.control.gap",
+                    fields! {
+                        "expected" => expected,
+                        "got" => event.seq,
+                        "impact" => "events were missed, so what the window shows may be \
+                                     out of date until it subscribes again",
+                        "check" => "the daemon's log for a subscriber it dropped; this is \
+                                    likely a bug, since a daemon never skips an event",
+                    },
+                );
+                *self = Order::Lost;
+                Some(Delivered::Gap { expected, got: event.seq })
+            }
+            // A subscribe's snapshot supersedes events through its sequence number.
+            Order::Next(_) | Order::Lost | Order::Unsubscribed => None,
+        }
+    }
+}
+
 fn read_messages(
     mut stream: UnixStream,
     requests: &Requests,
@@ -702,31 +729,11 @@ fn read_messages(
         };
         let (message, read) = message;
         match message {
-            Some(control_message::Message::Event(event)) => match order {
-                Order::Next(expected) if event.seq == expected => {
-                    order = Order::Next(expected + 1);
-                    deliver(Delivered::Event(Box::new(event)), requests);
+            Some(control_message::Message::Event(event)) => {
+                if let Some(what) = order.receive(event) {
+                    deliver(what, requests);
                 }
-                // Already in the snapshot a new subscribe answered with.
-                Order::Next(expected) if event.seq < expected => {}
-                Order::Next(expected) => {
-                    log::warn(
-                        "daemon.control.gap",
-                        fields! {
-                            "expected" => expected,
-                            "got" => event.seq,
-                            "impact" => "events were missed, so what the window shows may be \
-                                         out of date until it subscribes again",
-                            "check" => "the daemon's log for a subscriber it dropped; this is \
-                                        likely a bug, since a daemon never skips an event",
-                        },
-                    );
-                    order = Order::Lost;
-                    deliver(Delivered::Gap { expected, got: event.seq }, requests);
-                }
-                // A subscribe's snapshot supersedes both: what the dropped events said is in it.
-                Order::Lost | Order::Unsubscribed => {}
-            },
+            }
             Some(control_message::Message::Answer(answer)) => {
                 let waiter = waiting
                     .lock()
