@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqHdVQE",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - finishes what a_2x07ySYye started (delete, pause and resume are carried): carry group set, add and remove to the group's home, turning policy and member names into the home's names there. Tests between two daemons in both directions. a_2cbaJyI3Q is the person's side of the same thing.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476199574
+    },
+    {
+      "id": "c_3IlCItQee",
+      "body": "Implemented in 293759e3c, b5298217a, 893f3c38e (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797481812598
     }
   ],
   "created_at_millis": 1794378940887,
   "creator": "Alexander Terp",
   "description": "Raised 2026-11-11 from a_2x07ySYye, which carries delete, pause and resume. These three stay refused for a group kept on another machine, for agents and the person: the policy and member names inside the request would need turning into the home's names, and add needs the home to look names up.",
   "id": "a_2xlGR0sQS",
-  "position": "YzG",
+  "position": "Yvs",
   "provenance": "approved",
   "title": "Carry group set, group add and group remove to a group's home",
   "type": "enhancement",
-  "updated_at_millis": 1797476199574,
+  "updated_at_millis": 1797481813056,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794378940887},
-    {"field":"column","value":"backlog-hi","at":1797476199416}
+    {"field":"column","value":"backlog-hi","at":1797476199416},
+    {"field":"column","value":"review","at":1797481813056}
   ]
 }

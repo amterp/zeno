@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Iiq8fZDB",
       "body": "2026-12-16 backlog audit (owner-authorized): approved - 'config reloads live' applied to harness sync: with sync_harnesses = true, a change under ~/.zeno/harnesses/ starts the sync to attached SSH machines, debounced. With it off, nothing is copied, as now.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476194014
+    },
+    {
+      "id": "c_3IlCLfcGa",
+      "body": "Implemented in bf2145cee (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797481814319
     }
   ],
   "created_at_millis": 1796379593169,
   "creator": "Alexander Terp",
   "description": "With `sync_harnesses = true`, an edit to `~/.zeno/harnesses/` reaches SSH machines on the next connect or config save. The local daemon already watches that directory for its own reloads, so it could start the sync itself. Raised by the worker that built harness sync (a_3B65Fe4vO).\n\nai-proposed: a behavior change beyond what the sync card asked for; the owner decides.",
   "id": "a_3BIiXVkHj",
-  "position": "YzT",
+  "position": "Yvp",
   "provenance": "approved",
   "title": "Sync harness directories to SSH machines when ~/.zeno/harnesses/ changes, not only on connect or config save",
   "type": "feature",
-  "updated_at_millis": 1797476194014,
+  "updated_at_millis": 1797481814684,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796379593169},
-    {"field":"column","value":"backlog-hi","at":1797476193852}
+    {"field":"column","value":"backlog-hi","at":1797476193852},
+    {"field":"column","value":"review","at":1797481814684}
   ]
 }

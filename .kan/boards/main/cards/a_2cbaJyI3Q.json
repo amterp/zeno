@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IiqGxZnq",
       "body": "2026-12-16 backlog audit (owner-authorized): approved, as two things: the laptop's person can set, add and remove members of a devenv-kept group once a_2xlGR0sQS carries them (build after it, same builder), and a refused Leave or Delete from the sidebar shows its reason in Zeno's own UI rather than only beeping.",
       "author": "Alexander Terp",
       "created_at_millis": 1797476199150
+    },
+    {
+      "id": "c_3IlCJxCuo",
+      "body": "Implemented in 293759e3c, b5298217a, cd17952d7 (Codex gpt-6.2-sol high; independent Claude Opus medium review passed; ./dev --changed green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797481813252
     }
   ],
   "created_at_millis": 1791252841934,
   "creator": "Alexander Terp",
   "description": "Since 2026-10-05 the human on the laptop can delete, pause and resume a group kept on a linked machine (carried over the existing carried peer call). group set/add/remove stay refused kept_elsewhere: carry::outward's name rules are written for the devenv-to-laptop direction and would turn policy and member names wrong. Also: a refused Leave/Delete from the sidebar only beeps; the reason is in the run log, not shown.",
   "id": "a_2cbaJyI3Q",
-  "position": "YzH",
+  "position": "Yvr",
   "provenance": "approved",
   "title": "The laptop's human cannot set, add or remove members of a devenv-kept group",
   "type": "enhancement",
-  "updated_at_millis": 1797476199150,
+  "updated_at_millis": 1797481813571,
   "history": [
     {"field":"column","value":"backlog-lo","at":1791252841934},
-    {"field":"column","value":"backlog-hi","at":1797476198992}
+    {"field":"column","value":"backlog-hi","at":1797476198992},
+    {"field":"column","value":"review","at":1797481813571}
   ]
 }
