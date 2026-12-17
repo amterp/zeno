@@ -14,6 +14,7 @@
 mod card_id;
 mod features;
 mod feedback;
+mod layout;
 mod ledger;
 mod spec;
 mod validate;
@@ -22,6 +23,11 @@ pub use card_id::CardId;
 pub use features::{Feature, Features, Phase, PreviewOffer, RUNTIME};
 pub use feedback::{
     Delivery, EndReason, Feedback, FieldValue, Notice, Origin, Receipt, Signal, SuspendReason,
+};
+pub use layout::{
+    ARROW_CORNER_PT, CardPlacement, CardRequest, FOLD_HEIGHT_PT, FOLD_MIN_WIDTH_PT, Fallback, Fold,
+    Geometry, Layer, Layout, MIN_TARGET_PT, Placer, Point, Presentation, RING_OUTSET_PT, Rect,
+    Reserved, Size, Spotlight, TargetGeometry, Visibility, WINDOW_TARGET, stack_name,
 };
 pub use ledger::{
     Accepted, Acknowledged, Dismissed, Ended, Handle, Identity, Ledger, MAX_ANSWER_ID_BYTES,

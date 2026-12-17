@@ -1,0 +1,535 @@
+// Placements land on device pixels, so every coordinate compared here is exact.
+#![allow(clippy::float_cmp)]
+
+use super::*;
+
+const SAFE: Rect = Rect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 };
+
+fn target(id: &str, rect: Rect) -> TargetGeometry {
+    TargetGeometry { id: id.into(), visibility: Visibility::Visible, visible_rect: Some(rect) }
+}
+
+fn beside(id: &str, at: &str, side: Side) -> CardRequest {
+    CardRequest {
+        id: id.into(),
+        target: at.into(),
+        placement: Placement::Beside { side, gap_pt: 8.0 },
+        layer: Layer::Guide,
+        sequence: 1,
+        publisher: "tour".into(),
+        emphasis: Emphasis::None,
+        has_content: true,
+    }
+}
+
+fn inside(id: &str, at: &str, position: Position, sequence: u64) -> CardRequest {
+    CardRequest {
+        id: id.into(),
+        target: at.into(),
+        placement: Placement::Inside { position, inset_pt: 16.0 },
+        layer: Layer::Hud,
+        sequence,
+        publisher: "build".into(),
+        emphasis: Emphasis::None,
+        has_content: true,
+    }
+}
+
+fn geometry(targets: Vec<TargetGeometry>, measured: &[(&str, f64, f64)]) -> Geometry {
+    Geometry {
+        safe_rect: SAFE,
+        targets,
+        reserved: Vec::new(),
+        measured: measured
+            .iter()
+            .map(|&(id, width_pt, height_pt)| (id.to_string(), Size { width_pt, height_pt }))
+            .collect(),
+        backing_scale: 1.0,
+        focused_card: None,
+        expanded_stacks: Vec::new(),
+    }
+}
+
+fn place(geometry: &Geometry, cards: &[CardRequest]) -> Layout {
+    Placer::default().place(geometry, cards, &Limits::default())
+}
+
+fn placement<'a>(layout: &'a Layout, id: &str) -> &'a CardPlacement {
+    layout.placements.iter().find(|placement| placement.id == id).expect("every card is placed")
+}
+
+fn rect(layout: &Layout, id: &str) -> Rect {
+    placement(layout, id).rect.unwrap_or_else(|| panic!("{id} has no rect: {layout:?}"))
+}
+
+#[test]
+fn a_card_beside_a_row_sits_level_with_it_and_points_at_its_middle() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let layout = place(
+        &geometry(vec![target("row", row)], &[("c", 240.0, 80.0)]),
+        &[beside("c", "row", Side::Right)],
+    );
+    let card = placement(&layout, "c");
+    assert_eq!(card.presentation, Presentation::Shown);
+    assert_eq!(card.side, Some(Side::Right));
+    assert_eq!(card.fallback, Fallback::None);
+    assert_eq!(card.rect, Some(Rect::new(208.0, 72.0, 240.0, 80.0)));
+    assert_eq!(card.arrow_tip, Some(Point { x_pt: 200.0, y_pt: 112.0 }));
+}
+
+#[test]
+fn a_side_with_no_room_flips_to_the_opposite_one() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let layout = place(
+        &geometry(vec![target("row", row)], &[("c", 240.0, 80.0)]),
+        &[beside("c", "row", Side::Left)],
+    );
+    let card = placement(&layout, "c");
+    assert_eq!((card.side, card.fallback), (Some(Side::Right), Fallback::Flipped));
+}
+
+#[test]
+fn auto_takes_the_side_with_the_most_free_room() {
+    let header = Rect::new(300.0, 0.0, 400.0, 24.0);
+    let layout = place(
+        &geometry(vec![target("header", header)], &[("c", 240.0, 80.0)]),
+        &[beside("c", "header", Side::Auto)],
+    );
+    let card = placement(&layout, "c");
+    assert_eq!((card.side, card.fallback), (Some(Side::Below), Fallback::None));
+    assert!(!card.rect.unwrap().overlaps(&header), "the target stays usable");
+}
+
+#[test]
+fn a_tie_goes_to_the_side_the_card_took_last() {
+    let middle = Rect::new(450.0, 390.0, 100.0, 20.0);
+    let mut placer = Placer::default();
+    let cards = [beside("c", "t", Side::Auto)];
+    let mut blocked = geometry(vec![target("t", middle)], &[("c", 240.0, 80.0)]);
+    blocked
+        .reserved
+        .push(Reserved { rect: Rect::new(0.0, 418.0, 1000.0, 382.0), layer: Layer::Sheet });
+    let first = placer.place(&blocked, &cards, &Limits::default());
+    assert_eq!(placement(&first, "c").side, Some(Side::Above), "below was taken");
+
+    let open = geometry(vec![target("t", middle)], &[("c", 240.0, 80.0)]);
+    let again = placer.place(&open, &cards, &Limits::default());
+    assert_eq!(placement(&again, "c").side, Some(Side::Above), "above and below now tie");
+    let fresh = place(&open, &cards);
+    assert_eq!(placement(&fresh, "c").side, Some(Side::Below), "a card with no history");
+}
+
+#[test]
+fn the_arrow_stays_on_the_straight_part_of_the_cards_edge() {
+    let corner = Rect::new(995.0, 100.0, 5.0, 20.0);
+    let layout = place(
+        &geometry(vec![target("t", corner)], &[("c", 200.0, 60.0)]),
+        &[beside("c", "t", Side::Below)],
+    );
+    let card = placement(&layout, "c");
+    assert_eq!(card.rect, Some(Rect::new(800.0, 128.0, 200.0, 60.0)));
+    assert_eq!(card.fallback, Fallback::Clamped, "moved to stay inside the safe area");
+    assert_eq!(card.arrow_tip, Some(Point { x_pt: 1000.0 - ARROW_CORNER_PT, y_pt: 120.0 }));
+}
+
+#[test]
+fn a_card_never_covers_the_message_stack() {
+    let mut measured =
+        geometry(vec![target("t", Rect::new(600.0, 50.0, 50.0, 20.0))], &[("c", 240.0, 80.0)]);
+    let banners = Rect::new(700.0, 0.0, 300.0, 200.0);
+    measured.reserved.push(Reserved { rect: banners, layer: Layer::Messages });
+    let layout = place(&measured, &[beside("c", "t", Side::Right)]);
+    let card = placement(&layout, "c");
+    assert_eq!((card.side, card.fallback), (Some(Side::Left), Fallback::Flipped));
+    assert!(!card.rect.unwrap().overlaps(&banners));
+}
+
+#[test]
+fn a_higher_layer_may_cover_room_a_lower_one_reserved() {
+    let mut measured =
+        geometry(vec![target("t", Rect::new(600.0, 50.0, 50.0, 20.0))], &[("c", 240.0, 80.0)]);
+    measured
+        .reserved
+        .push(Reserved { rect: Rect::new(700.0, 0.0, 300.0, 200.0), layer: Layer::Hud });
+    let layout = place(&measured, &[beside("c", "t", Side::Right)]);
+    assert_eq!(placement(&layout, "c").side, Some(Side::Right));
+}
+
+#[test]
+fn a_clipped_row_is_pointed_at_where_it_shows() {
+    let measured = geometry(
+        vec![TargetGeometry {
+            id: "row".into(),
+            visibility: Visibility::Clipped,
+            visible_rect: Some(Rect::new(0.0, 760.0, 200.0, 10.0)),
+        }],
+        &[("c", 240.0, 80.0)],
+    );
+    let layout = place(&measured, &[beside("c", "row", Side::Right)]);
+    let card = placement(&layout, "c");
+    assert_eq!(card.arrow_tip, Some(Point { x_pt: 200.0, y_pt: 765.0 }));
+    assert!(SAFE.contains(&card.rect.unwrap()));
+}
+
+#[test]
+fn a_target_out_of_sight_suspends_its_card_without_a_last_known_rect() {
+    for visibility in
+        [Visibility::Covered, Visibility::Folded, Visibility::Hidden, Visibility::Gone]
+    {
+        let measured = geometry(
+            vec![TargetGeometry { id: "t".into(), visibility, visible_rect: None }],
+            &[("c", 240.0, 80.0)],
+        );
+        let layout = place(&measured, &[beside("c", "t", Side::Right)]);
+        let card = placement(&layout, "c");
+        assert_eq!(card.presentation, Presentation::Suspended);
+        assert_eq!(card.suspended_because, Some(visibility));
+        assert_eq!((card.rect, card.arrow_tip), (None, None));
+    }
+    let unreported =
+        place(&geometry(Vec::new(), &[("c", 240.0, 80.0)]), &[beside("c", "t", Side::Right)]);
+    assert_eq!(placement(&unreported, "c").suspended_because, Some(Visibility::Gone));
+}
+
+#[test]
+fn a_header_under_a_float_suspends_its_guide() {
+    // The shell reports a target a float sits over as covered, and the part left showing as
+    // too thin to point at reads the same.
+    let sliver = TargetGeometry {
+        id: "header".into(),
+        visibility: Visibility::Clipped,
+        visible_rect: Some(Rect::new(100.0, 100.0, 400.0, 1.0)),
+    };
+    let layout = place(
+        &geometry(vec![sliver], &[("c", 240.0, 80.0)]),
+        &[beside("c", "header", Side::Below)],
+    );
+    assert_eq!(placement(&layout, "c").suspended_because, Some(Visibility::Covered));
+}
+
+#[test]
+fn two_attached_cards_never_overlap() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let mut second = beside("b", "row", Side::Right);
+    second.sequence = 2;
+    let layout = place(
+        &geometry(vec![target("row", row)], &[("a", 150.0, 80.0), ("b", 150.0, 80.0)]),
+        &[beside("a", "row", Side::Right), second],
+    );
+    let (a, b) = (placement(&layout, "a"), placement(&layout, "b"));
+    assert_eq!(b.side, Some(Side::Right), "the newer card is placed first");
+    assert_eq!((a.side, a.fallback), (Some(Side::Below), Fallback::Flipped));
+    assert!(!a.rect.unwrap().overlaps(&b.rect.unwrap()));
+}
+
+#[test]
+fn a_guide_with_no_safe_side_suspends() {
+    let mut tight =
+        geometry(vec![target("t", Rect::new(10.0, 10.0, 80.0, 20.0))], &[("c", 240.0, 80.0)]);
+    tight.safe_rect = Rect::new(0.0, 0.0, 100.0, 40.0);
+    let layout = place(&tight, &[beside("c", "t", Side::Auto)]);
+    let card = placement(&layout, "c");
+    assert_eq!((card.presentation, card.fallback), (Presentation::Suspended, Fallback::Suspended));
+    assert_eq!(card.suspended_because, Some(Visibility::Covered));
+}
+
+#[test]
+fn a_shrinking_safe_area_never_puts_a_card_outside_it_or_over_its_target() {
+    let header = Rect::new(20.0, 20.0, 160.0, 24.0);
+    let mut placer = Placer::default();
+    let mut width = 900.0;
+    let mut suspended = false;
+    while width > 100.0 {
+        let mut measured = geometry(vec![target("t", header)], &[("c", 240.0, 80.0)]);
+        measured.safe_rect = Rect::new(0.0, 0.0, width, 160.0 - (900.0 - width) / 10.0);
+        let layout = placer.place(&measured, &[beside("c", "t", Side::Right)], &Limits::default());
+        let card = placement(&layout, "c");
+        if let Some(rect) = card.rect {
+            assert!(measured.safe_rect.contains(&rect), "{rect:?} at width {width}");
+            assert!(!rect.overlaps(&header));
+            assert!(!suspended || card.presentation == Presentation::Shown);
+        } else {
+            assert_eq!(card.presentation, Presentation::Suspended);
+            suspended = true;
+        }
+        width -= 37.0;
+    }
+    assert!(suspended, "a small enough window leaves no side");
+}
+
+#[test]
+fn every_edge_lands_on_a_device_pixel_at_the_display_scale() {
+    let row = Rect::new(0.3, 100.7, 200.2, 24.4);
+    for scale in [1.0, 2.0, 3.0] {
+        let mut measured = geometry(vec![target("row", row)], &[("c", 240.25, 80.6)]);
+        measured.backing_scale = scale;
+        let layout = place(&measured, &[beside("c", "row", Side::Right)]);
+        let card = placement(&layout, "c");
+        let rect = card.rect.unwrap();
+        let tip = card.arrow_tip.unwrap();
+        for edge in [rect.x_pt, rect.y_pt, rect.right(), rect.bottom(), tip.x_pt, tip.y_pt] {
+            let pixels = edge * scale;
+            assert!((pixels - pixels.round()).abs() < 1e-9, "{edge} at scale {scale}");
+        }
+    }
+}
+
+#[test]
+fn a_right_to_left_card_is_placed_by_its_size_alone() {
+    // Positions are physical: `top_left` is the left whatever way the card's text runs.
+    let cards = [inside("hebrew", WINDOW_TARGET, Position::TopLeft, 1)];
+    let layout = place(&geometry(Vec::new(), &[("hebrew", 220.0, 48.0)]), &cards);
+    assert_eq!(rect(&layout, "hebrew"), Rect::new(16.0, 16.0, 220.0, 48.0));
+}
+
+#[test]
+fn the_same_input_places_the_same_way_every_time() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let measured = geometry(vec![target("row", row)], &[("a", 240.0, 80.0), ("h", 200.0, 40.0)]);
+    let cards =
+        [beside("a", "row", Side::Auto), inside("h", WINDOW_TARGET, Position::BottomRight, 3)];
+    assert_eq!(place(&measured, &cards), place(&measured, &cards));
+}
+
+fn huds(count: u64) -> (Geometry, Vec<CardRequest>) {
+    let ids: Vec<String> = (1..=count).map(|n| format!("h{n}")).collect();
+    let measured: Vec<(&str, f64, f64)> = ids.iter().map(|id| (id.as_str(), 240.0, 60.0)).collect();
+    let cards = ids
+        .iter()
+        .zip(1..)
+        .map(|(id, sequence)| inside(id, WINDOW_TARGET, Position::TopRight, sequence))
+        .collect();
+    (geometry(Vec::new(), &measured), cards)
+}
+
+#[test]
+fn a_top_stack_grows_down_newest_first_and_folds_what_its_budget_cannot_hold() {
+    let (measured, cards) = huds(5);
+    let layout = place(&measured, &cards);
+    // 35% of 800 points: four 60-point cards and their gaps fit, the fifth does not.
+    for (id, y) in [("h5", 16.0), ("h4", 84.0), ("h3", 152.0), ("h2", 220.0)] {
+        assert_eq!(rect(&layout, id), Rect::new(744.0, y, 240.0, 60.0), "{id}");
+    }
+    assert_eq!(placement(&layout, "h1").presentation, Presentation::Folded);
+    let fold = &layout.folds[..];
+    assert_eq!(fold.len(), 1);
+    assert_eq!((fold[0].hidden, fold[0].stack.as_str()), (1, "window#top_right"));
+    assert_eq!(fold[0].rect, Rect::new(744.0, 288.0, 240.0, FOLD_HEIGHT_PT));
+}
+
+#[test]
+fn an_expanded_stack_shows_every_card_in_a_bounded_view() {
+    let (mut measured, cards) = huds(5);
+    measured.expanded_stacks.push(stack_name(WINDOW_TARGET, Position::TopRight));
+    let layout = place(&measured, &cards);
+    assert!(
+        layout.placements.iter().all(|placement| placement.presentation == Presentation::Shown)
+    );
+    assert_eq!(rect(&layout, "h1").y_pt, 288.0);
+    let view = &layout.folds[0];
+    assert_eq!((view.hidden, view.rect.height_pt), (0, 280.0), "the stack's own budget");
+}
+
+#[test]
+fn a_bottom_stack_grows_up_and_a_centered_one_around_its_midpoint() {
+    let measured =
+        geometry(Vec::new(), &[("a", 200.0, 50.0), ("b", 200.0, 50.0), ("c", 300.0, 100.0)]);
+    let cards = [
+        inside("a", WINDOW_TARGET, Position::BottomLeft, 1),
+        inside("b", WINDOW_TARGET, Position::BottomLeft, 2),
+        inside("c", WINDOW_TARGET, Position::Center, 3),
+    ];
+    let layout = place(&measured, &cards);
+    assert_eq!(rect(&layout, "b"), Rect::new(16.0, 734.0, 200.0, 50.0));
+    assert_eq!(rect(&layout, "a"), Rect::new(16.0, 676.0, 200.0, 50.0));
+    assert_eq!(rect(&layout, "c"), Rect::new(350.0, 350.0, 300.0, 100.0));
+}
+
+#[test]
+fn a_stack_shares_the_largest_inset_any_member_asked_for() {
+    let measured = geometry(Vec::new(), &[("a", 200.0, 50.0), ("b", 200.0, 50.0)]);
+    let mut wide = inside("b", WINDOW_TARGET, Position::TopLeft, 2);
+    wide.placement = Placement::Inside { position: Position::TopLeft, inset_pt: 40.0 };
+    let layout = place(&measured, &[inside("a", WINDOW_TARGET, Position::TopLeft, 1), wide]);
+    assert_eq!(rect(&layout, "b").x_pt, 40.0);
+    assert_eq!(rect(&layout, "a").x_pt, 40.0);
+}
+
+#[test]
+fn an_oversized_card_shrinks_to_its_container() {
+    let measured = geometry(Vec::new(), &[("big", 4000.0, 100.0)]);
+    let layout = place(&measured, &[inside("big", WINDOW_TARGET, Position::TopCenter, 1)]);
+    let card = placement(&layout, "big");
+    assert_eq!(card.rect, Some(Rect::new(16.0, 16.0, 968.0, 100.0)));
+    assert_eq!(card.fallback, Fallback::Clamped);
+}
+
+#[test]
+fn each_publisher_gets_one_place_before_any_gets_a_second() {
+    let measured = geometry(
+        Vec::new(),
+        &[("a1", 200.0, 40.0), ("a2", 200.0, 40.0), ("a3", 200.0, 40.0), ("b1", 200.0, 40.0)],
+    );
+    let mut cards: Vec<CardRequest> = ["a1", "a2", "a3"]
+        .iter()
+        .zip([2, 3, 4])
+        .map(|(id, sequence)| inside(id, WINDOW_TARGET, Position::TopLeft, sequence))
+        .collect();
+    let mut other = inside("b1", WINDOW_TARGET, Position::TopLeft, 1);
+    other.publisher = "latency".into();
+    cards.push(other);
+    let layout = place(&measured, &cards);
+    let order: Vec<&str> = {
+        let mut shown: Vec<(&str, f64)> =
+            ["a1", "a2", "a3", "b1"].iter().map(|id| (*id, rect(&layout, id).y_pt)).collect();
+        shown.sort_by(|a, b| a.1.total_cmp(&b.1));
+        shown.into_iter().map(|(id, _)| id).collect()
+    };
+    assert_eq!(order, ["a3", "b1", "a2", "a1"]);
+}
+
+#[test]
+fn a_hud_updated_in_place_keeps_its_slot() {
+    let (measured, mut cards) = huds(3);
+    let before = place(&measured, &cards);
+    let slot = rect(&before, "h1");
+    // A replacement is a new generation, so a new card id, under the slot's sequence.
+    cards[0].id = "h1-replaced".into();
+    let mut measured = measured;
+    measured.measured.push(("h1-replaced".into(), Size { width_pt: 240.0, height_pt: 60.0 }));
+    let after = place(&measured, &cards);
+    assert_eq!(rect(&after, "h1-replaced"), slot, "it did not jump the queue");
+    assert_eq!(rect(&after, "h3"), rect(&before, "h3"));
+}
+
+#[test]
+fn the_focused_editor_stays_where_it_was_as_cards_arrive() {
+    let (measured, cards) = huds(2);
+    let mut placer = Placer::default();
+    let first = placer.place(&measured, &cards, &Limits::default());
+    let editor = rect(&first, "h1");
+
+    let (mut more, cards) = huds(3);
+    more.focused_card = Some("h1".into());
+    let after = placer.place(&more, &cards, &Limits::default());
+    assert_eq!(rect(&after, "h1"), editor);
+    for other in ["h2", "h3"] {
+        assert!(!rect(&after, other).overlaps(&editor), "{other}");
+    }
+}
+
+#[test]
+fn the_focused_editor_never_folds() {
+    let (mut measured, cards) = huds(7);
+    measured.focused_card = Some("h1".into());
+    let layout = place(&measured, &cards);
+    assert_eq!(placement(&layout, "h1").presentation, Presentation::Shown);
+}
+
+#[test]
+fn the_window_budget_counts_every_corner() {
+    let measured = geometry(Vec::new(), &[("a", 600.0, 280.0), ("b", 600.0, 280.0)]);
+    let cards = [
+        inside("a", WINDOW_TARGET, Position::TopLeft, 2),
+        inside("b", WINDOW_TARGET, Position::BottomLeft, 1),
+    ];
+    let layout = place(&measured, &cards);
+    assert_eq!(placement(&layout, "a").presentation, Presentation::Shown);
+    assert_eq!(
+        placement(&layout, "b").presentation,
+        Presentation::Folded,
+        "25% of the window is gone"
+    );
+}
+
+#[test]
+fn a_hud_steps_past_the_message_stack_in_its_corner() {
+    let (mut measured, cards) = huds(1);
+    let banners = Rect::new(700.0, 8.0, 292.0, 120.0);
+    measured.reserved.push(Reserved { rect: banners, layer: Layer::Messages });
+    let layout = place(&measured, &cards);
+    let hud = rect(&layout, "h1");
+    assert!(!hud.overlaps(&banners));
+    assert_eq!(hud.y_pt, 136.0, "a gap below the banners");
+}
+
+#[test]
+fn a_lower_layer_card_folds_or_moves_for_a_guide() {
+    let row = Rect::new(700.0, 20.0, 100.0, 24.0);
+    let measured =
+        geometry(vec![target("row", row)], &[("guide", 200.0, 200.0), ("h1", 240.0, 60.0)]);
+    let cards =
+        [beside("guide", "row", Side::Below), inside("h1", WINDOW_TARGET, Position::TopRight, 1)];
+    let layout = place(&measured, &cards);
+    let guide = rect(&layout, "guide");
+    if let Some(hud) = placement(&layout, "h1").rect {
+        assert!(!hud.overlaps(&guide));
+    }
+}
+
+#[test]
+fn a_card_inside_a_pane_stays_inside_it() {
+    let pane = Rect::new(500.0, 300.0, 400.0, 300.0);
+    let measured = geometry(vec![target("pane", pane)], &[("latency", 120.0, 28.0)]);
+    let mut card = inside("latency", "pane", Position::BottomLeft, 1);
+    card.placement = Placement::Inside { position: Position::BottomLeft, inset_pt: 12.0 };
+    let layout = place(&measured, &[card]);
+    assert_eq!(rect(&layout, "latency"), Rect::new(512.0, 560.0, 120.0, 28.0));
+}
+
+#[test]
+fn a_stack_in_a_hidden_pane_suspends() {
+    let hidden =
+        TargetGeometry { id: "pane".into(), visibility: Visibility::Hidden, visible_rect: None };
+    let layout = place(
+        &geometry(vec![hidden], &[("a", 100.0, 20.0)]),
+        &[inside("a", "pane", Position::TopLeft, 1)],
+    );
+    assert_eq!(placement(&layout, "a").suspended_because, Some(Visibility::Hidden));
+    assert!(layout.folds.is_empty());
+}
+
+#[test]
+fn one_spotlight_draws_and_a_losing_one_rings() {
+    let rows = [Rect::new(0.0, 100.0, 200.0, 24.0), Rect::new(0.0, 300.0, 200.0, 24.0)];
+    let measured = geometry(
+        vec![target("r1", rows[0]), target("r2", rows[1])],
+        &[("a", 200.0, 60.0), ("b", 200.0, 60.0)],
+    );
+    let mut a = beside("a", "r1", Side::Right);
+    a.emphasis = Emphasis::Spotlight;
+    let mut b = beside("b", "r2", Side::Right);
+    b.emphasis = Emphasis::Spotlight;
+    b.layer = Layer::Hud;
+    let layout = place(&measured, &[a.clone(), b.clone()]);
+    let spotlight = layout.spotlight.clone().expect("one spotlight");
+    assert_eq!(spotlight.card, "a");
+    assert_eq!(spotlight.cutout, rows[0].outset(RING_OUTSET_PT));
+    assert_eq!(placement(&layout, "a").ring, None);
+    assert_eq!(placement(&layout, "b").ring, Some(rows[1].outset(RING_OUTSET_PT)));
+
+    let limits = Limits { allow_spotlight: false, ..Limits::default() };
+    let off = Placer::default().place(&measured, &[a, b], &limits);
+    assert_eq!(off.spotlight, None);
+    assert!(off.placements.iter().all(|placement| placement.ring.is_none()));
+}
+
+#[test]
+fn emphasis_alone_rings_the_target_with_no_card() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let mut ring = beside("r", "row", Side::Auto);
+    ring.emphasis = Emphasis::Ring;
+    ring.has_content = false;
+    let layout = place(&geometry(vec![target("row", row)], &[]), &[ring]);
+    let card = placement(&layout, "r");
+    assert_eq!((card.presentation, card.rect), (Presentation::Shown, None));
+    assert_eq!(card.ring, Some(row.outset(RING_OUTSET_PT)));
+}
+
+#[test]
+fn a_card_the_shell_has_not_measured_waits() {
+    let row = Rect::new(0.0, 100.0, 200.0, 24.0);
+    let layout =
+        place(&geometry(vec![target("row", row)], &[]), &[beside("c", "row", Side::Right)]);
+    assert_eq!(placement(&layout, "c").presentation, Presentation::Suspended);
+}
