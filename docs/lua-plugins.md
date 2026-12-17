@@ -616,6 +616,28 @@ when the caller's connection closes, the daemon ends the chunk and the process i
 runs as a plugin of its own that no list shows and that is gone when the chunk ends, so one run
 shares nothing with the next.
 
+## HTML canvas events
+
+Lua API 0.8 adds `zeno.canvas.emit(pane, event, data)` to update an open HTML page. Pass a pane
+record, ID or callsign. The daemon sends the event to the app showing the canvas, even when
+the canvas is on a linked daemon. This call leaves the document and the plugin's operation
+journal untouched.
+
+```lua
+local sent, reason = zeno.canvas.emit("sage", "line", { text = "Build finished." })
+```
+
+The name takes 1 to 128 UTF-8 bytes. The data takes up to 64 KiB of JSON and may be a Lua table,
+string, number, boolean or nil. A missing value or nil reaches JavaScript as `null`. A successful
+call returns `true` when an attached app queues the event. A refusal returns `nil, reason`.
+Malformed Lua arguments raise an error. Use [`window.zeno.on`](cli/canvas.md#windowzeno-a-page-that-reaches-zeno)
+to receive events in a page under `canvas_policy = "unrestricted"`.
+
+In an offline plugin test, make an HTML canvas with
+`t.pane{ callsign = "sage", canvas = { kind = "html" } }`. After running the plugin, read the
+captured events in order with `t.canvas_events()`. Each record contains `pane` (the ID), `name`
+and `data`. JSON null appears as `t.null`.
+
 ## 6. Observations and intents
 
 ### 6.1 Observations
@@ -1486,6 +1508,7 @@ end)
 | `t.exec_requests()` | Read every exec request the fake host received in order, with `argv`, `cwd`, `env`, and `timeout_ms`. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings. |
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
+| `t.canvas_events()` | Read the canvas events the plugin emitted, in order. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_banner(operation, { answer \| reply })` | The person answers the banner raised under `operation`, with one of its options or with words of their own, delivering `banner.answered`. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |

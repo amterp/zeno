@@ -956,6 +956,15 @@ pub(crate) fn read_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<CanvasRead
     channel(daemon).map_err(Refusal::Declined)?.read_canvas(pane)
 }
 
+pub(crate) fn emit_canvas(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    name: String,
+    data_json: String,
+) -> Result<(), Refusal> {
+    channel(daemon).map_err(Refusal::Declined)?.emit_canvas(pane, name, data_json)
+}
+
 pub(crate) fn write_canvas(
     daemon: &DaemonId,
     pane: &PaneId,

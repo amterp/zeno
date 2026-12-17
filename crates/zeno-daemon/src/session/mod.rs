@@ -281,6 +281,7 @@ impl Shared {
                     manifest_loads: 0,
                     manifests_adopted: 0,
                     subscribers: Vec::new(),
+                    canvas_subscribers: HashSet::new(),
                     attending: HashSet::new(),
                     runs_core_actions: Vec::new(),
                     core_actions: Arc::default(),
@@ -518,6 +519,7 @@ pub(crate) struct Session {
     manifest_loads: u64,
     manifests_adopted: u64,
     subscribers: Vec<Outbox>,
+    canvas_subscribers: HashSet<u64>,
     /// The API's connections, told when this daemon's state as a source changes and when a
     /// pane does.
     api: Arc<Api>,
@@ -999,6 +1001,7 @@ impl Session {
                 Ok(capturing) => return Handled::Capture(Box::new(capturing)),
                 Err(refused) => refused,
             },
+            P::EmitCanvas(asked) => self.emit_canvas(asked),
             P::ListenPorts(_)
             | P::CreateCanvas(_)
             | P::WriteCanvas(_)
@@ -1016,6 +1019,7 @@ impl Session {
     pub(crate) fn unsubscribe(&mut self, connection: u64) {
         self.subscribers.retain(|subscriber| subscriber.id != connection);
         self.attending.remove(&connection);
+        self.canvas_subscribers.remove(&connection);
         self.runs_core_actions.retain(|runner| *runner != connection);
         self.core_actions.runner_left(connection);
         self.attention.left(connection);
@@ -1135,6 +1139,10 @@ impl Session {
         }
         if subscribe.runs_core_actions && !self.runs_core_actions.contains(&asker.id) {
             self.runs_core_actions.push(asker.id);
+        }
+        if subscribe.receives_canvas_events && asker.protocol_minor >= proto::version::CANVAS_EVENTS
+        {
+            self.canvas_subscribers.insert(asker.id);
         }
         if subscribe.attends {
             self.attending.insert(asker.id);

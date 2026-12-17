@@ -159,6 +159,9 @@ pub const PERSON_COLORS: u32 = 18;
 /// unknown, so a client asks first and can name the machine that is too old.
 pub const CANVASES: u32 = 17;
 
+/// An app can subscribe to transient HTML canvas events.
+pub const CANVAS_EVENTS: u32 = 26;
+
 /// The first minor whose daemon clears an agent's context (`PaneRequest.Clear`). An older one
 /// refuses the request as unknown, so a client asks first.
 pub const CLEARS: u32 = 16;

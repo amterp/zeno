@@ -37,8 +37,12 @@ pub(crate) fn mark_array(lua: &Lua, table: Table) -> mlua::Result<Table> {
 }
 
 pub(crate) fn json_to_lua(lua: &Lua, json: &Json) -> mlua::Result<Value> {
+    json_to_lua_with_null(lua, json, &Value::Nil)
+}
+
+pub(crate) fn json_to_lua_with_null(lua: &Lua, json: &Json, null: &Value) -> mlua::Result<Value> {
     Ok(match json {
-        Json::Null => Value::Nil,
+        Json::Null => null.clone(),
         Json::Bool(flag) => Value::Boolean(*flag),
         Json::Number(number) => match (number.as_i64(), number.as_f64()) {
             (Some(integer), _) => Value::Integer(integer),
@@ -49,19 +53,27 @@ pub(crate) fn json_to_lua(lua: &Lua, json: &Json) -> mlua::Result<Value> {
         Json::Array(items) => {
             let table = mark_array(lua, lua.create_table()?)?;
             for (index, item) in items.iter().enumerate() {
-                let value = if item.is_null() { Value::NULL } else { json_to_lua(lua, item)? };
+                let value = if item.is_null() {
+                    Value::NULL
+                } else {
+                    json_to_lua_with_null(lua, item, null)?
+                };
                 table.raw_set(index + 1, value)?;
             }
             Value::Table(table)
         }
-        Json::Object(fields) => Value::Table(map_to_lua(lua, fields)?),
+        Json::Object(fields) => Value::Table(map_to_lua_with_null(lua, fields, null)?),
     })
 }
 
 pub(crate) fn map_to_lua(lua: &Lua, fields: &JsonMap) -> mlua::Result<Table> {
+    map_to_lua_with_null(lua, fields, &Value::Nil)
+}
+
+fn map_to_lua_with_null(lua: &Lua, fields: &JsonMap, null: &Value) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     for (key, value) in fields {
-        table.raw_set(key.as_str(), json_to_lua(lua, value)?)?;
+        table.raw_set(key.as_str(), json_to_lua_with_null(lua, value, null)?)?;
     }
     Ok(table)
 }

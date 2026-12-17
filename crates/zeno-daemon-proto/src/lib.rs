@@ -353,6 +353,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::CreateConversation(_)) => "pane.create_conversation",
         Some(pane_request::Request::WriteCanvas(_)) => "pane.write_canvas",
         Some(pane_request::Request::ReadCanvas(_)) => "pane.read_canvas",
+        Some(pane_request::Request::EmitCanvas(_)) => "pane.emit_canvas",
         Some(pane_request::Request::Delegate(_)) => "pane.delegate",
         Some(pane_request::Request::RevokeDelegation(_)) => "pane.revoke_delegation",
         Some(pane_request::Request::Capture(_)) => "pane.capture",

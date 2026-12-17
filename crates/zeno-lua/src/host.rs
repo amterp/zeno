@@ -54,6 +54,10 @@ pub trait Host: Send {
     fn read_canvas(&self, _pane: &str) -> Result<CanvasRead, Reason> {
         Err(Reason::NoPane)
     }
+    /// Queues an ephemeral event for an HTML canvas, without binding an operation.
+    fn emit_canvas(&self, _pane: &str, _name: String, _data_json: String) -> Result<(), Reason> {
+        Err(Reason::NoPane)
+    }
     /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
     /// the stored state.
     fn adopt(&self, heir: &PluginIdentity);

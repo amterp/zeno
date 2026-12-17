@@ -40,7 +40,7 @@ use crate::settle;
 
 /// How long a peer call to read a far canvas may wait in total (write + reply), since it runs on
 /// the plugin thread.
-const CANVAS_READ: Duration = Duration::from_secs(2);
+const CANVAS_CALL: Duration = Duration::from_secs(2);
 
 /// How long a call waits for its reply before the link counts as down for it.
 const CALLING: Duration = Duration::from_secs(5);
@@ -1336,6 +1336,7 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
+    use crate::verbs::canvas;
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
     let proto::PeerCall { id, called: said, call } = call;
@@ -1363,9 +1364,8 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
                 Callsigns::new(),
             );
         }
-        Called::ReadCanvas(asked) => {
-            return (crate::verbs::canvas::read_for(shared, &asked), Callsigns::new());
-        }
+        Called::EmitCanvas(asked) => return (canvas::emit_for(shared, asked), Callsigns::new()),
+        Called::ReadCanvas(asked) => return (canvas::read_for(shared, &asked), Callsigns::new()),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1456,6 +1456,25 @@ fn carried(shared: &Arc<Shared>, link: &Arc<Link>, id: u64, request: proto::MsgR
     Replied::Carried(super::carry::reply_to(reply))
 }
 
+pub(crate) fn emit_canvas(
+    shared: &Shared,
+    machine: &str,
+    asked: proto::EmitCanvas,
+) -> Result<(), zeno_verbs::Reason> {
+    use zeno_verbs::Reason;
+
+    let link = shared.peers.to(machine).ok_or(Reason::Unreachable)?;
+    if link.speaks.minor < proto::version::CANVAS_EVENTS {
+        return Err(Reason::PeerTooOld);
+    }
+    match link.call_within(Called::EmitCanvas(asked), CANVAS_CALL) {
+        Ok((Replied::CanvasEmitted(true), _)) => Ok(()),
+        Ok((Replied::Refused(refused), _)) if refused.code == "no_pane" => Err(Reason::NoPane),
+        Ok(_) => Err(Reason::Cannot),
+        Err(_) => Err(Reason::Unreachable),
+    }
+}
+
 pub(crate) fn read_canvas(
     shared: &Shared,
     machine: &str,
@@ -1470,7 +1489,7 @@ pub(crate) fn read_canvas(
         return Err(Reason::PeerTooOld);
     }
     let asked = proto::peer_call::ReadCanvas { pane: pane.to_string() };
-    match link.call_within(Called::ReadCanvas(asked), CANVAS_READ) {
+    match link.call_within(Called::ReadCanvas(asked), CANVAS_CALL) {
         Ok((Replied::CanvasRead(read), _)) => Ok(*read),
         Ok((Replied::Refused(refused), _)) => Err(match refused.code.as_str() {
             "no_pane" => Reason::NoPane,

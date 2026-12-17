@@ -269,6 +269,9 @@ local canvas = setmetatable_({
     opts = copied(opts, "zeno.canvas.write")
     return call("canvas_write", pane_id(reference, "zeno.canvas.write"), opts)
   end,
+  emit = function(reference, event, data)
+    return raw.emit_canvas(pane_id(reference, "zeno.canvas.emit"), event, data)
+  end,
   read = function(reference)
     local document, reason = raw.read_canvas(pane_id(reference, "zeno.canvas.read"))
     if document == nil then return nil, reason end

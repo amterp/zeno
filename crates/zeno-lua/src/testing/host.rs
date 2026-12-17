@@ -113,6 +113,7 @@ pub struct Recorded {
     pub refuse_with: Option<Reason>,
     /// The canvas documents a read finds, by pane id.
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    pub canvas_events: Vec<Json>,
     /// The operations a plugin forgot, in order.
     pub forgotten: Vec<String>,
     /// `intent.ended` observations that are ready and not yet delivered.
@@ -131,6 +132,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            canvas_events: Vec::new(),
             world: FixtureWorld::default(),
             linked_settings: BTreeMap::new(),
             holdings: Vec::new(),
@@ -481,6 +483,30 @@ impl Host for RecordingHost {
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
         self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
+    }
+
+    fn emit_canvas(&self, pane: &str, name: String, data_json: String) -> Result<(), Reason> {
+        let data =
+            zeno_core::canvas::validate_event(&name, &data_json).map_err(|_| Reason::Invalid)?;
+        let mut recorded = self.recorded();
+        let Some(fixture) = recorded.world.panes.iter().find(|fixture| fixture.id == pane) else {
+            return Err(Reason::NoPane);
+        };
+        let projected = fixture.project().map_err(|_| Reason::Cannot)?;
+        let html = matches!(
+            projected.record.kind,
+            Some(zeno_api::pane::Kind::Canvas(canvas)) if canvas.kind() == zeno_api::CanvasKind::Html
+        );
+        if !html {
+            return Err(Reason::Cannot);
+        }
+        if recorded.down.contains(&fixture.machine) {
+            return Err(Reason::Unreachable);
+        }
+        recorded
+            .canvas_events
+            .push(serde_json::json!({ "pane": pane, "name": name, "data": data }));
+        Ok(())
     }
 
     fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {

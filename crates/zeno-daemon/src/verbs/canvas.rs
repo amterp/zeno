@@ -153,6 +153,35 @@ pub(super) fn write(
     })
 }
 
+/// Sends to the daemon that owns the canvas, with no operation or retry.
+pub(crate) fn emit(shared: &Shared, asked: proto::EmitCanvas) -> Result<(), Reason> {
+    if shared.lock().runs(&asked.pane) {
+        return emit_local(shared, asked);
+    }
+    let Some(reaching) = shared.api.linked.holding(&asked.pane) else {
+        return Err(Reason::NoPane);
+    };
+    crate::messages::peer::emit_canvas(shared, &reaching.peer.name, asked)
+}
+
+pub(crate) fn emit_for(shared: &Shared, asked: proto::EmitCanvas) -> proto::peer_reply::Reply {
+    match emit_local(shared, asked) {
+        Ok(()) => proto::peer_reply::Reply::CanvasEmitted(true),
+        Err(reason) => proto::peer_reply::Reply::Refused(proto::peer_reply::Refused {
+            code: reason.as_str().to_string(),
+            ..Default::default()
+        }),
+    }
+}
+
+fn emit_local(shared: &Shared, asked: proto::EmitCanvas) -> Result<(), Reason> {
+    match shared.lock().emit_canvas(asked).outcome {
+        proto::Outcome::Done => Ok(()),
+        proto::Outcome::NotThere => Err(Reason::NoPane),
+        _ => Err(Reason::Cannot),
+    }
+}
+
 /// A canvas's document for a plugin of this daemon: read directly when this daemon runs the
 /// canvas, or fetched over the peer link from the daemon that does.
 pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {

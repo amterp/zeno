@@ -156,6 +156,19 @@ impl Host for DaemonHost {
         }
     }
 
+    fn emit_canvas(
+        &self,
+        pane: &str,
+        name: String,
+        data_json: String,
+    ) -> Result<(), zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        crate::verbs::canvas::emit(
+            &shared,
+            zeno_daemon_proto::EmitCanvas { pane: pane.to_string(), name, data_json },
+        )
+    }
+
     fn adopt(&self, heir: &PluginIdentity) {
         self.verbs.adopt(heir);
     }

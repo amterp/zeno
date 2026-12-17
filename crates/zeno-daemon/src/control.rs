@@ -209,6 +209,30 @@ impl Outbox {
         self.queue(Outbound::Frame(frame, None), false)
     }
 
+    /// Drops ephemeral frames under pressure, leaving room for numbered events and answers.
+    pub(crate) fn try_push(&self, frame: Arc<[u8]>) -> bool {
+        if self.queued.overrun.load(Ordering::Acquire) {
+            return false;
+        }
+        let size_bytes = frame.len();
+        let reserve = |queued_bytes| {
+            let total_bytes = queued_bytes + size_bytes;
+            (total_bytes <= self.budget.bytes / 2).then_some(total_bytes)
+        };
+        if self.queued.bytes.fetch_update(Ordering::AcqRel, Ordering::Acquire, reserve).is_err() {
+            return false;
+        }
+        let messages = self.queued.messages.fetch_add(1, Ordering::AcqRel) + 1;
+        if messages <= self.budget.messages / 2
+            && self.sender.try_send(Outbound::Frame(frame, None)).is_ok()
+        {
+            return true;
+        }
+        self.queued.bytes.fetch_sub(size_bytes, Ordering::AcqRel);
+        self.queued.messages.fetch_sub(1, Ordering::AcqRel);
+        false
+    }
+
     /// Queues a frame that stands at `position` in the connection's numbered stream, which is
     /// what its farewell says was reached once the frame is written.
     pub(crate) fn push_at(&self, frame: Arc<[u8]>, position: Position) -> bool {
@@ -1393,6 +1417,26 @@ mod tests {
         assert_eq!(numbers, (1..=reached).collect::<Vec<_>>(), "the frames written, in order");
         let epoch = if reached == 0 { 0 } else { 7 };
         assert_eq!(String::from_utf8_lossy(last), format!("bye {epoch} {reached}"));
+    }
+
+    #[test]
+    fn dropping_ephemeral_frames_keeps_room_for_numbered_events() {
+        let read_limit_bytes = u32::try_from(4 * FRAME).unwrap();
+        let (daemon_end, mut client) = UnixStream::pair().unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let outbox =
+            Outbox::open_with(&daemon_end, Budget { messages: 4, bytes: 4 * FRAME }, None).unwrap();
+        assert!(!outbox.try_push(vec![0; 3 * FRAME].into()));
+        assert!(outbox.push(vec![0; 4 * FRAME].into()));
+        assert_eq!(
+            zeno_frame::read_frame_or_end(&mut client, read_limit_bytes).unwrap().unwrap().len(),
+            4 * FRAME
+        );
+        outbox.flush(Duration::from_secs(10));
+        assert!(outbox.try_push(numbered(1)));
+        let delivered =
+            zeno_frame::read_frame_or_end(&mut client, read_limit_bytes).unwrap().unwrap();
+        assert_eq!(number_of(&delivered), 1);
     }
 
     #[test]

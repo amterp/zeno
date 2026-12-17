@@ -60,6 +60,7 @@ pub fn running_core_actions_request(attends: bool) -> Service {
     session(session_request::Request::Subscribe(session_request::Subscribe {
         attends,
         runs_core_actions: true,
+        ..session_request::Subscribe::default()
     }))
 }
 

@@ -1227,6 +1227,44 @@ impl Session {
         }
     }
 
+    pub(crate) fn emit_canvas(&self, asked: proto::EmitCanvas) -> Reply {
+        use prost::Message;
+
+        if let Err(why) = zeno_core::canvas::validate_event(&asked.name, &asked.data_json) {
+            return Reply::refused(why);
+        }
+        if let Some(why) = self.unavailable() {
+            return Reply::refused(why);
+        }
+        let pane = match self.find_pane(&asked.pane) {
+            Ok(pane) => pane,
+            Err(refused) => return refused,
+        };
+        let Some(canvas) =
+            pane.record.canvas().filter(|canvas| canvas.kind() == proto::CanvasKind::Html)
+        else {
+            return Reply::refused(format!("pane {} does not hold an HTML canvas", asked.pane));
+        };
+        let message = proto::ControlMessage {
+            message: Some(proto::control_message::Message::CanvasEvent(proto::CanvasEvent {
+                event: Some(asked),
+                revision: canvas.revision,
+            })),
+        };
+        let frame: Arc<[u8]> = message.encode_to_vec().into();
+        let mut queued = false;
+        for subscriber in &self.subscribers {
+            if self.canvas_subscribers.contains(&subscriber.id) {
+                queued |= subscriber.try_push(Arc::clone(&frame));
+            }
+        }
+        if queued {
+            Reply::done()
+        } else {
+            Reply::refused("no attached app could accept the canvas event")
+        }
+    }
+
     pub(crate) fn canvas_target(&self, name: &str) -> Result<(u64, Arc<Canvas>), CanvasFailure> {
         if let Some(why) = self.unavailable() {
             return Err(CanvasFailure::unavailable(why));

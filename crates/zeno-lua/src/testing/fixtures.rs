@@ -99,7 +99,10 @@ impl Default for FixturePane {
             state_source: StateSource::Process,
             program_status: Json::Array(Vec::new()),
             trust_osc_7501: false,
-            kind_fields: JsonMap::from_iter([("kind".to_string(), Json::Null)]),
+            kind_fields: JsonMap::from_iter([
+                ("kind".to_string(), Json::Null),
+                ("canvas".to_string(), Json::Null),
+            ]),
             state_since_ms: None,
             last_input_at_ms: None,
             activity: Activity::Unknown,

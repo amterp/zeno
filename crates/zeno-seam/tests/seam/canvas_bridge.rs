@@ -367,6 +367,7 @@ fn a_page_reaches_its_opener_on_another_machine() {
         || knows_pane(&opener, &canvas.pane_id) && knows_pane(&other, "p1"),
         || "one daemon has not read the other's pane".into(),
     );
+    assert_canvas_events_reach_the_shell(&canvas);
     let bridge = |payload| {
         let request::Payload::CanvasBridgeCall(mut call) = payload else { unreachable!() };
         call.daemon_id = "devenv".into();
@@ -452,6 +453,61 @@ fn a_page_runs_a_plugin_action_as_its_canvas() {
     said(Some("p2"), json!("p2"));
     said(Some(&other), json!("p2"));
     assert_eq!(result(acting(canvas, "fixture.apart", Some("p2"), ""))["pane"], Value::Null);
+}
+
+fn assert_canvas_events_reach_the_shell(canvas: &Made) {
+    use std::sync::Mutex;
+    use zeno::proto::{CanvasEvent, EmitCanvas, Event, RunLua, event};
+
+    static RECEIVED: Mutex<Vec<CanvasEvent>> = Mutex::new(Vec::new());
+    extern "C" fn receive(bytes: *const u8, len: usize) {
+        // SAFETY: The seam holds this buffer through the callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        if let Some(event::Payload::CanvasEvent(event)) = Event::decode(bytes).unwrap().payload {
+            RECEIVED.lock().unwrap().push(event);
+        }
+    }
+
+    RECEIVED.lock().unwrap().clear();
+    zeno::ffi::zeno_set_event_callback(Some(receive));
+    assert_ok(&from_socket(request::Payload::EmitCanvas(EmitCanvas {
+        pane_id: canvas.callsign.clone(),
+        name: "cli".into(),
+        data_json: "true".into(),
+        ..EmitCanvas::default()
+    })));
+    for (daemon, event) in [("devenv", "same"), ("local", "linked")] {
+        let ran = from_socket(request::Payload::RunLua(RunLua {
+            daemon_id: daemon.into(),
+            source: format!(
+                "assert(zeno.canvas.emit({:?}, '{event}', {{ count = 3 }})); return true",
+                canvas.callsign,
+            ),
+            ..RunLua::default()
+        }));
+        assert!(
+            matches!(ran.payload, Some(response::Payload::LuaRan(ref ran))
+            if ran.exit == 0 && ran.json.as_deref() == Some("true")),
+            "{ran:?}"
+        );
+    }
+    let delivered = zeno_harness::until_some("all canvas events to reach the shell", || {
+        let mut received = RECEIVED.lock().unwrap();
+        (received.len() >= 3).then(|| std::mem::take(&mut *received))
+    });
+    zeno::ffi::zeno_set_event_callback(None);
+    assert_eq!(
+        delivered.iter().map(|event| event.name.as_str()).collect::<Vec<_>>(),
+        ["cli", "same", "linked"]
+    );
+    for event in &delivered {
+        assert_eq!(event.daemon_id, "devenv");
+        assert_eq!(event.pane_id, canvas.pane_id);
+        assert_eq!(event.revision, 1);
+    }
+    assert_eq!(delivered[0].data_json, "true");
+    assert_eq!(delivered[1].data_json, r#"{"count":3}"#);
+    assert_eq!(delivered[2].data_json, delivered[1].data_json);
 }
 
 fn until_callsign(daemon: &Daemon, pane: &str) -> String {

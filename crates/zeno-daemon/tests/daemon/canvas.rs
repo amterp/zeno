@@ -68,6 +68,73 @@ fn file(daemon: &Daemon, name: &str) -> PathBuf {
 }
 
 #[test]
+fn canvas_events_reach_opted_in_apps_without_changing_the_document_or_stream() {
+    use proto::control_message::Message;
+    use zeno_core::canvas::{MAX_EVENT_DATA_BYTES, MAX_EVENT_NAME_BYTES};
+
+    let daemon = daemon();
+    let mut writer = daemon.connect();
+    let mut html = markdown("Live", "<p>Live</p>");
+    html.kind = proto::CanvasKind::Html.into();
+    expect(&mut writer, pane(opening("live", in_new_tab("live-tab"), html.clone())), Outcome::Done);
+    open(&mut writer, "paper", "notes");
+    let document_bytes = std::fs::read(file(&daemon, "live")).unwrap();
+    let mut observer = daemon.connect();
+    expect(&mut observer, subscribe_request(), Outcome::Done);
+    let emit = |pane_id: &str, name: &str, data_json: &str| {
+        pane(p::Request::EmitCanvas(proto::EmitCanvas {
+            pane: pane_id.into(),
+            name: name.into(),
+            data_json: data_json.into(),
+        }))
+    };
+    expect(&mut writer, emit("live", "line", "null"), Outcome::Refused);
+    let mut app = daemon.connect();
+    let subscribed = expect(
+        &mut app,
+        session(session_request::Request::Subscribe(session_request::Subscribe {
+            receives_canvas_events: true,
+            ..Default::default()
+        })),
+        Outcome::Done,
+    );
+
+    for (pane, name, data_json, outcome) in [
+        ("live", "", "null", Outcome::Refused),
+        ("live", &"x".repeat(MAX_EVENT_NAME_BYTES + 1), "null", Outcome::Refused),
+        ("live", "line", "undefined", Outcome::Refused),
+        ("live", "line", &format!(r#""{}""#, "x".repeat(MAX_EVENT_DATA_BYTES)), Outcome::Refused),
+        ("paper", "line", "null", Outcome::Refused),
+        ("missing", "line", "null", Outcome::NotThere),
+    ] {
+        expect(&mut writer, emit(pane, name, data_json), outcome);
+    }
+
+    let sent = expect(&mut writer, emit("live", "line", r#"{"line":"one"}"#), Outcome::Done);
+    assert_eq!(sent.answer.seq, subscribed.answer.seq);
+    let Some(Message::CanvasEvent(delivered)) = app.next_message(zeno_harness::PATIENCE) else {
+        panic!("the subscriber did not get a canvas event");
+    };
+    let event = delivered.event.unwrap();
+    assert_eq!((event.pane.as_str(), event.name.as_str()), ("live", "line"));
+    assert_eq!(event.data_json, r#"{"line":"one"}"#);
+    assert_eq!(delivered.revision, 1);
+    assert!(expect(&mut observer, reading("live"), Outcome::Done).events.is_empty());
+    assert_eq!(std::fs::read(file(&daemon, "live")).unwrap(), document_bytes);
+
+    assert_eq!(revision(&expect(&mut writer, writing("live", html), Outcome::Done).answer), 2);
+    assert!(matches!(app.next_event().event, Some(Event::PaneChanged(_))));
+    expect(&mut writer, emit("live", "line", "false"), Outcome::Done);
+    assert!(matches!(
+        app.next_message(zeno_harness::PATIENCE),
+        Some(Message::CanvasEvent(proto::CanvasEvent { revision: 2, .. }))
+    ));
+
+    expect(&mut writer, close_request("live"), Outcome::Done);
+    expect(&mut writer, emit("live", "line", "null"), Outcome::NotThere);
+}
+
+#[test]
 fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     let daemon = daemon();
     let mut control = daemon.connect();

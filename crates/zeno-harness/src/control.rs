@@ -86,6 +86,9 @@ impl Control {
                 Some(control_message::Message::RunCoreAction(asked)) => {
                     panic!("core action {} arrived while waiting for request {id}", asked.asked)
                 }
+                Some(control_message::Message::CanvasEvent(_)) => {
+                    panic!("a canvas event arrived while waiting for request {id}")
+                }
                 None => panic!(
                     "request {id} was not answered within {PATIENCE:?}; {} events arrived",
                     events.len()
@@ -111,6 +114,9 @@ impl Control {
             Some(control_message::Message::RunCoreAction(asked)) => {
                 panic!("expected an event and got core action {}", asked.asked)
             }
+            Some(control_message::Message::CanvasEvent(_)) => {
+                panic!("expected a numbered event and got a canvas event")
+            }
             None => panic!("no event arrived within {PATIENCE:?}"),
         }
     }
@@ -129,7 +135,9 @@ impl Control {
                         answer.id
                     )
                 }
-                control_message::Message::Event(_) | control_message::Message::LogLine(_) => {}
+                control_message::Message::Event(_)
+                | control_message::Message::LogLine(_)
+                | control_message::Message::CanvasEvent(_) => {}
             }
         }
     }

@@ -927,6 +927,14 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     fn read(&self, pane: &PaneId, scope: Scope) -> Result<PaneText, Refusal>;
 
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal>;
+    fn emit_canvas(
+        &self,
+        _pane: &PaneId,
+        _name: String,
+        _data_json: String,
+    ) -> Result<(), Refusal> {
+        Err(Refusal::Declined("the backend cannot send canvas events".into()))
+    }
 
     /// Posts `body` as the canvas `pane`, to the pane that opened it or to `group`, a group
     /// that pane is in. `delivery` is `now` or `when_idle`, and the group's own when unset.

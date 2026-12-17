@@ -426,6 +426,8 @@ extension StandIn: ConversationWindow {
 }
 
 extension StandIn: CanvasWindow {
+  func deliver(canvas pane: PaneKey, event: CanvasPageEvent) {}
+
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {
     canvasChanges.append((pane, canvasRevision, reset))
   }

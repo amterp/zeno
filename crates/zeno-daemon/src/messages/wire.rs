@@ -142,6 +142,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         | Called::CheckGuards(_)
         | Called::TabPart(_)
         | Called::ReadCanvas(_)
+        | Called::EmitCanvas(_)
         | Called::BannerAnswers(_) => {
             return None;
         }
@@ -378,6 +379,7 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
         | Replied::VerbRecord(_)
         | Replied::TabPart(_)
         | Replied::CanvasRead(_)
+        | Replied::CanvasEmitted(_)
         | Replied::BannerAnswers(_) => return None,
     })
 }

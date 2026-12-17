@@ -153,6 +153,7 @@ message Request {
     ZoomSelection zoom_selection = 200;
     CanvasNavigate canvas_navigate = 210;
     CanvasForward canvas_forward = 211;
+    EmitCanvas emit_canvas = 212;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
@@ -1927,6 +1928,14 @@ message CanvasWritten {
   // Something the document's author should know about how it will be shown, such as a script
   // it links that `canvas_policy` keeps from loading. Empty when there is nothing to say.
   string note = 2;
+}
+
+// Sends an event to an HTML canvas. An empty pane uses the opener lookup as WriteCanvas does.
+message EmitCanvas {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string name = 3;
+  string data_json = 4;
 }
 
 // Reads the original document. An empty pane uses the opener lookup as WriteCanvas does.
@@ -4231,6 +4240,7 @@ message Event {
     ConfigRead config_read = 108;
     CanvasStepRequested canvas_step_requested = 109;
     CanvasForwarded canvas_forwarded = 110;
+    CanvasEvent canvas_event = 111;
     WindowFrameChanged window_frame_changed = 130;
     QuickTerminalChanged quick_terminal_changed = 170;
     QuickTerminalSettings quick_terminal_settings = 171;
@@ -4310,6 +4320,15 @@ message CanvasChanged {
   string pane_id = 2;
   uint64 revision = 3;
   bool reset = 4;
+}
+
+// An event addressed to one revision of an HTML canvas.
+message CanvasEvent {
+  string daemon_id = 1;
+  string pane_id = 2;
+  uint64 revision = 3;
+  string name = 4;
+  string data_json = 5;
 }
 
 // A paste the pane's daemon did not write, waiting for somebody to confirm it.

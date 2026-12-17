@@ -1069,6 +1069,16 @@ impl BackendChannel for DaemonBackend {
         })
     }
 
+    fn emit_canvas(&self, pane: &PaneId, name: String, data_json: String) -> Result<(), Refusal> {
+        self.speaks_since(proto::version::CANVAS_EVENTS, "send an event to a canvas")?;
+        self.pane_request(pane_request::Request::EmitCanvas(proto::EmitCanvas {
+            pane: pane.to_string(),
+            name,
+            data_json,
+        }))?;
+        Ok(())
+    }
+
     fn report_canvas_script_errors(
         &self,
         pane: &PaneId,

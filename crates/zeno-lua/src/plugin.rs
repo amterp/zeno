@@ -2684,6 +2684,31 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "emit_canvas",
+        located(lua, move |lua, (pane, name, data): (String, Value, Value)| {
+            let what = "zeno.canvas.emit";
+            let Value::String(name) = name else {
+                return Err(wrong(format!("{what}: expected an event name string")));
+            };
+            let name = name.to_str()?.to_string();
+            let data_json = json_arg(what, &data)?.to_string();
+            let sent = if name.is_empty()
+                || name.len() > zeno_core::canvas::MAX_EVENT_NAME_BYTES
+                || data_json.len() > zeno_core::canvas::MAX_EVENT_DATA_BYTES
+            {
+                Err(zeno_verbs::Reason::Invalid)
+            } else {
+                this.env.host().emit_canvas(&pane, name, data_json)
+            };
+            match sent {
+                Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "read_canvas",
         located(lua, move |lua, pane: String| match this.env.host().read_canvas(&pane) {
             Ok(read) => {

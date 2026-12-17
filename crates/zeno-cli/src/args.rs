@@ -361,7 +361,7 @@ enum What {
         doing: Doing,
     },
 
-    /// Open, replace or read a canvas document
+    /// Open, replace or read a canvas document, or send it an event
     Canvas {
         #[command(subcommand)]
         doing: WithCanvas,
@@ -2276,6 +2276,17 @@ enum WithCanvas {
         #[arg(long, value_name = "FILE", value_parser = reference)]
         output: Option<String>,
     },
+    /// Send an event to an HTML canvas
+    Emit {
+        /// Event name
+        event: String,
+        /// JSON payload (defaults to null)
+        #[arg(long, default_value = "null", allow_hyphen_values = true)]
+        data: String,
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long)]
+        pane: Option<String>,
+    },
     /// Load a URL canvas's page again, or stop it while it is loading
     Reload {
         /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
@@ -2924,6 +2935,16 @@ fn canvas(
                     ..WriteCanvas::default()
                 }),
             )
+        }
+        WithCanvas::Emit { event, data, pane } => {
+            zeno_core::canvas::validate_event(event, data)
+                .map_err(|why| Failure::Refused(why.into()))?;
+            return Ok(send(request::Payload::EmitCanvas(zeno_proto::EmitCanvas {
+                pane_id: pane.clone().unwrap_or_default(),
+                name: event.clone(),
+                data_json: data.clone(),
+                ..zeno_proto::EmitCanvas::default()
+            })));
         }
         WithCanvas::Read { pane, bare_pane, output } => {
             let output =

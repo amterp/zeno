@@ -52,6 +52,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::ReadPane(_)
                     | request::Payload::CapturePane(_)
                     | request::Payload::ReadCanvas(_)
+                    | request::Payload::EmitCanvas(_)
                     | request::Payload::SendToPane(_)
                     | request::Payload::WatchPanes(_)
                     | request::Payload::CompactPane(_)
@@ -243,6 +244,26 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             let from = caller(&request, environment);
             let pane = canvas_pane(&socket, &write.pane_id, from)?;
             respond(write_canvas(&socket, pane, write.document.clone())?)
+        }
+        Some(request::Payload::EmitCanvas(asked)) => {
+            let from = caller(&request, environment);
+            let pane = canvas_pane(&socket, &asked.pane_id, from)?;
+            let emit = daemon_proto::EmitCanvas {
+                pane,
+                name: asked.name.clone(),
+                data_json: asked.data_json.clone(),
+            };
+            let answer = asked_of_one_since(
+                &socket,
+                pane_service(daemon_proto::pane_request::Request::EmitCanvas(emit)),
+                daemon_proto::version::CANVAS_EVENTS,
+                "send an event to a canvas",
+            )?;
+            respond(if answer.outcome() == daemon_proto::Outcome::Done {
+                Response::ok()
+            } else {
+                failure(answer.reason)
+            })
         }
         Some(request::Payload::ReadCanvas(read)) => {
             let from = caller(&request, environment);

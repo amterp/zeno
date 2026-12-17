@@ -75,6 +75,12 @@ pub enum Notice {
     /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
     /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
     RunCoreAction(CoreActionAsked),
+    CanvasEvent {
+        pane: PaneId,
+        revision: u64,
+        name: String,
+        data_json: String,
+    },
 }
 
 /// Where a follower reads what it reports of the person at the desk, at every connect and every
@@ -802,6 +808,16 @@ fn delivery(
         // The snapshot that answers says where things stand, and arrives as `Subscribed`.
         Delivered::Gap { .. } => requests.subscribe(!remote, runs_core_actions),
         Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
+        Delivered::CanvasEvent(canvas) => {
+            if let Some(event) = canvas.event {
+                notify(Notice::CanvasEvent {
+                    pane: PaneId::new(&event.pane),
+                    revision: canvas.revision,
+                    name: event.name,
+                    data_json: event.data_json,
+                });
+            }
+        }
         Delivered::Log(line) => {
             let received = remote.then(monotonic_now);
             log::relay(&line.line, &daemon, received);

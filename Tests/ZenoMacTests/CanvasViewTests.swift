@@ -784,6 +784,49 @@ struct CanvasViewTests {
     #expect(released.key.action == "release")
   }
 
+  @Test("canvas events wait for their revision and disappear when it is replaced or disabled")
+  func eventsFollowTheDocument() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+
+    let policy = CanvasPolicy(
+      loadSchemes: ["zeno-canvas"], scriptsEnabled: true, externalLinkSchemes: [],
+      allowNetwork: true, bridgeEnabled: true)
+    func html(_ revision: UInt64) -> CanvasPage {
+      CanvasPage(
+        revision: revision, kind: .html, title: "Page \(revision)", html: "", policy: policy)
+    }
+    let beforeWrite = CanvasPageEvent(revision: 1, name: "old", dataJSON: "null")
+    let whileLoading = CanvasPageEvent(revision: 2, name: "queued", dataJSON: "1")
+    let afterLoad = CanvasPageEvent(revision: 2, name: "live", dataJSON: "2")
+    canvas.receive(beforeWrite)
+    canvas.request(2)
+    canvas.receive(whileLoading)
+    await until("the fetch to advance to revision 2") { source.requested.contains(1) }
+    try source.answer(1, with: html(1))
+    await until("the new fetch") { source.requested.contains(2) }
+    browser.holdNavigation = true
+    try source.answer(2, with: html(2))
+    await until("the new page to load") { browser.isLoading }
+    #expect(browser.delivered.isEmpty)
+    canvas.receive(beforeWrite)
+    try browser.finishNavigation()
+    await until("the queued event to arrive") { browser.delivered == [whileLoading] }
+    canvas.receive(afterLoad)
+    #expect(browser.delivered == [whileLoading, afterLoad])
+
+    canvas.request(3)
+    let disabled = CanvasPageEvent(revision: 3, name: "disabled", dataJSON: "true")
+    canvas.receive(disabled)
+    await until("the scripts-disabled revision request") { source.requested.contains(3) }
+    try source.answer(3, with: page(3, kind: .html))
+    await until("the scripts-disabled revision to load") { canvas.title == "Page 3" }
+    canvas.receive(disabled)
+    #expect(browser.delivered == [whileLoading, afterLoad])
+  }
+
   @Test("the browser sees only the latest HTML when a revision arrives during rule installation")
   func supersedesPendingRuleInstall() async throws {
     let source = TestCanvasSource()
@@ -1732,6 +1775,8 @@ private final class TestCanvasBrowser: CanvasBrowser {
 
   func step(_ step: CanvasStep) { steps.append(step) }
 
+  func deliver(_ event: CanvasPageEvent) { delivered.append(event) }
+
   var holdRules = false
   private var ruleReply: CheckedContinuation<Void, any Error>?
   private var prepared: CanvasPolicy?
@@ -1741,6 +1786,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var isLoading: Bool { pendingNavigation != nil }
   private var pendingNavigation: CheckedContinuation<Void, any Error>?
   var loads: [CanvasPage] = []
+  var delivered: [CanvasPageEvent] = []
   var panes: [PaneKey] = []
   var scroll: NSPoint?
   var updates: [(style: CanvasAppearance, scroll: NSPoint?)] = []

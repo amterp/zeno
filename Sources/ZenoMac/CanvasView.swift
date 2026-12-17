@@ -58,6 +58,12 @@ enum CanvasBridgeAnswer: Equatable, Sendable {
 
 typealias CanvasBridgeReply = @MainActor (CanvasBridgeAnswer) -> Void
 
+struct CanvasPageEvent: Equatable {
+  let revision: UInt64
+  let name: String
+  let dataJSON: String
+}
+
 struct CanvasDocumentVersion {
   let revision: UInt64
   let generation: UInt64
@@ -223,6 +229,7 @@ protocol CanvasBrowser: AnyObject {
   func step(_ step: CanvasStep)
   func prepare(_ policy: CanvasPolicy) async throws
   func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
+  func deliver(_ event: CanvasPageEvent)
   /// Cancels an in-flight `load` without disturbing the page already shown.
   func cancelLoad()
   func scrollPosition() async -> NSPoint?
@@ -295,6 +302,8 @@ final class CanvasView: NSView, PaneContent {
   private var processRecovery: ProcessRecovery?
   private var displayed: (revision: UInt64, kind: CanvasPage.Kind, policy: CanvasPolicy)?
   private var metadata: CanvasInfo?
+  private var pendingEvents: [CanvasPageEvent] = []
+  private static let pendingEventLimit = 32
   private var terminalAppearance: ZenoRenderer.Appearance
   private var style: CanvasAppearance
   private var fontOffset: Int32 = 0
@@ -549,6 +558,7 @@ final class CanvasView: NSView, PaneContent {
     work?.cancel()
     work = nil
     displayed = nil
+    pendingEvents.removeAll()
     onPageTitleChanged?(nil)
     onPageTitleChanged = nil
     onBridgeCall = nil
@@ -566,8 +576,20 @@ final class CanvasView: NSView, PaneContent {
       return
     }
     latest = revision
+    pendingEvents.removeAll { $0.revision < revision }
     if loading { browser.cancelLoad() }
     fetchIfIdle()
+  }
+
+  func receive(_ event: CanvasPageEvent) {
+    guard !closed, let latest, event.revision >= latest else { return }
+    if let displayed, event.revision == displayed.revision {
+      if displayed.policy.scriptsEnabled && displayed.policy.bridgeEnabled {
+        browser.deliver(event)
+      }
+    } else if pendingEvents.count < Self.pendingEventLimit {
+      pendingEvents.append(event)
+    }
   }
 
   /// Discards the old page even when no window is ready to fetch its replacement.
@@ -608,6 +630,7 @@ final class CanvasView: NSView, PaneContent {
   private func invalidateDocument() {
     generation &+= 1
     displayed = nil
+    pendingEvents.removeAll()
     forwards = [:]
     released = [:]
     awaitingForward = nil
@@ -721,6 +744,12 @@ final class CanvasView: NSView, PaneContent {
     updateTitle(title(for: page))
     needsLayout = true
     guard isLatest(page.revision, generation: generation) else { return }
+    if page.policy.scriptsEnabled && page.policy.bridgeEnabled {
+      for event in pendingEvents where event.revision == page.revision {
+        browser.deliver(event)
+      }
+    }
+    pendingEvents.removeAll { $0.revision <= page.revision }
     let duration = started.duration(to: .now).components
     Core.info(
       "canvas.loaded",
@@ -1070,6 +1099,7 @@ final class CanvasView: NSView, PaneContent {
 
   private func failed(_ reason: String) {
     guard !closed else { return }
+    pendingEvents.removeAll()
     hideBrowser()
     setStrip(shown: false)
     errorLabel.stringValue = reason

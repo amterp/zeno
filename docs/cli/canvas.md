@@ -153,6 +153,23 @@ If a directory sync fails after the daemon replaces the document file, `write` e
 prints the daemon's durability message. The daemon rereads the file and publishes the revision
 it finds. Read the canvas before sending another write.
 
+## Sending events to HTML canvases
+
+```sh
+zeno canvas emit line --pane sage --data '{"text":"Build finished."}'
+zeno canvas emit finished
+```
+
+Use `--pane` with the canvas's callsign or ID, or omit it to target the one canvas this pane
+opened. `--data` takes a JSON value of up to 64 KiB and defaults to `null`. Use a name of 1 to
+128 UTF-8 bytes. Both the app and the canvas's daemon must support protocol 1.26 canvas events.
+The command refuses closed panes and panes without HTML documents.
+
+A successful command means an attached app accepted the event. The event leaves the document
+and its revision as they were. The app delivers it only to a page with `window.zeno`, under
+`canvas_policy = "unrestricted"`. If no app can accept the event, the command reports a refusal.
+If you ask without a window, the command resolves the canvas on the local daemon.
+
 ## URL canvases
 
 A URL canvas shows the page at an `http://` or `https://` URL: a dev server's preview, a
@@ -238,8 +255,8 @@ canvas shows next.
 
 An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.zeno` object, defined
 before the page's own scripts run. A page uses it to tell the agent that opened it what the person
-did there, or to run a plugin's action. No other canvas has it: not a Markdown, image or URL
-canvas, and not an HTML canvas under `"offline"` or `"no-scripts"`.
+did there, run a plugin's action, or listen for events. The bridge is exclusive to HTML documents
+shown under that policy.
 
 ```js
 window.zeno.info
@@ -247,6 +264,9 @@ window.zeno.info
 
 const { group, seq } = await window.zeno.post("Approved as written.");
 const { text, json } = await window.zeno.action("review.apply", { args: { choice: "ship" } });
+const stop = window.zeno.on("line", data => {
+  document.querySelector("pre").append(data.text + "\n");
+});
 ```
 
 `info` says which canvas the page is, and is frozen. `opener` is the callsign of the pane that
@@ -284,6 +304,16 @@ that starts `core.` is refused.
 
 The Promise resolves with `text`, what the action printed, and `json`, the data its handler
 returned, or `null`.
+
+`on(event, handler)` calls `handler(data)` for each matching event from `zeno canvas emit` or
+`zeno.canvas.emit`. Call the returned function to unsubscribe. A listener that throws or returns a
+rejected Promise is reported in the canvas's script errors. Other listeners still run.
+
+Register listeners in the page's startup scripts. The app can queue up to 32 events while a view
+loads the addressed revision and delivers them after the load. Events addressed to a previous
+revision are discarded when a write replaces it. A page with no listening view or handler at
+delivery time misses the event. An emit immediately after opening a canvas can arrive before
+the app has created its view. Reconnecting and reloading never replay events.
 
 Each canvas shares a burst of 40 calls across `post` and `action`, with room for 20 more calls per
 second. Zeno rejects calls over the limit before posting a message or running an action.

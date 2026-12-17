@@ -95,6 +95,9 @@ fn share_callsigns() {
 /// the shell's business, so every pane is sent and the shell decides.
 pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
     match notice {
+        Notice::CanvasEvent { pane, revision, name, data_json } => {
+            return emit_canvas_event(daemon, &pane, revision, name, data_json);
+        }
         Notice::RunCoreAction(asked) => {
             // Off the daemon's reader thread, which the action's own requests to this daemon
             // are answered on.
@@ -299,6 +302,22 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
             report(daemon, &change);
         }
     }
+}
+
+fn emit_canvas_event(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    revision: u64,
+    name: String,
+    data_json: String,
+) {
+    ffi::emit(&Event::new(event::Payload::CanvasEvent(crate::proto::CanvasEvent {
+        daemon_id: daemon.to_string(),
+        pane_id: pane.to_string(),
+        revision,
+        name,
+        data_json,
+    })));
 }
 
 fn canvas_change(daemon: &DaemonId, change: &Change) -> Option<Event> {

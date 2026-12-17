@@ -3314,6 +3314,7 @@ public enum Core {
     case .openURL: return "open_url"
     case .writeCanvas: return "write_canvas"
     case .readCanvas: return "read_canvas"
+    case .emitCanvas: return "emit_canvas"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
     case .reportCanvasScriptErrors: return "report_canvas_script_errors"
@@ -3687,6 +3688,14 @@ public enum Core {
       for window in windows(for: event) {
         (window as? CanvasWindow)?.apply(
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)
+      }
+    case .canvasEvent(let sent):
+      let pane = PaneKey(daemon: sent.daemonID, pane: sent.paneID)
+      let received = CanvasPageEvent(
+        revision: sent.revision, name: sent.name, dataJSON: sent.dataJson)
+      ZenoWindow.deliverToPendingCanvas(pane, event: received)
+      for window in windows(for: event) {
+        (window as? CanvasWindow)?.deliver(canvas: pane, event: received)
       }
     case .canvasStepRequested(let asked):
       // The event names no window: the pane is drawn by one, and only it has a page to step.

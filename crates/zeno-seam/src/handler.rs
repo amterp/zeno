@@ -490,6 +490,7 @@ fn route(
         }
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
+        request::Payload::EmitCanvas(asked) => emit_canvas(window, asked, from_pane),
         request::Payload::CanvasPage(page) => canvas_page(&page),
         request::Payload::CanvasBridgeCall(call) => canvas_bridge_call(call),
         request::Payload::ReportCanvasScriptErrors(report) => report_canvas_script_errors(report),
@@ -4619,6 +4620,16 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
         return Response::failure(format!("could not start forwarding the page: {error}"));
     }
     answer(true, String::new())
+}
+
+fn emit_canvas(window: WindowId, asked: proto::EmitCanvas, from: &str) -> Response {
+    let target = match canvas_target(window, &asked.daemon_id, &asked.pane_id, from) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
+    let sent = session::emit_canvas(&target.daemon, pane, asked.name, asked.data_json);
+    placed(sent.map(|()| Response::ok()), &target)
 }
 
 fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Response {

@@ -38,12 +38,16 @@ pub enum Delivered {
     /// An event arrived out of order, so the caller's picture is missing something. Nothing
     /// more is delivered until the caller subscribes again, and the snapshot that answers says
     /// where things stand.
-    Gap { expected: u64, got: u64 },
+    Gap {
+        expected: u64,
+        got: u64,
+    },
     /// One record of the daemon's own log, on a connection that asked to follow it.
     Log(proto::LogLine),
     /// A `core.` action a program asked the daemon for, on a connection that subscribed as
     /// running them.
     RunCoreAction(CoreActionAsked),
+    CanvasEvent(proto::CanvasEvent),
     /// The connection is over, for the reason given. Delivered once, including when this side
     /// ended it by dropping its [`Control`].
     Ended(String),
@@ -566,6 +570,7 @@ fn subscribe(attends: bool, runs_core_actions: bool) -> Service {
     session(session_request::Request::Subscribe(session_request::Subscribe {
         attends,
         runs_core_actions,
+        receives_canvas_events: runs_core_actions,
     }))
 }
 
@@ -681,6 +686,11 @@ fn read_messages(
             }
             Some(control_message::Message::LogLine(line)) => {
                 deliver(Delivered::Log(line), requests);
+            }
+            Some(control_message::Message::CanvasEvent(event)) => {
+                if matches!(order, Order::Next(_)) {
+                    deliver(Delivered::CanvasEvent(event), requests);
+                }
             }
             Some(control_message::Message::RunCoreAction(ask)) => {
                 let asked = CoreActionAsked { ask, answer_on: requests.clone() };

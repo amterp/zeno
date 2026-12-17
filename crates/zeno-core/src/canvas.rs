@@ -282,6 +282,19 @@ pub struct CanvasPage {
     pub policy: CanvasPolicy,
 }
 
+pub const MAX_EVENT_NAME_BYTES: usize = 128;
+pub const MAX_EVENT_DATA_BYTES: usize = 64 * 1024;
+
+pub fn validate_event(name: &str, data_json: &str) -> Result<serde_json::Value, &'static str> {
+    if name.is_empty() || name.len() > MAX_EVENT_NAME_BYTES {
+        return Err("a canvas event name must be 1 to 128 bytes");
+    }
+    if data_json.len() > MAX_EVENT_DATA_BYTES {
+        return Err("a canvas event's JSON data is at most 64 KiB");
+    }
+    serde_json::from_str(data_json).map_err(|_| "a canvas event needs a valid JSON value")
+}
+
 /// What a shell must enforce on the page it draws. Each field is a permission, and a shell that
 /// cannot enforce one that is false refuses to show the page.
 ///

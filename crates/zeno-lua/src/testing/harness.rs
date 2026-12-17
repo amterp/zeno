@@ -1196,6 +1196,10 @@ impl Harness {
             .collect()
     }
 
+    pub fn canvas_events(&self) -> Vec<Json> {
+        self.host.recorded().canvas_events.clone()
+    }
+
     pub fn records(&self) -> Vec<Json> {
         self.host
             .recorded()

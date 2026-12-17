@@ -507,6 +507,43 @@ fn an_ending_a_test_gives_is_checked_against_the_words_there_are() {
 }
 
 #[test]
+fn canvas_events_are_captured_offline_and_refuse_missing_or_non_html_panes() {
+    let plugin = r#"
+      zeno.action("push", { title = "Push", args = { pane = { type = "string" } } }, function(ctx)
+        local pane = ctx.args.pane
+        local sent, why = zeno.canvas.emit(pane, "line", { count = 1, text = "first", next = zeno.null })
+        if not sent then return why end
+        assert(zeno.canvas.emit(zeno.pane(pane), "end"))
+        assert(zeno.canvas.emit(pane, "flag", false))
+        local large, reason = zeno.canvas.emit(pane, "line", string.rep("x", 65536))
+        assert(large == nil and reason == "invalid")
+        local invalid = pcall(zeno.canvas.emit, pane, "line", function() end)
+        assert(not invalid)
+        return "sent"
+      end)
+    "#;
+    passes(
+        plugin,
+        r#"
+        t.case("capture HTML events", function()
+          local canvas = t.pane{ id = "c1", callsign = "heron", canvas = { kind = "html" } }
+          t.pane{ callsign = "paper", canvas = { kind = "markdown" } }
+          t.eq(t.run_action("push", { pane = "paper" }).stdout, "cannot")
+          t.eq(t.run_action("push", { pane = "heron" }).stdout, "sent")
+          t.close(canvas)
+          t.eq(t.run_action("push", { pane = "c1" }).stdout, "no_pane")
+          t.eq(t.canvas_events(), {
+            { pane = "c1", name = "line", data = { count = 1, text = "first", next = t.null } },
+            { pane = "c1", name = "end", data = t.null },
+            { pane = "c1", name = "flag", data = false },
+          })
+          t.expect_no_intent()
+        end)
+        "#,
+    );
+}
+
+#[test]
 fn t_finish_carries_pane_callsign_and_revision_details_and_validates_them() {
     let plugin = r#"
         zeno.action("spawn_and_write", { title = "Spawn", pane = "required" }, function(ctx)

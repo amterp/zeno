@@ -614,6 +614,10 @@ public final class ZenoWindow: NSObject {
     pendingCanvases[pane]?.canvas.resetDocument()
   }
 
+  static func deliverToPendingCanvas(_ pane: PaneKey, event: CanvasPageEvent) {
+    pendingCanvases[pane]?.canvas.receive(event)
+  }
+
   private func claimPendingCanvases() {
     for (pane, pending) in Self.pendingCanvases where pending.destination == name {
       guard let canvas = Self.takePendingCanvas(pane) else { continue }
@@ -1267,6 +1271,10 @@ extension ZenoWindow: CanvasWindow {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {
     guard surfaces.chrome(for: pane)?.content is CanvasView else { return }
     canvasPages.publish(pane: pane, revision: canvasRevision, reset: reset)
+  }
+
+  func deliver(canvas pane: PaneKey, event: CanvasPageEvent) {
+    surfaces.chrome(for: pane)?.canvas?.receive(event)
   }
 
   func step(canvas pane: PaneKey, _ step: CanvasStep) {

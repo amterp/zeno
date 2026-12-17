@@ -645,7 +645,7 @@ struct CanvasWebKitTests {
     #expect(
       info == """
         [{"callsign":"sage","opener":"otter","pane":"\(LoadedCanvas.pane.pane)","revision":1,\
-        "title":"Test results"},["info","post","action"],true,true]
+        "title":"Test results"},["info","on","post","action"],true,true]
         """)
 
     let kept = try await canvas.asPage(
@@ -1228,6 +1228,44 @@ struct CanvasWebKitTests {
     defer { canvas.close() }
     #expect(
       try await canvas.read("document.getElementById('above').textContent") == "visible above")
+  }
+
+  @Test("window.zeno delivers JSON, unsubscribes, and reports listener failures")
+  func canvasEventsReachJavaScript() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <p id="value"></p>
+        <script>
+          const value = document.getElementById("value");
+          const stop = window.zeno.on("update", data => {
+            value.textContent = JSON.stringify(data);
+            stop();
+          });
+          window.zeno.on("update", () => { throw new Error("listener failed"); });
+          window.zeno.on("update", () => Promise.reject(new Error("async listener failed")));
+          window.zeno.on("update", () => {
+            value.dataset.count = Number(value.dataset.count || 0) + 1;
+          });
+          window.zeno.on("other", () => { value.textContent = "wrong event"; });
+        </script>
+        """, row: .unrestricted)
+    defer { canvas.close() }
+
+    let data = #"{"text":"</script><script>throw Error('injected')</script>","value":null}"#
+    canvas.browser.deliver(.init(revision: 1, name: "update", dataJSON: data))
+    try await eventually("both listener errors and the following listener") {
+      let count = try? await canvas.read("document.getElementById('value').dataset.count")
+      return count == "1" && canvas.failures.all.count == 2
+    }
+    #expect(try await canvas.read("document.getElementById('value').textContent") == data)
+    #expect(canvas.failures.all.map(\.message).contains { $0.contains("listener failed") })
+    #expect(canvas.failures.all.map(\.message).contains { $0.contains("async listener failed") })
+
+    canvas.browser.deliver(.init(revision: 1, name: "update", dataJSON: "false"))
+    try await eventually("the remaining listener") {
+      (try? await canvas.read("document.getElementById('value').dataset.count")) == "2"
+    }
+    #expect(try await canvas.read("document.getElementById('value').textContent") == data)
   }
 
   @Test(

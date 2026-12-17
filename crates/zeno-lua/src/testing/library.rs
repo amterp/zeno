@@ -9,7 +9,7 @@ use zeno_core::diagnostics::poison;
 
 use super::harness::{Finishing, Harness, ending};
 use super::{CaseReport, SpawnFixtureEvent};
-use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::convert::{json_to_lua, json_to_lua_with_null, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{Clock, ExecResult, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
@@ -773,6 +773,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let pane = reference(lua, "t.pane_config", &pane)?;
             let settings = fields(lua, "t.pane_config", &settings)?;
             with(lua, &this, |harness| harness.pane_config(&pane, settings))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "canvas_events",
+        lua.create_function(move |lua, ()| {
+            let events = with(lua, &this, |harness| Ok(harness.canvas_events()))?;
+            json_to_lua_with_null(lua, &Json::Array(events), &Value::NULL)
         })?,
     )?;
 

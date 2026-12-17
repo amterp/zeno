@@ -632,6 +632,16 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
   }
 
+  func deliver(_ event: CanvasPageEvent) {
+    guard let webView, let displayed, displayed.version.revision == event.revision,
+      policy?.scriptsEnabled == true, policy?.bridgeEnabled == true
+    else { return }
+    webView.callAsyncJavaScript(
+      "globalThis.zenoCanvasReceive?.(token, name, dataJSON);",
+      arguments: ["token": displayed.token, "name": event.name, "dataJSON": event.dataJSON],
+      in: nil, in: .page, completionHandler: nil)
+  }
+
   func cancelLoad() {
     guard let load = takePending() else { return }
     tearDownWebView(load.webView)
@@ -872,6 +882,25 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         const rejected = Promise.reject.bind(Promise);
         const Failure = Error;
         const Misuse = TypeError;
+        const report = window.reportError.bind(window);
+        const resolved = Promise.resolve.bind(Promise);
+        const listeners = new Map();
+
+        function receive(document, event, dataJSON) {
+          if (document !== token) return;
+          const registered = listeners.get(event);
+          if (!registered) return;
+          const data = parse(dataJSON);
+          for (const entry of [...registered]) {
+            try {
+              const answer = apply(entry.handler, undefined, [data]);
+              apply(then, resolved(answer), [undefined, report]);
+            } catch (error) {
+              report(error);
+            }
+          }
+        }
+        defineProperty(window, "zenoCanvasReceive", {value: receive});
 
         // A refusal arrives as WebKit's own rejection, whose message is the sentence.
         function refused(why) {
@@ -890,6 +919,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
         const zeno = freeze({
           info: freeze(\(try literal(info))),
+          on(event, handler) {
+            if (typeof event !== "string" || !event || typeof handler !== "function")
+              throw new Misuse("on needs an event name and a function");
+            let registered = listeners.get(event);
+            if (!registered) {
+              registered = new Set();
+              listeners.set(event, registered);
+            }
+            const entry = {handler};
+            registered.add(entry);
+            return () => {
+              if (registered.delete(entry) && registered.size === 0) listeners.delete(event);
+            };
+          },
           post(body, options) {
             try {
               if (typeof body !== "string") throw new Misuse("the message must be a string");
