@@ -5,20 +5,29 @@
   "area": [
     "backend"
   ],
-  "column": "ideas",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IfZAJDv7",
+      "body": "2026-12-16: promoted to approved in next per owner direction (Group A).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797468391719
+    }
+  ],
   "created_at_millis": 1797365553217,
   "creator": "Alexander Terp",
   "description": "A Lua plugin that zooms a pane, resizes the window to 90% of the display and collapses the sidebar hits two gaps. Sidebar visibility is not on Lua's window record and cannot be set, so the plugin runs `core.toggle_sidebar` through `zeno.exec` (about 46 ms). And `tab.zoom`, `window.set_frame` and the toggle are three requests and three resizes in a row, with visible flicker between them.\n\n1. Compare the `core.*` window, tab, pane and chrome actions with `zeno.window`, `zeno.tab` and `zeno.pane`, and expose what is missing, starting with a readable and settable sidebar.\n2. A batch call (such as `zeno.workspace.batch`) that applies a list of changes in one daemon commit and one layout pass.\n\nRaised from tooling feedback a_3HtdqVVxa (2026-12-15).",
   "id": "a_3HyPrbYA0",
-  "position": "b12",
-  "provenance": "ai-proposed",
+  "position": "Zx",
+  "provenance": "approved",
   "related": [
     "a_3HyPixIKt"
   ],
   "title": "Audit Lua's workspace API against core actions, and apply several changes at once",
   "type": "feature",
-  "updated_at_millis": 1797365569250,
+  "updated_at_millis": 1797468391719,
   "history": [
-    {"field":"column","value":"ideas","at":1797365553217}
+    {"field":"column","value":"ideas","at":1797365553217},
+    {"field":"column","value":"next","at":1797468391087}
   ]
 }

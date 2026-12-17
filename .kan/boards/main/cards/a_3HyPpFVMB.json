@@ -5,20 +5,29 @@
   "area": [
     "shell"
   ],
-  "column": "ideas",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IfZ7j1kK",
+      "body": "2026-12-16 re-triage: second instance from tooling feedback a_3HqSxXjas (wanting notepad.toggle floating scratchpad reachable from any app via global hotkey). Promoted to approved in next per owner direction.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797468390116
+    }
+  ],
   "created_at_millis": 1797365551760,
   "creator": "Alexander Terp",
   "description": "Only `[quick_terminal] global_hotkey` registers a system-wide chord; `[keymap]` bindings fire only while Zeno has focus. A `[global_keymap]` could bind macOS-wide chords to any action, built-in or a plugin's, so a person could summon a pane or run a plugin from any app without Alfred or Karabiner. It could reuse the Carbon registration and the Problems reporting built for the quick terminal (`Sources/ZenoMac/QuickTerminalHotkey.swift`).\n\nRaised from tooling feedback a_3HqSxXjas (2026-12-15).",
   "id": "a_3HyPpFVMB",
-  "position": "b0y",
-  "provenance": "ai-proposed",
+  "position": "Zy",
+  "provenance": "approved",
   "related": [
     "a_3B65NpXLm"
   ],
   "title": "Global hotkeys that run any Zeno or plugin action",
   "type": "feature",
-  "updated_at_millis": 1797365569011,
+  "updated_at_millis": 1797468390627,
   "history": [
-    {"field":"column","value":"ideas","at":1797365551760}
+    {"field":"column","value":"ideas","at":1797365551760},
+    {"field":"column","value":"next","at":1797468390627}
   ]
 }

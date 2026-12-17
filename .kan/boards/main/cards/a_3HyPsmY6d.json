@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "ideas",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3IfZAbiTM",
+      "body": "2026-12-16: promoted to approved in next per owner direction (Group A).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797468391897
+    }
+  ],
   "created_at_millis": 1797365553947,
   "creator": "Alexander Terp",
   "description": "An HTML canvas can run a plugin's action through `window.zeno.action`, and `zeno canvas write` can replace its whole document, but a plugin has no way to send an open page an event. A live log tail built this way polls an action every second, and each poll writes five log lines (`plugin.exec.started`, `plugin.exec.ended`, `plugin.action`, `daemon.answered`, `daemon.request.answered`). A push channel, such as `window.zeno.on(...)` or a streaming action, would avoid both the polling and the rewrites.\n\nRaised from tooling feedback a_3Hx442dbf (2026-12-15).",
   "id": "a_3HyPsmY6d",
-  "position": "b14",
-  "provenance": "ai-proposed",
+  "position": "Zw",
+  "provenance": "approved",
   "title": "A plugin cannot push updates to an open HTML canvas",
   "type": "feature",
-  "updated_at_millis": 1797365553947,
+  "updated_at_millis": 1797468391897,
   "history": [
-    {"field":"column","value":"ideas","at":1797365553947}
+    {"field":"column","value":"ideas","at":1797365553947},
+    {"field":"column","value":"next","at":1797468391544}
   ]
 }
