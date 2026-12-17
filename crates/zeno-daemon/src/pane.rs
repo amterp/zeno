@@ -945,11 +945,15 @@ impl PaneIo {
         if let Some(progress) = progress {
             screen.set_progress(progress);
         }
+        if screen.program_status.watching_for_next_job() {
+            screen.program_status.observe_foreground(shell, self.foreground_group(), false);
+        }
         let before = screen.program_status.generation();
         let happened = self.output_locked(&mut screen, bytes);
         let status = &mut screen.program_status;
-        if status.generation() != before && status.has_active() {
-            status.observe_foreground(shell, self.foreground_group(), false);
+        if status.generation() != before && (status.has_active() || status.watching_for_next_job())
+        {
+            status.observe_active_output(shell, self.foreground_group());
         }
         happened
     }
@@ -1276,8 +1280,8 @@ pub(crate) struct TerminalPane {
     /// then worth saving as it goes.
     pub(crate) last_save: Option<LastSave>,
     pub(crate) turns: Turns,
-    /// A status the pane reader could still have in a report queued before it was seen.
-    pub(crate) seen_command: Option<proto::ProgramStatus>,
+    /// Statuses the pane reader could still have in a report queued before they were seen.
+    pub(crate) seen_statuses: Vec<proto::ProgramStatus>,
     pub(crate) wait_declared_at: Option<Moment>,
     pub(crate) helper_launch: HelperLaunch,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
@@ -1653,7 +1657,7 @@ impl Pane {
                 reaping,
                 last_save: None,
                 turns: watching.turns,
-                seen_command: None,
+                seen_statuses: Vec::new(),
                 wait_declared_at: None,
                 helper_launch,
                 session_name: SessionName::default(),
@@ -2223,13 +2227,14 @@ impl Reader {
         let now_ms = clock::now_ms();
         let mut screen = self.io.screen();
         let status = &mut screen.program_status;
+        status.has_agent = self.detection.has_agent();
         status.observe_foreground(self.process, foreground, drained);
+        if let Some(typed_ms) = typed_ms {
+            status.typed(typed_ms);
+        }
         status.command(|command| {
             if agent {
                 command.hide();
-            }
-            if let Some(typed_ms) = typed_ms {
-                command.typed(typed_ms);
             }
             if let Some(seen) = &seen {
                 command.foreground(seen, now_ms);

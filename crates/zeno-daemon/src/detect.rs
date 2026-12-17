@@ -875,6 +875,10 @@ impl Detection {
         self.detector.in_startup_grace()
     }
 
+    pub(crate) fn has_agent(&self) -> bool {
+        self.detector.agent().is_some()
+    }
+
     /// When the next tick is due.
     pub(crate) fn due(&self) -> Instant {
         self.due

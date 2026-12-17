@@ -64,12 +64,20 @@ fn program_status_api_shows_changes_and_handoff_keeps_records_live() {
     until_text(&mut control, "p1", "ready");
     let mut api = daemon.api();
     api.subscribe(&[api::Topic::Panes]);
-    write(
-        &daemon,
-        concat!(
-            "\\033]7501;state=working:app=ci:msg=UnVubmluZw\\007",
-            "\\033]7501;state=error:id=build/test:msg=RmFpbGVk\\007",
-            "\\033]7501;state=blocked:id=build/review:kind=permission:progress=25\\007",
+    let unpark = daemon.root().join("report-during-handoff");
+    let written = daemon.root().join("report-written");
+    assert!(std::process::Command::new("mkfifo").arg(&unpark).status().unwrap().success());
+    let initial = concat!(
+        "\\033]7501;state=working:app=ci:msg=UnVubmluZw\\007",
+        "\\033]7501;state=error:id=build/test:msg=RmFpbGVk\\007",
+        "\\033]7501;state=blocked:id=build/review:kind=permission:progress=25\\007",
+    );
+    daemon.type_into(
+        "p1",
+        &format!(
+            r#"printf '{initial}'; echo armed; read release < "{}"; printf '\033]7501;state=done:id=late\007'; echo written > "{}""#,
+            unpark.display(),
+            written.display(),
         ),
     );
     let event = api.event_matching("program status to reach the API", |event| {
@@ -91,17 +99,6 @@ fn program_status_api_shows_changes_and_handoff_keeps_records_live() {
     let recorded =
         [("", State::Working), ("build/test", State::Error), ("build/review", State::Blocked)];
     let before = records(&mut control, &recorded);
-    let unpark = daemon.root().join("report-during-handoff");
-    let written = daemon.root().join("report-written");
-    assert!(std::process::Command::new("mkfifo").arg(&unpark).status().unwrap().success());
-    daemon.type_into(
-        "p1",
-        &format!(
-            r#"echo armed; read release < "{}"; printf '\033]7501;state=done:id=late\007'; echo written > "{}""#,
-            unpark.display(),
-            written.display(),
-        ),
-    );
     until_text(&mut control, "p1", "armed");
     let replacing = daemon.start_replacing(None);
     daemon.paused();
@@ -118,24 +115,21 @@ fn program_status_api_shows_changes_and_handoff_keeps_records_live() {
     let snapshot = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
     assert_eq!(snapshot.panes[0].program_status[..3], pane.program_status);
 
-    write(&daemon, "\\033[?1049h\\033[!p\\033[?1049l\\033]7501;state=done:id=saved\\007");
-    records(
-        &mut control,
-        &[recorded[0], recorded[1], recorded[2], ("late", State::Done), ("saved", State::Done)],
+    write(
+        &daemon,
+        "\\033[?1049h\\033[!p\\033[?1049l\\033]7501;state=done:id=saved\\007\\033]133;A\\007",
     );
-    write(&daemon, "\\033]133;A\\007");
-    records(
-        &mut control,
-        &[("build/test", State::Error), ("late", State::Done), ("saved", State::Done)],
+    records(&mut control, &[("saved", State::Done)]);
+    write(
+        &daemon,
+        "\\033]7501;state=error:id=build/test:msg=RmFpbGVk\\007\\033]7501;state=working:id=build/test:progress=10\\007",
     );
-    write(&daemon, "\\033]7501;state=working:id=build/test:progress=10\\007");
-    let replaced = records(
-        &mut control,
-        &[("late", State::Done), ("saved", State::Done), ("build/test", State::Working)],
-    );
-    assert!(replaced[2].message.is_empty());
+    let replaced = records(&mut control, &[("build/test", State::Working)]);
+    assert!(replaced[0].message.is_empty());
     write(&daemon, "\\033]7501;state=clear:id=build\\007");
-    records(&mut control, &[("late", State::Done), ("saved", State::Done)]);
+    records(&mut control, &[]);
+    write(&daemon, "\\033]7501;state=working:id=build\\007");
+    records(&mut control, &[("build", State::Working)]);
     write(&daemon, "\\033c");
     records(&mut control, &[]);
 }
@@ -170,15 +164,14 @@ fn foreground_exit_clears_active_status_without_shell_integration() {
     until_text(&mut control, "p1", "ready>");
     daemon.type_into(
         "p1",
-        r#"/bin/dash -c 'printf "\033]7501;state=working\007\033]7501;state=done:id=saved\007\033]7501;state=error:id=failed\007"; read release'"#,
+        r#"/bin/dash -c 'printf "\033]7501;state=working\007\033]7501;state=done:id=earlier\007"; read release; printf "\033]7501;state=done:id=saved\007\033]7501;state=error:id=failed\007"'"#,
     );
     // The shell has no integration, so the daemon reads the command from the foreground too.
     records(
         &mut control,
         &[
             ("", State::Working),
-            ("saved", State::Done),
-            ("failed", State::Error),
+            ("earlier", State::Done),
             (proto::COMMAND_STATUS_ID, State::Working),
         ],
     );
@@ -209,12 +202,10 @@ fn program_status_evicts_the_least_recent_write_at_its_limit() {
     until_text(&mut control, "p1", "ready");
     daemon.type_into(
         "p1",
-        r#"i=0; while [ "$i" -lt 64 ]; do printf '\033]7501;state=done:id=%s\007' "$i"; i=$((i+1)); done"#,
+        r#"i=0; while [ "$i" -lt 64 ]; do printf '\033]7501;state=done:id=%s\007' "$i"; i=$((i+1)); done; printf '\033]7501;state=done:id=0\007\033]7501;state=done:id=64\007'"#,
     );
     let ids: Vec<String> = (0..64).map(|i| i.to_string()).collect();
     let expected: Vec<_> = ids.iter().map(|id| (id.as_str(), State::Done)).collect();
-    records(&mut control, &expected);
-    write(&daemon, "\\033]7501;state=done:id=0\\007\\033]7501;state=done:id=64\\007");
     let expected: Vec<_> =
         expected[2..].iter().copied().chain([("0", State::Done), ("64", State::Done)]).collect();
     records(&mut control, &expected);
@@ -233,6 +224,50 @@ fn done_after(control: &mut Control, seconds: u32) {
 
 fn finished_unseen(control: &mut Control) -> bool {
     snapshot(control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap().finished_unseen
+}
+
+const FINISHES: &str = concat!(
+    "\\033]7501;state=working:id=build\\007",
+    "\\033]7501;state=done:id=build\\007",
+    "\\033]7501;state=error:id=test\\007",
+    "\\033]7501;state=blocked:id=review\\007",
+);
+const REPORTED_FINISHES: &[(&str, State)] =
+    &[("build", State::Done), ("test", State::Error), ("review", State::Blocked)];
+
+#[test]
+fn seeing_or_typing_in_a_shell_clears_only_finished_program_reports() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    write(&daemon, FINISHES);
+    records(&mut control, REPORTED_FINISHES);
+
+    let seen = || {
+        pane(proto::pane_request::Request::Seen(proto::pane_request::Seen {
+            panes: vec!["p1".to_string()],
+        }))
+    };
+    expect(&mut control, seen(), proto::Outcome::Done);
+    records(&mut control, &[("review", State::Blocked)]);
+    expect(&mut control, seen(), proto::Outcome::AlreadySo);
+
+    write(&daemon, FINISHES);
+    records(&mut control, REPORTED_FINISHES);
+    daemon.type_into("p1", ":");
+    records(&mut control, &[("review", State::Blocked)]);
+}
+
+#[test]
+fn shell_command_start_clears_earlier_reports_before_reading_the_new_ones() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    write(&daemon, &format!("{FINISHES}\\033]133;C\\007\\033]7501;state=done:id=next\\007"));
+    records(
+        &mut control,
+        &[("review", State::Blocked), ("next", State::Done), (COMMAND, State::Working)],
+    );
 }
 
 #[test]
@@ -288,27 +323,27 @@ fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
     expect(&mut control, seen(), proto::Outcome::AlreadySo);
     records(&mut control, &[(COMMAND, State::Working)]);
 
-    write(&daemon, "\\033]133;D;2\\007\\033]7501;state=done:id=build\\007");
-    records(&mut control, &[("build", State::Done), (COMMAND, State::Error)]);
+    write(&daemon, "\\033]133;D;2\\007\\033]7501;state=working:id=build\\007");
+    records(&mut control, &[("build", State::Working), (COMMAND, State::Error)]);
     assert!(finished_unseen(&mut control));
     expect(&mut control, seen(), proto::Outcome::Done);
-    records(&mut control, &[("build", State::Done)]);
+    records(&mut control, &[("build", State::Working)]);
     assert!(!finished_unseen(&mut control));
 
     write(&daemon, "\\033]133;C\\007\\033]133;D;0\\007");
-    records(&mut control, &[("build", State::Done), (COMMAND, State::Done)]);
+    records(&mut control, &[(COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
 
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     let mut control = daemon.connect();
-    records(&mut control, &[("build", State::Done), (COMMAND, State::Done)]);
+    records(&mut control, &[(COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
     expect(&mut control, seen(), proto::Outcome::Done);
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     let mut control = daemon.connect();
-    records(&mut control, &[("build", State::Done)]);
+    records(&mut control, &[]);
     assert!(!finished_unseen(&mut control));
 }
 
@@ -376,6 +411,7 @@ fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
     assert!(finished_unseen(&mut control));
     daemon.type_into("p1", "true");
     records(&mut control, &[]);
+    assert!(!finished_unseen(&mut control));
 }
 
 /// A shell forks a copy of itself and the copy becomes the command, so a look at the foreground

@@ -8,7 +8,11 @@ use crate::command_status::{Command, CommandSettings};
 const MAX_RECORDS: usize = 64;
 
 pub(crate) fn finished_command(record: &ProgramStatus) -> bool {
-    record.is_command() && matches!(record.state(), State::Done | State::Error)
+    record.is_command() && completed(record)
+}
+
+pub(crate) fn finished_program(record: &ProgramStatus) -> bool {
+    !record.is_command() && completed(record)
 }
 
 /// Applies what the terminal rendered, including a plain shell command that ended unseen.
@@ -24,10 +28,14 @@ pub(crate) fn apply_to_pane(pane: &mut Pane, records: Vec<ProgramStatus>) -> boo
                 .map(|record| (record.state(), record.since_ms))
         };
         let next = command(&records);
-        if next != command(&pane.program_status) {
+        let before = command(&pane.program_status);
+        if next != before {
             match next {
                 Some((State::Done | State::Error, _)) => pane.finished_unseen = true,
                 Some((State::Working, _)) => pane.finished_unseen = false,
+                None if matches!(before, Some((State::Done | State::Error, _))) => {
+                    pane.finished_unseen = false;
+                }
                 _ => {}
             }
         }
@@ -110,6 +118,7 @@ pub(crate) struct Statuses {
     generation: u64,
     foreground_job: Option<i32>,
     command: Command,
+    pub(crate) has_agent: bool,
 }
 
 impl Statuses {
@@ -129,7 +138,7 @@ impl Statuses {
             .map_or_else(|| Command::restore_idle(shell_integrated), Command::restore);
         command.settle(settings);
         let statuses =
-            Self { records: records[start..].to_vec(), generation: 0, foreground_job, command };
+            Self { records: records[start..].to_vec(), foreground_job, command, ..Self::default() };
         *shown = statuses.records();
         statuses
     }
@@ -165,6 +174,10 @@ impl Statuses {
         self.command.wants_foreground()
     }
 
+    pub(crate) fn watching_for_next_job(&self) -> bool {
+        !self.has_agent && !self.shell_integrated() && self.records.iter().any(completed)
+    }
+
     pub(crate) fn foreground_job(&self) -> Option<i32> {
         self.foreground_job
     }
@@ -189,6 +202,8 @@ impl Statuses {
             Update::Shell(step) => {
                 if matches!(step, Shell::Prompt | Shell::CommandEnd { .. }) {
                     self.expire();
+                } else if !self.has_agent {
+                    self.retain(|record| !completed(record));
                 }
                 self.command(|command| command.shell(&step, clock::now_ms()));
             }
@@ -199,6 +214,20 @@ impl Statuses {
         self.records.iter().any(|record| !completed(record))
     }
 
+    pub(crate) fn typed(&mut self, input_ms: u64) {
+        self.command(|command| command.typed(input_ms));
+        if !self.has_agent {
+            self.retain(|record| !completed(record) || record.since_ms >= input_ms);
+        }
+    }
+
+    pub(crate) fn seen(&mut self, seen: &[ProgramStatus]) {
+        if let Some(command) = seen.iter().find(|record| record.is_command()) {
+            self.command(|current| current.seen(command));
+        }
+        self.retain(|record| !seen.contains(record));
+    }
+
     pub(crate) fn observe_foreground(
         &mut self,
         shell: Option<i32>,
@@ -207,9 +236,20 @@ impl Statuses {
     ) {
         let (Some(shell), Some(foreground)) = (shell, foreground) else { return };
         if foreground != shell {
+            if self.foreground_job != Some(foreground) && self.watching_for_next_job() {
+                self.retain(|record| !completed(record));
+            }
             self.foreground_job = Some(foreground);
         } else if drained && self.foreground_job.is_some() {
             self.expire();
+        }
+    }
+
+    pub(crate) fn observe_active_output(&mut self, shell: Option<i32>, foreground: Option<i32>) {
+        if let (Some(shell), Some(foreground)) = (shell, foreground)
+            && shell != foreground
+        {
+            self.foreground_job = Some(foreground);
         }
     }
 
@@ -249,4 +289,28 @@ impl Statuses {
 
 fn completed(record: &ProgramStatus) -> bool {
     matches!(record.state(), State::Done | State::Error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_foreground_job_clears_finishes_only_on_a_plain_shell() {
+        for has_agent in [false, true] {
+            let mut statuses = Statuses { has_agent, ..Statuses::default() };
+            let shell = Some(1);
+            let old_job = Some(2);
+            let next_job = Some(3);
+            let finished = ProgramStatus { state: State::Error.into(), ..ProgramStatus::default() };
+            statuses.observe_foreground(shell, old_job, false);
+            statuses.update(Update::Set(finished.clone()));
+            statuses.observe_foreground(shell, old_job, true);
+            assert_eq!(statuses.records().len(), 1);
+            statuses.observe_foreground(shell, shell, true);
+            assert_eq!(statuses.records().len(), 1);
+            statuses.observe_foreground(shell, next_job, false);
+            assert_eq!(statuses.records().len(), usize::from(has_agent));
+        }
+    }
 }

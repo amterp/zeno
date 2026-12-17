@@ -565,9 +565,11 @@ question a script printed is not mistaken for one Zeno detected. A shell pane sh
 and idle, with the last write breaking ties. A recognized harness can opt in to displaying its
 root report when neither a hook nor a screen rule supplies its state.
 
-A shell prompt or observed foreground command exit clears active records and keeps done and
-error. A full terminal reset clears all records. Live records carry over when a new daemon takes
-over the pane. `pane wait` uses detection state, as does automation that sends input to agents.
+A shell prompt or observed foreground command exit clears active records and keeps `done` and
+`error`. In a plain shell pane, focusing the pane, typing in it (including while a program
+is still running), or starting the next command clears those finished records. A full terminal
+reset clears all records. Live records carry over when a new daemon takes over the pane.
+`pane wait` uses detection state, as does automation that sends input to agents.
 Shell integration supplies the command boundaries for jobs that finish before the daemon samples
 their foreground process group. In a shell without integration, a program can send `clear`,
 `done`, or `error` before it exits to make its final state explicit.
@@ -580,7 +582,8 @@ foreground process instead. The command shows `working` while it runs. If it ran
 on any other, with the exit status as its message, and notifies you as a finished agent does. A
 quicker command, or one interrupted with Ctrl-C (exit 130), leaves nothing behind: the pane shows
 what it showed before the command, which on a pane nothing else reports for is `unknown`, to
-`pane wait` too. Typing in the pane or starting the next command clears a finished one. A command
+`pane wait` too. Focusing the pane, typing in it, or starting the next command clears a finished
+one. A command
 that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows,
 and nor does a program named in `[shell] ignore_commands`, matched by the first word of the
 command without its directory.

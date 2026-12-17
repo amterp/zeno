@@ -394,6 +394,7 @@ impl Session {
             resuming.shell_integrated,
             &self.settled.commands,
         );
+        screen.program_status.has_agent = record.harness.is_some();
         record.prompt_covered_by = None;
         if let Some(facts) = record.facts.as_mut() {
             facts::adopt_wait_sender(facts);
