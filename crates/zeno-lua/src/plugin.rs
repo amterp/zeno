@@ -2824,6 +2824,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                             ScriptErrorKind::Parse => "parse",
                             ScriptErrorKind::Exception => "exception",
                             ScriptErrorKind::Rejection => "rejection",
+                            ScriptErrorKind::Load => "load",
                         };
                         entry.set("kind", kind)?;
                         entry.set("message", error.message)?;

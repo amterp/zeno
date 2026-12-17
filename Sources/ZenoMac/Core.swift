@@ -499,6 +499,7 @@ public enum Core {
       case .parse: reported.kind = .parse
       case .exception: reported.kind = .exception
       case .rejection: reported.kind = .rejection
+      case .load: reported.kind = .load
       }
       reported.message = error.message
       reported.line = error.line

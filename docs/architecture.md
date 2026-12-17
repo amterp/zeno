@@ -1717,8 +1717,8 @@ with how the action ended. See the
 
 An HTML page's script errors travel the same three steps, and need no bridge: they are collected
 under every policy in which the page's scripts run. A user script in Zeno's own content world
-listens in the main frame for a script that did not parse, an uncaught exception and an
-unhandled rejection, and `WKCanvasBrowser.admitScriptError` applies the bridge's checks of
+listens in the main frame for a script that did not parse, an uncaught exception, an
+unhandled rejection and a `<script src>` that did not load, and `WKCanvasBrowser.admitScriptError` applies the bridge's checks of
 frame, origin and token. The canvas view draws a banner of its own above the page and sends
 every error so far as `ReportCanvasScriptErrors`, first when the page has loaded, with an empty
 list for a clean page. The core refuses that request from the command socket and checks in its

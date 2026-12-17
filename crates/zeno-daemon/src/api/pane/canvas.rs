@@ -254,6 +254,7 @@ fn public_script_errors(report: proto::CanvasScriptErrors) -> api::CanvasScriptE
                     Internal::Parse => Public::Parse,
                     Internal::Exception => Public::Exception,
                     Internal::Rejection => Public::Rejection,
+                    Internal::Load => Public::Load,
                 };
                 api::CanvasScriptError {
                     kind: kind.into(),

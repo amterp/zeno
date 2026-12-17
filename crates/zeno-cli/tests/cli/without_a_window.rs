@@ -2009,6 +2009,11 @@ fn a_windowless_canvas_read_prints_the_script_errors_a_window_reported() {
             error(Kind::Parse, "SyntaxError: Unexpected token '='", ""),
             error(Kind::Exception, "ReferenceError: Can't find variable: chart", ""),
             error(Kind::Rejection, "Error: no data", "https://example.com/app.js"),
+            error(
+                Kind::Load,
+                "could not load https://example.com/lib.js",
+                "https://example.com/lib.js",
+            ),
         ],
         true,
     );
@@ -2022,6 +2027,8 @@ fn a_windowless_canvas_read_prints_the_script_errors_a_window_reported() {
               "line": 1, "column": 13, "source": "" },
             { "kind": "rejection", "message": "Error: no data",
               "line": 1, "column": 13, "source": "https://example.com/app.js" },
+            { "kind": "load", "message": "could not load https://example.com/lib.js",
+              "line": 1, "column": 13, "source": "https://example.com/lib.js" },
         ])
     );
     assert_eq!(read["script_errors_truncated"], json!(true));

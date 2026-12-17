@@ -1752,6 +1752,7 @@ fn roster_script_errors(
                     Daemon::Parse => Kind::Parse,
                     Daemon::Exception => Kind::Exception,
                     Daemon::Rejection => Kind::Rejection,
+                    Daemon::Load => Kind::Load,
                     Daemon::Unspecified => Kind::Unspecified,
                 }
                 .into(),

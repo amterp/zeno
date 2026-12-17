@@ -49,6 +49,7 @@ pub fn encode_script_errors(errors: ScriptErrors) -> WireErrors {
                     ScriptErrorKind::Parse => WireErrorKind::Parse,
                     ScriptErrorKind::Exception => WireErrorKind::Exception,
                     ScriptErrorKind::Rejection => WireErrorKind::Rejection,
+                    ScriptErrorKind::Load => WireErrorKind::Load,
                 }
                 .into(),
                 message: error.message,
@@ -73,6 +74,7 @@ pub fn decode_script_errors(errors: WireErrors) -> ScriptErrors {
                 WireErrorKind::Parse => ScriptErrorKind::Parse,
                 WireErrorKind::Exception => ScriptErrorKind::Exception,
                 WireErrorKind::Rejection => ScriptErrorKind::Rejection,
+                WireErrorKind::Load => ScriptErrorKind::Load,
             };
             Some(ScriptError {
                 kind,

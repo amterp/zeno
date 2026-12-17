@@ -1970,6 +1970,8 @@ message CanvasScriptError {
     KIND_EXCEPTION = 2;
     // A rejected Promise nothing handled.
     KIND_REJECTION = 3;
+    // A `<script src>` that did not load: missing, a network error, or blocked by the policy.
+    KIND_LOAD = 4;
   }
   Kind kind = 1;
   // At most 1024 bytes.

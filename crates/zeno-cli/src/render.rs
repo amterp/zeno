@@ -474,6 +474,7 @@ fn script_error(error: &zeno_proto::CanvasScriptError) -> Value {
             Kind::Parse => "parse",
             Kind::Exception => "exception",
             Kind::Rejection => "rejection",
+            Kind::Load => "load",
             Kind::Unspecified => "unknown",
         },
         "message": error.message,

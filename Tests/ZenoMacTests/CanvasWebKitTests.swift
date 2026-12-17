@@ -930,6 +930,44 @@ struct CanvasWebKitTests {
   }
 
   @Test(
+    "a script file that is missing, or that an offline page may not fetch, is reported as a load",
+    arguments: [true, false])
+  func scriptLoadFailuresAreReported(unrestricted: Bool) async throws {
+    let row: LoadedCanvas.Row = unrestricted ? .unrestricted : .offline
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/lib.js"] = .init(
+      body: "document.documentElement.dataset.lib = 'ran';", type: "text/javascript")
+    let remote = "http://127.0.0.1:\(server.port)/lib.js"
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <script src="missing.js"></script>
+        <script src="/"></script>
+        <script src="\(remote)"></script>
+        <img src="missing.png">
+        <script>document.documentElement.dataset.done = "yes";</script>
+        """, row: row)
+    defer { canvas.close() }
+    try await eventually("the page to finish") {
+      (try? await canvas.read("document.documentElement.dataset.done")) == "yes"
+    }
+    let own = "zeno-canvas://\(LoadedCanvas.pane.pane)/"
+    let missing = own + "missing.js"
+    // The document's own URL is served once, so asked for again as a script it is not found.
+    let expected = unrestricted ? [missing, own] : [missing, own, remote]
+    try await eventually("each script that did not load to be reported") {
+      canvas.failures.all.count >= expected.count
+    }
+    #expect(
+      canvas.failures.all
+        == expected.map { .init(kind: .load, message: "could not load \($0)", source: $0) },
+      "only scripts, and only those that did not load")
+    let ran = try await canvas.read("document.documentElement.dataset.lib")
+    #expect(ran == (unrestricted ? "ran" : nil), "an offline page fetched nothing")
+  }
+
+  @Test(
     "a page that reopened its document still has its script errors reported",
     arguments: [true, false])
   func scriptErrorsAreReportedAfterReopening(unrestricted: Bool) async throws {

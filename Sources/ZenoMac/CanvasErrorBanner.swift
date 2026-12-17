@@ -10,6 +10,8 @@ struct CanvasScriptError: Equatable, Hashable, Sendable {
     case exception
     /// A rejected Promise nothing handled.
     case rejection
+    /// A `<script src>` that did not load.
+    case load
   }
 
   var kind: Kind

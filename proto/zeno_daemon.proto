@@ -1439,6 +1439,9 @@ message CanvasScriptError {
     KIND_EXCEPTION = 2;
     // A rejected Promise nothing handled.
     KIND_REJECTION = 3;
+    // Since 1.26. A `<script src>` that did not load: missing, a network error, or blocked by
+    // the canvas's policy. A daemon before 1.26 leaves it out.
+    KIND_LOAD = 4;
   }
   Kind kind = 1;
   // At most 1024 bytes: a longer one is cut.

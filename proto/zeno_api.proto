@@ -1048,6 +1048,9 @@ message CanvasScriptError {
     KIND_PARSE = 1;
     KIND_EXCEPTION = 2;
     KIND_REJECTION = 3;
+    // Since 0.14. A `<script src>` that did not load: missing, a network error, or blocked by
+    // the canvas's policy. `source` is its URL.
+    KIND_LOAD = 4;
   }
   Kind kind = 1;
   string message = 2;

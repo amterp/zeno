@@ -181,6 +181,8 @@ pub enum ScriptErrorKind {
     Exception,
     /// A rejected Promise nothing handled.
     Rejection,
+    /// A `<script src>` that did not load.
+    Load,
 }
 
 impl ScriptErrors {

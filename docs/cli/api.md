@@ -457,7 +457,8 @@ Since 0.13, an HTML canvas includes `script_errors` once a window reports on the
 An empty report means the page loaded without errors. A report holds up to 20 distinct errors in
 order and says whether more were dropped. A URL canvas returns the address stored in
 `document.body` as a string in `url`. Welcome advertises `pane.read_canvas.script_errors` and
-`pane.read_canvas.url`.
+`pane.read_canvas.url`. Since 0.14, an error's kind may be `KIND_LOAD`, a `<script src>` that
+did not load, with the script's URL as `source`.
 
 ### workspace.get
 

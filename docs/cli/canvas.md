@@ -112,8 +112,10 @@ An error thrown later, by a timer or a click, is added when it happens, so a lis
 after you read it. Each error has:
 
 - `kind`: `parse` for a script in the document that did not parse and so never ran,
-  `exception` for an exception nothing caught, or `rejection` for a rejected Promise nothing
-  handled. A script the page added to itself that does not parse is an `exception` whose
+  `exception` for an exception nothing caught, `rejection` for a rejected Promise nothing
+  handled, or `load` for a `<script src>` that did not load: a missing file, a network error,
+  or a script the canvas's policy blocks. A `load` error's `source` is the script's URL and its
+  `line` is 0. A script the page added to itself that does not parse is an `exception` whose
   message starts `SyntaxError`, because the web view reports it the way it reports
   `JSON.parse` failing.
 - `message`: the web view's message, cut to 1024 bytes. It is `Script error.`, with `line` 0,
@@ -126,8 +128,8 @@ after you read it. Each error has:
   or `<body>`, Zeno puts a head before it on line 1, so `column` is off on that line only.
 
 The list holds the first 20 different errors. When there were more, `"script_errors_truncated":
-true` is added. Not listed: an error inside a frame, a script file that failed to load, and
-anything on a URL canvas, whose page is somebody else's site.
+true` is added. Not listed: an error inside a frame, a stylesheet or image that failed to
+load, and anything on a URL canvas, whose page is somebody else's site.
 
 The pane shows the same errors to the person: a red line above the page with the count and
 the first message, which they can dismiss and which returns with the next document's errors.

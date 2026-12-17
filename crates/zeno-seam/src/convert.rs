@@ -474,6 +474,7 @@ pub(crate) fn script_errors(errors: zeno_core::canvas::ScriptErrors) -> proto::C
                     ScriptErrorKind::Parse => Kind::Parse,
                     ScriptErrorKind::Exception => Kind::Exception,
                     ScriptErrorKind::Rejection => Kind::Rejection,
+                    ScriptErrorKind::Load => Kind::Load,
                 }
                 .into(),
                 message: error.message,
@@ -501,6 +502,7 @@ pub(crate) fn reported_script_errors(
                 Kind::Parse => ScriptErrorKind::Parse,
                 Kind::Exception => ScriptErrorKind::Exception,
                 Kind::Rejection => ScriptErrorKind::Rejection,
+                Kind::Load => ScriptErrorKind::Load,
             };
             Some(ScriptError {
                 kind,

@@ -780,7 +780,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   /// What tells the shell of a script that failed in the page: one that did not parse, an
-  /// exception nothing caught, and a rejected Promise nothing handled. It runs in Zeno's own
+  /// exception nothing caught, a rejected Promise nothing handled, and a `<script src>` that did
+  /// not load. A script element's `error` does not bubble, so that one is heard while it is
+  /// captured on its way to the element. WebKit gives no reason for it: a missing file, a
+  /// network error and a load the policy blocks read alike. It runs in Zeno's own
   /// world after `documentScript`, whose token it sends, and only in the main frame: a frame is
   /// a document of its own.
   ///
@@ -802,7 +805,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       const here = location.href.split("#")[0];
 
       function send(kind, message, line, column, source) {
-        const from = typeof source === "string" && source.split("#")[0] !== here ? source : "";
+        // A script that did not load keeps its URL even when it is the document's own: it has
+        // no line in the document for an empty source to stand for.
+        const own = kind !== "load" && typeof source === "string" && source.split("#")[0] === here;
+        const from = typeof source === "string" && !own ? source : "";
         try {
           window.webkit.messageHandlers.\(scriptErrorMessage).postMessage({
             token: globalThis.zenoCanvasDocument,
@@ -834,6 +840,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         }
       }
 
+      function notLoaded(event) {
+        const script = event.target;
+        if (!event.isTrusted || !(script instanceof HTMLScriptElement) || !script.src) return;
+        send("load", "could not load " + script.src, 0, 0, script.src);
+      }
+
       function rejected(event) {
         const reason = event.reason;
         send("rejection", described(reason), reason?.line, reason?.column, reason?.sourceURL);
@@ -842,6 +854,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       // Adding a listener that is already there adds nothing, so this is safe to run again.
       function listen() {
         window.addEventListener("error", failed);
+        window.addEventListener("error", notLoaded, true);
         window.addEventListener("unhandledrejection", rejected);
       }
 
