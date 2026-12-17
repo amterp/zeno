@@ -156,6 +156,29 @@ struct DisplaysTests {
     #expect(reports.map { $0.reportDisplays.displays.map(\.id) } == [["laptop", "desk"]])
     #expect(Displays.current == [laptop, desk])
   }
+
+  @Test("a 120 Hz work-area burst does not report every tick or mark moves as system moves")
+  func aWorkAreaBurstDoesNotRearrangeWindows() {
+    let recorder = recorder()
+    Displays.take([laptop, desk], at: nil)
+    defer { Displays.take([], at: nil) }
+    let mark = recorder.requests.count
+    let start = Date(timeIntervalSince1970: 1_000)
+    for tick in 0..<240 {
+      let inset = CGFloat(tick % 70)
+      let laptopWithDock = Display(
+        id: laptop.id, name: laptop.name, frame: laptop.frame,
+        visibleFrame: laptop.visibleFrame.insetBy(dx: 0, dy: inset / 2),
+        scale: laptop.scale, primary: laptop.primary)
+      Displays.take([laptopWithDock, desk], at: start.addingTimeInterval(Double(tick) / 120))
+    }
+
+    let reports = recorder.sent(since: mark) {
+      if case .reportDisplays = $0.payload { true } else { false }
+    }
+    #expect(reports.isEmpty)
+    #expect(!Displays.rearranging(at: start.addingTimeInterval(2)))
+  }
 }
 
 private func read(_ rect: Zeno_WindowRect) -> NSRect {
