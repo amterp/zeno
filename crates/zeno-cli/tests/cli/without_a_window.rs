@@ -1297,7 +1297,7 @@ fn a_confirmed_return_does_not_count_a_slash_menu_as_submission() {
 
     let sent = here.zeno(&["pane", "send", "--pane", "p1", "/clear", "--enter", "--confirm"]);
     let complaint = refused_with(&sent, 4);
-    assert!(complaint.contains("still in the prompt"), "{complaint}");
+    assert!(complaint.contains("still holds a draft"), "{complaint}");
     let text = read_text(&mut control, "p1", 0, 0).text;
     assert!(text.contains("❯\u{a0}/clear") && text.contains("Start a new session"), "{text}");
 }

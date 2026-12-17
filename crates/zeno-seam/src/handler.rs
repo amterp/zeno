@@ -4902,9 +4902,14 @@ fn read_back_send(
              confirmation going missing, not the send."
         ));
     };
-    let confirmed = pane_text::after_sending(readback, pane.as_str(), &send.text, before, |rows| {
-        session::read_pane(&daemon, pane, Scope::Newest(rows)).map(|read| read.text)
-    });
+    let confirmed = pane_text::after_sending(
+        readback,
+        pane.as_str(),
+        &send.text,
+        before,
+        |rows| session::read_pane(&daemon, pane, Scope::Newest(rows)).map(|read| read.text),
+        || session::prompt_of(&daemon, pane),
+    );
     match confirmed {
         Ok(()) => Response::ok(),
         Err(pane_text::Unconfirmed::Refused(refusal)) => Response::failure(refusal),

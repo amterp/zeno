@@ -186,6 +186,7 @@ pub fn into_held_prompt(pane: &str, held: Option<&str>) -> Result<(), String> {
 #[derive(Debug, Clone, Copy)]
 pub struct Readback {
     confirm: bool,
+    enter: bool,
     key_pacing: Duration,
 }
 
@@ -193,7 +194,7 @@ impl Readback {
     pub fn for_send(confirm: bool, keys: usize, enter: bool) -> Readback {
         let writes = keys.min(MAX_SENT_KEYS) + usize::from(enter && keys > 0);
         let key_pacing = SEND_KEY_GAP * u32::try_from(writes).expect("the key count is bounded");
-        Readback { confirm, key_pacing }
+        Readback { confirm, enter, key_pacing }
     }
 
     fn keyed(self) -> bool {
@@ -213,7 +214,7 @@ impl Readback {
         now: impl Fn() -> Instant,
         sleep: impl Fn(Duration),
     ) -> Option<String> {
-        let keyed = self.keyed();
+        let settle = self.keyed() || (self.confirm && self.enter);
         let paced = now() + self.key_pacing;
         let redraw_deadline = paced + KEY_NO_REDRAW;
         let deadline = paced + CONFIRM_WITHIN;
@@ -225,14 +226,14 @@ impl Readback {
             let unreadable = match frame {
                 Ok(text) => {
                     let complete = complete(&text);
-                    if keyed && text != previous.as_deref().unwrap_or(before) {
+                    if settle && text != previous.as_deref().unwrap_or(before) {
                         previous = Some(text);
                         // An earlier key can redraw while later keys are still being paced.
                         changed_at = (observed_at >= paced).then_some(observed_at);
                     }
                     let settled_at =
                         changed_at.map_or(redraw_deadline, |last| last + KEY_REDRAW_QUIET);
-                    if complete && (!keyed || observed_at >= settled_at) {
+                    if complete && (!settle || observed_at >= settled_at) {
                         return None;
                     }
                     None
@@ -268,9 +269,9 @@ impl Readback {
 /// already there also counts as arrived once the pane changes and still shows it, which is as
 /// much as keys alone can prove. A pane that does not change still refuses it.
 ///
-/// **It answers arrival and not submission.** A pane draws the text whether it has been
-/// submitted or is sitting in an input box waiting for a Return, and nothing in a pane's
-/// rendered rows separates those.
+/// When a send includes text and Return, the agent's prompt is checked too. A visible draft
+/// can be the echo of a paste whose Return was ignored. Let redraws settle and require the
+/// draft to clear before confirming.
 ///
 /// **A pane that changed without showing the text is not a refusal.** A program that takes a
 /// line and redraws - Codex quitting to the shell on `/quit`, a slash command leaving its prompt
@@ -288,8 +289,17 @@ pub fn after_sending(
     sent: &str,
     before: &str,
     read: impl FnMut(u32) -> Result<String, String>,
+    prompt: impl Fn() -> Option<String>,
 ) -> Result<(), Unconfirmed> {
-    after_sending_with_clock(readback, pane, sent, before, read, Instant::now, std::thread::sleep)
+    after_sending_with_clock(
+        readback,
+        pane,
+        sent,
+        before,
+        read,
+        prompt,
+        (Instant::now, std::thread::sleep),
+    )
 }
 
 fn after_sending_with_clock(
@@ -298,8 +308,8 @@ fn after_sending_with_clock(
     sent: &str,
     before: &str,
     mut read: impl FnMut(u32) -> Result<String, String>,
-    now: impl Fn() -> Instant,
-    sleep: impl Fn(Duration),
+    prompt: impl Fn() -> Option<String>,
+    (now, sleep): (impl Fn() -> Instant, impl Fn(Duration)),
 ) -> Result<(), Unconfirmed> {
     if !readback.confirm {
         let _ = readback.observe(before, read, |_| true, now, sleep);
@@ -316,14 +326,25 @@ fn after_sending_with_clock(
     };
     let start = start_of(sent);
     let started_before = times_on(before, &start);
+    let verify_submission = readback.enter && !wanted.is_empty();
+    let not_submitted = || {
+        Unconfirmed::Unknown(format!(
+            "the prompt in pane {pane} still holds a draft, so Zeno could not confirm that \
+             Return submitted the text. Read the pane before pressing Return again. Do not \
+             resend the text, as that can add to the draft."
+        ))
+    };
     let mut confirmed = false;
     let mut changed = false;
+    let mut held = false;
     // Only the last read decides whether the text was cut short: a harness can draw the start
     // of a paste on its way in and then clear the whole of it on the Return.
     let mut started = false;
     let complete = |text: &str| {
-        if !confirmed {
-            confirmed = arrived(text);
+        if !confirmed || verify_submission {
+            let arrived = arrived(text);
+            held = verify_submission && arrived && prompt().is_some();
+            confirmed = arrived && !held;
             changed |= text != before;
             started = times_on(text, &start) > started_before;
         }
@@ -339,6 +360,9 @@ fn after_sending_with_clock(
              failed: {refusal}. Whatever was sent may well have arrived."
         )));
     }
+    if held {
+        return Err(not_submitted());
+    }
     // A command whose output scrolled the message past the last rows ran, and refusing it
     // invites running it twice. So the whole pane is read once before saying so, which costs
     // the history only on the path that has already waited out the second. Only for text that
@@ -347,7 +371,7 @@ fn after_sending_with_clock(
         && shown_before == 0
         && read(0).is_ok_and(|text| times_on(&text, &wanted) > 0)
     {
-        return Ok(());
+        return if verify_submission && prompt().is_some() { Err(not_submitted()) } else { Ok(()) };
     }
     Err(if wanted.is_empty() {
         Unconfirmed::Refused(format!(
@@ -419,7 +443,7 @@ pub fn send(
     text: &str,
     append: bool,
     readback: Readback,
-    prompt: impl FnOnce() -> Option<String>,
+    prompt: impl Fn() -> Option<String>,
     mut read: impl FnMut(u32) -> Result<String, String>,
     typed: impl FnOnce() -> Result<(), Unconfirmed>,
 ) -> Result<(), Unconfirmed> {
@@ -428,7 +452,7 @@ pub fn send(
     }
     let before = readback.before(&mut read);
     typed()?;
-    before.map_or(Ok(()), |before| after_sending(readback, pane, text, &before, read))
+    before.map_or(Ok(()), |before| after_sending(readback, pane, text, &before, read, prompt))
 }
 
 /// Why the read-back could not confirm a send, by what a caller should do next.
@@ -465,7 +489,7 @@ mod tests {
         into_held_prompt, send,
     };
 
-    const CONFIRM: Readback = Readback { confirm: true, key_pacing: Duration::ZERO };
+    const CONFIRM: Readback = Readback { confirm: true, enter: false, key_pacing: Duration::ZERO };
     const SELECTION: &str = "selected option 1";
 
     fn confirm(
@@ -474,7 +498,7 @@ mod tests {
         before: &str,
         read: impl FnMut(u32) -> Result<String, String>,
     ) -> Result<(), Unconfirmed> {
-        after_sending(CONFIRM, pane, sent, before, read)
+        after_sending(CONFIRM, pane, sent, before, read, || None)
     }
 
     fn key_wait<T: Into<String>>(
@@ -490,12 +514,15 @@ mod tests {
             "",
             SELECTION,
             |_| Ok(screen_at(elapsed.get()).into()),
-            || start + elapsed.get(),
-            |delay| {
-                let next = elapsed.get() + delay;
-                assert!(!delay.is_zero() && next <= Duration::from_secs(3));
-                elapsed.set(next);
-            },
+            || None,
+            (
+                || start + elapsed.get(),
+                |delay| {
+                    let next = elapsed.get() + delay;
+                    assert!(!delay.is_zero() && next <= Duration::from_secs(3));
+                    elapsed.set(next);
+                },
+            ),
         );
         assert_eq!(outcome, Ok(()));
         elapsed.get()
