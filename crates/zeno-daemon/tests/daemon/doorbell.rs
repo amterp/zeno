@@ -860,6 +860,36 @@ fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
     assert!(rung[1].contains("critic"), "{rung:?}");
 }
 
+#[test]
+fn a_later_wake_finds_a_ring_left_before_handoff() {
+    let mut agent = Agent::to_come();
+    agent.daemon.run_starting_agent_unpainted("p1");
+    agent.post("p1", "a brief");
+    agent.daemon.until_agent_drafted();
+    let let_go = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.retry_return_queued""#]), 0);
+    // Keep the prompt blank through the retry window so only the later wake can find the line.
+    agent.pass(ANSWER, PRESSES + 1);
+
+    agent.daemon.paint_agent();
+    agent.until_ring_shows();
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+
+    let posted = agent.posting_as("critic", "p1", "a review", false);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+    let found = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.logged(found, &[r#""event":"msg.ring.left_found""#]), 1);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("integrator"), "{rung:?}");
+    agent.until_painted();
+
+    agent.daemon.advance(ANSWER);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].contains("critic"), "{rung:?}");
+}
+
 /// `zeno pane new --run claude` and then a post to the pane it printed: the post comes before
 /// detection has found the agent, and is rung once it has and the agent is idle (MIP-4, section
 /// 14; Fencil: messaging-participant-identity-and-panes).
@@ -887,6 +917,21 @@ fn a_ring_typed_while_the_agent_starts_is_sent_by_a_later_return() {
     agent.daemon.advance(ANSWER);
     let rung = agent.until_rung(1);
     assert!(rung[0].starts_with(&format!("[zeno] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+}
+
+#[test]
+fn a_handoff_submits_an_unsent_ring_without_a_new_post() {
+    let mut agent = Agent::to_come();
+    agent.daemon.run_starting_agent("p1");
+    agent.post("p1", "a brief");
+    agent.until_ring_shows();
+
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+    agent.daemon.advance(ANSWER);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("integrator"), "{rung:?}");
 }
 
 /// A Return pressed again is a Return typed at the agent, under the ring's own guards, checked
@@ -2463,6 +2508,28 @@ fn a_ring_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
     agent.daemon.advance(QUIET);
     let rung = agent.until_rung(2);
     assert!(rung[0].contains("1 new"), "the old ring first: {rung:?}");
+}
+
+#[test]
+fn a_restart_rings_a_fresh_prompt_for_a_spent_unsent_wake() {
+    let mut agent = heedless(Agent::in_a_pane());
+    agent.reports_session("s-spent");
+    until_saved(&agent.daemon, "s-spent");
+    let mut logging = following(&agent.daemon);
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left_unsent""#]), 1);
+    assert!(agent.rung().is_empty());
+
+    stop(&mut agent.daemon, &mut agent.control);
+    agent.daemon.restart();
+    agent.control = agent.daemon.connect();
+    until_restored(&mut agent.control, 1);
+    agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("integrator"), "{rung:?}");
 }
 
 /// A post re-arms a spent left ring once: while its wake waits behind a prompt that keeps

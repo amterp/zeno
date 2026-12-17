@@ -300,6 +300,37 @@ fn a_restart_whose_agent_never_comes_back_stops_showing_its_session() {
     assert!(log.contains("its agent was restarted and did not come back"), "{log}");
 }
 
+#[test]
+fn a_handoff_keeps_a_pending_resume_until_its_original_deadline() {
+    let (mut daemon, _) = restarted_into_nothing("s-handoff");
+    let last_second = Duration::from_secs(1);
+    daemon.advance(crate::resume::RESUME_KEPT.saturating_sub(last_second));
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let mut control = daemon.connect();
+    assert_eq!(session_and_resume(&mut control), (Some("s-handoff".into()), true));
+
+    daemon.advance(last_second);
+    assert_eq!(session_and_resume(&mut control), (None, false));
+}
+
+#[test]
+fn a_resumed_agent_can_restart_again_after_a_handoff_without_reporting() {
+    let (mut daemon, _) = restarted_into_nothing("s-handoff");
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    daemon.run_agent_with_arguments("p1", "--model opus --resume s-handoff");
+    let mut control = daemon.connect();
+    assert_eq!(session_and_resume(&mut control), (Some("s-handoff".into()), true));
+
+    let asked = expect(&mut control, restart("p1", &[]), proto::Outcome::Done);
+    assert!(
+        restarted(&asked).typed.ends_with("--model' 'opus' '--resume' 's-handoff'"),
+        "{asked:?}"
+    );
+}
+
 /// The fake agent in `p1`, session reported, restarted with its program gone: the resume typed at
 /// the shell starts nothing, and the pane goes on showing the session it was restarted in.
 fn restarted_into_nothing(session: &str) -> (Daemon, Control) {
