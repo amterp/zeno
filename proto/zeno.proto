@@ -2718,12 +2718,15 @@ message Went {
 
 // Upgrades this app, as the Upgrade Zeno menu item and `zeno upgrade` both ask.
 //
-// Runs the shell's Startup.upgrade_command in a new tab on this machine's daemon, with the
-// keyboard following it, and answers Made with its pane. A pane, because the upgrade quits the
-// app that asked for it and the pane is the daemon's; this machine's daemon, because it is this
-// machine's app being upgraded, whichever machine the asking pane is on. A Failure carries
-// Startup.upgrade_refused when the shell found nothing to upgrade with.
-message UpgradeZeno {}
+// A Failure carries Startup.upgrade_refused. Otherwise, a CLI in a local pane may ask to run
+// the command itself. Other callers get a new tab on the local daemon and a Made answer.
+message UpgradeZeno {
+  bool run_in_calling_pane = 1;
+}
+
+message UpgradeCommand {
+  string command = 1;
+}
 
 // Takes the human out of a group, as `zeno msg leave --group G` from their own shell does,
 // asked of the daemon that listed it in GroupsChanged. Leaving is what closes a group for the
@@ -3069,6 +3072,7 @@ message Response {
     CopyModeResult copy_mode_result = 150;
     KeyboardMoves keyboard_moves = 151;
     FocusWaits focus_waits = 152;
+    UpgradeCommand upgrade_command = 153;
     OverlayLayout overlay_layout = 160;
   }
 

@@ -27,7 +27,7 @@ fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
     let line = format!("'{}' --yes", installer.display());
     open_window(&daemon, &line, "");
 
-    let made = match answer(request::Payload::UpgradeZeno(UpgradeZeno {})).payload {
+    let made = match answer(request::Payload::UpgradeZeno(UpgradeZeno::default())).payload {
         Some(response::Payload::Made(made)) => made,
         other => panic!("an upgrade answered {other:?}"),
     };
@@ -59,7 +59,7 @@ fn a_second_upgrade_runs_beside_the_first() {
 
     let mut made = Vec::new();
     for _ in 0..2 {
-        match answer(request::Payload::UpgradeZeno(UpgradeZeno {})).payload {
+        match answer(request::Payload::UpgradeZeno(UpgradeZeno::default())).payload {
             Some(response::Payload::Made(upgrade)) => made.push(upgrade.pane_id),
             other => panic!("an upgrade answered {other:?}"),
         }
@@ -81,7 +81,7 @@ fn an_upgrade_the_shell_refused_says_why_and_makes_nothing() {
     let why = "Zeno was not upgraded: this build does not carry the release installer.";
     open_window(&daemon, "", why);
 
-    let refused = answer(request::Payload::UpgradeZeno(UpgradeZeno {}));
+    let refused = answer(request::Payload::UpgradeZeno(UpgradeZeno::default()));
     assert_eq!(failure(&refused), why);
     assert_eq!(snapshot(&mut control).panes.len(), 1, "a pane was made anyway");
 }
@@ -97,7 +97,7 @@ fn an_upgrade_with_no_way_named_is_refused() {
     until_text(&mut control, "p1", "$");
     open_window(&daemon, "", "");
 
-    let refused = answer(request::Payload::UpgradeZeno(UpgradeZeno {}));
+    let refused = answer(request::Payload::UpgradeZeno(UpgradeZeno::default()));
     assert!(failure(&refused).contains("named no way to upgrade itself"), "{refused:?}");
     assert_eq!(snapshot(&mut control).panes.len(), 1, "a pane was made anyway");
 }

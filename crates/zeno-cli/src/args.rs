@@ -409,12 +409,9 @@ enum What {
     /// Stream the daemon API's pane snapshot and updates as one event per line
     Events,
 
-    /// Upgrade the Zeno app using its bundled release installer, in a tab of its own
+    /// Upgrade the Zeno app using its bundled release installer
     //
-    // Asked of the window rather than run here, because only the app knows whether it is the
-    // packaged release at `/Applications/Zeno.app` with its bundled installer, and a pane on a
-    // devenv means the app on this side of the ssh. The window prints the pane the upgrade runs
-    // in, as `tab new` does.
+    // The app decides whether its bundle can upgrade and which machine can run the installer.
     Upgrade,
 
     /// Put the window's keyboard on a pane, or step it somewhere
@@ -2665,7 +2662,11 @@ pub fn parse(
         What::Ui { command } => Asking::Ui(command.clone()),
         What::Forward { command } => forwarding(command, environment),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
-        What::Upgrade => send(request::Payload::UpgradeZeno(UpgradeZeno {})),
+        What::Upgrade => send(request::Payload::UpgradeZeno(UpgradeZeno {
+            run_in_calling_pane: environment
+                .get(environment::PANE_NAME)
+                .is_some_and(|pane| !pane.is_empty()),
+        })),
         // The window's verb among the daemon's: a conversation is shown in a window. No daemon
         // is named, which the core reads as this machine's: the human is homed here, and a group
         // kept elsewhere is followed here as `group@machine`.

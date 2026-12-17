@@ -699,7 +699,9 @@ fn route(
             session::overlays::begin_shell_action(window, None, &action)
         }
         request::Payload::FocusHistory(walk) => focus_history(window, walk.forward),
-        request::Payload::UpgradeZeno(_) => upgrade(window),
+        request::Payload::UpgradeZeno(asked) => {
+            upgrade(window, asked.run_in_calling_pane, from_pane)
+        }
         request::Payload::LeaveGroup(leave) => as_human_in(
             &leave.daemon_id,
             &leave.group,
@@ -3034,7 +3036,7 @@ const UPGRADE_TAB: &str = "⬆️ Upgrade Zeno";
 ///
 /// The tab carries the name and the pane does not: an earlier upgrade's pane outlives the app it
 /// upgraded, and a daemon refuses a pane a name another live pane holds, where tabs may share one.
-fn upgrade(window: WindowId) -> Response {
+fn upgrade(window: WindowId, run_in_calling_pane: bool, from_pane: &str) -> Response {
     let command = match session::startup::upgrade() {
         Upgrade::Run(command) => command,
         Upgrade::Refused(why) => return Response::failure(why),
@@ -3046,6 +3048,15 @@ fn upgrade(window: WindowId) -> Response {
             );
         }
     };
+    if run_in_calling_pane
+        && !from_pane.is_empty()
+        && session::daemon_holding(&PaneId::new(from_pane))
+            .is_some_and(|daemon| session::same_machine(None, &daemon))
+    {
+        return Response {
+            payload: Some(response::Payload::UpgradeCommand(proto::UpgradeCommand { command })),
+        };
+    }
     let Some(daemon) = session::first_local_daemon(window) else {
         return Response::failure(
             "Zeno was not upgraded: this window is attached to no daemon on this machine, and \

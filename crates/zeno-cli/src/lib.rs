@@ -560,6 +560,31 @@ fn run_command<W: Write>(
         return finish(from_the_daemon(&request, environment, json), json, out, errors);
     }
 
+    if let Some(zeno_proto::request::Payload::UpgradeZeno(upgrade)) = &request.payload
+        && upgrade.run_in_calling_pane
+    {
+        let answer = dial::ask_routed(&request, named.as_deref(), environment, dial::PATIENCE);
+        return match answer {
+            Ok((
+                _,
+                zeno_proto::Response {
+                    payload: Some(zeno_proto::response::Payload::UpgradeCommand(plan)),
+                },
+            )) => match run_installer(&plan.command, environment) {
+                Ok(code) => code,
+                Err(trouble) => report(&trouble, json, errors),
+            },
+            answer => finish(
+                answer.and_then(|(socket, response)| {
+                    answer_from(&response, json, environment, Some(&socket))
+                }),
+                json,
+                out,
+                errors,
+            ),
+        };
+    }
+
     // A question nobody narrowed, with more than one window listening. Naming no window is a
     // real problem for a write - `pane new` has to know which window it makes a pane in - and no
     // problem at all for a read, where "what is everything doing" wants all of them. Writes go
@@ -603,6 +628,18 @@ fn run_command<W: Write>(
 
     let rendered = ask_a_window(&request, named.as_deref(), environment, json, errors);
     finish(rendered, json, out, errors)
+}
+
+fn run_installer(command: &str, environment: &BTreeMap<String, String>) -> Result<i32, Trouble> {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", command])
+        .env_clear()
+        .envs(environment)
+        .status()
+        .map_err(|error| Trouble::Refused(format!("could not start the installer: {error}")))?;
+    Ok(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
 }
 
 /// Opens, reopens or closes a window, and answers what it printed under `--json`.

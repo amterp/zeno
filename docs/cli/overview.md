@@ -272,13 +272,17 @@ and which window holds a tab is a window's record.
 `zeno daemons` is about the machine, so it answers with no window too: the CLI reads the records
 under `~/.zeno/state/daemons/` and dials each socket itself, and then cannot say which daemons a
 window is using (`zeno docs window`, "The daemons on this machine").
-`zeno upgrade` needs the app to start its bundled installer.
+`zeno upgrade` needs the app to find its bundled installer.
 
 ## Upgrading
 
-`zeno upgrade` and **Upgrade zeno** in the app menu start the installer in a new tab on
-the Mac. The CLI prints the pane's callsign. Read the result in that pane. Running the command
-over SSH still upgrades the Mac, which updates the remote daemon when it reconnects.
+In a local Zeno pane, `zeno upgrade` runs the installer in the calling shell's environment and
+returns its exit status. Installer prompts and output appear in that pane or in the shell tool
+that ran the command.
+
+**Upgrade zeno** in the app menu and `zeno upgrade` from an SSH pane or outside Zeno start the
+installer in a new tab on the Mac. In those cases the CLI prints the new pane's callsign. After
+an upgrade, the app updates remote daemons when they reconnect.
 
 The installer needs `gh` signed in to GitHub with access to `amterp/zeno` and `rad` on the pane's
 `PATH`. It checks for a newer release only when you ask. If the installed version is current or
