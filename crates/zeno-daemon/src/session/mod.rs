@@ -286,7 +286,6 @@ impl Shared {
                     manifests_adopted: 0,
                     subscribers: Vec::new(),
                     overlay_features: HashMap::new(),
-                    remote_overlay_host: false,
                     overlays,
                     canvas_subscribers: HashSet::new(),
                     attending: HashSet::new(),
@@ -500,7 +499,6 @@ impl Deferred {
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about one daemon run")]
 pub(crate) struct Session {
     overlay_features: HashMap<u64, zeno_core::overlay::Features>,
-    remote_overlay_host: bool,
     overlays: Arc<Mutex<crate::overlays::Overlays>>,
     instance: u64,
     /// The last event's sequence number.
@@ -1184,8 +1182,6 @@ impl Session {
             .negotiate(zeno_core::overlay::Features::from_wire(&subscribe.overlay_features));
         self.overlay_features.insert(asker.id, features);
         if subscribe.runs_core_actions {
-            self.remote_overlay_host =
-                !subscribe.attends && self.workspace.is_none() && !self.attended();
             poison::lock(&self.overlays, "daemon.overlays").app_subscribed(asker.id, features);
         }
         let mut snapshot = self.snapshot();
@@ -1204,7 +1200,7 @@ impl Session {
     }
 
     pub(crate) fn overlay_scope(&self) -> zeno_core::overlay::Scope<'_> {
-        if !self.remote_overlay_host || self.workspace.is_some() || self.attended() {
+        if self.workspace.is_some() || self.attended() {
             zeno_core::overlay::Scope::Workstation
         } else {
             zeno_core::overlay::Scope::Remote { daemon: &self.identity }

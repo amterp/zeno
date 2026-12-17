@@ -195,6 +195,12 @@ fn overlay_features_and_requests_are_advertised_and_feedback_is_private_to_the_o
         (api::Outcome::Refused, api::Refusal::Invalid)
     );
 
+    let mut app = daemon.connect();
+    let subscribe = proto::session_request::Subscribe { attends: true, ..Default::default() };
+    assert_eq!(
+        app.ask(session(proto::session_request::Request::Subscribe(subscribe))).outcome(),
+        proto::Outcome::Done
+    );
     let card = api::OverlayCard { title: Some("Building".into()), ..Default::default() };
     let spec = api::OverlaySpec {
         window: Some("window-1".into()),

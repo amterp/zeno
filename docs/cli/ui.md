@@ -16,8 +16,9 @@ Use a spec like this to put a progress card in a window:
 ```
 
 Use `zeno window --json` to find window, tab, pane and daemon IDs. To attach to a pane header, use
-`"at": {"role": "pane.header", "daemon": "...", "pane": "...", "side": "above"}`. A daemon attached
-over SSH accepts pane targets it owns.
+`"at": {"role": "pane.header", "daemon": "...", "pane": "...", "side": "above"}`. A workstation daemon
+can address windows and tabs. Over SSH, or before a local app or saved workspace identifies the
+daemon as a workstation, it accepts only its own pane targets.
 
 The first JSON line contains `key`, `generation` and `handle`. Subsequent lines carry feedback
 such as `visible`, `suspended`, `button`, `dismissed` or `ended`. The command flushes each line as
