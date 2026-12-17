@@ -153,7 +153,7 @@ local function window_holds_practice_tab(s)
 end
 
 local function is_practice_window(s)
-  if not s or not s.window then return false end
+  if not s or not s.window or s.window_replaced then return false end
   local windows = zeno.windows()
   if #windows == 0 then return true end
   if not find_window(s.window) then return false end
@@ -516,9 +516,20 @@ zeno.on("intent.ended", function(e)
   end
 end)
 
+zeno.on("window.opened", function(e)
+  local s = zeno.store:get("tour")
+  if not s or s.window ~= e.window or s.window_replaced then return end
+  if type(s.practice_tabs) == "table" and #s.practice_tabs > 0
+      and not window_holds_practice_tab(s) then
+    s.window_replaced = true
+    zeno.store:set("tour", s)
+    pause()
+  end
+end)
+
 zeno.on("tab.opened", function(e)
   local s = zeno.store:get("tour")
-  if not s or s.window ~= e.window or not e.tab then return end
+  if not s or s.window ~= e.window or s.window_replaced or not e.tab then return end
   if type(s.practice_tabs) ~= "table" or #s.practice_tabs == 0 then return end
   if not window_holds_practice_tab(s) then return end
   if add_tab(s.practice_tabs, e.tab) then
@@ -527,12 +538,25 @@ zeno.on("tab.opened", function(e)
 end)
 
 zeno.on("tab.reordered", function(e)
-  if not generation then return end
   local s = zeno.store:get("tour")
-  if not s or not s.tab or s.recover or e.window == s.window then return end
+  if not s or not s.window then return end
+  if e.window == s.window then
+    if not s.window_replaced and type(s.practice_tabs) == "table" and #s.practice_tabs > 0
+        and window_holds_practice_tab(s) then
+      local changed = false
+      if type(e.tabs) == "table" then
+        for _, tab_id in ipairs(e.tabs) do
+          if add_tab(s.practice_tabs, tab_id) then changed = true end
+        end
+      end
+      if changed then zeno.store:set("tour", s) end
+    end
+    return
+  end
+  if not generation or not s.tab or s.recover then return end
   if not list_contains(e.tabs, s.tab) then return end
   local practice = find_window(s.window)
-  if practice and practice.open then
+  if practice and practice.open and not s.window_replaced then
     remember_window_tabs(s)
     s.recover = "tab_moved"
     s.need_tile_reason = nil
@@ -547,7 +571,14 @@ end)
 
 zeno.on("window.closed", function(e)
   local s = zeno.store:get("tour")
-  if s and s.window == e.window then pause() end
+  if s and s.window == e.window then
+    if type(s.practice_tabs) == "table" and #s.practice_tabs > 0
+        and not is_practice_window(s) then
+      s.window_replaced = true
+      zeno.store:set("tour", s)
+    end
+    pause()
+  end
 end)
 
 zeno.on("resync", pause)

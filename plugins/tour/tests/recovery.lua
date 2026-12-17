@@ -322,11 +322,18 @@ t.case("moved tab recovery still resumes genuine practice window but rejects reu
   t.eq(t.overlays()[1].spec.card.title, "Practice tab moved")
 
   -- Discard window-2 and reuse its name for a work window: resume refuses to touch it.
-  t.window_closed("window-2")
   t.workspace {
     windows = {
       { id = "window-1", tabs = { { id = "tab-work" }, { id = "tab-practice" } } },
-      { id = "window-2", tabs = { { id = "tab-work-reused" } } },
+    },
+    focused_window = "window-1",
+    focused_pane = pane,
+  }
+  t.window_closed("window-2")
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-work-reused" }, { id = "tab-practice" } } },
     },
     focused_window = "window-1",
     focused_pane = pane,
@@ -336,6 +343,38 @@ t.case("moved tab recovery still resumes genuine practice window but rejects reu
   t.eq(#t.overlays(), 0)
   assert(prompt.prompt, "expected unavailable-window prompt after name reuse")
   t.eq(t.answer_prompt("Leave tour", prompt).exit, 0)
+end)
+
+t.case("paused tour tracks tabs moved into practice window before practice tab leaves", function()
+  local pane = begin_at_step_one()
+  t.overlay_action("guide", "pause")
+  t.eq(#t.overlays(), 0)
+
+  -- While paused, an existing tab moves into window-2, then tab-practice moves out to window-1.
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice" }, { id = "tab-imported" } } },
+    },
+    focused_window = "window-2",
+    focused_pane = pane,
+  }
+  t.tab_reordered("window-2", { "tab-practice", "tab-imported" })
+
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" }, { id = "tab-practice" } } },
+      { id = "window-2", tabs = { { id = "tab-imported" } } },
+    },
+    focused_window = "window-1",
+    focused_pane = pane,
+  }
+  t.tab_reordered("window-1", { "tab-work", "tab-practice" })
+
+  -- Resume still recognizes window-2 as the practice window and offers Practice tab moved.
+  resume_ok()
+  t.eq(t.overlays()[1].spec.window, "window-2")
+  t.eq(t.overlays()[1].spec.card.title, "Practice tab moved")
 end)
 
 t.case("pending resume does not republish after resync or pause", function()
