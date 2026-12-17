@@ -121,7 +121,8 @@ pub const RUNTIME: Features = Features::NONE
     .with(Feature::Markdown)
     .with(Feature::Actions)
     .with(Feature::Emphasis)
-    .with(Feature::LinkPreviews);
+    .with(Feature::LinkPreviews)
+    .with(Feature::Observe);
 
 impl Features {
     pub const NONE: Features = Features(0);
@@ -272,8 +273,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn this_build_advertises_the_first_phase() {
-        assert_eq!(RUNTIME, Features::through(Phase::Overlays));
+    fn this_build_advertises_overlays_and_observe() {
+        assert_eq!(RUNTIME, Features::through(Phase::Overlays).with(Feature::Observe));
     }
 
     #[test]
