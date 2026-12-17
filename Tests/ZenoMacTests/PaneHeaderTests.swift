@@ -108,6 +108,43 @@ func testHeaderRow(
   #expect(view.shownPluginProgress == nil)
 }
 
+@Test("progress text updates leave header frames steady", arguments: [CGFloat(240), 520])
+@MainActor func progressTextDoesNotShiftHeader(width: CGFloat) throws {
+  let view = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+  func showProgress(_ text: String, percent: UInt32) {
+    let status = Zeno_PaneDecoration.with {
+      $0.kind = .status
+      $0.text = text
+      $0.progressPercent = percent
+    }
+    view.show(
+      testHeaderRow(
+        "p1", since: 60, press: 1, givenName: "Release build", context: 0.4, color: "cyan",
+        decorations: [status]))
+    view.layout()
+  }
+  func visibleFrames() -> [NSRect] {
+    view.subviews.filter { !$0.isHidden }.map(\.frame)
+  }
+
+  showProgress("Go", percent: 10)
+  let progress = try #require(view.subviews.compactMap { $0 as? NSProgressIndicator }.first)
+  #expect(progress.isHidden == (width == 240))
+  #expect(view.shownPluginStatus == "Go")
+  let shortFrames = visibleFrames()
+
+  let longStatus = "Building and signing the release for macOS and Linux"
+  showProgress(longStatus, percent: 50)
+  #expect(view.shownPluginStatus == longStatus)
+  #expect(view.shownPluginProgress == 50)
+  #expect(visibleFrames() == shortFrames)
+
+  showProgress("Done", percent: 100)
+  #expect(view.shownPluginStatus == "Done")
+  #expect(view.shownPluginProgress == 100)
+  #expect(visibleFrames() == shortFrames)
+}
+
 @MainActor
 @Test("a focused header retains its raised color under an attention tint")
 func focusedHeaderTintFollowsTheRaisedColor() throws {
