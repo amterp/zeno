@@ -7,6 +7,9 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Manifest {
+    /// Requests and entries the schema defines that the daemon does not serve yet: Welcome leaves
+    /// them out, and the daemon refuses the requests as unsupported.
+    pub unserved: Vec<String>,
     pub options: Vec<Feature>,
     pub fields: Vec<Feature>,
 }
@@ -23,6 +26,10 @@ pub struct Feature {
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
         toml::from_str(text)
+    }
+
+    pub fn serves(&self, name: &str) -> bool {
+        !self.unserved.iter().any(|unserved| unserved == name)
     }
 }
 

@@ -166,6 +166,7 @@ fn open(mut stream: UnixStream, shared: &Arc<Shared>) {
             instance: shared.instance,
             pid: std::process::id(),
             launch: LAUNCH.get().cloned().unwrap_or_default(),
+            overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
         }),
         Err(reason) => {
             log::warn(

@@ -615,6 +615,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CopyModeResult(_) => "a copy-mode step's outcome",
         response::Payload::KeyboardMoves(_) => "how often the keyboard was moved by hand",
         response::Payload::FocusWaits(_) => "a pane a focus would wait on its daemon to reach",
+        response::Payload::OverlayLayout(_) => "where a window's overlays go",
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::ContextMenuActions(_) => "the plugin actions for a context menu",
         response::Payload::PaneCapture(_) => "a pane's screen captured",

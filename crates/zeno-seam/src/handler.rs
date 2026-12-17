@@ -648,6 +648,11 @@ fn route(
                 by_hand: session::keyboard_moves_by_hand(),
             })),
         },
+        request::Payload::LayoutOverlays(_)
+        | request::Payload::OverlayResponse(_)
+        | request::Payload::ConfirmOverlayEffect(_) => {
+            Response::failure("this build of Zeno does not serve overlays")
+        }
         request::Payload::FocusHistory(walk) => focus_history(window, walk.forward),
         request::Payload::UpgradeZeno(_) => upgrade(window),
         request::Payload::LeaveGroup(leave) => as_human_in(
@@ -807,7 +812,10 @@ fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
             | request::Payload::KeyUp(_)
             | request::Payload::NotReopened(_)
             | request::Payload::CanvasBridgeCall(_)
-            | request::Payload::ReportCanvasScriptErrors(_) => true,
+            | request::Payload::ReportCanvasScriptErrors(_)
+            // A layout pass and a shell's confirmation are the window reporting, not the person.
+            | request::Payload::LayoutOverlays(_)
+            | request::Payload::ConfirmOverlayEffect(_) => true,
             request::Payload::CopyModeStep(step) => matches!(
                 step.kind,
                 Some(

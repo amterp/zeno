@@ -167,6 +167,9 @@ message Request {
     CopyModeStep copy_mode_step = 311;
     ReadKeyboardMoves read_keyboard_moves = 312;
     NotReopened not_reopened = 313;
+    LayoutOverlays layout_overlays = 320;
+    OverlayResponse overlay_response = 321;
+    ConfirmOverlayEffect confirm_overlay_effect = 322;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -3050,6 +3053,7 @@ message Response {
     CopyModeResult copy_mode_result = 150;
     KeyboardMoves keyboard_moves = 151;
     FocusWaits focus_waits = 152;
+    OverlayLayout overlay_layout = 160;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -4249,6 +4253,8 @@ message Event {
     GlobalHotkeySettings global_hotkey_settings = 172;
     WorkspaceChangeRefused workspace_change_refused = 230;
     CopyModeRequested copy_mode_requested = 240;
+    OverlaysChanged overlays_changed = 250;
+    OverlaySubmissionChanged overlay_submission_changed = 251;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -5567,4 +5573,372 @@ message BackendHealth {
 message PaneTypeable {
   string daemon_id = 2;
   string pane_id = 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Overlays
+//
+// Native cards plugins and clients publish, drawn over a window. The core merges what every
+// attached daemon publishes into one list per window (OverlaysChanged) and decides where each
+// card goes; the shell measures cards, says where each wanted target is visible and how much
+// room is left (LayoutOverlays), and draws the placements the core answers (OverlayLayout).
+// Rects and points are logical points in the window's own coordinates, origin at the top left.
+// No layout pass reaches a daemon or reads a terminal stream.
+
+// The overlays one window shows, sent whenever they change.
+message OverlaysChanged {
+  // Rises with each change. LayoutOverlays names the revision it measured.
+  uint64 revision = 1;
+  // The targets the shell reports geometry for, and no others.
+  repeated OverlayTarget targets = 2;
+  repeated OverlayCardView cards = 3;
+}
+
+// Something a card points at or sits inside.
+message OverlayTarget {
+  // Names the target in LayoutOverlays and in a card's placement.
+  string id = 1;
+  OverlayTargetRole role = 2;
+  string daemon_id = 3;
+  string pane_id = 4;
+  string tab_id = 5;
+  // TERMINAL_MATCH: the renderer's handle for one hover.
+  string match_handle = 6;
+}
+
+enum OverlayTargetRole {
+  OVERLAY_TARGET_ROLE_UNSPECIFIED = 0;
+  OVERLAY_TARGET_ROLE_PANE_HEADER = 1;
+  OVERLAY_TARGET_ROLE_PANE_BODY = 2;
+  OVERLAY_TARGET_ROLE_SIDEBAR_ROW = 3;
+  OVERLAY_TARGET_ROLE_TAB = 4;
+  OVERLAY_TARGET_ROLE_WINDOW_CHROME = 5;
+  OVERLAY_TARGET_ROLE_WINDOW_OMNI_BAR = 6;
+  OVERLAY_TARGET_ROLE_TERMINAL_MATCH = 7;
+  OVERLAY_TARGET_ROLE_WINDOW = 8;
+  OVERLAY_TARGET_ROLE_PANE = 9;
+}
+
+// One card as the shell draws it: content the core has already validated, parsed and labelled.
+message OverlayCardView {
+  // Unique in the window: the publishing daemon and the generation.
+  string id = 1;
+  string daemon_id = 2;
+  uint64 generation = 3;
+  // The OverlayTarget it points at or sits inside.
+  string target = 4;
+  oneof placement {
+    OverlayBeside beside = 5;
+    OverlayInside inside = 6;
+  }
+  OverlayCardEmphasis emphasis = 7;
+  // Who published it and on which machine, which the shell shows outside the card's own text.
+  string provenance = 8;
+  // Absent for emphasis alone.
+  optional OverlayCardContent content = 9;
+  // Whether this window answers it. Another window showing it draws it without its controls.
+  bool answerable = 10;
+  OverlayLayer layer = 11;
+  // Newer cards have higher numbers; within a layer the newest show first.
+  uint64 sequence = 12;
+  // Whether its observation still counts a person's action.
+  bool observing = 13;
+}
+
+message OverlayBeside {
+  OverlayCardSide side = 1;
+  double gap_pt = 2;
+}
+
+message OverlayInside {
+  OverlayCardPosition position = 1;
+  double inset_pt = 2;
+}
+
+enum OverlayCardSide {
+  OVERLAY_CARD_SIDE_UNSPECIFIED = 0;
+  OVERLAY_CARD_SIDE_AUTO = 1;
+  OVERLAY_CARD_SIDE_ABOVE = 2;
+  OVERLAY_CARD_SIDE_BELOW = 3;
+  OVERLAY_CARD_SIDE_LEFT = 4;
+  OVERLAY_CARD_SIDE_RIGHT = 5;
+}
+
+enum OverlayCardPosition {
+  OVERLAY_CARD_POSITION_UNSPECIFIED = 0;
+  OVERLAY_CARD_POSITION_TOP_LEFT = 1;
+  OVERLAY_CARD_POSITION_TOP_CENTER = 2;
+  OVERLAY_CARD_POSITION_TOP_RIGHT = 3;
+  OVERLAY_CARD_POSITION_CENTER_LEFT = 4;
+  OVERLAY_CARD_POSITION_CENTER = 5;
+  OVERLAY_CARD_POSITION_CENTER_RIGHT = 6;
+  OVERLAY_CARD_POSITION_BOTTOM_LEFT = 7;
+  OVERLAY_CARD_POSITION_BOTTOM_CENTER = 8;
+  OVERLAY_CARD_POSITION_BOTTOM_RIGHT = 9;
+}
+
+enum OverlayCardEmphasis {
+  OVERLAY_CARD_EMPHASIS_NONE = 0;
+  OVERLAY_CARD_EMPHASIS_RING = 1;
+  OVERLAY_CARD_EMPHASIS_SPOTLIGHT = 2;
+}
+
+// What reserves room first, highest first. A lower layer folds or suspends to make room for a
+// higher one.
+enum OverlayLayer {
+  OVERLAY_LAYER_UNSPECIFIED = 0;
+  // Sheets and picker controls.
+  OVERLAY_LAYER_SHEET = 1;
+  // A card whose editor holds the keyboard.
+  OVERLAY_LAYER_EDITOR = 2;
+  OVERLAY_LAYER_CRITICAL = 3;
+  OVERLAY_LAYER_PINNED_LINK = 4;
+  OVERLAY_LAYER_MESSAGES = 5;
+  OVERLAY_LAYER_GUIDE = 6;
+  OVERLAY_LAYER_HOVER = 7;
+  OVERLAY_LAYER_HUD = 8;
+}
+
+message OverlayCardContent {
+  string title = 1;
+  OverlayCardTone tone = 2;
+  // The current binding of the card's shortcut action, as the shell draws a binding.
+  string shortcut_label = 3;
+  // A text body arrives as one paragraph of plain runs.
+  repeated MarkdownBlock body = 4;
+  repeated OverlayCardButton actions = 5;
+  repeated OverlayCardChoice choices = 6;
+  optional OverlayCardComposer composer = 7;
+  string status = 8;
+  // The latest submission's state, while one is outstanding or failed.
+  optional OverlaySubmissionChanged submission = 9;
+}
+
+enum OverlayCardTone {
+  OVERLAY_CARD_TONE_NEUTRAL = 0;
+  OVERLAY_CARD_TONE_INFO = 1;
+  OVERLAY_CARD_TONE_SUCCESS = 2;
+  OVERLAY_CARD_TONE_WARNING = 3;
+  OVERLAY_CARD_TONE_ERROR = 4;
+  // Set only by the host, for a failure of Zeno's own.
+  OVERLAY_CARD_TONE_CRITICAL = 5;
+}
+
+message OverlayCardButton {
+  string id = 1;
+  string label = 2;
+}
+
+message OverlayCardChoice {
+  string id = 1;
+  string label = 2;
+  bool recommended = 3;
+}
+
+message OverlayCardComposer {
+  string placeholder = 1;
+  string submit = 2;
+}
+
+// Where things are in a window, measured after its layout, and what the shell's cards need.
+message LayoutOverlays {
+  // The OverlaysChanged revision measured.
+  uint64 revision = 1;
+  // Rises with each layout pass the shell starts. The core answers with it, and the shell
+  // discards an answer to an older pass.
+  uint64 layout_epoch = 2;
+  // The window's content area, clear of permanent chrome.
+  OverlayRect safe_rect = 3;
+  repeated OverlayTargetGeometry targets = 4;
+  // Room no plugin card may cover, by what holds it.
+  repeated OverlayReserved reserved = 5;
+  repeated OverlayMeasuredCard measured = 6;
+  double backing_scale = 7;
+  // The card whose editor holds the keyboard, which stays where it is.
+  string focused_card = 8;
+}
+
+message OverlayRect {
+  double x_pt = 1;
+  double y_pt = 2;
+  double width_pt = 3;
+  double height_pt = 4;
+}
+
+message OverlayPoint {
+  double x_pt = 1;
+  double y_pt = 2;
+}
+
+message OverlayTargetGeometry {
+  string id = 1;
+  OverlayVisibility visibility = 2;
+  // The visible part, after every clipping ancestor and any pane floating over it. Set only
+  // when VISIBLE or CLIPPED; a target that is not visible never has a rect, last-known or not.
+  optional OverlayRect visible_rect = 3;
+}
+
+enum OverlayVisibility {
+  OVERLAY_VISIBILITY_UNSPECIFIED = 0;
+  OVERLAY_VISIBILITY_VISIBLE = 1;
+  // Partly visible: visible_rect is the part that is.
+  OVERLAY_VISIBILITY_CLIPPED = 2;
+  // Under a sheet, a float or another window's content.
+  OVERLAY_VISIBILITY_COVERED = 3;
+  // A folded row, a hidden header, a zoomed-away pane.
+  OVERLAY_VISIBILITY_FOLDED = 4;
+  // In an inactive tab, or a sidebar the window hides.
+  OVERLAY_VISIBILITY_HIDDEN = 5;
+  // Not in this window at all.
+  OVERLAY_VISIBILITY_GONE = 6;
+}
+
+message OverlayReserved {
+  OverlayRect rect = 1;
+  OverlayLayer layer = 2;
+}
+
+message OverlayMeasuredCard {
+  string id = 1;
+  double width_pt = 2;
+  double height_pt = 3;
+}
+
+// Where every card of a revision goes.
+message OverlayLayout {
+  uint64 revision = 1;
+  uint64 layout_epoch = 2;
+  repeated OverlayPlacement placements = 3;
+  repeated OverlayFold folds = 4;
+  // At most one spotlight draws, below every card, leaving editors and alerts undimmed.
+  optional OverlaySpotlight spotlight = 5;
+}
+
+message OverlayPlacement {
+  string id = 1;
+  OverlayPresentation presentation = 2;
+  // Set when SHOWN.
+  optional OverlayRect rect = 3;
+  // An attached card's arrow, clamped to the straight part of the edge facing its target.
+  optional OverlayPoint arrow_tip = 4;
+  // The side chosen, never AUTO, for an attached card.
+  OverlayCardSide side = 5;
+  OverlayFallback fallback = 6;
+  // A ring's rect around the target's visible part.
+  optional OverlayRect ring = 7;
+  // SUSPENDED: why.
+  OverlayVisibility suspended_because = 8;
+}
+
+enum OverlayPresentation {
+  OVERLAY_PRESENTATION_UNSPECIFIED = 0;
+  OVERLAY_PRESENTATION_SHOWN = 1;
+  // Counted in its stack's fold.
+  OVERLAY_PRESENTATION_FOLDED = 2;
+  // Present, but not drawn and not crediting actions.
+  OVERLAY_PRESENTATION_SUSPENDED = 3;
+}
+
+// What the placement gave up from what was asked, so a run's log can say why.
+enum OverlayFallback {
+  OVERLAY_FALLBACK_NONE = 0;
+  // Another side than the one asked for.
+  OVERLAY_FALLBACK_FLIPPED = 1;
+  // Shrunk or moved to fit the safe area.
+  OVERLAY_FALLBACK_CLAMPED = 2;
+  OVERLAY_FALLBACK_FOLDED = 3;
+  OVERLAY_FALLBACK_SUSPENDED = 4;
+}
+
+// The count and Show button of a stack whose cards did not all fit.
+message OverlayFold {
+  string container = 1;
+  OverlayCardPosition position = 2;
+  OverlayRect rect = 3;
+  uint32 hidden = 4;
+}
+
+message OverlaySpotlight {
+  string card = 1;
+  // The undimmed area around the target.
+  OverlayRect cutout = 2;
+}
+
+// What the person did with a card, or what became of it in this window.
+message OverlayResponse {
+  uint64 revision = 1;
+  string card = 2;
+  uint64 generation = 3;
+  oneof response {
+    // An action button's id.
+    string button = 10;
+    OverlaySubmit submit = 11;
+    OverlayDismiss dismiss = 12;
+    OverlayPresented presented = 13;
+  }
+}
+
+// A choice, a nonblank note, or both. The shell mints the id, and reuses it only for an
+// explicit retry of the same content.
+message OverlaySubmit {
+  string submission = 1;
+  optional string choice = 2;
+  optional string text = 3;
+}
+
+message OverlayDismiss {}
+
+// Whether the card is now visible to the person, and if not, why.
+message OverlayPresented {
+  bool visible = 1;
+  OverlayVisibility because = 2;
+}
+
+// What became of a submission. The draft stays in the shell until it is delivered.
+message OverlaySubmissionChanged {
+  string card = 1;
+  uint64 generation = 2;
+  string submission = 3;
+  OverlaySubmissionState state = 4;
+  string reason = 5;
+}
+
+enum OverlaySubmissionState {
+  OVERLAY_SUBMISSION_STATE_UNSPECIFIED = 0;
+  OVERLAY_SUBMISSION_STATE_PENDING = 1;
+  OVERLAY_SUBMISSION_STATE_DELIVERED = 2;
+  OVERLAY_SUBMISSION_STATE_REFUSED = 3;
+  // It may have arrived. The shell offers an explicit retry under the same id.
+  OVERLAY_SUBMISSION_STATE_UNKNOWN = 4;
+  // The card's generation ended first. The shell offers to copy or discard the draft, and
+  // never sends it to a later generation.
+  OVERLAY_SUBMISSION_STATE_ORPHANED = 5;
+}
+
+// An effect only the shell can confirm, such as the omni bar presenting, for a person's
+// invocation the core tagged.
+message ConfirmOverlayEffect {
+  OverlayConfirmedEffect effect = 1;
+  string invocation = 2;
+}
+
+enum OverlayConfirmedEffect {
+  OVERLAY_CONFIRMED_EFFECT_UNSPECIFIED = 0;
+  OVERLAY_CONFIRMED_EFFECT_OMNI_BAR_OPENED = 1;
+}
+
+// Where a request a person made came from. Only these count as a person's for `observe`.
+enum HumanInput {
+  HUMAN_INPUT_UNSPECIFIED = 0;
+  HUMAN_INPUT_KEYBOARD = 1;
+  HUMAN_INPUT_MENU = 2;
+  HUMAN_INPUT_POINTER = 3;
+  HUMAN_INPUT_ACCESSIBILITY = 4;
+}
+
+// A person's invocation of an action, which an observing overlay can credit once the action's
+// effect is confirmed.
+message HumanInvocation {
+  string id = 1;
+  HumanInput input = 2;
 }

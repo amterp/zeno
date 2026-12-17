@@ -2,6 +2,12 @@
 # options in [[options]] and answer and event fields in [[fields]]. Each row has a fully
 # qualified field name, the minor that added it, and the entry in Welcome that covers it.
 # API 0.8 is the current floor.
+#
+# `unserved` names requests and entries the schema defines whose daemon side has not landed.
+# Welcome leaves them out and the daemon refuses the requests as unsupported, so a client never
+# finds them advertised and then refused. The change that serves one removes it here.
+
+unserved = ["ui.put_overlay", "ui.remove_overlay", "ui.respond", "ui.overlays"]
 
 [[fields]]
 field = "zeno.api.PaneDecoration.color"
@@ -157,7 +163,6 @@ entry = "pane.read_canvas.script_errors"
 field = "zeno.api.CanvasRead.url"
 minor = 13
 entry = "pane.read_canvas.url"
-
 [[fields]]
 field = "zeno.api.Group.participants"
 minor = 14
@@ -177,3 +182,18 @@ entry = "msg.participants"
 field = "zeno.api.WaitingPost.author_participant"
 minor = 14
 entry = "msg.participants"
+
+[[fields]]
+field = "zeno.api.DaemonMessage.overlay_feedback"
+minor = 14
+entry = "ui.overlays"
+
+[[fields]]
+field = "zeno.api.Answer.overlay_accepted"
+minor = 14
+entry = "ui.overlays"
+
+[[fields]]
+field = "zeno.api.Features.overlay_features"
+minor = 14
+entry = "ui.overlays"

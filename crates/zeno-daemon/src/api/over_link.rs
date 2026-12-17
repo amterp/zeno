@@ -635,7 +635,8 @@ fn feed(
                     ended.detail
                 )));
             }
-            None => {}
+            // Only a connection that published an overlay hears about it, and this one does not.
+            Some(api::daemon_message::Message::OverlayFeedback(_)) | None => {}
         }
     }
 }

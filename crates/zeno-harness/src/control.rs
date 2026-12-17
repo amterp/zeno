@@ -89,6 +89,10 @@ impl Control {
                 Some(control_message::Message::CanvasEvent(_)) => {
                     panic!("a canvas event arrived while waiting for request {id}")
                 }
+                Some(
+                    control_message::Message::Overlays(_)
+                    | control_message::Message::OverlayFeedback(_),
+                ) => panic!("an overlay message arrived while waiting for request {id}"),
                 None => panic!(
                     "request {id} was not answered within {PATIENCE:?}; {} events arrived",
                     events.len()
@@ -117,6 +121,10 @@ impl Control {
             Some(control_message::Message::CanvasEvent(_)) => {
                 panic!("expected a numbered event and got a canvas event")
             }
+            Some(
+                control_message::Message::Overlays(_)
+                | control_message::Message::OverlayFeedback(_),
+            ) => panic!("expected a numbered event and got an overlay message"),
             None => panic!("no event arrived within {PATIENCE:?}"),
         }
     }
@@ -137,7 +145,9 @@ impl Control {
                 }
                 control_message::Message::Event(_)
                 | control_message::Message::LogLine(_)
-                | control_message::Message::CanvasEvent(_) => {}
+                | control_message::Message::CanvasEvent(_)
+                | control_message::Message::Overlays(_)
+                | control_message::Message::OverlayFeedback(_) => {}
             }
         }
     }

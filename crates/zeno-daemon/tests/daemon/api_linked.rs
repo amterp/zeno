@@ -405,6 +405,7 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
         human_here: Some(true),
         home_claim_id: None,
         home_attended: false,
+        overlay_features: Vec::new(),
     };
     proto::connection::send(
         &mut link,

@@ -125,6 +125,8 @@ message Welcome {
   // token of its own and tells its daemon from another start's by it, where it cannot see a
   // pid: a daemon started through Launch Services is not its child.
   string launch = 6;
+  // Since 1.26. The overlay features this daemon serves its publishers and windows.
+  repeated OverlayFeature overlay_features = 7;
 }
 
 message HelloRefused {
@@ -147,6 +149,8 @@ message Request {
     TabRequest tab = 11;
     PaneRequest pane = 12;
     MsgRequest msg = 13;
+    // Since 1.26.
+    OverlayRequest overlay = 14;
   }
 }
 
@@ -2294,6 +2298,10 @@ message ControlMessage {
     RunCoreAction run_core_action = 43;
     // Since 1.26. Sent to canvas subscribers outside the numbered event stream.
     CanvasEvent canvas_event = 44;
+    // Since 1.26. Sent to a connection that follows overlays, numbered in a stream of its own.
+    OverlayStream overlays = 45;
+    // Since 1.26. Sent only to the connection that published the overlay it is about.
+    OverlayFeedback overlay_feedback = 46;
   }
 }
 
@@ -2424,6 +2432,12 @@ message Answer {
     QuickTerminalPane quick_terminal = 120;
     // Since 1.24.
     PluginDescription plugin_description = 121;
+    // Since 1.26.
+    OverlayAccepted overlay_accepted = 122;
+    // Since 1.26. Why a PutOverlay or RespondOverlay was refused.
+    OverlayRefused overlay_refused = 123;
+    // Since 1.26.
+    OverlayReceipt overlay_receipt = 124;
   }
 }
 
@@ -5613,6 +5627,9 @@ message VerbTry {
     string data_json = 2;
     // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
     string source = 3;
+    // Since 1.26. A human post made with `track_reply`, whose answer the plugin hears as
+    // `msg.answered` rather than `banner.answered`.
+    bool track_reply = 4;
   }
   // The names are the receiving machine's.
   message Ring {
@@ -5987,6 +6004,9 @@ message Introduce {
   // Since 1.20. Whether a window attends the sender. Between two coordinators claiming the home,
   // one a window attends takes precedence over a saved claim.
   bool home_attended = 5;
+  // Since 1.26. The overlay features the sender serves, `tracked_replies` among them: a sender
+  // refuses a tracked post `peer_too_old` before it would cross a hop that does not list it.
+  repeated OverlayFeature overlay_features = 6;
 }
 
 // Whether a window attends the sender, which could show the person a banner. The receiver reads it
@@ -6014,6 +6034,8 @@ message BannerAnswer {
   // `package:` and the package's repository. Empty when the banner was raised without it, and the
   // answer is then for whichever plugin of the name the machine runs.
   string source = 10;
+  // Since 1.26. The question was a tracked human post: the plugin hears `msg.answered`.
+  bool track_reply = 11;
 }
 
 // Asks for a page of answers, in order of group and then entry, after the one named. Both left
@@ -6167,6 +6189,8 @@ message PeerCall {
     optional string machine = 24;
     // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
     string source = 25;
+    // Since 1.26. As VerbTry.Raised's.
+    bool track_reply = 26;
   }
 
   message Forget {
@@ -6344,4 +6368,454 @@ message Caught {
   bool paused = 5;
   // Since 1.20. Numbers of older posts saved as immediate, before posts recorded delivery and override.
   repeated uint64 legacy_immediate_posts = 6;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Overlays
+//
+// Native cards a plugin or a client publishes, which a window places next to a control or inside
+// a window or pane. Since 1.26.
+//
+// The publishing daemon owns what is wanted. Each overlay belongs to its publisher's identity at
+// one epoch (a plugin's load, a client's connection), under a key the publisher chose, and every
+// accepted publication takes a new generation that is never reused. A window that follows a
+// daemon's overlays gets a snapshot and then ordered changes, numbered within the stream's epoch;
+// a window that sees a gap follows again. It reports what became visible and what the person did,
+// and the daemon tells the publisher. No window geometry ever reaches a daemon.
+//
+// The schema carries every phase's controls from the start, so a minor cannot say what works.
+// Each end advertises the OverlayFeature values it serves instead: a daemon in Welcome, a window
+// in FollowOverlays, a linked daemon in Introduce. An end refuses `peer_too_old` before sending
+// anything the other did not advertise, and an end that advertised nothing is sent nothing.
+
+// Since 1.26. One control or behavior an end serves.
+enum OverlayFeature {
+  OVERLAY_FEATURE_UNSPECIFIED = 0;
+  // Anchored and spatial placement, and plain text cards.
+  OVERLAY_FEATURE_PLACEMENT = 1;
+  // Stacks at a container position, with folding.
+  OVERLAY_FEATURE_STACKS = 2;
+  OVERLAY_FEATURE_EXPIRY = 3;
+  OVERLAY_FEATURE_MARKDOWN = 4;
+  OVERLAY_FEATURE_ACTIONS = 5;
+  OVERLAY_FEATURE_EMPHASIS = 6;
+  OVERLAY_FEATURE_LINK_PREVIEWS = 7;
+  OVERLAY_FEATURE_CHOICES = 8;
+  // A native multiline field, and submission outcomes.
+  OVERLAY_FEATURE_COMPOSER = 9;
+  // `track_reply` on a human post, and the answer delivered to the plugin that asked.
+  OVERLAY_FEATURE_TRACKED_REPLIES = 10;
+  // Confirmed human effects (`observe`).
+  OVERLAY_FEATURE_OBSERVE = 11;
+}
+
+// Since 1.26.
+message OverlayRequest {
+  oneof request {
+    // From a publisher, such as `zeno ui overlay`: the connection owns the overlay, and hears
+    // about it as ControlMessage.overlay_feedback until it closes, which removes it. Answered
+    // with overlay_accepted, or REFUSED with overlay_refused and the previous version intact.
+    PutOverlay put = 1;
+    // Answered DONE whether or not the key held anything.
+    RemoveOverlay remove = 2;
+    // A program holding an overlay's response handle presses one of its buttons. Answered
+    // DONE, ALREADY_SO for a response id already delivered, or REFUSED with overlay_refused.
+    RespondOverlay respond = 3;
+    // From a window: send this connection the daemon's overlays, as ControlMessage.overlays,
+    // until it closes. Answered DONE once the snapshot is queued.
+    FollowOverlays follow = 4;
+    // From a window that follows: what became of an overlay there, or what the person did with
+    // it. A submission is answered with overlay_receipt.
+    ReportOverlay report = 5;
+  }
+}
+
+// Since 1.26.
+message PutOverlay {
+  string key = 1;
+  OverlaySpec spec = 2;
+}
+
+// Since 1.26.
+message RemoveOverlay {
+  string key = 1;
+}
+
+// Since 1.26.
+message RespondOverlay {
+  // What overlay_accepted gave the publisher, which only it and those it shares it with hold.
+  string handle = 1;
+  uint64 generation = 2;
+  string button = 3;
+  // Chosen by the caller: a response repeated under the same id is delivered once.
+  string response = 4;
+}
+
+// Since 1.26.
+message FollowOverlays {
+  // What the window draws. It is sent only the overlays it can draw whole.
+  repeated OverlayFeature features = 1;
+  // Whether the app is in front, which makes it the first choice to answer interactive cards.
+  bool foreground = 2;
+}
+
+// Since 1.26.
+message ReportOverlay {
+  // The stream the window saw the overlay in. A report from an older stream is dropped.
+  uint64 stream_epoch = 1;
+  uint64 generation = 2;
+  oneof report {
+    OverlayVisible visible = 10;
+    OverlaySuspended suspended = 11;
+    OverlayButtonPressed button = 12;
+    OverlaySubmitted submitted = 13;
+    OverlayDismissed dismissed = 14;
+    OverlayApplied applied = 15;
+  }
+}
+
+// Since 1.26.
+message OverlayVisible {
+  string window = 1;
+  optional string tab = 2;
+}
+
+// Since 1.26.
+message OverlaySuspended {
+  OverlaySuspendReason reason = 1;
+}
+
+// Since 1.26.
+message OverlayButtonPressed {
+  string button = 1;
+}
+
+// Since 1.26. A choice, a nonblank note, or both, under an id the window minted. An explicit
+// retry of the same content reuses its id.
+message OverlaySubmitted {
+  string submission = 1;
+  optional string choice = 2;
+  optional string text = 3;
+}
+
+// Since 1.26.
+message OverlayDismissed {}
+
+// Since 1.26. A confirmed change a person made while the overlay could observe it.
+message OverlayApplied {
+  OverlayEffect effect = 1;
+  string invocation = 2;
+  OverlayPane subject = 3;
+}
+
+// Since 1.26.
+message OverlayPane {
+  string daemon = 1;
+  string pane = 2;
+}
+
+// Since 1.26. An overlay as its publisher asked for it. Enum fields left unspecified, and
+// optional fields left out, mean the publisher did not say.
+message OverlaySpec {
+  // Shown only in this window, and only while `tab` is its active tab when that is set too.
+  optional string window = 1;
+  optional string tab = 2;
+  OverlayAnchor at = 3;
+  OverlayEmphasis emphasis = 4;
+  OverlayEffect observe = 5;
+  optional OverlayCard card = 6;
+  optional uint64 ttl_ms = 7;
+}
+
+// Since 1.26. What the overlay points at or sits inside. An element role is placed beside its
+// target on `side`; `window` and `pane` are placed inside at `position`.
+message OverlayAnchor {
+  OverlayRole role = 1;
+  optional string daemon = 2;
+  optional string pane = 3;
+  optional string tab = 4;
+  // A live match handle only the renderer supplies, for one hover.
+  optional string handle = 5;
+  OverlaySide side = 6;
+  optional double gap_pt = 7;
+  OverlayPosition position = 8;
+  optional double inset_pt = 9;
+}
+
+// Since 1.26.
+enum OverlayRole {
+  OVERLAY_ROLE_UNSPECIFIED = 0;
+  OVERLAY_ROLE_PANE_HEADER = 1;
+  OVERLAY_ROLE_PANE_BODY = 2;
+  OVERLAY_ROLE_SIDEBAR_ROW = 3;
+  OVERLAY_ROLE_TAB = 4;
+  OVERLAY_ROLE_WINDOW_CHROME = 5;
+  OVERLAY_ROLE_WINDOW_OMNI_BAR = 6;
+  OVERLAY_ROLE_TERMINAL_MATCH = 7;
+  OVERLAY_ROLE_WINDOW = 8;
+  OVERLAY_ROLE_PANE = 9;
+}
+
+// Since 1.26.
+enum OverlaySide {
+  OVERLAY_SIDE_UNSPECIFIED = 0;
+  OVERLAY_SIDE_AUTO = 1;
+  OVERLAY_SIDE_ABOVE = 2;
+  OVERLAY_SIDE_BELOW = 3;
+  OVERLAY_SIDE_LEFT = 4;
+  OVERLAY_SIDE_RIGHT = 5;
+}
+
+// Since 1.26.
+enum OverlayPosition {
+  OVERLAY_POSITION_UNSPECIFIED = 0;
+  OVERLAY_POSITION_TOP_LEFT = 1;
+  OVERLAY_POSITION_TOP_CENTER = 2;
+  OVERLAY_POSITION_TOP_RIGHT = 3;
+  OVERLAY_POSITION_CENTER_LEFT = 4;
+  OVERLAY_POSITION_CENTER = 5;
+  OVERLAY_POSITION_CENTER_RIGHT = 6;
+  OVERLAY_POSITION_BOTTOM_LEFT = 7;
+  OVERLAY_POSITION_BOTTOM_CENTER = 8;
+  OVERLAY_POSITION_BOTTOM_RIGHT = 9;
+}
+
+// Since 1.26.
+enum OverlayEmphasis {
+  OVERLAY_EMPHASIS_UNSPECIFIED = 0;
+  OVERLAY_EMPHASIS_NONE = 1;
+  OVERLAY_EMPHASIS_RING = 2;
+  OVERLAY_EMPHASIS_SPOTLIGHT = 3;
+}
+
+// Since 1.26.
+enum OverlayEffect {
+  OVERLAY_EFFECT_UNSPECIFIED = 0;
+  OVERLAY_EFFECT_PANE_SPLIT_RIGHT = 1;
+  OVERLAY_EFFECT_PANE_SELECTED = 2;
+  OVERLAY_EFFECT_TAB_ZOOMED = 3;
+  OVERLAY_EFFECT_TAB_UNZOOMED = 4;
+  OVERLAY_EFFECT_OMNI_BAR_OPENED = 5;
+  OVERLAY_EFFECT_PANE_FLOATED = 6;
+  OVERLAY_EFFECT_TAB_CREATED = 7;
+}
+
+// Since 1.26. Only the host labels a failure critical, so no tone here says it.
+enum OverlayTone {
+  OVERLAY_TONE_UNSPECIFIED = 0;
+  OVERLAY_TONE_NEUTRAL = 1;
+  OVERLAY_TONE_INFO = 2;
+  OVERLAY_TONE_SUCCESS = 3;
+  OVERLAY_TONE_WARNING = 4;
+  OVERLAY_TONE_ERROR = 5;
+}
+
+// Since 1.26.
+message OverlayCard {
+  optional string title = 1;
+  OverlayTone tone = 2;
+  // An action id such as `core.split_right`, whose current binding the window shows.
+  optional string shortcut = 3;
+  optional OverlayBody body = 4;
+  repeated OverlayButton actions = 5;
+  repeated OverlayChoice choices = 6;
+  optional OverlayComposer composer = 7;
+  optional string status = 8;
+}
+
+// Since 1.26.
+message OverlayBody {
+  oneof content {
+    string text = 1;
+    string markdown = 2;
+  }
+}
+
+// Since 1.26.
+message OverlayButton {
+  string id = 1;
+  string label = 2;
+}
+
+// Since 1.26.
+message OverlayChoice {
+  string id = 1;
+  string label = 2;
+  bool recommended = 3;
+}
+
+// Since 1.26.
+message OverlayComposer {
+  optional string placeholder = 1;
+  optional string submit = 2;
+}
+
+// Since 1.26. Answers a PutOverlay.
+message OverlayAccepted {
+  string key = 1;
+  uint64 generation = 2;
+  // The capability to press the overlay's buttons as a script (RespondOverlay). Never logged.
+  string handle = 3;
+}
+
+// Since 1.26. Nothing was published; a previous version stands.
+message OverlayRefused {
+  OverlayRejection rejection = 1;
+}
+
+// Since 1.26.
+enum OverlayRejection {
+  OVERLAY_REJECTION_UNSPECIFIED = 0;
+  OVERLAY_REJECTION_INVALID = 1;
+  OVERLAY_REJECTION_WRONG_SCOPE = 2;
+  // The key holds a card that is taking an answer.
+  OVERLAY_REJECTION_BUSY = 3;
+  OVERLAY_REJECTION_LIMIT = 4;
+  // An end the overlay would cross to does not serve something it needs.
+  OVERLAY_REJECTION_PEER_TOO_OLD = 5;
+  // This daemon does not serve something it needs.
+  OVERLAY_REJECTION_UNSUPPORTED = 6;
+  // A newer load or connection of the publisher replaced this one, or the generation ended.
+  OVERLAY_REJECTION_STALE = 7;
+}
+
+// Since 1.26. What became of a submission. Delivered means the publisher's handler received it,
+// not that the publisher finished its work.
+message OverlayReceipt {
+  string submission = 1;
+  OverlayDelivery delivery = 2;
+  string reason = 3;
+}
+
+// Since 1.26.
+enum OverlayDelivery {
+  OVERLAY_DELIVERY_UNSPECIFIED = 0;
+  OVERLAY_DELIVERY_PENDING = 1;
+  OVERLAY_DELIVERY_DELIVERED = 2;
+  OVERLAY_DELIVERY_REFUSED = 3;
+  // It may have reached the handler; the window offers an explicit retry under the same id.
+  OVERLAY_DELIVERY_UNKNOWN = 4;
+}
+
+// Since 1.26. One change to the overlays a window follows, outside the numbered event stream.
+message OverlayStream {
+  // Names this stream. A window that follows again gets a new epoch, starting with a snapshot.
+  uint64 stream_epoch = 1;
+  // 1 for the snapshot, then one more for each change. A window that sees a gap hides this
+  // daemon's overlays and follows again.
+  uint64 sequence = 2;
+  oneof change {
+    OverlaySnapshot snapshot = 10;
+    OverlayPublication upsert = 11;
+    OverlayWithdrawn withdrawn = 12;
+  }
+}
+
+// Since 1.26.
+message OverlaySnapshot {
+  repeated OverlayPublication publications = 1;
+}
+
+// Since 1.26. An upsert replaces whatever the window holds for the same publisher and key.
+message OverlayPublication {
+  string key = 1;
+  uint64 generation = 2;
+  OverlayPublisher publisher = 3;
+  OverlaySpec spec = 4;
+  // Whether this window may answer it. Only one window answers an interactive generation.
+  bool answerable = 5;
+}
+
+// Since 1.26. Who published an overlay, which the window shows as its provenance.
+message OverlayPublisher {
+  oneof identity {
+    OverlayPlugin plugin = 1;
+    // A CLI or API client, by the name it gave.
+    string client = 2;
+  }
+  uint64 epoch = 3;
+}
+
+// Since 1.26.
+message OverlayPlugin {
+  string name = 1;
+  // `builtin`, `local`, `user`, or `package:` and the package's repository.
+  string source = 2;
+}
+
+// Since 1.26.
+message OverlayWithdrawn {
+  uint64 generation = 1;
+  OverlayEndReason reason = 2;
+}
+
+// Since 1.26. What a publisher hears about one of its overlays, on the connection that
+// published it. Fields a signal does not carry are left empty.
+message OverlayFeedback {
+  // Empty for RESYNC.
+  string key = 1;
+  uint64 generation = 2;
+  OverlaySignal signal = 3;
+  // VISIBLE.
+  string window = 4;
+  optional string tab = 5;
+  // SUSPENDED.
+  OverlaySuspendReason suspend_reason = 6;
+  // ENDED.
+  OverlayEndReason end_reason = 7;
+  // APPLIED.
+  OverlayEffect effect = 8;
+  string invocation = 9;
+  OverlayPane subject = 10;
+  // BUTTON.
+  string button = 11;
+  OverlayOrigin origin = 12;
+  // SUBMITTED.
+  string submission = 13;
+  optional string choice = 14;
+  optional string text = 15;
+}
+
+// Since 1.26.
+enum OverlaySignal {
+  OVERLAY_SIGNAL_UNSPECIFIED = 0;
+  OVERLAY_SIGNAL_VISIBLE = 1;
+  OVERLAY_SIGNAL_SUSPENDED = 2;
+  OVERLAY_SIGNAL_APPLIED = 3;
+  OVERLAY_SIGNAL_BUTTON = 4;
+  OVERLAY_SIGNAL_SUBMITTED = 5;
+  // The person closed it. The generation is over.
+  OVERLAY_SIGNAL_DISMISSED = 6;
+  // The generation is over.
+  OVERLAY_SIGNAL_ENDED = 7;
+  // Feedback may have been lost: re-read state and resume explicitly.
+  OVERLAY_SIGNAL_RESYNC = 8;
+}
+
+// Since 1.26.
+enum OverlaySuspendReason {
+  OVERLAY_SUSPEND_REASON_UNSPECIFIED = 0;
+  OVERLAY_SUSPEND_REASON_COVERED = 1;
+  OVERLAY_SUSPEND_REASON_FOLDED = 2;
+  OVERLAY_SUSPEND_REASON_HIDDEN = 3;
+}
+
+// Since 1.26.
+enum OverlayEndReason {
+  OVERLAY_END_REASON_UNSPECIFIED = 0;
+  OVERLAY_END_REASON_TARGET_GONE = 1;
+  OVERLAY_END_REASON_WINDOW_CLOSED = 2;
+  OVERLAY_END_REASON_NEEDS_WINDOW = 3;
+  OVERLAY_END_REASON_EXPIRED = 4;
+  OVERLAY_END_REASON_REPLACED = 5;
+  OVERLAY_END_REASON_REMOVED = 6;
+}
+
+// Since 1.26. Who pressed a button.
+enum OverlayOrigin {
+  OVERLAY_ORIGIN_UNSPECIFIED = 0;
+  // A person at a window.
+  OVERLAY_ORIGIN_WINDOW = 1;
+  // A program holding the response handle.
+  OVERLAY_ORIGIN_SCRIPT = 2;
 }

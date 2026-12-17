@@ -100,6 +100,7 @@ fn validate_entries(
     rows: &[Feature],
     shipped: &[Feature],
     advertised: &[String],
+    unserved: &[String],
     (floor, current): (u32, u32),
     is_field: impl Fn(&Feature) -> bool,
     issues: &mut Vec<String>,
@@ -114,8 +115,11 @@ fn validate_entries(
         if !is_field(row) {
             issues.push(format!("{} is not a field covered by {}", row.field, row.entry));
         }
-        if !advertised.contains(&row.entry) {
+        if !advertised.contains(&row.entry) && !unserved.contains(&row.entry) {
             issues.push(format!("Welcome does not advertise {} for {}", row.entry, row.field));
+        }
+        if advertised.contains(&row.entry) && unserved.contains(&row.entry) {
+            issues.push(format!("Welcome advertises {}, which is unserved", row.entry));
         }
     }
     for row in shipped.iter().filter(|row| row.minor > floor) {
@@ -158,6 +162,7 @@ fn validate(
         &manifest.options,
         &shipped.options,
         &features.options,
+        &manifest.unserved,
         versions,
         |row| inputs.contains_key(&(row.field.clone(), row.entry.clone())),
         &mut issues,
@@ -166,6 +171,7 @@ fn validate(
         &manifest.fields,
         &shipped.fields,
         &features.fields,
+        &manifest.unserved,
         versions,
         |row| outputs.contains_key(&row.field),
         &mut issues,
@@ -184,9 +190,26 @@ fn validate(
 
 pub(crate) fn verify_welcome(features: &api::Features) {
     let schema = current_schema();
+    let manifest = api::features::manifest();
     let mut advertised_requests = features.requests.clone();
     advertised_requests.sort_unstable();
-    assert_eq!(advertised_requests, requests(&schema).into_keys().collect::<Vec<_>>());
+    let schema_requests: Vec<String> = requests(&schema).into_keys().collect();
+    let served: Vec<String> =
+        schema_requests.iter().filter(|name| manifest.serves(name)).cloned().collect();
+    assert_eq!(advertised_requests, served);
+    let entries: BTreeSet<&str> = manifest
+        .options
+        .iter()
+        .chain(&manifest.fields)
+        .map(|row| row.entry.as_str())
+        .chain(schema_requests.iter().map(String::as_str))
+        .collect();
+    for unserved in &manifest.unserved {
+        assert!(
+            entries.contains(unserved.as_str()),
+            "{unserved} is unserved but names no request in the schema or entry in the manifest"
+        );
+    }
     let mut advertised_topics = features.topics.clone();
     advertised_topics.sort_unstable();
     let topic = schema.get_enum_by_name("zeno.api.Topic").unwrap();
@@ -241,6 +264,7 @@ fn a_new_field_requires_coverage_except_at_the_floor() {
     assert!(validate(&schema, &baseline, &empty, &empty, &features, (current, current)).is_empty());
 
     let manifest = Manifest {
+        unserved: Vec::new(),
         options: vec![fixture_field(
             "zeno.api.NewPost.recommended",
             "msg.post.recommended",
@@ -287,6 +311,7 @@ fn a_shipped_row_stays_required_after_the_baseline_learns_its_field() {
 fn the_manifest_requires_a_real_field_and_an_advertised_entry() {
     let schema = current_schema();
     let manifest = Manifest {
+        unserved: Vec::new(),
         options: vec![fixture_field("zeno.api.NewPost.missing", "msg.post.missing", 7)],
         fields: vec![fixture_field("zeno.api.Pane.program_status", "pane.unknown", 7)],
     };

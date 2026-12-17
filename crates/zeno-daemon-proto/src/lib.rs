@@ -19,6 +19,7 @@ pub mod install;
 pub mod launch;
 pub mod making;
 pub mod messaging;
+pub mod overlay;
 mod pane_state;
 pub mod pane_text;
 mod plugin_action;
@@ -266,6 +267,14 @@ pub fn service_name(service: &request::Service) -> &'static str {
         },
         Service::Pane(asked) => pane_service_name(asked.request.as_ref()),
         Service::Msg(asked) => msg_service_name(asked.request.as_ref()),
+        Service::Overlay(asked) => match &asked.request {
+            Some(overlay_request::Request::Put(_)) => "overlay.put",
+            Some(overlay_request::Request::Remove(_)) => "overlay.remove",
+            Some(overlay_request::Request::Respond(_)) => "overlay.respond",
+            Some(overlay_request::Request::Follow(_)) => "overlay.follow",
+            Some(overlay_request::Request::Report(_)) => "overlay.report",
+            None => "overlay",
+        },
     }
 }
 

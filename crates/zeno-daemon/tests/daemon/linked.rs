@@ -1113,6 +1113,7 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
         human_here: Some(true),
         home_claim_id: None,
         home_attended: false,
+        overlay_features: Vec::new(),
     };
     let frame = |frame| proto::PeerFrame { frame: Some(frame) };
     proto::connection::send(&mut peer, &frame(Frame::Introduce(introduce))).unwrap();

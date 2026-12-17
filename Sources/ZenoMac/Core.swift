@@ -3198,6 +3198,9 @@ public enum Core {
     case .readAsking: return "read_asking"
     case .readKeyboardMoves: return "read_keyboard_moves"
     case .notReopened: return "not_reopened"
+    case .layoutOverlays: return "layout_overlays"
+    case .overlayResponse: return "overlay_response"
+    case .confirmOverlayEffect: return "confirm_overlay_effect"
     case .closeWindow: return "close_window"
     case .askToCloseWindow: return "ask_to_close_window"
     case .stillOpen: return "still_open"
@@ -3733,6 +3736,9 @@ public enum Core {
         break
       }
       target.open(programUrl: asked)
+    // The core of this build publishes no overlays, so neither event arrives yet.
+    case .overlaysChanged, .overlaySubmissionChanged:
+      break
     case nil:
       break
     }

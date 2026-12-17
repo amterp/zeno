@@ -98,7 +98,11 @@ pub fn run(
                 }
                 return Err(Trouble::Unreachable(ended_message(&ended)));
             }
-            Some(api::daemon_message::Message::Answer(_)) | None => {}
+            Some(
+                api::daemon_message::Message::Answer(_)
+                | api::daemon_message::Message::OverlayFeedback(_),
+            )
+            | None => {}
         }
     }
 }
@@ -320,7 +324,11 @@ fn read_snapshot(stream: &mut UnixStream, socket: &Path) -> Result<api::Snapshot
             Some(api::daemon_message::Message::Ended(ended)) => {
                 return Err(Trouble::Unreachable(ended_message(&ended)));
             }
-            Some(api::daemon_message::Message::Event(_)) | None => {}
+            Some(
+                api::daemon_message::Message::Event(_)
+                | api::daemon_message::Message::OverlayFeedback(_),
+            )
+            | None => {}
         }
     }
 }

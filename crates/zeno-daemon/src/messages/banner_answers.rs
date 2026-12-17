@@ -134,6 +134,7 @@ fn to_wire(answer: zeno_msg::BannerAnswer) -> proto::BannerAnswer {
         entry: answer.entry,
         answer: answer.answer.unwrap_or_default(),
         reply: answer.reply.unwrap_or_default(),
+        track_reply: false,
     }
 }
 

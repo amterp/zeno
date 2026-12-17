@@ -766,6 +766,7 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 } else {
                     raised.data.to_string()
                 },
+                track_reply: false,
             }),
         }),
         Intent::Ring { member, group, .. } => verb_try::Verb::Ring(verb_try::Ring {

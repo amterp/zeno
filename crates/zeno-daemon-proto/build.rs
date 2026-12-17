@@ -214,6 +214,12 @@ fn main() {
     config.boxed(".zeno.daemon.Snapshot.settings");
     config.boxed(".zeno.daemon.TabPartRequest.request.create");
     config.boxed(".zeno.daemon.PeerReply.reply.canvas_read");
+    // A window's overlay stream queues changes, and an upsert carries a whole card.
+    config.boxed(".zeno.daemon.OverlayStream.change.upsert");
+    config.enum_attribute(
+        ".zeno.daemon.OverlayRequest.request",
+        "#[expect(clippy::large_enum_variant, reason = \"a request is never queued\")]",
+    );
     config.skip_debug([".zeno.daemon.Handoff.ProgramResume"]);
     config.enum_attribute(".zeno.daemon.Handoff.ProgramResume.Framing.State", "#[derive(Debug)]");
     // Mirrors the detector's own flags, which are herdr's.

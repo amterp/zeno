@@ -158,17 +158,22 @@ pub(crate) fn features() -> api::Features {
     api::Features {
         requests: REQUESTS.iter().map(ToString::to_string).collect(),
         topics: TOPICS.iter().map(|topic| (*topic).into()).collect(),
-        options: feature_names(&BASE_OPTIONS, &manifest.options),
-        fields: feature_names(&BASE_FIELDS, &manifest.fields),
+        options: feature_names(&BASE_OPTIONS, &manifest.options, manifest),
+        fields: feature_names(&BASE_FIELDS, &manifest.fields, manifest),
+        overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
     }
 }
 
-fn feature_names(base: &[&str], added: &[api::features::Feature]) -> Vec<String> {
+fn feature_names(
+    base: &[&str],
+    added: &[api::features::Feature],
+    manifest: &api::features::Manifest,
+) -> Vec<String> {
     let mut seen = BTreeSet::new();
     base.iter()
         .copied()
         .chain(added.iter().map(|row| row.entry.as_str()))
-        .filter(|name| seen.insert(*name))
+        .filter(|name| manifest.serves(name) && seen.insert(*name))
         .map(str::to_string)
         .collect()
 }

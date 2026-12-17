@@ -385,6 +385,8 @@ message Features {
   // `Pane.display_state`, `Pane.display_state_source`, `Pane.display_program_status_id` and
   // `Pane.program_status`.
   repeated string fields = 4;
+  // Since 0.14. The overlay controls the daemon serves.
+  repeated OverlayFeature overlay_features = 5;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -405,6 +407,8 @@ message Request {
     PluginRequest plugin = 13;
     // Since 0.11. What the workstation's windows hold.
     WorkspaceRequest workspace = 14;
+    // Since 0.14. Overlays this connection publishes.
+    UiRequest ui = 15;
   }
 }
 
@@ -1387,6 +1391,8 @@ message DaemonMessage {
     Answer answer = 1;
     Event event = 2;
     Ended ended = 3;
+    // Since 0.14. Only to the connection that published the overlay it is about.
+    OverlayFeedback overlay_feedback = 4;
   }
 }
 
@@ -1430,6 +1436,8 @@ message Answer {
     MadeTab made_tab = 65;
     // Since 0.11. "window.new".
     MadeWindow made_window = 66;
+    // Since 0.14. "ui.put_overlay".
+    OverlayAccepted overlay_accepted = 67;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
@@ -1468,6 +1476,17 @@ enum Refusal {
   REFUSAL_NO_ACTION = 47;
   // Since 0.8. The action needs a person at a window (`PluginAction.needs_window`).
   REFUSAL_NEEDS_WINDOW = 48;
+  // Since 0.14. The overlay's key holds a card that is taking an answer until it ends.
+  REFUSAL_BUSY = 49;
+  // Since 0.14. Past a limit on overlays: their size, how many one connection holds, or how
+  // often it publishes.
+  REFUSAL_LIMIT = 50;
+  // Since 0.14. The overlay names a target this connection may not attach to.
+  REFUSAL_WRONG_SCOPE = 51;
+  // Since 0.14. An end the overlay would cross to does not serve something it needs.
+  REFUSAL_PEER_TOO_OLD = 52;
+  // Since 0.14. The overlay's generation has ended, or the handle does not answer for it.
+  REFUSAL_STALE = 53;
 }
 
 // Where a subscription starts. Each topic's part is filled only when the subscription named it.
@@ -2724,4 +2743,292 @@ message Ended {
     // The daemon is exiting.
     REASON_STOPPING = 3;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Overlays
+//
+// Since 0.14. Native cards a program puts next to a control or inside a window or pane, as a Lua
+// plugin does with `ui.overlay`. The connection that publishes an overlay owns it: no other
+// connection can replace or remove it, its feedback arrives only on that connection as
+// DaemonMessage.overlay_feedback, and the overlay ends when the connection does. Overlays are not
+// operations: they are never remembered past their connection, and take no operation id.
+//
+// `Features.overlay_features` says which controls the daemon serves. A spec that needs one it
+// does not list is refused REFUSAL_UNSUPPORTED as a whole, never drawn in part, and one that
+// would cross to an end that does not serve it is refused REFUSAL_PEER_TOO_OLD.
+
+// Since 0.14. One control or behavior a daemon serves, with the numbers zeno_daemon.proto's
+// OverlayFeature gives them.
+enum OverlayFeature {
+  OVERLAY_FEATURE_UNSPECIFIED = 0;
+  OVERLAY_FEATURE_PLACEMENT = 1;
+  OVERLAY_FEATURE_STACKS = 2;
+  OVERLAY_FEATURE_EXPIRY = 3;
+  OVERLAY_FEATURE_MARKDOWN = 4;
+  OVERLAY_FEATURE_ACTIONS = 5;
+  OVERLAY_FEATURE_EMPHASIS = 6;
+  OVERLAY_FEATURE_LINK_PREVIEWS = 7;
+  OVERLAY_FEATURE_CHOICES = 8;
+  OVERLAY_FEATURE_COMPOSER = 9;
+  OVERLAY_FEATURE_TRACKED_REPLIES = 10;
+  OVERLAY_FEATURE_OBSERVE = 11;
+}
+
+// Since 0.14.
+message UiRequest {
+  oneof request {
+    // "ui.put_overlay": publishes or atomically replaces this connection's overlay at a key.
+    // Answered with OverlayAccepted, or refused with the previous version intact.
+    PutOverlay put_overlay = 1;
+    // "ui.remove_overlay": answered DONE whether or not the key held anything.
+    RemoveOverlay remove_overlay = 2;
+    // "ui.respond": presses an overlay's button with the handle its publisher was given.
+    // Answered DONE, or ALREADY_SO for a response id already delivered.
+    RespondOverlay respond = 3;
+  }
+}
+
+// Since 0.14.
+message PutOverlay {
+  // 1 to 64 ASCII letters, digits, `-`, `_`, `.` and `:`, starting with a letter or digit.
+  string key = 1;
+  OverlaySpec spec = 2;
+}
+
+// Since 0.14.
+message RemoveOverlay {
+  string key = 1;
+}
+
+// Since 0.14.
+message RespondOverlay {
+  string handle = 1;
+  uint64 generation = 2;
+  string button = 3;
+  // Chosen by the caller: a response repeated under the same id is delivered once.
+  string response = 4;
+}
+
+// Since 0.14. An overlay. Enum fields left unspecified, and optional fields left out, mean the
+// client did not say.
+message OverlaySpec {
+  // Shown only in this window, and only while `tab` is its active tab when that is set too.
+  optional string window = 1;
+  optional string tab = 2;
+  OverlayAnchor at = 3;
+  OverlayEmphasis emphasis = 4;
+  OverlayEffect observe = 5;
+  optional OverlayCard card = 6;
+  optional uint64 ttl_ms = 7;
+}
+
+// Since 0.14. What the overlay points at or sits inside. An element role is placed beside its
+// target on `side`, `gap_pt` points away; `window` and `pane` are placed inside at `position`,
+// `inset_pt` points from its edges.
+message OverlayAnchor {
+  OverlayRole role = 1;
+  optional string daemon = 2;
+  optional string pane = 3;
+  optional string tab = 4;
+  // Reserved for the renderer; a client that sets it is refused.
+  optional string handle = 5;
+  OverlaySide side = 6;
+  optional double gap_pt = 7;
+  OverlayPosition position = 8;
+  optional double inset_pt = 9;
+}
+
+// Since 0.14.
+enum OverlayRole {
+  OVERLAY_ROLE_UNSPECIFIED = 0;
+  OVERLAY_ROLE_PANE_HEADER = 1;
+  OVERLAY_ROLE_PANE_BODY = 2;
+  OVERLAY_ROLE_SIDEBAR_ROW = 3;
+  OVERLAY_ROLE_TAB = 4;
+  OVERLAY_ROLE_WINDOW_CHROME = 5;
+  OVERLAY_ROLE_WINDOW_OMNI_BAR = 6;
+  OVERLAY_ROLE_TERMINAL_MATCH = 7;
+  OVERLAY_ROLE_WINDOW = 8;
+  OVERLAY_ROLE_PANE = 9;
+}
+
+// Since 0.14.
+enum OverlaySide {
+  OVERLAY_SIDE_UNSPECIFIED = 0;
+  OVERLAY_SIDE_AUTO = 1;
+  OVERLAY_SIDE_ABOVE = 2;
+  OVERLAY_SIDE_BELOW = 3;
+  OVERLAY_SIDE_LEFT = 4;
+  OVERLAY_SIDE_RIGHT = 5;
+}
+
+// Since 0.14.
+enum OverlayPosition {
+  OVERLAY_POSITION_UNSPECIFIED = 0;
+  OVERLAY_POSITION_TOP_LEFT = 1;
+  OVERLAY_POSITION_TOP_CENTER = 2;
+  OVERLAY_POSITION_TOP_RIGHT = 3;
+  OVERLAY_POSITION_CENTER_LEFT = 4;
+  OVERLAY_POSITION_CENTER = 5;
+  OVERLAY_POSITION_CENTER_RIGHT = 6;
+  OVERLAY_POSITION_BOTTOM_LEFT = 7;
+  OVERLAY_POSITION_BOTTOM_CENTER = 8;
+  OVERLAY_POSITION_BOTTOM_RIGHT = 9;
+}
+
+// Since 0.14.
+enum OverlayEmphasis {
+  OVERLAY_EMPHASIS_UNSPECIFIED = 0;
+  OVERLAY_EMPHASIS_NONE = 1;
+  OVERLAY_EMPHASIS_RING = 2;
+  OVERLAY_EMPHASIS_SPOTLIGHT = 3;
+}
+
+// Since 0.14. A confirmed change a person made, which an overlay can observe.
+enum OverlayEffect {
+  OVERLAY_EFFECT_UNSPECIFIED = 0;
+  OVERLAY_EFFECT_PANE_SPLIT_RIGHT = 1;
+  OVERLAY_EFFECT_PANE_SELECTED = 2;
+  OVERLAY_EFFECT_TAB_ZOOMED = 3;
+  OVERLAY_EFFECT_TAB_UNZOOMED = 4;
+  OVERLAY_EFFECT_OMNI_BAR_OPENED = 5;
+  OVERLAY_EFFECT_PANE_FLOATED = 6;
+  OVERLAY_EFFECT_TAB_CREATED = 7;
+}
+
+// Since 0.14.
+enum OverlayTone {
+  OVERLAY_TONE_UNSPECIFIED = 0;
+  OVERLAY_TONE_NEUTRAL = 1;
+  OVERLAY_TONE_INFO = 2;
+  OVERLAY_TONE_SUCCESS = 3;
+  OVERLAY_TONE_WARNING = 4;
+  OVERLAY_TONE_ERROR = 5;
+}
+
+// Since 0.14.
+message OverlayCard {
+  optional string title = 1;
+  OverlayTone tone = 2;
+  // An action id such as `core.split_right`, whose current binding the window shows.
+  optional string shortcut = 3;
+  optional OverlayBody body = 4;
+  // At most two immediate buttons.
+  repeated OverlayButton actions = 5;
+  // One pick among at most six, at most one recommended.
+  repeated OverlayChoice choices = 6;
+  optional OverlayComposer composer = 7;
+  optional string status = 8;
+}
+
+// Since 0.14.
+message OverlayBody {
+  oneof content {
+    string text = 1;
+    string markdown = 2;
+  }
+}
+
+// Since 0.14.
+message OverlayButton {
+  string id = 1;
+  string label = 2;
+}
+
+// Since 0.14.
+message OverlayChoice {
+  string id = 1;
+  string label = 2;
+  bool recommended = 3;
+}
+
+// Since 0.14.
+message OverlayComposer {
+  optional string placeholder = 1;
+  optional string submit = 2;
+}
+
+// Since 0.14. Answers "ui.put_overlay".
+message OverlayAccepted {
+  string key = 1;
+  uint64 generation = 2;
+  // The capability to press the overlay's buttons with "ui.respond". Only this connection is
+  // given it; share it only with programs trusted to answer for this one.
+  string handle = 3;
+}
+
+// Since 0.14. What the publishing connection hears about one of its overlays. Fields a signal
+// does not carry are left empty.
+message OverlayFeedback {
+  // Empty for RESYNC.
+  string key = 1;
+  uint64 generation = 2;
+  OverlaySignal signal = 3;
+  // VISIBLE.
+  string window = 4;
+  optional string tab = 5;
+  // SUSPENDED.
+  OverlaySuspendReason suspend_reason = 6;
+  // ENDED.
+  OverlayEndReason end_reason = 7;
+  // APPLIED.
+  OverlayEffect effect = 8;
+  string invocation = 9;
+  OverlayPane subject = 10;
+  // BUTTON.
+  string button = 11;
+  OverlayOrigin origin = 12;
+  // SUBMITTED: a choice, a note, or both, under an id an explicit retry reuses.
+  string submission = 13;
+  optional string choice = 14;
+  optional string text = 15;
+}
+
+// Since 0.14.
+message OverlayPane {
+  string daemon = 1;
+  string pane = 2;
+}
+
+// Since 0.14.
+enum OverlaySignal {
+  OVERLAY_SIGNAL_UNSPECIFIED = 0;
+  OVERLAY_SIGNAL_VISIBLE = 1;
+  OVERLAY_SIGNAL_SUSPENDED = 2;
+  OVERLAY_SIGNAL_APPLIED = 3;
+  OVERLAY_SIGNAL_BUTTON = 4;
+  OVERLAY_SIGNAL_SUBMITTED = 5;
+  // The person closed it. The generation is over.
+  OVERLAY_SIGNAL_DISMISSED = 6;
+  // The generation is over.
+  OVERLAY_SIGNAL_ENDED = 7;
+  // Feedback may have been lost: re-read state and resume explicitly.
+  OVERLAY_SIGNAL_RESYNC = 8;
+}
+
+// Since 0.14.
+enum OverlaySuspendReason {
+  OVERLAY_SUSPEND_REASON_UNSPECIFIED = 0;
+  OVERLAY_SUSPEND_REASON_COVERED = 1;
+  OVERLAY_SUSPEND_REASON_FOLDED = 2;
+  OVERLAY_SUSPEND_REASON_HIDDEN = 3;
+}
+
+// Since 0.14.
+enum OverlayEndReason {
+  OVERLAY_END_REASON_UNSPECIFIED = 0;
+  OVERLAY_END_REASON_TARGET_GONE = 1;
+  OVERLAY_END_REASON_WINDOW_CLOSED = 2;
+  OVERLAY_END_REASON_NEEDS_WINDOW = 3;
+  OVERLAY_END_REASON_EXPIRED = 4;
+  OVERLAY_END_REASON_REPLACED = 5;
+  OVERLAY_END_REASON_REMOVED = 6;
+}
+
+// Since 0.14. Who pressed a button: a person at a window, or a program holding the handle.
+enum OverlayOrigin {
+  OVERLAY_ORIGIN_UNSPECIFIED = 0;
+  OVERLAY_ORIGIN_WINDOW = 1;
+  OVERLAY_ORIGIN_SCRIPT = 2;
 }

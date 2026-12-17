@@ -943,6 +943,7 @@ fn an_attending_app_keeps_its_home_when_the_other_coordinator_is_headless() {
             human_here: Some(true),
             home_claim_id: Some("~".to_string()),
             home_attended: true,
+            overlay_features: Vec::new(),
         },
     );
     assert!(reply.home_claim_id.as_deref().is_some_and(|id| id < "~"));

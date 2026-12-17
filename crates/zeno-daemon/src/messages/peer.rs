@@ -611,6 +611,7 @@ fn hold_loop(
             home_claim_id: (claim.is_some() && configured_stop.is_some())
                 .then(|| shared.api.source().daemon),
             home_attended: attended,
+            overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
         };
         match dial(socket, introduce) {
             Ok(dialed) => {
@@ -777,6 +778,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
         human_here: Some(won_tie || (!human_there && claim.is_some())),
         home_claim_id: claim_id,
         home_attended: attended,
+        overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
     };
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;

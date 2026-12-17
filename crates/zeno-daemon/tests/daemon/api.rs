@@ -174,6 +174,28 @@ fn a_topic_or_request_the_daemon_does_not_serve_is_refused_and_the_connection_st
     api.subscribe(&[]);
 }
 
+#[test]
+fn overlay_requests_are_neither_advertised_nor_served_until_their_daemon_side_lands() {
+    let daemon = daemon();
+    let mut api = daemon.api();
+    let features = api.welcome().machine.as_ref().unwrap().features.clone().unwrap();
+    assert!(!features.requests.iter().any(|name| name.starts_with("ui.")), "{features:?}");
+    assert!(!features.fields.iter().any(|name| name.starts_with("ui.")), "{features:?}");
+    assert!(features.overlay_features.is_empty(), "{features:?}");
+    let put = api::request::Request::Ui(api::UiRequest {
+        request: Some(api::ui_request::Request::PutOverlay(api::PutOverlay {
+            key: "build".to_string(),
+            spec: Some(api::OverlaySpec::default()),
+        })),
+    });
+    let asked = api.ask(put);
+    assert_eq!(
+        (asked.outcome(), asked.refusal()),
+        (api::Outcome::Refused, api::Refusal::Unsupported)
+    );
+    api.subscribe(&[]);
+}
+
 /// Every answer repeats its request's correlation id, so a request that fits in a frame could
 /// otherwise be answered in one no client can read.
 #[test]

@@ -700,7 +700,13 @@ fn read_messages(
                 let asked = CoreActionAsked { ask, answer_on: requests.clone() };
                 deliver(Delivered::RunCoreAction(asked), requests);
             }
-            None => {}
+            // A daemon sends these only to a connection that followed or published overlays,
+            // and this client does neither.
+            Some(
+                control_message::Message::Overlays(_)
+                | control_message::Message::OverlayFeedback(_),
+            )
+            | None => {}
         }
     };
     {

@@ -20,7 +20,11 @@ fn main() {
     // One daemon in a window keeps a workspace, and the others' snapshots should not carry its size.
     config.boxed(".zeno.api.Snapshot.workspace");
     // Requests are read and handled on the connection, so their guards can stay inline.
-    for request in [".zeno.api.MsgRequest.request", ".zeno.api.WorkspaceRequest.request"] {
+    for request in [
+        ".zeno.api.MsgRequest.request",
+        ".zeno.api.WorkspaceRequest.request",
+        ".zeno.api.UiRequest.request",
+    ] {
         config.enum_attribute(
             request,
             "#[expect(clippy::large_enum_variant, reason = \"a request is never queued\")]",
