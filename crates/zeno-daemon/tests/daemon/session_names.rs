@@ -38,10 +38,8 @@ fn claude_statusline_preserves_who_chose_each_recorded_title() {
     let mut pane = Pane::named(None);
     let transcript = pane.daemon.root().join("title.jsonl");
     let mut written = String::new();
-    for (line, key, from_session) in corpus
-        .lines()
-        .zip([("aiTitle", true), ("customTitle", false)])
-        .map(|(line, (key, from_session))| (line, key, from_session))
+    for (line, (key, from_session)) in
+        corpus.lines().zip([("aiTitle", true), ("customTitle", false)])
     {
         let record: serde_json::Value = serde_json::from_str(line).unwrap();
         let title = record[key].as_str().unwrap();

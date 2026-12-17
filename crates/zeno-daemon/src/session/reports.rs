@@ -468,6 +468,7 @@ impl Session {
         }
         let agent = std::mem::take(&mut report.harness);
         let mut session_name = report.session_name.take();
+        let custom_title = report.facts.remove(crate::report::CLAUDE_CUSTOM_TITLE);
         if session_name.is_some() && agent.is_empty() {
             return Reply::refused("a session's name needs the name of the agent reporting it");
         }
@@ -579,7 +580,13 @@ impl Session {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
         self.adapter_resume_precedence(index, &agent, from_adapter);
-        let renamed = self.session_named(index, cleared, &agent, session_name.as_deref());
+        let label_from = if custom_title.is_some() && custom_title == session_name {
+            super::panes::LabelFrom::Given
+        } else {
+            super::panes::LabelFrom::Session
+        };
+        let renamed =
+            self.session_named(index, cleared, &agent, session_name.as_deref(), label_from);
         // Before any recheck of what is queued, which would otherwise see one clear as two changes of context:
         // the new generation, and then the new session.
         if cleared && let Some(terminal) = self.panes[index].body.terminal_mut() {

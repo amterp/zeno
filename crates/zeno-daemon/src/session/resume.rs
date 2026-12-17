@@ -608,6 +608,7 @@ impl Session {
         cleared: bool,
         agent: &str,
         said: Option<&str>,
+        from: LabelFrom,
     ) -> bool {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return false };
@@ -619,6 +620,13 @@ impl Session {
         let ours = pane.record.harness.as_deref().is_none_or(|found| found == agent);
         let taken = said.filter(|_| ours).and_then(|said| {
             terminal.session_name.heard(&pane.record.pane, said, label.as_deref())
+        });
+        let taken = taken.or_else(|| {
+            let confirmed = ours
+                && from == LabelFrom::Given
+                && pane.record.name_from_session
+                && said == label.as_deref();
+            confirmed.then_some(label).flatten()
         });
         let Some(taken) = taken else {
             return terminal.session_name.wanted() != wanted.as_deref();
@@ -642,7 +650,7 @@ impl Session {
         }
         let pane = &mut self.panes[index];
         log::info("session.name.taken", fields! { "pane" => pane.record.pane, "agent" => agent });
-        relabel(&mut pane.record, Some(taken), LabelFrom::Session);
+        relabel(&mut pane.record, Some(taken), from);
         let record = pane.record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         true

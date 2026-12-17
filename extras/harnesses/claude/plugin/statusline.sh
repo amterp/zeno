@@ -41,6 +41,7 @@ if [ -n "$ZENO_DAEMON" ]; then
         --from model=/model/display_name \
         --from effort=/effort/level \
         --from cost-usd=/cost/total_cost_usd \
+        --from session-transcript=/transcript_path \
         --from session-name=/session_name; } >/dev/null 2>&1 &
 fi
 
