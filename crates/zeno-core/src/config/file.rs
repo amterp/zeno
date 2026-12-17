@@ -231,11 +231,13 @@ impl<'a> Loader<'a> {
             None => Ok(config.panes.plugin_settings),
         });
         let plugin_settings = checked.map_err(|detail| format!("{}: {detail}", path.display()))?;
-        if let Some(Value::Table(keymap)) = table.get_mut("keymap") {
-            *keymap = flatten_keymap_entries(keymap)
-                .into_iter()
-                .map(|(action, value)| (action, value.clone()))
-                .collect();
+        for section in ["keymap", "global_keymap"] {
+            if let Some(Value::Table(keymap)) = table.get_mut(section) {
+                *keymap = flatten_keymap_entries(keymap)
+                    .into_iter()
+                    .map(|(action, value)| (action, value.clone()))
+                    .collect();
+            }
         }
         for entry in includes {
             let (name, optional) =

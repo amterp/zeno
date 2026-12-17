@@ -38,6 +38,7 @@ use crate::link_rules::ConfigLinkRule;
 use crate::telemetry::TelemetrySettings;
 
 mod file;
+mod global_keymap;
 mod links;
 mod quick_terminal;
 mod resume;
@@ -68,6 +69,7 @@ pub struct Config {
     /// Which chord asks for which of Zeno's own actions, with the file's answers over the
     /// defaults. A file that names none leaves every default in place.
     pub bindings: Bindings,
+    pub global_keymap: BTreeMap<String, Chord>,
     pub quick_terminal: QuickTerminal,
     /// What the file says about keystrokes on their way to a pane, which is a different
     /// question from which chord Zeno keeps for itself.
@@ -712,13 +714,14 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 39] = [
+const ROOT_KEYS: [&str; 40] = [
     "theme",
     "chrome",
     "daemon",
     "schedule",
     "links",
     "keymap",
+    "global_keymap",
     "quick_terminal",
     "text",
     "option_as_alt",
@@ -902,6 +905,7 @@ fn config_from_table(
         schedules: schedules::read(root)?,
         links: links::read(root)?,
         bindings,
+        global_keymap: global_keymap::read(root)?,
         quick_terminal,
         given_up,
         refused_sections,
@@ -2112,7 +2116,7 @@ fn read_keymap(
                  can win. None of [keymap] was applied. Delete one of the two lines."
             ));
         }
-        let action = resolve_keymap_entry(&name)?;
+        let action = resolve_keymap_entry(&name, "keymap")?;
         let chord = chord.as_str().ok_or_else(|| {
             format!(
                 "`{name}` in the config file's [keymap] is {}, and a binding is a string like \
@@ -2206,28 +2210,28 @@ fn flatten_keymap_entries(block: &toml::Table) -> Vec<(String, &Value)> {
     entries
 }
 
-fn resolve_keymap_entry(name: &str) -> Result<Option<Action>, String> {
+fn resolve_keymap_entry(name: &str, section: &str) -> Result<Option<Action>, String> {
     if let Some(rest) = name.strip_prefix("action:") {
         return Err(format!(
-            "`{name}` in the config file's [keymap] uses the removed `action:` prefix. None of \
-             [keymap] was applied. Write it as `{rest}`."
+            "`{name}` in the config file's [{section}] uses the removed `action:` prefix. None of \
+             [{section}] was applied. Write it as `{rest}`."
         ));
     }
     if name.starts_with("core.") {
-        return Ok(Some(read_keymap_action(name)?));
+        return Ok(Some(read_keymap_action(name, section)?));
     }
     if let Some((plugin, action_name)) = name.split_once('.') {
         if !plugin_word(plugin, false) || !plugin_word(action_name, true) {
             return Err(format!(
-                "`{name}` in [keymap] needs an action ID like `wake.snooze` or `core.split_right`."
+                "`{name}` in [{section}] needs an action ID like `wake.snooze` or `core.split_right`."
             ));
         }
         return Ok(None);
     }
-    Ok(Some(read_keymap_action(name)?))
+    Ok(Some(read_keymap_action(name, section)?))
 }
 
-fn read_keymap_action(name: &str) -> Result<Action, String> {
+fn read_keymap_action(name: &str, section: &str) -> Result<Action, String> {
     if let Some(action) = Action::parse_catalog(name) {
         return Ok(action);
     }
@@ -2236,27 +2240,27 @@ fn read_keymap_action(name: &str) -> Result<Action, String> {
     let bare = short.split_once(':').map_or(short, |(bare, _)| bare);
     Err(match ghostty_equivalent(bare) {
         _ if Action::parse(name).is_some() => format!(
-            "`{name}` in the config file's [keymap] needs the `core.` prefix. None of [keymap] \
+            "`{name}` in the config file's [{section}] needs the `core.` prefix. None of [{section}] \
              was applied. Write it as `core.{name}`."
         ),
         _ if let Some(now) = renamed_action(short) => format!(
-            "`{name}` in the config file's [keymap] is the old name of `core.{now}`, which is the \
+            "`{name}` in the config file's [{section}] is the old name of `core.{now}`, which is the \
                  same chord under a name that says what it does: the first press names a tab and \
-                 the press after it a pane inside that tab. None of [keymap] was applied. Rename \
+                 the press after it a pane inside that tab. None of [{section}] was applied. Rename \
                  it `core.{now}`."
         ),
         _ if bare != short && Action::parse(bare).is_some() => format!(
-            "`{name}` in the config file's [keymap] gives `core.{bare}` an argument, and \
-                 Zeno's actions take none. None of [keymap] was applied. Write it as \
+            "`{name}` in the config file's [{section}] gives `core.{bare}` an argument, and \
+                 Zeno's actions take none. None of [{section}] was applied. Write it as \
                  `core.{bare}`."
         ),
         Some(ours) => format!(
-            "`{name}` in the config file's [keymap] is Ghostty's name, and Zeno's is \
-                 {ours}. None of [keymap] was applied."
+            "`{name}` in the config file's [{section}] is Ghostty's name, and Zeno's is \
+                 {ours}. None of [{section}] was applied."
         ),
         None => format!(
-            "`{name}` in the config file's [keymap] is not something Zeno does, so \
-                 none of [keymap] was applied. What it does: {}. Ghostty's binding actions \
+            "`{name}` in the config file's [{section}] is not something Zeno does, so \
+                 none of [{section}] was applied. What it does: {}. Ghostty's binding actions \
                  outside that list are not offered: they are about Ghostty's own windows, tabs \
                  and clipboard.",
             Action::ALL.map(Action::catalog_id).join(", ")

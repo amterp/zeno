@@ -15,6 +15,76 @@ use zeno_core::link_latency::SshLatency;
 use zeno_core::telemetry::TelemetrySettings;
 
 #[test]
+fn global_keymap_uses_the_same_action_ids_as_keymap() {
+    assert!(config::parse("").unwrap().global_keymap.is_empty());
+    let parsed = config::parse(
+        r#"
+        [keymap]
+        notepad.toggle = "ctrl+opt+n"
+        [global_keymap]
+        "core.split_right" = "Control+Alt+F4"
+        notepad.toggle = "ctrl+opt+n"
+        core.toggle_quick_terminal = "ctrl+space"
+        notepad.clear = ""
+        "#,
+    )
+    .unwrap();
+    assert_eq!(parsed.global_keymap.len(), 3);
+    for (action, chord) in [
+        ("core.split_right", "ctrl+opt+f4"),
+        ("notepad.toggle", "ctrl+opt+n"),
+        ("core.toggle_quick_terminal", "ctrl+space"),
+    ] {
+        assert_eq!(parsed.global_keymap[action], Chord::parse(chord).unwrap());
+    }
+    assert!(!parsed.global_keymap.contains_key("notepad.clear"));
+}
+
+#[test]
+fn global_keymap_refuses_invalid_actions_values_and_chords() {
+    for (line, detail) in [
+        ("core.split_right = true", "must be a string"),
+        ("core.split_right = 'ctrl+unknown'", "not a key Zeno knows"),
+        ("core.split_right = 'shift+a'", "requires Command, Control, or Option"),
+        ("core.split_right = 'ctrl+F24'", "no virtual key"),
+        ("core.split_right = 'ctrl'", "modifiers with no key"),
+        ("core.missing_action = 'ctrl+a'", "core.missing_action"),
+        ("write_scrollback_file = 'ctrl+a'", "Ghostty"),
+        ("split_right = 'ctrl+a'", "needs the `core.` prefix"),
+        ("'bad.plugin.action' = 'ctrl+a'", "needs an action ID"),
+    ] {
+        let refusal = config::parse(&format!("[global_keymap]\n{line}")).unwrap_err();
+        assert!(refusal.contains("[global_keymap]") && refusal.contains(detail), "{refusal}");
+    }
+    assert!(config::parse("global_keymap = 'ctrl+a'").unwrap_err().contains("must be a table"));
+}
+
+#[test]
+fn global_keymap_rejects_duplicate_actions_and_chords() {
+    let duplicate =
+        config::parse("[global_keymap]\ncore.split_right = 'ctrl+a'\n'core.split_right' = ''")
+            .unwrap_err();
+    assert!(duplicate.contains("names `core.split_right` twice"), "{duplicate}");
+    let clash = config::parse(
+        "[global_keymap]\ncore.split_right = 'ctrl+opt+a'\nnotepad.toggle = 'ALT+Control+KeyA'",
+    )
+    .unwrap_err();
+    for detail in ["same chord", "core.split_right", "notepad.toggle"] {
+        assert!(clash.contains(detail), "{clash}");
+    }
+    let quick_terminal = config::parse(
+        "[global_keymap]\ncore.toggle_quick_terminal = 'ctrl+space'\n\
+         [quick_terminal]\nglobal_hotkey = 'Control+Space'",
+    )
+    .unwrap_err();
+    for detail in
+        ["[quick_terminal] global_hotkey", "[global_keymap]", "core.toggle_quick_terminal"]
+    {
+        assert!(quick_terminal.contains(detail), "{quick_terminal}");
+    }
+}
+
+#[test]
 fn pane_animation_defaults_and_overrides() {
     use config::{PaneAnimation, PaneAnimationStyle};
 
@@ -107,6 +177,32 @@ mod includes {
             Err(ReadError::Refused(detail)) => detail,
             other => panic!("expected a config refusal, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn global_keymap_includes_override_by_action_and_check_merged_chords() {
+        let files = Files::new("global-keymap");
+        files.write("base.toml", "[global_keymap]\nnotepad.toggle = 'ctrl+opt+n'");
+        files.write(
+            "config.toml",
+            "include = ['base.toml']\n[global_keymap]\n'notepad.toggle' = ''\n\
+             core.new_tab = 'ctrl+opt+n'",
+        );
+        let parsed = files.read().config.unwrap();
+        assert_eq!(parsed.global_keymap.len(), 1);
+        assert!(parsed.global_keymap.contains_key("core.new_tab"));
+
+        files.write(
+            "config.toml",
+            "include = ['base.toml']\n[global_keymap]\ncore.new_tab = 'ctrl+opt+n'",
+        );
+        assert!(refusal(files.read()).contains("same chord"));
+
+        files.write(
+            "config.toml",
+            "include = ['base.toml']\n[quick_terminal]\nglobal_hotkey = 'ctrl+opt+n'",
+        );
+        assert!(refusal(files.read()).contains("[quick_terminal] global_hotkey"));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::input::{Action, Binding, Chord, Modifiers};
+use crate::input::{Action, Binding, Chord};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QuickTerminal {
@@ -44,11 +44,8 @@ pub(super) fn read(root: &toml::Table) -> Result<QuickTerminal, String> {
         }
     }
     if let Some(spelled) = super::string(&table, "global_hotkey", TABLE)? {
-        let chord = Chord::parse(&spelled)
+        let chord = super::global_keymap::parse_chord(&spelled)
             .map_err(|why| format!("{TABLE} global_hotkey {spelled:?} is invalid. {why}"))?;
-        if chord.modifiers == Modifiers::NONE || chord.modifiers == Modifiers::SHIFT {
-            return Err(format!("{TABLE} global_hotkey requires Command, Control or Option"));
-        }
         quick.global_hotkey = Some(chord);
     }
     Ok(quick)
@@ -56,6 +53,11 @@ pub(super) fn read(root: &toml::Table) -> Result<QuickTerminal, String> {
 
 pub(super) fn check_hotkey(config: &super::Config) -> Result<(), String> {
     let Some(chord) = config.quick_terminal.global_hotkey else { return Ok(()) };
+    if let Some((action, _)) = config.global_keymap.iter().find(|(_, bound)| **bound == chord) {
+        return Err(format!(
+            "[quick_terminal] global_hotkey uses the same chord as [global_keymap] `{action}`."
+        ));
+    }
     if let Some((action, _)) = config
         .bindings
         .all()

@@ -200,11 +200,13 @@ def rust_name(c_name: str) -> str:
     return name[0].upper() + name[1:]
 
 
-def emit_rust(pin: str, names: list[str], dom_for_c: dict[str, str]) -> str:
+def emit_rust(
+    pin: str, names: list[str], dom_for_c: dict[str, str], mac_names: set[str]
+) -> str:
     """The same vocabulary, for the core that will own it.
 
-    Rust carries no macOS keycode table: translating a platform's keycodes is the shell's
-    job, and the shell is per-OS. What crosses into the core is the W3C name.
+    The shell translates keycodes. The core only needs to know which keys it can accept
+    for a macOS global shortcut.
     """
     lines = [
         header(pin),
@@ -253,7 +255,23 @@ def emit_rust(pin: str, names: list[str], dom_for_c: dict[str, str]) -> str:
     for c in names:
         raw = dom_for_c.get(c, c.removeprefix("GHOSTTY_KEY_").lower())
         lines.append(f'            "{raw}" => Some(Key::{rust_name(c)}),')
-    lines += ["            _ => None,", "        }", "    }", "}", ""]
+    lines += [
+        "            _ => None,",
+        "        }",
+        "    }",
+        "",
+        "    /// Whether the macOS shell has a virtual keycode for this key.",
+        "    pub(crate) fn has_macos_keycode(self) -> bool {",
+        "        matches!(",
+        "            self,",
+        "            " + "\n                | ".join(
+            f"Key::{rust_name(c)}" for c in names if c in mac_names
+        ),
+        "        )",
+        "    }",
+        "}",
+        "",
+    ]
     return "\n".join(lines)
 
 
@@ -332,7 +350,7 @@ def main() -> int:
     SHELL_OUT.parent.mkdir(parents=True, exist_ok=True)
     RUST_CORE_OUT.parent.mkdir(parents=True, exist_ok=True)
     SHELL_OUT.write_text("\n".join(shell))
-    RUST_CORE_OUT.write_text(emit_rust(pin, names, dom_for_c))
+    RUST_CORE_OUT.write_text(emit_rust(pin, names, dom_for_c, set(mac_table.values())))
     RUST_VT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RUST_VT_OUT.write_text(emit_rust_mapping(pin, names))
 
