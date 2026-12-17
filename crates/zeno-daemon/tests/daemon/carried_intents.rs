@@ -107,7 +107,7 @@ zeno.on("msg.posted", function(ev)
     zeno.post(paced{ to = pane, operation = op, body = "posted where the pane is",
       expect = expect })
   elseif verb == "ask-about" then
-    ui.banner(paced{ group = "g", about = pane, expect = pane:expect("context_generation"),
+    ui.banner(paced{ group = words[4] or "g", about = pane, expect = pane:expect("context_generation"),
       operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } })
   elseif verb == "between" then
     zeno.post(paced{ to = words[4], between = { pane.pane, words[4] }, about = pane,
@@ -886,6 +886,59 @@ fn a_banner_whose_answer_is_lost_is_raised_once() {
         })
         .collect();
     assert_eq!(banners, [["Yes", "No"]], "one banner, offering its answers");
+}
+
+#[test]
+fn a_banner_waiting_for_the_conversation_home_is_logged_and_listed_as_pending() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, mut near_log, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    make(&mut near_control, create("n1", in_new_tab("t1")));
+    near.run_agent("n1");
+    near.set_agent_state("n1", proto::AgentState::Working);
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("d"), "d", "h");
+    join(&mut far_control, &msg_request::Caller::default(), "@human", "h");
+    assert_eq!(join(&mut near_control, &named("e"), "e", "h"), "h@far");
+
+    pump.hold(VerbFrame::Post);
+    tell(&mut near_control, "ask-about n1 budget h@far");
+    let status = || {
+        session(proto::session_request::Request::PluginStatus(
+            proto::session_request::PluginStatus { name: "carrier".into() },
+        ))
+    };
+    let pending = until_some("the held post to appear in plugin status", || {
+        let answer = near_control.ask(status()).answer;
+        let Some(proto::answer::Detail::PluginStatus(report)) = answer.detail else {
+            panic!("unexpected answer: {answer:?}");
+        };
+        report
+            .pending_intents
+            .into_iter()
+            .find(|intent| intent.reason == "waiting_for_conversation_home")
+    });
+    assert_eq!(
+        (&*pending.operation, &*pending.intent, pending.pane.as_deref()),
+        ("budget", "post", Some("n1"))
+    );
+    let lines = near_log.logged_until("plugin.intent.held", PATIENCE);
+    assert!(lines.iter().any(|line| {
+        let record: serde_json::Value = serde_json::from_str(&line.line).unwrap();
+        record["event"] == "plugin.intent.held"
+            && record["plugin"] == "carrier"
+            && record["operation"] == "budget"
+            && record["reason"] == "waiting_for_conversation_home"
+    }));
+    pump.release(VerbFrame::Post);
+    assert_eq!(heard(&near, 1), ["budget:line:done:"]);
+    let Some(proto::answer::Detail::PluginStatus(report)) =
+        near_control.ask(status()).answer.detail
+    else {
+        panic!("expected plugin status");
+    };
+    assert!(report.pending_intents.is_empty());
+    assert!(banner_in(&mut far_control, "h", 0) > 0);
 }
 
 /// The far daemon tells `n1`, here, that its helper `h1` on the far machine needs it, and its

@@ -191,6 +191,10 @@ local function posted_about(opts)
   end
   local about = id_of(opts.about)
   opts.about = nil
+  if type_(about) == "string" then
+    local named = raw.pane(about)
+    return named and named.pane or about
+  end
   if about ~= nil then return about end
   return post_subject(opts.to)
 end

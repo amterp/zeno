@@ -52,7 +52,7 @@ not answer.
 |---|---|
 | `zeno plugin list` | Each plugin's summary, version, source (including a package's commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
 | `zeno plugin show <name> [--daemon <id>]` | Print the loaded plugin's manifest, registrations and Lua source as the daemon holds them. |
-| `zeno plugin status [name] [--sort cpu\|errors\|memory]` | Plugin health, registrations, store size, remembered operations, and diagnostics for the current load. With no name it starts with who pushed the plugins each daemon runs, such as `Zeno 0.31.0 on studio`, and `--json` gives that as `pushes`. |
+| `zeno plugin status [name] [--sort cpu\|errors\|memory]` | Plugin health, registrations, store size, operations, and diagnostics for the current load. With no name it starts with who pushed the plugins each daemon runs, such as `Zeno 0.31.0 on studio`, and `--json` gives that as `pushes`. |
 | `zeno plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `zeno plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `zeno plugin enable <name>` brings that copy back over it. |
 | `zeno plugin enable <name>` | Turns a disabled plugin back on, or reloads a degraded or stopped plugin. Exits 1 with the load error if the plugin fails to load. |
@@ -474,6 +474,11 @@ out, it is the post's one recipient when that is a pane. A helper's parent is to
 `zeno.post{ to = pane.parent, between = { pane.pane, pane.parent }, about = pane, body = ... }`.
 A plugin's post takes no `answering`: it is posted as Zeno, whom nobody asks.
 
+If the pane's daemon must check the post or the conversation belongs to another daemon, the
+intent can wait for that daemon to answer. `zeno plugin logs` shows `plugin.intent.held` with
+the reason. `zeno plugin status` lists in-flight operations, with their verb, submission, pane
+when known, and reason for waiting. Its JSON gives these as `pending_intents`.
+
 `zeno.ring` ends `done` when the wake was handed to the member's doorbell, and is refused
 `woken` when the member was already rung for what it holds and `nothing_held` when it holds
 nothing.
@@ -483,6 +488,8 @@ nothing.
 intent. With no `group` or `between` it goes in the person's conversation with the `about` pane,
 or in one of the person alone when it names no pane. `options` are drawn as buttons,
 `recommended` marks one of them, and `no_reply` says the banner needs no answer.
+The `about` pane can be working while its banner posts. `delivery = "when_idle"` affects
+when an agent recipient is rung. The posted message is already in its conversation's log.
 
 When the person picks an option or types a reply, the plugin hears `banner.answered`. The event
 carries the banner's `operation`, `pane` and `data`, and either `answer`, the option picked, or

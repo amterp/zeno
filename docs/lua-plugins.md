@@ -1330,7 +1330,9 @@ the policy committed by the group's home.
 
 ### 12.1 `ui.banner`
 
-Replaced by [`contracts.md`](contracts.md), section 5.9.
+See [`contracts.md`](contracts.md), section 5.9. A post about a pane can wait for the
+pane's daemon or the conversation's home daemon. During that wait the intent has no outcome
+and appears in `zeno plugin status`. The person can receive a banner about a working pane.
 
 ### 12.2 `ui.pick` and `ui.input`
 

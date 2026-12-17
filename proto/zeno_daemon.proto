@@ -2528,6 +2528,19 @@ message PluginReport {
   optional uint64 expires_at_ms = 46;
   // Since 1.24. The plugin's declared summary, when it has one.
   string summary = 65;
+  // The plugin's submitted intents that have yet to end. Since 1.26.
+  repeated PendingPluginIntent pending_intents = 66;
+}
+
+// Since 1.26.
+message PendingPluginIntent {
+  string operation = 1;
+  string intent = 2;
+  uint64 submission = 3;
+  optional string pane = 4;
+  string reason = 5;
+  // The linked daemon carrying the verb out, if any.
+  optional string daemon = 6;
 }
 
 // Since 1.24.

@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use zeno_core::call_rate::CallRate;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_daemon_proto::PendingPluginIntent;
 use zeno_lua::host::{self, Intent, PluginId, PluginIdentity};
 use zeno_verbs::acting::{Arrival, Cancelled, Record, Records, Told, Tried};
 use zeno_verbs::asked::{self, Binding, Bindings, Call, Caller, Change, Effect, Work};
@@ -59,6 +60,8 @@ const PERSON: &str = "@person";
 
 /// The daemon that acts, as a binding names it, when it is this one.
 const HERE: &str = "";
+const WAITING_FOR_HOME: &str = "waiting_for_conversation_home";
+const WAITING_FOR_DAEMON: &str = "waiting_for_daemon";
 
 /// How many intents that type into one pane a plugin may call each minute.
 const TYPING_PER_MINUTE: usize = 4;
@@ -1238,6 +1241,59 @@ impl Verbs {
         reading::for_plugin(state.as_ref()?, &caller, operation)
     }
 
+    pub(crate) fn pending_plugin_intents(
+        &self,
+    ) -> HashMap<PluginIdentity, Vec<PendingPluginIntent>> {
+        let mut pending: HashMap<_, Vec<_>> = HashMap::new();
+        let guard = self.state();
+        let Some(state) = guard.as_ref() else { return pending };
+        for binding in state.bindings.iter().filter(|binding| binding.in_flight()) {
+            let Some(plugin) = PluginIdentity::of_caller(&binding.caller) else { continue };
+            let reason = match state.underway.get(&binding.use_id) {
+                Some(Underway::Pane(_)) => "waiting_for_prompt",
+                Some(Underway::AtHome { .. }) => WAITING_FOR_HOME,
+                Some(Underway::Working) => "running",
+                None if binding.acting != HERE => WAITING_FOR_DAEMON,
+                None => "queued",
+            };
+            let pane = state.intents.get(&binding.use_id).and_then(Intent::pane);
+            pending.entry(plugin).or_default().push(PendingPluginIntent {
+                operation: binding.operation.clone(),
+                intent: binding.work.verb.as_str().to_string(),
+                submission: binding.submission,
+                pane: pane.map(str::to_string),
+                reason: reason.to_string(),
+                daemon: (binding.acting != HERE).then(|| binding.acting.clone()),
+            });
+        }
+        for intents in pending.values_mut() {
+            intents.sort_unstable_by_key(|intent| intent.submission);
+        }
+        pending
+    }
+
+    fn log_held_post(&self, use_id: &UseId, reason: &str) {
+        let guard = self.state();
+        let Some(state) = guard.as_ref() else { return };
+        if let Some(binding) = state.bindings.get(use_id)
+            && let Caller::Plugin { name, .. } = &binding.caller
+            && binding.work.verb == Verb::Post
+        {
+            let pane = state.intents.get(use_id).and_then(Intent::pane);
+            log::info(
+                "plugin.intent.held",
+                fields! {
+                    "plugin" => name,
+                    "intent" => "post",
+                    "operation" => binding.operation,
+                    "submission" => binding.submission,
+                    "pane" => pane.unwrap_or_default(),
+                    "reason" => reason,
+                },
+            );
+        }
+    }
+
     /// A plugin ends its use of a name. The name is free when this returns, so the plugin's next
     /// call under it begins a new use; what the cancel asks for is carried out after.
     pub(crate) fn forget(&self, plugin: &PluginIdentity, operation: &str) {
@@ -1844,6 +1900,9 @@ impl Verbs {
                         if !self.still_sends(&use_id, try_number) {
                             continue;
                         }
+                        if by.plugin && intent.verb() == Verb::Post {
+                            self.log_held_post(&use_id, WAITING_FOR_DAEMON);
+                        }
                         let arrival = Arrival { use_id, try_number, deadline_at_ms, asker: acting };
                         far::send_try(self, shared, &arrival, &by, &intent, left_ms);
                     }
@@ -1912,9 +1971,7 @@ impl Verbs {
         let mut guard = self.state();
         let Some(state) = guard.as_mut() else { return };
         let described = state.intents.get(use_id).map(Intent::described).unwrap_or_default();
-        log::info(
-            "verb.ended",
-            fields! {
+        let mut fields = fields! {
                 "caller" => By::of(caller).name,
                 "operation" => operation,
                 "use" => use_id.0,
@@ -1924,8 +1981,11 @@ impl Verbs {
                 "reason" => ending.reason.map(Reason::as_str).unwrap_or_default(),
                 "guard" => ending.guard.map(GuardWord::as_str).unwrap_or_default(),
                 "step" => ending.step.as_str(),
-            },
-        );
+        };
+        if let Caller::Plugin { name, .. } = caller {
+            fields.insert("plugin".to_string(), name.clone());
+        }
+        log::info("verb.ended", fields);
         state.tell(use_id, try_number, &Heard::Ended(ending.clone()));
         let queued_on = state
             .intents
@@ -2060,6 +2120,7 @@ impl Verbs {
             carry::Carried::Queued { pane } => Underway::Pane(pane),
             carry::Carried::AtHome => {
                 let first_sent_at_ms = self.first_sent_at_ms(&arrival.use_id);
+                self.log_held_post(&arrival.use_id, WAITING_FOR_HOME);
                 Underway::AtHome { first_sent_at_ms, lost: None }
             }
             carry::Carried::Working => Underway::Working,

@@ -670,6 +670,9 @@ zeno.on("msg.posted", function(ev)
   elseif verb == "ask" then
     answered(op, ui.banner{ group = "g", about = pane, operation = op, body = "over budget",
       options = { "Yes", "No" }, recommended = "No", data = { limit = 3 } })
+  elseif verb == "ask-by-callsign" then
+    answered(op, ui.banner{ about = pane.callsign, operation = op, body = "while working",
+      options = { "Yes", "No" } })
   elseif verb == "unheld-banner" then
     answered(op, ui.banner{ about = pane, operation = op, body = op, expect = { holding = false } })
   elseif verb == "unheld-post" then
@@ -991,6 +994,14 @@ fn a_plugins_post_is_zeno_saying_it_for_the_plugin_while_its_guards_hold() {
     let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
     let alone = p1.callsign.unwrap();
     assert_eq!(zenos_in(&mut control, &alone), ["from a plugin, to its agent [asker]"]);
+}
+
+#[test]
+fn a_banner_can_name_a_working_pane_by_its_callsign() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "ask-by-callsign p1 running");
+    assert_eq!(asker_heard(&daemon, 1), ["running:line:done:"]);
 }
 
 /// Each pane is an operation of its own, so the plugin puts the pane in the name, and one name

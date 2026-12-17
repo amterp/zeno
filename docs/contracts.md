@@ -1390,6 +1390,10 @@ any post, may name a pane that has closed, on this machine or a linked one, for 
 daemon has not forgotten it. That is how a notice about a closed parent's helpers reaches the
 parent's conversation.
 
+The state of the `about` pane alone does not delay the post. An intent can wait for
+another daemon to check its pane or to store the post in its conversation. The pending
+intent appears in `zeno plugin status` until it ends.
+
 When the person answers, the plugin hears `banner.answered` with `operation`, `pane` and the
 `data` the banner was raised with, and either `answer`, the option picked, or `reply`, the text
 typed. How the answer finds the plugin:

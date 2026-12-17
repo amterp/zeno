@@ -1647,6 +1647,11 @@ impl Worker {
     /// Every plugin the runtime holds or passed over, and every built-in one it could not read.
     fn reports(&self) -> Vec<proto::PluginReport> {
         let statuses = self.runtime.status();
+        let mut pending = self
+            .shared
+            .upgrade()
+            .map(|shared| shared.plugins.verbs().pending_plugin_intents())
+            .unwrap_or_default();
         let mut reports: Vec<proto::PluginReport> = statuses
             .iter()
             .enumerate()
@@ -1657,6 +1662,10 @@ impl Worker {
                 let mut report = report(status, replaced);
                 if let Some(source) = self.runtime.source_in_layer(&status.plugin, status.layer) {
                     report.summary.clone_from(&source.manifest.summary);
+                    if !replaced {
+                        report.pending_intents =
+                            pending.remove(&source.identity()).unwrap_or_default();
+                    }
                 }
                 if status.layer == Layer::Package
                     && let Some(package) = self
@@ -1816,6 +1825,7 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         store_bytes: status.store_bytes as u64,
         operations: count(status.operations),
         operations_forgotten: status.operations_forgotten,
+        pending_intents: Vec::new(),
         spawn_active: status.spawn_active,
         spawn_total: status.spawn_total,
         spawn_lines_delivered: status.spawn_lines_delivered,

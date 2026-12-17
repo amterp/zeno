@@ -690,6 +690,31 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
     if report.memory_peak_bytes > 0 || report.invocations_total > 0 || report.exec_total > 0 {
         diagnostic_lines(report, &mut lines);
     }
+    for intent in &report.pending_intents {
+        let mut line = format!(
+            "  pending {} #{} ({})",
+            intent.intent,
+            intent.submission,
+            intent.operation.escape_debug()
+        );
+        if let Some(pane) = &intent.pane {
+            line.push_str(" about ");
+            line.push_str(pane);
+        }
+        let reason = match intent.reason.as_str() {
+            "waiting_for_prompt" => "waiting for the pane's prompt",
+            "waiting_for_conversation_home" => "waiting for the conversation's home daemon",
+            "waiting_for_daemon" => "waiting for the daemon",
+            other => other,
+        };
+        line.push_str(" · ");
+        line.push_str(reason);
+        if let Some(daemon) = &intent.daemon {
+            line.push(' ');
+            line.push_str(daemon);
+        }
+        lines.push(line);
+    }
     for command in &report.shadowed_commands {
         lines.push(format!("  shadowed command: {command}"));
     }
@@ -784,6 +809,20 @@ fn add_diagnostics_json(report: &daemon_proto::PluginReport, value: &mut Value) 
         })
     };
     let object = value.as_object_mut().expect("a plugin report is a JSON object");
+    let intents: Vec<_> = report
+        .pending_intents
+        .iter()
+        .map(|intent| {
+            json!({
+                "operation": intent.operation,
+                "intent": intent.intent,
+                "submission": intent.submission,
+                "pane": intent.pane,
+                "reason": intent.reason,
+                "daemon": intent.daemon,
+            })
+        })
+        .collect();
     object.extend([
         ("invocations_total".into(), report.invocations_total.into()),
         ("errors_total".into(), report.errors_total.into()),
@@ -799,6 +838,7 @@ fn add_diagnostics_json(report: &daemon_proto::PluginReport, value: &mut Value) 
         ("exec_slowest_ms".into(), report.exec_slowest_ms.into()),
         ("intents_called".into(), report.intents_called.into()),
         ("intents_refused".into(), report.intents_refused.into()),
+        ("pending_intents".into(), Value::Array(intents)),
         ("recent_errors".into(), Value::Array(report.recent_errors.iter().map(error).collect())),
     ]);
 }
@@ -1358,6 +1398,14 @@ mod tests {
                 exec_slowest_ms: 200,
                 intents_called: 6,
                 intents_refused: 3,
+                pending_intents: vec![daemon_proto::PendingPluginIntent {
+                    operation: "budget".into(),
+                    intent: "post".into(),
+                    submission: 17,
+                    pane: Some("p1".into()),
+                    reason: "waiting_for_conversation_home".into(),
+                    daemon: None,
+                }],
                 recent_errors: vec![daemon_proto::PluginRecentError {
                     at_ms: 42,
                     handler: "timer".into(),
@@ -1375,6 +1423,7 @@ mod tests {
             "CPU 120000 µs total, 30000 µs max",
             "exec 1 active, 4 admitted, 2 failed, 1 timed out · slowest 200 ms",
             "intents 6 called, 3 refused",
+            "pending post #17 (budget) about p1 · waiting for the conversation's home daemon",
             "error at 42 ms since epoch · timer · failed to advance",
             "init.lua:1",
         ] {
@@ -1387,6 +1436,10 @@ mod tests {
             "slow_handlers_total": 3, "cpu_us_total": 120_000, "cpu_us_max": 30_000,
             "memory_peak_bytes": 4000, "exec_active": 1, "exec_total": 4, "exec_failed": 2,
             "exec_timed_out": 1, "exec_slowest_ms": 200, "intents_called": 6, "intents_refused": 3,
+            "pending_intents": [{
+                "operation": "budget", "intent": "post", "submission": 17, "pane": "p1",
+                "reason": "waiting_for_conversation_home", "daemon": null,
+            }],
             "recent_errors": [{
                 "at_ms": 42, "handler": "timer", "message": "failed to advance", "traceback": "init.lua:1",
             }],
