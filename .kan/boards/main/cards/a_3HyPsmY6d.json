@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3IfZAbiTM",
       "body": "2026-12-16: promoted to approved in next per owner direction (Group A).",
       "author": "Alexander Terp",
       "created_at_millis": 1797468391897
+    },
+    {
+      "id": "c_3IhQhSNMQ",
+      "body": "Landed on main as 6a0703f22: Lua API 0.8 adds zeno.canvas.emit(pane, event, data) and offline t.canvas_events(), CLI adds zeno canvas emit EVENT --pane PANE --data JSON, owning daemon streams transient JSON over additive protocol 1.26 to revision-scoped window.zeno.on listeners with load buffering, unsubscribe, and script-error reporting. Passed ./dev --changed (2,043 Rust jobs + 1,088 Swift tests) and Claude Opus medium review (added queue-pressure regression test).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797472832862
     }
   ],
   "created_at_millis": 1797365553947,
   "creator": "Alexander Terp",
   "description": "An HTML canvas can run a plugin's action through `window.zeno.action`, and `zeno canvas write` can replace its whole document, but a plugin has no way to send an open page an event. A live log tail built this way polls an action every second, and each poll writes five log lines (`plugin.exec.started`, `plugin.exec.ended`, `plugin.action`, `daemon.answered`, `daemon.request.answered`). A push channel, such as `window.zeno.on(...)` or a streaming action, would avoid both the polling and the rewrites.\n\nRaised from tooling feedback a_3Hx442dbf (2026-12-15).",
   "id": "a_3HyPsmY6d",
-  "position": "Zw",
+  "position": "YwE",
   "provenance": "approved",
   "title": "A plugin cannot push updates to an open HTML canvas",
   "type": "feature",
-  "updated_at_millis": 1797468391897,
+  "updated_at_millis": 1797472833216,
   "history": [
     {"field":"column","value":"ideas","at":1797365553947},
-    {"field":"column","value":"next","at":1797468391544}
+    {"field":"column","value":"next","at":1797468391544},
+    {"field":"column","value":"review","at":1797472833216}
   ]
 }
