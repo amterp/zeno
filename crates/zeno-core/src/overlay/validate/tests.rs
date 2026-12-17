@@ -299,7 +299,7 @@ fn a_composer_defaults_its_submit_label_and_never_expires() {
     draft.card.as_mut().unwrap().composer = Some(DraftComposer::default());
     let spec = validate("k", &draft, &everything()).unwrap();
     let composer = spec.card.unwrap().composer.unwrap();
-    assert_eq!((composer.placeholder.as_str(), composer.submit.as_str()), ("", "Send"));
+    assert_eq!((composer.placeholder, composer.submit.as_str()), (None, "Send"));
     assert_invalid(&Draft { ttl_ms: Some(5000), ..question() }, "does not expire");
     let mut choices_only = question();
     choices_only.card.as_mut().unwrap().composer = None;
@@ -498,6 +498,22 @@ fn a_spec_survives_its_draft_form_and_json() {
         let parsed: Draft = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, back);
     }
+}
+
+#[test]
+fn a_default_composer_survives_its_draft_form() {
+    let draft: Draft = serde_json::from_str(
+        r#"{
+            "window": "w1",
+            "at": { "role": "window", "position": "center" },
+            "card": { "title": "Why?", "composer": {} }
+        }"#,
+    )
+    .unwrap();
+    let spec = validate("k", &draft, &everything()).unwrap();
+    let back = Draft::from(&spec);
+    assert_eq!(back.card.as_ref().unwrap().composer.as_ref().unwrap().placeholder, None);
+    assert_eq!(validate("k", &back, &everything()).unwrap(), spec);
 }
 
 #[test]

@@ -273,6 +273,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(overlay_request::Request::Respond(_)) => "overlay.respond",
             Some(overlay_request::Request::Follow(_)) => "overlay.follow",
             Some(overlay_request::Request::Report(_)) => "overlay.report",
+            Some(overlay_request::Request::Ack(_)) => "overlay.ack",
             None => "overlay",
         },
     }

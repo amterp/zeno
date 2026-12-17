@@ -147,6 +147,26 @@ fn nothing_was_asked() -> Response {
 
 /// The refusal for a request that only the window may send, when a program sent it over the
 /// command socket, which every pane can reach.
+/// What only the window's own shell may say, refused before anything else when the command
+/// socket says it: every pane can reach that socket, and an overlay credits a person's gesture,
+/// answers a card or reports what is on screen only on the shell's word.
+fn shell_only(request: &Request) -> Option<&'static str> {
+    if request.invocation.is_some() {
+        return Some("only the window marks a request as a person's own gesture");
+    }
+    match request.payload.as_ref()? {
+        request::Payload::LayoutOverlays(_)
+        | request::Payload::OverlayResponse(_)
+        | request::Payload::ConfirmOverlayEffect(_)
+        | request::Payload::BeginShellAction(_)
+        | request::Payload::LinkMatchOverlay(_) => Some(
+            "overlay reports come from the window that draws them. A program answers an \
+             overlay with `zeno ui respond`",
+        ),
+        _ => None,
+    }
+}
+
 fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Option<Response> {
     if matches!(payload, request::Payload::ReportGlobalHotkeyProblems(_)) {
         return Some(Response::failure("only the shell reports global hotkey registration"));
@@ -218,6 +238,11 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
 }
 
 fn handle(mut request: Request, origin: Origin) -> Response {
+    if origin == Origin::Socket
+        && let Some(refusal) = shell_only(&request)
+    {
+        return Response::failure(refusal);
+    }
     if let Some(payload) = request.payload.as_mut()
         && let Err(ambiguous) = session::address_panes(payload)
     {
@@ -650,7 +675,9 @@ fn route(
         },
         request::Payload::LayoutOverlays(_)
         | request::Payload::OverlayResponse(_)
-        | request::Payload::ConfirmOverlayEffect(_) => {
+        | request::Payload::ConfirmOverlayEffect(_)
+        | request::Payload::BeginShellAction(_)
+        | request::Payload::LinkMatchOverlay(_) => {
             Response::failure("this build of Zeno does not serve overlays")
         }
         request::Payload::FocusHistory(walk) => focus_history(window, walk.forward),
@@ -816,6 +843,20 @@ fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
             // A layout pass and a shell's confirmation are the window reporting, not the person.
             | request::Payload::LayoutOverlays(_)
             | request::Payload::ConfirmOverlayEffect(_) => true,
+            // So is a card becoming visible or not. A click, a submission or a dismissal is the
+            // person.
+            request::Payload::OverlayResponse(response) => {
+                matches!(response.response, Some(proto::overlay_response::Response::Presented(_)))
+            }
+            // A match under a pointer that moved is no more a choice than the motion. Pinning
+            // one is a click, and dismissing one is an Escape or a click.
+            request::Payload::LinkMatchOverlay(link) => match &link.change {
+                Some(proto::link_match_overlay::Change::Started(_)) => true,
+                Some(proto::link_match_overlay::Change::Ended(ended)) => {
+                    ended.reason() != proto::LinkMatchEndReason::Dismissed
+                }
+                _ => false,
+            },
             request::Payload::CopyModeStep(step) => matches!(
                 step.kind,
                 Some(

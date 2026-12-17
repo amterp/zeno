@@ -7,7 +7,8 @@
 use prost_types::{DescriptorProto, EnumDescriptorProto, FileDescriptorSet};
 use zeno_baseline::{compile, proto_dir};
 
-const SHARED_REQUESTS: [&str; 3] = ["PutOverlay", "RemoveOverlay", "RespondOverlay"];
+const SHARED_REQUESTS: [&str; 4] =
+    ["PutOverlay", "RemoveOverlay", "RespondOverlay", "AckSubmission"];
 
 fn file(set: &FileDescriptorSet) -> &prost_types::FileDescriptorProto {
     set.file.iter().last().expect("the schema compiles to a file")
@@ -68,5 +69,5 @@ fn the_apis_overlay_messages_are_the_daemons_on_the_wire() {
         assert_eq!(shape_of_enum(value), shape_of_enum(theirs), "{} differs", value.name());
         compared += 1;
     }
-    assert!(compared >= 24, "only {compared} overlay types were compared");
+    assert!(compared >= 25, "only {compared} overlay types were compared");
 }

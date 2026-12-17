@@ -411,8 +411,7 @@ fn card(draft: &DraftCard) -> Result<Card, Rejection> {
                 "card.composer.placeholder",
                 composer.placeholder.as_deref(),
                 MAX_PLACEHOLDER_CHARS,
-            )?
-            .unwrap_or_default(),
+            )?,
             submit: match composer.submit.as_deref() {
                 None => DEFAULT_SUBMIT_LABEL.to_string(),
                 Some(submit) => label("card.composer.submit", submit)?,

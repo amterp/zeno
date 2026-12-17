@@ -17,9 +17,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prost::Message;
 use zeno::proto::{
-    EndNumberedChord, Event, FocusPaneAt, KeyEvent, KeyUp, Mouse, NotReopened, OpenWindow,
-    PressNumberedChord, Request, Response, RosterChanged, Startup, ViewChanged, WindowFocus, event,
-    request, response, roster_changed::Counting,
+    EndNumberedChord, Event, FocusPaneAt, KeyEvent, KeyUp, LayoutOverlays, LinkMatchEndReason,
+    LinkMatchEnded, LinkMatchOverlay, LinkMatchStarted, Mouse, NotReopened, OpenWindow,
+    OverlayPresented, OverlayResponse, PressNumberedChord, Request, Response, RosterChanged,
+    Startup, ViewChanged, WindowFocus, event, link_match_overlay, overlay_response, request,
+    response, roster_changed::Counting,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::{Placement, Side};
@@ -348,11 +350,33 @@ fn pointer_motion_and_a_key_release_leave_the_first_press_armed() {
         name: "window-8".into(),
         keyboard_unless_moved_since: 0,
     }));
+    // Nor the shell reporting overlays: a layout pass, a card coming into view, and a link
+    // match under the pointer starting and ending.
+    let _ = answer(request::Payload::LayoutOverlays(LayoutOverlays::default()));
+    let _ = answer(request::Payload::OverlayResponse(OverlayResponse {
+        response: Some(overlay_response::Response::Presented(OverlayPresented {
+            visible: true,
+            ..OverlayPresented::default()
+        })),
+        ..OverlayResponse::default()
+    }));
+    for change in [
+        link_match_overlay::Change::Started(LinkMatchStarted::default()),
+        link_match_overlay::Change::Ended(LinkMatchEnded {
+            reason: LinkMatchEndReason::Left.into(),
+        }),
+    ] {
+        let _ = answer(request::Payload::LinkMatchOverlay(LinkMatchOverlay {
+            handle: "h1".into(),
+            change: Some(change),
+        }));
+    }
     once_quiet();
     assert_eq!(
         armed_tabs(),
         vec![2],
-        "pointer motion, a key release or a dropped reopen took the first press back"
+        "pointer motion, a key release, a dropped reopen or an overlay report took the first \
+         press back"
     );
 
     assert_ok(&answer(request::Payload::PressNumberedChord(PressNumberedChord { press: 2 })));
@@ -406,6 +430,41 @@ fn letting_go_of_the_modifier_takes_the_first_press_back() {
         "the first tab's only pane to have the keyboard",
         || showing(&named(VISIBLE)),
         || format!("the view still shows {:?}", shown()),
+    );
+}
+
+/// A card's button is somebody doing something else, unlike the card coming into view.
+#[test]
+fn pressing_an_overlays_button_takes_the_first_press_back() {
+    let _turn = a_fresh_window();
+    let daemon = Daemon::start_built();
+    a_session_of_two_tabs_the_second_holding_two(&daemon);
+
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the roster to arrive with all three panes in it",
+        || roster().is_some_and(|roster| rows(&roster).len() == 3),
+        || format!("the roster holds {:?}", roster().map(|held| places(&held))),
+    );
+    assert_ok(&answer(request::Payload::PressNumberedChord(PressNumberedChord { press: 2 })));
+    until(
+        "the second tab to be named",
+        || armed_tabs() == vec![2],
+        || format!("the armed tabs carry {:?}", armed_tabs()),
+    );
+    let _ = answer(request::Payload::OverlayResponse(OverlayResponse {
+        response: Some(overlay_response::Response::Button("skip".into())),
+        ..OverlayResponse::default()
+    }));
+    until(
+        "the arm to be taken back",
+        || armed_tabs().is_empty(),
+        || format!("the armed tabs carry {:?}", armed_tabs()),
     );
 }
 

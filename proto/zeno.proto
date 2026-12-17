@@ -170,6 +170,8 @@ message Request {
     LayoutOverlays layout_overlays = 320;
     OverlayResponse overlay_response = 321;
     ConfirmOverlayEffect confirm_overlay_effect = 322;
+    LinkMatchOverlay link_match_overlay = 323;
+    BeginShellAction begin_shell_action = 324;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -192,6 +194,11 @@ message Request {
   // an answer that arrives after a click leaves the keyboard where the click put it. Absent
   // moves it whatever happened meanwhile, which is what a script asking for focus means.
   optional uint64 keyboard_unless_moved_since = 400;
+
+  // Set by the shell alone, on the request a person's own gesture sent: a key, a menu item, a
+  // click or an accessibility action. An observing overlay credits only a request that carries
+  // it. The core refuses a request from the command socket that sets it.
+  optional HumanInvocation invocation = 401;
 
   // Find, stepping through its matches, reading where a pane is scrolled to, and scrolling it.
   // Each pane's own libghostty surface holds its history now, so the renderer does all four
@@ -1312,12 +1319,21 @@ message TerminalLinkRules {
 }
 
 message TerminalLinkRule {
+  // Names the rule within TerminalLinkRules.revision, as LinkMatchStarted.rule.
   string label = 1;
   string pattern = 2;
+  // The one-line preview, which the shell expands itself. A rule with an overlay preview keeps
+  // it for the shell to show when the core cannot draw the card.
   optional string preview = 3;
   optional string url = 4;
   optional string action = 5;
   string plugin = 6;
+  // The core draws this rule's preview as a card: the shell reports each match under the
+  // pointer with LinkMatchOverlay rather than expanding `preview`.
+  bool overlay_preview = 7;
+  // Cmd-click pins the card (LinkMatchPinned) rather than following the link, which then only
+  // the card's Open or Run button does.
+  bool pin = 8;
 }
 
 message TerminalLinkFailure {
@@ -5621,7 +5637,9 @@ enum OverlayTargetRole {
 
 // One card as the shell draws it: content the core has already validated, parsed and labelled.
 message OverlayCardView {
-  // Unique in the window: the publishing daemon and the generation.
+  // Opaque, and unique in the window across daemon restarts: it names the publishing daemon,
+  // its run (Welcome.instance) and the generation, so a restarted daemon counting generations
+  // from 1 again never gets an id a draft is still held under.
   string id = 1;
   string daemon_id = 2;
   uint64 generation = 3;
@@ -5756,6 +5774,9 @@ message LayoutOverlays {
   double backing_scale = 7;
   // The card whose editor holds the keyboard, which stays where it is.
   string focused_card = 8;
+  // OverlayFold.stack of each fold the person opened with Show. Each shows its cards in a
+  // bounded scroll view until the shell stops listing it.
+  repeated string expanded_stacks = 9;
 }
 
 message OverlayRect {
@@ -5856,6 +5877,8 @@ message OverlayFold {
   OverlayCardPosition position = 2;
   OverlayRect rect = 3;
   uint32 hidden = 4;
+  // Names the stack, for LayoutOverlays.expanded_stacks.
+  string stack = 5;
 }
 
 message OverlaySpotlight {
@@ -5908,15 +5931,24 @@ enum OverlaySubmissionState {
   OVERLAY_SUBMISSION_STATE_PENDING = 1;
   OVERLAY_SUBMISSION_STATE_DELIVERED = 2;
   OVERLAY_SUBMISSION_STATE_REFUSED = 3;
-  // It may have arrived. The shell offers an explicit retry under the same id.
-  OVERLAY_SUBMISSION_STATE_UNKNOWN = 4;
+  // Its publisher went away before acknowledging it, so it may have arrived. The shell offers
+  // an explicit retry under the same id.
+  OVERLAY_SUBMISSION_STATE_UNCERTAIN = 4;
   // The card's generation ended first. The shell offers to copy or discard the draft, and
   // never sends it to a later generation.
   OVERLAY_SUBMISSION_STATE_ORPHANED = 5;
 }
 
-// An effect only the shell can confirm, such as the omni bar presenting, for a person's
-// invocation the core tagged.
+// A person invoked an action the shell carries out alone, such as `core.omni_bar`, under
+// Request.invocation. The shell confirms its effect with ConfirmOverlayEffect under the same
+// invocation id once it happens. The core credits an observing overlay only with both, from the
+// window.
+message BeginShellAction {
+  string action = 1;
+}
+
+// An effect only the shell can confirm, such as the omni bar presenting, for an invocation a
+// BeginShellAction began.
 message ConfirmOverlayEffect {
   OverlayConfirmedEffect effect = 1;
   string invocation = 2;
@@ -5925,6 +5957,57 @@ message ConfirmOverlayEffect {
 enum OverlayConfirmedEffect {
   OVERLAY_CONFIRMED_EFFECT_UNSPECIFIED = 0;
   OVERLAY_CONFIRMED_EFFECT_OMNI_BAR_OPENED = 1;
+}
+
+// The shell's renderer found the pointer over a match of a rule with an overlay preview, or
+// the match it reported stopped holding. The core shows the rule's card at the match and
+// withdraws it when the match ends. Nothing reaches a daemon.
+message LinkMatchOverlay {
+  // Minted by the shell for one match. It binds the surface, the rule revision, the surface's
+  // content generation and the sampled point, so other text painted at the same cell is a new
+  // handle. The card's target is OverlayTarget.match_handle.
+  string handle = 1;
+  oneof change {
+    LinkMatchStarted started = 10;
+    LinkMatchPinned pinned = 11;
+    LinkMatchEnded ended = 12;
+  }
+}
+
+message LinkMatchStarted {
+  string daemon_id = 1;
+  string pane_id = 2;
+  // The TerminalLinkRules.revision the renderer matched against. The core refuses a match from
+  // any other revision.
+  uint64 revision = 3;
+  // TerminalLinkRule.label.
+  string rule = 4;
+  TerminalLinkClick.Match matched = 5;
+}
+
+// Cmd-click on the match: the card stays up while the pointer crosses to it, and offers the
+// host's Open or Run button. The shell revalidates the handle before that button sends the
+// TerminalLinkClick.
+message LinkMatchPinned {}
+
+message LinkMatchEnded {
+  LinkMatchEndReason reason = 1;
+}
+
+enum LinkMatchEndReason {
+  LINK_MATCH_END_REASON_UNSPECIFIED = 0;
+  // The pointer left an unpinned match.
+  LINK_MATCH_END_REASON_LEFT = 1;
+  // Escape, or a click outside a pinned card.
+  LINK_MATCH_END_REASON_DISMISSED = 2;
+  LINK_MATCH_END_REASON_SCROLLED = 3;
+  // Output that could change what is under the point.
+  LINK_MATCH_END_REASON_OUTPUT = 4;
+  LINK_MATCH_END_REASON_REFLOWED = 5;
+  // A new TerminalLinkRules revision.
+  LINK_MATCH_END_REASON_RULES_CHANGED = 6;
+  LINK_MATCH_END_REASON_TAB_HIDDEN = 7;
+  LINK_MATCH_END_REASON_SURFACE_GONE = 8;
 }
 
 // Where a request a person made came from. Only these count as a person's for `observe`.

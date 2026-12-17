@@ -1721,6 +1721,7 @@ fn link_rule(rule: zeno_core::link_rules::PluginLinkRule) -> proto::PluginLinkRu
             Target::Url(url) => proto::plugin_link_rule::Target::Url(url.source().to_string()),
             Target::Action(action) => proto::plugin_link_rule::Target::Action(action),
         }),
+        overlay_preview: None,
     }
 }
 

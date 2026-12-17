@@ -2771,8 +2771,7 @@ enum OverlayFeature {
   OVERLAY_FEATURE_LINK_PREVIEWS = 7;
   OVERLAY_FEATURE_CHOICES = 8;
   OVERLAY_FEATURE_COMPOSER = 9;
-  OVERLAY_FEATURE_TRACKED_REPLIES = 10;
-  OVERLAY_FEATURE_OBSERVE = 11;
+  OVERLAY_FEATURE_OBSERVE = 10;
 }
 
 // Since 0.14.
@@ -2786,6 +2785,11 @@ message UiRequest {
     // "ui.respond": presses an overlay's button with the handle its publisher was given.
     // Answered DONE, or ALREADY_SO for a response id already delivered.
     RespondOverlay respond = 3;
+    // "ui.ack_submission": this connection received a SUBMITTED feedback, or refuses it. The
+    // person's draft stays pending until then, and a connection that closes first leaves it
+    // uncertain, with a retry offered. Answered DONE, or ALREADY_SO for the same
+    // acknowledgment again.
+    AckSubmission ack_submission = 4;
   }
 }
 
@@ -2808,6 +2812,15 @@ message RespondOverlay {
   string button = 3;
   // Chosen by the caller: a response repeated under the same id is delivered once.
   string response = 4;
+}
+
+// Since 0.14.
+message AckSubmission {
+  uint64 generation = 1;
+  // OverlayFeedback.submission.
+  string submission = 2;
+  // Set to refuse the submission, with a reason the person reads beside their draft.
+  optional string refusal = 3;
 }
 
 // Since 0.14. An overlay. Enum fields left unspecified, and optional fields left out, mean the

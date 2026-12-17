@@ -108,6 +108,26 @@ fn every_spec_survives_the_wire_and_validates_back_to_itself() {
 }
 
 #[test]
+fn a_default_composer_survives_the_wire_without_a_blank_placeholder() {
+    let check = everything(Scope::Workstation);
+    let draft = Draft {
+        at: DraftAnchor { position: Some("center".into()), ..anchored("window") },
+        window: Some("w1".into()),
+        card: Some(DraftCard {
+            title: Some("Why?".into()),
+            composer: Some(DraftComposer::default()),
+            ..DraftCard::default()
+        }),
+        ..Draft::default()
+    };
+    let spec = check(&draft).unwrap();
+    let wire = to_wire(&spec);
+    assert_eq!(wire.card.as_ref().unwrap().composer.as_ref().unwrap().placeholder, None);
+    let received = OverlaySpec::decode(wire.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(check(&super::draft(&received)).unwrap(), spec);
+}
+
+#[test]
 fn a_link_preview_target_survives_the_wire() {
     let check = everything(Scope::LinkRule);
     let draft = Draft {
@@ -177,6 +197,75 @@ fn notices() -> Vec<Notice> {
     .into_iter()
     .chain(ENDS.map(|(_, reason)| feedback(Signal::Ended { reason })))
     .collect()
+}
+
+#[test]
+fn every_delivery_has_its_own_wire_value_and_keeps_its_reason() {
+    let receipt = |delivery| Receipt { generation: 4, submission: "s1".into(), delivery };
+    let cases = [
+        (Delivery::Pending, OverlayDelivery::Pending, ""),
+        (Delivery::Delivered, OverlayDelivery::Delivered, ""),
+        (Delivery::Refused { reason: "full".into() }, OverlayDelivery::Refused, "full"),
+        (Delivery::Uncertain { reason: "gone".into() }, OverlayDelivery::Uncertain, "gone"),
+    ];
+    for (delivery, wire, reason) in cases {
+        let sent = receipt_to_wire(&receipt(delivery));
+        assert_eq!((sent.delivery(), sent.reason.as_str()), (wire, reason));
+        assert_eq!((sent.generation, sent.submission.as_str()), (4, "s1"));
+    }
+}
+
+fn link_rule() -> PluginLinkRule {
+    PluginLinkRule {
+        plugin: "tickets".into(),
+        id: "issue".into(),
+        pattern: "ZEN-([0-9]+)".into(),
+        preview: Some("ZEN-$1".into()),
+        target: Some(crate::plugin_link_rule::Target::Url("https://t.test/$1".into())),
+        ..PluginLinkRule::default()
+    }
+}
+
+fn link_preview(pin: bool) -> LinkPreview {
+    let limits = Limits::default();
+    let context = Context { scope: Scope::LinkRule, features: Features::all(), limits: &limits };
+    let draft = DraftLinkPreview {
+        pin,
+        overlay: Draft {
+            at: DraftAnchor { side: Some("above".into()), ..anchored("terminal.match") },
+            card: Some(DraftCard {
+                title: Some("ZEN-$1".into()),
+                body: Some(DraftBody { text: None, markdown: Some("**$1**".into()) }),
+                ..DraftCard::default()
+            }),
+            ..Draft::default()
+        },
+    };
+    zeno_core::overlay::validate_link_preview(&draft, &context).unwrap()
+}
+
+#[test]
+fn a_link_preview_survives_the_wire_and_validates_back_to_itself() {
+    let limits = Limits::default();
+    let context = Context { scope: Scope::LinkRule, features: Features::all(), limits: &limits };
+    let preview = link_preview(true);
+    let bytes = link_preview_to_wire(&preview).encode_to_vec();
+    let received = OverlayLinkPreview::decode(bytes.as_slice()).unwrap();
+    let back = zeno_core::overlay::validate_link_preview(&link_preview_draft(&received), &context);
+    assert_eq!(back.unwrap(), preview);
+}
+
+#[test]
+fn a_window_that_cannot_draw_a_preview_gets_the_line_and_never_a_pinned_rule() {
+    let drawing = Features::all();
+    let older = Features::NONE;
+    let sent = link_rule_for(drawing, link_rule(), Some(&link_preview(true))).unwrap();
+    assert!(sent.overlay_preview.unwrap().pin);
+    let line = link_rule_for(older, link_rule(), Some(&link_preview(false))).unwrap();
+    assert_eq!((line.overlay_preview, line.preview.as_deref()), (None, Some("ZEN-$1")));
+    assert_eq!(link_rule_for(older, link_rule(), Some(&link_preview(true))), None);
+    let plain = link_rule_for(older, link_rule(), None).unwrap();
+    assert_eq!(plain, link_rule());
 }
 
 #[test]

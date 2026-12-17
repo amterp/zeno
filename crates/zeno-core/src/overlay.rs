@@ -11,17 +11,22 @@
 //! [`RUNTIME`] says which [`Feature`]s this build serves. A spec that needs a feature outside
 //! the set it is checked against is refused as a whole, never drawn in part.
 
+mod card_id;
 mod features;
 mod feedback;
 mod ledger;
 mod spec;
 mod validate;
 
-pub use features::{Feature, Features, Phase, RUNTIME};
+pub use card_id::CardId;
+pub use features::{Feature, Features, Phase, PreviewOffer, RUNTIME};
 pub use feedback::{
     Delivery, EndReason, Feedback, FieldValue, Notice, Origin, Receipt, Signal, SuspendReason,
 };
-pub use ledger::{Accepted, Ended, Handle, Identity, Ledger, Owner, Responded, Submission};
+pub use ledger::{
+    Accepted, Acknowledged, Dismissed, Ended, Handle, Identity, Ledger, MAX_ANSWER_ID_BYTES,
+    MAX_RESPONSES_PER_GENERATION, MAX_SUBMISSIONS_PER_GENERATION, Owner, Responded, Submission,
+};
 pub use spec::{
     Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftBody, DraftButton,
     DraftCard, DraftChoice, DraftComposer, DraftLinkPreview, Effect, Emphasis, LinkPreview,

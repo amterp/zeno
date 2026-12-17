@@ -442,6 +442,10 @@ message SessionRequest {
     bool runs_core_actions = 41;
     // Since 1.26. The app receives transient events for HTML canvases.
     bool receives_canvas_events = 42;
+    // Since 1.26. The overlay features the window draws, known before the first snapshot so
+    // that its link rules are sent as it can draw them: a rule whose preview it cannot draw
+    // arrives with its string preview alone, and a pinned one not at all.
+    repeated OverlayFeature overlay_features = 43;
   }
   message Stop {}
 
@@ -2715,11 +2719,15 @@ message PluginLinkRule {
   string id = 3;
   int64 priority = 4;
   string pattern = 5;
+  // The one-line preview. A rule with an overlay preview keeps it as the line a window that
+  // cannot draw the card shows instead.
   optional string preview = 6;
   oneof target {
     string url = 7;
     string action = 8;
   }
+  // Since 1.26. Sent only to a window whose Subscribe listed what the card needs.
+  optional OverlayLinkPreview overlay_preview = 9;
 }
 
 message PluginLinkFailure {
@@ -5627,9 +5635,6 @@ message VerbTry {
     string data_json = 2;
     // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
     string source = 3;
-    // Since 1.26. A human post made with `track_reply`, whose answer the plugin hears as
-    // `msg.answered` rather than `banner.answered`.
-    bool track_reply = 4;
   }
   // The names are the receiving machine's.
   message Ring {
@@ -6004,8 +6009,8 @@ message Introduce {
   // Since 1.20. Whether a window attends the sender. Between two coordinators claiming the home,
   // one a window attends takes precedence over a saved claim.
   bool home_attended = 5;
-  // Since 1.26. The overlay features the sender serves, `tracked_replies` among them: a sender
-  // refuses a tracked post `peer_too_old` before it would cross a hop that does not list it.
+  // Since 1.26. The overlay features the sender serves. A sender refuses an overlay
+  // `peer_too_old` before it would cross a hop that does not list what it needs.
   repeated OverlayFeature overlay_features = 6;
 }
 
@@ -6034,8 +6039,6 @@ message BannerAnswer {
   // `package:` and the package's repository. Empty when the banner was raised without it, and the
   // answer is then for whichever plugin of the name the machine runs.
   string source = 10;
-  // Since 1.26. The question was a tracked human post: the plugin hears `msg.answered`.
-  bool track_reply = 11;
 }
 
 // Asks for a page of answers, in order of group and then entry, after the one named. Both left
@@ -6189,8 +6192,6 @@ message PeerCall {
     optional string machine = 24;
     // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
     string source = 25;
-    // Since 1.26. As VerbTry.Raised's.
-    bool track_reply = 26;
   }
 
   message Forget {
@@ -6385,7 +6386,7 @@ message Caught {
 //
 // The schema carries every phase's controls from the start, so a minor cannot say what works.
 // Each end advertises the OverlayFeature values it serves instead: a daemon in Welcome, a window
-// in FollowOverlays, a linked daemon in Introduce. An end refuses `peer_too_old` before sending
+// in Subscribe, a linked daemon in Introduce. An end refuses `peer_too_old` before sending
 // anything the other did not advertise, and an end that advertised nothing is sent nothing.
 
 // Since 1.26. One control or behavior an end serves.
@@ -6403,10 +6404,8 @@ enum OverlayFeature {
   OVERLAY_FEATURE_CHOICES = 8;
   // A native multiline field, and submission outcomes.
   OVERLAY_FEATURE_COMPOSER = 9;
-  // `track_reply` on a human post, and the answer delivered to the plugin that asked.
-  OVERLAY_FEATURE_TRACKED_REPLIES = 10;
   // Confirmed human effects (`observe`).
-  OVERLAY_FEATURE_OBSERVE = 11;
+  OVERLAY_FEATURE_OBSERVE = 10;
 }
 
 // Since 1.26.
@@ -6425,8 +6424,14 @@ message OverlayRequest {
     // until it closes. Answered DONE once the snapshot is queued.
     FollowOverlays follow = 4;
     // From a window that follows: what became of an overlay there, or what the person did with
-    // it. A submission is answered with overlay_receipt.
+    // it. A submission is answered with overlay_receipt, PENDING until the publisher
+    // acknowledges it, and the final receipt follows in the window's OverlayStream.
     ReportOverlay report = 5;
+    // From the connection that published the overlay: it received a submission, or refuses it.
+    // Answered DONE, ALREADY_SO for the same acknowledgment again, or REFUSED with
+    // overlay_refused. A connection that closes before acknowledging leaves the submission
+    // UNCERTAIN.
+    AckSubmission ack = 6;
   }
 }
 
@@ -6452,11 +6457,20 @@ message RespondOverlay {
 }
 
 // Since 1.26.
+message AckSubmission {
+  uint64 generation = 1;
+  // OverlayFeedback.submission.
+  string submission = 2;
+  // Set to refuse the submission, with a reason the person reads beside their draft.
+  optional string refusal = 3;
+}
+
+// Since 1.26.
+// It is sent only the overlays it can draw whole, by the features its Subscribe listed, so a
+// connection follows only once it has subscribed.
 message FollowOverlays {
-  // What the window draws. It is sent only the overlays it can draw whole.
-  repeated OverlayFeature features = 1;
   // Whether the app is in front, which makes it the first choice to answer interactive cards.
-  bool foreground = 2;
+  bool foreground = 1;
 }
 
 // Since 1.26.
@@ -6650,6 +6664,16 @@ message OverlayComposer {
   optional string submit = 2;
 }
 
+// Since 1.26. A link rule's preview drawn as a card at the match under the pointer. The
+// window instantiates it locally for each hover, so no hover reaches the daemon.
+message OverlayLinkPreview {
+  // Cmd-click keeps the card up and offers the host's Open or Run button, which alone follows
+  // the rule's link. Without it, Cmd-click follows the link directly.
+  bool pin = 1;
+  // At role TERMINAL_MATCH with no handle. Only the card's title and body hold captures.
+  OverlaySpec overlay = 2;
+}
+
 // Since 1.26. Answers a PutOverlay.
 message OverlayAccepted {
   string key = 1;
@@ -6685,6 +6709,7 @@ message OverlayReceipt {
   string submission = 1;
   OverlayDelivery delivery = 2;
   string reason = 3;
+  uint64 generation = 4;
 }
 
 // Since 1.26.
@@ -6693,8 +6718,9 @@ enum OverlayDelivery {
   OVERLAY_DELIVERY_PENDING = 1;
   OVERLAY_DELIVERY_DELIVERED = 2;
   OVERLAY_DELIVERY_REFUSED = 3;
-  // It may have reached the handler; the window offers an explicit retry under the same id.
-  OVERLAY_DELIVERY_UNKNOWN = 4;
+  // The publisher went away before acknowledging it, so it may have reached the handler. The
+  // window offers an explicit retry under the same id.
+  OVERLAY_DELIVERY_UNCERTAIN = 4;
 }
 
 // Since 1.26. One change to the overlays a window follows, outside the numbered event stream.
@@ -6708,6 +6734,8 @@ message OverlayStream {
     OverlaySnapshot snapshot = 10;
     OverlayPublication upsert = 11;
     OverlayWithdrawn withdrawn = 12;
+    // The final outcome of a submission this window sent.
+    OverlayReceipt receipt = 13;
   }
 }
 

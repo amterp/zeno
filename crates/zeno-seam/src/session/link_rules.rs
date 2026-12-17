@@ -109,6 +109,8 @@ fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
         preview: rule.preview.as_ref().map(|preview| preview.source().to_string()),
         url,
         action,
+        overlay_preview: false,
+        pin: false,
     }
 }
 

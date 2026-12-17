@@ -871,7 +871,7 @@ impl Session {
                     });
                 }
                 S::Subscribe(subscribe) => {
-                    return Handled::Snapshot(self.subscribe(asker, subscribe));
+                    return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
                 S::CoreActionRan(ran) => match self.core_actions.ran(asker.id, ran) {
@@ -1144,7 +1144,7 @@ impl Session {
         }
     }
 
-    fn subscribe(&mut self, asker: &Outbox, subscribe: session_request::Subscribe) -> Reply {
+    fn subscribe(&mut self, asker: &Outbox, subscribe: &session_request::Subscribe) -> Reply {
         // It has closed its panes, which its next run brings back, so its snapshot would tell a
         // window that they have gone.
         if self.stopping {

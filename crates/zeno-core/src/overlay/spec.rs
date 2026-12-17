@@ -424,7 +424,10 @@ impl Card {
         };
         let buttons = self.actions.iter().map(|b| b.id.len() + b.label.len()).sum::<usize>();
         let choices = self.choices.iter().map(|c| c.id.len() + c.label.len()).sum::<usize>();
-        let composer = self.composer.as_ref().map_or(0, |c| c.placeholder.len() + c.submit.len());
+        let composer = self
+            .composer
+            .as_ref()
+            .map_or(0, |c| c.placeholder.as_ref().map_or(0, String::len) + c.submit.len());
         strings + body + buttons + choices + composer
     }
 }
@@ -450,7 +453,9 @@ pub struct Choice {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Composer {
-    pub placeholder: String,
+    /// Absent when the publisher gave none, so the host draws its own and the spec crosses a
+    /// wire without turning into a blank one the validator refuses.
+    pub placeholder: Option<String>,
     pub submit: String,
 }
 
@@ -533,7 +538,7 @@ impl From<&Card> for DraftCard {
                 })
                 .collect(),
             composer: card.composer.as_ref().map(|c| DraftComposer {
-                placeholder: Some(c.placeholder.clone()),
+                placeholder: c.placeholder.clone(),
                 submit: Some(c.submit.clone()),
             }),
             status: card.status.clone(),

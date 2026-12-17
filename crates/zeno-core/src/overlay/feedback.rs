@@ -139,6 +139,15 @@ pub enum FieldValue {
 }
 
 impl Notice {
+    /// The Lua event a plugin hears it as: `zeno.on("ui.feedback", fn)` for an overlay's
+    /// feedback, and `zeno.on("resync", fn)` for a gap, which is about every overlay at once.
+    pub fn event_name(&self) -> &'static str {
+        match self {
+            Notice::Overlay(_) => "ui.feedback",
+            Notice::Resync => "resync",
+        }
+    }
+
     /// The notice's fields, in the order they are documented.
     pub fn fields(&self) -> Vec<(&'static str, FieldValue)> {
         let text = |value: &str| FieldValue::Text(value.to_string());
@@ -202,8 +211,14 @@ impl Notice {
 }
 
 /// What became of one submission, which the host shows beside the draft it keeps.
+///
+/// A submission is [`Delivery::Pending`] from the moment the daemon accepts it until its
+/// publisher acknowledges it: a Lua plugin's host does so once the handler returns, and a CLI or
+/// API publisher with an explicit acknowledgment. The window that sent it hears the final
+/// receipt in its overlay stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Receipt {
+    pub generation: u64,
     pub submission: String,
     pub delivery: Delivery,
 }
@@ -214,12 +229,14 @@ pub struct Receipt {
 pub enum Delivery {
     Pending,
     Delivered,
-    /// Not delivered, with why: the generation ended, the publisher is gone, or it was stale.
+    /// Not delivered, with why: the publisher refused it, the generation ended first, or the
+    /// submission was stale.
     Refused {
         reason: String,
     },
-    /// It may have reached the handler. The host offers an explicit retry with the same id.
-    Unknown {
+    /// It may have reached the handler: the publisher went away before acknowledging it. The
+    /// host offers an explicit retry with the same id.
+    Uncertain {
         reason: String,
     },
 }
@@ -289,6 +306,12 @@ mod tests {
         });
         let names: Vec<_> = only_choice.fields().into_iter().map(|(name, _)| name).collect();
         assert_eq!(names, ["key", "generation", "signal", "submission", "choice"]);
+    }
+
+    #[test]
+    fn feedback_and_resync_reach_lua_under_their_own_event_names() {
+        assert_eq!(feedback(Signal::Dismissed).event_name(), "ui.feedback");
+        assert_eq!(Notice::Resync.event_name(), "resync");
     }
 
     #[test]

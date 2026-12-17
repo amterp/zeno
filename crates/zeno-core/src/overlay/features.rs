@@ -5,7 +5,7 @@
 //! receiving end advertised and refuses it `peer_too_old` when anything it needs is missing; a
 //! peer that advertises nothing, as an older build does, gets no overlays at all.
 
-use super::spec::{Body, OverlaySpec, Placement, Target};
+use super::spec::{Body, LinkPreview, OverlaySpec, Placement, Target};
 
 /// The delivery phase a feature belongs to, in the order they ship.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,14 +36,12 @@ pub enum Feature {
     Choices,
     /// A native multiline field and submission outcomes.
     Composer,
-    /// `track_reply` on a human post, and `msg.answered`.
-    TrackedReplies,
     /// `observe`: confirmed human effects.
     Observe,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 11] = [
+    pub const ALL: [Feature; 10] = [
         Feature::Placement,
         Feature::Stacks,
         Feature::Expiry,
@@ -53,7 +51,6 @@ impl Feature {
         Feature::LinkPreviews,
         Feature::Choices,
         Feature::Composer,
-        Feature::TrackedReplies,
         Feature::Observe,
     ];
 
@@ -68,7 +65,6 @@ impl Feature {
             Feature::LinkPreviews => "link_previews",
             Feature::Choices => "choices",
             Feature::Composer => "composer",
-            Feature::TrackedReplies => "tracked_replies",
             Feature::Observe => "observe",
         }
     }
@@ -85,8 +81,7 @@ impl Feature {
             Feature::LinkPreviews => 7,
             Feature::Choices => 8,
             Feature::Composer => 9,
-            Feature::TrackedReplies => 10,
-            Feature::Observe => 11,
+            Feature::Observe => 10,
         }
     }
 
@@ -103,7 +98,7 @@ impl Feature {
             | Feature::Actions
             | Feature::Emphasis
             | Feature::LinkPreviews => Phase::Overlays,
-            Feature::Choices | Feature::Composer | Feature::TrackedReplies => Phase::Replies,
+            Feature::Choices | Feature::Composer => Phase::Replies,
             Feature::Observe => Phase::Practice,
         }
     }
@@ -224,6 +219,32 @@ impl Features {
     }
 }
 
+/// What a window is sent of a link rule with an overlay preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewOffer {
+    /// The rule with its card.
+    Card,
+    /// The rule with its string preview alone, as an older window draws it.
+    LineOnly,
+    /// Nothing of the rule, its click included: a window that cannot draw a pinned card would
+    /// follow the link on Cmd-click, which the rule asked to happen only from the card.
+    Withhold,
+}
+
+impl Features {
+    /// What a window serving this set is sent of a rule with `preview`.
+    pub fn offer(self, preview: &LinkPreview) -> PreviewOffer {
+        let needed = Features::required_by(&preview.overlay).with(Feature::LinkPreviews);
+        if self.covers(needed) {
+            PreviewOffer::Card
+        } else if preview.pin {
+            PreviewOffer::Withhold
+        } else {
+            PreviewOffer::LineOnly
+        }
+    }
+}
+
 /// What a human message card draws with: a Markdown question, offered answers, a reply field.
 const MESSAGE_CARDS: Features = Features::NONE
     .with(Feature::Placement)
@@ -251,7 +272,7 @@ mod tests {
     #[test]
     fn wire_numbers_are_stable_and_distinct() {
         let numbers: Vec<i32> = Feature::ALL.iter().map(|f| f.wire()).collect();
-        assert_eq!(numbers, (1..=11).collect::<Vec<_>>());
+        assert_eq!(numbers, (1..=10).collect::<Vec<_>>());
         for feature in Feature::ALL {
             assert_eq!(Feature::from_wire(feature.wire()), Some(feature));
         }
@@ -278,7 +299,48 @@ mod tests {
         let theirs = Features::through(Phase::Overlays).with(Feature::Observe);
         assert_eq!(ours.negotiate(theirs), Features::through(Phase::Overlays));
         let missing = theirs.missing(ours);
-        assert_eq!(missing.names(), "choices, composer, tracked_replies");
+        assert_eq!(missing.names(), "choices, composer");
+    }
+
+    fn preview(pin: bool, markdown: bool) -> LinkPreview {
+        use crate::overlay::{Anchor, Card, Placement, Side, Target, Tone};
+        let body = if markdown { Body::Markdown("**$1**".into()) } else { Body::Text("$1".into()) };
+        LinkPreview {
+            pin,
+            overlay: OverlaySpec {
+                window: None,
+                tab: None,
+                anchor: Anchor {
+                    target: Target::TerminalMatch { handle: None },
+                    placement: Placement::Beside { side: Side::Above, gap_pt: 6.0 },
+                },
+                emphasis: crate::overlay::Emphasis::None,
+                observe: None,
+                card: Some(Card {
+                    title: None,
+                    tone: Tone::Neutral,
+                    shortcut: None,
+                    body: Some(body),
+                    actions: Vec::new(),
+                    choices: Vec::new(),
+                    composer: None,
+                    status: None,
+                }),
+                ttl_ms: None,
+            },
+        }
+    }
+
+    #[test]
+    fn a_window_that_cannot_draw_a_preview_gets_its_line_or_nothing_if_pinned() {
+        let windows = Features::through(Phase::Overlays);
+        assert_eq!(windows.offer(&preview(true, true)), PreviewOffer::Card);
+        let plain = Features::NONE.with(Feature::Placement).with(Feature::LinkPreviews);
+        assert_eq!(plain.offer(&preview(false, false)), PreviewOffer::Card);
+        assert_eq!(plain.offer(&preview(false, true)), PreviewOffer::LineOnly);
+        assert_eq!(plain.offer(&preview(true, true)), PreviewOffer::Withhold);
+        assert_eq!(Features::NONE.offer(&preview(false, false)), PreviewOffer::LineOnly);
+        assert_eq!(Features::NONE.offer(&preview(true, false)), PreviewOffer::Withhold);
     }
 
     #[test]

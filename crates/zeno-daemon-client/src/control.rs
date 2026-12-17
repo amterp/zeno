@@ -572,6 +572,7 @@ fn subscribe(attends: bool, runs_core_actions: bool) -> Service {
         attends,
         runs_core_actions,
         receives_canvas_events: runs_core_actions,
+        overlay_features: zeno_core::overlay::RUNTIME.to_wire(),
     }))
 }
 

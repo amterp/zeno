@@ -2,29 +2,44 @@
 //! response or submission may still reach.
 //!
 //! A key belongs to an [`Identity`], a plugin or a client connection, at one epoch: the plugin's
-//! load generation, or the connection's. A newer epoch retires every overlay of the older one,
-//! and an older epoch can no longer publish. Each accepted publication gets a new generation,
-//! never reused, and an unguessable [`Handle`] that lets a program the publisher trusts press its
-//! buttons. A card that takes an answer holds its key for its whole generation, so acceptance is
-//! decided here, without asking any window whether somebody is typing. Removal always wins.
+//! load generation, or the connection's. The host calls [`Ledger::begin`] when the plugin loads
+//! or the connection opens, which ends every overlay of an older epoch, and [`Ledger::retire`]
+//! when the plugin stops or the connection closes. Only the running epoch publishes: an older
+//! one, or one that was retired, is refused `stale`, and retiring an epoch that is no longer
+//! running ends nothing. A closed connection leaves nothing behind, and a plugin leaves only the
+//! number of its last epoch.
+//!
+//! Each accepted publication gets a new generation, never reused, and an unguessable [`Handle`]
+//! that lets a program the publisher trusts press its buttons. A card that takes an answer holds
+//! its key for its whole generation, so acceptance is decided here, without asking any window
+//! whether somebody is typing. Removal always wins. A submission stays pending until the
+//! publisher acknowledges it; one still pending when its generation ends is uncertain.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
 
 use flexid::RandomSource;
 
-use super::feedback::{EndReason, Feedback, Origin, Signal};
+use super::feedback::{Delivery, EndReason, Feedback, Origin, Receipt, Signal};
 use super::spec::OverlaySpec;
 use super::validate::{Limits, Rejection, RejectionCode, validate_key};
 
 const HANDLE_BYTES: usize = 16;
 const RATE_WINDOW_MS: u64 = 1000;
 
+/// Response ids a generation remembers, so a repeated one is answered `already_so`.
+pub const MAX_RESPONSES_PER_GENERATION: usize = 64;
+/// Distinct submission ids a generation takes.
+pub const MAX_SUBMISSIONS_PER_GENERATION: usize = 64;
+/// A response or submission id, which its sender chooses.
+pub const MAX_ANSWER_ID_BYTES: usize = 64;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Identity {
     /// A plugin by name and where it came from (`builtin`, `local`, `user`, `package:...`).
     Plugin { name: String, source: String },
-    /// A CLI or API client's publishing connection.
+    /// A CLI or API client's publishing connection. A daemon never reuses a connection's id,
+    /// which is what lets a closed one be forgotten.
     Connection { id: u64 },
 }
 
@@ -72,8 +87,7 @@ impl fmt::Debug for Handle {
 pub struct Accepted {
     pub generation: u64,
     pub handle: Handle,
-    /// Overlays this publication ended: the key's previous generation, and every overlay of an
-    /// older epoch of the same identity.
+    /// The key's previous generation, which this publication replaced.
     pub ended: Vec<Ended>,
 }
 
@@ -84,6 +98,8 @@ pub struct Ended {
     pub key: String,
     pub generation: u64,
     pub reason: EndReason,
+    /// Submissions the publisher never acknowledged.
+    pub unacknowledged: Vec<String>,
 }
 
 impl Ended {
@@ -94,6 +110,18 @@ impl Ended {
             signal: Signal::Ended { reason: self.reason },
         }
     }
+
+    /// What the window that sent each unacknowledged submission hears: it may have arrived.
+    pub fn receipts(&self) -> Vec<Receipt> {
+        uncertain(self.generation, &self.unacknowledged)
+    }
+}
+
+/// A card the person closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dismissed {
+    pub feedback: Feedback,
+    pub receipts: Vec<Receipt>,
 }
 
 /// What a person sent from a card: a choice, a note, or both, under an id the host minted.
@@ -107,7 +135,16 @@ pub struct Submission {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Responded {
     Delivered(Feedback),
-    /// The response id was used before for this generation; nothing new is delivered.
+    /// The response id was used before for this generation and the same button; nothing new
+    /// is delivered.
+    AlreadySo,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Acknowledged {
+    /// The final receipt, for the window that sent the submission.
+    Receipt(Receipt),
+    /// The submission was acknowledged before with the same outcome.
     AlreadySo,
 }
 
@@ -118,8 +155,23 @@ struct Live {
     handle: Handle,
     spec: OverlaySpec,
     expires_at_ms: Option<u64>,
-    submissions: BTreeMap<String, (Option<String>, Option<String>)>,
-    responses: BTreeSet<String>,
+    submissions: BTreeMap<String, Sent>,
+    /// Each response id, and the button it pressed.
+    responses: BTreeMap<String, String>,
+}
+
+#[derive(Debug)]
+struct Sent {
+    choice: Option<String>,
+    text: Option<String>,
+    delivery: Delivery,
+}
+
+#[derive(Debug)]
+struct Publisher {
+    epoch: u64,
+    running: bool,
+    rate: Rate,
 }
 
 #[derive(Debug, Default)]
@@ -131,15 +183,35 @@ struct Rate {
 #[derive(Debug, Default)]
 pub struct Ledger {
     last_generation: u64,
-    epochs: HashMap<Identity, u64>,
+    publishers: HashMap<Identity, Publisher>,
     live: BTreeMap<(Identity, String), Live>,
     keys: HashMap<u64, (Identity, String)>,
-    rates: HashMap<Identity, Rate>,
 }
 
 impl Ledger {
     pub fn new() -> Ledger {
         Ledger::default()
+    }
+
+    /// Starts `owner`'s epoch: a plugin loaded or a connection opened. Ends every overlay of an
+    /// older epoch of the same identity. Beginning the running epoch again changes nothing; an
+    /// older epoch, or one already retired, is refused.
+    pub fn begin(&mut self, owner: &Owner) -> Result<Vec<Ended>, Rejection> {
+        let ended = match self.publishers.get(&owner.identity) {
+            Some(known)
+                if owner.epoch < known.epoch || (owner.epoch == known.epoch && !known.running) =>
+            {
+                return Err(superseded());
+            }
+            Some(known) if owner.epoch == known.epoch => return Ok(Vec::new()),
+            Some(_) => self.end_identity(&owner.identity),
+            None => Vec::new(),
+        };
+        self.publishers.insert(
+            owner.identity.clone(),
+            Publisher { epoch: owner.epoch, running: true, rate: Rate::default() },
+        );
+        Ok(ended)
     }
 
     /// Publishes or atomically replaces `owner`'s overlay at `key`. A refusal leaves the
@@ -154,30 +226,24 @@ impl Ledger {
         random: &mut impl RandomSource,
     ) -> Result<Accepted, Rejection> {
         validate_key(key)?;
-        let known = self.epochs.get(&owner.identity).copied();
-        if known.is_some_and(|epoch| owner.epoch < epoch) {
-            return Err(Rejection::new(
-                RejectionCode::Stale,
-                "a newer load or connection of this publisher has replaced this one",
-            ));
+        if !self.is_running(owner) {
+            return Err(superseded());
         }
         let slot = (owner.identity.clone(), key.to_string());
-        let newer_epoch = known.is_some_and(|epoch| owner.epoch > epoch);
-        if !newer_epoch && self.live.get(&slot).is_some_and(|live| live.spec.is_interactive()) {
+        if self.live.get(&slot).is_some_and(|live| live.spec.is_interactive()) {
             return Err(Rejection::new(
                 RejectionCode::Busy,
                 format!("{key} is taking an answer until it is removed, dismissed or ends"),
             ));
         }
-        let held = if newer_epoch { 0 } else { self.count(&owner.identity) };
-        let replacing = !newer_epoch && self.live.contains_key(&slot);
-        if !replacing && held >= limits.max_overlays_per_publisher {
+        let replacing = self.live.contains_key(&slot);
+        if !replacing && self.count(&owner.identity) >= limits.max_overlays_per_publisher {
             return Err(Rejection::new(
                 RejectionCode::Limit,
                 format!("a publisher holds at most {} overlays", limits.max_overlays_per_publisher),
             ));
         }
-        let rate = self.rates.entry(owner.identity.clone()).or_default();
+        let rate = &mut self.publishers.get_mut(&owner.identity).ok_or_else(superseded)?.rate;
         if now_ms.saturating_sub(rate.window_start_ms) >= RATE_WINDOW_MS || rate.count == 0 {
             *rate = Rate { window_start_ms: now_ms, count: 0 };
         }
@@ -193,18 +259,7 @@ impl Ledger {
         let handle = Handle::mint(random)?;
         rate.count += 1;
 
-        let mut ended = Vec::new();
-        if newer_epoch {
-            ended = self.retire(&owner.identity);
-        } else if let Some(previous) = self.take(&slot) {
-            ended.push(Ended {
-                identity: owner.identity.clone(),
-                key: key.to_string(),
-                generation: previous.generation,
-                reason: EndReason::Replaced,
-            });
-        }
-        self.epochs.insert(owner.identity.clone(), owner.epoch);
+        let ended: Vec<Ended> = self.end_slot(&slot, EndReason::Replaced).into_iter().collect();
         self.last_generation += 1;
         let generation = self.last_generation;
         let expires_at_ms = spec.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms));
@@ -218,7 +273,7 @@ impl Ledger {
                 spec,
                 expires_at_ms,
                 submissions: BTreeMap::new(),
-                responses: BTreeSet::new(),
+                responses: BTreeMap::new(),
             },
         );
         Ok(Accepted { generation, handle, ended })
@@ -233,11 +288,26 @@ impl Ledger {
         self.end_slot(&slot, EndReason::Removed)
     }
 
-    /// Ends every overlay of `identity`: it stopped, reloaded, was disabled or handed off.
-    pub fn retire(&mut self, identity: &Identity) -> Vec<Ended> {
-        let slots: Vec<_> =
-            self.live.keys().filter(|(owner, _)| owner == identity).cloned().collect();
-        slots.iter().filter_map(|slot| self.end_slot(slot, EndReason::Removed)).collect()
+    /// Ends `owner`'s epoch and every overlay it holds: the plugin stopped, was disabled or
+    /// handed off, or the connection closed. A late call for an epoch that is no longer running
+    /// ends nothing, so it cannot clear a newer load's overlays.
+    pub fn retire(&mut self, owner: &Owner) -> Vec<Ended> {
+        if !self.is_running(owner) {
+            return Vec::new();
+        }
+        let ended = self.end_identity(&owner.identity);
+        match owner.identity {
+            Identity::Connection { .. } => {
+                self.publishers.remove(&owner.identity);
+            }
+            Identity::Plugin { .. } => {
+                if let Some(publisher) = self.publishers.get_mut(&owner.identity) {
+                    *publisher =
+                        Publisher { epoch: owner.epoch, running: false, rate: Rate::default() };
+                }
+            }
+        }
+        ended
     }
 
     /// Ends a live generation for a reason only the host knows: its target or window went away,
@@ -259,10 +329,13 @@ impl Ledger {
     }
 
     /// The person closed the card.
-    pub fn dismiss(&mut self, generation: u64) -> Option<Feedback> {
+    pub fn dismiss(&mut self, generation: u64) -> Option<Dismissed> {
         let slot = self.keys.get(&generation)?.clone();
         let live = self.take(&slot)?;
-        Some(Feedback { key: slot.1, generation: live.generation, signal: Signal::Dismissed })
+        Some(Dismissed {
+            feedback: Feedback { key: slot.1, generation, signal: Signal::Dismissed },
+            receipts: uncertain(generation, &unacknowledged(&live)),
+        })
     }
 
     /// A person pressed one of the card's buttons at a window.
@@ -277,7 +350,7 @@ impl Ledger {
     }
 
     /// A program holding the publisher's handle pressed a button. Each `response` id is
-    /// delivered once per generation.
+    /// delivered once per generation, and stays bound to the button it pressed.
     pub fn respond(
         &mut self,
         handle: &str,
@@ -290,11 +363,27 @@ impl Ledger {
             return Err(gone());
         }
         has_button(&live.spec, button)?;
-        if response.is_empty() {
-            return Err(Rejection::new(RejectionCode::Invalid, "a response needs an id"));
-        }
-        if !live.responses.insert(response.to_string()) {
-            return Ok(Responded::AlreadySo);
+        answer_id("response", response)?;
+        match live.responses.get(response) {
+            Some(pressed) if pressed == button => return Ok(Responded::AlreadySo),
+            Some(_) => {
+                return Err(Rejection::new(
+                    RejectionCode::Invalid,
+                    "that response id pressed another button; a new response takes a new id",
+                ));
+            }
+            None if live.responses.len() >= MAX_RESPONSES_PER_GENERATION => {
+                return Err(Rejection::new(
+                    RejectionCode::Limit,
+                    format!(
+                        "an overlay takes at most {MAX_RESPONSES_PER_GENERATION} responses; \
+                         publish it again for more"
+                    ),
+                ));
+            }
+            None => {
+                live.responses.insert(response.to_string(), button.to_string());
+            }
         }
         Ok(Responded::Delivered(Feedback {
             key,
@@ -303,9 +392,10 @@ impl Ledger {
         }))
     }
 
-    /// A person submitted from the card. An explicit retry of the same payload reuses its id
-    /// and is delivered again, for the publisher to deduplicate; the same id with different
-    /// content is refused, since edited content gets a new id.
+    /// A person submitted from the card. It is pending until the publisher acknowledges it.
+    /// An explicit retry of the same payload reuses its id and is delivered again, pending
+    /// again, for the publisher to deduplicate; the same id with different content is refused,
+    /// since edited content gets a new id.
     pub fn submit(
         &mut self,
         generation: u64,
@@ -316,9 +406,7 @@ impl Ledger {
             live.spec.card.as_ref().filter(|card| card.is_interactive()).ok_or_else(|| {
                 Rejection::new(RejectionCode::Invalid, "the card takes no answer")
             })?;
-        if submission.id.is_empty() {
-            return Err(Rejection::new(RejectionCode::Invalid, "a submission needs an id"));
-        }
+        answer_id("submission", &submission.id)?;
         if let Some(choice) = &submission.choice
             && !card.choices.iter().any(|offered| &offered.id == choice)
         {
@@ -334,17 +422,32 @@ impl Ledger {
                 "a submission carries a choice, a nonblank note, or both",
             ));
         }
-        let payload = (submission.choice.clone(), text.clone());
-        match live.submissions.get(&submission.id) {
-            Some(sent) if *sent != payload => {
+        let full = live.submissions.len() >= MAX_SUBMISSIONS_PER_GENERATION;
+        match live.submissions.get_mut(&submission.id) {
+            Some(sent) if sent.choice != submission.choice || sent.text != text => {
                 return Err(Rejection::new(
                     RejectionCode::Invalid,
                     "that submission id was sent with other content; edited content takes a new id",
                 ));
             }
-            Some(_) => {}
+            Some(sent) => sent.delivery = Delivery::Pending,
+            None if full => {
+                return Err(Rejection::new(
+                    RejectionCode::Limit,
+                    format!(
+                        "an overlay takes at most {MAX_SUBMISSIONS_PER_GENERATION} submissions"
+                    ),
+                ));
+            }
             None => {
-                live.submissions.insert(submission.id.clone(), payload);
+                live.submissions.insert(
+                    submission.id.clone(),
+                    Sent {
+                        choice: submission.choice.clone(),
+                        text: text.clone(),
+                        delivery: Delivery::Pending,
+                    },
+                );
             }
         }
         Ok(Feedback {
@@ -358,6 +461,49 @@ impl Ledger {
         })
     }
 
+    /// `owner` received a submission, or refused it with a reason the person reads. Only the
+    /// publisher acknowledges: a Lua plugin's host once its handler returns, a CLI or API
+    /// publisher explicitly.
+    pub fn acknowledge(
+        &mut self,
+        owner: &Owner,
+        generation: u64,
+        submission: &str,
+        refusal: Option<String>,
+    ) -> Result<Acknowledged, Rejection> {
+        let slot = self.keys.get(&generation).ok_or_else(gone)?;
+        if slot.0 != owner.identity {
+            return Err(gone());
+        }
+        let live = self.live.get_mut(slot).ok_or_else(gone)?;
+        if live.epoch != owner.epoch {
+            return Err(gone());
+        }
+        let sent = live.submissions.get_mut(submission).ok_or_else(|| {
+            Rejection::new(RejectionCode::Invalid, format!("no submission {submission:?} was sent"))
+        })?;
+        let outcome = match refusal {
+            None => Delivery::Delivered,
+            Some(reason) => Delivery::Refused { reason },
+        };
+        match &sent.delivery {
+            Delivery::Pending => {}
+            settled if *settled == outcome => return Ok(Acknowledged::AlreadySo),
+            _ => {
+                return Err(Rejection::new(
+                    RejectionCode::Invalid,
+                    "that submission was already acknowledged otherwise",
+                ));
+            }
+        }
+        sent.delivery = outcome.clone();
+        Ok(Acknowledged::Receipt(Receipt {
+            generation,
+            submission: submission.to_string(),
+            delivery: outcome,
+        }))
+    }
+
     /// The live generation at `owner`'s `key`.
     pub fn generation(&self, identity: &Identity, key: &str) -> Option<u64> {
         self.live.get(&(identity.clone(), key.to_string())).map(|live| live.generation)
@@ -366,6 +512,18 @@ impl Ledger {
     pub fn spec(&self, generation: u64) -> Option<&OverlaySpec> {
         let slot = self.keys.get(&generation)?;
         self.live.get(slot).map(|live| &live.spec)
+    }
+
+    fn is_running(&self, owner: &Owner) -> bool {
+        self.publishers
+            .get(&owner.identity)
+            .is_some_and(|known| known.running && known.epoch == owner.epoch)
+    }
+
+    fn end_identity(&mut self, identity: &Identity) -> Vec<Ended> {
+        let slots: Vec<_> =
+            self.live.keys().filter(|(owner, _)| owner == identity).cloned().collect();
+        slots.iter().filter_map(|slot| self.end_slot(slot, EndReason::Removed)).collect()
     }
 
     fn count(&self, identity: &Identity) -> usize {
@@ -385,6 +543,7 @@ impl Ledger {
             key: slot.1.clone(),
             generation: live.generation,
             reason,
+            unacknowledged: unacknowledged(&live),
         })
     }
 
@@ -394,6 +553,44 @@ impl Ledger {
         let live = self.live.get_mut(slot).ok_or_else(gone)?;
         Ok((key, live))
     }
+}
+
+fn superseded() -> Rejection {
+    Rejection::new(
+        RejectionCode::Stale,
+        "this load or connection of the publisher is not the running one",
+    )
+}
+
+fn unacknowledged(live: &Live) -> Vec<String> {
+    live.submissions
+        .iter()
+        .filter(|(_, sent)| sent.delivery == Delivery::Pending)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn uncertain(generation: u64, submissions: &[String]) -> Vec<Receipt> {
+    submissions
+        .iter()
+        .map(|submission| Receipt {
+            generation,
+            submission: submission.clone(),
+            delivery: Delivery::Uncertain {
+                reason: "the card ended before its publisher acknowledged the submission".into(),
+            },
+        })
+        .collect()
+}
+
+fn answer_id(what: &str, id: &str) -> Result<(), Rejection> {
+    if id.is_empty() || id.len() > MAX_ANSWER_ID_BYTES {
+        return Err(Rejection::new(
+            RejectionCode::Invalid,
+            format!("a {what} needs an id of 1 to {MAX_ANSWER_ID_BYTES} bytes"),
+        ));
+    }
+    Ok(())
 }
 
 /// The same refusal for an unknown generation and a wrong handle, so neither can be probed.

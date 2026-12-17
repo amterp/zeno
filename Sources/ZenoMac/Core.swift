@@ -3201,6 +3201,8 @@ public enum Core {
     case .layoutOverlays: return "layout_overlays"
     case .overlayResponse: return "overlay_response"
     case .confirmOverlayEffect: return "confirm_overlay_effect"
+    case .linkMatchOverlay: return "link_match_overlay"
+    case .beginShellAction: return "begin_shell_action"
     case .closeWindow: return "close_window"
     case .askToCloseWindow: return "ask_to_close_window"
     case .stillOpen: return "still_open"

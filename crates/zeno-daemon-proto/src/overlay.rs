@@ -6,16 +6,18 @@
 //! converts an API message by re-encoding it as this crate's.
 
 use zeno_core::overlay::{
-    Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice, DraftComposer, Effect,
-    EndReason, Feedback, Notice, Origin, OverlaySpec as Spec, PaneRef, Position, RejectionCode,
-    Role, Side, Signal, SuspendReason, Tone,
+    Delivery, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice, DraftComposer,
+    DraftLinkPreview, Effect, EndReason, Features, Feedback, LinkPreview, Notice, Origin,
+    OverlaySpec as Spec, PaneRef, Position, PreviewOffer, Receipt, RejectionCode, Role, Side,
+    Signal, SuspendReason, Tone,
 };
 
 use crate::{
     OverlayAnchor, OverlayBody, OverlayButton, OverlayCard, OverlayChoice, OverlayComposer,
-    OverlayEffect, OverlayEmphasis, OverlayEndReason, OverlayFeedback, OverlayOrigin, OverlayPane,
-    OverlayPosition, OverlayRejection, OverlayRole, OverlaySide, OverlaySignal, OverlaySpec,
-    OverlaySuspendReason, OverlayTone, overlay_body,
+    OverlayDelivery, OverlayEffect, OverlayEmphasis, OverlayEndReason, OverlayFeedback,
+    OverlayLinkPreview, OverlayOrigin, OverlayPane, OverlayPosition, OverlayReceipt,
+    OverlayRejection, OverlayRole, OverlaySide, OverlaySignal, OverlaySpec, OverlaySuspendReason,
+    OverlayTone, PluginLinkRule, overlay_body,
 };
 
 /// The draft a received spec asks for. An enum value this build does not know becomes a name
@@ -147,7 +149,7 @@ pub fn to_wire(spec: &Spec) -> OverlaySpec {
                 })
                 .collect(),
             composer: card.composer.as_ref().map(|c| OverlayComposer {
-                placeholder: Some(c.placeholder.clone()),
+                placeholder: c.placeholder.clone(),
                 submit: Some(c.submit.clone()),
             }),
             status: card.status.clone(),
@@ -253,6 +255,54 @@ pub fn notice(wire: &OverlayFeedback) -> Option<Notice> {
         }
     };
     Some(Notice::Overlay(Feedback { key: wire.key.clone(), generation: wire.generation, signal }))
+}
+
+pub fn receipt_to_wire(receipt: &Receipt) -> OverlayReceipt {
+    let (delivery, reason) = match &receipt.delivery {
+        Delivery::Pending => (OverlayDelivery::Pending, String::new()),
+        Delivery::Delivered => (OverlayDelivery::Delivered, String::new()),
+        Delivery::Refused { reason } => (OverlayDelivery::Refused, reason.clone()),
+        Delivery::Uncertain { reason } => (OverlayDelivery::Uncertain, reason.clone()),
+    };
+    OverlayReceipt {
+        submission: receipt.submission.clone(),
+        delivery: delivery.into(),
+        reason,
+        generation: receipt.generation,
+    }
+}
+
+/// The draft a received link rule preview asks for, for the link rule validator.
+pub fn link_preview_draft(preview: &OverlayLinkPreview) -> DraftLinkPreview {
+    DraftLinkPreview {
+        pin: preview.pin,
+        overlay: preview.overlay.as_ref().map(draft).unwrap_or_default(),
+    }
+}
+
+pub fn link_preview_to_wire(preview: &LinkPreview) -> OverlayLinkPreview {
+    OverlayLinkPreview { pin: preview.pin, overlay: Some(to_wire(&preview.overlay)) }
+}
+
+/// `rule` as a window serving `window` is sent it, with `preview` its validated overlay
+/// preview: with the card when the window draws it, with its string preview alone when it does
+/// not, and not at all when the rule is pinned, since the window would follow on Cmd-click a
+/// link the rule meant to follow only from the card.
+pub fn link_rule_for(
+    window: Features,
+    mut rule: PluginLinkRule,
+    preview: Option<&LinkPreview>,
+) -> Option<PluginLinkRule> {
+    rule.overlay_preview = None;
+    let Some(preview) = preview else {
+        return Some(rule);
+    };
+    match window.offer(preview) {
+        PreviewOffer::Card => rule.overlay_preview = Some(link_preview_to_wire(preview)),
+        PreviewOffer::LineOnly => {}
+        PreviewOffer::Withhold => return None,
+    }
+    Some(rule)
 }
 
 pub fn rejection_to_wire(code: RejectionCode) -> OverlayRejection {

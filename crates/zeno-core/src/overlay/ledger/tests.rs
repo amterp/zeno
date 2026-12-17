@@ -2,8 +2,8 @@ use flexid::RandomError;
 
 use super::*;
 use crate::overlay::{
-    Context, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice, DraftComposer,
-    Features, Scope, validate,
+    Button, Context, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice,
+    DraftComposer, Features, Scope, validate,
 };
 
 /// Counts up, so each handle differs and every run mints the same ones.
@@ -78,12 +78,9 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
-        Fixture {
-            ledger: Ledger::new(),
-            limits: Limits::default(),
-            random: Counter::default(),
-            now_ms: 0,
-        }
+        let mut ledger = Ledger::new();
+        ledger.begin(&plugin(1)).unwrap();
+        Fixture { ledger, limits: Limits::default(), random: Counter::default(), now_ms: 0 }
     }
 
     fn put(&mut self, owner: &Owner, key: &str, spec: OverlaySpec) -> Result<Accepted, Rejection> {
@@ -106,6 +103,7 @@ fn a_replacement_takes_a_new_generation_and_ends_the_old_one() {
             key: "build".into(),
             generation: first.generation,
             reason: EndReason::Replaced,
+            unacknowledged: Vec::new(),
         }]
     );
     assert_eq!(f.ledger.generation(&plugin(1).identity, "build"), Some(second.generation));
@@ -134,7 +132,7 @@ fn an_interactive_card_holds_its_key_until_it_ends_while_others_stay_replaceable
     assert_eq!(f.ledger.generation(&plugin(1).identity, "cache"), Some(asked.generation));
 
     let dismissed = f.ledger.dismiss(asked.generation).unwrap();
-    assert_eq!(dismissed.signal, Signal::Dismissed);
+    assert_eq!(dismissed.feedback.signal, Signal::Dismissed);
     f.put(&plugin(1), "cache", ask()).unwrap();
 }
 
@@ -164,6 +162,7 @@ fn a_host_ending_a_generation_frees_its_key() {
 fn keys_belong_to_their_publisher() {
     let mut f = Fixture::new();
     let other = Owner { identity: Identity::Connection { id: 4 }, epoch: 1 };
+    f.ledger.begin(&other).unwrap();
     let mine = f.put(&plugin(1), "build", toast()).unwrap();
     let theirs = f.put(&other, "build", toast()).unwrap();
     assert!(theirs.ended.is_empty());
@@ -176,17 +175,35 @@ fn a_newer_epoch_retires_the_older_ones_overlays_and_the_older_cannot_publish() 
     let mut f = Fixture::new();
     let asked = f.put(&plugin(1), "cache", ask()).unwrap();
     let toast_1 = f.put(&plugin(1), "build", toast()).unwrap();
-    let reloaded = f.put(&plugin(2), "cache", ask()).unwrap();
-    let mut retired: Vec<_> = reloaded.ended.iter().map(|e| (e.generation, e.reason)).collect();
+    let reloaded = f.ledger.begin(&plugin(2)).unwrap();
+    let mut retired: Vec<_> = reloaded.iter().map(|e| (e.generation, e.reason)).collect();
     retired.sort_unstable_by_key(|(generation, _)| *generation);
     assert_eq!(
         retired,
         [(asked.generation, EndReason::Removed), (toast_1.generation, EndReason::Removed)]
     );
+    f.put(&plugin(2), "cache", ask()).unwrap();
     let stale = f.put(&plugin(1), "build", toast()).unwrap_err();
     assert_eq!(stale.code, RejectionCode::Stale);
+    assert_eq!(f.ledger.begin(&plugin(1)).unwrap_err().code, RejectionCode::Stale);
     assert!(f.ledger.remove(&plugin(1), "cache").is_none());
     assert!(f.ledger.remove(&plugin(2), "cache").is_some());
+}
+
+#[test]
+fn beginning_the_running_epoch_again_ends_nothing() {
+    let mut f = Fixture::new();
+    f.put(&plugin(1), "build", toast()).unwrap();
+    assert!(f.ledger.begin(&plugin(1)).unwrap().is_empty());
+    assert!(f.ledger.generation(&plugin(1).identity, "build").is_some());
+}
+
+#[test]
+fn a_publisher_publishes_only_once_its_epoch_has_begun() {
+    let mut f = Fixture::new();
+    assert_eq!(f.put(&plugin(2), "build", toast()).unwrap_err().code, RejectionCode::Stale);
+    let never_opened = Owner { identity: Identity::Connection { id: 9 }, epoch: 1 };
+    assert_eq!(f.put(&never_opened, "build", toast()).unwrap_err().code, RejectionCode::Stale);
 }
 
 #[test]
@@ -194,10 +211,48 @@ fn retiring_a_publisher_ends_everything_it_held() {
     let mut f = Fixture::new();
     f.put(&plugin(1), "a", toast()).unwrap();
     f.put(&plugin(1), "b", ask()).unwrap();
-    let ended = f.ledger.retire(&plugin(1).identity);
+    let ended = f.ledger.retire(&plugin(1));
     assert_eq!(ended.len(), 2);
     assert!(ended.iter().all(|e| e.reason == EndReason::Removed));
-    assert!(f.ledger.retire(&plugin(1).identity).is_empty());
+    assert!(f.ledger.retire(&plugin(1)).is_empty());
+}
+
+#[test]
+fn a_retired_epoch_cannot_publish_or_begin_again() {
+    let mut f = Fixture::new();
+    f.put(&plugin(1), "a", toast()).unwrap();
+    f.ledger.retire(&plugin(1));
+    assert_eq!(f.put(&plugin(1), "a", toast()).unwrap_err().code, RejectionCode::Stale);
+    assert_eq!(f.ledger.begin(&plugin(1)).unwrap_err().code, RejectionCode::Stale);
+    f.ledger.begin(&plugin(2)).unwrap();
+    f.put(&plugin(2), "a", toast()).unwrap();
+}
+
+#[test]
+fn a_late_retire_of_an_older_epoch_leaves_the_newer_loads_overlays() {
+    let mut f = Fixture::new();
+    f.put(&plugin(1), "a", toast()).unwrap();
+    f.ledger.begin(&plugin(2)).unwrap();
+    let kept = f.put(&plugin(2), "a", toast()).unwrap();
+    assert!(f.ledger.retire(&plugin(1)).is_empty());
+    assert_eq!(f.ledger.generation(&plugin(2).identity, "a"), Some(kept.generation));
+    f.put(&plugin(2), "b", toast()).unwrap();
+}
+
+#[test]
+fn a_closed_connection_leaves_nothing_behind_and_cannot_publish() {
+    let mut f = Fixture::new();
+    let connections: Vec<_> =
+        (1..=50).map(|id| Owner { identity: Identity::Connection { id }, epoch: id }).collect();
+    for owner in &connections {
+        f.ledger.begin(owner).unwrap();
+        f.ledger.put(owner, "hud", toast(), 0, &f.limits, &mut f.random).unwrap();
+        assert_eq!(f.ledger.retire(owner).len(), 1);
+    }
+    assert_eq!(f.ledger.publishers.len(), 1, "only the plugin is remembered");
+    let closed = &connections[0];
+    let refused = f.ledger.put(closed, "hud", toast(), 0, &f.limits, &mut f.random);
+    assert_eq!(refused.unwrap_err().code, RejectionCode::Stale);
 }
 
 #[test]
@@ -293,6 +348,43 @@ fn a_script_responds_with_the_handle_once_per_response_id() {
 }
 
 #[test]
+fn a_response_id_stays_bound_to_the_button_it_pressed() {
+    let mut f = Fixture::new();
+    let mut two_buttons = toast();
+    two_buttons
+        .card
+        .as_mut()
+        .unwrap()
+        .actions
+        .push(Button { id: "skip".into(), label: "Skip".into() });
+    let accepted = f.put(&plugin(1), "guide", two_buttons).unwrap();
+    let handle = accepted.handle.as_str().to_string();
+    f.ledger.respond(&handle, accepted.generation, "open", "r1").unwrap();
+    let reused = f.ledger.respond(&handle, accepted.generation, "skip", "r1").unwrap_err();
+    assert_eq!(reused.code, RejectionCode::Invalid);
+    assert!(reused.reason.contains("another button"), "{reused}");
+}
+
+#[test]
+fn a_generation_remembers_a_bounded_number_of_response_ids() {
+    let mut f = Fixture::new();
+    let accepted = f.put(&plugin(1), "build", toast()).unwrap();
+    let handle = accepted.handle.as_str().to_string();
+    for n in 0..MAX_RESPONSES_PER_GENERATION {
+        f.ledger.respond(&handle, accepted.generation, "open", &format!("r{n}")).unwrap();
+    }
+    let over = f.ledger.respond(&handle, accepted.generation, "open", "one-more").unwrap_err();
+    assert_eq!(over.code, RejectionCode::Limit);
+    assert_eq!(
+        f.ledger.respond(&handle, accepted.generation, "open", "r0").unwrap(),
+        Responded::AlreadySo
+    );
+    let long = "r".repeat(MAX_ANSWER_ID_BYTES + 1);
+    let refused = f.ledger.respond(&handle, accepted.generation, "open", &long).unwrap_err();
+    assert_eq!(refused.code, RejectionCode::Invalid);
+}
+
+#[test]
 fn a_wrong_handle_and_a_dead_generation_are_refused_alike() {
     let mut f = Fixture::new();
     let accepted = f.put(&plugin(1), "build", toast()).unwrap();
@@ -376,4 +468,91 @@ fn a_note_needs_a_composer() {
         f.ledger.submit(generation, submission("s1", Some("keep"), Some("x"))).unwrap_err();
     assert!(refused.reason.contains("no composer"), "{refused}");
     f.ledger.submit(generation, submission("s2", Some("keep"), None)).unwrap();
+}
+
+#[test]
+fn a_submission_is_pending_until_its_publisher_acknowledges_it() {
+    let mut f = Fixture::new();
+    let generation = f.put(&plugin(1), "cache", ask()).unwrap().generation;
+    f.ledger.submit(generation, submission("s1", Some("keep"), None)).unwrap();
+    f.ledger.submit(generation, submission("s2", Some("clear"), None)).unwrap();
+    let delivered = f.ledger.acknowledge(&plugin(1), generation, "s1", None).unwrap();
+    assert_eq!(
+        delivered,
+        Acknowledged::Receipt(Receipt {
+            generation,
+            submission: "s1".into(),
+            delivery: Delivery::Delivered,
+        })
+    );
+    assert_eq!(
+        f.ledger.acknowledge(&plugin(1), generation, "s1", None).unwrap(),
+        Acknowledged::AlreadySo
+    );
+    let changed = f.ledger.acknowledge(&plugin(1), generation, "s1", Some("no".into()));
+    assert_eq!(changed.unwrap_err().code, RejectionCode::Invalid);
+    let refused = f.ledger.acknowledge(&plugin(1), generation, "s2", Some("full".into())).unwrap();
+    assert_eq!(
+        refused,
+        Acknowledged::Receipt(Receipt {
+            generation,
+            submission: "s2".into(),
+            delivery: Delivery::Refused { reason: "full".into() },
+        })
+    );
+    let unknown = f.ledger.acknowledge(&plugin(1), generation, "s9", None).unwrap_err();
+    assert_eq!(unknown.code, RejectionCode::Invalid);
+}
+
+#[test]
+fn only_the_publishers_running_epoch_acknowledges() {
+    let mut f = Fixture::new();
+    let other = Owner { identity: Identity::Connection { id: 4 }, epoch: 1 };
+    f.ledger.begin(&other).unwrap();
+    let generation = f.put(&plugin(1), "cache", ask()).unwrap().generation;
+    f.ledger.submit(generation, submission("s1", Some("keep"), None)).unwrap();
+    for wrong in [other, plugin(2)] {
+        let refused = f.ledger.acknowledge(&wrong, generation, "s1", None).unwrap_err();
+        assert_eq!(refused, gone());
+    }
+}
+
+#[test]
+fn a_submission_unacknowledged_when_its_card_ends_is_uncertain() {
+    let mut f = Fixture::new();
+    let connection = Owner { identity: Identity::Connection { id: 4 }, epoch: 1 };
+    f.ledger.begin(&connection).unwrap();
+    let generation = f.put(&connection, "cache", ask()).unwrap().generation;
+    f.ledger.submit(generation, submission("s1", Some("keep"), None)).unwrap();
+    f.ledger.submit(generation, submission("s2", Some("clear"), None)).unwrap();
+    f.ledger.acknowledge(&connection, generation, "s1", None).unwrap();
+    let ended = f.ledger.retire(&connection);
+    assert_eq!(ended[0].unacknowledged, ["s2"]);
+    let receipts = ended[0].receipts();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!((receipts[0].generation, receipts[0].submission.as_str()), (generation, "s2"));
+    assert!(matches!(receipts[0].delivery, Delivery::Uncertain { .. }));
+
+    let generation = f.put(&plugin(1), "cache", ask()).unwrap().generation;
+    f.ledger.submit(generation, submission("s3", None, Some("hi"))).unwrap();
+    let dismissed = f.ledger.dismiss(generation).unwrap();
+    assert_eq!(dismissed.receipts.len(), 1);
+}
+
+#[test]
+fn a_retry_is_pending_again_and_a_generation_takes_bounded_submissions() {
+    let mut f = Fixture::new();
+    let generation = f.put(&plugin(1), "cache", ask()).unwrap().generation;
+    f.ledger.submit(generation, submission("s1", Some("keep"), None)).unwrap();
+    f.ledger.acknowledge(&plugin(1), generation, "s1", Some("busy".into())).unwrap();
+    f.ledger.submit(generation, submission("s1", Some("keep"), None)).unwrap();
+    assert!(matches!(
+        f.ledger.acknowledge(&plugin(1), generation, "s1", None).unwrap(),
+        Acknowledged::Receipt(Receipt { delivery: Delivery::Delivered, .. })
+    ));
+    for n in 1..MAX_SUBMISSIONS_PER_GENERATION {
+        f.ledger.submit(generation, submission(&format!("n{n}"), Some("keep"), None)).unwrap();
+    }
+    let over = f.ledger.submit(generation, submission("over", Some("keep"), None)).unwrap_err();
+    assert_eq!(over.code, RejectionCode::Limit);
 }
