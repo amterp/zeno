@@ -6,7 +6,7 @@
 //! it.
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -30,45 +30,49 @@ const LINE_TYPED: &str = r#""event":"plugin.line.typed""#;
 const LEFT_RETURN_QUEUED: &str = r#""event":"msg.line.left_return_queued""#;
 const LEFT_UNSENT: &str = r#""event":"msg.line.left_unsent""#;
 
+const CLAUDE_TITLE_RECORDS: &str =
+    include_str!("../../../../corpus/claude-code-2.1.351/session-titles.jsonl");
+
 #[test]
 fn claude_statusline_preserves_who_chose_each_recorded_title() {
-    let corpus = include_str!("../../../../corpus/claude-code-2.1.351/session-titles.jsonl");
-    let statusline =
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras/harnesses/claude/plugin/statusline.sh");
     let mut pane = Pane::named(None);
     let transcript = pane.daemon.root().join("title.jsonl");
     let mut written = String::new();
     for (line, (key, from_session)) in
-        corpus.lines().zip([("aiTitle", true), ("customTitle", false)])
+        CLAUDE_TITLE_RECORDS.lines().zip([("aiTitle", true), ("customTitle", false)])
     {
         let record: serde_json::Value = serde_json::from_str(line).unwrap();
         let title = record[key].as_str().unwrap();
         written.push_str(line);
         written.push('\n');
         std::fs::write(&transcript, &written).unwrap();
-        let input = serde_json::json!({
-            "session_name": title,
-            "session_id": record["sessionId"],
-            "transcript_path": transcript
-        });
-        let mut script = Command::new("/bin/sh")
-            .args([statusline, "/bin/cat"])
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
-            .env("ZENO_DAEMON_SOCKET", pane.daemon.socket_path())
-            .env("ZENO_PANE", "p1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-        write!(script.stdin.take().unwrap(), "{input}").unwrap();
-        assert!(script.wait().unwrap().success());
-        until_some("the statusline's name in the pane", || {
-            (pane.label().as_deref() == Some(title)).then_some(())
-        });
+        pane.claude_statusline(&transcript, record["sessionId"].as_str().unwrap(), title);
         assert_eq!(pane.name_is_from_session(), from_session, "{title}");
     }
+}
+
+#[test]
+fn a_long_claude_session_keeps_the_users_title() {
+    let mut pane = Pane::named(None);
+    let record: serde_json::Value =
+        serde_json::from_str(CLAUDE_TITLE_RECORDS.lines().last().unwrap()).unwrap();
+    let session = record["sessionId"].as_str().unwrap();
+    let title = record["customTitle"].as_str().unwrap();
+    let transcript = pane.daemon.root().join(format!("{session}.jsonl"));
+    let mut file = std::fs::File::create(&transcript).unwrap();
+    write!(file, "{CLAUDE_TITLE_RECORDS}").unwrap();
+    writeln!(file, "{}", serde_json::json!({"type": "user", "message": "x".repeat((1 << 20) + 1)}))
+        .unwrap();
+    let session_files = transcript.with_extension("");
+    std::fs::create_dir(&session_files).unwrap();
+    std::fs::write(
+        session_files.join("custom-title.json"),
+        include_str!("../../../../corpus/claude-code-2.1.351/custom-title.json"),
+    )
+    .unwrap();
+
+    pane.claude_statusline(&transcript, session, title);
+    assert!(!pane.name_is_from_session(), "{title}");
 }
 
 struct Pane {
@@ -77,6 +81,34 @@ struct Pane {
 }
 
 impl Pane {
+    fn claude_statusline(&mut self, transcript: &Path, session: &str, title: &str) {
+        let statusline = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../extras/harnesses/claude/plugin/statusline.sh"
+        );
+        let input = serde_json::json!({
+            "session_name": title,
+            "session_id": session,
+            "transcript_path": transcript
+        });
+        let mut script = Command::new("/bin/sh")
+            .args([statusline, "/bin/cat"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
+            .env("ZENO_DAEMON_SOCKET", self.daemon.socket_path())
+            .env("ZENO_PANE", "p1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        write!(script.stdin.take().unwrap(), "{input}").unwrap();
+        assert!(script.wait().unwrap().success());
+        until_some("the statusline's name in the pane", || {
+            (self.label().as_deref() == Some(title)).then_some(())
+        });
+    }
+
     /// A daemon with pane `p1`, named `label` when given, at its shell.
     fn named(label: Option<&str>) -> Pane {
         let daemon = Daemon::start_detecting();

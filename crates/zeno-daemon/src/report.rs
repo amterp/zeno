@@ -8,7 +8,7 @@
 //! the daemon did not take the report, or `--read-messages` read a message to print.
 
 use std::collections::HashMap;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::net::UnixStream;
@@ -28,7 +28,8 @@ use crate::session::HANDING_OVER;
 const STDIN_BYTES: u64 = 1 << 20;
 
 /// Recent title records are read by the reporting process so file I/O stays off the daemon lock.
-const CLAUDE_TRANSCRIPT_TAIL_BYTES: u64 = 1 << 20;
+const CLAUDE_TRANSCRIPT_TAIL_BYTES: u64 = 64 << 10;
+const CLAUDE_TITLE_FILE_BYTES: u64 = 4 << 10;
 pub(crate) const CLAUDE_CUSTOM_TITLE: &str = "claude_custom_title";
 
 /// The most JSON `--unless` alone reads from stdin, where it fills nothing into the report. A
@@ -545,12 +546,15 @@ fn claude_custom_title(path: &Path, session: &str, title: &str) -> Option<bool> 
     if !path.is_absolute() || path.extension()?.to_str()? != "jsonl" {
         return None;
     }
-    let mut file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() {
-        return None;
+    // Current Claude Code keeps the custom title beside the transcript. It can outlive the
+    // transcript's recent lines, for example when a long session is resumed in a fresh pane.
+    if path.file_stem().and_then(|stem| stem.to_str()) == Some(session)
+        && read_custom_title(&path.with_extension("").join("custom-title.json"), title)
+    {
+        return Some(true);
     }
-    let start_bytes = metadata.len().saturating_sub(CLAUDE_TRANSCRIPT_TAIL_BYTES);
+    let (mut file, size_bytes) = open_title_file(path)?;
+    let start_bytes = size_bytes.saturating_sub(CLAUDE_TRANSCRIPT_TAIL_BYTES);
     file.seek(SeekFrom::Start(start_bytes)).ok()?;
     let mut tail = Vec::new();
     file.take(CLAUDE_TRANSCRIPT_TAIL_BYTES).read_to_end(&mut tail).ok()?;
@@ -569,6 +573,22 @@ fn claude_custom_title(path: &Path, session: &str, title: &str) -> Option<bool> 
             _ => None,
         }
     })
+}
+
+fn read_custom_title(path: &Path, title: &str) -> bool {
+    let Some((file, size_bytes)) = open_title_file(path) else { return false };
+    if size_bytes > CLAUDE_TITLE_FILE_BYTES {
+        return false;
+    }
+    let record =
+        serde_json::from_reader::<_, serde_json::Value>(file.take(CLAUDE_TITLE_FILE_BYTES));
+    record.is_ok_and(|record| record["by"] == "user" && record["customTitle"] == title)
+}
+
+fn open_title_file(path: &Path) -> Option<(File, u64)> {
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    metadata.is_file().then_some((file, metadata.len()))
 }
 
 /// What `--read-messages` and `--print-as` ask to read after a report by `agent`, if anything.
