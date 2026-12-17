@@ -6,17 +6,26 @@
     "shell",
     "backend"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgkPSaPY",
+      "body": "Landed on main as 33fd8b83a: core.resize_left/right/up/down now step the right or bottom edge of a focused tab or window float by resize_step with clamping and fixed top-left corner, and FloatingLayer widens mouse grab zones to 10pt with native edge/corner hover cursors. Passed ./dev --changed, full 1083 Swift tests, and Claude Opus medium review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797471207223
+    }
+  ],
   "created_at_millis": 1797468387346,
   "creator": "Alexander Terp",
   "description": "`core.resize_left/right/up/down` currently refuse floating panes (\"this pane is floating; change its floating bounds\"), and mouse edge/corner resizing in `Sources/ZenoMac/FloatingLayer.swift` uses a `min(6, w/4, h/4)` pt grab zone with no visible handle or resize cursor.\n\nOwner decision (2026-12-16): make `core.resize_left/right/up/down` grow or shrink a focused floating pane by `resize_step` (no keyboard move chords needed for now), widen the edge/corner mouse grab zone, and show proper resize cursors on hover.\n\nRaised from tooling feedback a_3IRghmBKk (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfZ34NDE",
-  "position": "a8",
+  "position": "YwG",
   "provenance": "approved",
   "title": "Resize floating panes with core.resize_* and improve mouse resize discoverability",
   "type": "enhancement",
-  "updated_at_millis": 1797468387346,
+  "updated_at_millis": 1797471207567,
   "history": [
-    {"field":"column","value":"next","at":1797468387346}
+    {"field":"column","value":"next","at":1797468387346},
+    {"field":"column","value":"review","at":1797471207567}
   ]
 }

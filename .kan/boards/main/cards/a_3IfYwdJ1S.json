@@ -6,17 +6,26 @@
     "shell",
     "backend"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3IgkOYCND",
+      "body": "Landed on main as 2b3bcccb1 (regression test) and a5ca91c47 (fix): when an app is listening, zeno window new waits up to 30s until the returned window ID and its active tab answer on the app command socket before returning, keeping headless creation unchanged. Passed ./dev --changed, full 1083 Swift tests, and Claude Opus medium review (fixed P2 on timeout text).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797471206667
+    }
+  ],
   "created_at_millis": 1797468383483,
   "creator": "Alexander Terp",
   "description": "On Zeno 0.35.0, running `demo=\"$(zeno window new --daemon local)\"` immediately followed by `zeno --window \"$demo\" tab rename \"Window Management Demo\"` fails with \"this Zeno has no window called window-21, so nothing was done.\" The window appears in `zeno window list` moments later and the same rename then succeeds.\n\nWhen the app is running, `zeno window new` should wait until the app has registered and can address the returned window ID before returning its name.\n\nRaised from tooling feedback a_3IT6FH4CW (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYwdJ1S",
-  "position": "a2",
+  "position": "YwH",
   "provenance": "approved",
   "title": "zeno window new returns before the app can address the new window",
   "type": "bug",
-  "updated_at_millis": 1797468383483,
+  "updated_at_millis": 1797471207015,
   "history": [
-    {"field":"column","value":"next","at":1797468383483}
+    {"field":"column","value":"next","at":1797468383483},
+    {"field":"column","value":"review","at":1797471207015}
   ]
 }
