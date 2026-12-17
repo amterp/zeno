@@ -129,6 +129,19 @@ public final class TabView: NSView {
     return surfaces.chrome(for: key)
   }
 
+  /// The floating panes drawn over `key`: every float over a tile, and the floats in front of a
+  /// float.
+  func panes(over key: PaneKey) -> [NSView] {
+    let order = floats.map(\.key)
+    let above = order.firstIndex(of: key).map { order[($0 + 1)...] } ?? order[...]
+    return above.compactMap { chrome(for: $0) ?? placeholders[$0] }
+      .filter { !$0.isHiddenOrHasHiddenAncestor }
+  }
+
+  /// Called after every layout and every frame of a pane animation, when what is drawn where
+  /// may have moved.
+  var onGeometryChanged: (() -> Void)?
+
   /// Renders the tab, keeping every surface the new tree still names.
   ///
   /// A nil tree for the tab already here leaves what is on screen alone. No machine has said
@@ -305,6 +318,7 @@ public final class TabView: NSView {
 
   public override func layout() {
     super.layout()
+    defer { onGeometryChanged?() }
     if layoutBounds != bounds {
       finishAnimation()
       layoutBounds = bounds
@@ -587,6 +601,7 @@ extension TabView {
   private func drawAnimation(
     progress: CGFloat, at timeSeconds: TimeInterval, _ animation: TabAnimation
   ) {
+    defer { onGeometryChanged?() }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for (key, track) in animation.panes {

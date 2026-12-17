@@ -1,0 +1,361 @@
+import AppKit
+import SwiftUI
+
+// One overlay card, drawn the same wherever it is placed: beside a target with an arrow, or in a
+// stack inside a window or pane. The core has already validated, parsed and labelled what it
+// shows (`OverlayCardView`); this draws it in the terminal's colors and says what was pressed.
+//
+// The chrome - the rounded card and its arrow - is AppKit, and what is inside it is SwiftUI, as
+// the message banners are, so that a message card can later be drawn in the same chrome with its
+// own answers and reply field.
+
+/// What a card shows, read from the core's card and from what only this window knows.
+struct OverlayCardModel: Equatable {
+  var id: String
+  var title: String
+  var tone: Zeno_OverlayCardTone
+  var shortcut: String
+  var body: [Zeno_MarkdownBlock]
+  var actions: [Zeno_OverlayCardButton]
+  var status: String
+  /// Who published it and where, drawn outside the publisher's own text.
+  var provenance: String
+  /// Whether this window answers it; another window draws it without its buttons.
+  var answerable: Bool
+  /// The pinned link's own button, Open or Run, which only the host adds.
+  var hostAction: String?
+
+  init(_ card: Zeno_OverlayCardView, hostAction: String? = nil) {
+    id = card.id
+    title = card.content.title
+    tone = card.content.tone
+    shortcut = card.content.shortcutLabel
+    body = card.content.body
+    actions = card.content.actions
+    status = card.content.status
+    provenance = card.provenance
+    answerable = card.answerable
+    self.hostAction = hostAction
+  }
+
+  /// What VoiceOver says when the card first appears: its title, then its text.
+  var announcement: String {
+    let text = body.map(\.plainText).joined(separator: " ")
+    return [OverlayTone(tone).spoken, title, text].filter { !$0.isEmpty }.joined(separator: ". ")
+  }
+}
+
+/// A tone as the card draws it: a word and a symbol beside its color, so the color is never all
+/// that says it.
+struct OverlayTone: Equatable {
+  let tone: Zeno_OverlayCardTone
+
+  init(_ tone: Zeno_OverlayCardTone) { self.tone = tone }
+
+  var symbol: String? {
+    switch tone {
+    case .info: "info.circle.fill"
+    case .success: "checkmark.circle.fill"
+    case .warning: "exclamationmark.triangle.fill"
+    case .error, .critical: "xmark.octagon.fill"
+    default: nil
+    }
+  }
+
+  /// Read before the title, and empty for a neutral card.
+  var spoken: String {
+    switch tone {
+    case .info: "Information"
+    case .success: "Success"
+    case .warning: "Warning"
+    case .error: "Error"
+    case .critical: "Zeno error"
+    default: ""
+    }
+  }
+
+  /// The tone's color as text on the card, which the palette keeps at 4.5:1 on `raised`.
+  func text(on surface: ChromePalette.Surface) -> RGB {
+    switch tone {
+    case .info: surface.accentText
+    case .success: surface.stateText["done"] ?? surface.text
+    case .warning: surface.stateText["blocked"] ?? surface.text
+    case .error, .critical: surface.stateText["stuck"] ?? surface.text
+    default: surface.text
+    }
+  }
+}
+
+extension Zeno_MarkdownBlock {
+  /// The block's words without their markup, for a spoken summary.
+  var plainText: String {
+    switch kind {
+    case .paragraph(let paragraph): paragraph.runs.map(\.text).joined()
+    case .list(let list): list.items.flatMap(\.blocks).map(\.plainText).joined(separator: " ")
+    case .code(let code): code.text
+    case nil: ""
+    }
+  }
+}
+
+/// What a card's presses do.
+struct OverlayCardActions {
+  var button: (String) -> Void = { _ in }
+  var dismiss: () -> Void = {}
+  var host: () -> Void = {}
+}
+
+/// A card's content, laid out in slots a message card can share: heading, body, status, buttons.
+struct OverlayCardContent: View {
+  let model: OverlayCardModel
+  let actions: OverlayCardActions
+
+  @Environment(\.paneLook) private var look
+
+  static let width: CGFloat = 300
+  static let padding: CGFloat = 10
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      heading
+      if !model.body.isEmpty {
+        MarkdownBlocksView(blocks: model.body)
+          .font(.callout)
+      }
+      if !model.status.isEmpty {
+        Text(model.status).font(.caption).foregroundStyle(look.dimText)
+      }
+      buttons
+      if !model.provenance.isEmpty {
+        Text(model.provenance)
+          .font(.caption2)
+          .foregroundStyle(look.dimText)
+          .accessibilityLabel("From \(model.provenance)")
+      }
+    }
+    .padding(Self.padding)
+    .frame(width: Self.width, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
+    .accessibilityAction(named: "Dismiss") { actions.dismiss() }
+  }
+
+  private var tone: OverlayTone { OverlayTone(model.tone) }
+
+  private var toneColor: Color { Color(nsColor: tone.text(on: look.surface).color) }
+
+  @ViewBuilder private var heading: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      if let symbol = tone.symbol {
+        Image(systemName: symbol)
+          .foregroundStyle(toneColor)
+          .accessibilityLabel(tone.spoken)
+      }
+      if !model.title.isEmpty {
+        Text(model.title).font(.callout.bold()).foregroundStyle(look.text)
+      }
+      Spacer(minLength: 4)
+      if !model.shortcut.isEmpty {
+        ChordCap(text: model.shortcut)
+          .accessibilityLabel("Shortcut \(model.shortcut)")
+      }
+      Button(action: actions.dismiss) {
+        Image(systemName: "xmark").font(.caption.bold())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(look.dimText)
+      .focusable(false)
+      .help("Dismiss")
+      .accessibilityLabel("Dismiss")
+    }
+  }
+
+  @ViewBuilder private var buttons: some View {
+    let shown = model.answerable ? model.actions : []
+    if !shown.isEmpty || model.hostAction != nil {
+      HStack(spacing: 6) {
+        Spacer(minLength: 0)
+        ForEach(shown, id: \.id) { button in
+          Button(button.label) { actions.button(button.id) }
+            .focusable(false)
+        }
+        if let host = model.hostAction {
+          Button(host, action: actions.host)
+            .keyboardShortcut(.defaultAction)
+            .focusable(false)
+        }
+      }
+      .controlSize(.small)
+    }
+  }
+}
+
+/// SwiftUI's hosting view, made unable to take the keyboard unless the person moved it here.
+///
+/// A card appearing, a layout pass and a click on one of its buttons all leave the keyboard in
+/// the pane that had it: a card is something to read and press, not somewhere typing goes.
+final class OverlayHostingView<Content: View>: NSHostingView<Content> {
+  /// Whether the person entered the card from the keyboard, the one case it may hold it.
+  var takesKeyboard = false
+  /// Escape inside the card: the keyboard goes back where it was.
+  var onEscape: (() -> Void)?
+
+  override var acceptsFirstResponder: Bool { takesKeyboard }
+
+  override func cancelOperation(_ sender: Any?) {
+    guard let onEscape else { return super.cancelOperation(sender) }
+    onEscape()
+  }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The rounded card and its arrow, around whatever content it is given.
+///
+/// The arrow is part of the card's outline rather than a separate shape, so the border runs
+/// unbroken from the card to the tip. Its base is wherever the core clamped it to, on the edge
+/// facing the target.
+@MainActor
+final class OverlayCardChrome: NSView {
+  let content: NSView
+  private let shape = CAShapeLayer()
+
+  static let cornerRadius: CGFloat = 8
+  static let arrowHalfWidth: CGFloat = 7
+
+  /// The card's rect in this view's superview, and the arrow's tip there, if it has one.
+  private(set) var cardRect: CGRect = .zero
+  private(set) var arrowTip: CGPoint?
+  private(set) var side: Zeno_OverlayCardSide = .unspecified
+
+  var increasedContrast = false {
+    didSet { if increasedContrast != oldValue { redraw() } }
+  }
+
+  var look = PaneLook.standard {
+    didSet { if look != oldValue { redraw() } }
+  }
+
+  init(content: NSView) {
+    self.content = content
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.addSublayer(shape)
+    shape.actions = ["path": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull()]
+    addSubview(content)
+  }
+
+  required init?(coder: NSCoder) { fatalError("zeno builds its views in code") }
+
+  override var isFlipped: Bool { true }
+
+  /// Places the card at `rect` with its arrow at `tip`, both in the superview's coordinates. The
+  /// view grows to hold the arrow, and the content keeps to the card.
+  func place(card rect: CGRect, arrowTip tip: CGPoint?, side: Zeno_OverlayCardSide) {
+    cardRect = rect
+    arrowTip = tip
+    self.side = side
+    let bounds = tip.map { rect.union(CGRect(origin: $0, size: .zero)) } ?? rect
+    frame = bounds.integral
+    content.frame = CGRect(
+      x: rect.minX - frame.minX, y: rect.minY - frame.minY, width: rect.width, height: rect.height)
+    redraw()
+  }
+
+  /// The outline in this view's coordinates: the rounded card, with the arrow folded into the
+  /// edge facing its tip.
+  var outline: CGPath {
+    let card = CGRect(
+      x: cardRect.minX - frame.minX, y: cardRect.minY - frame.minY, width: cardRect.width,
+      height: cardRect.height)
+    let path = CGMutablePath()
+    path.addRoundedRect(
+      in: card, cornerWidth: Self.cornerRadius, cornerHeight: Self.cornerRadius)
+    guard let tip = arrowTip.map({ CGPoint(x: $0.x - frame.minX, y: $0.y - frame.minY) }) else {
+      return path
+    }
+    let half = Self.arrowHalfWidth
+    let inset = Self.cornerRadius + half
+    let arrow = CGMutablePath()
+    switch side {
+    case .above:
+      let x = clamp(tip.x, card.minX + inset, card.maxX - inset)
+      arrow.addLines(between: [
+        CGPoint(x: x - half, y: card.maxY - 0.5), tip, CGPoint(x: x + half, y: card.maxY - 0.5),
+      ])
+    case .below:
+      let x = clamp(tip.x, card.minX + inset, card.maxX - inset)
+      arrow.addLines(between: [
+        CGPoint(x: x - half, y: card.minY + 0.5), tip, CGPoint(x: x + half, y: card.minY + 0.5),
+      ])
+    case .left:
+      let y = clamp(tip.y, card.minY + inset, card.maxY - inset)
+      arrow.addLines(between: [
+        CGPoint(x: card.maxX - 0.5, y: y - half), tip, CGPoint(x: card.maxX - 0.5, y: y + half),
+      ])
+    case .right:
+      let y = clamp(tip.y, card.minY + inset, card.maxY - inset)
+      arrow.addLines(between: [
+        CGPoint(x: card.minX + 0.5, y: y - half), tip, CGPoint(x: card.minX + 0.5, y: y + half),
+      ])
+    default:
+      return path
+    }
+    arrow.closeSubpath()
+    return path.union(arrow)
+  }
+
+  private func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+    low > high ? (low + high) / 2 : min(max(value, low), high)
+  }
+
+  private func redraw() {
+    shape.frame = bounds
+    shape.path = outline
+    shape.fillColor = look.surface.raised.color.cgColor
+    shape.strokeColor = look.surface.keycapEdge.color.cgColor
+    shape.lineWidth = increasedContrast ? 2 : 1
+    layer?.shadowColor = NSColor.black.cgColor
+    layer?.shadowOpacity = 0.25
+    layer?.shadowRadius = 6
+    layer?.shadowOffset = CGSize(width: 0, height: -2)
+  }
+
+  /// A click lands on the card's own controls, or passes through where the view is only the
+  /// arrow's bounding box.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard let superview else { return nil }
+    let local = convert(point, from: superview)
+    guard outline.contains(local) else { return nil }
+    return super.hitTest(point) ?? self
+  }
+}
+
+/// The count and Show button of a stack whose cards did not all fit.
+struct OverlayFoldContent: View {
+  let hidden: Int
+  let expanded: Bool
+  let toggle: () -> Void
+
+  @Environment(\.paneLook) private var look
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Text(expanded ? "Showing all" : "\(hidden) more")
+        .font(.caption)
+        .foregroundStyle(look.text)
+      Button(expanded ? "Hide" : "Show", action: toggle)
+        .controlSize(.small)
+        .focusable(false)
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 4)
+    .background(Capsule().fill(look.raised))
+    .overlay(Capsule().strokeBorder(look.rule))
+    .fixedSize()
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(expanded ? "All overlays shown" : "\(hidden) more overlays")
+    .accessibilityAction(named: expanded ? "Hide" : "Show", toggle)
+  }
+}

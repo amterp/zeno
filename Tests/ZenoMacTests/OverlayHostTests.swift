@@ -1,0 +1,642 @@
+import AppKit
+import Testing
+
+@testable import ZenoMac
+
+// The window's side of overlays: what it reports to the core about where things are, and what it
+// draws of the core's answer. The core decides placement, so each test hands the host a layout
+// as the core would and checks what the person would see, hear and be able to press.
+
+@Suite("overlay cards", .ownsTheSeam)
+@MainActor
+struct OverlayHostTests {
+  /// A window holding one pane-sized view the cards point at, with the keyboard in a text view.
+  private final class Fixture: OverlayTargets {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+    let pane = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let typing = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+    let host = OverlayHost()
+    var places: [String: OverlayGeometry.Place] = [:]
+    var covers: [CGRect] = []
+    var reserved: [Zeno_OverlayReserved] = []
+    var asked: [Zeno_LayoutOverlays] = []
+    var responses: [(Zeno_OverlayResponse, Zeno_HumanInput?)] = []
+    var announced: [String] = []
+    /// What the core answers the next pass with, given what it was asked.
+    var answer: (Zeno_LayoutOverlays) -> Zeno_OverlayLayout? = { _ in nil }
+
+    init() {
+      window.isReleasedWhenClosed = false
+      window.contentView = root
+      root.addSubview(pane)
+      root.addSubview(typing)
+      host.view.frame = root.bounds
+      root.addSubview(host.view)
+      window.makeFirstResponder(typing)
+      host.targets = self
+      host.announce = { [unowned self] in announced.append($0) }
+      host.reduceMotion = { false }
+      host.increaseContrast = { false }
+      host.requests = OverlayRequests(
+        layout: { [unowned self] request in
+          asked.append(request)
+          return answer(request)
+        },
+        respond: { [unowned self] in responses.append(($0, $1)) })
+    }
+
+    func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
+      -> (place: OverlayGeometry.Place, covers: [CGRect])
+    {
+      (places[target.id] ?? .view(pane), covers)
+    }
+    func overlaySafeRect(in root: NSView) -> CGRect { root.bounds }
+    func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { reserved }
+
+    /// What a click at `point`, in the host view's own flipped coordinates, lands on.
+    func hit(_ point: NSPoint) -> NSView? {
+      host.view.hitTest(host.view.convert(point, to: root))
+    }
+
+    var presented: [Zeno_OverlayPresented] {
+      responses.compactMap { if case .presented(let shown) = $0.0.response { shown } else { nil } }
+    }
+  }
+
+  private func target(_ id: String = "t1", role: Zeno_OverlayTargetRole = .paneBody)
+    -> Zeno_OverlayTarget
+  {
+    var target = Zeno_OverlayTarget()
+    target.id = id
+    target.role = role
+    target.daemonID = "local"
+    target.paneID = "p1"
+    target.matchHandle = role == .terminalMatch ? "lm-test" : ""
+    return target
+  }
+
+  private func card(
+    _ id: String = "c1", target: String = "t1", title: String = "Tests failed",
+    tone: Zeno_OverlayCardTone = .warning, answerable: Bool = true
+  ) -> Zeno_OverlayCardView {
+    var card = Zeno_OverlayCardView()
+    card.id = id
+    card.target = target
+    card.generation = 3
+    card.answerable = answerable
+    card.provenance = "ci on local"
+    var content = Zeno_OverlayCardContent()
+    content.title = title
+    content.tone = tone
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = "Two tests failed in the seam."
+    paragraph.paragraph.runs = [run]
+    content.body = [paragraph]
+    var retry = Zeno_OverlayCardButton()
+    retry.id = "retry"
+    retry.label = "Retry"
+    content.actions = [retry]
+    card.content = content
+    return card
+  }
+
+  private func changed(
+    revision: UInt64 = 1, targets: [Zeno_OverlayTarget], cards: [Zeno_OverlayCardView]
+  ) -> Zeno_OverlaysChanged {
+    var changed = Zeno_OverlaysChanged()
+    changed.revision = revision
+    changed.targets = targets
+    changed.cards = cards
+    return changed
+  }
+
+  private func rect(_ x: Double, _ y: Double, _ width: Double, _ height: Double)
+    -> Zeno_OverlayRect
+  {
+    OverlayGeometry.wire(CGRect(x: x, y: y, width: width, height: height))
+  }
+
+  private func point(_ x: Double, _ y: Double) -> Zeno_OverlayPoint {
+    var point = Zeno_OverlayPoint()
+    point.xPt = x
+    point.yPt = y
+    return point
+  }
+
+  /// The core's answer to `request`, placing every card it lists the same way.
+  private func shown(
+    _ request: Zeno_LayoutOverlays, ids: [String] = ["c1"], at card: Zeno_OverlayRect? = nil,
+    tip: Zeno_OverlayPoint? = nil, side: Zeno_OverlayCardSide = .above
+  ) -> Zeno_OverlayLayout {
+    var layout = Zeno_OverlayLayout()
+    layout.revision = request.revision
+    layout.layoutEpoch = request.layoutEpoch
+    layout.placements = ids.map { id in
+      var placement = Zeno_OverlayPlacement()
+      placement.id = id
+      placement.presentation = .shown
+      placement.rect = card ?? rect(100, 100, 300, 80)
+      if let tip { placement.arrowTip = tip }
+      placement.side = side
+      return placement
+    }
+    return layout
+  }
+
+  @Test("with no overlays nothing is measured, asked or drawn")
+  func nothingWithoutOverlays() {
+    let fixture = Fixture()
+    fixture.host.setNeedsLayout()
+    fixture.host.layoutNow()
+    fixture.host.apply(changed(targets: [], cards: []))
+    fixture.host.setNeedsLayout()
+    fixture.host.refresh()
+    fixture.host.layoutNow()
+    #expect(fixture.host.passes == 0)
+    #expect(fixture.asked.isEmpty)
+    #expect(fixture.host.view.subviews.count == 1, "only the backdrop")
+  }
+
+  @Test("a pass reports the target's geometry, the card's size, the scale and the epoch")
+  func aPassReportsWhatTheCoreNeeds() throws {
+    let fixture = Fixture()
+    fixture.reserved = {
+      var reserved = Zeno_OverlayReserved()
+      reserved.rect = rect(600, 20, 180, 60)
+      reserved.layer = .messages
+      return [reserved]
+    }()
+    fixture.host.apply(changed(revision: 7, targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+
+    let request = try #require(fixture.asked.last)
+    #expect(request.revision == 7)
+    #expect(request.layoutEpoch == fixture.host.epoch)
+    #expect(request.backingScale == Double(fixture.window.backingScaleFactor))
+    #expect(request.reserved == fixture.reserved)
+    let geometry = try #require(request.targets.first)
+    #expect(geometry.id == "t1")
+    #expect(geometry.visibility == .visible)
+    // The host view is flipped: the pane at the root's bottom left is 300pt down from the top.
+    #expect(
+      OverlayGeometry.rect(geometry.visibleRect) == CGRect(x: 0, y: 300, width: 400, height: 300))
+    let measured = try #require(request.measured.first)
+    #expect(measured.id == "c1")
+    #expect(measured.widthPt == Double(OverlayCardContent.width))
+    #expect(measured.heightPt > 0)
+    #expect(request.focusedCard.isEmpty)
+  }
+
+  @Test("a card beside its target is drawn where the core put it, its arrow on the near edge")
+  func theArrow() throws {
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0, tip: self.point(250, 200), side: .above) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    #expect(!chrome.isHidden)
+    #expect(chrome.cardRect == CGRect(x: 100, y: 100, width: 300, height: 80))
+    #expect(chrome.frame == CGRect(x: 100, y: 100, width: 300, height: 100), "grown to the tip")
+    // Just inside the tip is the card's; beside the tip is the pane's, under the card's frame.
+    let nearTip = NSPoint(x: 250, y: 197)
+    #expect(fixture.hit(nearTip) != nil)
+    #expect(chrome.hitTest(NSPoint(x: 120, y: 195)) == nil)
+    #expect(fixture.hit(NSPoint(x: 120, y: 195)) == nil, "passes through")
+  }
+
+  @Test("an arrow whose target is at the card's corner keeps its base clear of the corner")
+  func theArrowIsClamped() throws {
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0, tip: self.point(102, 200), side: .above) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    let outline = chrome.outline
+    let inset = OverlayCardChrome.cornerRadius + OverlayCardChrome.arrowHalfWidth
+    // In the chrome's own coordinates the card's bottom edge is at 80 and its left at 0.
+    #expect(outline.contains(CGPoint(x: inset, y: 81)), "the base sits past the corner")
+    #expect(!outline.contains(CGPoint(x: 1, y: 81)), "nothing below the rounded corner")
+    #expect(outline.contains(CGPoint(x: 3.2, y: 98)), "and the tip is still where it was put")
+  }
+
+  @Test("an answer to an older pass or revision is dropped")
+  func staleAnswersAreDropped() throws {
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    let first = try #require(fixture.host.lastLayout)
+    fixture.host.layoutNow()
+    let current = try #require(fixture.host.lastLayout)
+    #expect(current.layoutEpoch == first.layoutEpoch + 1)
+
+    var late = shown(fixture.asked[0], at: rect(0, 0, 50, 50))
+    late.layoutEpoch = first.layoutEpoch
+    fixture.host.apply(late, epoch: first.layoutEpoch)
+    #expect(fixture.host.lastLayout == current)
+    #expect(
+      fixture.host.chrome(for: "c1")?.cardRect == CGRect(x: 100, y: 100, width: 300, height: 80))
+
+    var otherRevision = shown(fixture.asked[1])
+    otherRevision.revision = 99
+    fixture.host.apply(otherRevision, epoch: fixture.host.epoch)
+    #expect(fixture.host.lastLayout == current)
+  }
+
+  @Test("a card is announced once and its presentation reported once per change")
+  func announcedOnce() {
+    let fixture = Fixture()
+    var suspended = false
+    fixture.answer = { request in
+      var layout = self.shown(request)
+      if suspended {
+        layout.placements[0].presentation = .suspended
+        layout.placements[0].clearRect()
+        layout.placements[0].suspendedBecause = .covered
+      }
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    for _ in 0..<3 { fixture.host.layoutNow() }
+    #expect(fixture.announced == ["Warning. Tests failed. Two tests failed in the seam."])
+    #expect(fixture.presented.map(\.visible) == [true])
+
+    suspended = true
+    fixture.host.layoutNow()
+    fixture.host.layoutNow()
+    #expect(fixture.host.chrome(for: "c1")?.isHidden == true)
+    suspended = false
+    fixture.host.layoutNow()
+    #expect(fixture.presented.map(\.visible) == [true, false, true])
+    #expect(fixture.presented[1].because == .covered)
+    #expect(fixture.announced.count == 1, "coming back is not a new card")
+    #expect(fixture.responses.allSatisfy { $0.1 == nil }, "a report is not the person's")
+  }
+
+  @Test("nothing a card does takes the keyboard from the pane that has it")
+  func noFocusSteal() throws {
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    fixture.host.refresh()
+    fixture.host.layoutNow()
+    fixture.host.press("retry", on: "c1")
+    #expect(fixture.window.firstResponder === fixture.typing)
+    #expect(fixture.host.hosting(for: "c1")?.acceptsFirstResponder == false)
+
+    #expect(fixture.host.enterCard("c1"))
+    #expect(fixture.host.focusedCard == "c1")
+    fixture.host.layoutNow()
+    #expect(fixture.asked.last?.focusedCard == "c1", "the core is told which card to keep still")
+    fixture.host.hosting(for: "c1")?.cancelOperation(nil)
+    #expect(fixture.window.firstResponder === fixture.typing, "Escape gives the keyboard back")
+    #expect(fixture.host.focusedCard == nil)
+  }
+
+  @Test("a button press answers the card, as the person's, and a card from elsewhere cannot")
+  func buttonsAnswer() throws {
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0, ids: ["c1", "c2"]) }
+    fixture.host.apply(
+      changed(
+        revision: 4, targets: [target()],
+        cards: [card(), card("c2", answerable: false)]))
+    fixture.host.layoutNow()
+    let before = fixture.responses.count
+
+    fixture.host.press("retry", on: "c1")
+    fixture.host.press("retry", on: "c2")
+    fixture.host.press("no-such-button", on: "c1")
+    let pressed = fixture.responses.dropFirst(before)
+    #expect(pressed.count == 1)
+    let (response, input) = try #require(pressed.first)
+    #expect(response.card == "c1")
+    #expect(response.revision == 4)
+    #expect(response.generation == 3)
+    #expect(response.button == "retry")
+    #expect(input == .accessibility, "a press with no event behind it")
+
+    fixture.host.pressDismiss("c1")
+    #expect(fixture.responses.last?.0.response == .dismiss(Zeno_OverlayDismiss()))
+    #expect(fixture.host.chrome(for: "c1")?.isHidden == true)
+  }
+
+  @Test("a link card is dismissed by ending its match, not by answering the card")
+  func linkCardsEndTheirMatch() {
+    let fixture = Fixture()
+    var ended: [String] = []
+    fixture.host.onDismissLink = { ended.append($0) }
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target(role: .terminalMatch)], cards: [card()]))
+    fixture.host.layoutNow()
+    let before = fixture.responses.count
+    fixture.host.pressDismiss("c1")
+    #expect(ended == ["lm-test"])
+    #expect(fixture.responses.count == before)
+  }
+
+  @Test("a pinned link card carries the host's button, and a click outside it dismisses it")
+  func pinnedLinkCards() throws {
+    let fixture = Fixture()
+    var ended: [String] = []
+    var hostPressed: [String] = []
+    fixture.host.hostAction = { $0.role == .terminalMatch ? "Open" : nil }
+    fixture.host.onHostAction = { hostPressed.append($0.matchHandle) }
+    fixture.host.onDismissLink = { ended.append($0) }
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target(role: .terminalMatch)], cards: [card()]))
+    fixture.host.layoutNow()
+
+    fixture.host.pressHostAction("c1")
+    #expect(hostPressed == ["lm-test"])
+
+    let inside = try #require(click(at: NSPoint(x: 150, y: 600 - 120), in: fixture.window))
+    fixture.host.clickedOutside(inside)
+    #expect(ended.isEmpty)
+    let outside = try #require(click(at: NSPoint(x: 700, y: 50), in: fixture.window))
+    fixture.host.clickedOutside(outside)
+    #expect(ended == ["lm-test"])
+    #expect(fixture.host.chrome(for: "c1")?.isHidden == true)
+  }
+
+  private func click(at point: NSPoint, in window: NSWindow) -> NSEvent? {
+    NSEvent.mouseEvent(
+      with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+      pressure: 1)
+  }
+
+  @Test("a fold's Show opens its stack on the next pass, and Hide closes it")
+  func folds() throws {
+    let fixture = Fixture()
+    fixture.answer = { request in
+      var layout = self.shown(request)
+      var fold = Zeno_OverlayFold()
+      fold.stack = "pane:p1:top_right"
+      fold.hidden = 3
+      fold.rect = self.rect(500, 40, 120, 24)
+      layout.folds = [fold]
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    let pill = try #require(fixture.host.fold(for: "pane:p1:top_right"))
+    #expect(pill.frame.midX == 560)
+    #expect(fixture.asked.last?.expandedStacks == [])
+
+    fixture.host.toggle(stack: "pane:p1:top_right")
+    fixture.host.layoutNow()
+    #expect(fixture.asked.last?.expandedStacks == ["pane:p1:top_right"])
+    fixture.host.toggle(stack: "pane:p1:top_right")
+    fixture.host.layoutNow()
+    #expect(fixture.asked.last?.expandedStacks == [])
+
+    fixture.host.toggle(stack: "pane:p1:top_right")
+    fixture.answer = { self.shown($0) }
+    fixture.host.layoutNow()
+    #expect(fixture.host.fold(for: "pane:p1:top_right") == nil)
+    #expect(fixture.host.expandedStacks.isEmpty, "a stack the core stopped folding is not open")
+  }
+
+  @Test("the spotlight dims everything but its cutout, and rings are dashed; neither takes a click")
+  func spotlightAndRings() throws {
+    let fixture = Fixture()
+    fixture.answer = { request in
+      var layout = self.shown(request)
+      layout.placements[0].ring = self.rect(10, 310, 380, 280)
+      layout.spotlight.card = "c1"
+      layout.spotlight.cutout = self.rect(0, 300, 400, 300)
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+
+    let backdrop = fixture.host.view.backdrop
+    let path = try #require(backdrop.spotlight.path)
+    #expect(path.contains(CGPoint(x: 600, y: 100), using: .evenOdd))
+    #expect(!path.contains(CGPoint(x: 200, y: 450), using: .evenOdd))
+    #expect(backdrop.rings.count == 1)
+    #expect(backdrop.rings[0].lineDashPattern == [6, 4])
+    #expect(fixture.hit(NSPoint(x: 600, y: 500)) == nil)
+    #expect(fixture.hit(NSPoint(x: 12, y: 312)) == nil)
+
+    fixture.answer = { self.shown($0) }
+    fixture.host.layoutNow()
+    #expect(backdrop.spotlight.path == nil)
+    #expect(backdrop.rings.isEmpty)
+  }
+
+  @Test("Reduce Motion puts a card up at once rather than fading it in")
+  func reducedMotion() throws {
+    for reduce in [false, true] {
+      let fixture = Fixture()
+      fixture.host.reduceMotion = { reduce }
+      fixture.answer = { self.shown($0) }
+      fixture.host.apply(changed(targets: [target()], cards: [card()]))
+      fixture.host.layoutNow()
+      #expect(fixture.host.lastAppearanceAnimated == !reduce)
+      if reduce { #expect(fixture.host.chrome(for: "c1")?.alphaValue == 1) }
+    }
+  }
+
+  @Test("a press says whether it came from a key, the pointer or an accessibility action")
+  func inputs() throws {
+    let key = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false,
+        keyCode: 49))
+    let click = try #require(
+      NSEvent.mouseEvent(
+        with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    #expect(OverlayHost.input(of: key) == .keyboard)
+    #expect(OverlayHost.input(of: click) == .pointer)
+    #expect(OverlayHost.input(of: nil) == .accessibility)
+  }
+
+  @Test("a person's gesture marks what it sends, the outermost one wins, and reports stay unmarked")
+  func invocations() throws {
+    let core = recorder()
+    Core.invoked(by: .menu) {
+      Core.invoked(by: .keyboard) { Core.respond(toOverlay: Zeno_OverlayResponse(), input: nil) }
+      var layout = Zeno_LayoutOverlays()
+      layout.revision = 1
+      _ = Core.layoutOverlays(layout)
+    }
+    Core.respond(toOverlay: Zeno_OverlayResponse(), input: nil)
+
+    let sent = core.requests
+    #expect(sent.count == 3)
+    #expect(sent[0].invocation.input == .menu)
+    #expect(!sent[0].invocation.id.isEmpty)
+    #expect(!sent[1].hasInvocation, "a layout pass is the window's own")
+    #expect(!sent[2].hasInvocation, "nothing the person did")
+  }
+
+  @Test("opening a shell action begins it under the gesture, and confirms with the same id")
+  func shellActions() throws {
+    let core = recorder()
+    #expect(Core.beginShellAction("core.omni_bar") == nil, "no gesture, nothing to credit")
+    let id = try #require(Core.invoked(by: .keyboard) { Core.beginShellAction("core.omni_bar") })
+    Core.confirmShellEffect(.omniBarOpened, invocation: id)
+
+    let sent = core.requests
+    #expect(sent.count == 2)
+    #expect(sent[0].beginShellAction.action == "core.omni_bar")
+    #expect(sent[0].invocation.id == id)
+    #expect(sent[1].confirmOverlayEffect.invocation == id)
+    #expect(sent[1].confirmOverlayEffect.effect == .omniBarOpened)
+    #expect(!sent[1].hasInvocation)
+  }
+}
+
+@Suite("overlay geometry")
+@MainActor
+struct OverlayGeometryTests {
+  private let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+    backing: .buffered, defer: false)
+  private let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+
+  init() {
+    window.isReleasedWhenClosed = false
+    window.contentView = root
+  }
+
+  final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+  }
+
+  @Test("a view inside a clipping ancestor reports only its visible part")
+  func clipped() {
+    let clip = NSClipView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    let tall = FlippedView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
+    clip.documentView = tall
+    root.addSubview(clip)
+    let geometry = OverlayGeometry.geometry(id: "t", of: .view(tall), in: root)
+    #expect(geometry.visibility == .clipped)
+    #expect(OverlayGeometry.rect(geometry.visibleRect).height == 100)
+  }
+
+  @Test("a cover over all of a target makes it covered, and over part leaves the largest strip")
+  func covered() {
+    let view = FlippedView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    root.addSubview(view)
+    let whole = OverlayGeometry.geometry(
+      id: "t", of: .view(view), in: root, covers: [CGRect(x: -10, y: -10, width: 300, height: 300)])
+    #expect(whole.visibility == .covered)
+    #expect(!whole.hasVisibleRect)
+
+    let part = OverlayGeometry.geometry(
+      id: "t", of: .view(view), in: root, covers: [CGRect(x: 150, y: 0, width: 50, height: 100)])
+    #expect(part.visibility == .clipped)
+    #expect(OverlayGeometry.rect(part.visibleRect) == CGRect(x: 0, y: 0, width: 150, height: 100))
+  }
+
+  @Test("a hidden view, a view in no window of the root's and an absent target have no rect")
+  func notDrawn() {
+    let hidden = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    hidden.isHidden = true
+    root.addSubview(hidden)
+    #expect(OverlayGeometry.geometry(id: "t", of: .view(hidden), in: root).visibility == .hidden)
+    let elsewhere = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    let other = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [], backing: .buffered,
+      defer: false)
+    other.isReleasedWhenClosed = false
+    other.contentView?.addSubview(elsewhere)
+    #expect(OverlayGeometry.geometry(id: "t", of: .view(elsewhere), in: root).visibility == .hidden)
+    let gone = OverlayGeometry.geometry(id: "t", of: .absent(.gone), in: root)
+    #expect(gone.visibility == .gone)
+    #expect(!gone.hasVisibleRect)
+  }
+
+  @Test("a rect off the root's edge is clipped to it")
+  func offTheEdge() {
+    let geometry = OverlayGeometry.geometry(
+      id: "t", of: .rect(CGRect(x: 350, y: 0, width: 100, height: 20)), in: root)
+    #expect(geometry.visibility == .clipped)
+    #expect(
+      OverlayGeometry.rect(geometry.visibleRect) == CGRect(x: 350, y: 0, width: 50, height: 20))
+  }
+}
+
+@Suite("overlay cards stay readable on any theme")
+struct OverlayPaletteTests {
+  private func rgb(_ hex: String) -> RGB { RGB(hex: hex)! }
+
+  private var themes: [(name: String, terminal: ChromePalette.Terminal)] {
+    [
+      (
+        "Tokyo Night",
+        .init(
+          background: rgb("#1a1b26"), foreground: rgb("#c0caf5"),
+          hues: ["#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff"].map(rgb))
+      ),
+      (
+        "Catppuccin Mocha",
+        .init(
+          background: rgb("#1e1e2e"), foreground: rgb("#cdd6f4"),
+          hues: ["#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5"].map(rgb))
+      ),
+      (
+        "Catppuccin Latte",
+        .init(
+          background: rgb("#eff1f5"), foreground: rgb("#4c4f69"),
+          hues: ["#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#ea76cb", "#179299"].map(rgb))
+      ),
+    ]
+  }
+
+  /// The agent colors AppKit falls back to in each appearance, as the palette suite has them.
+  private var agents: [[String: RGB]] {
+    [
+      [
+        "working": rgb("#4cc3e8"), "blocked": rgb("#ff9f0a"), "stuck": rgb("#ff5fae"),
+        "waiting": rgb("#a5a3ff"), "done": rgb("#3dd16b"), "idle": rgb("#9497a1"),
+        "unknown": rgb("#9497a1"),
+      ],
+      [
+        "working": rgb("#0b8fbf"), "blocked": rgb("#ef8100"), "stuck": rgb("#d6337f"),
+        "waiting": rgb("#5b57d1"), "done": rgb("#1fa34a"), "idle": rgb("#8a8e96"),
+        "unknown": rgb("#8a8e96"),
+      ],
+    ]
+  }
+
+  @Test("a card's text, its tone and its emphasis ring reach 4.5:1 on Tokyo Night and Catppuccin")
+  func contrast() {
+    let tones: [Zeno_OverlayCardTone] = [.neutral, .info, .success, .warning, .error, .critical]
+    let floor = ChromePalette.minimumContrast
+    for theme in themes {
+      for agents in agents {
+        let surface = ChromePalette.make(terminal: theme.terminal, agents: agents).pane
+        #expect(surface.text.contrast(with: surface.raised) >= floor, "title: \(theme.name)")
+        #expect(surface.dimText.contrast(with: surface.raised) >= floor, "status: \(theme.name)")
+        for tone in tones {
+          let color = OverlayTone(tone).text(on: surface)
+          #expect(color.contrast(with: surface.raised) >= floor, "\(tone): \(theme.name)")
+        }
+        #expect(
+          surface.accentText.contrast(with: surface.background) >= floor, "ring: \(theme.name)")
+      }
+    }
+  }
+
+  @Test("every tone but neutral has a symbol and a spoken word, so color is never all it says")
+  func tonesAreNotColorAlone() {
+    for tone in [Zeno_OverlayCardTone.info, .success, .warning, .error, .critical] {
+      #expect(OverlayTone(tone).symbol != nil)
+      #expect(!OverlayTone(tone).spoken.isEmpty)
+    }
+    #expect(OverlayTone(.neutral).spoken.isEmpty)
+  }
+}

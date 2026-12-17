@@ -72,6 +72,12 @@ protocol CopyModeWindow: AnyObject {
   func toggleCopyMode(pane: PaneKey)
 }
 
+/// A window that draws the overlays the core publishes for it.
+@MainActor
+protocol OverlayWindow: AnyObject {
+  func apply(overlays: Zeno_OverlaysChanged)
+}
+
 @MainActor
 protocol PaneAnimatingWindow: AnyObject {
   func beginPaneAnimation(_ action: PaneAnimationAction, id: UUID)

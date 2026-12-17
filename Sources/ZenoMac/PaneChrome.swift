@@ -308,7 +308,7 @@ public final class PaneChrome: NSView {
     addSubview(content.view)
     content.onClick = { [weak self] in
       guard let self, let paneID = self.paneID else { return }
-      self.onFocusRequested?(paneID)
+      Core.invoked(by: .pointer) { self.onFocusRequested?(paneID) }
     }
     terminal?.onPointer = { [weak self] pointer in
       guard let self, let paneID = self.paneID else { return }

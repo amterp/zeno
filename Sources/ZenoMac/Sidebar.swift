@@ -1949,6 +1949,25 @@ public final class SidebarView: NSView {
   /// listed under it somewhere to be seen.
   static let stripShare: CGFloat = 0.45
 
+  /// Where the row listing `pane` is, as part of the table drawing it, or nil when no row does.
+  func overlayRow(pane: PaneKey) -> (view: NSView, rect: CGRect)? {
+    overlayRow { $0.pane == pane }
+  }
+
+  /// Where the caption of tab `tab` is, or nil when no row draws it.
+  func overlayRow(tab: String) -> (view: NSView, rect: CGRect)? {
+    overlayRow { row in
+      if case .tab = row.kind { row.tab == tab } else { false }
+    }
+  }
+
+  private func overlayRow(where matches: (SidebarModel.Row) -> Bool)
+    -> (view: NSView, rect: CGRect)?
+  {
+    guard let index = rows.firstIndex(where: matches) else { return nil }
+    return (table, table.rect(ofRow: index))
+  }
+
   /// The view drawing a row, or nil when the table has none loaded for it.
   func rowView(at row: Int) -> SidebarRowView? {
     table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarRowView
@@ -1961,6 +1980,10 @@ public final class SidebarView: NSView {
   }
 
   @objc private func rowClicked() {
+    Core.invoked(by: .pointer) { pickClickedRow() }
+  }
+
+  private func pickClickedRow() {
     let clicked = table.clickedRow
     guard rows.indices.contains(clicked) else { return }
     if rows[clicked].quickTerminal {

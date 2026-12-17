@@ -53,6 +53,9 @@ final class RecordingSurface: PaneSurface {
   /// Every composition it was asked to draw, `nil` for a clear.
   var preedits: [String?] = []
   var cursorCell: NSRect = .zero
+  /// The grid as copy mode and a link card's checks read it. Nil is a surface with no grid.
+  var gridInfo: CopyGridInfo?
+  func copyGridInfo() -> CopyGridInfo? { gridInfo }
 
   init(selection: String? = nil) { selectedText = selection }
 

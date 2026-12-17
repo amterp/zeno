@@ -341,7 +341,9 @@ final class ContextMenu: NSMenu {
     {
       BoundAction.report(fields)
     }
-    Core.speaking(for: window) { super.performActionForItem(at: index) }
+    Core.speaking(for: window) {
+      Core.invoked(by: .menu) { super.performActionForItem(at: index) }
+    }
   }
 
   private func item(

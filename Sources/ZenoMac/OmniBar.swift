@@ -38,6 +38,9 @@ final class OmniBar {
 
   var isShown: Bool { picker.isShown }
 
+  /// Where the open bar is on screen, or nil while it is closed.
+  var frameOnScreen: CGRect? { picker.frameOnScreen }
+
   func refresh() {
     let selected = picker.selection.index.flatMap { items.indices.contains($0) ? items[$0] : nil }
     picker.refresh {
@@ -147,6 +150,10 @@ final class OmniBar {
   }
 
   private func pick(_ index: Int) {
+    Core.invoked(by: OverlayHost.input(of: NSApp.currentEvent)) { carryOut(index) }
+  }
+
+  private func carryOut(_ index: Int) {
     guard let owner, items.indices.contains(index) else { return }
     switch items[index] {
     case .pane(let pane):

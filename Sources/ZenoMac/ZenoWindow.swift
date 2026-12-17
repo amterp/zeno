@@ -161,6 +161,9 @@ public final class ZenoWindow: NSObject {
   /// The banners for messages to the human, drawn over the panes while this is the main window.
   let banners = BannerHost()
 
+  /// The overlays the core publishes for this window, over everything else in it.
+  let overlays = OverlayHost()
+
   /// Transient notice shown when a program asks Zeno to open a URL (`zeno open`).
   let openUrlNotice = OpenUrlNoticeView(frame: .zero)
 
@@ -290,6 +293,8 @@ public final class ZenoWindow: NSObject {
     }
     split.attach(banners: banners.hosting, room: banners.room)
     split.attach(openUrlNotice: openUrlNotice)
+    split.attach(overlays: overlays.view)
+    attachOverlays()
     banners.show(window.isMainWindow)
     banners.onLink = { [weak self] url, daemon, group in
       self?.open(messageLink: url, daemon: daemon, group: group)
@@ -524,6 +529,7 @@ public final class ZenoWindow: NSObject {
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
     applyTitle()
+    overlays.setNeedsLayout()
   }
 
   private func makeContent(for pane: PaneTree.Leaf) -> any PaneContent {
@@ -817,6 +823,7 @@ public final class ZenoWindow: NSObject {
       sidebar.hiddenCollapsed = presentation.hiddenCollapsed
       sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     }
+    overlays.setNeedsLayout()
   }
 
   /// Says so when the renderer would not size a pane's text.
@@ -858,6 +865,7 @@ public final class ZenoWindow: NSObject {
     sidebar.reloadColors()
     // The conversation and the banner draw in the terminal's colors, which are what changed.
     PaneLookBoard.shared.refresh()
+    overlays.refresh()
   }
 
   /// Takes the chords the config file now says, after it was read again. The menu bar, which is
@@ -995,12 +1003,16 @@ public final class ZenoWindow: NSObject {
     terminal.onOpenLink = { [weak self] link in
       self?.open(link, onThisMachine: onThisMachine, pane: key)
     }
-    terminal.onCustomLinkClick = { [weak self] matched in
-      guard let self,
-        let request = Core.terminalLinkClick(matched, in: key, window: name)
-      else { return }
-      openTerminalLink(request, onThisMachine: onThisMachine, pane: key)
+    terminal.onCustomLinkClick = { [weak self, weak terminal] matched in
+      // A Cmd-click on a rule that pins its card pins it; the card's button follows the link.
+      if terminal?.linkMatches.clicked(matched) == true { return }
+      self?.followCustomLink(matched, pane: key, onThisMachine: onThisMachine)
     }
+    terminal.onFollowLinkMatch = { [weak self] matched in
+      self?.followCustomLink(matched, pane: key, onThisMachine: onThisMachine)
+    }
+    terminal.pane = key
+    terminal.onLinkMatchChanged = { [weak self] in self?.overlays.refresh() }
     terminal.onFilesDropped = { [weak self] paths in
       guard let failure = Core.dropFiles(paths, on: key) else { return }
       NSSound.beep()
@@ -1009,6 +1021,11 @@ public final class ZenoWindow: NSObject {
     }
     TerminalBridge.start(
       terminal, on: machine, pane: pane, renderer: renderer, executable: executable)
+  }
+
+  private func followCustomLink(_ matched: CustomLinkMatch, pane: PaneKey, onThisMachine: Bool) {
+    guard let request = Core.terminalLinkClick(matched, in: pane, window: name) else { return }
+    openTerminalLink(request, onThisMachine: onThisMachine, pane: pane)
   }
 
   /// Says why this window is showing nothing, when it was asked to show something.
@@ -1493,7 +1510,10 @@ extension ZenoWindow: NSWindowDelegate {
         "window": name, "screen": window.screen?.localizedName ?? "(none)",
         "scale": String(describing: window.backingScaleFactor),
       ])
-    DispatchQueue.main.async { [weak self] in self?.surfaces.matchBackingScale() }
+    DispatchQueue.main.async { [weak self] in
+      self?.surfaces.matchBackingScale()
+      self?.overlays.setNeedsLayout()
+    }
   }
 
   public func windowDidResize(_ notification: Notification) {
@@ -1919,12 +1939,25 @@ extension ZenoWindow {
   /// Opens the omni bar over this window, or closes it if it is open. A plugin's question is in
   /// its place until it is answered, and gets the keyboard.
   @objc public func showOmniBar(_ sender: Any?) {
-    if !pluginPrompts.takeKeyboard() { omniBar.toggle(hasPane: keyboardKey != nil) }
+    if !pluginPrompts.takeKeyboard() { toggleOmniBar(query: "") }
   }
 
   /// The omni bar listing actions alone, as if `>` had been typed in it.
   @objc public func showOmniBarActions(_ sender: Any?) {
-    if !pluginPrompts.takeKeyboard() { omniBar.toggle(query: ">", hasPane: keyboardKey != nil) }
+    if !pluginPrompts.takeKeyboard() { toggleOmniBar(query: ">") }
+  }
+
+  /// Opening the bar is an action only the shell carries out, so a person's opening of it is
+  /// begun with the core before and confirmed once the bar is up, which is what lets a guide
+  /// credit it.
+  private func toggleOmniBar(query: String) {
+    let opening = !omniBar.isShown
+    let invocation = opening ? speaking { Core.beginShellAction("core.omni_bar") } : nil
+    omniBar.toggle(query: query, hasPane: keyboardKey != nil)
+    if let invocation, omniBar.isShown {
+      speaking { Core.confirmShellEffect(.omniBarOpened, invocation: invocation) }
+    }
+    overlays.setNeedsLayout()
   }
 
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord
@@ -2532,6 +2565,114 @@ extension ZenoWindow {
   }
 }
 
+// MARK: Overlays
+
+extension ZenoWindow: OverlayWindow, OverlayTargets {
+  func apply(overlays changed: Zeno_OverlaysChanged) {
+    overlays.apply(changed)
+  }
+
+  fileprivate func attachOverlays() {
+    overlays.targets = self
+    overlays.windowName = { [weak self] in self?.name ?? "" }
+    overlays.hostAction = { target in
+      target.role == .terminalMatch
+        ? LinkMatchTracker.holding(target.matchHandle)?.hostActionTitle : nil
+    }
+    overlays.onHostAction = { target in
+      Core.invoked(by: OverlayHost.input(of: NSApp.currentEvent)) {
+        LinkMatchTracker.holding(target.matchHandle)?.activate()
+      }
+    }
+    overlays.onDismissLink = { handle in LinkMatchTracker.holding(handle)?.end(.dismissed) }
+    split.onLaidOut = { [weak self] in self?.overlays.setNeedsLayout() }
+    tabView.onGeometryChanged = { [weak self] in self?.overlays.setNeedsLayout() }
+  }
+
+  /// The panes' area, below the band the traffic lights take when the sidebar is folded away.
+  func overlaySafeRect(in root: NSView) -> CGRect {
+    var rect = root.convert(tabView.bounds, from: tabView)
+    let controls = tabView.windowControlArea
+    if !controls.isEmpty {
+      let band = min(rect.height, controls.maxY)
+      rect.origin.y += band
+      rect.size.height -= band
+    }
+    return rect
+  }
+
+  /// The message banners' stack, which no plugin card may cover.
+  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] {
+    let stack = banners.hosting
+    guard banners.isShown, !stack.isHiddenOrHasHiddenAncestor, stack.bounds.width > 0,
+      stack.bounds.height > 0
+    else { return [] }
+    var reserved = Zeno_OverlayReserved()
+    reserved.rect = OverlayGeometry.wire(root.convert(stack.bounds, from: stack))
+    reserved.layer = .messages
+    return [reserved]
+  }
+
+  func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
+    -> (place: OverlayGeometry.Place, covers: [CGRect])
+  {
+    let pane = PaneKey(daemon: target.daemonID, pane: target.paneID)
+    switch target.role {
+    case .paneHeader, .paneBody, .pane:
+      guard let chrome = tabView.chrome(for: pane) else { return (.absent(absence(of: pane)), []) }
+      let view = target.role == .paneHeader ? chrome.header : chrome.content.view
+      // A zoomed-away tile and a header too small to draw are both still there, folded.
+      guard !view.isHiddenOrHasHiddenAncestor, view.bounds.width > 0, view.bounds.height > 0
+      else { return (.absent(.folded), []) }
+      return (.view(view), covers(over: pane, in: root))
+    case .sidebarRow:
+      guard split.sidebarVisible else { return (.absent(.hidden), []) }
+      guard let row = sidebar.overlayRow(pane: pane) else {
+        return (.absent(lists(pane) ? .folded : .gone), [])
+      }
+      return (.view(row.view, rect: row.rect), [])
+    case .tab:
+      guard split.sidebarVisible else { return (.absent(.hidden), []) }
+      guard let row = sidebar.overlayRow(tab: target.tabID) else {
+        let listed = roster.tabs.contains { $0.id == target.tabID }
+        return (.absent(listed ? .folded : .gone), [])
+      }
+      return (.view(row.view, rect: row.rect), [])
+    case .windowChrome:
+      let height = max(split.chromeBandHeightPoints, PaneHeaderModel.height)
+      return (.rect(CGRect(x: 0, y: 0, width: root.bounds.width, height: height)), [])
+    case .windowOmniBar:
+      guard let frame = omniBar.frameOnScreen else { return (.absent(.hidden), []) }
+      return (.rect(root.convert(window.convertFromScreen(frame), from: nil)), [])
+    case .terminalMatch:
+      guard let anchor = LinkMatchTracker.holding(target.matchHandle)?.owner?.linkMatchAnchor,
+        anchor.view.window === window
+      else { return (.absent(.gone), []) }
+      let holder = (anchor.view as? SurfaceView)?.pane
+      return (
+        .view(anchor.view, rect: anchor.rect), holder.map { covers(over: $0, in: root) } ?? []
+      )
+    case .window:
+      return (.rect(overlaySafeRect(in: root)), [])
+    case .unspecified, .UNRECOGNIZED:
+      return (.absent(.gone), [])
+    }
+  }
+
+  /// Why a pane this tab is not drawing is not there: in another tab of this window, in this
+  /// tab but zoomed away, or not in this window at all.
+  private func absence(of pane: PaneKey) -> Zeno_OverlayVisibility {
+    guard let tab = roster.tabs.first(where: { $0.panes.contains { $0.key == pane } }) else {
+      return .gone
+    }
+    return tab.onScreen ? .folded : .hidden
+  }
+
+  private func covers(over pane: PaneKey, in root: NSView) -> [CGRect] {
+    tabView.panes(over: pane).map { root.convert($0.bounds, from: $0) }
+  }
+}
+
 /// The sidebar down the left, and everything else to the right of it.
 ///
 /// Its own view rather than arithmetic inside the window, so that the one number here - how
@@ -2544,6 +2685,14 @@ final class WindowLayout: NSView {
   private weak var banners: NSView?
   private weak var room: BannerRoom?
   private var bannersTop: NSLayoutConstraint?
+  private weak var overlays: NSView?
+
+  /// The band across the top of the window that the traffic lights and the drag strip take,
+  /// as tall as the last layout made it.
+  private(set) var chromeBandHeightPoints: CGFloat = 0
+
+  /// Called after each layout, when the sidebar may have folded or the window changed size.
+  var onLaidOut: (() -> Void)?
   private let edge = SidebarEdgeView()
   private let dragStrip = WindowDragStrip(frame: .zero)
 
@@ -2622,6 +2771,14 @@ final class WindowLayout: NSView {
     ])
   }
 
+  /// The overlays, over everything else and as big as the window: they pass every click that
+  /// misses a card through to what is under them.
+  func attach(overlays: NSView) {
+    self.overlays = overlays
+    addSubview(overlays)
+    needsLayout = true
+  }
+
   /// Transient notice for `zeno open`, anchored at the bottom right of the pane area so it
   /// stays clear of both the bottom-left hover link banner and top-right message banners.
   func attach(openUrlNotice: NSView) {
@@ -2672,9 +2829,14 @@ final class WindowLayout: NSView {
     (sidebar as? SidebarView)?.windowHeaderHeightPoints = visible ? headerHeightPoints : 0
     (strip as? TabView)?.windowControlArea = visible ? .zero : dragStrip.frame
 
+    chromeBandHeightPoints = max(
+      headerHeightPoints, controls.isNull ? 0 : controls.maxY)
+    overlays?.frame = bounds
+
     let bannerOffsetPoints = visible ? 0 : headerHeightPoints
     bannersTop?.constant = BannerStackView.edgeInset + bannerOffsetPoints
     super.layout()
+    onLaidOut?()
     let bannerRoomPoints = max(
       0, bounds.height - 2 * BannerStackView.edgeInset - bannerOffsetPoints)
     if room?.height != bannerRoomPoints { room?.height = bannerRoomPoints }

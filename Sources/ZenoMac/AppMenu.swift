@@ -222,7 +222,10 @@ class LoggedMenu: NSMenu {
     {
       BoundAction.report(fields)
     }
-    super.performActionForItem(at: index)
+    // A key equivalent is the keyboard's gesture, and anything else a pick from the menu.
+    let input: Zeno_HumanInput =
+      application?.currentEvent?.type == .keyDown ? .keyboard : .menu
+    Core.invoked(by: input) { super.performActionForItem(at: index) }
   }
 }
 

@@ -3,6 +3,7 @@ import CZeno
 import Foundation
 import SwiftProtobuf
 import ZenoRenderer
+import os
 
 // The shell's side of the seam. Everything the shell asks of the core goes through here,
 // and every request it builds is a message from proto/zeno.proto - so a shell operation
@@ -363,7 +364,8 @@ public enum Core {
       answer = quickTerminalInput(.keyDown(down), presentation: quickTerminal)
     } else {
       request.keyDown = down
-      answer = send(request)
+      // A chord the core dispatches is the person's gesture, so the press carries it.
+      answer = invoked(by: .keyboard) { send(request) }
     }
     guard case .keyHandled(let handled) = answer else { return false }
     return handled.toPane
@@ -1587,6 +1589,9 @@ public enum Core {
 
   @MainActor private static var activeLinkRules: [Zeno_TerminalLinkRule] = []
   @MainActor private(set) static var linkRulesRevision: UInt64 = 0
+  /// The `TerminalLinkRules.revision` the renderer's registered rules came from, which a match
+  /// is reported against. Not `linkRulesRevision`, which moves even when registering fails.
+  @MainActor private(set) static var activeLinkRulesRevision: UInt64 = 0
 
   @MainActor
   public static func startRenderer(appearance: Appearance, configPath: String) throws -> Renderer {
@@ -1647,7 +1652,10 @@ public enum Core {
 
   @MainActor
   static func finishLinkRegistration(_ rules: [Zeno_TerminalLinkRule], problem: String?) {
-    if problem == nil { activeLinkRules = rules }
+    if problem == nil {
+      activeLinkRules = rules
+      activeLinkRulesRevision = linkRulesRevision
+    }
     reportLinkRules(problem)
   }
 
@@ -1655,6 +1663,20 @@ public enum Core {
     var request = Zeno_Request()
     request.reportLinkRules.problem = problem ?? ""
     send(request)
+  }
+
+  /// The registered rule a match names by its place in the list, or nil for one from a list
+  /// since replaced.
+  @MainActor
+  static func linkRule(_ index: Int) -> Zeno_TerminalLinkRule? {
+    activeLinkRules.indices.contains(index) ? activeLinkRules[index] : nil
+  }
+
+  /// Puts rules in place as though the renderer had registered them, for the tests that hover.
+  @MainActor
+  static func useLinkRules(_ rules: [Zeno_TerminalLinkRule], revision: UInt64) {
+    activeLinkRules = rules
+    activeLinkRulesRevision = revision
   }
 
   @MainActor
@@ -1709,6 +1731,113 @@ public enum Core {
     request.window = window
     request.terminalLinkClick = click
     return request
+  }
+
+  // MARK: Overlays
+
+  /// Asks the core where each card goes, given where everything is. Nil when it would not say,
+  /// which leaves what is drawn as it was.
+  @MainActor
+  static func layoutOverlays(_ layout: Zeno_LayoutOverlays) -> Zeno_OverlayLayout? {
+    var request = Zeno_Request()
+    request.layoutOverlays = layout
+    guard case .overlayLayout(let answer) = send(request) else { return nil }
+    return answer
+  }
+
+  /// Tells the core what the person did with a card, or whether it can be seen. A press carries
+  /// the person's invocation; a presentation report is the window's own and carries none.
+  @MainActor
+  static func respond(toOverlay response: Zeno_OverlayResponse, input: Zeno_HumanInput?) {
+    var request = Zeno_Request()
+    request.overlayResponse = response
+    if let input {
+      invoked(by: input) { send(request) }
+    } else {
+      send(request)
+    }
+  }
+
+  /// Starts, pins or ends a link rule's card for a match under the pointer. False when the core
+  /// refused it, which leaves the hover to the rule's line preview.
+  @MainActor
+  @discardableResult
+  static func linkMatchOverlay(_ change: Zeno_LinkMatchOverlay) -> Bool {
+    var request = Zeno_Request()
+    request.linkMatchOverlay = change
+    switch send(request) {
+    case .failure, nil: return false
+    default: return true
+    }
+  }
+
+  /// A person invoked an action the shell carries out alone, under the invocation running now.
+  /// Answers with that invocation's id, for `confirmShellEffect` once the effect happens; nil
+  /// when no person's gesture is running.
+  @MainActor
+  @discardableResult
+  static func beginShellAction(_ action: String) -> String? {
+    guard let invocation = currentInvocation else { return nil }
+    var request = Zeno_Request()
+    request.beginShellAction.action = action
+    send(request)
+    return invocation.id
+  }
+
+  /// The effect a `beginShellAction` began has happened, such as the omni bar presenting.
+  @MainActor
+  static func confirmShellEffect(_ effect: Zeno_OverlayConfirmedEffect, invocation: String) {
+    var request = Zeno_Request()
+    request.confirmOverlayEffect.effect = effect
+    request.confirmOverlayEffect.invocation = invocation
+    send(request)
+  }
+
+  // MARK: Invocations
+
+  /// Which gesture of the person's is running, so what it sends can say it was theirs.
+  private struct Invocations {
+    var running: [Zeno_HumanInvocation] = []
+    var count: UInt64 = 0
+  }
+
+  private static let invocations = OSAllocatedUnfairLock(initialState: Invocations())
+
+  /// Runs `body` as a person's gesture by `input`: a key, a menu item, a click or an
+  /// accessibility action. Every request it sends carries the one invocation, and nothing a
+  /// program, a restore or the core's own echo sends ever does.
+  @discardableResult
+  static func invoked<T>(by input: Zeno_HumanInput, _ body: () throws -> T) rethrows -> T {
+    // The outermost gesture is the one the person made: a menu item run from a key equivalent
+    // is the key's.
+    if currentInvocation != nil { return try body() }
+    invocations.withLock { state in
+      state.count &+= 1
+      var invocation = Zeno_HumanInvocation()
+      invocation.id = "i\(state.count)"
+      invocation.input = input
+      state.running.append(invocation)
+    }
+    defer { invocations.withLock { _ = $0.running.popLast() } }
+    return try body()
+  }
+
+  static var currentInvocation: Zeno_HumanInvocation? {
+    invocations.withLock { $0.running.last }
+  }
+
+  /// Marks a request with the gesture running, unless it is one the window sends on its own
+  /// account whatever the person did: a log line, a report, a layout pass.
+  static func tagInvocation(_ request: inout Zeno_Request) {
+    guard !request.hasInvocation, let invocation = currentInvocation else { return }
+    switch request.payload {
+    case .logRecord, .actionUsed, .syncTelemetry, .readKeyboardMoves, .layoutOverlays,
+      .linkMatchOverlay, .reportLinkRules, .expandLinkPreview, .reportDisplays,
+      .reportCanvasScriptErrors, .reportGlobalHotkeyProblems, .confirmOverlayEffect, nil:
+      return
+    default:
+      request.invocation = invocation
+    }
   }
 
   static func expandTerminalLink(_ request: Zeno_Request) -> Result<
@@ -3099,6 +3228,7 @@ public enum Core {
   ) {
     var named = request
     address(&named)
+    tagInvocation(&named)
     let (sent, dispatcher) = (named, self.dispatcher)
     queue.async {
       let answer = send(sent, through: dispatcher)
@@ -3114,6 +3244,7 @@ public enum Core {
   private static func send(_ request: Zeno_Request) -> Zeno_Response.OneOf_Payload? {
     var named = request
     address(&named)
+    tagInvocation(&named)
     return send(named, through: dispatcher)
   }
 
@@ -3738,8 +3869,14 @@ public enum Core {
         break
       }
       target.open(programUrl: asked)
-    // The core of this build publishes no overlays, so neither event arrives yet.
-    case .overlaysChanged, .overlaySubmissionChanged:
+    case .overlaysChanged(let changed):
+      (window(for: event) as? OverlayWindow)?.apply(overlays: changed)
+      info(
+        "overlays.received",
+        ["revision": String(changed.revision), "cards": String(changed.cards.count)])
+    // What became of a card's submission. No card this window draws takes one yet: choices and
+    // the reply field arrive with message cards.
+    case .overlaySubmissionChanged:
       break
     case nil:
       break

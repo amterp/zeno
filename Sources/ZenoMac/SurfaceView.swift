@@ -86,6 +86,17 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public var onOpenLink: (@MainActor (OpenedLink) -> Void)?
   var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
 
+  /// The card a link rule draws for the match under the pointer, while one is live.
+  let linkMatches = LinkMatchTracker()
+  /// Follows a pinned card's match from its Open or Run button, as a click would have.
+  var onFollowLinkMatch: (@MainActor (CustomLinkMatch) -> Void)?
+  /// Called when a link card starts, pins or ends, which the window's overlays draw from.
+  var onLinkMatchChanged: (@MainActor () -> Void)?
+  /// The pane this view shows, which a link card's match names.
+  var pane: PaneKey?
+  /// Samples the live match each frame while there is one, and never otherwise.
+  private var linkMatchSampler: CADisplayLink?
+
   /// Called with the paths of files dropped on this pane from the Finder.
   public var onFilesDropped: (@MainActor ([String]) -> Void)?
 
@@ -188,6 +199,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     // Files only. A pane dragged by its header carries a type of its own, which the chrome
     // around this view takes (PaneDrop).
     registerForDraggedTypes([.fileURL])
+    linkMatches.owner = self
+    linkMatches.onChange = { [weak self] in self?.linkMatchChanged() }
   }
 
   required init?(coder: NSCoder) {
@@ -205,6 +218,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public func attach(_ surface: any PaneSurface, typeable: Bool) {
     if isCopyModeActive { exitCopyMode() }
+    linkMatches.end(.surfaceGone)
     pressedLink = nil
     pointerPosition = nil
     leftButtonIsDown = false
@@ -240,15 +254,26 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       showHoveredLink()
     }
     surface.onCustomLinkHover = { [weak self] match in
-      guard let self, match != nil || hoveringCustomLink || capturedLink != nil else { return }
-      hoveringCustomLink = match != nil
-      surfaceHoverLink = match.flatMap(Core.linkPreview)
+      guard let self else { return }
+      guard let match else {
+        linkMatches.pointerLeft()
+        guard hoveringCustomLink || capturedLink != nil else { return }
+        hoveringCustomLink = false
+        surfaceHoverLink = nil
+        showHoveredLink()
+        return
+      }
+      hoveringCustomLink = true
+      // A rule with a card shows it at the pointer; the line at the bottom left is for a rule
+      // without one, and for a card the core would not draw.
+      surfaceHoverLink = hoverCard(match) ? nil : Core.linkPreview(match)
       showHoveredLink()
     }
     surface.onCustomLinkClick = { [weak self] match in
       self?.onCustomLinkClick?(match)
     }
     surface.onLinkRulesChanged = { [weak self] in
+      self?.linkMatches.end(.rulesChanged)
       self?.linkRefreshOwed = true
       self?.refreshLinkIfOwed()
     }
@@ -292,6 +317,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    if window == nil { linkMatches.end(.surfaceGone) }
     let center = NotificationCenter.default
     center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
     guard let window else { return }
@@ -366,6 +392,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public func tearDown() {
     if isCopyModeActive { exitCopyMode() }
+    linkMatches.end(.surfaceGone)
     isTypeable = false
     surface = nil
   }
@@ -379,6 +406,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Once, and only from typeable: a surface that was never a pane has nothing to stop.
   private func paneEnded(processAlive: Bool) {
     if isCopyModeActive { exitCopyMode() }
+    linkMatches.end(.surfaceGone)
     guard isTypeable else { return }
     isTypeable = false
     Core.warn(
@@ -394,6 +422,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public override func setFrameSize(_ newSize: NSSize) {
+    if newSize != frame.size { linkMatches.end(.reflowed) }
     super.setFrameSize(newSize)
     sizeSurface(to: newSize)
   }
@@ -403,6 +432,11 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   // ghostty_surface_draw is a second painter racing the first.
 
   public override func keyDown(with event: NSEvent) {
+    // Escape dismisses a pinned link card, and is the card's rather than the program's.
+    if event.keyCode == 0x35, linkMatches.live?.pinned == true {
+      linkMatches.end(.dismissed)
+      return
+    }
     if isCopyModeActive {
       copyModePressedKeys.insert(event.keyCode)
       handleCopyModeKey(event)
@@ -630,6 +664,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public override func mouseMoved(with event: NSEvent) { moved(event) }
   public override func mouseExited(with event: NSEvent) {
+    linkMatches.pointerLeft()
     pointerPosition = nil
     surfaceHoverLink = nil
     capturedLink = nil
@@ -817,6 +852,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public override func scrollWheel(with event: NSEvent) {
+    linkMatches.end(.scrolled)
     // Built as Ghostty's own view builds it, precise deltas doubled included, so a pane scrolls
     // as far here as it would there.
     let precise = event.hasPreciseScrollingDeltas
@@ -966,12 +1002,14 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// A parked pane is in a hidden view inside a window that may well be visible, so its window
   /// being seen says nothing about it: without this it drew at full rate for nobody.
   public func apply(parked: Bool) {
+    if parked { linkMatches.end(.tabHidden) }
     changeSeen { self.parked = parked }
   }
 
   /// A covered pane is in the tab on screen, hidden under a group's conversation, so it is
   /// drawn for nobody as a parked one would be.
   public func apply(covered: Bool) {
+    if covered { linkMatches.end(.tabHidden) }
     changeSeen { self.covered = covered }
   }
 
@@ -1245,5 +1283,101 @@ extension SurfaceView {
     }
     onCopyModeChanged?(effect)
     if effect.openFind { onCopyModeOpenFind?() }
+  }
+}
+
+// MARK: Link cards
+
+extension SurfaceView: LinkMatchOwner {
+  /// Starts the card of `match`'s rule at the pointer, when the rule has one. False when it has
+  /// none or the core would not draw it, which leaves the rule's line preview to show.
+  ///
+  /// What is sampled is what the renderer reports at the pointer now, rather than the hover it
+  /// reported a moment ago, so every later sample compares like with like.
+  fileprivate func hoverCard(_ match: CustomLinkMatch) -> Bool {
+    guard let surface, let pane, let rule = Core.linkRule(match.ruleIndex), rule.overlayPreview,
+      let point = pointerPosition ?? stillPointer(),
+      case .custom(let sampled) = surface.linkMatch(at: point)
+    else {
+      linkMatches.pointerLeft()
+      return false
+    }
+    return linkMatches.hovered(
+      sampled, rule: rule, revision: Core.activeLinkRulesRevision,
+      rendererRevision: surface.linkRuleRevision, pane: pane, at: point,
+      sample: LinkMatchSample(match: sampled, grid: surface.copyGridInfo()))
+  }
+
+  fileprivate func linkMatchChanged() {
+    if linkMatches.live == nil {
+      linkMatchSampler?.invalidate()
+      linkMatchSampler = nil
+    } else if linkMatchSampler == nil, window != nil {
+      let link = displayLink(
+        target: LinkMatchSampling(view: self), selector: #selector(LinkMatchSampling.tick(_:)))
+      link.add(to: .main, forMode: .common)
+      linkMatchSampler = link
+    }
+    onLinkMatchChanged?()
+  }
+
+  /// Looks again at the live point, and ends the card if what is there is no longer what it
+  /// describes: output replaced the text, the view scrolled, the grid reflowed or the rules
+  /// changed. Once a frame while a card is live, since the renderer says nothing when the text
+  /// under a still pointer changes.
+  func sampleLinkMatch() {
+    guard let live = linkMatches.live else { return }
+    guard let surface else {
+      linkMatches.end(.surfaceGone)
+      return
+    }
+    let match: CustomLinkMatch? =
+      if case .custom(let match) = surface.linkMatch(at: live.point) { match } else { nil }
+    linkMatches.revalidate(
+      LinkMatchSample(match: match, grid: surface.copyGridInfo()),
+      rendererRevision: surface.linkRuleRevision)
+  }
+
+  func revalidateLinkMatch() -> Bool {
+    sampleLinkMatch()
+    return linkMatches.live != nil
+  }
+
+  func followLinkMatch(_ match: CustomLinkMatch) {
+    onFollowLinkMatch?(match)
+  }
+
+  /// The cell under the live point, in this view's coordinates: the card's arrow points at it.
+  var linkMatchAnchor: (view: NSView, rect: CGRect)? {
+    guard let point = linkMatches.live?.point else { return nil }
+    let padding = CGFloat(surface?.padding ?? 0)
+    let cell = cellPointSize.map { CGSize(width: CGFloat($0.width), height: CGFloat($0.height)) }
+    var top = CGRect(origin: point, size: CGSize(width: 1, height: 1))
+    if let cell, cell.width > 0, cell.height > 0 {
+      top = CGRect(
+        x: padding + floor((point.x - padding) / cell.width) * cell.width,
+        y: padding + floor((point.y - padding) / cell.height) * cell.height,
+        width: cell.width, height: cell.height)
+    }
+    // The surface measures from the top left, and this view from the bottom left.
+    let rect = CGRect(
+      x: top.minX, y: bounds.height - top.maxY, width: top.width, height: top.height)
+    return (self, rect)
+  }
+}
+
+/// The display link's target, holding the view weakly: a display link keeps its target alive.
+@MainActor
+private final class LinkMatchSampling: NSObject {
+  weak var view: SurfaceView?
+
+  init(view: SurfaceView) { self.view = view }
+
+  @objc func tick(_ link: CADisplayLink) {
+    guard let view else {
+      link.invalidate()
+      return
+    }
+    view.sampleLinkMatch()
   }
 }

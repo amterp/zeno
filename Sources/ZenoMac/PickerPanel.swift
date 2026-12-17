@@ -93,6 +93,12 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   private(set) var selection = PickerSelection()
   /// Whether it is open. Not whether it is visible: it is hidden while Zeno is behind.
   private(set) var isShown = false
+
+  /// Where the open panel is on screen, or nil while it is closed or hidden.
+  var frameOnScreen: CGRect? {
+    guard isShown, let panel, panel.isVisible else { return nil }
+    return panel.frame
+  }
   private var takesText = false
   private var panel: KeyPanel?
   private weak var parent: NSWindow?
