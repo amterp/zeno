@@ -384,9 +384,11 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
             written.revision.to_string()
         }),
         Some(response::Payload::CanvasRead(read)) if json => canvas_metadata(read),
-        Some(response::Payload::Daemons(daemons)) => {
-            Ok(if json { daemons_json(daemons).to_string() } else { daemons_text(daemons, local) })
-        }
+        Some(response::Payload::Daemons(daemons)) => Ok(if json {
+            daemons_json(daemons, local).to_string()
+        } else {
+            daemons_text(daemons, local)
+        }),
         // One line each, because a watch is read a line at a time as it arrives. The pane's name
         // first, so `grep --line-buffered p1w3r07bsd` is a filter.
         Some(response::Payload::PaneState(agent)) => Ok(pane_state_answer(agent, json)),
@@ -2689,7 +2691,7 @@ fn described(daemon: &zeno_proto::KnownDaemon) -> String {
     }
 }
 
-fn daemons_json(daemons: &zeno_proto::Daemons) -> Value {
+fn daemons_json(daemons: &zeno_proto::Daemons, local: &Local) -> Value {
     json!({
         "remembered": daemons.remembered,
         "answered_without_window": daemons.answered_without_window,
@@ -2700,7 +2702,7 @@ fn daemons_json(daemons: &zeno_proto::Daemons) -> Value {
                 // Null rather than zero for a count that was never learned, so a script testing
                 // `panes == 0` before ending a daemon fails safe instead of passing.
                 let unknown = !daemon.holdings_unknown.is_empty();
-                json!({
+                let mut row = json!({
                     "socket": daemon.socket,
                     "started": daemon.started,
                     "state": daemon.state,
@@ -2713,7 +2715,11 @@ fn daemons_json(daemons: &zeno_proto::Daemons) -> Value {
                         json!(daemon.attached_here)
                     },
                     "version": daemon.version,
-                })
+                });
+                if let Some(app) = local.gone_apps.get(&daemon.socket) {
+                    row["gone_app"] = json!(app.to_string_lossy());
+                }
+                row
             })
             .collect::<Vec<Value>>(),
     })
@@ -3084,11 +3090,14 @@ mod tests {
             attached_here: true,
             ..zeno_proto::KnownDaemon::default()
         };
-        let json = daemons_json(&zeno_proto::Daemons {
-            remembered: true,
-            daemons: vec![unreadable_daemon(), known],
-            ..zeno_proto::Daemons::default()
-        });
+        let json = daemons_json(
+            &zeno_proto::Daemons {
+                remembered: true,
+                daemons: vec![unreadable_daemon(), known],
+                ..zeno_proto::Daemons::default()
+            },
+            &Local::default(),
+        );
         let unreadable = &json["daemons"][0];
         assert!(unreadable["panes"].is_null(), "{json}");
         assert!(unreadable["directories"].is_null(), "{json}");
@@ -3139,7 +3148,7 @@ mod tests {
         let text = daemons_text(&daemons, &Local::default());
         assert!(text.starts_with("No window answered"), "{text}");
         assert!(!text.contains("this window"), "{text}");
-        let json = daemons_json(&daemons);
+        let json = daemons_json(&daemons, &Local::default());
         assert_eq!(json["answered_without_window"], true);
         assert!(json["daemons"][0]["attached_here"].is_null(), "{json}");
     }

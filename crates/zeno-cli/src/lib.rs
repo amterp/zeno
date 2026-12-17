@@ -739,7 +739,7 @@ fn answer_from(
             local
         }
         Some(zeno_proto::response::Payload::Window(_)) => here(environment),
-        Some(zeno_proto::response::Payload::Daemons(daemons)) if !json => {
+        Some(zeno_proto::response::Payload::Daemons(daemons)) => {
             render::Local { gone_apps: daemon::gone_apps(daemons), ..render::Local::default() }
         }
         _ => render::Local::default(),
