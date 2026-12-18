@@ -5,6 +5,7 @@ local raw = ...
 local readonly_source = raw.readonly_source
 
 local pcall_, xpcall_, error_, type_ = pcall, xpcall, error, type
+local tostring_ = tostring
 local setmetatable_, next_, ipairs_, pairs_ = setmetatable, next, ipairs, pairs
 local pack, unpack = table.pack, table.unpack
 local resume_, yield_ = coroutine.resume, coroutine.yield
@@ -410,8 +411,8 @@ zeno = setmetatable_({
       if type_(changes) ~= "table" then
         error_("zeno.workspace.batch: expected a list of changes", 2)
       end
-      -- Each change is `{ verb, target, named options }`. The verb and target go by name so
-      -- that Rust reads every change as one table of options.
+      -- Each change is `{ verb, target, name = value, ... }` or `{ verb, target, options }`.
+      -- The verb and target go by name so that Rust reads every change as one table of options.
       local count = 0
       for _ in pairs_(changes) do count = count + 1 end
       if count ~= #changes then
@@ -419,12 +420,32 @@ zeno = setmetatable_({
       end
       local list = {}
       for index, change in ipairs_(changes) do
-        if type_(change) ~= "table" then
-          error_("zeno.workspace.batch: change " .. index .. " must be a table", 2)
+        local function refuse(problem)
+          error_("zeno.workspace.batch: change " .. index .. " " .. problem .. "; write it as "
+            .. "{ verb, target, name = value, ... } or { verb, target, { name = value, ... } }", 3)
         end
+        if type_(change) ~= "table" then refuse("is a " .. type_(change) .. ", not a table") end
         local entry = {}
         for key, value in pairs_(change) do
-          if key ~= 1 and key ~= 2 then entry[key] = plain(value) end
+          if type_(key) == "string" then
+            entry[key] = plain(value)
+          elseif key ~= 1 and key ~= 2 and key ~= 3 then
+            refuse("has an element at index " .. tostring_(key)
+              .. ", past the verb, the target and an options table")
+          end
+        end
+        local options = change[3]
+        if options ~= nil and type_(options) ~= "table" then
+          refuse("has a " .. type_(options) .. " third, where its options table goes")
+        end
+        for key, value in pairs_(options or {}) do
+          if type_(key) ~= "string" then
+            refuse("has an option named by a " .. type_(key) .. ", not a string")
+          end
+          if entry[key] ~= nil then
+            refuse("sets " .. key .. " both by name and in its options table")
+          end
+          entry[key] = plain(value)
         end
         entry.verb = change[1]
         local target = id_of(change[2])

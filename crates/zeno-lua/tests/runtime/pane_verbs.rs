@@ -1078,7 +1078,7 @@ fn a_malformed_batch_raises_without_submitting_anything() {
         "{said:?}"
     );
     assert!(said[3].contains("say true or false"), "{said:?}");
-    assert!(said[4].contains("change 2 must be a table"), "{said:?}");
+    assert!(said[4].contains("change 2 is a string, not a table"), "{said:?}");
     assert!(said[5].contains("`width_points` must be a positive number"), "{said:?}");
     assert!(said[6].contains("`workspace.batch` cannot be batched"), "{said:?}");
     assert!(said[7].contains("expected a list of changes"), "{said:?}");

@@ -1009,8 +1009,18 @@ preserve full-screen state and return `unsupported` on a platform that cannot po
 held to 140 to 480 points. The window record reads both back as `sidebar` and
 `sidebar_width_points`.
 
-`workspace.batch` takes up to 64 changes, each `{ verb, target, options }` with the options its
-own call takes. It holds the verbs above except `window.new`, `window.close`, `tab.new`,
+`workspace.batch` takes up to 64 changes. Each is a verb, a target and the options its own call
+takes, either named in the change or, since Lua API 0.9, as a table in third place:
+
+```lua
+zeno.workspace.batch({
+  { "tab.zoom", tab_id, panes = { pane_id } },
+  { "pane.move", pane_id, { tab = tab_id, split = "right" } },
+})
+```
+
+An option given both ways, a third element that is not a table and an element past the third
+raise an error that names the change and both shapes. The batch holds the verbs above except `window.new`, `window.close`, `tab.new`,
 `tab.close` and another batch, since a later change could not name what those make. The
 workstation checks every change before any takes effect: it rehearses the changes to frames,
 sidebars, focus and tab order on a copy of the workspace, and checks that each tab, zoomed tile

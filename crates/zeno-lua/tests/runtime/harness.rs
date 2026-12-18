@@ -639,6 +639,65 @@ fn a_plugin_test_sees_a_batch_as_one_intent_written_as_the_plugin_wrote_it() {
 }
 
 #[test]
+fn a_batch_change_takes_its_options_by_name_or_as_a_third_table() {
+    let report = run(
+        "0.9",
+        r"
+          zeno.action('arrange', { title = 'Arrange' }, function()
+            zeno.workspace.batch({
+              { 'pane.move', 'otter', tab = 't2', split = 'right' },
+              { 'pane.move', 'otter', { tab = 't2', split = 'right' } },
+              { 'window.set_sidebar', 'window-1', { shown = false }, width_points = 200 },
+            }, { operation = 'arrange' })
+          end)
+          zeno.action('refused', { title = 'Refused' }, function()
+            local said = {}
+            for _, change in ipairs({
+              { 'window.set_sidebar', 'window-1', { shown = false }, shown = true },
+              { 'window.set_sidebar', 'window-1', 'hidden' },
+              { 'window.set_sidebar', 'window-1', { false } },
+              { 'window.set_sidebar', 'window-1', {}, {} },
+              'tab.unzoom',
+            }) do
+              local ok, why = pcall(zeno.workspace.batch, { { 'tab.unzoom', 't1' }, change })
+              said[#said + 1] = ok and 'accepted' or why
+            end
+            return table.concat(said, '\n')
+          end)
+        ",
+        r"
+          t.case('both shapes', function()
+            t.pane{ id = 'p1', callsign = 'otter' }
+            t.run_action('arrange')
+            local changes = t.intents()[1].changes
+            t.eq(changes[1], changes[2])
+            t.eq(changes[1].tab, 't2')
+            t.eq(changes[1].split, 'right')
+            t.eq(changes[3].shown, false)
+            t.eq(changes[3].width_points, 200.0)
+          end)
+
+          t.case('shapes it refuses', function()
+            local said = t.run_action('refused').stdout
+            for _, says in ipairs({
+              'change 2 sets shown both by name and in its options table',
+              'change 2 has a string third, where its options table goes',
+              'change 2 has an option named by a number, not a string',
+              'change 2 has an element at index 4, past the verb, the target and an options table',
+              'change 2 is a string, not a table',
+            }) do
+              assert(said:find(says, 1, true), says .. ' in ' .. said)
+            end
+            local _, lines = said:gsub('{ verb, target, { name = value, ... } }', '')
+            t.eq(lines, 5)
+            t.expect_no_intent()
+          end)
+        ",
+    );
+    assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
 fn overlays_follow_the_publisher_lifetime_and_deliver_feedback() {
     let report = run(
         "0.8",
