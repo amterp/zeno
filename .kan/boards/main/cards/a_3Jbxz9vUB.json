@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "deliver-parentclosed",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797607576152,
+  "creator": "Alexander Terp",
+  "description": "With no app window open, a parent pane closing on one machine drops from the linked feed without sending ParentClosed to helpers on another machine, so those helpers are not marked orphaned.",
+  "id": "a_3Jbxz9vUB",
+  "position": "b6u",
+  "provenance": "ai-proposed",
+  "title": "Deliver ParentClosed to remote helpers when parent closes with no window open",
+  "type": "bug",
+  "updated_at_millis": 1797607576152,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797607576152}
+  ]
+}

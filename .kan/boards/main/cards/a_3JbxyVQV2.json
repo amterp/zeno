@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "zeno-pane-show-on-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797607575753,
+  "creator": "Alexander Terp",
+  "description": "zeno.pane.show on a hidden tab spanning machines currently brings back only the part on the pane's own machine. Pre-existing behavior made easier to hit now that zeno.tab.hide exists.",
+  "id": "a_3JbxyVQV2",
+  "position": "b6t",
+  "provenance": "ai-proposed",
+  "title": "zeno.pane.show on a hidden spanning tab should bring back parts on all machines",
+  "type": "bug",
+  "updated_at_millis": 1797607575753,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797607575753}
+  ]
+}
