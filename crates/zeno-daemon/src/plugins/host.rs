@@ -267,6 +267,14 @@ impl Host for DaemonHost {
         crate::verbs::group_log::read(&shared, asked)
     }
 
+    fn forwards(
+        &self,
+        machine: Option<&str>,
+    ) -> Result<Vec<zeno_api::Forward>, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        crate::verbs::forward::list(&shared, machine)
+    }
+
     fn read_canvas(&self, pane: &str) -> Result<zeno_lua::host::CanvasRead, zeno_verbs::Reason> {
         match self.shared.upgrade() {
             Some(shared) => crate::verbs::canvas::read(&shared, pane),

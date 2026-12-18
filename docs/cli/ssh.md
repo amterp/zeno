@@ -97,6 +97,9 @@ list` shows it with the pane's ID, and Zeno removes it when the pane closes or w
 browser could not be opened. Run from the SSH pane, the command prints that the window
 opened the port rather than a URL, since the address is on the window's machine.
 
+Plugins and API programs on the Mac have the same forwards: `zeno.forward` (`zeno docs plugins`) and
+the `forward.` requests (`zeno docs api`).
+
 ## Open a localhost link from an SSH pane
 
 Cmd-clicking an `http://` or `https://` link to `localhost`, `127.0.0.1` or `[::1]` in an SSH

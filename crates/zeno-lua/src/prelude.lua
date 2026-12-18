@@ -423,6 +423,32 @@ local msg = setmetatable_({
   __metatable = false,
 })
 
+local forward = setmetatable_({
+  add = function(opts) return call("forward.add", nil, copied(opts, "zeno.forward.add")) end,
+  list = function(machine)
+    local forwards, reason = raw.forwards(machine)
+    if forwards == nil then return nil, reason end
+    return readonly(forwards, "a list of forwards")
+  end,
+  -- A forward is named by its id, or by a table with one: a row of the list, or an intent.
+  remove = function(reference, opts)
+    local what = "zeno.forward.remove"
+    opts = copied(opts, what)
+    opts.id = type_(reference) == "table" and reference.id or reference
+    if type_(opts.id) ~= "string" then error_(what .. ": expected a forward or its id", 2) end
+    return call("forward.remove", nil, opts)
+  end,
+  open = function(reference, opts)
+    local what = "zeno.forward.open"
+    opts = copied(opts, what)
+    opts.pane = pane_id(reference, what)
+    return call("forward.open", nil, opts)
+  end,
+}, {
+  __newindex = function() error_("zeno.forward is read-only", 2) end,
+  __metatable = false,
+})
+
 -- An action's and a command's handler is given the pane it runs for, not that pane's id.
 local function with_pane(handler, what)
   if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
@@ -644,6 +670,7 @@ zeno = setmetatable_({
   canvas = canvas,
   open_url = raw.open_url,
   msg = msg,
+  forward = forward,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
     for _, group in ipairs_(raw.groups()) do

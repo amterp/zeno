@@ -417,6 +417,22 @@ Showing a group's conversation in a window is a change to the workspace: `worksp
 `workspace.change.msg_open` and `workspace.change.msg_close`. Opening is answered with the pane in
 `Answer.made`, and `ALREADY_SO` when it was open with the keyboard in it.
 
+### forward.add, forward.list, forward.remove, forward.open
+
+Since 0.15. The SSH forwards of `zeno forward`, asked of the daemon on the machine Zeno's app runs on.
+Every other daemon refuses them `UNSUPPORTED`, and so does that one when the request comes from another
+machine's daemon. `forward.add` takes the SSH machine's name, `listen` and `to`, each a port or a
+socket's absolute path as text, and `reverse` to listen on the SSH machine instead. Its answer's
+`forwarded` has the forward's `id` and the address it got, which is how a client learns the port
+`listen` of `0` took.
+
+`forward.open` takes a pane, and a `port` when its processes listen on several. It forwards the port
+when the pane is on an SSH machine, opens no browser, and answers with `url`. A pane on this machine
+needs no forward, so there the answer has no `id`. The forward belongs to the pane, and a window
+removes it once the pane has closed. Both are `ALREADY_SO` when the forward was there. `operation` is
+optional on the three that change something; give one to `forward.add` with a `listen` of `0`, which
+otherwise makes another forward each time it is sent.
+
 ### api.operation
 
 Since 0.8. How one of the program's operations stands, which submits nothing: an

@@ -9,6 +9,7 @@ mod diagnostics;
 pub mod duration;
 mod exec_check;
 mod filter;
+pub mod forward;
 pub mod group_change;
 mod group_defaults;
 pub mod host;

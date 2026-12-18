@@ -457,6 +457,19 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                     callsign: callsign.clone(),
                 })
             }
+            Detail::Forwarded { id, listen, url } => {
+                verb_ended::Detail::Forwarded(Box::new(verb_ended::Forwarded {
+                    id: Some(id.clone()),
+                    listen: Some(listen.clone()),
+                    url: url.clone(),
+                }))
+            }
+            Detail::Reached { url } => {
+                verb_ended::Detail::Forwarded(Box::new(verb_ended::Forwarded {
+                    url: Some(url.clone()),
+                    ..verb_ended::Forwarded::default()
+                }))
+            }
             Detail::Explanation { message } => {
                 verb_ended::Detail::Explanation(verb_ended::Explanation {
                     message: message.clone(),
@@ -716,6 +729,12 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
             verb_ended::Detail::MadeTab(made) => {
                 Detail::MadeTab { tab: made.tab, pane: made.pane, callsign: made.callsign }
             }
+            verb_ended::Detail::Forwarded(made) => match made.id {
+                Some(id) => {
+                    Detail::Forwarded { id, listen: made.listen.unwrap_or_default(), url: made.url }
+                }
+                None => Detail::Reached { url: made.url.unwrap_or_default() },
+            },
             verb_ended::Detail::Explanation(detail) => {
                 Detail::Explanation { message: detail.message }
             }
@@ -823,6 +842,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         Intent::Group { group, change, .. } => {
             super::group::tried((naming.group)(super::group::request(group, change)))
         }
+        Intent::Forward { .. } => unreachable!("the daemon asked changes its own forwards"),
         Intent::Rename { pane, name, .. } => {
             verb_try::Verb::Rename(verb_try::Rename { pane: pane.clone(), name: name.clone() })
         }
@@ -1804,6 +1824,12 @@ mod tests {
             }),
             Ending::done()
                 .with(Detail::Made { pane: "p2ve6eydan".into(), callsign: "otter".into() }),
+            Ending::done().with(Detail::Forwarded {
+                id: "0123456789abcdef".into(),
+                listen: "127.0.0.1:3000".into(),
+                url: Some("http://127.0.0.1:3000/".into()),
+            }),
+            Ending::done().with(Detail::Reached { url: "http://[::1]:3000/".into() }),
             Ending::done().with(Detail::MadeCanvas {
                 pane: "p2ve6eydan".into(),
                 callsign: "otter".into(),

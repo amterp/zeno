@@ -16,19 +16,19 @@ use zeno_harness::{Api, Control, Daemon, built_daemon, new_pane, until};
 use crate::api_linked::LogsOnFailure;
 use crate::plugins::saved_when;
 
-struct Ssh {
+pub(crate) struct Ssh {
     log: PathBuf,
-    near: Daemon,
-    far: Daemon,
+    pub(crate) near: Daemon,
+    pub(crate) far: Daemon,
 }
 
 impl Ssh {
-    fn start() -> Ssh {
+    pub(crate) fn start() -> Ssh {
         Ssh::start_with(&[])
     }
 
     /// [`Ssh::start`], with more in the near daemon's environment.
-    fn start_with(near_environment: &[(&str, &str)]) -> Ssh {
+    pub(crate) fn start_with(near_environment: &[(&str, &str)]) -> Ssh {
         let far = Daemon::start_built();
         let ssh = far.root().join("ssh");
         std::os::unix::fs::symlink(
@@ -53,7 +53,7 @@ impl Ssh {
             .count()
     }
 
-    fn machine(&self, host: &str) -> proto::SshMachine {
+    pub(crate) fn machine(&self, host: &str) -> proto::SshMachine {
         proto::SshMachine {
             name: host.to_string(),
             host: host.to_string(),
@@ -70,7 +70,7 @@ impl Ssh {
     }
 }
 
-fn set(control: &mut Control, machines: Vec<proto::SshMachine>, retry_refused: bool) {
+pub(crate) fn set(control: &mut Control, machines: Vec<proto::SshMachine>, retry_refused: bool) {
     expect(
         control,
         session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {

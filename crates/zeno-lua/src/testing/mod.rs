@@ -5,6 +5,7 @@
 //! host that records. Nothing sleeps, and nothing reaches the network or the disk.
 
 mod fixtures;
+mod forwards;
 mod group_log;
 mod harness;
 mod host;

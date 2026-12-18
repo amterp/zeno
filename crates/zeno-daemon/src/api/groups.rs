@@ -63,7 +63,7 @@ pub(super) fn change(shared: &Shared, caller: &Caller, correlation: String, aske
     let guards = Guards::default();
     let intent =
         change.map(|change| Intent::Group { group, change, program: Some(author), guards });
-    intents::change_group(shared, caller, correlation, &operation, intent);
+    intents::under_operation(shared, caller, correlation, &operation, intent);
 }
 
 fn named(members: Vec<String>) -> Result<Vec<String>, String> {

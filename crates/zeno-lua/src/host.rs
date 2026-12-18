@@ -11,6 +11,7 @@ use zeno_verbs::{
     Detail, Ending, EpisodeFacts, Expect, Field, PaneFacts, Reason, Scalar, Unless, Verb, asked,
 };
 
+use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::store::{StoreError, Stored};
 
@@ -67,6 +68,11 @@ pub trait Host: Send {
     /// nobody knows, and `unreachable` or `peer_too_old` for one kept on another machine.
     fn history(&self, _asked: &HistoryAsked) -> Result<zeno_api::Page, Reason> {
         Err(Reason::NoGroup)
+    }
+    /// The SSH forwards of `machine`, or of every machine. The reason is `unsupported` for a daemon
+    /// that holds no SSH links.
+    fn forwards(&self, _machine: Option<&str>) -> Result<Vec<zeno_api::Forward>, Reason> {
+        Err(Reason::Unsupported)
     }
     /// A canvas's document as it was last written, for a pane this host runs. The reason is
     /// `no_pane` for a pane nobody knows, `cannot` for one that holds no canvas or whose
@@ -774,7 +780,7 @@ kinds!(
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "message"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "id", "listen", "url", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
@@ -1053,6 +1059,13 @@ pub enum Intent {
         /// The participant a program changes it as. A plugin's change is Zeno's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    /// Makes or removes an SSH forward on this daemon, whichever machine its pane is on.
+    Forward {
+        #[serde(flatten)]
+        change: ForwardChange,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -1395,6 +1408,7 @@ impl Intent {
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
             Intent::Group { change, .. } => change.verb(),
+            Intent::Forward { change, .. } => change.verb(),
             Intent::Rename { .. } => Verb::Rename,
             Intent::Color { .. } => Verb::Color,
             Intent::Quiet { .. } => Verb::Quiet,
@@ -1451,6 +1465,7 @@ impl Intent {
             // Guards read a live pane, and a closed one has nothing to read.
             Intent::Ring { .. }
             | Intent::Group { .. }
+            | Intent::Forward { .. }
             | Intent::Reopen { .. }
             | Intent::Adopt { whom: Adoptees::HelpersOf(_), .. } => None,
             Intent::Workspace { change, .. } => change.pane(),
@@ -1467,6 +1482,7 @@ impl Intent {
             | Intent::Post { guards, .. }
             | Intent::Ring { guards, .. }
             | Intent::Group { guards, .. }
+            | Intent::Forward { guards, .. }
             | Intent::Rename { guards, .. }
             | Intent::Color { guards, .. }
             | Intent::Quiet { guards, .. }
@@ -1535,6 +1551,7 @@ impl Intent {
             }
             Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
             Intent::Group { group, change, .. } => change.target(group),
+            Intent::Forward { change, .. } => change.target(),
             Intent::New { machine, .. } => machine.clone().unwrap_or_default(),
             Intent::Adopt { whom: Adoptees::HelpersOf(old), .. } => format!("{HELPERS_OF}{old}"),
             Intent::Workspace { change, .. } => change.target(),
@@ -1629,6 +1646,9 @@ impl Bound {
                 | Verb::GroupResume
                 | Verb::MsgOpen
                 | Verb::MsgClose
+                | Verb::ForwardAdd
+                | Verb::ForwardRemove
+                | Verb::ForwardOpen
                 | Verb::New
                 | Verb::CanvasOpen
                 | Verb::WindowNew

@@ -134,7 +134,7 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&zeno_msg::Peer>)
 pub(crate) use banner_answers::{
     ask_every_home as ask_banner_answers, carry as carry_banner_answer,
 };
-pub(crate) use peer::{Peers, read_canvas, read_group_log, read_pane};
+pub(crate) use peer::{Peers, pane_ports, read_canvas, read_group_log, read_pane};
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
     TellPerson, addressed_within, out_of_reach, post as plugin_post, tell_between, tell_person,

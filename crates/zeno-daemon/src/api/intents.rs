@@ -106,8 +106,8 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     shared.api.answer(caller.connection, answer);
 }
 
-/// A change to a message group, answered when it ends.
-pub(super) fn change_group(
+/// A verb that takes an operation and no guards, answered when it ends.
+pub(super) fn under_operation(
     shared: &Shared,
     caller: &Caller,
     correlation: String,
@@ -441,6 +441,19 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
                 tab: tab.clone(),
                 pane: pane.clone(),
                 callsign: callsign.clone(),
+            }))
+        }
+        Some(zeno_verbs::Detail::Forwarded { id, listen, url }) => {
+            Some(api::answer::Detail::Forwarded(api::Forwarded {
+                id: Some(id.clone()),
+                listen: Some(listen.clone()),
+                url: url.clone(),
+            }))
+        }
+        Some(zeno_verbs::Detail::Reached { url }) => {
+            Some(api::answer::Detail::Forwarded(api::Forwarded {
+                url: Some(url.clone()),
+                ..api::Forwarded::default()
             }))
         }
         _ => None,

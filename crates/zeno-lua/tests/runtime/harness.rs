@@ -5,7 +5,7 @@ use zeno_lua::loader::{Layer, PluginSource};
 use zeno_lua::testing;
 use zeno_lua::{PLUGIN_API, PLUGIN_API_MINIMUM};
 
-fn run(api: &str, init: &str, cases: &str) -> testing::Report {
+pub(crate) fn run(api: &str, init: &str, cases: &str) -> testing::Report {
     let manifest = format!("name = \"subject\"\nversion = \"1.0.0\"\napi = \"{api}\"\n");
     let tests = format!("local t = require('zeno.test')\n{cases}");
     let source = PluginSource::in_memory(

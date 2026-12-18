@@ -60,8 +60,10 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
         if here { None } else { shared.api.linked.holding(pane).map(|reaching| reaching.peer.name) }
     };
     let here = || Ok(super::HERE.to_string());
-    // No other machine may act as a participant of this one, and a group is made where it is asked.
+    // No other machine may act as a participant of this one or change its forwards, and a group is
+    // made where it is asked.
     if let Intent::Post { program: Some(_), .. }
+    | Intent::Forward { .. }
     | Intent::Group { program: Some(_), .. }
     | Intent::Group { change: GroupChange::New { .. }, .. } = intent
     {
@@ -310,6 +312,7 @@ fn act(
         Intent::Group { group, change, program, .. } => {
             super::group::carry(verbs, shared, use_id, group, change, program.as_deref())
         }
+        Intent::Forward { change, .. } => super::forward::carry(verbs, shared, use_id, change),
         Intent::CanvasWrite { pane, document, .. } => {
             super::canvas::write(verbs, shared, use_id, pane, document)
         }

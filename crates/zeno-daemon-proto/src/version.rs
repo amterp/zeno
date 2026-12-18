@@ -146,6 +146,9 @@ pub const PEER_PANE_READ: u32 = 28;
 /// group kept on another machine.
 pub const PEER_HISTORY: u32 = 28;
 
+/// The first minor whose daemon answers `PeerCall.pane_ports` with the ports a pane listens on.
+pub const PEER_PANE_PORTS: u32 = 28;
+
 /// The first minor whose daemon changes the fields of a group's policy that a request names and
 /// makes a group with its members. An older one would take the policy whole, resetting every field
 /// left out, and drop the members.

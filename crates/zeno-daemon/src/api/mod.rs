@@ -6,6 +6,7 @@
 mod acting;
 mod carrying;
 pub(crate) mod followed;
+mod forwards;
 mod groups;
 mod hub;
 pub(crate) mod identity;
@@ -58,6 +59,10 @@ const REQUESTS: &[&str] = &[
     "api.operation",
     "api.read_pane",
     "api.subscribe",
+    "forward.add",
+    "forward.list",
+    "forward.open",
+    "forward.remove",
     "msg.ack",
     "msg.group_add",
     "msg.group_delete",
@@ -405,27 +410,35 @@ fn run_carried_apart(
 const NO_SUCH_REQUEST: &str =
     "this daemon serves no such request; its Welcome lists the ones it does";
 
-fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
+/// Why another machine's daemon may not ask for `request` on its link to this one.
+fn kept_from_other_machines(request: &api::Request) -> Option<&'static str> {
+    use api::msg_request::Request as Msg;
     use api::request::Request as Namespace;
-    // Waking a member again acts as Zeno and names no author.
-    let writes_messages = matches!(
-        &request.request,
-        Some(Namespace::Msg(api::MsgRequest { request })) if !matches!(
-            request,
-            Some(
-                api::msg_request::Request::History(_) | api::msg_request::Request::Ring(_)
-            )
-        )
-    );
-    if caller.reach == hub::Reach::OwnOnly && writes_messages {
+    match &request.request {
+        // Waking a member again acts as Zeno and names no author.
+        Some(Namespace::Msg(api::MsgRequest { request: Some(Msg::History(_) | Msg::Ring(_)) })) => {
+            None
+        }
         // The link for messages checks every name another machine sends, so that it cannot act
         // as this machine's participants; a channel of the API must not be a way around that.
-        let answer = refused(
-            request.correlation,
-            api::Refusal::Unsupported,
+        Some(Namespace::Msg(_)) => Some(
             "a connection from another machine's daemon reads messages and never writes them; \
              a change to a group crosses the link as messages do",
-        );
+        ),
+        // An SSH machine could otherwise open a port on this one.
+        Some(Namespace::Forward(_)) => {
+            Some("SSH forwards are not another machine's to read or change")
+        }
+        _ => None,
+    }
+}
+
+fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
+    use api::request::Request as Namespace;
+    if caller.reach == hub::Reach::OwnOnly
+        && let Some(why) = kept_from_other_machines(&request)
+    {
+        let answer = refused(request.correlation, api::Refusal::Unsupported, why);
         return shared.api.answer(caller.connection, answer);
     }
     if request.correlation.len() <= LONGEST_CORRELATION
@@ -459,6 +472,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
             request: Some(api::plugin_request::Request::ListActions(_)),
         })) => plugins::list_actions(shared, caller, correlation),
         Some(Namespace::Ui(asked)) => ui::handle(shared, caller, correlation, asked),
+        Some(Namespace::Forward(asked)) => forwards::handle(shared, caller, correlation, asked),
         Some(Namespace::Workspace(asked)) => workspace::handle(shared, caller, correlation, asked),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
@@ -839,5 +853,24 @@ mod tests {
             topics_of(&asked, hub::Reach::Linked),
             Ok(BTreeSet::from([api::Topic::Workspace]))
         );
+    }
+
+    #[test]
+    fn another_machines_daemon_may_not_read_or_change_the_forwards() {
+        use api::forward_request::Request as Asked;
+        let asked = [
+            Asked::Add(api::AddForward::default()),
+            Asked::List(api::ListForwards::default()),
+            Asked::Remove(api::RemoveForward::default()),
+            Asked::Open(api::OpenForward::default()),
+        ];
+        for asked in asked {
+            let forward = api::ForwardRequest { request: Some(asked) };
+            let request = api::Request {
+                request: Some(api::request::Request::Forward(forward)),
+                ..api::Request::default()
+            };
+            assert!(kept_from_other_machines(&request).is_some(), "{request:?}");
+        }
     }
 }

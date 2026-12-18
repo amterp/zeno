@@ -123,6 +123,8 @@ pub struct Recorded {
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
     pub group_logs: BTreeMap<String, super::group_log::GroupLog>,
+    /// The SSH forwards `zeno.forward.list` finds. None for a daemon that holds no SSH links.
+    pub forwards: Option<Vec<zeno_api::Forward>>,
     /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
@@ -166,6 +168,7 @@ impl Default for Recorded {
             canvases: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
             group_logs: BTreeMap::new(),
+            forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
@@ -605,6 +608,12 @@ impl Host for RecordingHost {
             return Err(Reason::Unreachable);
         }
         Ok(log.cloned().unwrap_or_default().page(asked))
+    }
+
+    fn forwards(&self, machine: Option<&str>) -> Result<Vec<zeno_api::Forward>, Reason> {
+        let mut forwards = self.recorded().forwards.clone().ok_or(Reason::Unsupported)?;
+        forwards.retain(|forward| machine.is_none_or(|machine| forward.machine == machine));
+        Ok(forwards)
     }
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {

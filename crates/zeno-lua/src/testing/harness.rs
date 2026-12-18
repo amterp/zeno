@@ -42,6 +42,9 @@ pub(super) struct EndingFields<'a> {
     pub revision: Option<u64>,
     pub window: Option<&'a str>,
     pub tab: Option<&'a str>,
+    pub id: Option<&'a str>,
+    pub listen: Option<&'a str>,
+    pub url: Option<&'a str>,
     pub message: Option<&'a str>,
     pub helpers: Option<Vec<String>>,
 }
@@ -118,6 +121,30 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
         (Some(_), None, _, _, _) | (None, Some(_), _, _, _) => {
             return Err("t.finish: `pane` and `callsign` must be given together".to_string());
         }
+    };
+    let forwarded = match (fields.id, fields.listen, fields.url) {
+        (None, None, None) => None,
+        _ if outcome != Ended::Done => {
+            return Err(
+                "t.finish: `id`, `listen` and `url` are only valid on a `done` ending".to_string()
+            );
+        }
+        (Some(id), Some(listen), url) => Some(Detail::Forwarded {
+            id: id.to_string(),
+            listen: listen.to_string(),
+            url: url.map(str::to_string),
+        }),
+        (None, None, Some(url)) => Some(Detail::Reached { url: url.to_string() }),
+        _ => return Err("t.finish: `id` and `listen` must be given together".to_string()),
+    };
+    let detail = match (detail, forwarded) {
+        (Some(_), Some(_)) => {
+            return Err(
+                "t.finish: `id`, `listen` and `url` cannot be combined with other detail fields"
+                    .to_string(),
+            );
+        }
+        (detail, forwarded) => detail.or(forwarded),
     };
     let detail = match (detail, fields.message) {
         (Some(_), Some(_)) => {
@@ -591,6 +618,14 @@ impl Harness {
             recorded.world.groups.retain(|kept| kept.group != group);
         }
         recorded.group_logs.insert(group, log);
+        Ok(())
+    }
+
+    /// Sets the SSH forwards `zeno.forward.list` finds. None makes the daemon one that holds no
+    /// SSH links.
+    pub fn forwards(&mut self, given: Option<&[Json]>) -> Result<(), String> {
+        let forwards = given.map(super::forwards::project).transpose();
+        self.host.recorded().forwards = forwards.map_err(|error| format!("t.forwards: {error}"))?;
         Ok(())
     }
 

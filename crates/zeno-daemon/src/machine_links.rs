@@ -127,6 +127,23 @@ impl MachineLinks {
         poison::lock(&self.state, "machine links").saved.is_some()
     }
 
+    /// This machine's end of the link to `name`'s daemon, once that has come up.
+    pub(crate) fn local_socket(&self, name: &str) -> Option<String> {
+        let state = poison::lock(&self.state, "machine links");
+        let worker = state.workers.get(name).filter(|worker| !worker.stopped())?;
+        let link = poison::lock(&worker.state, "machine link");
+        link.ready.as_ref().map(|ready| ready.local_socket.clone())
+    }
+
+    /// Whether `name`'s SSH connection is up now.
+    pub(crate) fn is_connected(&self, name: &str) -> bool {
+        let state = poison::lock(&self.state, "machine links");
+        state.workers.get(name).is_some_and(|worker| {
+            let link = poison::lock(&worker.state, "machine link");
+            matches!(link.status, api::MachineLinkState::Connected | api::MachineLinkState::TooOld)
+        })
+    }
+
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),

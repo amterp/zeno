@@ -1385,7 +1385,7 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
-    use crate::verbs::{canvas, group_log, pane_text};
+    use crate::verbs::{canvas, forward, group_log, pane_text, workspace};
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
     let proto::PeerCall { id, called: said, call } = call;
@@ -1408,16 +1408,15 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             return (crate::verbs::guards_for(shared, link, asked), Callsigns::new());
         }
         Called::TabPart(asked) => {
-            return (
-                Replied::TabPart(crate::verbs::workspace::part_for(shared, link, asked)),
-                Callsigns::new(),
-            );
+            let part = workspace::part_for(shared, link, asked);
+            return (Replied::TabPart(part), Callsigns::new());
         }
         Called::EmitCanvas(asked) => return (canvas::emit_for(shared, asked), Callsigns::new()),
         Called::NavigateCanvas(ask) => return (canvas::step_for(shared, ask), Callsigns::new()),
         Called::ReadCanvas(asked) => return (canvas::read_for(shared, &asked), Callsigns::new()),
         Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
         Called::History(asked) => return (group_log::read_for(shared, asked), Callsigns::new()),
+        Called::PanePorts(asked) => return (forward::ports_for(shared, &asked), Callsigns::new()),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1621,6 +1620,34 @@ pub(crate) fn read_group_log(
         Ok((Replied::Refused(refused), _)) if refused.code == "no_group" => Err(Reason::NoGroup),
         Ok(_) => Err(Reason::Cannot),
         Err(_) => Err(Reason::Unreachable),
+    }
+}
+
+/// How long finding the ports of another machine's pane may take, which lists its processes.
+const FINDING_PORTS: Duration = Duration::from_secs(5);
+
+/// The ports a pane `machine` runs listens on, or why they could not be read.
+pub(crate) fn pane_ports(
+    shared: &Shared,
+    machine: &str,
+    pane: &str,
+) -> Result<Vec<proto::PanePort>, (zeno_verbs::Reason, String)> {
+    use zeno_verbs::Reason;
+
+    let failed = |reason: Reason| (reason, String::new());
+    let link = shared.peers.to(machine).ok_or_else(|| failed(Reason::Unreachable))?;
+    if link.speaks.minor < proto::version::PEER_PANE_PORTS {
+        let why = format!("the daemon on {machine} is too old to say what ports a pane has");
+        return Err((Reason::PeerTooOld, why));
+    }
+    let asked = proto::pane_request::ListenPorts { pane: pane.to_string() };
+    match link.call_within(Called::PanePorts(asked), FINDING_PORTS) {
+        Ok((Replied::PanePorts(found), _)) => Ok(found.ports),
+        Ok((Replied::Refused(refused), _)) => {
+            Err((Reason::parse(&refused.code).unwrap_or(Reason::Cannot), refused.words))
+        }
+        Ok(_) => Err(failed(Reason::Cannot)),
+        Err(_) => Err(failed(Reason::Unreachable)),
     }
 }
 

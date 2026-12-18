@@ -106,6 +106,9 @@ words! {
         GroupResume => "msg.resume",
         MsgOpen => "msg.open",
         MsgClose => "msg.close",
+        ForwardAdd => "forward.add",
+        ForwardRemove => "forward.remove",
+        ForwardOpen => "forward.open",
     }
 }
 
@@ -255,6 +258,19 @@ pub enum Detail {
         pane: String,
         callsign: String,
     },
+    /// The SSH forward a `forward.add` or a `forward.open` made or found.
+    Forwarded {
+        id: String,
+        /// Where it listens: `127.0.0.1:` and a port, or a socket's path.
+        listen: String,
+        /// For a `forward.open`, where this machine reaches the pane's port.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+    },
+    /// Where this machine reaches a port a `forward.open` needed no forward for.
+    Reached {
+        url: String,
+    },
     Explanation {
         message: String,
     },
@@ -286,6 +302,13 @@ impl Detail {
                 ("pane", Field::Text(pane.clone())),
                 ("callsign", Field::Text(callsign.clone())),
             ],
+            Detail::Forwarded { id, listen, url } => {
+                let mut fields =
+                    vec![("id", Field::Text(id.clone())), ("listen", Field::Text(listen.clone()))];
+                fields.extend(url.iter().map(|url| ("url", Field::Text(url.clone()))));
+                fields
+            }
+            Detail::Reached { url } => vec![("url", Field::Text(url.clone()))],
             Detail::Explanation { message } => vec![("message", Field::Text(message.clone()))],
         }
     }
@@ -330,6 +353,10 @@ impl Detail {
                 pane: text("pane")?,
                 callsign: text("callsign")?,
             }),
+            Verb::ForwardAdd | Verb::ForwardOpen => match (text("id"), text("url")) {
+                (Some(id), url) => Some(Detail::Forwarded { id, listen: text("listen")?, url }),
+                (None, url) => Some(Detail::Reached { url: url? }),
+            },
             _ => None,
         }
     }

@@ -404,6 +404,9 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | msg.pause, msg.resume | `zeno.msg.pause(group, {...})`, `zeno.msg.resume(group, {...})` | the same names | `zeno msg pause`, `resume` | the group is paused or resumed. `already` when it was |
 | msg.open | `zeno.msg.open(group, {...})` | `workspace.change` with `msg_open` | `zeno msg open` | the group's conversation is in a pane, with the keyboard there unless it was asked for `hidden` or `minimized`. Ends with `pane` and `callsign` |
 | msg.close | `zeno.msg.close(group or pane, {...})` | `workspace.change` with `msg_close` | `zeno msg close` | the conversation's pane closed. The person is still in the group |
+| forward.add | `zeno.forward.add{...}` | `forward.add` | `zeno forward add` | the forward listens. Ends with `id` and `listen`, and `already` when one was asked for with the same two ends |
+| forward.remove | `zeno.forward.remove(forward, {...})` | `forward.remove` | `zeno forward remove` | the forward is gone |
+| forward.open | `zeno.forward.open(pane, {...})` | `forward.open` | `zeno forward open` | the pane's port is reachable from this machine at `url`. No browser was opened. Ends with `id` and `listen` too when the port needed a forward |
 | new | `zeno.pane.new{...}` | `pane.new` | `zeno pane new` | the pane was made and its command started |
 | rename | `zeno.pane.rename(pane, name, {...})` | `pane.rename` | `zeno pane rename` | the pane has that name, or none |
 | color | `zeno.pane.color(pane, color, {...})` | `pane.color` | `zeno pane color` | the pane has that color, or none |
@@ -1443,6 +1446,19 @@ guards and cannot be batched. Opening needs no operation, since a group has one 
 a second call finds the first one's. A pane is made on the workstation itself, where the person's
 groups are read. One that is already open on a linked machine is brought forward or closed there.
 
+`zeno.forward.add`, `remove` and `open` act on the daemon that holds the SSH links, which is the
+workstation's, and never cross a link. Any other daemon refuses them `unsupported`, and the API
+refuses them from another machine's daemon, so nothing on an SSH machine can open a port on the
+workstation through them. They take `operation`, `await` and `give_up_after` and no guards. None
+requires an operation, since a repeated `add` of a fixed `listen` or a repeated `open` finds the
+first one's forward; an `add` with `listen = 0` makes another each time unless an operation names it. An
+unknown machine or forward is refused `invalid`, and a machine whose SSH link is down ends
+`gave_up` with `unreachable`. `open` asks the daemon that runs the pane which ports its processes
+listen on. It is refused `cannot` when there is none or not the one named, and `invalid` when there
+are several and `port` names none. Its forward belongs to the pane, and a window removes it once the
+pane has closed. `zeno.forward.list(machine)` is a read, which returns nil and `unsupported` where
+the verbs are refused.
+
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's
@@ -1852,6 +1868,7 @@ terminal text out of shell strings.
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
 | `msg.group_new`, `msg.group_set`, `msg.group_add`, `msg.group_remove`, `msg.group_delete`, `msg.pause`, `msg.resume` | new | the group verbs, as the human or the participant in `as`; `fields` names the parts of `policy` to take |
+| `forward.add`, `forward.list`, `forward.remove`, `forward.open` | 0.15 | the forward verbs and the read of 5.4. The three verbs take `operation`, and are answered when they end |
 | `plugin.run_action` | today | `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |
 | `plugin.run_command` | today | `pane` and `caller_pane` as for `run_action` |

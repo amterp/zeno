@@ -378,6 +378,23 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "forwards",
+        lua.create_function(move |lua, forwards: Value| {
+            let rows = match &forwards {
+                Value::Nil => None,
+                Value::Table(_) => match lua_to_json(&forwards) {
+                    Ok(Json::Array(rows)) => Some(rows),
+                    Ok(Json::Object(empty)) if empty.is_empty() => Some(Vec::new()),
+                    _ => return Err(failed(lua, "t.forwards: expected a list of forwards")),
+                },
+                _ => return Err(failed(lua, "t.forwards: expected a list of forwards")),
+            };
+            with(lua, &this, |harness| harness.forwards(rows.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "pane_text",
         lua.create_function(move |lua, (pane, spec): (Value, Value)| {
             let pane = reference(lua, "t.pane_text", &pane)?;
@@ -966,7 +983,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             if let Some(unknown) = why.keys().find(|key| {
                 ![
                     "reason", "guard", "step", "pane", "callsign", "revision", "window", "tab",
-                    "message", "helpers",
+                    "helpers", "id", "listen", "url", "message",
                 ]
                 .contains(&key.as_str())
             }) {
@@ -974,7 +991,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     lua,
                     format!(
                         "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
-                         step, pane, callsign, revision, window, tab, message and helpers"
+                         step, pane, callsign, revision, window, tab, helpers, id, listen, url \
+                         and message"
                     ),
                 ));
             }
@@ -990,6 +1008,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let callsign = text_field("callsign")?;
             let window = text_field("window")?;
             let tab = text_field("tab")?;
+            let (id, listen, url) = (text_field("id")?, text_field("listen")?, text_field("url")?);
             let message = text_field("message")?;
             let helpers = match why.get("helpers") {
                 None => None,
@@ -1030,6 +1049,9 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     revision,
                     window,
                     tab,
+                    id,
+                    listen,
+                    url,
                     message,
                     helpers,
                 },

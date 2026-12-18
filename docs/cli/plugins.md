@@ -601,6 +601,29 @@ memory, `unreachable` when the link to the machine that keeps the group is down 
 within 2 seconds, or `peer_too_old`. In a test, `t.group_log` sets a group's log, and `t.post` adds to
 it.
 
+`zeno.forward.open(pane, { port = 3000 })` makes a port a pane's processes listen on reachable from
+the Mac, and its intent ends with the `url`. It opens no browser. `port` is needed only when the pane
+listens on several. For a pane on an SSH machine it makes an SSH forward that belongs to the pane: a
+second call finds the same one, and a window removes it once the pane has closed. This finds
+a pane's dev server, whichever machine it runs on:
+
+    local opened = zeno.forward.open(pane, { await = true })
+    if opened.outcome == "done" then
+      print(opened.url)
+    else
+      print("not opened: " .. (opened.message or opened.reason))
+    end
+
+`zeno.forward.add{ machine = "devenv", listen = 8080, to = 3000 }` makes one that stays until
+`zeno.forward.remove(id)`, as `zeno forward add` does. Each end is a port or a Unix socket's absolute
+path, `listen = 0` takes any free port, and `reverse = true` listens on the SSH machine instead. The
+intent ends with the forward's `id` and the address it got as `listen`. `zeno.forward.list(machine)`
+returns the forwards of one machine or, with no argument, of all.
+
+These work only in a plugin running on the Mac, where the SSH links are held. On an SSH machine they
+are refused `unsupported`, so a plugin there cannot open a port on the Mac. In a test, `t.forwards`
+sets the list.
+
 `zeno.canvas.read(pane)` returns a canvas's document as it was last written: `revision`, `kind`,
 `body`, `title`, and `image_type` for an image. It is a read, so it takes no operation and no
 guards. For a pane with no canvas to read it returns nil and a reason: `no_pane`, `cannot` for a

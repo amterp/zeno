@@ -25,6 +25,7 @@ use crate::convert::{
 };
 use crate::duration;
 use crate::filter::Filter;
+use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
@@ -1200,6 +1201,19 @@ impl Opts {
         })
     }
 
+    /// One end of an SSH forward: a port, or the path of a Unix socket.
+    fn forward_end(&mut self, key: &str) -> mlua::Result<String> {
+        match self.take(key) {
+            Some(Json::String(text)) => Ok(text),
+            Some(Json::Number(port)) if port.is_u64() => Ok(port.to_string()),
+            Some(other) => Err(wrong(format!(
+                "{}: `{key}` must be a port or the path of a Unix socket, and is {other}",
+                self.what
+            ))),
+            None => Err(wrong(format!("{}: `{key}` is required", self.what))),
+        }
+    }
+
     /// The document a canvas call names: its `kind`, `title`, and `body`, or `url` for a page on
     /// the web. An address a canvas does not load ends the intent rather than raising, since it
     /// is as often data as a mistake in the plugin.
@@ -1792,6 +1806,9 @@ fn intent_from(
             guards: opts.guards(now_ms)?,
         },
         name if name.starts_with("msg.") => msg_intent(name, opts, now_ms)?,
+        name if name.starts_with("forward.") => {
+            Intent::Forward { change: forward_change(name, opts)?, guards: opts.guards(now_ms)? }
+        }
         "rename" => Intent::Rename {
             pane: needs_pane(pane)?,
             name: opts.string("name")?,
@@ -1870,6 +1887,26 @@ fn msg_intent(name: &str, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> 
         change: group_change(name, opts)?,
         program: None,
         guards: opts.guards(now_ms)?,
+    })
+}
+
+fn forward_change(name: &str, opts: &mut Opts) -> mlua::Result<ForwardChange> {
+    Ok(match name {
+        "forward.add" => ForwardChange::Add {
+            machine: opts.required("machine")?,
+            reverse: opts.flag("reverse")?,
+            listen: opts.forward_end("listen")?,
+            to: opts.forward_end("to")?,
+        },
+        "forward.remove" => ForwardChange::Remove { id: opts.required("id")? },
+        "forward.open" => {
+            let port = opts.count("port")?.map(|port| {
+                u16::try_from(port)
+                    .map_err(|_| wrong(format!("{}: `port` is at most 65535", opts.what)))
+            });
+            ForwardChange::Open { pane: opts.required("pane")?, port: port.transpose()? }
+        }
+        other => return Err(wrong(format!("`{other}` is not an intent"))),
     })
 }
 
@@ -3413,6 +3450,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             });
             match page {
                 Ok(page) => Ok((json_to_lua(lua, &page)?, Value::Nil)),
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "forwards",
+        located(lua, move |lua, machine: Option<String>| {
+            match this.env.host().forwards(machine.as_deref()) {
+                Ok(forwards) => {
+                    let row = |row| zeno_api::json::message_json("zeno.api.Forward", row);
+                    let rows = Json::Array(forwards.iter().map(row).collect());
+                    Ok((json_to_lua(lua, &rows)?, Value::Nil))
+                }
                 Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
             }
         })?,
