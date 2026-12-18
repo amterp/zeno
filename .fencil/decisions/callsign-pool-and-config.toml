@@ -1,0 +1,41 @@
+id = "callsign-pool-and-config"
+question = "Which words can a pane be drawn as its callsign, and how does a person change them?"
+tags = ["callsigns", "config", "daemon"]
+paths = ["crates/zeno-core/src/callsigns.rs", "crates/zeno-core/src/config/callsigns.rs", "crates/zeno-daemon/src/session/settings.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "w1lkdw42"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Zeno ships a curated built-in pool of 400 words, each four to seven lowercase letters, with no two sharing their first three letters, so three keystrokes still pick a callsign. Words that name AI models or common UI and programming nouns, or that speech-to-text mishears, are left out; a good word matters more than a bigger pool.
+
+`[callsigns]` in `config.toml` lets a person change the pool: `exclude` lists built-in words never to draw, and `add` lists words of their own drawn beside them. Added words are exempt from the unique three-letter prefix rule. The daemon draws callsigns, so the app sends it the pool as a daemon setting, which reaches every attached daemon, SSH machines included, on a config save, and applies to panes made afterwards.'''
+why = "Several old built-in words collided with model names or generic UI nouns, read badly through dictation, and a 297-word pool repeated in daily use. Built-in words collide with some people's company, project or tool names, so they need a way to drop them, and they want names of their own. The prefix rule keeps the shipped list fast to type; refusing a person's chosen name because it shares three letters with a built-in word would cost them more than it saves."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "Okay, can you get a helper agent right now to go through that prune confusing and STT unfriendly call signs and grow the pool ticket? ... And yeah, I would also do the user-configured call signs, additions, and exclusions"
+  note = "Instruction to build both cards: pruning and growing the built-in callsign pool, and user-configured callsign additions and exclusions in config.toml."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "yes on your lean for the quick call"
+  note = "Answer to a single question: should words a user adds in config.toml be exempt from the unique three-letter prefix rule (the lean was yes, so a custom word is not rejected for sharing three letters with a built-in word), or should the rule be enforced? Asked while confirming every built-in word keeps a unique prefix."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "Yes, I think so, and I'll say that ... if we end up with like let's say 400 call signs instead, and then that's fine. Like we don't have to have 500 or whatever, i'd prefer priotitizing good callsigns"
+  note = "On how large the grown built-in pool must be: quality of words over reaching about 500."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "Callsign audit changes (21), final pool 400 words: - Drop from additions: aloe, balsa, bayou, bugle, dahlia, fife, fondue, gorge, inlet, macaw, myrtle, oboe, rowan, sitar, thrush, yurt, zither - Also remove from current pool: agate, aurora, zinnia - Keep after all (undo removal): fjord"
+  note = "The owner's final edits to a proposed built-in list, fixing the shipped pool at 400 words."
