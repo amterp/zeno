@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ZenoMac
@@ -326,6 +327,40 @@ struct BannerTests {
     #expect(runs.count == 3)
     #expect(runs[1].1 == URL(string: "https://example.com/mip"))
     #expect(runs[2].2 == .stronglyEmphasized)
+  }
+
+  @Test("an inline code span is monospaced on a tint, and the runs around it keep their styles")
+  func codeSpansStandOut() {
+    func run(_ text: String, _ style: (inout Zeno_MarkdownRun) -> Void = { _ in })
+      -> Zeno_MarkdownRun
+    {
+      var run = Zeno_MarkdownRun()
+      run.text = text
+      style(&run)
+      return run
+    }
+    let tint = Color.orange
+    let ink = Color.purple
+    let text = BannerMarkdown.attributed(
+      [
+        run("ask "), run("otter") { $0.code = true }, run(" with ", { $0.emphasis = true }),
+        run("--option") { $0.code = true }, run(" now") { $0.strong = true },
+        run("docs") { $0.link = "https://example.com/docs" },
+      ], code: .init(background: tint, text: ink))
+
+    let runs = text.runs.map {
+      (
+        String(text[$0.range].characters), $0.inlinePresentationIntent, $0.swiftUI.backgroundColor,
+        $0.link, $0.swiftUI.foregroundColor
+      )
+    }
+    #expect(runs.map(\.0) == ["ask ", "otter", " with ", "--option", " now", "docs"])
+    #expect(runs[1].1 == .code && runs[1].2 == tint && runs[1].4 == ink)
+    #expect(runs[3].1 == .code && runs[3].2 == tint && runs[3].4 == ink)
+    #expect(runs[0].1 == nil && runs[0].2 == nil && runs[0].4 == nil)
+    #expect(runs[2].1 == .emphasized && runs[2].2 == nil)
+    #expect(runs[4].1 == .stronglyEmphasized && runs[4].2 == nil)
+    #expect(runs[5].3 == URL(string: "https://example.com/docs") && runs[5].2 == nil)
   }
 
   @MainActor

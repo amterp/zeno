@@ -29,6 +29,27 @@ struct PaneLook: Equatable {
   var accentTint: Color { Color(nsColor: surface.accentTint.color) }
   var keycapFill: Color { Color(nsColor: surface.keycapFill.color) }
 
+  /// How an inline code span is drawn: on the accent washed over whichever surface holds the
+  /// text, in text pushed until it reads on that wash over every surface a message sits on.
+  func codeSpan(increasedContrast: Bool) -> BannerMarkdown.CodeStyle {
+    let colors = codeSpanColors(increasedContrast: increasedContrast)
+    return BannerMarkdown.CodeStyle(
+      background: Color(nsColor: surface.accentText.color.withAlphaComponent(colors.wash)),
+      text: Color(nsColor: colors.text.color))
+  }
+
+  /// How much of the accent a code span lays over its surface, the surfaces that can be under
+  /// it with that wash over them, and its text.
+  func codeSpanColors(increasedContrast: Bool) -> (wash: Double, chips: [RGB], text: RGB) {
+    let wash = increasedContrast ? 0.24 : 0.16
+    let chips = [surface.background, surface.raised, surface.accentTint].map {
+      $0.mixed(toward: surface.accentText, wash)
+    }
+    let text = surface.text.pushed(
+      toward: isDark ? .white : .black, until: ChromePalette.minimumContrast, on: chips)
+    return (wash, chips, text)
+  }
+
   /// A state's word, readable on this surface.
   func stateText(_ state: String) -> Color {
     Color(nsColor: (surface.stateText[state] ?? surface.dimText).color)

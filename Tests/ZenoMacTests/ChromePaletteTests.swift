@@ -300,6 +300,22 @@ struct ChromePaletteTests {
     #expect(decoration("#d97757").legibleColor(text, on: nil, chrome: standard) == text)
   }
 
+  @Test("an inline code span's tint keeps its text readable on every surface a message is on")
+  func codeSpanTintKeepsContrast() {
+    for theme in themes {
+      let look = PaneLook(surface: ChromePalette.make(terminal: theme.terminal, agents: [:]).pane)
+      for increased in [false, true] {
+        let span = look.codeSpanColors(increasedContrast: increased)
+        #expect(span.chips.count == 3)
+        for chip in span.chips {
+          #expect(
+            span.text.contrast(with: chip) >= ChromePalette.minimumContrast,
+            "\(theme.name), increased contrast \(increased)")
+        }
+      }
+    }
+  }
+
   @Test("a tint is the state's color mixed into the surface, so repainting the state repaints it")
   func tintFollowsTheAgentColor() {
     let list = statePalettes[0]

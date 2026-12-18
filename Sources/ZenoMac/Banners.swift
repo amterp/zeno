@@ -257,14 +257,26 @@ enum BannerTime {
 
 /// A message's Markdown, as the core parsed it, in SwiftUI's terms.
 enum BannerMarkdown {
-  static func attributed(_ runs: [Zeno_MarkdownRun]) -> AttributedString {
+  /// The colors an inline code span is drawn in (`PaneLook.codeSpan`).
+  struct CodeStyle {
+    var background: Color
+    var text: Color
+  }
+
+  /// `runs` as styled text. An inline code span, such as a callsign or a flag, is set in the
+  /// monospaced font and in `code`'s colors, so it stands out from the prose around it.
+  static func attributed(_ runs: [Zeno_MarkdownRun], code: CodeStyle? = nil) -> AttributedString {
     var text = AttributedString()
     for run in runs {
       var piece = AttributedString(run.text)
       var intent: InlinePresentationIntent = []
       if run.emphasis { intent.insert(.emphasized) }
       if run.strong { intent.insert(.stronglyEmphasized) }
-      if run.code { intent.insert(.code) }
+      if run.code {
+        intent.insert(.code)
+        piece.swiftUI.backgroundColor = code?.background
+        piece.swiftUI.foregroundColor = code?.text
+      }
       if !intent.isEmpty { piece.inlinePresentationIntent = intent }
       if !run.link.isEmpty, let url = URL(string: run.link) { piece.link = url }
       text.append(piece)
@@ -277,14 +289,19 @@ struct MarkdownBlocksView: View {
   let blocks: [Zeno_MarkdownBlock]
 
   @Environment(\.paneLook) private var look
+  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block.kind {
         case .paragraph(let paragraph):
-          Text(BannerMarkdown.attributed(paragraph.runs))
-            .fixedSize(horizontal: false, vertical: true)
+          Text(
+            BannerMarkdown.attributed(
+              paragraph.runs,
+              code: look.codeSpan(increasedContrast: contrast == .increased))
+          )
+          .fixedSize(horizontal: false, vertical: true)
         case .list(let list):
           VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
