@@ -88,6 +88,8 @@ public struct RGB: Equatable, Sendable {
 public struct ChromePalette: Equatable, Sendable {
   /// WCAG's floor for body text.
   public static let minimumContrast = 4.5
+  /// WCAG's floor for a mark that is not text, such as a progress bar's fill against its row.
+  public static let markContrast = 3.0
 
   /// How far a tint is mixed from its surface toward the state's color.
   static let tintAmount = 0.14

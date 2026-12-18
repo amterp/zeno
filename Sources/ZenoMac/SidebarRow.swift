@@ -92,6 +92,8 @@ final class SidebarRowView: NSView {
   private var marks: [NSView] = []
   /// What `marks` draws, so a row whose marks did not change keeps the views it has.
   private var accessories: [SidebarModel.Accessory] = []
+  /// The card's bottom edge, rounded as the card is, which the progress track and bar sit in.
+  private let progressClip = CALayer()
   private let progressTrack = CALayer()
   private let progressBar = CALayer()
   /// How much of the bar is filled, from 0 to 1.
@@ -246,9 +248,15 @@ final class SidebarRowView: NSView {
 
   /// How many marks sit at the trailing edge, and whether a progress bar runs under the text.
   var shownMarks: Int { marks.count }
-  var showsProgress: Bool { progressBar.superlayer != nil }
-  var progressFrames: (track: CGRect, bar: CGRect)? {
-    showsProgress ? (progressTrack.frame, progressBar.frame) : nil
+  var showsProgress: Bool { progressClip.superlayer != nil }
+  /// The track and the bar in the row's own coordinates, and the card they are clipped to.
+  var progressFrames: (track: CGRect, bar: CGRect, card: CGRect)? {
+    guard showsProgress else { return nil }
+    let origin = progressClip.frame.origin
+    return (
+      progressTrack.frame.offsetBy(dx: origin.x, dy: origin.y),
+      progressBar.frame.offsetBy(dx: origin.x, dy: origin.y), progressClip.frame
+    )
   }
 
   init() {
@@ -259,8 +267,8 @@ final class SidebarRowView: NSView {
     outlineLayer.fillColor = nil
     outlineLayer.lineWidth = 1
     outlineLayer.masksToBounds = true
-    tintLayer.cornerRadius = 8
-    highlight.cornerRadius = 8
+    tintLayer.cornerRadius = Self.cardRadius
+    highlight.cornerRadius = Self.cardRadius
     highlight.borderWidth = 1.5
     zoomOutline.cornerRadius = 6
     zoomOutline.borderWidth = 1
@@ -270,9 +278,10 @@ final class SidebarRowView: NSView {
     // would read as a second state.
     swatch.cornerRadius = 2
     dot.cornerRadius = SidebarRowView.dotSize / 2
-    for bar in [progressTrack, progressBar] {
-      bar.cornerRadius = SidebarRowView.progressHeight / 2
-    }
+    progressClip.cornerRadius = Self.cardRadius
+    progressClip.masksToBounds = true
+    progressClip.addSublayer(progressTrack)
+    progressClip.addSublayer(progressBar)
     subtitle.font = .systemFont(ofSize: 10, weight: .regular)
     subtitle.textColor = .secondaryLabelColor
     // Truncated rather than wrapped, and the full text on hover. Wrapping would make a row's
@@ -308,7 +317,7 @@ final class SidebarRowView: NSView {
     }
     callsignChip?.removeFromSuperview()
     name.isHidden = false
-    for layer in [progressTrack, progressBar] { layer.removeFromSuperlayer() }
+    progressClip.removeFromSuperlayer()
     for field in [subtitle, taskField, stateField, directoryField, statusField, chipBadges] {
       field.removeFromSuperview()
     }
@@ -487,10 +496,14 @@ final class SidebarRowView: NSView {
       if let progress = SidebarModel.progress(of: row) {
         let failed = progress.state == "error"
         progressFilled = failed ? 1 : CGFloat(min(max(progress.percent ?? 0, 0), 100)) / 100
-        paint(progressTrack, .quaternaryLabelColor)
-        paint(progressBar, failed ? .systemRed : palette.accent.color)
-        layer?.addSublayer(progressTrack)
-        layer?.addSublayer(progressBar)
+        // The track and fill are worked out from the row's own text and background, so they
+        // read on a tab's colored band and on the row the keyboard is in as well as on the list.
+        let text = bandColors?.text ?? palette.text
+        paint(progressTrack, text.color.withAlphaComponent(0.16))
+        let fill = palette.accent.pushed(
+          toward: text, until: ChromePalette.markContrast, on: [background])
+        paint(progressBar, failed ? .systemRed : fill.color)
+        layer?.addSublayer(progressClip)
       }
     }
     showMarks(SidebarModel.accessories(of: row))
@@ -807,7 +820,9 @@ final class SidebarRowView: NSView {
   private static let blockRadius: CGFloat = 6
   /// Between two trailing marks, and between the last of them and the text.
   static let markGap: CGFloat = 4
-  static let progressHeight: CGFloat = 2
+  static let progressHeight: CGFloat = 3
+  /// The corners of the card a row draws: its highlight, its tint and its progress bar's clip.
+  static let cardRadius: CGFloat = 8
   /// A point smaller than a state dot, so the two read as different kinds of mark.
   static let swatchSize: CGFloat = 6
   static let inset: CGFloat = 8
@@ -923,7 +938,7 @@ final class SidebarRowView: NSView {
         x: x, y: line.minY + ((line.height - size.height) / 2).rounded(), width: max(0, width),
         height: size.height)
     }
-    layoutProgress(from: textLeft, to: right)
+    layoutProgress(in: marked)
     let isHelper = shown?.isHelper ?? false
     // A helper's one line is as tall as its row, so its text sits in the middle of it.
     let first =
@@ -1036,13 +1051,15 @@ final class SidebarRowView: NSView {
 
   }
 
-  /// Along the bottom edge under the text, the way a download's bar sits under its name.
-  private func layoutProgress(from textLeft: CGFloat, to right: CGFloat) {
-    guard progressBar.superlayer != nil else { return }
-    let span = max(0, right - textLeft)
-    let height = SidebarRowView.progressHeight
-    progressTrack.frame = CGRect(x: textLeft, y: 2, width: span, height: height)
-    progressBar.frame = CGRect(x: textLeft, y: 2, width: span * progressFilled, height: height)
+  /// Flush along the card's bottom edge and as wide as the card, clipped to its rounded corners.
+  /// It is drawn inside the card rather than under it, so a row with a bar is as tall as one
+  /// without and the rows below it never move.
+  private func layoutProgress(in card: CGRect) {
+    guard progressClip.superlayer != nil else { return }
+    progressClip.frame = card
+    let height = min(SidebarRowView.progressHeight, card.height)
+    progressTrack.frame = CGRect(x: 0, y: 0, width: card.width, height: height)
+    progressBar.frame = CGRect(x: 0, y: 0, width: card.width * progressFilled, height: height)
   }
 
   /// A helper listed under its parent's entry: its callsign, then its state or else its directory,

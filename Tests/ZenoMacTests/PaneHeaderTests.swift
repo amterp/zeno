@@ -133,8 +133,8 @@ func testHeaderRow(
   }
 
   showProgress("Go", percent: 10)
-  let progress = try #require(view.subviews.compactMap { $0 as? NSProgressIndicator }.first)
-  #expect(progress.isHidden == (width == 240))
+  let bar = try #require(view.progressFrames)
+  #expect(bar.track.width == width, "the bar runs the header's whole width at any width")
   #expect(view.shownPluginStatus == "Go")
   let shortFrames = visibleFrames()
 
@@ -789,7 +789,41 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
   let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
   header.show(failed)
   header.layout()
-  #expect(header.shownProgress == nil, "the header's bar has no color for a failure")
+  #expect(header.showsProgressFailure, "a failure fills the bar in red, as the list's row does")
+  #expect(header.shownProgress == 100)
+}
+
+@Test(
+  "a header's progress is a hairline on its bottom edge that moves nothing on the line",
+  arguments: [CGFloat(82), 120, 240, 520])
+@MainActor func progressHairline(width: CGFloat) throws {
+  let words = Zeno_PaneDecoration.with {
+    $0.plugin = "models"
+    $0.kind = .status
+    $0.text = "opus·XH"
+  }
+  func header(_ terminalProgress: PaneAgent.Progress?) -> PaneHeaderView {
+    let view = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+    view.zoomed = true
+    view.show(
+      testHeaderRow(
+        "p1", since: 60, press: 1, givenName: "Release build", context: 0.4, color: "cyan",
+        decorations: [words], terminalProgress: terminalProgress))
+    view.layout()
+    return view
+  }
+  let plain = header(nil)
+  let busy = header(PaneAgent.Progress(state: "running", percent: 25))
+  #expect(plain.progressFrames == nil)
+  let frames = try #require(busy.progressFrames)
+  #expect(frames.track == CGRect(x: 0, y: 0, width: width, height: PaneHeaderView.progressHeight))
+  #expect(abs(frames.bar.width - width * 0.25) < 0.5)
+  #expect(frames.bar.minX == 0 && frames.bar.minY == 0)
+  #expect(
+    busy.subviews.map(\.frame) == plain.subviews.map(\.frame),
+    "the callsign, the status and the buttons keep their places")
+  #expect(busy.subviews.map(\.isHidden) == plain.subviews.map(\.isHidden))
+  #expect(busy.shownPluginStatus == plain.shownPluginStatus)
 }
 
 @Test("a progress change redraws one header, and an unchanged one none")

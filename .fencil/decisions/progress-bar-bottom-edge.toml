@@ -1,0 +1,20 @@
+id = "progress-bar-bottom-edge"
+question = "Where do the agent list's rows and the pane headers draw a pane's progress?"
+tags = ["ui", "agent-list", "panes"]
+paths = ["Sources/ZenoMac/SidebarRow.swift", "Sources/ZenoMac/PaneHeader.swift"]
+
+[[revisions]]
+id = "47hry4p7"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Along the bottom edge (option A). A row draws a 3pt bar flush with its card's bottom edge, as wide as the card and clipped to its rounded corners, over a faint track; a pane header draws a 2pt hairline along its own bottom edge, as wide as the header. Both fill in the accent, or in red for a failure, and neither takes height from the row or width from anything on the header's line."
+why = "The row's bar sat under the text, short of the card's edges, and the header's was a 38pt system bar that shared the status text's room and disappeared on a narrow header. An edge bar shows at any width, never moves a row or the header's text, and with its own colors can show a failure in the header too."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "Tonight, let's just ship option A"
+  note = "Choosing among drawn options for a pane's progress in the agent list and the pane header; option A is a full-width bar on the bottom edge of the row's card and a hairline on the bottom edge of the header."

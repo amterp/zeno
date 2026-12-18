@@ -2542,6 +2542,33 @@ struct SidebarTests {
     #expect((pills.pillFrames.last?.maxX ?? 0) < pills.bounds.width, "pills ran under the count")
   }
 
+  @Test("a row's progress runs along its card's bottom edge and never changes its height")
+  @MainActor func progressSitsOnTheCardsBottomEdge() throws {
+    let plain = agentPane()
+    var busy = agent("working")
+    busy.progress = PaneAgent.Progress(state: "running", percent: 40)
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    sidebar.apply(roster: roster([plain]), agents: [plain.key: agent("working")])
+    let without = try #require(sidebar.rows.first { $0.isPane })
+    sidebar.apply(roster: roster([plain]), agents: [plain.key: busy])
+    let with = try #require(sidebar.rows.first { $0.isPane })
+    #expect(SidebarModel.progress(of: with) != nil)
+    #expect(SidebarModel.height(of: with) == SidebarModel.height(of: without))
+
+    _ = sidebar.drawnRows
+    let view = try #require(sidebar.rowView(at: 1))
+    view.layoutSubtreeIfNeeded()
+    let frames = try #require(view.progressFrames)
+    let card = SidebarRowView.card(in: view.bounds, inTabBlock: with.tabBlock != nil)
+    #expect(frames.card == card, "the bar is clipped to the card the row draws")
+    #expect(frames.track.minX == frames.card.minX && frames.track.maxX == frames.card.maxX)
+    #expect(frames.track.minY == frames.card.minY, "flush with the card's bottom edge")
+    #expect(frames.track.height == SidebarRowView.progressHeight)
+    #expect(frames.bar.minX == frames.card.minX)
+    #expect(abs(frames.bar.width - frames.card.width * 0.4) < 0.5)
+    #expect(frames.card.minY >= 0 && frames.card.maxY <= view.bounds.height)
+  }
+
   @Test("a listed helper draws its progress, at its own percent on a view an entry used before")
   @MainActor func aListedHelperDrawsItsProgress() throws {
     let parent = agentPane()

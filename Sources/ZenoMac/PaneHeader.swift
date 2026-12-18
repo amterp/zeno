@@ -108,7 +108,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let directory = NSTextField(labelWithString: "")
   private let stateWord = NSTextField(labelWithString: "")
   private let pluginStatus = NSTextField(labelWithString: "")
-  private let progressBar = NSProgressIndicator()
+  /// A hairline along the header's bottom edge, as wide as the header, so it takes no room
+  /// from anything on the line at any width.
+  private let progressTrack = CALayer()
+  private let progressBar = CALayer()
+  /// The percentage the bar shows, and whether it shows a failure.
+  private var progress: (percent: Double, failed: Bool)?
   private let grip = PaneHeaderButton(symbol: "ellipsis", pointSize: 10, label: "Pane menu")
   private let zoomIcon = PaneHeaderButton(
     symbol: "arrow.up.left.and.arrow.down.right", pointSize: 11, label: "Unzoom pane")
@@ -163,8 +168,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownPluginStatus: String? {
     pluginStatus.superview == nil || pluginStatus.isHidden ? nil : pluginStatus.stringValue
   }
-  var shownProgress: Double? {
-    progressBar.superview == nil ? nil : progressBar.doubleValue
+  var shownProgress: Double? { progress?.percent }
+  var showsProgressFailure: Bool { progress?.failed == true }
+  var progressFrames: (track: CGRect, bar: CGRect)? {
+    progressBar.superlayer == nil ? nil : (progressTrack.frame, progressBar.frame)
   }
 
   override init(frame: NSRect) {
@@ -186,11 +193,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     directory.lineBreakMode = .byTruncatingMiddle
     name.font = .systemFont(ofSize: 12, weight: .regular)
     pluginStatus.font = .systemFont(ofSize: 11, weight: .regular)
-    progressBar.style = .bar
-    progressBar.controlSize = .small
-    progressBar.isIndeterminate = false
-    progressBar.minValue = 0
-    progressBar.maxValue = 100
+    for layer in [progressTrack, progressBar] {
+      layer.actions = ["position": NSNull(), "bounds": NSNull(), "backgroundColor": NSNull()]
+    }
     directory.font = .systemFont(ofSize: 11, weight: .regular)
     grip.isHidden = true
     grip.onPress = { [weak self] in self?.openMenu() }
@@ -252,13 +257,16 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   private func draw() {
-    for layer in [tintLayer, edgeBar, icon] { layer.removeFromSuperlayer() }
+    for layer in [tintLayer, edgeBar, icon, progressTrack, progressBar] {
+      layer.removeFromSuperlayer()
+    }
+    progress = nil
     callsignChip?.removeFromSuperview()
     for key in keys { key.removeFromSuperview() }
     keys = []
     contextBar?.removeFromSuperview()
     contextBar = nil
-    for view in [directory, stateWord, canvasIcon, pluginStatus, progressBar] as [NSView] {
+    for view in [directory, stateWord, canvasIcon, pluginStatus] as [NSView] {
       view.removeFromSuperview()
     }
     guard shown != nil || canvasTitle != nil else {
@@ -387,12 +395,18 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       name.attributedStringValue = SidebarRowView.firstLine(
         for: row, color: palette.text.color, withBeside: true, background: fill, chrome: chrome)
     }
-    // A failure draws no bar here, where the system's bar has no color for one and a full bar
-    // would read as finished. The agent list's row draws it in red.
-    let progress = SidebarModel.progress(of: row).flatMap { $0.state == "error" ? nil : $0 }
-    if let progress {
-      progressBar.doubleValue = Double(progress.percent ?? 0)
-      addSubview(progressBar)
+    // A failure fills the bar in red, as the agent list's row does.
+    if let shownProgress = SidebarModel.progress(of: row) {
+      let failed = shownProgress.state == "error"
+      progress = (failed ? 100 : Double(min(max(shownProgress.percent ?? 0, 0), 100)), failed)
+      progressTrack.backgroundColor = palette.text.color.withAlphaComponent(0.16).cgColor
+      let accent = palette.accent.pushed(
+        toward: palette.text, until: ChromePalette.markContrast, on: [fill])
+      var red = RGB.black
+      effectiveAppearance.performAsCurrentDrawingAppearance { red = RGB(NSColor.systemRed) }
+      progressBar.backgroundColor = (failed ? red : accent).color.cgColor
+      layer?.addSublayer(progressTrack)
+      layer?.addSublayer(progressBar)
     }
     if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
@@ -486,6 +500,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   /// somewhere to grab the window by.
   static let windowGrabWidth: CGFloat = 80
   static let pillInset: CGFloat = 4
+  static let progressHeight: CGFloat = 2
 
   /// Whether a press on the line away from the identity moves the window.
   private var movesWindow: Bool { isTopRow && onFloatingDrag == nil }
@@ -557,34 +572,19 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       place(directory, x: right - width, width: width)
       right -= width + 8
     }
-    // A plugin status carrying the percentage shares one budget with its bar, so its text stays put
-    // as the number moves. A text-only status keeps the width it would have with no bar, and a bar
-    // from anywhere else shows only where there is room beside it.
+    layoutProgress()
+    // A plugin status carrying the percentage keeps its whole budget whatever its text says, so
+    // its text stays put as the number moves. A text-only status takes only the width it needs.
     let hasStatus = pluginStatus.superview != nil
     let statusCarriesProgress =
       hasStatus && shown?.agent?.pluginStatus?.hasProgressPercent == true
     let statusBudget = max(0, (right - left) * 0.35)
     let fitting = ceil(pluginStatus.fittingSize.width)
     let textOnlyWidth = min(fitting, statusBudget)
-    let textOnlyShown =
-      hasStatus && !statusCarriesProgress && textOnlyWidth > 0
-      && textOnlyWidth >= min(fitting, 24)
-    let showProgress: Bool
-    if statusCarriesProgress {
-      showProgress = statusBudget >= 90
-    } else if progressBar.superview != nil {
-      showProgress = statusBudget - (textOnlyShown ? textOnlyWidth + 8 : 0) >= 44
-    } else {
-      showProgress = false
-    }
-    progressBar.isHidden = !showProgress
-    if showProgress {
-      progressBar.frame = CGRect(x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
-      right -= 44
-    }
     if hasStatus {
-      let width = statusCarriesProgress ? statusBudget - (showProgress ? 44 : 0) : textOnlyWidth
-      pluginStatus.isHidden = statusCarriesProgress ? width < 24 : !textOnlyShown
+      let width = statusCarriesProgress ? statusBudget : textOnlyWidth
+      pluginStatus.isHidden =
+        statusCarriesProgress ? width < 24 : width <= 0 || width < min(fitting, 24)
       if !pluginStatus.isHidden {
         place(pluginStatus, x: right - width, width: width)
         right -= width + 8
@@ -610,6 +610,15 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       movesWindow
       ? (nameWidth > 0 ? left + nameWidth : left - 5)
       : right
+  }
+
+  /// Along the bottom edge, under everything else on the line.
+  private func layoutProgress() {
+    guard let progress, progressBar.superlayer != nil else { return }
+    let height = min(Self.progressHeight, bounds.height)
+    progressTrack.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+    progressBar.frame = CGRect(
+      x: 0, y: 0, width: bounds.width * progress.percent / 100, height: height)
   }
 
   private func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
