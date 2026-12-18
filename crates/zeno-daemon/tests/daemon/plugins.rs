@@ -316,6 +316,15 @@ pub(super) fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
         .collect()
 }
 
+/// Waits until the daemon's login shell has answered the background probe whose environment
+/// its plugins run programs with.
+fn until_login_probed(daemon: &Daemon) {
+    until_some("the login shell's environment", || {
+        let records = logged_by(daemon, None);
+        records.iter().any(|record| record["event"] == "plugin.exec.login_resolved").then_some(())
+    });
+}
+
 pub(super) fn submission(record: &Value) -> u64 {
     let id = &record["submission"];
     id.as_u64().or_else(|| id.as_str()?.parse().ok()).unwrap_or_else(|| panic!("{record}"))
@@ -3066,7 +3075,7 @@ fn exec_handoff_answers_the_waiter_and_reaps_the_old_child() {
 }
 
 #[test]
-fn exec_uses_refreshed_login_path_and_falls_back_when_the_probe_times_out() {
+fn exec_takes_the_login_path_once_probed_and_names_what_it_could_not_start() {
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
@@ -3122,6 +3131,7 @@ end)
         ],
     );
     let mut control = daemon.connect();
+    until_login_probed(&daemon);
     assert_eq!(exec_json(control.ask(exec_action("run")).answer)["stdout"], "initial:given");
 
     let reload = |control: &mut Control| {
@@ -3137,7 +3147,11 @@ end)
 
     std::fs::write(&phase, "hung").unwrap();
     reload(&mut control);
-    assert_eq!(exec_json(control.ask(exec_action("run")).answer)["reason"], "not_found");
+    let missing = exec_json(control.ask(exec_action("run")).answer);
+    assert_eq!(missing["reason"], "not_found");
+    let error = missing["error"].as_str().unwrap();
+    assert!(error.starts_with("could not start `zeno-login-fixture`: "), "{error}");
+    assert!(error.contains("no directory on PATH holds it. PATH is /usr/bin:/bin"), "{error}");
 }
 
 #[test]
@@ -3601,6 +3615,7 @@ exit 7"#,
     ]);
     std::fs::write(daemon.root().join("home/where-am-i"), []).unwrap();
     let mut control = daemon.connect();
+    until_login_probed(&daemon);
     assert_eq!(fixture_action(&mut control, "stream")["started"], true);
 
     let status = until_some("the streamed child to finish", || {

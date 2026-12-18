@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -23,6 +24,9 @@ pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const KILL_WITHIN: Duration = Duration::from_secs(1);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// Where the programs a person runs from a terminal often live when launchd's PATH, or a login
+/// profile that sets PATH only in an interactive shell, leaves them out. `~` is the daemon's home.
+const USUAL_BINS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin"];
 const LOGIN_CAPTURE_BYTES: usize = 1024 * 1024;
 const LOGIN_MARKER: &[u8] = b"\0zeno-login-environment\0";
 const LOGIN_CAPTURE: &str = "printf '\\000zeno-login-environment\\000'; exec /usr/bin/env -0";
@@ -32,7 +36,14 @@ pub(super) type Environment = Vec<(OsString, OsString)>;
 pub(super) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<JoinHandle<()>>,
-    environment: Mutex<Arc<Environment>>,
+    environment: Arc<Mutex<Settled>>,
+}
+
+/// The environment programs run with, and whether a login probe or a reload has replaced the
+/// fallback the pool started with.
+struct Settled {
+    environment: Arc<Environment>,
+    probed: bool,
 }
 
 #[derive(Default)]
@@ -84,15 +95,22 @@ impl Pool {
                 }
             }
         }
-        Self { shared, workers, environment: Mutex::new(Arc::new(login_environment())) }
+        let inherited: Environment = std::env::vars_os().collect();
+        let environment = Arc::new(Mutex::new(Settled {
+            environment: Arc::new(with_usual_bins(inherited.clone())),
+            probed: false,
+        }));
+        probe_login_in_background(inherited, Arc::clone(&environment));
+        Self { shared, workers, environment }
     }
 
     pub(super) fn set_environment(&self, environment: Environment) {
-        *poison::lock(&self.environment, "plugin.exec.environment") = Arc::new(environment);
+        let mut settled = poison::lock(&self.environment, "plugin.exec.environment");
+        *settled = Settled { environment: Arc::new(environment), probed: true };
     }
 
     pub(super) fn environment(&self) -> Arc<Environment> {
-        Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment"))
+        Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment").environment)
     }
 
     pub(super) fn submit(
@@ -203,9 +221,124 @@ impl Drop for Pool {
     }
 }
 
+/// The login shell's environment, or the daemon's own when the shell fails or takes longer
+/// than `LOGIN_TIMEOUT`, with `USUAL_BINS` and Zeno's `bin` at the end of its PATH.
 pub(super) fn login_environment() -> Environment {
     let inherited: Environment = std::env::vars_os().collect();
-    resolve_login(&inherited).unwrap_or(inherited)
+    with_usual_bins(resolve_login(&inherited).unwrap_or(inherited))
+}
+
+/// A daemon starting must not wait on a login profile, which can take seconds, before its
+/// plugins can run anything: until the probe answers, programs run with the fallback.
+fn probe_login_in_background(inherited: Environment, settled: Arc<Mutex<Settled>>) {
+    let probe = move || {
+        let started = clock::machine_now();
+        let resolved = resolve_login(&inherited);
+        let duration_ms = started.elapsed().as_millis().to_string();
+        let Some(resolved) = resolved else {
+            log::warn(
+                "plugin.exec.login_unresolved",
+                fields! {
+                    "duration_ms" => duration_ms,
+                    "impact" => "plugins run programs with the PATH the daemon was started \
+                                 with, and the usual program directories added to it",
+                    "check" => "that the login shell starts within two seconds and exits 0",
+                },
+            );
+            return;
+        };
+        let mut settled = poison::lock(&settled, "plugin.exec.environment");
+        // A reload's probe ran later, so it read the newer profile.
+        if !settled.probed {
+            *settled = Settled { environment: Arc::new(with_usual_bins(resolved)), probed: true };
+        }
+        log::info("plugin.exec.login_resolved", fields! { "duration_ms" => duration_ms });
+    };
+    if let Err(error) = thread::Builder::new().name("plugin-exec-login".into()).spawn(probe) {
+        log::warn(
+            "plugin.exec.login_unprobed",
+            fields! {
+                "error" => error,
+                "impact" => "plugins run programs with the PATH the daemon was started with, \
+                             and the usual program directories added to it",
+            },
+        );
+    }
+}
+
+/// Adds to the end of PATH each of `USUAL_BINS` and Zeno's own `bin` that exists and PATH
+/// lacks, so a probe that failed, or a profile that sets PATH only for interactive shells,
+/// still finds what a terminal pane would.
+fn with_usual_bins(mut environment: Environment) -> Environment {
+    let variable = |name: &str| {
+        environment.iter().find(|(key, _)| key == name).and_then(|(_, value)| value.to_str())
+    };
+    let home = variable("HOME").map(str::to_owned);
+    let zeno_bin = zeno_daemon_proto::install::zeno_home(|name| variable(name).map(str::to_owned))
+        .map(|zeno_home| zeno_home.join("bin"));
+    let path = environment.iter().find(|(key, _)| key == "PATH").map(|(_, path)| path.clone());
+    let mut directories: Vec<PathBuf> =
+        path.as_deref().map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    let usual = USUAL_BINS.iter().filter_map(|bin| match bin.strip_prefix("~/") {
+        Some(rest) => home.as_deref().map(|home| Path::new(home).join(rest)),
+        None => Some(PathBuf::from(bin)),
+    });
+    for bin in usual.chain(zeno_bin) {
+        if !directories.contains(&bin) && bin.is_dir() {
+            directories.push(bin);
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(directories) {
+        environment.retain(|(key, _)| key != "PATH");
+        environment.push((OsString::from("PATH"), joined));
+    }
+    environment
+}
+
+/// Says which program could not start and where the daemon looked for it, since the OS error
+/// alone, such as "No such file or directory", names neither.
+pub(super) fn launch_error(
+    error: &io::Error,
+    argv: &[String],
+    cwd: Option<&str>,
+    env: &BTreeMap<String, String>,
+    environment: &Environment,
+) -> io::Error {
+    let program = &argv[0];
+    let cause = format!("could not start `{program}`: {error}");
+    // A script whose #! interpreter is missing fails with NotFound, as if it were missing itself.
+    let script = if error.kind() == io::ErrorKind::NotFound {
+        "; if it is a script, the interpreter on its #! line may be missing"
+    } else {
+        ""
+    };
+    let explained = if let Some(cwd) = cwd.filter(|cwd| !Path::new(cwd).is_dir()) {
+        format!("{cause}; the working directory {cwd} is not a directory")
+    } else if !matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) {
+        cause
+    } else if program.contains('/') {
+        let exists = Path::new(cwd.unwrap_or_default()).join(program).is_file();
+        if exists { format!("{cause}{script}") } else { cause }
+    } else {
+        let path = env.get("PATH").map(OsStr::new).or_else(|| {
+            environment.iter().find(|(key, _)| key == "PATH").map(|(_, path)| path.as_os_str())
+        });
+        let searched = path.map_or_else(|| "unset".into(), OsStr::to_string_lossy);
+        match path.and_then(|path| file_on_path(program, path)) {
+            Some(found) => {
+                format!("{cause}; it is {}{script}. PATH is {searched}", found.display())
+            }
+            None => format!("{cause}; no directory on PATH holds it. PATH is {searched}"),
+        }
+    };
+    io::Error::new(error.kind(), explained)
+}
+
+fn file_on_path(program: &str, path: &OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(program))
+        .find(|candidate| candidate.is_file())
 }
 
 fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
@@ -301,7 +434,10 @@ fn run(job: &mut Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>>
         .stdin(if request.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut group = Group::new(command.spawn()?);
+    let child = command.spawn().map_err(|error| {
+        launch_error(&error, &request.argv, request.cwd.as_deref(), &request.env, &job.environment)
+    })?;
+    let mut group = Group::new(child);
     let mut stdin = group.child.stdin.take();
     let mut stdout = group.child.stdout.take();
     let mut stderr = group.child.stderr.take();
@@ -535,6 +671,94 @@ mod tests {
         let (leader, child) = testing::stubborn();
         drop(Group::new(leader));
         testing::assert_gone(child);
+    }
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("zeno-exec-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn path_of(environment: &Environment) -> Vec<PathBuf> {
+        let (_, path) = environment.iter().find(|(key, _)| key == "PATH").expect("a PATH");
+        std::env::split_paths(path).collect()
+    }
+
+    #[test]
+    fn the_usual_bins_that_exist_join_the_end_of_path_once() {
+        let home = Scratch::new("home");
+        std::fs::create_dir_all(home.0.join(".local/bin")).unwrap();
+        std::fs::create_dir_all(home.0.join(".zeno/bin")).unwrap();
+        let local = home.0.join(".local/bin");
+        let zeno = home.0.join(".zeno/bin");
+        let environment = |path: &OsStr| -> Environment {
+            vec![("HOME".into(), home.0.clone().into()), ("PATH".into(), path.to_owned())]
+        };
+
+        let path = path_of(&with_usual_bins(environment(OsStr::new("/usr/bin:/bin"))));
+        assert_eq!(path[..2], [PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+        assert_eq!(path[path.len() - 2..], [local.clone(), zeno.clone()]);
+
+        let already = std::env::join_paths([zeno.clone(), "/bin".into(), local.clone()]).unwrap();
+        let unchanged = path_of(&with_usual_bins(environment(&already)));
+        assert_eq!(unchanged[..3], [zeno, "/bin".into(), local]);
+        assert_eq!(unchanged.iter().filter(|bin| bin.starts_with(&home.0)).count(), 2);
+
+        let elsewhere = Scratch::new("bare-home");
+        let bare = with_usual_bins(vec![
+            ("HOME".into(), elsewhere.0.clone().into()),
+            ("PATH".into(), "/bin".into()),
+        ]);
+        assert!(path_of(&bare).iter().all(|bin| !bin.starts_with(&elsewhere.0)));
+    }
+
+    fn launched(argv: &[&str], cwd: Option<&str>, path: &OsStr) -> String {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let environment: Environment = vec![("PATH".into(), path.to_owned())];
+        let error = command(&argv, cwd, &BTreeMap::new(), &environment)
+            .spawn()
+            .expect_err("the program does not start");
+        launch_error(&error, &argv, cwd, &BTreeMap::new(), &environment).to_string()
+    }
+
+    #[test]
+    fn a_program_that_cannot_start_is_named_with_where_it_was_looked_for() {
+        let scratch = Scratch::new("launch");
+        let script = scratch.0.join("orphaned");
+        std::fs::write(&script, "#!/nonexistent/interpreter\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let path = std::env::join_paths(["/nonexistent".into(), scratch.0.clone()]).unwrap();
+        let shown = path.to_string_lossy().into_owned();
+
+        let missing = launched(&["zeno-no-such-program"], None, &path);
+        assert!(missing.starts_with("could not start `zeno-no-such-program`: "), "{missing}");
+        assert!(missing.ends_with(&format!("no directory on PATH holds it. PATH is {shown}")));
+
+        let orphaned = launched(&["orphaned"], None, &path);
+        assert!(orphaned.contains(&format!("it is {}", script.display())), "{orphaned}");
+        assert!(orphaned.contains("the interpreter on its #! line may be missing"), "{orphaned}");
+
+        let absent = launched(&["/nonexistent/tool"], None, &path);
+        assert!(absent.starts_with("could not start `/nonexistent/tool`: "), "{absent}");
+        assert!(!absent.contains("PATH is") && !absent.contains("#!"), "{absent}");
+
+        let nowhere = launched(&["/bin/sh"], Some("/nonexistent/directory"), &path);
+        assert!(
+            nowhere.ends_with("the working directory /nonexistent/directory is not a directory"),
+            "{nowhere}"
+        );
     }
 
     #[test]

@@ -190,7 +190,15 @@ impl Reader {
             .stdin(Stdio::null())
             .stdout(pipe(OutputStream::Stdout))
             .stderr(pipe(OutputStream::Stderr));
-        let child = command.spawn();
+        let child = command.spawn().map_err(|error| {
+            exec::launch_error(
+                &error,
+                &request.argv,
+                request.cwd.as_deref(),
+                &request.env,
+                environment,
+            )
+        });
         if request.await_start {
             self.started(child.as_ref().map(|_| ()).map_err(IoFailure::from_error));
         }

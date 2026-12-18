@@ -697,8 +697,17 @@ Each plugin gets a separate state and resource limits for daemon stability and o
 
 `zeno.exec(argv, opts?)` takes a nonempty list of strings. Each element becomes one argument.
 For shell syntax, pass a shell explicitly. The daemon uses its login-shell environment and lays
-`opts.env` over it. It reads that environment once at startup and again when it reloads pushed
-plugins. A probe that fails or takes more than two seconds falls back to the inherited environment.
+`opts.env` over it. It asks the login shell in the background when it starts, so a slow profile
+never holds up its plugins, and again, waiting for the answer, when it reloads pushed plugins.
+Until the first answer lands, and when the shell fails or takes more than two seconds, programs
+get the environment the daemon was started with. Either way, `PATH` gains at its end each of
+`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and Zeno's own `bin` that exists and is
+missing from it. On macOS launchd starts the daemon with only `/usr/bin:/bin:/usr/sbin:/sbin`,
+and these directories are where a person's terminal finds most of the rest.
+
+A program that cannot start returns `reason`, such as `not_found`, and an `error` that names it.
+For a program looked up on `PATH`, the error also gives the `PATH` searched and, when the file is
+there, says that a script's `#!` interpreter may be the missing part.
 
 ```lua
 zeno.action("revision", { title = "Show Git revision" }, function()
