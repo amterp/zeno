@@ -2,7 +2,7 @@
 
 | Asset | Use |
 | --- | --- |
-| `zeno-icon.svg`, `zeno-icon-1024.png`, `zeno-icon-2048.png` | Full macOS icon with its squircle |
+| `zeno-icon.svg`, `zeno-icon-1024.png`, `zeno-icon-2048.png` | Full macOS icon with an edge-to-edge dark background |
 | `zeno-mark.svg`, `zeno-mark-1024.png` | Full-color Fold ribbon on transparency |
 | `zeno-mark-mono-dark.svg` | Dark Fold mark for light backgrounds |
 | `zeno-mark-mono-light.svg` | Light Fold mark for dark backgrounds |

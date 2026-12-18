@@ -1,8 +1,10 @@
 <!-- At 16 px, three flat fills keep the ribbon legible without highlights or shadows. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
   <title>Zeno</title>
-  <path d="M8 1.5C13.4 1.5 14.5 2.05 14.5 8S13.4 14.5 8 14.5 1.5 13.95 1.5 8 2.6 1.5 8 1.5Z" fill="#171931"/>
-  <path d="M4 6L5.5 4H12V6L7.5 10H12L10.5 12H4V10L8.5 6Z" fill="#a4daff"/>
-  <path d="M4 10H12L10.5 12H4Z" fill="#998afa"/>
-  <path d="M4 12V10L10.6 4H12V6L5.4 12Z" fill="#edfaff"/>
+  <rect width="16" height="16" fill="#171931"/>
+  <g transform="translate(8 8) scale(1.25) translate(-8 -8)">
+    <path d="M4 6L5.5 4H12V6L7.5 10H12L10.5 12H4V10L8.5 6Z" fill="#a4daff"/>
+    <path d="M4 10H12L10.5 12H4Z" fill="#998afa"/>
+    <path d="M4 12V10L10.6 4H12V6L5.4 12Z" fill="#edfaff"/>
+  </g>
 </svg>

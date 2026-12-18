@@ -1,15 +1,10 @@
 <!--
   Fold is a ribbon folded twice into a Z, in the blue and violet of Tokyo Night.
-  The 824 x 824 squircle on a 1024 x 1024 canvas follows the outline measured
-  from Apple's macOS icons. The path fits a superellipse of exponent 5.
+  The dark background fills the canvas so macOS can apply its icon mask.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
   <title>Zeno</title>
   <defs>
-    <path id="squircle" d="M924,512C924,543 924,574 924,605C923.9,635.7 923.8,666.5 922.5,697.3C921.2,728.1 918.9,759.2 912,789.2C905.1,818.9 892.2,849.1 870.7,870.7C849.1,892.2 818.8,905.1 789.1,912C759,918.9 727.9,921.2 697.1,922.5C666.3,923.8 635.4,923.9 604.5,924C568.2,924 531.9,924 495.6,924C470.1,924 444.6,924 419,924C388.3,923.9 357.5,923.8 326.7,922.5C295.9,921.2 264.8,918.9 234.8,912C205.1,905.1 174.9,892.2 153.3,870.7C131.8,849.1 118.9,818.8 112,789.1C105.1,759 102.8,727.9 101.5,697.1C100.2,666.3 100.1,635.4 100,604.5C100,568.2 100,531.9 100,495.6C100,470.1 100,444.6 100,419C100.1,388.3 100.2,357.5 101.5,326.7C102.8,295.9 105.1,264.8 112,234.8C118.9,205.1 131.8,174.9 153.3,153.3C174.9,131.8 205.2,118.9 234.9,112C265,105.1 296.1,102.8 326.9,101.5C357.7,100.2 388.6,100.1 419.5,100C455.8,100 492.1,100 528.4,100C553.9,100 579.4,100 605,100C635.7,100.1 666.5,100.2 697.3,101.5C728.1,102.8 759.2,105.1 789.2,112C818.9,118.9 849.1,131.8 870.7,153.3C892.2,174.9 905.1,205.2 912,234.9C918.9,265 921.2,296.1 922.5,326.9C923.8,357.7 923.9,388.6 924,419.5C924,450.3 924,481.2 924,512Z"/>
-    <clipPath id="tile">
-      <use xlink:href="#squircle"/>
-    </clipPath>
     <linearGradient id="fold-b" gradientUnits="userSpaceOnUse" x1="518" y1="106" x2="510" y2="912">
       <stop offset="0" stop-color="#24283b"/>
       <stop offset="0.5" stop-color="#151626"/>
@@ -30,19 +25,6 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity=".15"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-
-    <linearGradient id="rimShade" gradientUnits="userSpaceOnUse" x1="490" y1="120" x2="510" y2="930">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".04"/>
-      <stop offset=".68" stop-color="#181631" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#030019" stop-opacity=".60"/>
-    </linearGradient>
-
-    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="500" y1="96" x2="540" y2="947">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".76"/>
-      <stop offset=".21" stop-color="#ffffff" stop-opacity=".18"/>
-      <stop offset=".66" stop-color="#ffffff" stop-opacity=".04"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity=".26"/>
-    </linearGradient>
 
     <linearGradient id="fold-top" gradientUnits="userSpaceOnUse" x1="319" y1="268" x2="648" y2="389">
       <stop offset="0" stop-color="#b8e6ff"/>
@@ -83,15 +65,13 @@
     </g>
 
   </defs>
-  <use xlink:href="#squircle" fill="url(#fold-b)"/>
-  <g clip-path="url(#tile)">
-    <use xlink:href="#squircle" fill="url(#fold-a)"/>
-    <use xlink:href="#squircle" fill="url(#fold-v)"/>
-    <use xlink:href="#squircle" fill="url(#sheen)"/>
-    <use xlink:href="#squircle" fill="none" stroke="url(#rimShade)" stroke-width="9"/>
-    <use xlink:href="#squircle" fill="none" stroke="url(#rim)" stroke-width="7" transform="translate(5.12 5.12) scale(0.99)"/>
+  <rect width="1024" height="1024" fill="url(#fold-b)"/>
+  <rect width="1024" height="1024" fill="url(#fold-a)"/>
+  <rect width="1024" height="1024" fill="url(#fold-v)"/>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+  <g transform="translate(512 512) scale(1.25) translate(-512 -512)">
+    <path d="M246 408L333 280Q345 262 368 262H742Q785 262 785 302V355Q785 377 766 396L524 613H788L694 748Q683 763 661 763H280Q238 763 238 723V670Q238 645 257 628L500 410H248Q245 410 246 408Z" fill="#07061f" opacity="0.7" filter="url(#blur24)" transform="translate(0 26)"/>
+    <use transform="translate(0 5)" xlink:href="#paper"/>
+    <use xlink:href="#paper"/>
   </g>
-  <path d="M246 408L333 280Q345 262 368 262H742Q785 262 785 302V355Q785 377 766 396L524 613H788L694 748Q683 763 661 763H280Q238 763 238 723V670Q238 645 257 628L500 410H248Q245 410 246 408Z" fill="#07061f" opacity="0.7" filter="url(#blur24)" transform="translate(0 26)"/>
-  <use transform="translate(0 5)" xlink:href="#paper"/>
-  <use xlink:href="#paper"/>
 </svg>

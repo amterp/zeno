@@ -28,3 +28,28 @@ without requiring a font install.'''
   date = 2026-12-16
   quote = "I like the fold desgin, lets do that. Ideally we have large renders, SVG, idk if that's possible to do nicely, but yes let's embrace that and save all the renders"
   note = "Selected Fold from the six icon directions explored for Zeno and requested keeping SVG and large PNG renders."
+
+[[revisions]]
+id = "4piyijl7"
+base = "ojtw565o"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Use the Tokyo Night Fold ribbon on a dark background that fills the whole macOS icon canvas.
+Enlarge the ribbon and keep a flat drawing for the 16 px slot. Keep standalone SVGs and
+high-resolution PNGs for the icon, ribbon, monochrome marks and outlined wordmarks under
+packaging/brand/. Regenerate the icon and PNGs with tools/make-icns.sh and rsvg-convert.'''
+why = '''
+The inset tile creates a light border in macOS switchers and badges and leaves the ribbon small.
+An edge-to-edge dark background lets macOS shape the displayed icon. The flat small drawing
+keeps the ribbon legible, and the standalone assets can be reused without installing a font.'''
+change = "Fill the full macOS icon canvas and enlarge the Fold ribbon."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "approved"
+  note = "Approved the app-icon card, which calls for replacing the light outer border with an edge-to-edge dark fill and enlarging the Z mark."
