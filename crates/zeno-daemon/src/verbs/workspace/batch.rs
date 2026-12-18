@@ -139,7 +139,7 @@ fn partly(ending: &Ending) -> Ending {
 fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<(), Ending> {
     let mut rehearsal = state.clone();
     let mut moved = false;
-    let mut zoomed = false;
+    let mut zoomed = std::collections::BTreeSet::new();
     for (index, change) in changes.iter().enumerate() {
         let failed = |ending| numbered(index, change, ending);
         if changes_state_alone(change) {
@@ -155,17 +155,21 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                         .map_err(|why| failed(refused(Reason::Invalid, why)))?;
                 }
             }
-            Change::TabZoom { tab, panes } if !moved => {
-                layout::zoomable(shared, state, tab, panes).map_err(failed)?;
-                zoomed = true;
+            Change::TabZoom { tab, panes } => {
+                if moved {
+                    known_tab(state, tab).map_err(failed)?;
+                } else {
+                    layout::zoomable(shared, state, tab, panes).map_err(failed)?;
+                }
+                zoomed.insert(tab.as_str());
             }
-            Change::TabUnzoom { tab } if !moved => {
-                layout::zoomable(shared, state, tab, &[]).map_err(failed)?;
-                zoomed = true;
-            }
-            Change::TabZoom { tab, .. } | Change::TabUnzoom { tab } => {
-                known_tab(state, tab).map_err(failed)?;
-                zoomed = true;
+            Change::TabUnzoom { tab } => {
+                if moved {
+                    known_tab(state, tab).map_err(failed)?;
+                } else {
+                    layout::zoomable(shared, state, tab, &[]).map_err(failed)?;
+                }
+                zoomed.insert(tab.as_str());
             }
             Change::PaneSetRect { pane, .. } => {
                 let target = pane_target(shared, state, pane).map_err(failed)?;
@@ -185,8 +189,8 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             }
             Change::PaneResize { pane, .. } => {
                 let target = pane_target(shared, state, pane).map_err(failed)?;
-                // A zoom decides which dividers are on screen for a resize to move.
-                if !moved && !zoomed {
+                // A zoom decides which of its tab's dividers are on screen for a resize to move.
+                if !moved && !zoomed.contains(target.part.tab.as_str()) {
                     layout::resizable(shared, state, change, &target).map_err(failed)?;
                 }
             }

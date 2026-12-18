@@ -11,6 +11,7 @@ use zeno_lua::workspace::{
 };
 
 use super::Feed;
+use crate::workspace::same_socket;
 
 const KINDS: &[Kind] = &[
     Kind::WindowOpened,
@@ -174,6 +175,7 @@ fn listed_name<'a>(snapshot: &'a WorkspaceSnapshot, socket: &str) -> &'a str {
     };
     local()
         .find(|(_, path)| *path == Some(socket))
+        .or_else(|| local().find(|(_, path)| path.is_some_and(|path| same_socket(path, socket))))
         .or_else(|| local().find(|(_, path)| path.is_none()))
         .or_else(|| local().next())
         .map_or("local", |(id, _)| id)

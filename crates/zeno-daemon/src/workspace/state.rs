@@ -1324,7 +1324,7 @@ fn listed_at<'a>(daemons: &'a [Daemon], socket: &str) -> Option<&'a DaemonId> {
         .map(|(id, _)| id)
 }
 
-fn same_socket(first: &str, second: &str) -> bool {
+pub(crate) fn same_socket(first: &str, second: &str) -> bool {
     first == second
         || std::fs::canonicalize(first)
             .is_ok_and(|first| std::fs::canonicalize(second).is_ok_and(|second| first == second))

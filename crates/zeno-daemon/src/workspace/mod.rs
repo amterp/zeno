@@ -21,6 +21,7 @@ use zeno_daemon_proto as proto;
 
 #[cfg(test)]
 pub(crate) use state::WindowRecord;
+pub(crate) use state::same_socket;
 pub(crate) use state::{FloatChange, FloatingBounds, Refused, WindowFloatingEntry, WorkspaceState};
 use store::Loaded;
 pub(crate) use wire::snapshot;
