@@ -3186,6 +3186,25 @@ fn a_batch_hides_a_tab_with_the_panes_its_own_moves_leave_there() {
     assert_eq!(tiled_tab_of(&held, "other-in-one"), Some("two"));
 }
 
+#[test]
+fn a_batch_follows_a_pane_it_tiles_out_of_its_window() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    make(&mut control, create("floats", in_new_tab("three")));
+    put(&mut control, "window-1", &["one", "two", "three"]);
+    let floated = "{ { 'pane.move', 'floats', floating = true, scope = 'window' },
+                     { 'tab.focus', 'two' } }";
+    let floated = batch(&mut control, "float", floated);
+    assert_eq!(floated["outcome"], "done", "{floated}");
+    let tiled = "{ { 'pane.move', 'floats', tab = 'one', floating = false },
+                   { 'pane.focus', 'floats' },
+                   { 'pane.move', 'pane-of-two', window = 'window-1' },
+                   { 'tab.hide', 'one' }, { 'pane.focus', 'pane-of-two' } }";
+    let refused = batch(&mut control, "tiled", tiled);
+    assert_eq!(refused["outcome"], "refused", "{refused}");
+    assert!(refused["message"].as_str().unwrap().starts_with("change 5 ("), "{refused}");
+}
+
 /// How an adoption ended: its outcome, its reason, whether it was so already, and the helpers it
 /// moved.
 fn adopting(control: &mut Control, target: &str, parent: &str, opts: &str) -> serde_json::Value {

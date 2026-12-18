@@ -196,7 +196,8 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             | Change::PaneMove { pane, .. }
             | Change::PaneSetFontSize { pane, .. } => {
                 let target = pane_target(shared, state, pane).map_err(failed)?;
-                let over = window_floated_over(state, pane, &target);
+                let over = window_floated_over(state, pane, &target)
+                    .filter(|_| !hidden.moved.contains_key(pane));
                 if let Change::PaneMove { onto, .. } = change {
                     let onto_tab = if let Some(onto) = onto {
                         let anchor = pane_target(shared, state, onto).map_err(failed)?;
