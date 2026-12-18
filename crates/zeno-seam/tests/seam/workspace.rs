@@ -1427,6 +1427,34 @@ fn a_workspace_close_waits_for_the_shell_to_accept_it() {
     }
 }
 
+/// The window asked its machine for a first tab as it opened, which it otherwise does once.
+#[test]
+fn a_window_whose_only_tab_the_daemon_hides_opens_a_fresh_one() {
+    use zeno_api::{self as api, workspace_request as wire};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    until_open_window(&mut control, "window-1", &first);
+    quiet(&mut control);
+
+    let hidden = daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(wire::Request::Change(wire::Change {
+            guards: None,
+            request: Some(wire::change::Request::TabHide(wire::TabTarget { tab: first.clone() })),
+        })),
+    }));
+    assert_eq!(hidden.outcome(), api::Outcome::Done, "{:?}", hidden.answer);
+    until(
+        "the window to open a fresh tab",
+        || matches!(listed("window-1").as_slice(), [tab] if tab != &first),
+        || format!("{:?}", listed("window-1")),
+    );
+    let settled = quiet(&mut control);
+    assert_eq!(tabs_of(&settled, "window-1"), listed("window-1"));
+}
+
 #[test]
 fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
     use zeno_api::{self as api, workspace_request as wire};

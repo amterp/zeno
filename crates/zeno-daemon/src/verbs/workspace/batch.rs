@@ -7,6 +7,7 @@
 //! layout (zoom, a name, a color, a pane's place) is written to the tab part of the machine that
 //! holds it, as the single verb would.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use zeno_core::composition::{Frame, WindowName};
@@ -103,7 +104,7 @@ pub(super) fn perform(
         return Err(Ending::gave_up(Reason::Late));
     }
 
-    let committing = Committing { first, guarded: guarded.as_deref() };
+    let mut committing = Committing { first, guarded: guarded.as_deref() };
     let mut altered = false;
     let mut run: Vec<(usize, &Change)> = Vec::new();
     // A change that fails after an earlier one took effect ends the batch as having acted, so
@@ -119,6 +120,11 @@ pub(super) fn perform(
         let ending = layout_change(shared, change)
             .map_err(|ending| after(altered, numbered(index, change, ending)))?;
         altered |= !ending.already;
+        if matches!(change, Change::TabHide { .. }) {
+            // Hiding a tab moves the keyboard off it, so the guarded pane may be gone by the
+            // batch's own doing.
+            committing.guarded = None;
+        }
     }
     altered |= committing.commit(shared, &run).map_err(|ending| after(altered, ending))?;
     Ok(if altered { Ending::done() } else { Ending::done().again() })
@@ -140,8 +146,10 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
     let mut rehearsal = state.clone();
     let mut moved = false;
     let mut zoomed = std::collections::BTreeSet::new();
+    let mut hidden = Hidden::default();
     for (index, change) in changes.iter().enumerate() {
         let failed = |ending| numbered(index, change, ending);
+        hidden.allows(change).map_err(failed)?;
         if changes_state_alone(change) {
             apply(&mut rehearsal, change).map_err(|why| failed(state_refusal(&why)))?;
             continue;
@@ -154,6 +162,16 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                     zeno_core::color::parse_color_request(color)
                         .map_err(|why| failed(refused(Reason::Invalid, why)))?;
                 }
+            }
+            Change::TabHide { tab } => {
+                let copies = layout::hideable(shared, state, tab).map_err(failed)?;
+                hidden.panes.extend(
+                    copies.iter().flat_map(|copy| &copy.part.holds).map(ToString::to_string),
+                );
+                hidden.tabs.insert(tab.clone());
+                rehearsal
+                    .drop_tabs(&[TabId::new(tab)])
+                    .map_err(|why| failed(state_refusal(&why)))?;
             }
             Change::TabZoom { tab, panes } => {
                 if moved {
@@ -198,6 +216,58 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
         }
     }
     Ok(())
+}
+
+/// The tabs earlier changes of a batch hide, and the panes in them, which no later change of the
+/// batch can act on.
+#[derive(Default)]
+struct Hidden {
+    tabs: BTreeSet<String>,
+    panes: BTreeSet<String>,
+}
+
+impl Hidden {
+    fn allows(&self, change: &Change) -> Result<(), Ending> {
+        let (tabs, panes): (Vec<&String>, &[String]) = match change {
+            Change::TabReorder { tab, before, after, .. } => {
+                (std::iter::once(tab).chain(before).chain(after).collect(), &[])
+            }
+            Change::TabZoom { tab, panes } => (vec![tab], panes),
+            Change::TabFocus { tab }
+            | Change::TabRename { tab, .. }
+            | Change::TabColor { tab, .. }
+            | Change::TabHide { tab }
+            | Change::TabUnzoom { tab } => (vec![tab], &[]),
+            Change::PaneMove { pane, tab, onto, .. } => {
+                let mut check_panes = vec![pane];
+                if let Some(onto) = onto {
+                    check_panes.push(onto);
+                }
+                for p in check_panes {
+                    if self.panes.contains(p.as_str()) {
+                        return Err(refused(
+                            Reason::Invalid,
+                            format!("pane {p} is in a tab an earlier change of the batch hid"),
+                        ));
+                    }
+                }
+                (tab.iter().collect(), &[])
+            }
+            Change::PaneFocus { pane }
+            | Change::PaneSetRect { pane, .. }
+            | Change::PaneResize { pane, .. } => (Vec::new(), std::slice::from_ref(pane)),
+            _ => return Ok(()),
+        };
+        if let Some(tab) = tabs.into_iter().find(|tab| self.tabs.contains(*tab)) {
+            let why = format!("an earlier change of the batch hides tab {tab}");
+            return Err(refused(Reason::NoTab, why));
+        }
+        if let Some(pane) = panes.iter().find(|pane| self.panes.contains(*pane)) {
+            let why = format!("an earlier change of the batch hides the tab holding pane {pane}");
+            return Err(refused(Reason::NoPane, why));
+        }
+        Ok(())
+    }
 }
 
 /// Whether `pane.set_rect` would find the pane floating, as it asks when it runs.

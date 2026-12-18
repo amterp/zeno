@@ -1548,6 +1548,7 @@ impl Bound {
                 | Verb::TabRename
                 | Verb::TabColor
                 | Verb::TabClose
+                | Verb::TabHide
                 | Verb::TabZoom
                 | Verb::TabUnzoom
         );

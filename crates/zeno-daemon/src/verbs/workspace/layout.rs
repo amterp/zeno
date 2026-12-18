@@ -31,6 +31,7 @@ pub(super) fn perform(
             metadata(shared, state, tab, &Metadata::Color(color.clone()))
         }
         Change::TabClose { tab } => close(shared, state, tab),
+        Change::TabHide { tab } => hide(shared, state, tab),
         Change::TabZoom { tab, panes } => zoom(shared, state, tab, panes),
         Change::TabUnzoom { tab } => zoom(shared, state, tab, &[]),
         Change::PaneMove { .. } => super::float::move_pane_with_float(
@@ -215,7 +216,7 @@ fn read_part(
     Ok(Copy { owner, tab: record, part })
 }
 
-fn closing_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+fn every_part(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
     // A hide takes the tab out of its window while its processes and their trees stay live.
     let latest = if state.tab(&TabId::new(tab)).is_some() {
         tab_parts(shared, state, tab)?
@@ -328,7 +329,7 @@ fn metadata(
 }
 
 fn close(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, Ending> {
-    let copies = closing_parts(shared, state, tab)?;
+    let copies = every_part(shared, state, tab)?;
     write_parts(shared, &copies, |_| {
         Some(tab_request::Request::Close(tab_request::Close { tab: tab.to_string() }))
     })?;
@@ -339,6 +340,45 @@ fn close(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, E
         ))
     })?;
     Ok(Ending::done())
+}
+
+/// Every machine's part of `tab`, once each of those machines is found able to hide its own.
+pub(super) fn hideable(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+) -> Result<Vec<Copy>, Ending> {
+    let copies = every_part(shared, state, tab)?;
+    let too_old = copies.iter().find(|copy| {
+        let link = copy.owner.link.as_ref();
+        link.is_some_and(|link| link.speaks.minor < proto::version::TAB_PART_HIDES)
+    });
+    match too_old {
+        Some(copy) => Err(refused(
+            Reason::PeerTooOld,
+            format!("{} is too old to hide its part of tab {tab}", copy.owner.id),
+        )),
+        None => Ok(copies),
+    }
+}
+
+fn hide(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, Ending> {
+    let copies = hideable(shared, state, tab)?;
+    let parts = write_parts(shared, &copies, |_| {
+        Some(tab_request::Request::SetHidden(tab_request::SetHidden {
+            tab: tab.to_string(),
+            hidden: true,
+            label: None,
+        }))
+    })?;
+    let dropped =
+        update(shared, |_, state| state.drop_tabs(&[TabId::new(tab)])).map_err(|ending| {
+            uncertain(format!(
+                "tab {tab} is hidden, then could not be taken out of the workspace: {}",
+                explanation(&ending)
+            ))
+        })?;
+    Ok(if parts.already { dropped } else { parts })
 }
 
 pub(super) fn parts(copies: &[Copy]) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {

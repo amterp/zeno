@@ -92,6 +92,7 @@ words! {
         TabRename => "tab.rename",
         TabColor => "tab.color",
         TabClose => "tab.close",
+        TabHide => "tab.hide",
         TabZoom => "tab.zoom",
         TabUnzoom => "tab.unzoom",
         WorkspaceBatch => "workspace.batch",

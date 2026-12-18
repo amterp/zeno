@@ -261,3 +261,8 @@ entry = "pane.new.beside"
 field = "zeno.api.NewPane.ratio"
 minor = 15
 entry = "pane.new.ratio"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.tab_hide"
+minor = 15
+entry = "workspace.change.tab_hide"

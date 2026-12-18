@@ -2719,3 +2719,174 @@ fn a_plugin_on_a_linked_machine_batches_the_workstations_windows() {
     assert_eq!(chrome.sidebar_width_points.to_bits(), 300.0_f64.to_bits());
     assert_eq!(now.focused_window.as_deref(), Some("window-1"));
 }
+
+/// How a verb called in Lua ended, as its outcome, its reason and whether it was already so.
+fn ended(control: &mut Control, call: &str) -> serde_json::Value {
+    eval(
+        control,
+        &format!("local r = {call} return {{ r.outcome, r.reason or '', r.already or false }}"),
+    )
+}
+
+fn hidden_tabs(control: &mut Control) -> Vec<String> {
+    let tabs = snapshot(control).tabs;
+    tabs.into_iter().filter(|tab| tab.hidden).map(|tab| tab.tab).collect()
+}
+
+#[test]
+fn a_hidden_tab_leaves_its_window_whole_with_its_panes_running() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    put(&mut control, "window-1", &["one", "two"]);
+
+    let hide = "zeno.tab.hide('one', { operation = 'hide', await = true })";
+    assert_eq!(ended(&mut control, hide), serde_json::json!(["done", "", false]));
+    let now = get(&mut control);
+    assert_eq!(tabs_of(&now, "window-1"), ["two"]);
+    assert_eq!(now.windows[0].active_tab.as_deref(), Some("two"));
+    assert_eq!(hidden_tabs(&mut control), ["one"]);
+    assert_eq!(snapshot(&mut control).panes.len(), 3);
+
+    let again = "zeno.tab.hide('one', { operation = 'hide-again', await = true })";
+    assert_eq!(ended(&mut control, again), serde_json::json!(["done", "", true]));
+    assert_eq!(get(&mut control), now);
+    let missing = "zeno.tab.hide('nowhere', { operation = 'hide-missing', await = true })";
+    assert_eq!(ended(&mut control, missing), serde_json::json!(["refused", "no_tab", false]));
+
+    let show = "zeno.pane.show('pane-of-one', { operation = 'show', await = true })";
+    assert_eq!(ended(&mut control, show), serde_json::json!(["done", "", false]));
+    assert!(hidden_tabs(&mut control).is_empty());
+    let one = snapshot(&mut control).tabs.into_iter().find(|tab| tab.tab == "one").unwrap();
+    assert!(
+        ["pane-of-one", "other-in-one"]
+            .iter()
+            .all(|pane| node_contains_pane(one.root.as_ref().unwrap(), pane))
+    );
+}
+
+/// A workstation holding tab `one` and a linked daemon holding tab `two`, both in its window.
+/// `peers_speak` is the protocol each takes the other to speak, when not its own.
+fn a_window_over_two_daemons(peers_speak: Option<&str>) -> (Daemon, Daemon, Control, Control) {
+    let speaks = peers_speak.map(|speaks| ("ZENO_DAEMON_PEERS_SPEAK", speaks));
+    let local = workstation_with(speaks.as_slice());
+    let remote = daemon_with(speaks.as_slice());
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("pane-of-one", in_new_tab("one")));
+    make(&mut far, create("pane-of-two", in_new_tab("two")));
+    let mut window = window("window-1", &["one", "two"]);
+    window.tabs[1].regions[0].daemon = "far".into();
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(window) })),
+        proto::Outcome::Done,
+    );
+    (local, remote, control, far)
+}
+
+fn hear_of_pane(events: &mut Api, pane: &str) {
+    events.event_matching("the linked pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|held| held.pane == pane))
+    });
+}
+
+#[test]
+fn a_tab_spanning_machines_is_hidden_on_all_of_them_or_none() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&local), following(&remote));
+    let link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    crate::linked::wait_for_links(&mut far_log, 1);
+    hear_of_pane(&mut events, "pane-of-two");
+    let joined = "zeno.pane.move('pane-of-two', { tab = 'one', operation = 'join', await = true })";
+    assert_eq!(ended(&mut control, joined), serde_json::json!(["done", "", false]));
+
+    crate::linked::cut(link, &mut near_log, &mut far_log, 1);
+    let before = get(&mut control);
+    let unreached = "zeno.tab.hide('one', { operation = 'unreached', await = true })";
+    assert_eq!(
+        ended(&mut control, unreached),
+        serde_json::json!(["refused", "unreachable", false])
+    );
+    assert_eq!(get(&mut control), before);
+    assert!(hidden_tabs(&mut control).is_empty() && hidden_tabs(&mut far).is_empty());
+
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 2);
+    crate::linked::wait_for_links(&mut far_log, 2);
+    // Asked of the linked machine, whose workstation hides both parts.
+    let hide = "zeno.tab.hide('one', { operation = 'hide', await = true })";
+    assert_eq!(ended(&mut far, hide), serde_json::json!(["done", "", false]));
+    assert_eq!(hidden_tabs(&mut control), ["one"]);
+    assert_eq!(hidden_tabs(&mut far), ["one"]);
+    assert!(!tabs_of(&get(&mut control), "window-1").contains(&"one".to_string()));
+    assert_eq!(snapshot(&mut far).panes.len(), 1);
+}
+
+#[test]
+fn a_tab_on_a_daemon_too_old_to_hide_it_stays_shown() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    let before = get(&mut control);
+
+    let hide = "zeno.tab.hide('two', { operation = 'hide', await = true })";
+    assert_eq!(ended(&mut control, hide), serde_json::json!(["refused", "peer_too_old", false]));
+    let batched = batch(
+        &mut control,
+        "batched",
+        "{ { 'window.set_sidebar', 'window-1', shown = false }, { 'tab.hide', 'two' } }",
+    );
+    assert_eq!(batched["reason"], "peer_too_old", "{batched}");
+    let asked_from_there = "zeno.tab.hide('one', { operation = 'from-there', await = true })";
+    assert_eq!(
+        ended(&mut far, asked_from_there),
+        serde_json::json!(["refused", "peer_too_old", false])
+    );
+    assert_eq!(get(&mut control), before);
+    assert!(hidden_tabs(&mut far).is_empty() && hidden_tabs(&mut control).is_empty());
+}
+
+#[test]
+fn a_batch_hides_a_tab_and_refuses_later_changes_to_it() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    put(&mut control, "window-1", &["one", "two"]);
+    let before = get(&mut control);
+
+    for (index, later) in [
+        "{ 'tab.focus', 'one' }",
+        "{ 'tab.rename', 'one', name = 'gone' }",
+        "{ 'tab.hide', 'one' }",
+        "{ 'tab.reorder', 'two', placement = { after = 'one' } }",
+        "{ 'pane.focus', 'other-in-one' }",
+        "{ 'pane.move', 'pane-of-two', tab = 'one' }",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let changes = format!("{{ {{ 'tab.hide', 'one' }}, {later} }}");
+        let refused = batch(&mut control, &format!("naming-{index}"), &changes);
+        assert_eq!(refused["outcome"], "refused", "{later}: {refused}");
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains("an earlier change of the batch hides"), "{later}: {message}");
+        assert!(message.starts_with("change 2 ("), "{later}: {message}");
+    }
+    assert_eq!(get(&mut control), before);
+    assert!(hidden_tabs(&mut control).is_empty());
+
+    // The guard is about the tab being hidden, which holds no keyboard once it is.
+    let ended = eval(
+        &mut control,
+        "local r = zeno.workspace.batch({
+           { 'tab.hide', 'one' },
+           { 'tab.focus', 'two' },
+           { 'window.set_sidebar', 'window-1', shown = false },
+         }, { operation = 'hide-then-focus', await = true, expect = { harness = false } })
+         return { r.outcome, r.message or '' }",
+    );
+    assert_eq!(ended, serde_json::json!(["done", ""]));
+    let now = get(&mut control);
+    assert_eq!(tabs_of(&now, "window-1"), ["two"]);
+    assert!(!now.windows[0].presentation.as_ref().unwrap().sidebar);
+    assert_eq!(hidden_tabs(&mut control), ["one"]);
+}

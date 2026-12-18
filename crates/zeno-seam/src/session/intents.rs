@@ -1384,19 +1384,11 @@ pub(crate) fn hide_tab(window: WindowId, tab: &TabId) -> Result<(), Refusal> {
 /// one, which opens a fresh tab in a window left with nothing.
 fn hide_tab_parts(window: WindowId, parts: &[(DaemonId, TabId)]) -> Result<(), Refusal> {
     let showing: Vec<WindowId> = {
-        let mut session = poison::lock(&SESSION, "session");
-        let showing: Vec<WindowId> = session
-            .windows
-            .opened()
-            .into_iter()
-            .filter(|shown| {
-                parts.iter().any(|(_, tab)| session.windows[*shown].composition.holds(tab))
-            })
-            .collect();
-        for shown in &showing {
-            session.windows[*shown].hiding = true;
-        }
-        showing
+        let session = poison::lock(&SESSION, "session");
+        let holds_one = |shown: &WindowId| {
+            parts.iter().any(|(_, tab)| session.windows[*shown].composition.holds(tab))
+        };
+        session.windows.opened().into_iter().filter(holds_one).collect()
     };
     let mut hidden = Ok(());
     for (daemon, tab) in parts {
@@ -1408,7 +1400,6 @@ fn hide_tab_parts(window: WindowId, parts: &[(DaemonId, TabId)]) -> Result<(), R
     }
     for shown in showing {
         settle_what_the_window_shows(shown);
-        poison::lock(&SESSION, "session").windows[shown].hiding = false;
     }
     hidden
 }

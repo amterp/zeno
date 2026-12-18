@@ -512,6 +512,7 @@ zeno = setmetatable_({
       return call("tab.color", tab, opts)
     end,
     close = function(tab, opts) return call("tab.close", tab, copied(opts, "zeno.tab.close")) end,
+    hide = function(tab, opts) return call("tab.hide", tab, copied(opts, "zeno.tab.hide")) end,
     zoom = function(tab, panes, opts)
       opts = copied(opts, "zeno.tab.zoom")
       opts.panes = plain(panes)

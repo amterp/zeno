@@ -610,6 +610,7 @@ zeno.on('pane.opened', function(ev)
   zeno.tab.color('second', 'blue')
   zeno.tab.zoom('second', {ev.pane, 'extra'})
   zeno.tab.unzoom('second')
+  zeno.tab.hide('second')
   zeno.tab.close('second')
 end)
 zeno.on('intent.ended', function(ev)
@@ -638,6 +639,7 @@ end)
             "tab.color",
             "tab.zoom",
             "tab.unzoom",
+            "tab.hide",
             "tab.close",
             "tab.new",
         ]
@@ -649,7 +651,7 @@ end)
         matches!(intents[2].guards().expect.session, Some(Want::Is(ref session)) if session == "a-session")
     );
     bench.finish(
-        10,
+        11,
         Ending::done().with(Detail::MadeTab {
             tab: "t-new".into(),
             pane: "p-new".into(),

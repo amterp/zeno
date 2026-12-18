@@ -332,6 +332,7 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::TabRename
         | Verb::TabColor
         | Verb::TabClose
+        | Verb::TabHide
         | Verb::TabZoom
         | Verb::TabUnzoom => (true, false, &[Unless::Holding]),
         Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),

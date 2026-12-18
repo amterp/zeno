@@ -428,6 +428,7 @@ impl Session {
                 Some(Tab::Rename(rename)) => self.rename_tab(rename),
                 Some(Tab::SetColor(color)) => self.set_tab_color(color),
                 Some(Tab::SetTree(tree)) => self.set_tree(tree),
+                Some(Tab::SetHidden(hidden)) => self.set_tab_hidden(hidden),
                 _ => Reply::unsupported(),
             },
             Request::Move(moved) => self.move_pane(moved),

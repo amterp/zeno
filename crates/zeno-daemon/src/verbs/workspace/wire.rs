@@ -69,6 +69,7 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
         Request::TabRename(api::TabRename { tab, name }) => Change::TabRename { tab, name },
         Request::TabColor(api::TabColor { tab, color }) => Change::TabColor { tab, color },
         Request::TabClose(api::TabTarget { tab }) => Change::TabClose { tab },
+        Request::TabHide(api::TabTarget { tab }) => Change::TabHide { tab },
         Request::TabZoom(api::TabZoom { tab, panes }) => Change::TabZoom { tab, panes },
         Request::TabUnzoom(api::TabTarget { tab }) => Change::TabUnzoom { tab },
         Request::PaneFocus(api::PaneFocus { pane }) => Change::PaneFocus { pane },
@@ -139,6 +140,7 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
         Request::TabRename(peer::TabRename { tab, name }) => Change::TabRename { tab, name },
         Request::TabColor(peer::TabColor { tab, color }) => Change::TabColor { tab, color },
         Request::TabClose(peer::TabTarget { tab }) => Change::TabClose { tab },
+        Request::TabHide(peer::TabTarget { tab }) => Change::TabHide { tab },
         Request::TabZoom(peer::TabZoom { tab, panes }) => Change::TabZoom { tab, panes },
         Request::TabUnzoom(peer::TabTarget { tab }) => Change::TabUnzoom { tab },
         Request::PaneFocus(peer::PaneFocus { pane }) => Change::PaneFocus { pane },
@@ -220,6 +222,7 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
         Change::TabRename { tab, name } => Request::TabRename(peer::TabRename { tab, name }),
         Change::TabColor { tab, color } => Request::TabColor(peer::TabColor { tab, color }),
         Change::TabClose { tab } => Request::TabClose(peer::TabTarget { tab }),
+        Change::TabHide { tab } => Request::TabHide(peer::TabTarget { tab }),
         Change::TabZoom { tab, panes } => Request::TabZoom(peer::TabZoom { tab, panes }),
         Change::TabUnzoom { tab } => Request::TabUnzoom(peer::TabTarget { tab }),
         Change::PaneFocus { pane } => Request::PaneFocus(peer::PaneFocus { pane }),
@@ -281,6 +284,7 @@ mod tests {
         let batch = Change::Batch {
             changes: vec![
                 Change::TabZoom { tab: "one".into(), panes: vec!["a".into()] },
+                Change::TabHide { tab: "two".into() },
                 Change::WindowSetSidebar {
                     window: "window-1".into(),
                     shown: false,

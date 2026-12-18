@@ -5603,6 +5603,8 @@ message WorkspaceVerb {
     WorkspaceBatch batch = 26;
     // Since 1.28.
     PaneResize pane_resize = 27;
+    // Since 1.28. Hides every machine's part of the tab and takes it out of its window.
+    TabTarget tab_hide = 30;
   }
 
   message TabNew {
@@ -6230,6 +6232,7 @@ message TabPartRequest {
   oneof request {
     string tab = 1;
     string pane = 2;
+    // A `Close`, `Rename`, `SetColor`, `SetTree` or, since 1.28, `SetHidden`.
     TabRequest tab_write = 3;
     PaneRequest.Move move = 4;
     PaneRequest.Create create = 5;

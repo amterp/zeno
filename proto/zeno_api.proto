@@ -498,6 +498,9 @@ message WorkspaceRequest {
       PaneSetRect pane_set_rect = 24;
       // Since 0.15.
       PaneResize pane_resize = 25;
+      // Since 0.15. Hides every machine's part of the tab and takes it out of its window, its
+      // panes still running. Showing one of its panes brings the tab back.
+      TabTarget tab_hide = 30;
     }
   }
 

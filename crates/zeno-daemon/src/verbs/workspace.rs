@@ -353,6 +353,7 @@ fn validate(change: &Change) -> Result<(), Ending> {
         | Change::TabRename { tab, .. }
         | Change::TabColor { tab, .. }
         | Change::TabClose { tab }
+        | Change::TabHide { tab }
         | Change::TabUnzoom { tab } => named("tab", tab)?,
     }
     Ok(())

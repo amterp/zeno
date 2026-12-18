@@ -167,6 +167,9 @@ pub enum Change {
     TabClose {
         tab: String,
     },
+    TabHide {
+        tab: String,
+    },
     TabZoom {
         tab: String,
         panes: Vec<String>,
@@ -238,6 +241,7 @@ impl Change {
             Self::TabRename { .. } => Verb::TabRename,
             Self::TabColor { .. } => Verb::TabColor,
             Self::TabClose { .. } => Verb::TabClose,
+            Self::TabHide { .. } => Verb::TabHide,
             Self::TabZoom { .. } => Verb::TabZoom,
             Self::TabUnzoom { .. } => Verb::TabUnzoom,
             Self::PaneFocus { .. } => Verb::PaneFocus,
@@ -279,6 +283,7 @@ impl Change {
             | Self::TabRename { tab, .. }
             | Self::TabColor { tab, .. }
             | Self::TabClose { tab }
+            | Self::TabHide { tab }
             | Self::TabZoom { tab, .. }
             | Self::TabUnzoom { tab } => tab.clone(),
             Self::PaneFocus { pane }

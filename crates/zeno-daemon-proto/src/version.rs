@@ -122,6 +122,10 @@ pub const VERBS: u32 = 20;
 /// owner-side tab part requests.
 pub const WORKSPACE_VERBS: u32 = 23;
 
+/// The first minor whose daemon hides its part of a tab when its workstation asks
+/// (`TabPartRequest.tab_write` holding a `SetHidden`). An older one answers it as unsupported.
+pub const TAB_PART_HIDES: u32 = 28;
+
 /// The first minor whose daemon answers `PeerCall.read_canvas` for a plugin reading a canvas on
 /// another machine. An older one drops the unknown oneof unread, so none is sent to it.
 pub const PEER_CANVAS_READ: u32 = 23;

@@ -854,7 +854,13 @@ impl Session {
         let mirror = poison::lock(&backend.mirror, "mirror");
 
         for window in self.windows.values_mut() {
+            let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
             window.composition.reconcile(daemon, &mirror);
+            if window.composition.showing().is_none()
+                && held.iter().any(|tab| mirror.tab(tab).is_some_and(|tab| tab.hidden))
+            {
+                window.hiding = true;
+            }
         }
         let attached = self.panes.entry(daemon.clone()).or_default();
         attached.retain(|pane, _| {

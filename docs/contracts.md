@@ -1001,7 +1001,7 @@ which link or workstation is missing.
 | Verb family | Lua functions under `zeno` | What changes |
 |---|---|---|
 | Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
-| Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
+| Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`, `tab.hide` | Create, select, place, name, color, close or hide a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, or resize a floating pane |
 | Batch | `workspace.batch` | Apply several of the verbs above as one try |
@@ -1026,6 +1026,11 @@ The last open window refuses to close. With an app attached, the command waits f
 to confirm the close, so a modal sheet can keep the window open. A window frame uses logical
 points from the primary display's top left. Its optional display is a display ID. Frame writes
 preserve full-screen state and return `unsupported` on a platform that cannot position windows.
+`tab.hide`, since Lua API 0.10, takes a tab out of its window with its panes still running. The
+workstation finds every machine holding part of the tab before it hides any, and refuses when one
+is out of reach or too old to hide its part. A tab already hidden ends `done` with `already`.
+`pane.show` brings back the part on that pane's machine. In a batch, a later change naming the
+hidden tab or a pane in it refuses the batch.
 `window.set_sidebar` shows or hides a window's sidebar, and with `width_points` sets its width,
 held to 140 to 480 points. The window record reads both back as `sidebar` and
 `sidebar_width_points`.

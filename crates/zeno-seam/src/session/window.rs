@@ -40,8 +40,8 @@ pub(crate) struct Window {
     /// reopen here to bring back its own rather than another window's.
     pub(super) closed_here: BTreeSet<PaneId>,
 
-    /// Set while a pane this window shows is being hidden, so that if hiding it leaves the
-    /// window showing nothing, the window asks for a tab even of a machine in `tabs_asked_of`.
+    /// Set while a pane this window shows is being hidden, and when hiding its last tab, here or
+    /// at the daemon, emptied it. If the window then shows nothing, the window asks for a tab even of a machine in `tabs_asked_of`.
     /// Hiding a pane is putting it away rather than being finished with the machine, which is
     /// the case that set is about.
     pub(super) hiding: bool,
