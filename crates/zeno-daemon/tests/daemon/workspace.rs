@@ -3149,12 +3149,33 @@ fn a_batch_hides_a_tab_with_the_panes_its_own_moves_leave_there() {
     make(&mut control, create("pane-of-two", in_new_tab("two")));
     put(&mut control, "window-1", &["one", "two"]);
 
-    let into = "{ { 'pane.move', 'pane-of-two', tab = 'one' }, { 'tab.hide', 'one' },
-                  { 'pane.focus', 'pane-of-two' } }";
-    let refused = batch(&mut control, "into", into);
-    assert_eq!(refused["outcome"], "refused", "{refused}");
-    assert!(refused["message"].as_str().unwrap().starts_with("change 3 ("), "{refused}");
-    assert!(hidden_tabs(&mut control).is_empty());
+    // A window's name means the tab it shows, which an earlier change of the batch may choose.
+    for (index, first) in [
+        "{ 'pane.move', 'pane-of-two', tab = 'one' }",
+        "{ 'tab.focus', 'one' }, { 'pane.move', 'pane-of-two', window = 'window-1' }",
+        "{ 'pane.focus', 'pane-of-one' }, { 'pane.move', 'pane-of-two', window = 'window-1' }",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(
+            batch(&mut control, &format!("show-{index}"), "{ { 'tab.focus', 'two' } }")["reason"],
+            ""
+        );
+        let into =
+            format!("{{ {first}, {{ 'tab.hide', 'one' }}, {{ 'pane.focus', 'pane-of-two' }} }}");
+        let refused = batch(&mut control, &format!("into-{index}"), &into);
+        assert_eq!(refused["outcome"], "refused", "{first}: {refused}");
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains("an earlier change of the batch hides"), "{first}: {message}");
+        assert!(hidden_tabs(&mut control).is_empty());
+    }
+    // Over its window the pane is in no tab, so only the last change is refused.
+    let over = "{ { 'pane.move', 'other-in-one', floating = true, scope = 'window' },
+                  { 'tab.hide', 'one' }, { 'pane.focus', 'other-in-one' },
+                  { 'tab.focus', 'nowhere' } }";
+    let refused = batch(&mut control, "over", over);
+    assert!(refused["message"].as_str().unwrap().starts_with("change 4 ("), "{refused}");
 
     let out_of = "{ { 'pane.move', 'other-in-one', tab = 'two' }, { 'tab.hide', 'one' },
                     { 'pane.focus', 'other-in-one' } }";

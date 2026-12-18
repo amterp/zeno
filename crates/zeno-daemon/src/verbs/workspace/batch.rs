@@ -195,8 +195,9 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             Change::PaneFocus { pane }
             | Change::PaneMove { pane, .. }
             | Change::PaneSetFontSize { pane, .. } => {
-                pane_target(shared, state, pane).map_err(failed)?;
-                if let Change::PaneMove { onto, tab, window, .. } = change {
+                let target = pane_target(shared, state, pane).map_err(failed)?;
+                let over = window_floated_over(state, pane, &target);
+                if let Change::PaneMove { onto, .. } = change {
                     let onto_tab = if let Some(onto) = onto {
                         let anchor = pane_target(shared, state, onto).map_err(failed)?;
                         if !moved {
@@ -208,10 +209,23 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                         None
                     };
                     moved = true;
-                    if onto_tab.is_some() {
-                        hidden.moved.insert(pane.clone(), onto_tab);
-                    } else if tab.is_some() || window.is_some() {
-                        hidden.moved.insert(pane.clone(), tab.clone());
+                    if let Some(tab) = onto_tab {
+                        hidden.moved.insert(pane.clone(), Some(tab));
+                    } else {
+                        match destination(&rehearsal, change, over) {
+                            Destination::Tab(tab) => hidden.moved.insert(pane.clone(), Some(tab)),
+                            Destination::OverWindow => hidden.moved.insert(pane.clone(), None),
+                            Destination::Stays => None,
+                        };
+                    }
+                } else if matches!(change, Change::PaneFocus { .. }) && over.is_none() {
+                    // A later move that names only this window goes to the tab it then shows.
+                    let tab = match hidden.moved.get(pane) {
+                        Some(to) => to.clone(),
+                        None => Some(target.part.tab.clone()),
+                    };
+                    if let Some(tab) = tab {
+                        let _ = rehearsal.focus_tab(&TabId::new(tab), None, now_ms());
                     }
                 }
             }
@@ -228,14 +242,54 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
     Ok(())
 }
 
+/// The window `pane` floats over, if it does.
+fn window_floated_over(
+    state: &WorkspaceState,
+    pane: &str,
+    target: &PaneTarget,
+) -> Option<WindowName> {
+    let (window, float) = state.float(Some(&target.owner.id), &PaneId::new(pane))?;
+    (float.rev >= target.window_float_rev).then(|| window.window_id.clone())
+}
+
+/// Where a `pane.move` leaves its pane.
+enum Destination {
+    Tab(String),
+    OverWindow,
+    Stays,
+}
+
+/// Where `change`, a `pane.move`, leaves its pane. `over` is the window it floats over before.
+fn destination(state: &WorkspaceState, change: &Change, over: Option<WindowName>) -> Destination {
+    let Change::PaneMove { tab, window, split, floating, scope, rect, minimized, .. } = change
+    else {
+        return Destination::Stays;
+    };
+    let edits_float = floating.is_none() && (rect.is_some() || minimized.is_some());
+    if (*floating == Some(true) && scope.as_deref() == Some("window"))
+        || (edits_float && over.is_some())
+    {
+        return Destination::OverWindow;
+    }
+    if let Some(tab) = tab {
+        return Destination::Tab(tab.clone());
+    }
+    let leaves_window = split.is_some() || *floating == Some(true);
+    window
+        .as_deref()
+        .map(WindowName::new)
+        .or(over.filter(|_| leaves_window))
+        .and_then(|window| state.window(&window)?.active_tab.as_ref())
+        .map_or(Destination::Stays, |tab| Destination::Tab(tab.to_string()))
+}
+
 /// The tabs earlier changes of a batch hide, and the panes in them, which no later change of the
 /// batch can act on.
 #[derive(Default)]
 struct Hidden {
     tabs: BTreeSet<String>,
     panes: BTreeSet<String>,
-    /// The panes earlier changes move, each with the tab it was sent to. None is a window's
-    /// choice of tab.
+    /// The panes earlier changes move, each with the tab it goes to. None is over a window.
     moved: BTreeMap<String, Option<String>>,
 }
 
