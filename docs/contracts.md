@@ -1003,7 +1003,7 @@ which link or workstation is missing.
 | Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
-| Pane layout | `pane.focus`, `pane.move`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, or resize a floating pane |
+| Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, or resize a floating pane |
 | Batch | `workspace.batch` | Apply several of the verbs above as one try |
 
 These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the pane the request
@@ -1041,13 +1041,15 @@ zeno.workspace.batch({
 
 An option given both ways, a third element that is not a table and an element past the third
 raise an error that names the change and both shapes. The batch holds the verbs above except `window.new`, `window.close`, `tab.new`,
-`tab.close` and another batch, since a later change could not name what those make. The
+`tab.close`, a `pane.move` with `new_tab` and another batch, since a later change could not name
+what those make. The
 workstation checks every change before any takes effect: it rehearses the changes to frames,
 sidebars, focus and tab order on a copy of the workspace, and checks that each tab, zoomed tile
-and pane exists, that a tab color is one a tab takes, and that `pane.set_rect` names a floating
-pane. A batch with one bad change changes nothing, and its refusal begins `change N (verb):`.
-The check does not rehearse `pane.move`, so a zoom or a `pane.set_rect` after one is judged when
-it runs. The changes run in order. Each run of consecutive changes to frames, sidebars, focus and
+and pane exists, that a tab color is one a tab takes, that `pane.set_rect` names a floating
+pane, and that a `pane.resize` names a tiled pane with a divider to move. A batch with one bad
+change changes nothing, and its refusal begins `change N (verb):`.
+The check does not rehearse `pane.move`, so a zoom, a `pane.resize` or a `pane.set_rect` after one
+is judged when it runs. The changes run in order. Each run of consecutive changes to frames, sidebars, focus and
 tab order is written in one commit, which the app receives as one workspace and lays out once. A
 zoom, name, color or pane move is written to the tab part of the machine holding it, as its single
 verb would be. A change that fails after an earlier one took effect, such as one whose link
@@ -1062,11 +1064,37 @@ window preserves its shown tab. A tab moved to another window keeps its identity
 `pane.move` accepts a target tab, a window's active tab, or a cardinal split beside the selected
 pane. It also floats, minimizes, restores, and tiles panes through `floating`, `scope` (`"tab"`,
 the default, or `"window"`), `rect` (fractional `{ x, y, w, h }` within the tab or window), and
-`minimized`. `pane.set_rect` updates a floating pane's fractional rectangle and refuses tiled
+`minimized`. Since Lua API 0.10, `onto` names a pane to go beside instead: with `split` the moved
+pane lands on that side of it, in its tab. Without `split`, two tiles of one tab trade places, and
+a pane from another tab lands to its right. `onto` takes no `tab`, `window` or floating option, and
+refuses a floating pane as its target. `new_tab = true` moves the pane into a tab of its own in the
+window that shows it, named by `name`, and returns the tab's ID as `tab.new` does. The window goes
+on showing the tab it showed. `new_tab` takes no other destination and is refused for a pane
+floating over a window, which is tiled first with `floating = false`.
+
+`pane.resize` (Lua API 0.10) changes how a tab's room is shared among its tiled panes, as
+`zeno pane resize` does. `direction` (`left`, `right`, `up` or `down`) moves a divider that way:
+the nearest one on that side of the pane, else the nearest on the other side. `by` is how far, as
+a share of what the divider divides, above 0 and below 1. Without it the divider moves 0.05. A
+divider stops a tenth of its split from either edge, and a resize that moves nothing ends `done`
+with `already`. A pane with no split on that axis is refused. `equalize` takes `"tab"` (or `true`),
+`"row"` or `"column"` and takes no `by`: every tile of the tab comes out the same size, or the
+tiles beside the pane, or the ones above and below it. Give `direction` or `equalize`, not both.
+A floating pane and the quick terminal are refused.
+
+```lua
+zeno.pane.resize(pane, { direction = "right", by = 0.1, operation = "wider" })
+zeno.pane.resize(pane, { equalize = "tab", operation = "even" })
+```
+
+`pane.set_rect` updates a floating pane's fractional rectangle and refuses tiled
 panes. `pane.focus` on a floating pane unminimizes and raises it before focusing its window, and
 records `focused_float` for a window-scoped float so `zeno.pane.focused()` returns it. `pane.new`
 accepts the same placement fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`,
-`minimized`) and routes placed creates through the workstation daemon. Floating operations refuse
+`minimized`) and routes placed creates through the workstation daemon. Since Lua API 0.10, with
+`split` it also takes `beside`, the pane to split in place of the tab's selected one, and `ratio`,
+the share of the split that pane keeps, above 0 and below 1. `beside` says which tab, so it takes
+neither `tab` nor `window`. Floating operations refuse
 the quick terminal, out-of-window bounds, and contradictory combinations such as `floating = true`
 with `split`.
 
@@ -1211,7 +1239,11 @@ filter table where today it takes a group's name.
 `zeno.windows()` lists saved windows, including closed ones. `zeno.window.focused()` reads the
 focused open window. `zeno.tabs(window_id)` lists a window's tabs in order and
 `zeno.tab.active(window_id)` reads its shown tab. Omit the argument to use the focused window.
-Each tab carries an ordered `zoomed` array of pane IDs. `zeno.pane.focused()` reads the live
+Each tab carries an ordered `zoomed` array of pane IDs. Since Lua API 0.10 it also carries
+`layout`, the tree of its tiled panes in the shape `zeno window --json` gives `tabs[].layout`: a
+leaf is `{ pane, daemon }`, and a split is `{ axis, ratio, first, second }` with `axis` `"columns"`
+(side by side) or `"rows"`, and `ratio` the first child's share. `layout` is nil for a tab with no
+tiled pane. `zeno.pane.focused()` reads the live
 pane with the keyboard, and `zeno.displays()` reads the last displays reported by the shell.
 A daemon without a workspace returns empty lists and nil single records.
 

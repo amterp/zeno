@@ -3245,6 +3245,7 @@ fn pane(
                         scope: scope.clone(),
                         rect: bounds,
                         minimized: (*minimized).then_some(true),
+                        ..Default::default()
                     }),
                     focus: *focus,
                     from_pane,
@@ -3319,6 +3320,7 @@ fn pane(
                             scope: Some(scope.clone()),
                             rect,
                             minimized: None,
+                            ..Default::default()
                         },
                     )),
                     window: String::new(),
@@ -3686,6 +3688,7 @@ fn pane(
                             scope: scope.clone(),
                             rect: bounds,
                             minimized: minimized_opt,
+                            ..Default::default()
                         },
                     )),
                     window: String::new(),

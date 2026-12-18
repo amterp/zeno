@@ -444,8 +444,9 @@ pane as a record, an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
-| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
-| `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `beside`, `ratio`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, onto another pane, or into a tab of its own, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `onto`, `new_tab`, `name`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.resize(pane, {...})` | Moves a tiled pane's divider, or evens out its tab, row or column, as `zeno pane resize` does. | `direction`, `by`, `equalize` |
 | `zeno.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |
 | `zeno.pane.focus(pane, {...})` | Focuses a pane, its tab, and its window, restoring and raising it when floating. | |
 | `zeno.pane.rename(pane, name, {...})` | Names the pane, or takes its name away with nil. | |
@@ -461,6 +462,10 @@ pane as a record, an id or a callsign:
 
 In `zeno.pane.new`, `tab` is a tab's id, or a pane's id for wherever that pane is: its tab, or its
 window with `scope = "window"`. So `tab = ctx.pane.pane` opens one where the handler's own pane is.
+With `split`, `beside` names the pane to split, and `ratio` is the share of the split that pane
+keeps. `zeno.pane.move` takes `onto`, a pane to trade places with or, with `split`, to land beside,
+and `new_tab = true` to give the pane a tab of its own, named by `name`. A tab's `layout` reads the
+result back: the tree of its tiled panes, each split with its `axis` and `ratio`.
 
 `zeno.pane.new` and `zeno.canvas.open` must name their `operation`. A plugin's code runs again
 at every reload, and an unnamed call would make a second pane each time; a named one returns the

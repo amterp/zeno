@@ -1600,12 +1600,25 @@ fn parse_fixture_windows(raw_windows: &Json) -> Result<Vec<crate::workspace::Win
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let layout = match tab_obj.get("layout") {
+                        None | Some(Json::Null) => None,
+                        Some(layout) => {
+                            Some(serde_json::from_value(layout.clone()).map_err(|_| {
+                                format!(
+                                    "t.workspace: tab {tab_id}'s `layout` must be a tree of \
+                                     {{ pane, daemon }} and {{ axis, ratio, first, second }}, \
+                                     where axis is \"columns\" or \"rows\""
+                                )
+                            })?)
+                        }
+                    };
                     parsed.push(Tab {
                         id: tab_id,
                         window: id.clone(),
                         name: tab_obj.get("name").and_then(Json::as_str).map(str::to_string),
                         color: tab_obj.get("color").and_then(Json::as_str).map(str::to_string),
                         zoomed,
+                        layout,
                     });
                 }
                 parsed

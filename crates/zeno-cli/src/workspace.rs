@@ -91,6 +91,7 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
                     scope: None,
                     rect: None,
                     minimized: None,
+                    ..Default::default()
                 }),
             )
         }
@@ -168,6 +169,7 @@ fn floating_verb(
                 scope: None,
                 rect: None,
                 minimized,
+                ..Default::default()
             }),
         )
     };

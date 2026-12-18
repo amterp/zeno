@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zeno_core::composition::{DaemonId, SavedRegion, SavedTab, WindowName};
+use zeno_core::equalize::Evenly;
 use zeno_core::intent::Side;
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::{Mint, Minter};
@@ -40,6 +41,12 @@ pub(super) fn perform(
         ),
         Change::PaneSetRect { pane: id, rect } => {
             super::float::set_rect(shared, state, id, &pane.expect("set_rect names a pane"), *rect)
+        }
+        Change::PaneResize { pane: id, direction, by_fraction, equalize } => {
+            let how = resizing(direction.as_deref(), *by_fraction, equalize.as_deref())?;
+            let source = pane.expect("resize names a pane");
+            let (copies, layout) = resized(shared, state, id, &source, &how)?;
+            write_trees(shared, &copies, &source.part.tab, &layout)
         }
         _ => unreachable!("focus and reorder use the workspace state"),
     }
@@ -440,13 +447,218 @@ fn zoom(
     let merged =
         spanning::rearrange(&parts, &settled, &spanning::Change::SetZoom { panes: zoomed })
             .map_err(|why| refused(Reason::Cannot, why))?;
-    write_parts(shared, &copies, |copy| {
-        merged
+    write_trees(shared, &copies, tab, &merged)
+}
+
+/// Writes each part of `tab` the copy `layout` has for it.
+fn write_trees(
+    shared: &Shared,
+    copies: &[Copy],
+    tab: &str,
+    layout: &spanning::Merged,
+) -> Result<Ending, Ending> {
+    write_parts(shared, copies, |copy| {
+        layout
             .writes
             .iter()
             .find(|write| write.daemon == copy.owner.id)
             .map(|write| tree(tab, write))
     })
+}
+
+/// What a `pane.resize` asks for.
+enum Resizing {
+    Toward(Side, Option<f32>),
+    Even(Evenly),
+}
+
+pub(super) fn validate_resize(
+    direction: Option<&str>,
+    by_fraction: Option<f64>,
+    equalize: Option<&str>,
+) -> Result<(), Ending> {
+    resizing(direction, by_fraction, equalize).map(drop)
+}
+
+fn resizing(
+    direction: Option<&str>,
+    by_fraction: Option<f64>,
+    equalize: Option<&str>,
+) -> Result<Resizing, Ending> {
+    let invalid = |why: String| refused(Reason::Invalid, why);
+    match (direction, equalize) {
+        (Some(_), Some(_)) => {
+            Err(invalid("pane.resize takes a direction or equalize, not both".into()))
+        }
+        (None, None) => Err(invalid("pane.resize needs a direction or equalize".into())),
+        (Some(direction), None) => {
+            let side = Side::parse(direction)
+                .ok_or_else(|| invalid(format!("no direction is called {direction}")))?;
+            if by_fraction.is_some_and(|by| !(by > 0.0 && by < 1.0)) {
+                return Err(invalid(
+                    "a resize moves a divider by more than 0 and less than 1".into(),
+                ));
+            }
+            #[expect(clippy::cast_possible_truncation, reason = "a share of a split")]
+            Ok(Resizing::Toward(side, by_fraction.map(|by| by as f32)))
+        }
+        (None, Some(scope)) => {
+            if by_fraction.is_some() {
+                return Err(invalid(
+                    "an amount says how far a direction moves a divider, and equalize takes none"
+                        .into(),
+                ));
+            }
+            Evenly::parse(scope).map(Resizing::Even).ok_or_else(|| {
+                invalid(format!("equalize is `tab`, `row` or `column`, not `{scope}`"))
+            })
+        }
+    }
+}
+
+/// The parts of the tab `id` is tiled in, and that tab's layout once resized as `how` says.
+fn resized(
+    shared: &Shared,
+    state: &WorkspaceState,
+    id: &str,
+    source: &PaneTarget,
+    how: &Resizing,
+) -> Result<(Vec<Copy>, spanning::Merged), Ending> {
+    let pane = PaneId::new(id);
+    let tab = tiled_tab(state, &pane, source)?;
+    let copies = tab_parts(shared, state, &tab)?;
+    let (parts, settled) = parts(&copies);
+    let merged = spanning::merge(&parts, &settled)
+        .ok_or_else(|| refused(Reason::NoTab, format!("tab {tab} has no layout")))?;
+    tiled(&tab, &parts, &merged, &[id.to_string()])?;
+    let change = match *how {
+        Resizing::Toward(side, fraction) => spanning::Change::Resize { pane, side, fraction },
+        Resizing::Even(evenly) => spanning::Change::Even { pane, evenly },
+    };
+    let layout = spanning::rearrange(&parts, &settled, &change)
+        .map_err(|why| refused(Reason::Cannot, why))?;
+    Ok((copies, layout))
+}
+
+/// Whether `change`, a `pane.resize`, could be carried out now, changing nothing: what
+/// `workspace.batch` asks before any of its changes take effect.
+pub(super) fn resizable(
+    shared: &Shared,
+    state: &WorkspaceState,
+    change: &Change,
+    source: &PaneTarget,
+) -> Result<(), Ending> {
+    let Change::PaneResize { pane, direction, by_fraction, equalize } = change else {
+        unreachable!("resizable takes PaneResize");
+    };
+    let how = resizing(direction.as_deref(), *by_fraction, equalize.as_deref())?;
+    resized(shared, state, pane, source, &how).map(drop)
+}
+
+/// The tab `pane` is a tile of. A float has no dividers and nothing goes beside one.
+pub(super) fn tiled_tab(
+    state: &WorkspaceState,
+    pane: &PaneId,
+    target: &PaneTarget,
+) -> Result<String, Ending> {
+    if target.quick_terminal {
+        return Err(refused(Reason::Cannot, "the quick terminal has its own panel"));
+    }
+    let over_a_window = state
+        .float(Some(&target.owner.id), pane)
+        .is_some_and(|(_, entry)| entry.rev >= target.window_float_rev);
+    if over_a_window || super::float::is_tab_float(&target.part, pane.as_str()) {
+        return Err(refused(Reason::Invalid, format!("pane {pane} is floating, not tiled")));
+    }
+    Ok(target.part.tab.clone())
+}
+
+/// Two tiles of one tab trading places.
+pub(super) fn swap(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    pane: &PaneId,
+    with: &PaneId,
+) -> Result<Ending, Ending> {
+    let copies = tab_parts(shared, state, tab)?;
+    let (parts, settled) = parts(&copies);
+    let change = spanning::Change::Swap { pane: pane.clone(), with: with.clone() };
+    let layout = spanning::rearrange(&parts, &settled, &change)
+        .map_err(|why| refused(Reason::Cannot, why))?;
+    write_trees(shared, &copies, tab, &layout)
+}
+
+/// Moves `pane` into a tab of its own, in the window that shows it, and leaves that window
+/// showing what it showed.
+pub(super) fn move_to_new_tab(
+    shared: &Shared,
+    state: &WorkspaceState,
+    pane: &PaneId,
+    source: PaneTarget,
+    name: Option<&str>,
+) -> Result<Ending, Ending> {
+    let source_tab = TabId::new(&source.part.tab);
+    let window = match state.holder(&source_tab) {
+        Some(window) => window.clone(),
+        None => window_id(state, None)?,
+    };
+    let callsign = match &source.owner.link {
+        None => shared.lock().callsign_of(pane.as_str()),
+        Some(_) => shared.api.linked.callsign(pane.as_str()),
+    }
+    .unwrap_or_default();
+    let tab = Minter::new(Mint::Drawn).tab();
+    let moving = pane_request::Move {
+        pane: pane.to_string(),
+        placement: Some(proto::Placement {
+            r#where: Some(placement::Where::NewTab(placement::NewTab {
+                tab: tab.to_string(),
+                label: Some(proto::Label {
+                    generation: u64::from(name.is_some()),
+                    text: name.map(str::to_owned),
+                }),
+                hidden: false,
+                floating: None,
+            })),
+        }),
+    };
+    let source_copies = if state.tab(&source_tab).is_some_and(|tab| tab.regions.len() > 1) {
+        tab_parts(shared, state, source_tab.as_str())?
+    } else {
+        Vec::new()
+    };
+    let replacement = pane_after_move(&source.part, pane);
+    let owner = source.owner.id.clone();
+    source.owner.ask(shared, Request::Move(moving), Some(source.part))?;
+    let after_move = |ending: Ending| {
+        uncertain(format!(
+            "pane {pane} moved into tab {tab} on {owner}, then the workspace could not be \
+             updated: {}",
+            explanation(&ending)
+        ))
+    };
+    repair_departure(shared, source_copies, &source_tab, pane, &owner).map_err(after_move)?;
+    let saved = SavedTab {
+        id: tab.clone(),
+        regions: vec![SavedRegion {
+            daemon: owner.clone(),
+            pane: Some(pane.clone()),
+            keyboard: true,
+            weight: None,
+        }],
+    };
+    update(shared, |_, state| {
+        let added = state.add_tab(&window, saved, false, now_ms())?;
+        let left = state.remove_pane_from_tab(&source_tab, &owner, pane, replacement)?;
+        Ok(added || left)
+    })
+    .map_err(after_move)?;
+    Ok(Ending::done().with(Detail::MadeTab {
+        tab: tab.to_string(),
+        pane: pane.to_string(),
+        callsign,
+    }))
 }
 
 pub(super) fn tree(tab: &str, write: &Write) -> tab_request::Request {
@@ -472,6 +684,7 @@ pub(super) fn move_pane(
     pane: &str,
     source: PaneTarget,
     destination: (Option<&str>, Option<&str>, Option<&str>),
+    beside: Option<&PaneId>,
 ) -> Result<Ending, Ending> {
     let (tab, window, split) = destination;
     let target = move_destination(state, &source.part.tab, tab, window)?;
@@ -480,7 +693,8 @@ pub(super) fn move_pane(
     let (parts, settled) = parts(&copies);
     let at = match split.and_then(Side::parse) {
         Some(side) => {
-            let anchor = state.tab(&target).and_then(selected_pane).cloned().ok_or_else(|| {
+            let selected = || state.tab(&target).and_then(selected_pane);
+            let anchor = beside.or_else(selected).cloned().ok_or_else(|| {
                 refused(Reason::NoPane, format!("tab {target} has no selected pane to split"))
             })?;
             if pane == anchor {

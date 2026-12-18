@@ -1144,6 +1144,12 @@ pub struct NewPlacement {
     pub rect: Option<crate::workspace::Rect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimized: Option<bool>,
+    /// The pane to split, in place of its tab's selected pane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
+    /// The share of the split the existing pane keeps, as a whole percentage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ratio_percent: Option<u8>,
 }
 
 impl NewPlacement {

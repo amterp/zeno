@@ -2,11 +2,12 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::json;
 use zeno_daemon_proto::{
-    FloatingBounds, TabPartMetadata, WorkspaceSnapshot, floating_pane, workspace_snapshot as wire,
+    self as proto, FloatingBounds, TabPartMetadata, WorkspaceSnapshot, floating_pane,
+    workspace_snapshot as wire,
 };
 use zeno_lua::host::{Kind, Observation, Subject, World};
 use zeno_lua::workspace::{
-    Display, FloatScope, Frame, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace,
+    Axis, Display, FloatScope, Frame, Layout, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace,
 };
 
 use super::Feed;
@@ -24,9 +25,13 @@ const KINDS: &[Kind] = &[
     Kind::PaneFocused,
 ];
 
+/// A tab's part on one machine, with what the windows call that machine. This daemon's own part
+/// has no name: a linked machine is not told what the windows call it.
+type NamedPart = (Option<String>, TabPartMetadata);
+
 pub(crate) fn project(
     snapshot: &WorkspaceSnapshot,
-    tab_parts: impl Fn(&wire::Tab) -> Vec<TabPartMetadata>,
+    tab_parts: impl Fn(&wire::Tab) -> Vec<NamedPart>,
 ) -> Workspace {
     Workspace {
         windows: snapshot.windows.iter().map(|record| window(record, &tab_parts)).collect(),
@@ -36,10 +41,7 @@ pub(crate) fn project(
     }
 }
 
-fn window(
-    window: &wire::Window,
-    tab_parts: &impl Fn(&wire::Tab) -> Vec<TabPartMetadata>,
-) -> Window {
+fn window(window: &wire::Window, tab_parts: &impl Fn(&wire::Tab) -> Vec<NamedPart>) -> Window {
     let mut floating: Vec<WindowFloat> = window
         .floating
         .iter()
@@ -77,22 +79,90 @@ fn window(
                     window: window.window_id.clone(),
                     name: parts
                         .iter()
-                        .filter_map(|part| part.label.as_ref())
+                        .filter_map(|(_, part)| part.label.as_ref())
                         .max_by_key(|label| label.generation)
                         .and_then(|label| label.text.clone()),
                     color: parts
                         .iter()
-                        .filter_map(|part| part.color.as_ref())
+                        .filter_map(|(_, part)| part.color.as_ref())
                         .max_by_key(|color| color.generation)
                         .and_then(|color| color.value.clone()),
+                    layout: newest_layout(tab, &parts),
                     zoomed: parts
                         .into_iter()
-                        .max_by_key(|part| part.layout_generation)
-                        .map_or_else(Vec::new, |part| part.zoomed),
+                        .max_by_key(|(_, part)| part.layout_generation)
+                        .map_or_else(Vec::new, |(_, part)| part.zoomed),
                 }
             })
             .collect(),
     }
+}
+
+/// The tab's tree as its newest part has it. A part of a tab that spans machines keeps the whole
+/// tree, with the other machines' panes in their places, so the newest part's copy is the tab's
+/// layout. The first of two equally new parts is this daemon's own.
+fn newest_layout(tab: &wire::Tab, parts: &[NamedPart]) -> Option<Layout> {
+    let mut newest: Option<(Option<&str>, &TabPartMetadata, &proto::Node)> = None;
+    for (daemon, part) in parts {
+        let Some(root) = &part.root else { continue };
+        if newest.is_none_or(|(_, held, _)| part.layout_generation > held.layout_generation) {
+            newest = Some((daemon.as_deref(), part, root));
+        }
+    }
+    let (daemon, _, root) = newest?;
+    layout(root, daemon.unwrap_or_else(|| own_name(tab, root)))
+}
+
+/// What the windows call the daemon whose own copy of `tab`'s tree is `root`: the one machine
+/// the tab has a part on that the tree names for none of its panes. Empty while the tab's parts
+/// and the tree disagree, as they do for a moment during a move between machines.
+fn own_name<'a>(tab: &'a wire::Tab, root: &proto::Node) -> &'a str {
+    fn foreign<'a>(node: &'a proto::Node, found: &mut HashSet<&'a str>) {
+        match &node.node {
+            Some(proto::node::Node::Foreign(leaf)) => {
+                found.insert(&leaf.daemon);
+            }
+            Some(proto::node::Node::Split(split)) => {
+                for child in [&split.first, &split.second].into_iter().flatten() {
+                    foreign(child, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut named = HashSet::new();
+    foreign(root, &mut named);
+    let mut own = tab
+        .regions
+        .iter()
+        .map(|region| region.daemon.as_str())
+        .filter(|daemon| !named.contains(daemon));
+    match (own.next(), own.next()) {
+        (Some(one), other) if other.is_none_or(|other| other == one) => one,
+        _ => "",
+    }
+}
+
+fn layout(node: &proto::Node, own: &str) -> Option<Layout> {
+    use proto::node::Node;
+    Some(match node.node.as_ref()? {
+        Node::Pane(pane) => Layout::Pane { pane: pane.clone(), daemon: own.to_string() },
+        Node::Foreign(foreign) => {
+            Layout::Pane { pane: foreign.pane.clone(), daemon: foreign.daemon.clone() }
+        }
+        Node::Split(split) => Layout::Split {
+            axis: match split.axis() {
+                proto::Axis::Columns => Axis::Columns,
+                proto::Axis::Rows => Axis::Rows,
+                proto::Axis::Unspecified => return None,
+            },
+            // To six places, so a ratio written as 0.3 reads back as 0.3 and not as the nearest
+            // 32-bit number widened.
+            ratio: (f64::from(split.ratio) * 1e6).round() / 1e6,
+            first: Box::new(layout(split.first.as_deref()?, own)?),
+            second: Box::new(layout(split.second.as_deref()?, own)?),
+        },
+    })
 }
 
 const DEFAULT_RECT: Rect =

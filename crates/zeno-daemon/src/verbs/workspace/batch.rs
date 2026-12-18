@@ -52,7 +52,7 @@ pub(super) fn validate(changes: &[Change]) -> Result<(), Ending> {
 
 /// Making and closing windows and tabs stay single verbs: each makes or ends something a later
 /// change would have to name before it exists, and a batch of batches says nothing one batch
-/// cannot.
+/// cannot. A `pane.move` into a tab of its own makes one too.
 fn batchable(change: &Change) -> bool {
     !matches!(
         change,
@@ -60,6 +60,7 @@ fn batchable(change: &Change) -> bool {
             | Change::WindowClose { .. }
             | Change::TabNew { .. }
             | Change::TabClose { .. }
+            | Change::PaneMove { new_tab: true, .. }
             | Change::Batch { .. }
     )
 }
@@ -133,8 +134,8 @@ fn partly(ending: &Ending) -> Ending {
 /// Checks every change against the workspace as it stands, and has none of them take effect.
 /// The changes to the workspace's own state are rehearsed in order on a copy of it, so one that
 /// an earlier change in the batch makes possible is judged after that change. A `pane.move`
-/// changes layouts this check does not rehearse, so a zoom or a floating pane's bounds after one
-/// is judged as its change runs.
+/// changes layouts this check does not rehearse, so a zoom, a resize or a floating pane's bounds
+/// after one is judged as its change runs.
 fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<(), Ending> {
     let mut rehearsal = state.clone();
     let mut moved = false;
@@ -171,6 +172,12 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             Change::PaneFocus { pane } | Change::PaneMove { pane, .. } => {
                 pane_target(shared, state, pane).map_err(failed)?;
                 moved |= matches!(change, Change::PaneMove { .. });
+            }
+            Change::PaneResize { pane, .. } => {
+                let target = pane_target(shared, state, pane).map_err(failed)?;
+                if !moved {
+                    layout::resizable(shared, state, change, &target).map_err(failed)?;
+                }
             }
             _ => unreachable!("validation lets only batchable changes through"),
         }
@@ -322,6 +329,19 @@ mod tests {
             Change::WindowNew { tab: None, machine: None },
             Change::WindowClose { window: "window-1".into() },
             Change::TabClose { tab: "t1".into() },
+            Change::PaneMove {
+                pane: "p1".into(),
+                tab: None,
+                window: None,
+                split: None,
+                floating: None,
+                scope: None,
+                rect: None,
+                minimized: None,
+                onto: None,
+                new_tab: true,
+                name: None,
+            },
             Change::Batch { changes: vec![frame("window-1")] },
         ] {
             let ending = validate(&[frame("window-1"), change]).unwrap_err();

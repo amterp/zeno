@@ -226,7 +226,12 @@ local pane_verbs = setmetatable_({
   lifecycle = raw.pane_lifecycle,
   focused = function() return pane_from(raw.focused_pane()) end,
   focus = function(reference, opts) return on_pane("pane.focus", reference, opts) end,
-  move = function(reference, opts) return on_pane("pane.move", reference, opts) end,
+  move = function(reference, opts)
+    return on_pane("pane.move", reference, opts, function(given)
+      if given.onto ~= nil then given.onto = pane_id(given.onto, "zeno.pane.move") end
+    end)
+  end,
+  resize = function(reference, opts) return on_pane("pane.resize", reference, opts) end,
   set_rect = function(reference, rect, opts)
     return on_pane("pane.set_rect", reference, opts, function(given) given.rect = rect end)
   end,
@@ -258,6 +263,7 @@ local pane_verbs = setmetatable_({
       parent = named and named.pane or parent
     end
     opts.helper_of = parent
+    if opts.beside ~= nil then opts.beside = pane_id(opts.beside, "zeno.pane.new") end
     return call("new", nil, opts)
   end,
 }, {
@@ -435,12 +441,17 @@ zeno = setmetatable_({
         end
         if type_(change) ~= "table" then refuse("is a " .. type_(change) .. ", not a table") end
         local entry = {}
+        -- The pane a `pane.move` goes onto may be a pane a read returned, as its target may.
+        local function option(key, value)
+          if key == "onto" then return id_of(value) end
+          return plain(value)
+        end
         -- The third element is read from `pairs` like the named options, so a metatable's
         -- `__index` cannot make one up.
         local options
         for key, value in pairs_(change) do
           if type_(key) == "string" then
-            entry[key] = plain(value)
+            entry[key] = option(key, value)
           elseif key == 3 then
             options = value
           elseif key ~= 1 and key ~= 2 then
@@ -458,7 +469,7 @@ zeno = setmetatable_({
           if entry[key] ~= nil then
             refuse("sets " .. key .. " both by name and in its options table")
           end
-          entry[key] = plain(value)
+          entry[key] = option(key, value)
         end
         entry.verb = change[1]
         local target = id_of(change[2])
@@ -466,6 +477,10 @@ zeno = setmetatable_({
         if on_a_pane and type_(target) == "string" then
           local named = raw.pane(target)
           if named then target = named.pane end
+        end
+        if entry.verb == "pane.move" and type_(entry.onto) == "string" then
+          local named = raw.pane(entry.onto)
+          if named then entry.onto = named.pane end
         end
         entry.target = target
         list[index] = entry

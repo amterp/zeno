@@ -624,6 +624,8 @@ pub(super) fn new_pane(
         scope: asked.scope.clone(),
         rect,
         minimized: asked.minimized,
+        beside: asked.beside.clone(),
+        ratio_percent: asked.ratio.map(ratio_percent),
     };
     let intent = Ok(Intent::New {
         machine: said(&asked.machine),
@@ -659,6 +661,13 @@ pub(super) fn workspace(
         Ok(calling) => ended(correlation, &calling, ANSWERING),
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// A share of a split as the whole percentage a placement carries. A share outside 0 to 1
+/// becomes 0, which the placement's check refuses.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 1..=99")]
+fn ratio_percent(ratio: f32) -> u8 {
+    if ratio > 0.0 && ratio < 1.0 { ((ratio * 100.0).round() as u8).clamp(1, 99) } else { 0 }
 }
 
 #[cfg(test)]

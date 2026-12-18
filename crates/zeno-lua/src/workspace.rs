@@ -82,6 +82,35 @@ pub struct Tab {
     pub name: Option<String>,
     pub color: Option<String>,
     pub zoomed: Vec<String>,
+    /// The tab's tiled panes as a tree of splits. Absent while it has no tiled pane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
+}
+
+/// One node of a tab's tree of tiled panes, in the shape `zeno window --json` gives a tab's
+/// `layout`: a pane on the machine running it, or a split of two nodes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Layout {
+    Pane {
+        pane: String,
+        daemon: String,
+    },
+    Split {
+        axis: Axis,
+        /// The first child's share of the split.
+        ratio: f64,
+        first: Box<Layout>,
+        second: Box<Layout>,
+    },
+}
+
+/// How a split lays its two children out: `columns` side by side, `rows` one above the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    Columns,
+    Rows,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,6 +190,28 @@ pub enum Change {
         rect: Option<Rect>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         minimized: Option<bool>,
+        /// The pane to go beside, on the `split` side of it. With no `split` the two trade
+        /// places in one tab, and across tabs the moved pane lands to the right of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onto: Option<String>,
+        /// Into a tab of its own, made in the window that shows the pane.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        new_tab: bool,
+        /// What to call the tab `new_tab` makes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// Moves the divider nearest `pane` toward `direction`, or evens out the splits around it.
+    PaneResize {
+        pane: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        /// The share of the split's length the divider moves. Absent is the usual step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by_fraction: Option<f64>,
+        /// `tab`, `row` or `column`: which splits around the pane are evened out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        equalize: Option<String>,
     },
     PaneSetRect {
         pane: String,
@@ -192,6 +243,7 @@ impl Change {
             Self::PaneFocus { .. } => Verb::PaneFocus,
             Self::PaneMove { .. } => Verb::PaneMove,
             Self::PaneSetRect { .. } => Verb::PaneSetRect,
+            Self::PaneResize { .. } => Verb::PaneResize,
             Self::Batch { .. } => Verb::WorkspaceBatch,
         }
     }
@@ -200,6 +252,7 @@ impl Change {
         match self {
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
+            | Self::PaneResize { pane, .. }
             | Self::PaneSetRect { pane, .. } => Some(pane),
             _ => None,
         }
@@ -230,6 +283,7 @@ impl Change {
             | Self::TabUnzoom { tab } => tab.clone(),
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
+            | Self::PaneResize { pane, .. }
             | Self::PaneSetRect { pane, .. } => pane.clone(),
             // Each change's verb with its target, so that one operation name used for two
             // different batches is two different works.

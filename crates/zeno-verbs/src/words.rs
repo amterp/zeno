@@ -80,6 +80,7 @@ words! {
         PaneFocus => "pane.focus",
         PaneMove => "pane.move",
         PaneSetRect => "pane.set_rect",
+        PaneResize => "pane.resize",
         WindowNew => "window.new",
         WindowClose => "window.close",
         WindowFocus => "window.focus",
@@ -290,7 +291,8 @@ impl Detail {
             }),
             Verb::CanvasWrite => Some(Detail::CanvasWritten { revision: revision()? }),
             Verb::WindowNew => Some(Detail::MadeWindow { window: text("window")? }),
-            Verb::TabNew => Some(Detail::MadeTab {
+            // A `pane.move` says a tab only when it made one for the pane.
+            Verb::TabNew | Verb::PaneMove => Some(Detail::MadeTab {
                 tab: text("tab")?,
                 pane: text("pane")?,
                 callsign: text("callsign")?,

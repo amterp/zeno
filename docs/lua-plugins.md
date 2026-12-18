@@ -1379,7 +1379,8 @@ See [the contract](contracts.md), sections 3.2 through 3.5 and 5.3, for the supp
 ### 11.3 Acting
 
 Replaced by [`contracts.md`](contracts.md), sections 4 and 5.4. Section 4.7 covers the workspace
-verbs, including the window sidebar and `zeno.workspace.batch`.
+verbs, including the window sidebar, `zeno.pane.resize`, a tab's `layout` and
+`zeno.workspace.batch`.
 
 ### 11.4 State, timers, publishing
 

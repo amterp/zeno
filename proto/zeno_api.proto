@@ -496,6 +496,8 @@ message WorkspaceRequest {
       WindowTarget window_focus = 22;
       WindowSetFrame window_set_frame = 23;
       PaneSetRect pane_set_rect = 24;
+      // Since 0.15.
+      PaneResize pane_resize = 25;
     }
   }
 
@@ -552,11 +554,36 @@ message WorkspaceRequest {
     optional string scope = 6;
     WorkspaceSnapshot.Bounds rect = 7;
     optional bool minimized = 8;
+    // Since 0.15. The pane to put this one beside, by its id. With `split` this pane goes on
+    // that side of it. Without, the two trade places when one tab holds both, and otherwise this
+    // pane lands to the right of it in its tab. Takes no `tab`, `window`, `new_tab` or floating
+    // option.
+    optional string onto = 9;
+    // Since 0.15. Into a tab of its own, made in the window that shows the pane and left
+    // unfocused. Answered with the tab it made (Answer.made_tab). Takes no other destination.
+    bool new_tab = 10;
+    // Since 0.15. What to call the tab `new_tab` makes.
+    optional string name = 11;
   }
 
   message PaneSetRect {
     string pane = 1;
     WorkspaceSnapshot.Bounds rect = 2;
+  }
+
+  // Since 0.15. Moves a divider of the tiled pane's tab: the nearest one toward `direction`, or
+  // every one `equalize` covers. One of the two is required.
+  message PaneResize {
+    string pane = 1;
+    // "left", "right", "up" or "down": the pane's edge on that side moves that way, and where
+    // the pane has no divider on that side, the one on the far side does.
+    optional string direction = 2;
+    // The share of the split's length the divider moves, above 0 and below 1. Unset is the step
+    // a keyboard resize takes. Only with `direction`.
+    optional float by_fraction = 3;
+    // "tab" evens out every split of the tab, "row" the columns of the row the pane is in, and
+    // "column" the rows of its column.
+    optional string equalize = 4;
   }
 
   message WindowNew {
@@ -967,6 +994,12 @@ message NewPane {
   optional bool minimized = 16;
   // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 17;
+  // Since 0.15. The pane to split, by its id, where `split` alone splits the selected pane of
+  // `tab`. Needs `split`, and takes no `tab` or `window`: the pane says both.
+  optional string beside = 18;
+  // Since 0.15. The share of the split the existing pane keeps, above 0 and below 1. Unset is
+  // half. Needs `split`.
+  optional float ratio = 19;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.

@@ -846,6 +846,8 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 rect: p.and_then(|p| p.rect).map(super::workspace::wire::rect_to_wire),
                 minimized: p.and_then(|p| p.minimized),
                 machine: p.and_then(|_| machine.clone()),
+                beside: p.and_then(|p| p.beside.clone()),
+                ratio_percent: p.and_then(|p| p.ratio_percent).map(u32::from),
             })
         }
         Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => {
@@ -1033,6 +1035,9 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         scope: new.scope,
         rect: new.rect.map(super::workspace::wire::rect_from_wire),
         minimized: new.minimized,
+        beside: new.beside,
+        // A share no percentage holds becomes 0, which the placement's check refuses.
+        ratio_percent: new.ratio_percent.map(|ratio| u8::try_from(ratio).unwrap_or(0)),
     };
     let placed = !placement.is_empty();
     Intent::New {

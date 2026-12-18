@@ -824,6 +824,11 @@ impl Linked {
         })
     }
 
+    /// What the linked machine holding `pane` calls it.
+    pub(crate) fn callsign(&self, pane: &str) -> Option<String> {
+        self.view().machines.values().find_map(|held| held.panes.get(pane)?.callsign.clone())
+    }
+
     /// Where a request about `pane` is carried: the machine holding it, and how to reach it while
     /// a feed of it is taken. `None` when no linked machine holds it.
     pub(crate) fn holding(&self, pane: &str) -> Option<Reaching> {

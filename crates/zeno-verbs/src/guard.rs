@@ -319,6 +319,7 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::PaneFocus
         | Verb::PaneMove
         | Verb::PaneSetRect
+        | Verb::PaneResize
         | Verb::WindowNew
         | Verb::WindowClose
         | Verb::WindowFocus

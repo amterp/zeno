@@ -48,7 +48,7 @@ struct NewPaneWork {
 }
 
 enum Work {
-    Change(Change),
+    Change(Box<Change>),
     New(Box<NewPaneWork>),
 }
 
@@ -140,7 +140,7 @@ pub(super) fn carry(
         shared: Arc::downgrade(shared),
         use_id: use_id.clone(),
         from: by.from.clone(),
-        work: Work::Change(change.clone()),
+        work: Work::Change(Box::new(change.clone())),
         guards: guards.clone(),
         deadline: crate::clock::machine_now() + Duration::from_millis(left_ms),
     };
@@ -316,10 +316,11 @@ fn validate(change: &Change) -> Result<(), Ending> {
                 return Err(refused(Reason::Invalid, "the working directory must be absolute"));
             }
         }
-        Change::PaneMove { pane, tab, window, split, .. } => {
+        Change::PaneMove { pane, tab, window, split, onto, .. } => {
             named("pane", pane)?;
             optional("tab", tab.as_ref())?;
             optional("window", window.as_ref())?;
+            optional("pane", onto.as_ref())?;
             if let Some(split) = split
                 && zeno_core::intent::Side::parse(split).is_none()
             {
@@ -330,6 +331,10 @@ fn validate(change: &Change) -> Result<(), Ending> {
         Change::PaneSetRect { pane, rect } => {
             named("pane", pane)?;
             float::validate_bounds(pane, *rect)?;
+        }
+        Change::PaneResize { pane, direction, by_fraction, equalize } => {
+            named("pane", pane)?;
+            layout::validate_resize(direction.as_deref(), *by_fraction, equalize.as_deref())?;
         }
         Change::PaneFocus { pane } => named("pane", pane)?,
         Change::TabReorder { tab, window, before, after, .. } => {
@@ -408,6 +413,9 @@ fn new_pane_guard(
         return Ok(Some(parent.clone()));
     }
     let placement = &work.placement;
+    if let Some(beside) = &placement.beside {
+        return Ok(Some(beside.clone()));
+    }
     if placement.split.is_some() {
         return float::pane_to_split(shared, state, placement).map(|pane| Some(pane.to_string()));
     }

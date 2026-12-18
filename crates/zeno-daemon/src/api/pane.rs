@@ -66,6 +66,8 @@ fn has_placement(asked: &api::NewPane) -> bool {
         || asked.scope.is_some()
         || asked.rect.is_some()
         || asked.minimized.is_some()
+        || asked.beside.is_some()
+        || asked.ratio.is_some()
 }
 
 /// Makes the pane `asked` for, answering that it did, or answers why it did not.

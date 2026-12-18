@@ -334,13 +334,14 @@ impl Session {
             crate::plugins::workspace::project(workspace, |tab| {
                 self.tab_record(&tab.id)
                     .as_ref()
-                    .map(super::workspace::tab_metadata)
+                    .map(|part| (None, super::workspace::tab_metadata(part)))
                     .into_iter()
                     .chain(tab.regions.iter().filter_map(|region| {
-                        peers
+                        let part = peers
                             .iter()
                             .find(|peer| peer.peer.name == region.daemon)?
-                            .tab_metadata(&tab.id)
+                            .tab_metadata(&tab.id)?;
+                        Some((Some(region.daemon.clone()), part))
                     }))
                     .collect()
             })

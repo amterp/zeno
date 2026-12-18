@@ -224,6 +224,10 @@ the new pane in an existing tab or float it over a tab or window. `tab` takes a 
 pane's id to put the new pane wherever that pane is: in its tab, or over its window with `scope`
 `window`.
 
+Since 0.15, `beside` names the pane a `split` splits, in place of its tab's selected pane, and
+`ratio` is the share of the split that pane keeps, above 0 and below 1 (`pane.new.beside` and
+`pane.new.ratio` in `Features.options`).
+
 Since 0.12, use `show_in_sidebar = false` to leave the pane out of the sidebar. The daemon
 advertises this option as `pane.new.show_in_sidebar`.
 
@@ -733,7 +737,10 @@ floating/tiling options and `PaneSetRect`) with the same guards and operation ID
 `WorkspaceSnapshot.Window.focused_float` records which window-scoped float holds the keyboard. A
 linked daemon forwards workspace requests to the workstation. The workstation keeps membership,
 order, focus, window floats and frames, and asks the daemon that owns the pane or tab to change its
-layout. A disconnected or older link refuses a request it cannot carry. See
+layout. Since 0.15, `PaneResize` moves a tiled pane's divider or evens out its tab, row or column
+(`workspace.change.pane_resize` in `Features.options`), and `PaneMove` takes `onto`, `new_tab` and
+`name` (`workspace.change.pane_move.<field>`). A disconnected or older link refuses a request it
+cannot carry. See
 [Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes and their results.
 
 ## Other machines

@@ -1526,7 +1526,21 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         scope: opts.string("scope")?,
         rect: optional_rect(opts)?,
         minimized: opts.said("minimized")?,
+        beside: opts.string("beside")?,
+        ratio_percent: opts.ratio_percent()?,
     };
+    if placement.beside.is_some() && placement.split.is_none() {
+        return Err(wrong(format!(
+            "{}: `beside` names the pane to split, so say which side with `split`",
+            opts.what
+        )));
+    }
+    if placement.ratio_percent.is_some() && placement.split.is_none() {
+        return Err(wrong(format!(
+            "{}: `ratio` is the share the split pane keeps, so say which side with `split`",
+            opts.what
+        )));
+    }
     Ok(Intent::New {
         machine: opts.string("machine")?,
         run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
@@ -1863,7 +1877,11 @@ fn workspace_change(
             scope: opts.string("scope")?,
             rect: optional_rect(opts)?,
             minimized: opts.said("minimized")?,
+            onto: opts.string("onto")?,
+            new_tab: opts.flag("new_tab")?,
+            name: opts.string("name")?,
         },
+        "pane.resize" => pane_resize(target()?, opts)?,
         "pane.set_rect" => Change::PaneSetRect {
             pane: target()?,
             rect: serde_json::from_value(opts.take("rect").unwrap_or(Json::Null))
@@ -1871,6 +1889,54 @@ fn workspace_change(
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     })
+}
+
+/// `zeno.pane.resize`: a `direction` with an optional `by`, or `equalize`, which is a scope or
+/// `true` for the whole tab.
+fn pane_resize(pane: String, opts: &mut Opts) -> mlua::Result<crate::workspace::Change> {
+    let what = opts.what.clone();
+    let direction = opts.string("direction")?;
+    if let Some(word) = &direction
+        && Side::parse(word).is_none()
+    {
+        return Err(wrong(format!(
+            "{what}: `direction` must be \"left\", \"right\", \"up\" or \"down\", and is \
+             \"{word}\""
+        )));
+    }
+    let by_fraction = match opts.take("by") {
+        None => None,
+        Some(by) => Some(by.as_f64().filter(|by| *by > 0.0 && *by < 1.0).ok_or_else(|| {
+            wrong(format!("{what}: `by` must be a number between 0 and 1, and is {by}"))
+        })?),
+    };
+    let equalize = match opts.take("equalize") {
+        None | Some(Json::Null | Json::Bool(false)) => None,
+        Some(Json::Bool(true)) => Some("tab".to_string()),
+        Some(Json::String(scope)) if matches!(scope.as_str(), "tab" | "row" | "column") => {
+            Some(scope)
+        }
+        Some(other) => {
+            return Err(wrong(format!(
+                "{what}: `equalize` must be true, \"tab\", \"row\" or \"column\", and is {other}"
+            )));
+        }
+    };
+    match (&direction, &equalize) {
+        (Some(_), Some(_)) => {
+            return Err(wrong(format!("{what}: give `direction` or `equalize`, not both")));
+        }
+        (None, None) => {
+            return Err(wrong(format!("{what}: `direction` or `equalize` is required")));
+        }
+        (None, Some(_)) if by_fraction.is_some() => {
+            return Err(wrong(format!(
+                "{what}: `by` says how far `direction` moves a divider, and `equalize` takes none"
+            )));
+        }
+        _ => {}
+    }
+    Ok(crate::workspace::Change::PaneResize { pane, direction, by_fraction, equalize })
 }
 
 fn sidebar_width(opts: &mut Opts) -> mlua::Result<Option<f64>> {
@@ -1898,6 +1964,7 @@ const BATCHABLE: &[&str] = &[
     "tab.unzoom",
     "pane.focus",
     "pane.move",
+    "pane.resize",
     "pane.set_rect",
 ];
 
@@ -1949,6 +2016,12 @@ fn workspace_batch(opts: &mut Opts) -> mlua::Result<crate::workspace::Change> {
                 Opts { what: format!("{what}: change {number} ({verb})"), fields, body: None };
             let change = workspace_change(&verb, target, &mut inner)?;
             inner.done()?;
+            if matches!(change, crate::workspace::Change::PaneMove { new_tab: true, .. }) {
+                return Err(wrong(format!(
+                    "{what}: change {number}: a `pane.move` with `new_tab` makes a tab, so it \
+                     stays a call of its own"
+                )));
+            }
             Ok(change)
         })
         .collect::<mlua::Result<Vec<_>>>()?;

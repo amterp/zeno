@@ -17,7 +17,7 @@ use zeno_verbs::{Detail, Ending, Reason};
 
 use super::layout::{
     Copy, explanation, move_destination, move_pane, move_tree, pane_after_move, parts,
-    repair_departure, tab_parts, tree, window_id, write_parts,
+    repair_departure, swap, tab_parts, tiled_tab, tree, window_id, write_parts,
 };
 use super::{
     NewPaneWork, Owner, PART_WAIT, PaneTarget, Request, Shared, WorkspaceState, local_part, now_ms,
@@ -62,11 +62,44 @@ pub(super) fn parse_scope(scope: Option<&str>) -> Result<Option<FloatScope>, End
 }
 
 pub(super) fn validate_pane_move(change: &Change) -> Result<(), Ending> {
-    let Change::PaneMove { pane, tab, window, split, floating, scope, rect, minimized } = change
+    let Change::PaneMove {
+        pane,
+        tab,
+        window,
+        split,
+        floating,
+        scope,
+        rect,
+        minimized,
+        onto,
+        new_tab,
+        name,
+    } = change
     else {
         unreachable!("validate_pane_move takes PaneMove");
     };
     let parsed_scope = parse_scope(scope.as_deref())?;
+    let floats = floating.is_some() || scope.is_some() || rect.is_some() || minimized.is_some();
+    if *new_tab
+        && (tab.is_some() || window.is_some() || split.is_some() || onto.is_some() || floats)
+    {
+        return Err(refused(
+            Reason::Invalid,
+            "new_tab is a destination of its own, and takes only a name for the tab",
+        ));
+    }
+    if name.is_some() && !new_tab {
+        return Err(refused(Reason::Invalid, "name is for the tab new_tab makes"));
+    }
+    if onto.is_some() && (tab.is_some() || window.is_some() || floats) {
+        return Err(refused(
+            Reason::Invalid,
+            "onto names the pane to go beside, and takes only a split side",
+        ));
+    }
+    if *new_tab || onto.is_some() {
+        return Ok(());
+    }
     if tab.is_none()
         && window.is_none()
         && split.is_none()
@@ -76,7 +109,8 @@ pub(super) fn validate_pane_move(change: &Change) -> Result<(), Ending> {
     {
         return Err(refused(
             Reason::Invalid,
-            "pane.move needs a tab, a window, a split side, or a floating option",
+            "pane.move needs a tab, a window, a split side, a pane to go onto, new_tab, or a \
+             floating option",
         ));
     }
     if parsed_scope.is_some() && *floating != Some(true) {
@@ -156,6 +190,29 @@ pub(super) fn validate_new_pane(work: &NewPaneWork) -> Result<(), Ending> {
     }
     if let Some(rect) = placement.rect {
         validate_bounds("new", rect)?;
+    }
+    if let Some(beside) = &placement.beside {
+        named("pane", beside)?;
+        if placement.split.is_none() {
+            return Err(refused(
+                Reason::Invalid,
+                "beside names the pane to split, so it needs split",
+            ));
+        }
+        if placement.tab.is_some() || placement.window.is_some() {
+            return Err(refused(
+                Reason::Invalid,
+                "beside says which tab and window, so it takes neither",
+            ));
+        }
+    }
+    if let Some(ratio) = placement.ratio_percent {
+        if placement.split.is_none() {
+            return Err(refused(Reason::Invalid, "ratio is a split's, so it needs split"));
+        }
+        if !(1..=99).contains(&ratio) {
+            return Err(refused(Reason::Invalid, "ratio must be above 0 and below 1"));
+        }
     }
     Ok(())
 }
@@ -294,8 +351,19 @@ pub(super) fn move_pane_with_float(
     change: &Change,
     source: PaneTarget,
 ) -> Result<Ending, Ending> {
-    let Change::PaneMove { pane: id, tab, window, split, floating, scope, rect, minimized } =
-        change
+    let Change::PaneMove {
+        pane: id,
+        tab,
+        window,
+        split,
+        floating,
+        scope,
+        rect,
+        minimized,
+        onto,
+        new_tab,
+        name,
+    } = change
     else {
         unreachable!("move_pane_with_float takes PaneMove");
     };
@@ -309,6 +377,21 @@ pub(super) fn move_pane_with_float(
         .float(Some(&source.owner.id), &pane_id)
         .filter(|(_, e)| e.rev >= source.window_float_rev)
         .map(|(w, e)| (w.window_id.clone(), e.bounds, e.minimized, e.rev));
+    if *new_tab {
+        if ws_float.is_some() {
+            return Err(refused(
+                Reason::Invalid,
+                format!(
+                    "pane {pane_id} floats over a window; tile it with floating = false before \
+                     moving it into a tab of its own"
+                ),
+            ));
+        }
+        return super::layout::move_to_new_tab(shared, state, &pane_id, source, name.as_deref());
+    }
+    if let Some(onto) = onto {
+        return move_onto(shared, state, &pane_id, source, onto, split.as_deref(), ws_float);
+    }
 
     match floating {
         Some(true) if parsed_scope == Some(FloatScope::Window) => float_over_window(
@@ -437,21 +520,60 @@ fn move_without_floating_flag(
             format!("pane {pane_id} is not floating; pass floating = true to float it"),
         ));
     }
-    if let Some((wf_win, _, _, rev)) = ws_float {
-        let dest_window = window.or_else(|| tab.is_none().then_some(wf_win.as_str()));
-        let owner = source.owner.id.clone();
-        move_pane(shared, state, pane_id.as_str(), source, (tab, dest_window, split))?;
-        update(shared, |_, state| drop_float_if_present(state, &owner, pane_id, rev)).map_err(
-            |ending| {
-                uncertain(format!(
-                    "pane {pane_id} moved, then its window float entry could not be dropped: {}",
-                    explanation(&ending)
-                ))
-            },
-        )?;
-        return Ok(Ending::done());
+    move_to_tile(shared, state, pane_id, source, (tab, window, split), None, ws_float)
+}
+
+/// Moves a pane to a tile, and forgets the window it floated over when it floated over one.
+/// `beside` is the pane a split goes beside, where the destination tab's selected pane is not it.
+fn move_to_tile(
+    shared: &Shared,
+    state: &WorkspaceState,
+    pane_id: &PaneId,
+    source: PaneTarget,
+    destination: (Option<&str>, Option<&str>, Option<&str>),
+    beside: Option<&PaneId>,
+    ws_float: Option<(WindowName, StateBounds, bool, u64)>,
+) -> Result<Ending, Ending> {
+    let (tab, window, split) = destination;
+    let Some((wf_win, _, _, rev)) = ws_float else {
+        return move_pane(shared, state, pane_id.as_str(), source, destination, beside);
+    };
+    let dest_window = window.or_else(|| tab.is_none().then_some(wf_win.as_str()));
+    let owner = source.owner.id.clone();
+    move_pane(shared, state, pane_id.as_str(), source, (tab, dest_window, split), beside)?;
+    update(shared, |_, state| drop_float_if_present(state, &owner, pane_id, rev)).map_err(
+        |ending| {
+            uncertain(format!(
+                "pane {pane_id} moved, then its window float entry could not be dropped: {}",
+                explanation(&ending)
+            ))
+        },
+    )?;
+    Ok(Ending::done())
+}
+
+/// `pane.move` with `onto`: beside that pane on the `split` side, or with no side, trading
+/// places with it in one tab and landing to its right across tabs.
+fn move_onto(
+    shared: &Shared,
+    state: &WorkspaceState,
+    pane_id: &PaneId,
+    source: PaneTarget,
+    onto: &str,
+    split: Option<&str>,
+    ws_float: Option<(WindowName, StateBounds, bool, u64)>,
+) -> Result<Ending, Ending> {
+    if onto == pane_id.as_str() {
+        return Ok(Ending::done().again());
     }
-    move_pane(shared, state, pane_id.as_str(), source, (tab, window, split))
+    let anchor = PaneId::new(onto);
+    let tab = tiled_tab(state, &anchor, &pane_target(shared, state, onto)?)?;
+    let tiled = ws_float.is_none() && !is_tab_float(&source.part, pane_id.as_str());
+    if split.is_none() && tiled && tab == source.part.tab {
+        return swap(shared, state, &tab, pane_id, &anchor);
+    }
+    let destination = (Some(tab.as_str()), None, Some(split.unwrap_or("right")));
+    move_to_tile(shared, state, pane_id, source, destination, Some(&anchor), ws_float)
 }
 
 fn update_window_float_fields(
@@ -814,7 +936,7 @@ fn unfloat_pane(
         if has_dest {
             let dest_window = window.or_else(|| tab.is_none().then_some(wf_win.as_str()));
             let owner = source.owner.id.clone();
-            move_pane(shared, state, pane_id.as_str(), source, (tab, dest_window, split))?;
+            move_pane(shared, state, pane_id.as_str(), source, (tab, dest_window, split), None)?;
             update(shared, |_, state| drop_float_if_present(state, &owner, pane_id, rev)).map_err(
                 |ending| {
                     uncertain(format!(
@@ -830,7 +952,7 @@ fn unfloat_pane(
     }
 
     if has_dest {
-        return move_pane(shared, state, pane_id.as_str(), source, (tab, window, split));
+        return move_pane(shared, state, pane_id.as_str(), source, (tab, window, split), None);
     }
     if !is_tab_float(&source.part, pane_id.as_str()) {
         return Ok(Ending::done().again());
@@ -1247,19 +1369,31 @@ fn new_tiled_pane(
     owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
-    let target = target_tab_for_new(shared, state, &work.placement)?;
+    let placement = &work.placement;
+    let beside = placement.beside.as_deref().map(PaneId::new);
+    let target = match &beside {
+        Some(beside) => {
+            let named = pane_target(shared, state, beside.as_str())?;
+            TabId::new(tiled_tab(state, beside, &named)?)
+        }
+        None => target_tab_for_new(shared, state, placement)?,
+    };
     let copies = tab_parts(shared, state, target.as_str())?;
     let (parts_vec, _) = parts(&copies);
-    let at = match work.placement.split.as_deref().and_then(Side::parse) {
+    let at = match placement.split.as_deref().and_then(Side::parse) {
         Some(side) => {
-            let anchor = selected_to_split(state, &target)?;
+            let anchor = match beside {
+                Some(beside) => beside,
+                None => selected_to_split(state, &target)?,
+            };
             if !spanning::held(&parts_vec, &anchor) {
                 return Err(refused(
                     Reason::NoPane,
                     format!("tab {target} no longer holds pane {anchor}"),
                 ));
             }
-            Spot::Beside { pane: anchor, side, ratio: None }
+            let ratio = placement.ratio_percent.map(|percent| f32::from(percent) / 100.0);
+            Spot::Beside { pane: anchor, side, ratio }
         }
         None if copies.len() == 1
             && copies[0].owner.id == owner.id

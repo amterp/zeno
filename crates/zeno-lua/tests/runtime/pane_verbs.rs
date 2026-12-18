@@ -712,7 +712,9 @@ end)
 fn float_reads_expose_window_and_tab_floats_and_focused_window_float() {
     use zeno_lua::runtime::{Outcome, Ran};
     use zeno_lua::testing::FixturePane as Pane;
-    use zeno_lua::workspace::{FloatScope, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace};
+    use zeno_lua::workspace::{
+        Axis, FloatScope, Layout, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace,
+    };
 
     let mut bench = Bench::running(
         r"
@@ -732,6 +734,7 @@ zeno.action('inspect', {title = 'Inspect floats'}, function()
       tiled_is_nil = tiled.floating == nil,
       focused_pane = focused and focused.pane or nil,
       focused_scope = focused and focused.floating and focused.floating.scope or nil,
+      layout = zeno.tab.active().layout,
     }
   }
 end)
@@ -824,6 +827,15 @@ end)
                 name: None,
                 color: None,
                 zoomed: Vec::new(),
+                layout: Some(Layout::Split {
+                    axis: Axis::Columns,
+                    ratio: 0.6,
+                    first: Box::new(Layout::Pane {
+                        pane: "id-tiled".into(),
+                        daemon: "local".into(),
+                    }),
+                    second: Box::new(Layout::Pane { pane: "id-far".into(), daemon: "far".into() }),
+                }),
             }],
         }],
         focused_window: Some("window-1".into()),
@@ -877,6 +889,15 @@ end)
             "rect": { "x": 0.05, "y": 0.1, "w": 0.5, "h": 0.6 },
             "minimized": true,
             "order": 0
+        })
+    );
+    assert_eq!(
+        seen["layout"],
+        serde_json::json!({
+            "axis": "columns",
+            "ratio": 0.6,
+            "first": { "pane": "id-tiled", "daemon": "local" },
+            "second": { "pane": "id-far", "daemon": "far" },
         })
     );
     assert_eq!(seen["tiled_is_nil"], true);
@@ -943,6 +964,9 @@ end)
                     height_fraction: 0.5,
                 }),
                 minimized: Some(true),
+                onto: None,
+                new_tab: false,
+                name: None,
             },
             guards: Guards::default(),
         }
@@ -959,6 +983,9 @@ end)
                 scope: None,
                 rect: None,
                 minimized: None,
+                onto: None,
+                new_tab: false,
+                name: None,
             },
             guards: Guards::default(),
         }
@@ -1003,6 +1030,8 @@ end)
                     height_fraction: 0.6,
                 }),
                 minimized: Some(false),
+                beside: None,
+                ratio_percent: None,
             }),
             guards: Guards::default(),
         }
@@ -1027,10 +1056,139 @@ end)
                 scope: None,
                 rect: None,
                 minimized: None,
+                beside: None,
+                ratio_percent: None,
             }),
             guards: Guards::default(),
         }
     );
+}
+
+#[test]
+fn resizes_placed_moves_and_splits_beside_a_pane_submit_typed_intents() {
+    use zeno_lua::host::NewPlacement;
+    use zeno_lua::workspace::Change;
+
+    let mut bench = Bench::running(
+        r"
+zeno.on('pane.opened', function(ev)
+  if ev.pane ~= 'id-birch' then return end
+  zeno.pane.resize('otter', { direction = 'right', by = 0.1 })
+  zeno.pane.resize('otter', { equalize = true })
+  zeno.pane.resize('otter', { equalize = 'row' })
+  zeno.pane.move('otter', { onto = zeno.pane('birch'), split = 'up' })
+  zeno.pane.move('otter', { onto = 'birch' })
+  zeno.pane.move('otter', { new_tab = true, name = 'notes' })
+  zeno.pane.new{ operation = 'beside', beside = 'birch', split = 'right', ratio = 0.7 }
+  zeno.workspace.batch({
+    { 'pane.resize', 'otter', direction = 'left' },
+    { 'pane.resize', 'birch', equalize = 'column' },
+  })
+end)
+",
+    );
+    bench.pane("otter");
+    bench.pane("birch");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let resize = |pane: &str, direction: Option<&str>, by_fraction, equalize: Option<&str>| {
+        Change::PaneResize {
+            pane: pane.into(),
+            direction: direction.map(str::to_string),
+            by_fraction,
+            equalize: equalize.map(str::to_string),
+        }
+    };
+    let moved =
+        |split: Option<&str>, onto: Option<&str>, new_tab, name: Option<&str>| Change::PaneMove {
+            pane: "id-otter".into(),
+            tab: None,
+            window: None,
+            split: split.map(str::to_string),
+            floating: None,
+            scope: None,
+            rect: None,
+            minimized: None,
+            onto: onto.map(str::to_string),
+            new_tab,
+            name: name.map(str::to_string),
+        };
+    let changes: Vec<_> = asked(&bench)
+        .into_iter()
+        .filter_map(|intent| match intent {
+            Intent::Workspace { change, .. } => Some(change),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            resize("id-otter", Some("right"), Some(0.1), None),
+            resize("id-otter", None, None, Some("tab")),
+            resize("id-otter", None, None, Some("row")),
+            moved(Some("up"), Some("id-birch"), false, None),
+            moved(None, Some("id-birch"), false, None),
+            moved(None, None, true, Some("notes")),
+            Change::Batch {
+                changes: vec![
+                    resize("id-otter", Some("left"), None, None),
+                    resize("id-birch", None, None, Some("column")),
+                ],
+            },
+        ]
+    );
+    let placed = asked(&bench).into_iter().find_map(|intent| match intent {
+        Intent::New { placement, .. } => placement,
+        _ => None,
+    });
+    assert_eq!(
+        placed,
+        Some(NewPlacement {
+            split: Some("right".into()),
+            beside: Some("id-birch".into()),
+            ratio_percent: Some(70),
+            ..NewPlacement::default()
+        })
+    );
+}
+
+#[test]
+fn malformed_resizes_and_placements_raise_without_submitting_an_intent() {
+    let mut bench = Bench::running(
+        "local function raised(f, ...) local ok, problem = pcall(f, ...) return tostring(problem) end
+         zeno.action('wrong', { title = 'Wrong' }, function()
+           return table.concat({
+             raised(zeno.pane.resize, 'otter', {}),
+             raised(zeno.pane.resize, 'otter', { direction = 'north' }),
+             raised(zeno.pane.resize, 'otter', { direction = 'left', equalize = true }),
+             raised(zeno.pane.resize, 'otter', { direction = 'left', by = 1 }),
+             raised(zeno.pane.resize, 'otter', { equalize = 'diagonal' }),
+             raised(zeno.pane.resize, 'otter', { equalize = 'row', by = 0.2 }),
+             raised(zeno.pane.new, { beside = 'otter' }),
+             raised(zeno.pane.new, { ratio = 0.5 }),
+             raised(zeno.pane.new, { split = 'right', ratio = 1.5 }),
+             raised(zeno.workspace.batch, { { 'pane.move', 'otter', new_tab = true } }),
+           }, '\\n')
+         end)",
+    );
+    bench.pane("otter");
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let lines: Vec<&str> = outcome.stdout.lines().collect();
+    assert_eq!(lines.len(), 10, "{outcome:?}");
+    for (line, expected) in lines.iter().zip([
+        "`direction` or `equalize` is required",
+        "`direction` must be",
+        "give `direction` or `equalize`, not both",
+        "`by` must be a number between 0 and 1",
+        "`equalize` must be true",
+        "`equalize` takes none",
+        "say which side with `split`",
+        "say which side with `split`",
+        "`ratio` must be a number between 0 and 1",
+        "stays a call of its own",
+    ]) {
+        assert!(line.contains(expected), "{line} lacks {expected}");
+    }
+    assert!(asked(&bench).is_empty());
 }
 
 #[test]

@@ -285,6 +285,7 @@ pub(super) fn tab_metadata(tab: &proto::Tab) -> proto::TabPartMetadata {
         closed: false,
         floating: tab.floating.clone(),
         local_float_revision: tab.local_float_revision,
+        root: tab.root.clone(),
     }
 }
 

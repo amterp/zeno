@@ -1363,6 +1363,10 @@ impl Session {
         })
     }
 
+    pub(crate) fn callsign_of(&self, pane: &str) -> Option<String> {
+        self.panes[self.pane_index(pane)?].record.callsign.clone()
+    }
+
     /// Each pane a tab's zoom hides, with the pane its tab is zoomed on.
     pub(crate) fn zoomed_away(&self) -> Vec<(String, (String, u32))> {
         let mut hidden = Vec::new();

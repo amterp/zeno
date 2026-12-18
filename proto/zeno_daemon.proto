@@ -5522,6 +5522,8 @@ message TabPartMetadata {
   bool closed = 6;
   FloatingPanes floating = 7;
   uint64 local_float_revision = 8;
+  // Since 1.28. The part's tree of tiled panes, as `Tab.root` has it.
+  Node root = 9;
 }
 
 // What a verb's caller expects of one pane, and of one holding, when the verb is carried out
@@ -5599,6 +5601,8 @@ message WorkspaceVerb {
     // checked before any takes effect, and a run of changes to the workspace's own state is
     // written in one commit.
     WorkspaceBatch batch = 26;
+    // Since 1.28.
+    PaneResize pane_resize = 27;
   }
 
   message TabNew {
@@ -5652,11 +5656,28 @@ message WorkspaceVerb {
     optional string scope = 6;
     FloatingBounds rect = 7;
     optional bool minimized = 8;
+    // Since 1.28. The pane to put this one beside: on the `split` side of it, or with no
+    // `split` trading places with it in one tab and landing to its right across tabs.
+    optional string onto = 9;
+    // Since 1.28. Into a tab of its own in the window that shows the pane.
+    bool new_tab = 10;
+    // Since 1.28. What to call the tab `new_tab` makes.
+    optional string name = 11;
   }
 
   message PaneSetRect {
     string pane = 1;
     FloatingBounds rect = 2;
+  }
+
+  // Since 1.28. Moves the divider nearest a tiled pane toward `direction`, or evens out the
+  // splits `equalize` covers ("tab", "row" or "column").
+  message PaneResize {
+    string pane = 1;
+    optional string direction = 2;
+    // The share of the split's length the divider moves. Unset is the usual step.
+    optional float by_fraction = 3;
+    optional string equalize = 4;
   }
 
   message WindowNew {
@@ -5838,6 +5859,10 @@ message VerbTry {
     optional string machine = 15;
     // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
     optional bool show_in_sidebar = 16;
+    // Since 1.28. The pane to split, in place of its tab's selected pane.
+    optional string beside = 17;
+    // Since 1.28. The share of the split the existing pane keeps, as a whole percentage.
+    optional uint32 ratio_percent = 18;
   }
   // A canvas document as a verb carries one, in the verbs' own words.
   message Document {

@@ -21,7 +21,11 @@ fn workstation_with(environment: &[(&str, &str)]) -> Daemon {
 /// Links `remote` to the workstation `local`, returning once both ends have the link up. The
 /// remote daemon can introduce itself before it registers the workstation link, and refuses a
 /// workspace verb asked of it in between.
-fn link_to_workstation(local: &Daemon, remote: &Daemon, near_log: &mut Control) -> Control {
+pub(crate) fn link_to_workstation(
+    local: &Daemon,
+    remote: &Daemon,
+    near_log: &mut Control,
+) -> Control {
     let mut far_log = following(remote);
     let link = crate::linked::link(local, remote, near_log, 1);
     crate::linked::wait_for_links(&mut far_log, 1);
@@ -64,7 +68,7 @@ fn tab(id: &str) -> wire::Tab {
     }
 }
 
-fn window(name: &str, tabs: &[&str]) -> wire::Window {
+pub(crate) fn window(name: &str, tabs: &[&str]) -> wire::Window {
     wire::Window {
         window_id: name.to_string(),
         title: None,
@@ -933,7 +937,7 @@ fn a_window_is_changed_a_part_at_a_time_and_says_when_a_part_is_not_there() {
     assert!(tabs_of(&after, "window-2").is_empty());
 }
 
-fn workspace_verb(
+pub(crate) fn workspace_verb(
     client: &mut Api,
     operation: &str,
     verb: api::workspace_request::change::Request,
@@ -2491,7 +2495,7 @@ return { outcome = r.outcome, reason = r.reason, guard = r.guard }
 }
 
 /// A tab `one` holding two tiles side by side, in the only window.
-fn a_window_with_two_tiles() -> (Daemon, Control) {
+pub(crate) fn a_window_with_two_tiles() -> (Daemon, Control) {
     let daemon = workstation();
     let mut control = daemon.connect();
     make(&mut control, create("pane-of-one", in_new_tab("one")));
@@ -2501,7 +2505,7 @@ fn a_window_with_two_tiles() -> (Daemon, Control) {
 }
 
 /// Runs `changes`, a Lua list of batch changes, awaiting how the batch ended.
-fn batch(control: &mut Control, operation: &str, changes: &str) -> serde_json::Value {
+pub(crate) fn batch(control: &mut Control, operation: &str, changes: &str) -> serde_json::Value {
     eval(
         control,
         &format!(

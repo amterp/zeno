@@ -81,6 +81,9 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
             scope,
             rect,
             minimized,
+            onto,
+            new_tab,
+            name,
         }) => Change::PaneMove {
             pane,
             tab,
@@ -90,9 +93,20 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
             scope,
             rect: rect.map(rect_from_api),
             minimized,
+            onto,
+            new_tab,
+            name,
         },
         Request::PaneSetRect(api::PaneSetRect { pane, rect }) => {
             Change::PaneSetRect { pane, rect: rect.map_or_else(missing_rect, rect_from_api) }
+        }
+        Request::PaneResize(api::PaneResize { pane, direction, by_fraction, equalize }) => {
+            Change::PaneResize {
+                pane,
+                direction,
+                by_fraction: by_fraction.map(f64::from),
+                equalize,
+            }
         }
     }
 }
@@ -137,6 +151,9 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
             scope,
             rect,
             minimized,
+            onto,
+            new_tab,
+            name,
         }) => Change::PaneMove {
             pane,
             tab,
@@ -146,9 +163,20 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
             scope,
             rect: rect.map(rect_from_wire),
             minimized,
+            onto,
+            new_tab,
+            name,
         },
         Request::PaneSetRect(peer::PaneSetRect { pane, rect }) => {
             Change::PaneSetRect { pane, rect: rect.map_or_else(missing_rect, rect_from_wire) }
+        }
+        Request::PaneResize(peer::PaneResize { pane, direction, by_fraction, equalize }) => {
+            Change::PaneResize {
+                pane,
+                direction,
+                by_fraction: by_fraction.map(f64::from),
+                equalize,
+            }
         }
         Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points }) => {
             Change::WindowSetSidebar { window, shown, width_points }
@@ -195,16 +223,38 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
         Change::TabZoom { tab, panes } => Request::TabZoom(peer::TabZoom { tab, panes }),
         Change::TabUnzoom { tab } => Request::TabUnzoom(peer::TabTarget { tab }),
         Change::PaneFocus { pane } => Request::PaneFocus(peer::PaneFocus { pane }),
-        Change::PaneMove { pane, tab, window, split, floating, scope, rect, minimized } => {
-            Request::PaneMove(peer::PaneMove {
+        Change::PaneMove {
+            pane,
+            tab,
+            window,
+            split,
+            floating,
+            scope,
+            rect,
+            minimized,
+            onto,
+            new_tab,
+            name,
+        } => Request::PaneMove(peer::PaneMove {
+            pane,
+            tab,
+            window,
+            split,
+            floating,
+            scope,
+            rect: rect.map(rect_to_wire),
+            minimized,
+            onto,
+            new_tab,
+            name,
+        }),
+        #[expect(clippy::cast_possible_truncation, reason = "fractions are f32 on the wire")]
+        Change::PaneResize { pane, direction, by_fraction, equalize } => {
+            Request::PaneResize(peer::PaneResize {
                 pane,
-                tab,
-                window,
-                split,
-                floating,
-                scope,
-                rect: rect.map(rect_to_wire),
-                minimized,
+                direction,
+                by_fraction: by_fraction.map(|by| by as f32),
+                equalize,
             })
         }
         Change::PaneSetRect { pane, rect } => {
@@ -244,6 +294,53 @@ mod tests {
             ],
         };
         assert_eq!(from_peer(to_peer(&batch)), batch);
+    }
+
+    #[test]
+    fn a_resize_and_a_placed_move_cross_a_link_unchanged() {
+        let changes = [
+            Change::PaneResize {
+                pane: "a".into(),
+                direction: Some("right".into()),
+                by_fraction: Some(0.25),
+                equalize: None,
+            },
+            Change::PaneResize {
+                pane: "a".into(),
+                direction: None,
+                by_fraction: None,
+                equalize: Some("row".into()),
+            },
+            Change::PaneMove {
+                pane: "a".into(),
+                tab: None,
+                window: None,
+                split: Some("left".into()),
+                floating: None,
+                scope: None,
+                rect: None,
+                minimized: None,
+                onto: Some("b".into()),
+                new_tab: false,
+                name: None,
+            },
+            Change::PaneMove {
+                pane: "a".into(),
+                tab: None,
+                window: None,
+                split: None,
+                floating: None,
+                scope: None,
+                rect: None,
+                minimized: None,
+                onto: None,
+                new_tab: true,
+                name: Some("notes".into()),
+            },
+        ];
+        for change in changes {
+            assert_eq!(from_peer(to_peer(&change)), change);
+        }
     }
 
     #[test]

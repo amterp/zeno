@@ -80,6 +80,7 @@ mod subscribing;
 mod support;
 mod telemetry;
 mod terminal;
+mod tiling;
 mod turn;
 mod typing;
 mod unread;
