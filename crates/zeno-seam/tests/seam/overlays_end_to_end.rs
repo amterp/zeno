@@ -259,8 +259,6 @@ extern "C" fn note(bytes: *const u8, len: usize) {
     }
 }
 
-/// A window showing the daemon's one pane, p1, with the guide plugin as the user's `init.lua`
-/// and `plugin_ui` in the config file.
 /// A card on one of a daemon's panes is drawn there after the daemon hands its panes to a
 /// successor, and the panes still take what is typed.
 ///
@@ -303,6 +301,8 @@ fn shown(changed: &OverlaysChanged, wanted: &str) -> bool {
     })
 }
 
+/// A window showing the daemon's one pane, p1, with the guide plugin as the user's `init.lua`
+/// and `plugin_ui` in the config file.
 fn window_with_plugin(plugin_ui: &str) -> (zeno::testing::Turn, Daemon) {
     let turn = zeno::testing::fresh_session();
     CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
