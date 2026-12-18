@@ -14,6 +14,7 @@ const V03: &str = "0.3";
 const V04: &str = "0.4";
 const V05: &str = "0.5";
 const V08: &str = "0.8";
+const V09: &str = "0.9";
 
 struct Item {
     name: &'static str,
@@ -48,6 +49,9 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
     V05 "zeno.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
     V05 "zeno.fs.stat" "(path)" "Read existence, kind, size in bytes and modification time in Unix milliseconds.";
+    V09 "zeno.json" "" "Turn Lua values into JSON text and back, by the rules that carry records and events.";
+    V09 "zeno.json.encode" "(value)" "Return JSON text for a value. A table with only a sequence is an array, `zeno.array({})` an empty one, and any other table an object with string keys; an empty table is `{}`. `nil` and `zeno.null` are `null`, and object keys come out sorted. Raises for a function, a table nested more than 32 deep or holding itself, a table mixing a sequence with named keys, NaN or infinity, text that is not UTF-8, or more than 100000 values or 4 MiB of text.";
+    V09 "zeno.json.decode" "(text)" "Parse JSON text. Returns the value, or nil and a reason naming the line and column. Arrays come back marked with `zeno.array`, whole numbers as integers, `null` in an array as `zeno.null` and in an object as an absent key, and a document that is only `null` as `zeno.null`. Raises when text is not a string.";
     V01 "zeno.after" "(duration, fn)" "Run once after a duration. Returns a cancellable timer.";
     V02 "zeno.at" "(at_ms, fn)" "Run once at a Unix timestamp in milliseconds. Returns a cancellable timer.";
     V02 "zeno.watch_panes" "(kinds, filter, fn)" "Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch.";
@@ -791,6 +795,8 @@ mod tests {
         exported.extend(names(&fs, "zeno.fs."));
         let proc: Table = lua.named_registry_value("reference.proc").unwrap();
         exported.extend(names(&proc, "zeno.proc."));
+        let json: Table = lua.named_registry_value("reference.json").unwrap();
+        exported.extend(names(&json, "zeno.json."));
         exported.extend(names(&zeno.get("pane").unwrap(), "zeno.pane."));
         for namespace in ["canvas", "window", "tab", "workspace"] {
             let name = format!("zeno.{namespace}");

@@ -2010,6 +2010,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set("plugin", plugin)?;
     crate::plugin_io::register_exec(lua, &raw, shared)?;
     crate::plugin_io::register_fs(lua, &raw, shared)?;
+    crate::plugin_json::register(lua, &raw)?;
     crate::plugin_process::register_spawn(lua, &raw, shared)?;
     crate::plugin_process::register_proc(lua, &raw, shared)?;
     crate::workspace::register(lua, &raw, shared)?;

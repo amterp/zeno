@@ -1553,6 +1553,12 @@ converts by these rules:
 - A table with mixed keys, a hole, a key that is neither a string nor an index, a NaN or an
   infinity is an error.
 
+`zeno.json.encode(value)` and `zeno.json.decode(text)` (Lua API 0.9) apply the same rules to JSON
+text, so a plugin can read a command's `--json` output from `zeno.exec` or hand structured state
+to an HTML canvas. `encode` writes object keys in sorted order and raises on a value the rules
+refuse. `decode` returns nil and a reason, with a line and column, for text that is not JSON. A
+document that is only `null` decodes to `zeno.null`, so nil from `decode` always means failure.
+
 ### 5.13 Limits and errors
 
 Two limits are defaults a person can change under `[lua]` in `config.toml`: 16 MiB of memory for

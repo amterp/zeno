@@ -262,6 +262,16 @@ setting it with `durable = true`. Each record or event contains its `value` as J
 `zeno.array{}` for an empty list and `zeno.null` for a null inside a value. Custom events go to
 current subscribers.
 
+`zeno.json.encode` and `zeno.json.decode` turn the same values into JSON text and back, for a
+program's `--json` output or an HTML canvas:
+
+    local ran = zeno.exec({ "gh", "pr", "list", "--json", "number,title" })
+    local prs, err = zeno.json.decode(ran.stdout)
+    if not prs then return { exit = 1, stderr = err } end
+
+`decode` returns nil and a reason for text that is not JSON, and `encode` raises on a value JSON
+cannot hold, such as a function or a table that holds itself.
+
 ## Checking and testing a plugin
 
 `zeno plugin check` and `zeno plugin test` run a plugin's code on this machine, in the
