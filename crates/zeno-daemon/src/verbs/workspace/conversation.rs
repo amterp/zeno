@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use zeno_core::composition::{SavedRegion, SavedTab};
+use zeno_core::composition::{DaemonId, SavedRegion, SavedTab};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, ConversationTarget, making, pane_request};
@@ -10,8 +10,8 @@ use zeno_lua::host::{Guards, Intent, NewPlacement};
 use zeno_verbs::{Detail, Ending, Expect, Reason, UseId};
 
 use super::{
-    NewPaneWork, PART_WAIT, Shared, WorkspaceState, float, layout, now_ms, pane_target, refused,
-    uncertain, update,
+    NewPaneWork, Owner, PART_WAIT, Shared, WindowName, WorkspaceState, float, layout, now_ms,
+    pane_target, refused, uncertain, update,
 };
 use crate::clock::machine_now;
 use crate::messages::NoConversation;
@@ -56,17 +56,21 @@ pub(super) fn open(
     placement: &NewPlacement,
 ) -> Result<Ending, Ending> {
     let target = target(shared, group, true)?;
+    let minimized = placement.minimized == Some(true);
     if let Some(pane) = showing(shared, &target) {
-        return found(shared, state, &pane, hidden);
+        return found(shared, state, &pane, hidden || minimized);
     }
     if hidden {
         return open_hidden(shared, target);
     }
     let mut placement = placement.clone();
     if placement.is_empty() {
+        let window = layout::window_id(state, None)?;
+        if state.window(&window).is_some_and(|record| record.active_tab.is_none()) {
+            return open_in_new_tab(shared, state, &window, target);
+        }
         placement.split = Some("right".to_string());
     }
-    let minimized = placement.minimized == Some(true);
     let work = NewPaneWork { placement, conversation: Some(target), ..Default::default() };
     let made = float::new_pane(shared, state, None, &work)?;
     if let (false, Some(Detail::Made { pane, .. })) = (minimized, &made.detail) {
@@ -191,14 +195,15 @@ fn callsign(shared: &Shared, pane: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Brings forward the pane already showing a conversation, unless it was asked for hidden.
+/// Brings forward the pane already showing a conversation, or with `undisturbed` leaves it and the
+/// keyboard as they are.
 fn found(
     shared: &Shared,
     state: &WorkspaceState,
     pane: &str,
-    hidden: bool,
+    undisturbed: bool,
 ) -> Result<Ending, Ending> {
-    let ending = if hidden {
+    let ending = if undisturbed {
         Ending::done().again()
     } else {
         let shown = show(shared, state, pane)?;
@@ -239,15 +244,41 @@ fn show(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<bool, End
         if state.holder(&tab).is_some() {
             return state.add_region(&tab, &held.owner.id, &id);
         }
-        let region = SavedRegion {
-            daemon: held.owner.id.clone(),
-            pane: Some(id.clone()),
-            keyboard: true,
-            weight: None,
-        };
-        state.add_tab(&window, SavedTab { id: tab.clone(), regions: vec![region] }, false, now_ms())
+        state.add_tab(&window, tab_of(&held.owner.id, &tab, &id), false, now_ms())
     })?;
     Ok(true)
+}
+
+/// A tab as a window keeps it, holding `pane` alone.
+fn tab_of(daemon: &DaemonId, tab: &TabId, pane: &PaneId) -> SavedTab {
+    let region = SavedRegion {
+        daemon: daemon.clone(),
+        pane: Some(pane.clone()),
+        keyboard: true,
+        weight: None,
+    };
+    SavedTab { id: tab.clone(), regions: vec![region] }
+}
+
+/// Makes the pane in a tab of its own, for a window with none to split.
+fn open_in_new_tab(
+    shared: &Shared,
+    state: &WorkspaceState,
+    window: &WindowName,
+    target: ConversationTarget,
+) -> Result<Ending, Ending> {
+    let mut mint = Minter::new(Mint::Drawn);
+    let (tab, pane) = (mint.tab(), mint.pane());
+    let placement = proto::Placement { r#where: Some(making::new_tab(tab.to_string(), false)) };
+    let callsign = create(shared, pane.as_str(), placement, target, None)?;
+    let saved = tab_of(&Owner::local(shared, state).id, &tab, &pane);
+    update(shared, |_, state| state.add_tab(window, saved, true, now_ms())).map_err(|ending| {
+        uncertain(format!(
+            "opened pane {pane} in tab {tab}, then could not place the tab: {}",
+            layout::explanation(&ending)
+        ))
+    })?;
+    Ok(Ending::done().with(Detail::Made { pane: pane.to_string(), callsign }))
 }
 
 fn open_hidden(shared: &Shared, target: ConversationTarget) -> Result<Ending, Ending> {

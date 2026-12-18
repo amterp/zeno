@@ -151,6 +151,26 @@ fn a_conversation_is_placed_as_a_new_pane_is() {
     let minimized = pane(&open(&mut control, "talk", "floating = true, minimized = true"));
     assert_eq!(tab_holding(&mut control, &minimized).tab, "one");
     assert_eq!(focused(&mut control), json!("pane-of-one"), "a minimized pane takes no keys");
+    let again = open(&mut control, "talk", "floating = true, minimized = true");
+    assert_eq!((&again["pane"], &again["already"]), (&json!(minimized), &json!(true)));
+    assert_eq!(focused(&mut control), json!("pane-of-one"), "nor does asking for it again");
+}
+
+#[test]
+fn a_conversation_opened_in_an_empty_window_gets_a_tab() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &[]);
+    let focus = workspace_request::FocusWindow { window_id: "window-1".into() };
+    expect(&mut control, asking(Ask::FocusWindow(focus)), proto::Outcome::Done);
+    group(&mut control, "talk", "'@human'");
+
+    let shown = pane(&open(&mut control, "talk", ""));
+    let tab = tab_holding(&mut control, &shown);
+    assert!(!tab.hidden);
+    let window = get(&mut control).windows.remove(0);
+    assert_eq!(window.tabs.iter().map(|held| &held.id).collect::<Vec<_>>(), [&tab.tab]);
+    assert_eq!(focused(&mut control), json!(shown));
 }
 
 #[test]

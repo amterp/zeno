@@ -569,6 +569,7 @@ paused group, ends `done` with `already`.
 brought forward, and otherwise one is made on the person's machine. It goes to the right of the pane
 the keyboard is in, or where `tab`, `window`, `split`, `floating`, `scope`, `rect` and `minimized`
 say, which mean what they do for `zeno.pane.new`. `hidden = true` makes the pane without showing it.
+With `hidden` or `minimized`, a pane that is already open is left where it is.
 The person has to be in the group. `zeno.msg.close` closes the pane, named by the group or by the
 pane, and leaves the person in the group:
 
