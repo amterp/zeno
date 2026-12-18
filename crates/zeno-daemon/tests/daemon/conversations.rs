@@ -133,6 +133,29 @@ fn a_hidden_conversation_stays_out_of_every_window_until_it_is_opened() {
 }
 
 #[test]
+fn a_minimized_conversation_in_a_hidden_tab_is_shown_restored_and_focused() {
+    let daemon = workstation();
+    let mut control = with_a_window(&daemon);
+    let made = pane(&open(
+        &mut control,
+        "talk",
+        "tab = 'one', floating = true, scope = 'tab', minimized = true",
+    ));
+    let hide = ended(&mut control, "zeno.tab.hide('one', { await = true })");
+    assert_eq!(how(&hide), ("done", ""), "{hide}");
+    assert!(tab_holding(&mut control, &made).hidden);
+
+    let reopened = open(&mut control, "talk", "");
+    assert_eq!(how(&reopened), ("done", ""), "{reopened}");
+    assert_eq!(pane(&reopened), made);
+    let tab = tab_holding(&mut control, &made);
+    assert!(!tab.hidden);
+    let minimized = eval(&mut control, &format!("return zeno.pane('{made}').floating.minimized"));
+    assert_eq!(minimized, json!(false), "minimized conversation should be restored when opened");
+    assert_eq!(focused(&mut control), json!(made));
+}
+
+#[test]
 fn a_conversation_is_placed_as_a_new_pane_is() {
     let daemon = workstation();
     let mut control = with_a_window(&daemon);

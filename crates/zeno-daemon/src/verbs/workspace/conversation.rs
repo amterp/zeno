@@ -256,18 +256,25 @@ fn show_and_focus(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result
             return Err(refused(Reason::Cannot, shown.reason));
         }
     }
-    let fresh = pane_target(shared, state, pane)?;
-    let tab = TabId::new(&fresh.part.tab);
-    float::raise_in_tab(shared, state, pane, &fresh)?;
+    let tab = TabId::new(&held.part.tab);
+    let after_show = |ending: Ending| {
+        uncertain(format!(
+            "showed hidden tab {tab} for conversation pane {pane}, then could not focus it: {}",
+            layout::explanation(&ending)
+        ))
+    };
     update(shared, |_, state| {
-        let added = if state.holder(&tab).is_some() {
-            state.add_region(&tab, &held.owner.id, &id)?
-        } else {
-            state.add_tab(&window, tab_of(&held.owner.id, &tab, &id), true, now_ms())?
-        };
-        let focused = state.focus_tab(&tab, Some((&held.owner.id, &id)), now_ms())?;
-        Ok(added || focused)
-    })?;
+        if state.holder(&tab).is_some() {
+            return state.add_region(&tab, &held.owner.id, &id);
+        }
+        state.add_tab(&window, tab_of(&held.owner.id, &tab, &id), false, now_ms())
+    })
+    .map_err(after_show)?;
+    let state = shared.workspace.now().map_err(|why| after_show(refused(Reason::Cannot, why)))?;
+    let fresh = pane_target(shared, &state, pane).map_err(after_show)?;
+    float::raise_in_tab(shared, &state, pane, &fresh).map_err(after_show)?;
+    update(shared, |_, state| state.focus_tab(&tab, Some((&held.owner.id, &id)), now_ms()))
+        .map_err(after_show)?;
     Ok(true)
 }
 

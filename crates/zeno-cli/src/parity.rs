@@ -2,9 +2,10 @@
 //!
 //! Every user- and agent-facing verb belongs on the daemon's shared-verb layer so the CLI,
 //! `zeno_api.proto`, and Lua stay in parity by construction (`AGENTS.md`, AI-native surface).
-//! These tests fail as soon as a new CLI subcommand, `zeno.api.Request` arm, or distinct
-//! enum/flag-selected operation is added without either live Lua counterparts verified in
-//! `zeno_lua::reference::runtime_symbols()` or an explicit one-line justification below.
+//! These tests are exhaustive over built-in CLI subcommands, `zeno.api.Request` arms, and
+//! `NavigateCanvas.Step` enum values, requiring live Lua counterparts verified in
+//! `zeno_lua::reference::runtime_symbols()` or an explicit one-line justification below, and also
+//! pin selected flag-driven CLI operations.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -296,12 +297,14 @@ const API_ONLY: &[(&str, &str)] = &[
     ),
 ];
 
-/// Flag-selected distinct CLI operations that share a parent subcommand, pinned to their Lua
+/// Selected flag-driven CLI operations that share a parent subcommand, pinned to their Lua
 /// counterpart(s).
 const CLI_FLAG_OPERATIONS: &[(&[&str], &str, &[&str])] = &[
     (&["pane", "reopen"], "list", &["zeno.pane.reopenable"]),
     (&["pane", "hide"], "helpers-of", &["zeno.pane.hide", "zeno.panes"]),
     (&["pane", "show"], "helpers-of", &["zeno.pane.show", "zeno.panes"]),
+    (&["zoom"], "add", &["zeno.tab.zoom"]),
+    (&["zoom"], "remove", &["zeno.tab.zoom"]),
     (&["zoom"], "off", &["zeno.tab.unzoom"]),
 ];
 
