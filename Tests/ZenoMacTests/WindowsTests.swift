@@ -381,7 +381,7 @@ struct WindowsTests {
 
 /// A window that records what reached it.
 @MainActor
-private final class StandIn: ShellWindow {
+final class StandIn: ShellWindow {
   let name: String
   let platformWindow = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled],
