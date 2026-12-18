@@ -194,6 +194,28 @@ struct OverlayHostTests {
     #expect(request.focusedCard.isEmpty)
   }
 
+  @Test("buttons too wide for one row stack inside the card rather than widening it")
+  func wideButtonsStack() throws {
+    let fixture = Fixture()
+    fixture.host.apply(changed(revision: 1, targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    let one = try #require(fixture.asked.last?.measured.first)
+
+    var wide = card()
+    wide.content.actions = ["Close practice window", "Keep practice panes", "Restart"].map {
+      var button = Zeno_OverlayCardButton()
+      button.id = $0.lowercased().replacingOccurrences(of: " ", with: "_")
+      button.label = $0
+      return button
+    }
+    fixture.host.apply(changed(revision: 2, targets: [target()], cards: [wide]))
+    fixture.host.layoutNow()
+    let three = try #require(fixture.asked.last?.measured.first)
+
+    #expect(three.widthPt == Double(OverlayCardContent.width))
+    #expect(three.heightPt > one.heightPt + 20, "the three buttons did not stack")
+  }
+
   @Test("a card beside its target is drawn where the core put it, its arrow on the near edge")
   func theArrow() throws {
     let fixture = Fixture()

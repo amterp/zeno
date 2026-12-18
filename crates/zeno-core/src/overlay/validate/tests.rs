@@ -274,9 +274,11 @@ fn titles_labels_and_ids_are_single_bounded_lines() {
 
 #[test]
 fn actions_and_choices_are_bounded_distinct_and_recommend_at_most_one() {
-    let mut three = guide_step();
-    three.card.as_mut().unwrap().actions.push(DraftButton { id: "x".into(), label: "X".into() });
-    assert_invalid(&three, "at most 2 actions");
+    let mut five = guide_step();
+    for id in ["x", "y", "z"] {
+        five.card.as_mut().unwrap().actions.push(DraftButton { id: id.into(), label: id.into() });
+    }
+    assert_invalid(&five, "at most 4 actions");
     let mut twice = guide_step();
     twice.card.as_mut().unwrap().actions[1].id = "pause".into();
     assert_invalid(&twice, "repeats the id \"pause\"");

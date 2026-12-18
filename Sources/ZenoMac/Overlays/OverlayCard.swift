@@ -215,18 +215,30 @@ struct OverlayCardContent: View {
   @ViewBuilder private var buttons: some View {
     let shown = model.answerable ? model.actions : []
     if !shown.isEmpty || model.hostAction != nil {
-      HStack(spacing: 6) {
-        Spacer(minLength: 0)
-        ForEach(shown, id: \.id) { button in
-          Button(button.label) { actions.button(button.id) }
-            .focusable(model.entered)
+      // A card holds up to four buttons, whose labels can be wider together than the card: they
+      // stack, right-aligned, rather than being cut short.
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) {
+          Spacer(minLength: 0)
+          buttonList(shown)
         }
-        if let host = model.hostAction {
-          Button(host, action: actions.host)
-            .focusable(model.entered)
+        VStack(alignment: .trailing, spacing: 4) {
+          buttonList(shown)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
       }
       .controlSize(.small)
+    }
+  }
+
+  @ViewBuilder private func buttonList(_ shown: [Zeno_OverlayCardButton]) -> some View {
+    ForEach(shown, id: \.id) { button in
+      Button(button.label) { actions.button(button.id) }
+        .focusable(model.entered)
+    }
+    if let host = model.hostAction {
+      Button(host, action: actions.host)
+        .focusable(model.entered)
     }
   }
 }
