@@ -456,8 +456,8 @@ pane as a record, an id or a callsign:
 | `zeno.pane.hide(pane, {...})`, `zeno.pane.show(pane, {...})` | Hides it in a tab of its own with its agent running, and shows that tab again. | |
 | `zeno.pane.restart(pane, {...})` | Ends its agent and starts it again in its session. | `env` |
 | `zeno.pane.send(pane, {...})` | Types text, then keys, then Return, into any terminal pane at once. | `text`, `keys`, `enter`, `append`, `confirm`, `force` |
-| `zeno.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `title`, `name`, `beside`, `side`, `ratio` |
-| `zeno.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `title` |
+| `zeno.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `url`, `image_type`, `title`, `name`, `beside`, `side`, `ratio` |
+| `zeno.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `url`, `image_type`, `title` |
 
 In `zeno.pane.new`, `tab` is a tab's id, or a pane's id for wherever that pane is: its tab, or its
 window with `scope = "window"`. So `tab = ctx.pane.pane` opens one where the handler's own pane is.
@@ -473,11 +473,20 @@ shell line `run` would give:
 
 An intent that ended `done` says what the verb made: `pane` and `callsign` for a new pane or
 canvas, `revision` for a canvas opened or written, and `program`, `killed` and `typed` for a
-restart. A canvas's `kind` is `"markdown"` or `"html"`: a plugin writes text, and makes no
-image or URL canvas, though `zeno.canvas.read` reads one, with `kind` `"image"` or `"url"`.
-With `beside` the
-canvas splits that pane, to the right unless `side` says otherwise, and without it the canvas gets
-a tab of its own.
+restart. With `beside` the canvas splits that pane, to the right unless `side` says otherwise, and
+without it the canvas gets a tab of its own.
+
+A canvas's `kind` is `"markdown"` or `"html"`, with the text in `body`. Since Lua API 0.10 it can
+also be `"image"`, with the file's bytes in `body` and its media type in `image_type`, or `"url"`,
+with the page's address in `url` and no `body`:
+
+    zeno.canvas.open{ operation = "preview", kind = "url", url = "http://localhost:5173" }
+
+`zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)` and `zeno.canvas.forward(pane)` move a URL
+canvas's page, as `zeno canvas reload`, `back` and `forward` do. `zeno.open_url(url)` opens a page
+in your browser, as `zeno open` does. These four go through the attached Zeno window and take no
+operation and no guards. Each returns true once the window is told, or nil and a reason. The Lua API
+reference lists the reasons under each function.
 
 Use `pane:type` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
 never types over a draft or into a dialog. Use `zeno.pane.send` for everything else: a command in a

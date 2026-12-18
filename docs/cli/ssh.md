@@ -116,6 +116,11 @@ forward for these loopback links. Program requests still follow `open_urls` and 
 open rate limits. Zeno supplies `zeno-open` when the remote login environment leaves
 `BROWSER` unset.
 
+A plugin's `zeno.open_url` and an API client's `api.open_url` on an SSH machine forward these links
+too. A program has no pane for the forward to close with, so it stays until the machine detaches or
+you run `zeno forward remove`. Programs asking for the same port share one forward. It is separate
+from a pane's forward of that port.
+
 ## Drop files or folders on a pane
 
 Dropping files or folders from the Finder on a pane types their paths into it, separated by

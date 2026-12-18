@@ -556,8 +556,10 @@ a program may set your clipboard, which is how `tmux`, `vim` and an agent over s
 that would hand any process in a pane whatever you copied last.
 
 `open_urls` defaults to `"allow"`. Setting it to `"deny"` refuses `zeno open` requests, including
-from attached SSH machines, and new URL documents from `zeno canvas open` or `write`. Zeno sends the
-setting to attached daemons speaking protocol 1.25 or later, which enforce it on their public API.
+from attached SSH machines, and new URL documents from `zeno canvas open` or `write`. It also refuses
+a plugin's `zeno.open_url` and URL canvases, and the same requests from API clients. Zeno sends the
+setting to attached daemons speaking protocol 1.25 or later, which enforce it on plugins and their
+public API.
 A cmd-click on a custom URL rule obeys the setting because the rule builds its destination from a
 template. Clicking a URL printed in the terminal opens the address you clicked. Existing URL
 canvases follow `canvas_policy` when loading pages.

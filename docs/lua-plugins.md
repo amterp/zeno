@@ -658,6 +658,60 @@ than the plugin's memory (`memory_mib`) holds, and `no_answer` when the window d
 time. An offline plugin test has no window, so the call returns
 `nil, "needs_window"` there.
 
+## URL and image canvases, and opening a page
+
+Since Lua API 0.10, `zeno.canvas.open` and `zeno.canvas.write` take two more kinds of document:
+
+```lua
+zeno.canvas.open{ operation = "preview", kind = "url", url = "http://localhost:5173", beside = "sage" }
+
+local chart = zeno.fs.read("/tmp/chart.png")
+if chart then
+  zeno.canvas.write("otter", { kind = "image", body = chart.content, image_type = "image/png" })
+end
+```
+
+`kind = "url"` takes `url`, an `http://` or `https://` address, and no `body`. `kind = "image"`
+takes the file's bytes as `body`, and `image_type`: `image/png`, `image/jpeg`, `image/gif`,
+`image/webp` or `image/svg+xml`. A field that does not go with the kind, or a missing or unknown
+`image_type`, raises an error. Image bytes count toward the 4 MiB a call's options may hold.
+
+The intent ends `policy` for a URL when `open_urls` is `"deny"`, and `invalid` for a URL a canvas
+does not load or for bytes that are not the image type they claim. Either kind ends `peer_too_old`
+when the canvas belongs on a linked daemon older than protocol 1.28.
+
+`zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)` and `zeno.canvas.forward(pane)` move the page
+of a URL canvas on this machine or a linked one. `zeno.open_url(url)` opens a page in the person's
+browser, and the window shows a notice naming the plugin.
+
+```lua
+local opened, reason = zeno.open_url("http://localhost:8080/report")
+if not opened then zeno.log.warn("report_not_opened", { reason = reason }) end
+```
+
+All four return `true` once the window has been told, without waiting for the page to load, or
+`nil, reason`. Each waits up to 10 seconds for the window, so call them from a handler that can
+wait.
+
+| Reason | From a canvas step | From `zeno.open_url` |
+|---|---|---|
+| `no_pane` | no such pane | |
+| `cannot` | the pane is not a URL canvas, or `canvas_policy` keeps its page from loading | the `localhost` port could not be forwarded |
+| `invalid` | | the URL is not one `zeno open` accepts |
+| `policy` | | `open_urls` is `"deny"` |
+| `rate_limited` | | more than 4 pages in 10 seconds from this plugin, or 8 from every program together |
+| `needs_window` | no Zeno window is attached to the canvas's daemon, or only one too old to do it | the same, for the plugin's daemon |
+| `unreachable` | the link to the canvas's machine is down, or the window's connection failed | the window's connection failed |
+| `peer_too_old` | the canvas's daemon is older than protocol 1.28 | |
+| `no_answer` | the window did not answer, so the page may have moved | the window did not answer, so the page may have opened |
+
+In `zeno.open_url`, `localhost`, `127.0.0.1` and `[::1]` mean the machine the plugin runs on. On an
+SSH machine the window forwards the port first, as [`docs/cli/ssh.md`](cli/ssh.md) describes.
+
+In an offline plugin test, give `t.pane` the fixture `canvas = { kind = "url" }` and read the steps
+asked for with `t.canvas_steps()`, as `{ pane, step }` records. `t.opened_urls()` reads the URLs
+opened. Both are in order.
+
 ## 6. Observations and intents
 
 ### 6.1 Observations
@@ -1577,6 +1631,8 @@ end)
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings. |
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.canvas_events()` | Read the canvas events the plugin emitted, in order. |
+| `t.canvas_steps()` | Read the steps `zeno.canvas.reload`, `back` and `forward` asked for, in order, as `{ pane, step }`. |
+| `t.opened_urls()` | Read the URLs `zeno.open_url` opened, in order. A refused URL is left out. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered`. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |

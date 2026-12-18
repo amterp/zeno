@@ -478,7 +478,8 @@ unnamed call is a new use each time, and would make a second pane after a reload
 | color | `color` | a terminal hue or `#rrggbb`. Absent takes the color away |
 | quiet | `quiet` | true or false |
 | restart | `env` | variables set for the agent it starts again |
-| canvas_open, canvas_write | `kind`, `body`, `title` | the document: `markdown` or `html`, its text, and the title in the pane's header. A plugin writes text; an image is written through the API or the CLI |
+| canvas_open, canvas_write | `kind`, `body`, `title` | the document: `markdown`, `html`, `image` or `url`, its text or an image's bytes, and the title in the pane's header |
+| canvas_open, canvas_write | `image_type`, `url` | an image's media type, and the address a `url` canvas shows in place of a `body` |
 | canvas_open | `name` | the pane's name |
 | canvas_open | `beside`, `side`, `ratio` | the pane it splits, the side it goes on (`right` when not said), and the share of the split that pane keeps. Absent `beside` is a tab of its own. `expect` and `unless` are checked against `beside` |
 
@@ -1330,6 +1331,10 @@ and one that gives two raises an error. Its reasons are `no_pane`, `invalid` for
 terminal, `cannot` when no turn has started, a search matches too much or the result does not fit
 the plugin's memory, `unreachable` and `peer_too_old`.
 
+`zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)`, `zeno.canvas.forward(pane)` and
+`zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and
+returns true, or nil and a reason. `no_answer` means the window may have done it
+([`lua-plugins.md`](lua-plugins.md#url-and-image-canvases-and-opening-a-page) lists the reasons).
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's

@@ -500,6 +500,31 @@ UNAVAILABLE. A window that cannot take the picture, because the canvas is hidden
 is refused with its reason. A request naming a pane on another machine is carried to the daemon
 running it. Welcome advertises `pane.screenshot_canvas`.
 
+### pane.navigate_canvas
+
+Since 0.15. Moves the page of a URL canvas: `STEP_RELOAD`, `STEP_BACK` or `STEP_FORWARD`. DONE means
+the Zeno window drawing the canvas was told. It does not wait for the page, and going back with no
+earlier page is also DONE. Any other kind of pane is refused INVALID, a missing one NOT_FOUND, and a
+canvas with no attached window, or only one older than daemon protocol 1.28, NEEDS_WINDOW. When the
+window does not say within 10 seconds what it did, the answer is UNKNOWN, since the page may have
+moved. A request naming a pane on another machine is carried to the daemon running it. Welcome
+advertises `pane.navigate_canvas`.
+
+### api.open_url
+
+Since 0.15. Opens an `http://` or `https://` page in the person's browser, through the Zeno window
+attached to this daemon. The window shows a notice with the client name from your Hello. DONE means
+the window has asked the browser for the page.
+
+The refusals are INVALID for a URL `zeno open` would not accept, POLICY when `open_urls` is
+`"deny"`, NEEDS_WINDOW with no current window attached, and LIMIT past 4 pages in 10 seconds from
+one client name or 8 from every program together. No reason repeats the URL. UNKNOWN means the
+window did not answer within 10 seconds, so the page may have opened.
+
+A loopback host means the machine this daemon runs on. Over SSH the window forwards the port first
+(`zeno docs ssh`). The request is never carried to another machine's daemon: connect to the daemon
+whose `localhost` you mean. Welcome advertises `api.open_url`.
+
 ### workspace.get
 
 Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, described under

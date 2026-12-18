@@ -217,7 +217,8 @@ zeno canvas forward --pane otter
 The URL is checked as `zeno open` checks one: `http` or `https`, at most 8192 bytes, and no
 user name or password in it. `reload`, `back` and `forward` step the one URL canvas the calling
 pane opened, or the one `--pane` names, and are refused for any other pane. All of these need a
-window, since the window holds the settings that decide whether a URL may load.
+window, since the window holds the settings that decide whether a URL may load. A plugin does the
+same with `kind = "url"` and `zeno.canvas.reload`, `back` and `forward` (`zeno docs plugins`).
 
 A strip above the page has Back, Forward, Reload (Stop while the page loads), the address, and
 Open in Browser. Links load in the canvas. A link that asks for a new tab or window loads in the
@@ -262,9 +263,9 @@ same.
 
 **Settings.** A URL canvas loads only under `canvas_policy = "unrestricted"`. Under `"offline"` or
 `"no-scripts"`, `open` and `write` refuse a URL, and a URL canvas already open shows a page saying
-which setting refused it. `open_urls = "deny"` refuses new URL documents from `open` and `write` and
-from the public API on daemons speaking protocol 1.25 or later. Existing URL canvases can still
-navigate under `canvas_policy = "unrestricted"`.
+which setting refused it. `open_urls = "deny"` refuses new URL documents from `open` and `write`, and
+from plugins and the public API on daemons speaking protocol 1.25 or later. Existing URL canvases can
+still navigate under `canvas_policy = "unrestricted"`.
 
 **A page on an SSH machine.** For a URL canvas whose pane is on an SSH machine, `localhost`,
 `127.0.0.1` and `[::1]` mean that machine. Zeno forwards the port to the Mac and loads the

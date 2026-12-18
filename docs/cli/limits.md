@@ -30,9 +30,9 @@ A URL canvas shows a web page and navigates like one, with a strip of Back, Forw
 the address, and it keeps cookies between runs. It is not a browser: no bookmarks, history list,
 password manager, extensions, tabs or downloads. Its page has no `window.zeno`. On an SSH
 machine, Zeno forwards the page's own `localhost` port, and not a second port the page fetches
-from. `open_urls = "deny"` refuses URLs given to `zeno canvas open` and `write` and to the public
-API on daemons speaking protocol 1.25 or later. The pane's row in the agent list
-shows the title the canvas was given, not the page's own. The strip, the forwarding line and a
+from. `open_urls = "deny"` refuses URLs given to `zeno canvas open` and `write`, and those from
+plugins and the public API on daemons speaking protocol 1.25 or later. The pane's row in the agent
+list shows the title the canvas was given, not the page's own. The strip, the forwarding line and a
 person's clicks in a page were not run in a real window by the suite: its tests load pages in a
 web view with no window, against a listener on 127.0.0.1.
 
@@ -85,6 +85,14 @@ tokens are not written to disk. Because `$ZENO_PANE` is caller-supplied on the c
 treat the displayed URL origin as the primary cue rather than assuming pane attribution is
 cryptographically authenticated. Set `open_urls = "deny"` in `config.toml` to refuse all `zeno
 open` requests (including those from attached SSH machines).
+
+A plugin's `zeno.open_url` and an API client's `api.open_url` follow the same rules. The rate limit
+counts each plugin or client name in place of a pane, and the notice shows that name. An API client
+chooses its own name, so the notice does not prove who asked. From an SSH machine, every program
+asking for a port shares one forward, which stays open until the machine detaches or somebody runs
+`zeno forward remove`. These programs have no pane whose listeners Zeno could check, so `localhost`
+reaches a server on 127.0.0.1; for one listening only on `::1`, write `[::1]`. A forward that takes
+longer than 10 seconds to make is reported as `no_answer`, and the page may still open.
 
 ## What packages and attached SSH machines are trusted to do
 
