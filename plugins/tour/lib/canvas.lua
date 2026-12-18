@@ -1,0 +1,108 @@
+-- The page the tour's demo agent opens as an HTML canvas. Its slider works on its own; its reply
+-- button runs `tour.canvas_reply` through `window.zeno`, which a page has only under
+-- `canvas_policy = "unrestricted"`, so under any other policy the page says to use Skip instead.
+
+local M = {}
+
+M.title = "Auth Refresh Audit"
+
+local template = [=[<!doctype html>
+<html><head><meta charset="utf-8"><title>Auth Refresh Audit</title>
+<style>
+:root { color-scheme: light dark; --fg: #1d1f23; --dim: #646b78; --bg: #fff; --card: #f1f2f5;
+  --accent: #4f46e5; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e8ec; --dim: #9aa1ad; --bg: #17191e;
+  --card: #23262d; --accent: #8b8ff8; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; } }
+body { margin: 0; padding: 16px; font: 13px/1.45 -apple-system, system-ui, sans-serif;
+  background: var(--bg); color: var(--fg); }
+h1 { font-size: 16px; margin: 0 0 2px; }
+.sub { margin: 0 0 12px; color: var(--dim); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stat { background: var(--card); border-radius: 8px; padding: 8px; }
+.stat b { display: block; font-size: 18px; }
+.stat span { color: var(--dim); font-size: 11px; }
+label { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.meter { height: 8px; border-radius: 4px; background: var(--card); overflow: hidden;
+  margin: 10px 0 4px; }
+.meter i { display: block; height: 100%; width: 25%; background: var(--ok);
+  transition: width .2s, background .2s; }
+.dim { color: var(--dim); font-size: 12px; }
+button { margin-top: 14px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: var(--accent); color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+#note { margin-top: 8px; min-height: 1.4em; }
+</style></head><body>
+<h1>Auth Refresh Audit</h1>
+<p class="sub">Findings from __AGENT__'s offline demo review</p>
+<div class="stats">
+  <div class="stat"><b>14</b><span>Callers</span></div>
+  <div class="stat"><b>0</b><span>Regressions</span></div>
+  <div class="stat"><b id="ttl-stat">12h</b><span id="risk-stat">Low risk</span></div>
+</div>
+<label for="ttl">Token TTL <span id="ttl-out">12h</span></label>
+<input id="ttl" type="range" min="4" max="48" step="4" value="12">
+<div class="meter"><i id="bar"></i></div>
+<div id="risk" class="dim"></div>
+<button id="reply" type="button">Reply 12h TTL to __AGENT__</button>
+<div id="note" class="dim"></div>
+<noscript><p class="dim">Scripts are off for canvases here, so this page cannot change.
+Use Skip on the tour card to go on.</p></noscript>
+<script>
+(() => {
+  const agent = "__AGENT_ID__";
+  const name = "__AGENT__";
+  const $ = (id) => document.getElementById(id);
+  const levels = [
+    [12, "Low risk", "var(--ok)", "A stolen refresh token stops working within half a day."],
+    [24, "Medium risk", "var(--warn)", "A stolen refresh token keeps working for up to a day."],
+    [48, "High risk", "var(--bad)", "A stolen refresh token keeps working for up to two days."],
+  ];
+  const bridge = window.zeno;
+  function hours() { return Number($("ttl").value); }
+  function update() {
+    const h = hours();
+    const [, label, color, detail] = levels.find(([max]) => h <= max);
+    $("ttl-out").textContent = h + "h";
+    $("ttl-stat").textContent = h + "h";
+    $("risk-stat").textContent = label;
+    $("bar").style.width = Math.round((h / 48) * 100) + "%";
+    $("bar").style.background = color;
+    $("risk").textContent = detail;
+    if (!$("reply").disabled) $("reply").textContent = "Reply " + h + "h TTL to " + name;
+  }
+  $("ttl").addEventListener("input", update);
+  $("reply").addEventListener("click", async () => {
+    if (!bridge) return;
+    const h = hours();
+    $("reply").disabled = true;
+    $("note").textContent = "Sending...";
+    try {
+      await bridge.action("tour.canvas_reply", { pane: agent, args: { ttl_hours: h } });
+      $("reply").textContent = "Sent " + h + "h TTL to " + name;
+      $("note").textContent = "";
+    } catch (error) {
+      $("reply").disabled = false;
+      $("note").textContent = (error && error.message) || String(error);
+    }
+  });
+  if (!bridge) {
+    $("reply").disabled = true;
+    $("note").textContent = "This canvas cannot reach Zeno under the current canvas_policy, "
+      + "so the reply cannot be sent. The slider still works. Use Skip on the tour card.";
+  }
+  update();
+})();
+</script>
+</body></html>
+]=]
+
+-- `agent` is the demo agent's pane, whose id and callsign Zeno minted, so neither holds anything
+-- that needs escaping in HTML or JavaScript; anything else is refused rather than escaped.
+function M.page(agent)
+  local id, callsign = tostring(agent.id or ""), tostring(agent.callsign or "")
+  if not id:match("^[%w_-]+$") or not callsign:match("^[%w_-]+$") then return nil end
+  return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign))
+end
+
+return M

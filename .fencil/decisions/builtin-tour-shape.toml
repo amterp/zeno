@@ -1,0 +1,14 @@
+id = "builtin-tour-shape"
+question = "What does the built-in tour walk a person through, and how does it show agents with nothing to install and no network?"
+tags = ["plugins", "tour", "overlays"]
+paths = ["plugins/tour", "crates/zeno-core/src/overlay/validate.rs"]
+
+[[revisions]]
+id = "cdbzoljl"
+date = 2026-12-18
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Ten steps in three acts in a practice window: the workspace (split, find a pane in the sidebar, zoom, omni bar and floating), Zeno built for AI agents (an agent's states, a hidden quiet helper and messages, an HTML canvas, a question answered from the banner), and Zeno built to be programmed (the tour as a Lua plugin with a live spotlight toggle, and an optional snippet that decorates a pane). The second act runs offline: the demo agent and helper are POSIX sh scripts the tour writes to ~/.zeno/tour/, reporting their states with OSC 7501. Because a plugin cannot type into a plain shell (pane:type is refused with no_agent), the demo agent runs in a new pane that takes the place of the person's second practice pane, as a background job of that pane's shell, so the pane shows the states it reports rather than `working` for a running command. The tour cues its scenes through a file the agent polls, and closes the helper, canvas, tracked question, badge and demo agent whenever it leaves the step that made them, pauses or closes the window. Overlay cards take up to four buttons, which the tour's steps need (Back, Continue, Replay, Pause), and the Mac card stacks buttons that do not fit one row."
+why = "The steps follow the v3 copy and the canvas mock the owner approved through the orchestrating agent on 2026-12-17. Every demo uses the primitives a real agent uses (pane.new with helper_of, zeno.post with track_reply, canvas.open with window.zeno, pane:decorate), so the tour shows what Zeno does rather than a picture of it, and needs no API key or network. A foreground script was rejected: Zeno shows a running command as `working`, which hides the idle and done states the step is about. The mock's buttons that resize the split between the two panes were left out: no Lua or canvas primitive resizes a tiled split (core.resize_* are core actions, which a canvas and a plugin cannot run), and adding one is a new public interface. Two buttons per card had been a limit nobody weighed against a walkthrough; four still fit the 300 pt card, and wider labels stack."

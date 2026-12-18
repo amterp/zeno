@@ -83,8 +83,12 @@ t.case("closing the practice pane offers recovery and rebinds on continue here",
   t.close(first)
   t.overlay_feedback("guide", { signal = "ended", reason = "target_gone" })
   local recovery = t.overlays()[1]
-  t.eq(recovery.spec.card.title, "Pick up where you left off")
+  t.eq(recovery.spec.card.title, "Practice pane closed")
   t.eq(recovery.spec.tab, t.null)
+  t.eq(recovery.spec.card.actions, {
+    { id = "begin", label = "Continue here" },
+    { id = "close_window", label = "Close practice window" },
+  })
 
   -- Continue here rebinds to the currently focused tile in the practice window.
   t.workspace { focused_window = "window-2", focused_pane = second }
@@ -97,11 +101,14 @@ t.case("closing the practice pane offers recovery and rebinds on continue here",
   t.overlay_action("guide", "pause")
   t.close(second)
   resume_ok()
-  t.eq(t.overlays()[1].spec.card.title, "Pick up where you left off")
+  t.eq(t.overlays()[1].spec.card.title, "Practice pane closed")
 
-  -- Leave tour removes the card and deletes saved state.
-  t.overlay_action("guide", "leave")
+  -- Close practice window closes the practice tab with its panes and deletes saved state.
+  t.overlay_action("guide", "close_window")
   t.eq(#t.overlays(), 0)
+  local closed = t.expect_intent { intent = "tab.close" }
+  t.eq(closed.tab, "tab-practice")
+  t.expect_no_intent()
   t.eq(t.run_action("resume", {}, { interactive = true }).exit, 1)
 end)
 
@@ -204,7 +211,7 @@ t.case("discarded practice window offers start over on start and resume", functi
   t.finish(asked, "done", { window = "window-3" })
   t.eq(t.resumed().exit, 0)
   t.eq(t.overlays()[1].spec.window, "window-3")
-  t.eq(t.overlays()[1].spec.card.title, "Make this window your own")
+  t.eq(t.overlays()[1].spec.card.title, "Welcome to Zeno")
 
   -- Resume when window.focus is refused offers Start over or Leave tour.
   t.overlay_feedback("guide", { signal = "dismissed" })
@@ -258,7 +265,7 @@ t.case("reused window name after discarding practice window never targets work w
   local asked = t.expect_intent { intent = "window.new" }
   t.finish(asked, "done", { window = "window-2" })
   t.eq(t.resumed().exit, 0)
-  t.eq(t.overlays()[1].spec.card.title, "Make this window your own")
+  t.eq(t.overlays()[1].spec.card.title, "Welcome to Zeno")
 
   -- Practice window-2 closes and is discarded; a work window reuses window-2 with a different tab.
   t.window_closed("window-2")

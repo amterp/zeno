@@ -38,21 +38,21 @@ fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
     let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
     bring_forward(&practice);
 
-    let welcome = until_cards(&practice, |cards| has(cards, "Make this window your own"));
+    let welcome = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
     show(&practice, &welcome);
-    let begin = card(&welcome, "Make this window your own");
+    let begin = card(&welcome, "Welcome to Zeno");
     assert_ok(&press(&practice, &welcome, begin, "begin"));
 
     // Bound to the pane the person was on, which the plugin names by the daemon's identity and
     // the window by its alias: a card whose anchor stayed untranslated would have no target here.
-    let split = until_cards(&practice, |cards| has(cards, "1/7  Split your workspace"));
+    let split = until_cards(&practice, |cards| has(cards, "1/10  Split your workspace"));
     let target = split.targets.first().expect("the step is anchored to a pane");
     assert_eq!(target.daemon_id, "local", "{target:?}");
     assert_eq!(target.pane_id, pane, "{target:?}");
     show(&practice, &split);
 
     assert_made(&gesture(&practice, "i1", &pane));
-    until_cards(&practice, |cards| has(cards, "2/7  Find your pane"));
+    until_cards(&practice, |cards| has(cards, "2/10  Find panes in the sidebar"));
 
     // Closing the practice window pauses the tour, which lets its card go: Toggle Tour Spotlight
     // has a card to change only while the tour shows one.
@@ -84,7 +84,63 @@ fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
     // The pause kept the tour's progress: resuming picks up at the step the split reached.
     let resumed = run_in(&practice, "tour.resume");
     assert!(matches!(resumed.payload, Some(response::Payload::Ok(_))), "{resumed:?}");
-    until_cards(&practice, |cards| has(cards, "2/7  Find your pane"));
+    until_cards(&practice, |cards| has(cards, "2/10  Find panes in the sidebar"));
+}
+
+#[test]
+fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_cleanly() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    open_first_window(&daemon);
+
+    let started = run_in("window-1", "tour.start");
+    assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
+    let practice = until_some("the shell to be asked for the practice window", asked_to_open);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, &practice),
+        ..OpenWindow::default()
+    }))));
+    until_some("the practice window to show a pane", || keyboard_in(&practice));
+    bring_forward(&practice);
+
+    let mut shown = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
+    let mut pressing = "Welcome to Zeno".to_string();
+    let mut button = "begin";
+    for next in [
+        "1/10  Split your workspace",
+        "2/10  Find panes in the sidebar",
+        "3/10  Zoom one pane",
+        "4/10  Omni bar and floating panes",
+        "5/10  Watch agents at a glance",
+    ] {
+        show(&practice, &shown);
+        assert_ok(&press(&practice, &shown, card(&shown, &pressing), button));
+        shown = until_cards(&practice, |cards| has(cards, next));
+        pressing = next.to_string();
+        button = "skip";
+    }
+
+    // The demo agent's pane is made by the daemon, which ends the intent with its callsign, and
+    // the card stops saying it is starting.
+    let ready = until_cards(&practice, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "5/10  Watch agents at a glance"
+                && card.content.as_ref().is_some_and(|content| content.status.is_empty())
+        })
+    });
+    let status = card(&ready, "5/10  Watch agents at a glance");
+    assert!(
+        status.content.as_ref().is_some_and(|content| content.actions.len() == 4),
+        "{status:?}"
+    );
+    assert!(
+        daemon.root().join("home/.zeno/tour/agent.sh").exists(),
+        "the demo agent's script was not written under the daemon's home"
+    );
+
+    show(&practice, &ready);
+    assert_ok(&press(&practice, &ready, status, "pause"));
+    until_cards(&practice, <[OverlayCardView]>::is_empty);
 }
 
 // --- the window and its daemon --------------------------------------------------------------

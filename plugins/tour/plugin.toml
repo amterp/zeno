@@ -1,5 +1,5 @@
 name = "tour"
-version = "1.0.0"
+version = "2.0.0"
 api = "0.8"
-summary = "Runs an interactive walkthrough in a practice window."
+summary = "Runs a ten-step interactive walkthrough, with an offline demo agent, in a practice window."
 impact = "Start Zeno Tour, Resume Zeno Tour, and Toggle Tour Spotlight are unavailable."

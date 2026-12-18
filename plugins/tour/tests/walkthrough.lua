@@ -23,97 +23,264 @@ local function start_practice_window(opts)
   return pane, window_id, tab_id
 end
 
-t.case("full seven-step walkthrough binds live pane, checks effects, and completes cleanly", function()
+local function card()
+  return t.overlays()[1].spec.card
+end
+
+local function markdown()
+  return card().body.markdown
+end
+
+local function has(text, wanted)
+  assert(text and text:find(wanted, 1, true), ("%q does not hold %q"):format(tostring(text), wanted))
+end
+
+local function button_ids()
+  local ids = {}
+  for _, button in ipairs(card().actions) do ids[#ids + 1] = button.id end
+  return ids
+end
+
+-- Splits once the tour has bound to `pane`, with the keyboard moved to the new pane as a split
+-- moves it, and walks the rest of Act 1 by its effects. Returns the second pane.
+local function through_act_one(pane)
+  local birch = t.pane { callsign = "birch", state = "idle" }
+  t.workspace { focused_window = "window-2", focused_pane = birch }
+  t.overlay_applied("guide") -- 1 -> 2
+  t.workspace { focused_window = "window-2", focused_pane = pane }
+  t.overlay_applied("guide") -- 2 -> 3
+  t.overlay_applied("guide") -- zoomed
+  t.overlay_applied("guide") -- unzoomed, 3 -> 4
+  t.overlay_applied("guide") -- floated, 4 -> 5
+  return birch
+end
+
+-- Finishes the demo agent's pane, which takes the second pane's place.
+local function agent_started(birch)
+  local made = t.expect_intent { intent = "new" }
+  assert(made.run:find("agent.sh", 1, true), made.run)
+  assert(made.run:find("&$"), made.run)
+  t.eq(made.placement, { tab = birch.id, split = "right" })
+  local maple = t.pane { callsign = "maple" }
+  t.finish(made, "done", { pane = maple.id, callsign = "maple" })
+  local closed = t.expect_intent { intent = "close" }
+  t.eq(closed.pane, birch.id)
+  return maple
+end
+
+t.case("Act 1 binds the live pane, checks each effect, and names both panes", function()
   local non_interactive = t.run_action("start")
   t.eq(non_interactive.exit, 2)
   assert(non_interactive.stderr:find("needs_window", 1, true), non_interactive.stderr)
 
   local pane, window_id, tab_id = start_practice_window()
 
-  -- Step 0: welcome card centered in the practice window, no tab scope or observe yet.
-  local overlays = t.overlays()
-  t.eq(#overlays, 1)
-  local welcome = overlays[1]
+  local welcome = t.overlays()[1]
   t.eq(welcome.key, "guide")
   t.eq(welcome.spec.window, window_id)
   t.eq(welcome.spec.tab, t.null)
   t.eq(welcome.spec.at.role, "window")
   t.eq(welcome.spec.at.position, "center")
   t.eq(welcome.spec.observe, t.null)
-  t.eq(welcome.spec.card.title, "Make this window your own")
+  t.eq(welcome.spec.card.title, "Welcome to Zeno")
+  has(welcome.spec.card.body.markdown, "safe practice window")
+  t.eq(button_ids(), { "begin", "close_window" })
   local welcome_gen = welcome.generation
 
-  -- Bind to the live pane on Start practicing.
   t.overlay_action("guide", "begin")
 
-  local expected_steps = {
-    { role = "pane.header", observe = "pane.split_right", shortcut = "core.split_right", title = "1/7  Split your workspace" },
-    { role = "sidebar.row", observe = "pane.selected", shortcut = t.null, title = "2/7  Find your pane" },
-    { role = "pane.header", observe = "tab.zoomed", shortcut = "core.zoom", title = "3/7  Give one pane room" },
-    { role = "pane.header", observe = "tab.unzoomed", shortcut = "core.zoom", title = "4/7  Bring the split back" },
-    { role = "window.chrome", observe = "omni_bar.opened", shortcut = "core.omni_bar", title = "5/7  Open the omni bar" },
-    { role = "window.omni_bar", observe = "pane.floated", shortcut = t.null, title = "6/7  Float the original pane" },
-    { role = "window.chrome", observe = "tab.created", shortcut = "core.new_tab", title = "7/7  Start a second tab" },
+  local want = {
+    { role = "pane.header", observe = "pane.split_right", shortcut = "core.split_right",
+      title = "1/10  Split your workspace" },
+    { role = "sidebar.row", observe = "pane.selected", shortcut = "core.numbered_chord_1",
+      title = "2/10  Find panes in the sidebar" },
+    { role = "pane.header", observe = "tab.zoomed", shortcut = "core.zoom",
+      title = "3/10  Zoom one pane" },
+    { role = "pane.header", observe = "tab.unzoomed", shortcut = "core.zoom",
+      title = "3/10  Zoom one pane" },
+    { role = "window.chrome", observe = "pane.floated", shortcut = "core.omni_bar",
+      title = "4/10  Omni bar and floating panes" },
   }
-
-  for index, want in ipairs(expected_steps) do
+  local birch = t.pane { callsign = "birch", state = "idle" }
+  for index, step in ipairs(want) do
     local current = t.overlays()[1]
-    t.eq(current.spec.window, window_id, "step " .. index .. " window")
-    t.eq(current.spec.tab, tab_id, "step " .. index .. " tab")
-    t.eq(current.spec.at.role, want.role, "step " .. index .. " role")
-    t.eq(current.spec.at.daemon, "local", "step " .. index .. " daemon")
-    t.eq(current.spec.at.pane, pane.id, "step " .. index .. " pane")
-    t.eq(current.spec.observe, want.observe, "step " .. index .. " observe")
-    t.eq(current.spec.emphasis, "ring", "step " .. index .. " emphasis")
-    t.eq(current.spec.card.title, want.title, "step " .. index .. " title")
-    t.eq(current.spec.card.shortcut, want.shortcut, "step " .. index .. " shortcut")
-
+    local what = "card " .. index
+    t.eq(current.spec.window, window_id, what)
+    t.eq(current.spec.tab, tab_id, what)
+    t.eq(current.spec.at.role, step.role, what)
+    t.eq(current.spec.at.daemon, "local", what)
+    t.eq(current.spec.at.pane, pane.id, what)
+    t.eq(current.spec.observe, step.observe, what)
+    t.eq(current.spec.emphasis, "ring", what)
+    t.eq(current.spec.card.title, step.title, what)
+    t.eq(current.spec.card.shortcut, step.shortcut, what)
+    t.eq(button_ids(), { "back", "pause", "skip" }, what)
     if index == 1 then
-      -- Stale generation and wrong effect must not advance the step.
-      t.overlay_applied("guide", { effect = want.observe, generation = welcome_gen })
-      t.eq(t.overlays()[1].spec.card.title, want.title)
+      has(markdown(), "`otter`")
+      -- A stale generation or another effect does not advance the step.
+      t.overlay_applied("guide", { effect = step.observe, generation = welcome_gen })
+      t.eq(card().title, step.title)
       t.overlay_applied("guide", { effect = "tab.zoomed" })
-      t.eq(t.overlays()[1].spec.card.title, want.title)
+      t.eq(card().title, step.title)
+      -- The split moves the keyboard to the new pane, which the tour takes for the second.
+      t.workspace { focused_window = window_id, focused_pane = birch }
     elseif index == 2 then
-      assert(current.spec.card.body.text:find("otter", 1, true), current.spec.card.body.text)
-      assert(current.spec.card.body.text:find("idle", 1, true), current.spec.card.body.text)
-    elseif index == 6 then
-      assert(current.spec.card.body.text:find("otter", 1, true), current.spec.card.body.text)
-    elseif index == 7 then
-      -- Step 7 may suspend on tab switch before the confirmed tab.created effect arrives.
-      t.overlay_feedback("guide", { signal = "suspended", reason = "hidden" })
+      has(markdown(), "(`otter`, `birch`)")
+      t.workspace { focused_window = window_id, focused_pane = pane }
+    elseif index == 3 then
+      has(markdown(), "`birch` stays open")
     end
-
     t.overlay_applied("guide")
   end
-
-  -- Step 8: completion card at top_center with no tab restriction so it shows on the new tab.
-  local done = t.overlays()[1]
-  t.eq(done.spec.window, window_id)
-  t.eq(done.spec.tab, t.null)
-  t.eq(done.spec.at.role, "window")
-  t.eq(done.spec.at.position, "top_center")
-  t.eq(done.spec.card.title, "Tour complete")
-
-  t.overlay_action("guide", "leave")
-  t.eq(#t.overlays(), 0)
-
-  local after = t.run_action("resume", {}, { interactive = true })
-  t.eq(after.exit, 1)
+  t.eq(card().title, "5/10  Watch agents at a glance")
 end)
 
-t.case("skipping zoom and unzoom advances cleanly through both steps", function()
+t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", function()
+  local otter = start_practice_window()
+  t.overlay_action("guide", "begin")
+  local birch = through_act_one(otter)
+  -- Step 4 left the first pane floating.
+  t.update_pane(otter, { floating = { scope = "tab" } })
+
+  -- Step 5: the demo agent starts in a pane of its own, writes nothing but its scripts and its
+  -- cues, and takes the second pane's place; the floating first pane goes back into the split.
+  t.eq(card().title, "5/10  Watch agents at a glance")
+  t.eq(card().status, "Starting an offline demo agent...")
+  t.eq(button_ids(), { "back", "continue", "replay", "pause" })
+  local maple = agent_started(birch)
+  local tiled = t.expect_intent { intent = "pane.move" }
+  t.eq(tiled.pane, otter.id)
+  t.eq(card().status, t.null)
+  has(markdown(), "running in `maple`")
+  t.eq(t.overlays()[1].spec.at.role, "sidebar.row")
+  t.eq(t.overlays()[1].spec.at.pane, maple.id)
+  t.overlay_action("guide", "replay")
+  t.expect_no_intent()
+
+  -- Step 6: a hidden, quiet helper of the demo agent, briefed by a real post, whose reply wakes
+  -- the agent in the story and then closes it.
+  t.overlay_action("guide", "continue")
+  t.eq(card().title, "6/10  Helpers and agent messaging")
+  local helper = t.expect_intent { intent = "new" }
+  t.eq(helper.helper_of, maple.id)
+  t.eq(helper.hidden, true)
+  t.eq(helper.quiet, true)
+  assert(helper.run:find("helper.sh", 1, true), helper.run)
+  local ember = t.pane { callsign = "ember", parent = maple.id, hidden = true, quiet = true }
+  t.finish(helper, "done", { pane = ember.id, callsign = "ember" })
+  local brief = t.expect_intent { intent = "post" }
+  t.eq(brief.to, { ember.id })
+  t.eq(card().status, "ember is checking the tests, hidden and quiet under maple.")
+  t.group { group = "maple+tour-helper", members = { "maple", "tour-helper" } }
+  t.post {
+    group = "maple+tour-helper",
+    author = "tour-helper",
+    to = { "maple" },
+    body = "All 3 integration tests cover the 12h TTL cleanly.",
+  }
+  t.eq(card().status, "ember replied and woke maple, then closed.")
+  t.advance("2s")
+  local gone = t.expect_intent { intent = "close" }
+  t.eq(gone.pane, ember.id)
+
+  -- Step 7: an HTML canvas beside the agent, whose reply runs the tour's hidden action.
+  t.overlay_action("guide", "continue")
+  t.eq(card().title, "7/10  Interactive canvases")
+  t.eq(button_ids(), { "back", "pause", "skip" })
+  local opened = t.expect_intent { intent = "canvas_open" }
+  t.eq(opened.beside, { pane = maple.id, side = "right", ratio_percent = 40 })
+  t.eq(opened.document.kind, "html")
+  t.eq(opened.document.title, "Auth Refresh Audit")
+  has(opened.document.body, "window.zeno")
+  has(opened.document.body, "\"" .. maple.id .. "\"")
+  has(opened.document.body, "Reply 12h TTL to maple")
+  local cedar = t.pane { callsign = "cedar", canvas = { kind = "html" } }
+  t.finish(opened, "done", { pane = cedar.id, callsign = "cedar" })
+  t.eq(t.overlays()[1].spec.at.role, "pane.header")
+  t.eq(t.overlays()[1].spec.at.pane, cedar.id)
+  has(markdown(), "slider inside `cedar`")
+  local out_of_range = t.run_action("canvas_reply", { ttl_hours = 3 })
+  t.eq(out_of_range.exit, 1)
+  local replied = t.run_action("canvas_reply", { ttl_hours = 12 })
+  t.eq(replied.exit, 0, replied.stderr)
+  t.eq(replied.json, { ttl_hours = 12 })
+
+  -- Step 8: leaving step 7 closed the canvas; a tracked question for the person, answered from
+  -- the banner, finishes the step.
+  local canvas_closed = t.expect_intent { intent = "close" }
+  t.eq(canvas_closed.pane, cedar.id)
+  t.eq(card().title, "8/10  Answer from anywhere")
+  t.eq(t.overlays()[1].spec.at.role, "window.chrome")
+  local question = t.expect_intent { intent = "post" }
+  t.eq(question.to, { "@human" })
+  t.eq(question.options, { "Approve", "Keep 24h", "Ask later" })
+  t.eq(question.track_reply, true)
+  has(question.body, "Rotate token TTL from 24h to 12h?")
+  t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
+  t.answer_post(question.operation, { answer = "Approve" })
+  t.eq(card().title, "9/10  Built to be programmable")
+end)
+
+t.case("Act 3 toggles the spotlight live, runs the optional snippet, and finishes", function()
+  local otter = start_practice_window()
+  t.overlay_action("guide", "begin")
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "continue", "continue", "skip", "skip" }) do
+    t.overlay_action("guide", button)
+  end
+  -- Skipping through Act 2 starts its agent and leaves nothing behind once past it.
+  t.eq(card().title, "9/10  Built to be programmable")
+  t.eq(button_ids(), { "back", "spotlight", "next", "pause" })
+  has(markdown(), "```lua")
+  -- The card is too narrow to scroll code sideways, so no line of it may be wider than 46.
+  local code = markdown():match("```lua\n(.-)```")
+  for line in code:gmatch("[^\n]+") do
+    assert(utf8.len(line) <= 46, "a code line is too wide for the card: " .. line)
+  end
+  t.eq(t.overlays()[1].spec.emphasis, "ring")
+  t.overlay_action("guide", "spotlight")
+  t.eq(t.overlays()[1].spec.emphasis, "spotlight")
+  t.overlay_action("guide", "spotlight")
+  t.eq(t.overlays()[1].spec.emphasis, "ring")
+
+  t.overlay_action("guide", "next")
+  t.eq(card().title, "10/10  Try a live tweak (optional)")
+  t.eq(button_ids(), { "back", "run", "skip_finish" })
+  has(markdown(), "zeno.pane(\"otter\"):decorate(\"tour\", {")
+  t.overlay_action("guide", "run")
+  t.eq(#t.decorations(otter), 1)
+  t.eq(t.decorations(otter)[1].kind, "badge")
+  t.eq(t.decorations(otter)[1].text, "Live Lua")
+  t.eq(button_ids(), { "back", "finish" })
+  t.eq(card().status, "Added a Live Lua badge to otter.")
+
+  -- Back takes the badge off again.
+  t.overlay_action("guide", "back")
+  t.eq(#t.decorations(otter), 0)
+  t.overlay_action("guide", "next")
+  t.overlay_action("guide", "skip_finish")
+  local done = t.overlays()[1]
+  t.eq(done.spec.at.role, "window")
+  t.eq(done.spec.at.position, "center")
+  t.eq(done.spec.tab, t.null)
+  t.eq(done.spec.card.title, "You are ready to go")
+  has(done.spec.card.body.markdown, "`zeno docs`")
+  t.eq(button_ids(), { "close_window", "keep", "restart" })
+
+  t.overlay_action("guide", "keep")
+  t.eq(#t.overlays(), 0)
+  t.eq(t.run_action("resume", {}, { interactive = true }).exit, 1)
+end)
+
+t.case("skipping zoom advances past both of its phases", function()
   start_practice_window()
   t.overlay_action("guide", "begin")
   t.overlay_applied("guide") -- 1 -> 2
   t.overlay_applied("guide") -- 2 -> 3
   t.eq(t.overlays()[1].spec.observe, "tab.zoomed")
-
   t.overlay_action("guide", "skip") -- 3 -> 4
-  t.eq(t.overlays()[1].spec.observe, "tab.unzoomed")
-
-  t.overlay_action("guide", "skip") -- 4 -> 5
-  t.eq(t.overlays()[1].spec.observe, "omni_bar.opened")
+  t.eq(t.overlays()[1].spec.observe, "pane.floated")
+  t.overlay_action("guide", "back")
+  t.eq(t.overlays()[1].spec.observe, "tab.zoomed")
 end)
 
 t.case("toggle tour spotlight switches emphasis and requires an active overlay", function()
@@ -151,21 +318,16 @@ t.case("begin explains when focus is outside the practice window or on a floatin
   local floater = t.pane { callsign = "heron", floating = { scope = "tab" } }
   start_practice_window { pane = tile }
 
-  -- Focus in another window: card explains what to select.
   t.workspace { focused_window = "window-1", focused_pane = tile }
   t.overlay_action("guide", "begin")
-  local wrong_win = t.overlays()[1]
-  t.eq(wrong_win.spec.card.title, "Select a tile in this practice window")
-  assert(wrong_win.spec.card.body.text:find("Focus the practice window", 1, true), wrong_win.spec.card.body.text)
+  t.eq(card().title, "Select a tile in this practice window")
+  has(markdown(), "Focus the practice window")
 
-  -- Focus on a floating pane before Step 7: rejected with explanation.
   t.workspace { focused_window = "window-2", focused_pane = floater }
   t.overlay_action("guide", "begin")
-  local floating_card = t.overlays()[1]
-  t.eq(floating_card.spec.card.title, "Select a tile in this practice window")
-  assert(floating_card.spec.card.body.text:find("floating", 1, true), floating_card.spec.card.body.text)
+  t.eq(card().title, "Select a tile in this practice window")
+  has(markdown(), "floating")
 
-  -- Focusing the tiled pane binds cleanly to Step 1.
   t.workspace { focused_window = "window-2", focused_pane = tile }
   t.overlay_action("guide", "begin")
   t.eq(t.overlays()[1].spec.observe, "pane.split_right")

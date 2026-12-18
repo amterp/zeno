@@ -1,86 +1,25 @@
--- Built-in interactive walkthrough in a dedicated practice window.
+-- Built-in interactive walkthrough in a dedicated practice window, in three acts: the workspace,
+-- Zeno built for AI agents, and Zeno built to be programmed. The second act runs an offline demo
+-- agent, a hidden helper of it, an HTML canvas and a question for the person, all through the
+-- same primitives an agent uses, and takes every one of them down again when the tour leaves the
+-- step that made it.
 
-local steps = {
-  {
-    role = "pane.header",
-    observe = "pane.split_right",
-    title = "Split your workspace",
-    body = function()
-      return "Choose Split Right to open a shell beside this pane."
-    end,
-    shortcut = "core.split_right",
-  },
-  {
-    role = "sidebar.row",
-    observe = "pane.selected",
-    title = "Find your pane",
-    body = function(pane)
-      if pane and pane.callsign and pane.callsign ~= "" then
-        local state = pane.display_state or pane.state
-        if state and state ~= "" and state ~= "unknown" then
-          return "Find " .. pane.callsign .. " (" .. state
-            .. ") in the agent list, then select its row to return to your original pane."
-        end
-        return "Find " .. pane.callsign
-          .. " in the agent list, check its state, then select its row to return to your original pane."
-      end
-      return "Read the state in the agent list, then select this row to return to your original pane."
-    end,
-  },
-  {
-    role = "pane.header",
-    observe = "tab.zoomed",
-    title = "Give one pane room",
-    body = function()
-      return "Zoom this pane. The other tiles stay open."
-    end,
-    shortcut = "core.zoom",
-  },
-  {
-    role = "pane.header",
-    observe = "tab.unzoomed",
-    title = "Bring the split back",
-    body = function()
-      return "Toggle Zoom Pane again to restore all tiles."
-    end,
-    shortcut = "core.zoom",
-  },
-  {
-    role = "window.chrome",
-    observe = "omni_bar.opened",
-    title = "Open the omni bar",
-    body = function()
-      return "Open the omni bar to search panes and actions."
-    end,
-    shortcut = "core.omni_bar",
-  },
-  {
-    role = "window.omni_bar",
-    observe = "pane.floated",
-    title = "Float the original pane",
-    body = function(pane)
-      if pane and pane.callsign and pane.callsign ~= "" then
-        return "Focus " .. pane.callsign
-          .. " first. Open the omni bar and choose Float Pane."
-      end
-      return "Focus the original pane first. Open the omni bar and choose Float Pane."
-    end,
-  },
-  {
-    role = "window.chrome",
-    observe = "tab.created",
-    title = "Start a second tab",
-    body = function()
-      return "Choose New Tab. Your first tab keeps its split."
-    end,
-    shortcut = "core.new_tab",
-  },
-}
+local demo = require("lib.demo")
+local canvas_page = require("lib.canvas")
 
-local step_controls = {
-  { id = "pause", label = "Pause" },
-  { id = "skip", label = "Skip" },
-}
+local FINISH = 11
+local STEP_COUNT = 10
+
+local BACK = { id = "back", label = "Back" }
+local PAUSE = { id = "pause", label = "Pause" }
+local SKIP = { id = "skip", label = "Skip" }
+local CONTINUE = { id = "continue", label = "Continue" }
+local REPLAY = { id = "replay", label = "Replay" }
+local CLOSE_WINDOW = { id = "close_window", label = "Close practice window" }
+
+local HELPER_REPLY = "All 3 integration tests cover the 12h TTL cleanly."
+local QUESTION = "Rotate token TTL from 24h to 12h?"
+local ANSWERS = { "Approve", "Keep 24h", "Ask later" }
 
 local generation
 local starting = false
@@ -89,6 +28,13 @@ local next_op = 0
 local pause_epoch = 0
 local resume_seq = 0
 local active_resume
+local cue_count = 0
+-- What each in-flight intent the tour asked for does once it ends, by operation.
+local waiting = {}
+local agent_job
+local helper_job
+local canvas_job
+local helper_fallback
 
 local function operation_id(kind)
   while true do
@@ -102,12 +48,107 @@ local function failure(reason)
   return { exit = 1, stderr = reason }
 end
 
-local function pause()
+local function is_open(pane_id)
+  return pane_id ~= nil and zeno.pane.lifecycle(pane_id) == "open"
+end
+
+local function callsign(pane_id, fallback)
+  local pane = pane_id and zeno.pane(pane_id) or nil
+  if pane and pane.callsign and pane.callsign ~= "" then return pane.callsign end
+  return fallback
+end
+
+local function chip(text)
+  return "`" .. text .. "`"
+end
+
+local function quoted(text)
+  return "'" .. text:gsub("'", "'\\''") .. "'"
+end
+
+local function close_pane(pane_id)
+  local pane = pane_id and zeno.pane(pane_id) or nil
+  if pane then pane:close { operation = operation_id("close") } end
+end
+
+-- Calls `fn(ended)` once the intent `asked` ends, or at once when it never began.
+local function when_ended(asked, op, fn)
+  if type(asked) == "table" and (asked.outcome == "refused" or asked.outcome == "gave_up") then
+    fn({ outcome = asked.outcome, reason = asked.reason })
+    return
+  end
+  waiting[op] = fn
+end
+
+-- The demo agent and helper scripts, and the file the tour cues the agent's scenes through.
+local function demo_dir()
+  local home = zeno.machine and zeno.machine.home
+  if type(home) ~= "string" or home == "" then home = "/tmp" end
+  return home .. "/.zeno/tour"
+end
+
+local function write_scripts()
+  local dir = demo_dir()
+  for name, body in pairs({ ["agent.sh"] = demo.agent, ["helper.sh"] = demo.helper }) do
+    local wrote = zeno.fs.write(dir .. "/" .. name, body, { create_parents = true })
+    if not wrote.ok then return nil, wrote.reason or "write failed" end
+  end
+  return true
+end
+
+local function cue(scene, a, b)
+  cue_count = cue_count + 1
+  local lines = { zeno.now_ms() .. "." .. cue_count, scene, a or "", b or "" }
+  zeno.fs.write(demo_dir() .. "/cue", table.concat(lines, "\n") .. "\n", { create_parents = true })
+end
+
+local function agent_ready(s)
+  return s.agent_live and is_open(s.agent)
+end
+
+-- Takes down whatever the tour made that the step `to` does not show. `to` of 0 takes down
+-- everything, as a pause does.
+local function teardown(s, to)
+  if to ~= 6 then
+    if s.helper then close_pane(s.helper) end
+    s.helper = nil
+    s.helper_replied = nil
+    if helper_fallback then
+      helper_fallback:cancel()
+      helper_fallback = nil
+    end
+  end
+  if to ~= 7 and s.canvas then
+    close_pane(s.canvas)
+    s.canvas = nil
+  end
+  if to ~= 8 and s.question then
+    zeno.forget(s.question)
+    s.question = nil
+  end
+  if to ~= 10 and to ~= FINISH and s.decorated then
+    local pane = zeno.pane(s.pane)
+    if pane then pane:undecorate("tour") end
+    s.decorated = nil
+  end
+  if s.agent_live and (to < 5 or to > 10) then
+    cue(to == FINISH and "stop" or "reset")
+    s.agent_live = nil
+  end
+end
+
+local function pause(keep_demo)
   pause_epoch = pause_epoch + 1
   active_resume = nil
   generation = nil
   pending_bring_back = nil
   ui.remove_overlay("guide")
+  if keep_demo then return end
+  local s = zeno.store:get("tour")
+  if s then
+    teardown(s, 0)
+    zeno.store:set("tour", s)
+  end
 end
 
 local function find_window(window_id)
@@ -178,17 +219,172 @@ local function tab_owner_window(tab_id)
   return nil
 end
 
+-- Names for the panes the copy mentions, as chips.
+local function first(s) return chip(callsign(s.pane, "the first pane")) end
+local function second(s) return chip(callsign(s.pane2, "the second pane")) end
+local function agent(s) return chip(s.agent_cs or callsign(s.agent, "the demo agent")) end
+
+local steps = {
+  {
+    title = "Split your workspace",
+    at = function(s) return "pane.header", s.pane end,
+    observe = "pane.split_right",
+    shortcut = "core.split_right",
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      return "Open a second terminal beside " .. first(s) .. ". Each pane keeps running in the "
+        .. "background even if you close the app."
+    end,
+  },
+  {
+    title = "Find panes in the sidebar",
+    at = function(s) return "sidebar.row", s.pane end,
+    observe = "pane.selected",
+    shortcut = "core.numbered_chord_1",
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      return "Every pane gets a short name (" .. first(s) .. ", " .. second(s) .. ") and a live "
+        .. "status dot. Click " .. first(s) .. " in the sidebar - or press its shortcut - to "
+        .. "jump back."
+    end,
+  },
+  {
+    title = "Zoom one pane",
+    at = function(s) return "pane.header", s.pane end,
+    observe = function(s) return s.zoomed and "tab.unzoomed" or "tab.zoomed" end,
+    shortcut = "core.zoom",
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      return "Give " .. first(s) .. " full width while " .. second(s) .. " stays open "
+        .. "underneath. Press the shortcut again - or click the zoom icon in the header - to "
+        .. "bring the split back."
+    end,
+  },
+  {
+    title = "Omni bar and floating panes",
+    at = function(s) return "window.chrome", s.pane end,
+    observe = "pane.floated",
+    shortcut = "core.omni_bar",
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      return "Open the omni bar to find any pane or command. Pick Float Pane on " .. first(s)
+        .. " - floating panes stay on screen even when you switch tabs."
+    end,
+  },
+  {
+    title = "Watch agents at a glance",
+    at = function(s) return "sidebar.row", s.agent or s.pane end,
+    actions = { BACK, CONTINUE, REPLAY, PAUSE },
+    body = function(s)
+      return "An offline demo agent is running in " .. agent(s) .. ". Watch its status move "
+        .. "from idle to working to done in the header and sidebar."
+    end,
+  },
+  {
+    title = "Helpers and agent messaging",
+    at = function(s) return "sidebar.row", s.agent or s.pane end,
+    actions = { BACK, CONTINUE, REPLAY, PAUSE },
+    body = function()
+      return "Agents can spin up quiet helper agents that stay tucked under them in the "
+        .. "sidebar, send each other messages, and wake up automatically when a reply lands - "
+        .. "no polling and no tab clutter."
+    end,
+    status = function(s)
+      if not s.helper_cs then return nil end
+      if s.helper_replied then
+        return s.helper_cs .. " replied and woke " .. (s.agent_cs or "the demo agent")
+          .. ", then closed."
+      end
+      return s.helper_cs .. " is checking the tests, hidden and quiet under "
+        .. (s.agent_cs or "the demo agent") .. "."
+    end,
+  },
+  {
+    title = "Interactive canvases",
+    at = function(s)
+      if s.canvas then return "pane.header", s.canvas end
+      return "sidebar.row", s.agent or s.pane
+    end,
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      local canvas = chip(s.canvas_cs or "the canvas")
+      return "Agents can create and open live web pages right beside their terminal. Try the "
+        .. "interactive slider inside " .. canvas .. ", then send your choice back to "
+        .. agent(s) .. "."
+    end,
+  },
+  {
+    title = "Answer from anywhere",
+    at = function(s) return "window.chrome", s.pane end,
+    actions = { BACK, PAUSE, SKIP },
+    body = function(s)
+      return agent(s) .. " needs a quick decision and moved to blocked. Pick an answer on "
+        .. "the banner above - no need to switch panes."
+    end,
+  },
+  {
+    title = "Built to be programmable",
+    at = function(s) return "pane.header", s.pane end,
+    actions = { BACK, { id = "spotlight", label = "Toggle Spotlight" },
+      { id = "next", label = "Next" }, PAUSE },
+    body = function()
+      return "This tour itself is a Lua plugin. Zeno is designed as a programmable foundation "
+        .. "- its CLI and Lua API let you customize your workspace, automate routines, and "
+        .. "orchestrate agents the way you work. Try toggling Spotlight below to see it update "
+        .. "live.\n\n"
+        .. "```lua\n"
+        .. "ui.overlay(\"guide\", {\n"
+        .. "  at = { role = \"pane.header\", pane = p },\n"
+        .. "  emphasis = spot and \"spotlight\" or \"ring\",\n"
+        .. "})\n"
+        .. "```"
+    end,
+  },
+  {
+    title = "Try a live tweak (optional)",
+    at = function(s) return "pane.header", s.pane end,
+    actions = function(s)
+      if s.decorated then
+        return { BACK, { id = "finish", label = "Finish" } }
+      end
+      return { BACK, { id = "run", label = "Run snippet" },
+        { id = "skip_finish", label = "Skip to finish" } }
+    end,
+    body = function(s)
+      return "Want to see Lua change this window live with no restart? Click Run snippet to "
+        .. "add a custom badge to " .. first(s) .. " - or click Skip to finish.\n\n"
+        .. "```lua\n"
+        .. "zeno.pane(\"" .. callsign(s.pane, "otter") .. "\"):decorate(\"tour\", {\n"
+        .. "  kind = \"badge\",\n"
+        .. "  text = \"Live Lua\",\n"
+        .. "})\n"
+        .. "```"
+    end,
+    status = function(s)
+      if s.decorated then return "Added a Live Lua badge to " .. callsign(s.pane, "the pane") .. "." end
+      return nil
+    end,
+  },
+}
+
+local function observed(s)
+  local step = steps[s.step]
+  if not step then return nil end
+  if type(step.observe) == "function" then return step.observe(s) end
+  return step.observe
+end
+
 local function build_spec(s)
   local spec = {
     window = s.window,
     at = { role = "window", position = "center" },
   }
   if s.recover == "need_tile" then
-    local begin_label = (s.step and s.step > 0) and "Continue here" or "Start practicing"
+    local begin_label = (s.step and s.step > 0) and "Continue here" or "Start tour"
     spec.card = {
       title = "Select a tile in this practice window",
       body = {
-        text = s.need_tile_reason
+        markdown = s.need_tile_reason
           or "Select a tiled pane in this practice window, then try again.",
       },
       actions = {
@@ -202,8 +398,8 @@ local function build_spec(s)
     spec.card = {
       title = "Practice tab moved",
       body = {
-        text = "The practice tab moved to another window. Bring it back here, or select a tile "
-          .. "in this practice window to continue.",
+        markdown = "The practice tab moved to another window. Bring it back here, or select a "
+          .. "tile in this practice window to continue.",
       },
       actions = {
         { id = "bring_back", label = "Bring tab back" },
@@ -214,55 +410,57 @@ local function build_spec(s)
   end
   if s.recover == "pane_missing" then
     spec.card = {
-      title = "Pick up where you left off",
+      title = "Practice pane closed",
       body = {
-        text = "The original practice pane is closed. Reopen it, or select another tile in this "
-          .. "practice window and continue here.",
+        markdown = "The original practice pane is gone. Continue in another pane in this "
+          .. "window, or close the practice window.",
       },
-      actions = {
-        { id = "begin", label = "Continue here" },
-        { id = "leave", label = "Leave tour" },
-      },
+      actions = { { id = "begin", label = "Continue here" }, CLOSE_WINDOW },
     }
     return spec
   end
   if s.step == 0 then
     spec.card = {
-      title = "Make this window your own",
+      title = "Welcome to Zeno",
       body = {
-        text = "Split a terminal, find your way back to it, then float it above your other "
-          .. "panes. Try the shortcuts or use the mouse. This is a real shell in a separate "
-          .. "practice window. Your other windows stay as they are.",
+        markdown = "Zeno is a terminal workspace built for running coding agents side by side. "
+          .. "This 2-minute tour uses a safe practice window - your own tabs stay untouched.",
       },
-      actions = {
-        { id = "begin", label = "Start practicing" },
-        { id = "leave", label = "Leave tour" },
-      },
+      actions = { { id = "begin", label = "Start tour" }, CLOSE_WINDOW },
     }
     return spec
   end
-  if s.step > #steps then
-    spec.at.position = "top_center"
+  if s.step == FINISH then
     spec.card = {
-      title = "Tour complete",
-      body = { text = "Your practice panes stay open. Close them whenever you like." },
+      title = "You are ready to go",
+      body = {
+        markdown = "Run `zeno docs` in any terminal to explore commands, SSH machines side by "
+          .. "side, and configuration. Better yet, start your AI coding agent in a pane and ask "
+          .. "it to walk you through Zeno or set things up for you - once its adapter is "
+          .. "installed, it already knows `zeno`.",
+      },
       actions = {
-        { id = "leave", label = "Done" },
+        CLOSE_WINDOW,
+        { id = "keep", label = "Keep practice panes" },
+        { id = "restart", label = "Restart" },
       },
     }
     return spec
   end
   local step = steps[s.step]
-  local live_pane = s.pane and zeno.pane(s.pane) or nil
+  local role, pane = step.at(s)
+  local actions = step.actions
+  if type(actions) == "function" then actions = actions(s) end
   spec.tab = s.tab
-  spec.at = { role = step.role, daemon = s.daemon, pane = s.pane }
-  spec.observe = step.observe
+  spec.at = { role = role, daemon = s.daemon, pane = pane }
+  spec.observe = observed(s)
   spec.emphasis = s.spotlight and "spotlight" or "ring"
   spec.card = {
-    title = s.step .. "/" .. #steps .. "  " .. step.title,
-    body = { text = step.body(live_pane) },
+    title = s.step .. "/" .. STEP_COUNT .. "  " .. step.title,
+    body = { markdown = step.body(s) },
     shortcut = step.shortcut,
-    actions = step_controls,
+    status = s.status or (step.status and step.status(s)) or nil,
+    actions = actions,
   }
   return spec
 end
@@ -282,6 +480,264 @@ local function present(s)
   return nil
 end
 
+local function present_logged(s)
+  local result = present(s)
+  if result then
+    zeno.log.warn("tour.paused", { reason = result.stderr })
+  end
+end
+
+-- The tour as it stands when it is showing `step` and nothing has taken it elsewhere.
+local function showing(step)
+  local s = zeno.store:get("tour")
+  if not s or not generation or s.recover or s.step ~= step then return nil end
+  return s
+end
+
+-- The demo agent ---------------------------------------------------------------------------
+
+local function agent_made(e)
+  local job = agent_job
+  agent_job = nil
+  local s = zeno.store:get("tour")
+  if e.outcome ~= "done" or not e.pane then
+    if s and generation and not s.recover then
+      s.status = "Could not start the demo agent. Continue or Skip to go on."
+      present_logged(s)
+    end
+    return
+  end
+  if not s then
+    cue("reset")
+    return
+  end
+  s.agent, s.agent_cs, s.agent_live = e.pane, e.callsign, true
+  -- The demo agent takes the place of the plain shell beside the first pane, and the first
+  -- pane goes back into the split if it was left floating.
+  if job.replace and job.replace ~= e.pane then close_pane(job.replace) end
+  s.pane2 = e.pane
+  local first_pane = zeno.pane(s.pane)
+  if first_pane and first_pane.floating then
+    zeno.pane.move(s.pane, {
+      operation = operation_id("tile"), tab = s.tab, floating = false, split = "left",
+    })
+  end
+  s.status = nil
+  if generation and not s.recover and s.step >= 5 and s.step <= 10 then
+    if s.step == job.step then job.fn(s) end
+    return present_logged(s)
+  end
+  teardown(s, s.recover and 0 or s.step)
+  if s.agent_live then
+    cue("reset")
+    s.agent_live = nil
+  end
+  zeno.store:set("tour", s)
+end
+
+-- Runs `fn(s)` with the demo agent running, starting it first when it is not. The agent runs in
+-- a new pane, because a plugin cannot type into a plain shell, and that pane takes the place of
+-- the second practice pane.
+local function with_agent(s, step, fn)
+  if agent_ready(s) then return fn(s) end
+  if agent_job then
+    agent_job.step, agent_job.fn = step, fn
+    return
+  end
+  local wrote, why = write_scripts()
+  if not wrote then
+    s.status = "Could not write the demo agent (" .. why .. "). Continue or Skip to go on."
+    return
+  end
+  cue("idle")
+  local dir = demo_dir()
+  local beside = s.pane
+  if s.pane2 and s.pane2 ~= s.pane and is_open(s.pane2) then beside = s.pane2 end
+  local op = operation_id("agent")
+  agent_job = { step = step, fn = fn, replace = beside ~= s.pane and beside or nil }
+  s.status = "Starting an offline demo agent..."
+  local asked = zeno.pane.new {
+    operation = op,
+    tab = beside,
+    split = "right",
+    run = "sh " .. quoted(dir .. "/agent.sh") .. " " .. quoted(dir) .. " &",
+  }
+  when_ended(asked, op, agent_made)
+end
+
+-- Step 6: a hidden, quiet helper of the demo agent --------------------------------------------
+
+local function helper_replied(s, body)
+  s.helper_replied = true
+  if helper_fallback then
+    helper_fallback:cancel()
+    helper_fallback = nil
+  end
+  cue("woken", s.helper_cs, body)
+  local helper = s.helper
+  zeno.after("1500ms", function()
+    local now = zeno.store:get("tour")
+    if not now or now.helper ~= helper then return end
+    close_pane(helper)
+    now.helper = nil
+    zeno.store:set("tour", now)
+  end)
+end
+
+local function helper_made(e)
+  helper_job = nil
+  local s = showing(6)
+  if e.outcome ~= "done" or not e.pane then
+    if s then
+      s.status = "Could not start the helper. Continue to go on."
+      present_logged(s)
+    end
+    return
+  end
+  if not s then return close_pane(e.pane) end
+  s.helper, s.helper_cs, s.helper_replied, s.status = e.pane, e.callsign, nil, nil
+  cue("helper", e.callsign)
+  zeno.post {
+    operation = operation_id("brief"),
+    to = e.pane,
+    body = "Double-check the 3 TTL tests in tests/auth/ttl.rs.",
+    no_reply = true,
+  }
+  -- The helper posts its reply with `zeno msg post`; should that never land, the step still
+  -- finishes rather than waiting forever.
+  helper_fallback = zeno.after("15s", function()
+    helper_fallback = nil
+    local now = showing(6)
+    if now and now.helper == e.pane and not now.helper_replied then
+      helper_replied(now, HELPER_REPLY)
+      present_logged(now)
+    end
+  end)
+  present_logged(s)
+end
+
+local function start_helper(s)
+  if helper_job or (s.helper and is_open(s.helper)) then return end
+  local dir = demo_dir()
+  local op = operation_id("helper")
+  helper_job = op
+  s.helper, s.helper_cs, s.helper_replied = nil, nil, nil
+  s.status = "Starting a hidden helper..."
+  local asked = zeno.pane.new {
+    operation = op,
+    helper_of = s.agent,
+    hidden = true,
+    quiet = true,
+    run = "sh " .. quoted(dir .. "/helper.sh") .. " " .. quoted(s.agent) .. " "
+      .. quoted(s.agent_cs or "the demo agent"),
+  }
+  when_ended(asked, op, helper_made)
+end
+
+-- Step 7: an HTML canvas beside the demo agent ------------------------------------------------
+
+local function canvas_made(e)
+  canvas_job = nil
+  local s = showing(7)
+  if e.outcome ~= "done" or not e.pane then
+    if s then
+      s.status = "Could not open the canvas. Skip to go on."
+      present_logged(s)
+    end
+    return
+  end
+  if not s then return close_pane(e.pane) end
+  s.canvas, s.canvas_cs, s.status = e.pane, e.callsign, nil
+  cue("canvas", e.callsign)
+  present_logged(s)
+end
+
+local function open_canvas(s)
+  if canvas_job or (s.canvas and is_open(s.canvas)) then return end
+  local page = canvas_page.page({ id = s.agent, callsign = s.agent_cs })
+  if not page then
+    s.status = "Could not build the canvas. Skip to go on."
+    return
+  end
+  local op = operation_id("canvas")
+  canvas_job = op
+  s.canvas, s.canvas_cs = nil, nil
+  s.status = "Opening a canvas beside " .. (s.agent_cs or "the demo agent") .. "..."
+  local asked = zeno.canvas.open {
+    operation = op,
+    kind = "html",
+    body = page,
+    title = canvas_page.title,
+    beside = s.agent,
+    side = "right",
+    ratio = 0.4,
+  }
+  when_ended(asked, op, canvas_made)
+end
+
+-- Step 8: a question for the person, answered from Zeno's banner -----------------------------
+
+local function ask(s)
+  if s.question then return end
+  local op = operation_id("ask")
+  local asked = zeno.post {
+    operation = op,
+    to = "@human",
+    body = chip(s.agent_cs or "the demo agent") .. " asks: " .. QUESTION,
+    options = ANSWERS,
+    track_reply = true,
+  }
+  if type(asked) == "table" and asked.outcome == "refused" then
+    s.status = "Could not post the question. Skip to go on."
+    return
+  end
+  s.question = op
+  cue("ask")
+end
+
+-- Starts what step `s.step` shows that is not running yet.
+local function enter(s)
+  if s.recover then return end
+  if s.step == 5 then
+    with_agent(s, 5, function() cue("audit") end)
+  elseif s.step == 6 then
+    with_agent(s, 6, start_helper)
+  elseif s.step == 7 then
+    with_agent(s, 7, open_canvas)
+  elseif s.step == 8 then
+    with_agent(s, 8, ask)
+  end
+end
+
+local function go(s, to)
+  teardown(s, to)
+  s.step = to
+  s.zoomed = nil
+  s.status = nil
+  enter(s)
+end
+
+local function replay(s)
+  if s.step == 5 then
+    s.status = nil
+    with_agent(s, 5, function() cue("audit") end)
+  elseif s.step == 6 and not helper_job then
+    teardown(s, 5)
+    s.status = nil
+    with_agent(s, 6, start_helper)
+  end
+end
+
+local function close_practice_window(s)
+  teardown(s, 0)
+  local own = s.own_tabs or {}
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if tab.id == s.tab or list_contains(own, tab.id) then
+      zeno.tab.close(tab.id, { operation = operation_id("close_tab") })
+    end
+  end
+end
+
 local function start_new_tour()
   if starting then return failure("A tour is already starting.") end
   starting = true
@@ -297,6 +753,8 @@ local function start_new_tour()
   end
   local s = { window = made.window, step = 0, spotlight = false }
   remember_window_tabs(s)
+  s.own_tabs = {}
+  for _, tab in ipairs(s.practice_tabs) do s.own_tabs[#s.own_tabs + 1] = tab end
   if pause_epoch ~= epoch then
     zeno.store:set("tour", s)
     return { exit = 0 }
@@ -331,7 +789,7 @@ zeno.action("start", {
   if starting then return failure("A tour is already starting.") end
   local existing = zeno.store:get("tour")
   if existing then
-    if existing.step and existing.step > #steps then
+    if existing.step and existing.step >= FINISH then
       pause()
       zeno.store:delete("tour")
     elseif is_practice_window(existing) then
@@ -404,6 +862,8 @@ zeno.action("resume", {
       s.need_tile_reason = nil
     end
   end
+  s.status = nil
+  enter(s)
   return present(s)
 end)
 
@@ -418,25 +878,142 @@ zeno.action("spotlight", {
   return present(s)
 end)
 
+-- The step 7 canvas's reply button, run through the page's `window.zeno`. It is in no menu:
+-- the person reaches it only from the canvas.
+zeno.action("canvas_reply", {
+  title = "Reply from the tour canvas",
+  menus = {},
+  args = { ttl_hours = { type = "int", required = true } },
+}, function(ctx)
+  local s = showing(7)
+  if not s then return failure("The tour is not waiting on its canvas.") end
+  local hours = ctx.args and ctx.args.ttl_hours
+  if type(hours) ~= "number" or hours < 4 or hours > 48 then
+    return failure("ttl_hours must be from 4 to 48.")
+  end
+  hours = math.floor(hours)
+  cue("reply", s.canvas_cs or "the canvas", tostring(hours))
+  s.ttl_hours = hours
+  go(s, 8)
+  local result = present(s)
+  if result then return result end
+  return { text = "Sent " .. hours .. "h TTL to " .. (s.agent_cs or "the demo agent") .. ".\n",
+    json = { ttl_hours = hours } }
+end)
+
+local function bind_to_focus(s)
+  local w, p = zeno.window.focused(), zeno.pane.focused()
+  local t = zeno.tab.active(s.window)
+  local next_step = math.max(1, s.step or 0)
+  if not w or w.id ~= s.window then
+    s.recover = "need_tile"
+    s.need_tile_reason =
+      "Focus the practice window and select a tiled pane inside it, then try again."
+  elseif not p or not t or not p.source or not p.source.daemon then
+    s.recover = "need_tile"
+    s.need_tile_reason = "Select a tiled pane in this practice window, then try again."
+  elseif p.floating and next_step < 5 then
+    s.recover = "need_tile"
+    s.need_tile_reason =
+      "That pane is floating. Select a tiled pane in this practice window, then try again."
+  else
+    s.recover = nil
+    s.need_tile_reason = nil
+    s.pane = p.pane
+    s.daemon = p.source.daemon
+    s.tab = t.id
+    s.step = next_step
+    remember_window_tabs(s)
+    enter(s)
+  end
+end
+
+-- The pane the person's split made, which the split moves the keyboard to.
+local function remember_second_pane(s)
+  local focused = zeno.pane.focused()
+  if focused and focused.pane and focused.pane ~= s.pane and not focused.floating then
+    s.pane2 = focused.pane
+  end
+end
+
+local function on_step_signal(s, e)
+  local button = e.signal == "button" and e.button or nil
+  if button == "back" then
+    go(s, math.max(0, s.step - 1))
+    return true
+  end
+  if s.step == FINISH then
+    if button == "restart" then
+      teardown(s, 0)
+      s.step, s.pane2, s.agent, s.agent_cs, s.zoomed, s.status = 0, nil, nil, nil, nil, nil
+      return true
+    end
+    return false
+  end
+  if not steps[s.step] then return false end
+  if button == "skip" or button == "continue" or button == "next" then
+    go(s, s.step + 1)
+  elseif button == "replay" then
+    replay(s)
+  elseif button == "spotlight" and s.step == 9 then
+    s.spotlight = not s.spotlight
+  elseif button == "run" and s.step == 10 then
+    local pane = zeno.pane(s.pane)
+    if not pane then return false end
+    pane:decorate("tour", { kind = "badge", text = "Live Lua", tone = "info" })
+    s.decorated = true
+  elseif (button == "finish" or button == "skip_finish") and s.step == 10 then
+    go(s, FINISH)
+  elseif e.signal == "applied" and e.effect == observed(s) then
+    if s.step == 1 then remember_second_pane(s) end
+    if s.step == 3 and not s.zoomed then
+      s.zoomed = true
+    else
+      go(s, s.step + 1)
+    end
+  else
+    return false
+  end
+  return true
+end
+
 zeno.on("ui.feedback", function(e)
   if e.key ~= "guide" or not generation or e.generation ~= generation then return end
   local s = zeno.store:get("tour")
   if not s then return pause() end
 
   if e.signal == "ended" and e.reason == "target_gone" and steps[s.step] and not s.recover then
-    local owner = tab_owner_window(s.tab)
-    if owner and owner ~= s.window then
-      remember_window_tabs(s)
-      s.recover = "tab_moved"
+    if is_open(s.pane) and is_practice_window(s) then
+      -- A demo pane the card pointed at closed: start it again and carry on.
+      if s.canvas and not is_open(s.canvas) then s.canvas = nil end
+      if s.helper and not is_open(s.helper) then s.helper = nil end
+      if s.agent and not is_open(s.agent) then s.agent, s.agent_live = nil, nil end
+      enter(s)
     else
-      s.recover = "pane_missing"
+      local owner = tab_owner_window(s.tab)
+      if owner and owner ~= s.window then
+        remember_window_tabs(s)
+        s.recover = "tab_moved"
+      else
+        s.recover = "pane_missing"
+      end
+      s.need_tile_reason = nil
+      teardown(s, 0)
     end
-    s.need_tile_reason = nil
   elseif e.signal == "dismissed" or e.signal == "ended" then
     pause()
-    if s.step and s.step > #steps then zeno.store:delete("tour") end
+    if s.step and s.step >= FINISH then zeno.store:delete("tour") end
     return
   elseif e.signal == "button" and e.button == "leave" then
+    pause()
+    zeno.store:delete("tour")
+    return
+  elseif e.signal == "button" and e.button == "close_window" then
+    pause(true)
+    close_practice_window(s)
+    zeno.store:delete("tour")
+    return
+  elseif e.signal == "button" and e.button == "keep" and s.step == FINISH then
     pause()
     zeno.store:delete("tour")
     return
@@ -460,45 +1037,20 @@ zeno.on("ui.feedback", function(e)
     end
   elseif e.signal == "button" and e.button == "begin" then
     if not is_practice_window(s) then return pause() end
-    local w, p = zeno.window.focused(), zeno.pane.focused()
-    local t = zeno.tab.active(s.window)
-    local next_step = math.max(1, s.step or 0)
-    if not w or w.id ~= s.window then
-      s.recover = "need_tile"
-      s.need_tile_reason =
-        "Focus the practice window and select a tiled pane inside it, then try again."
-    elseif not p or not t or not p.source or not p.source.daemon then
-      s.recover = "need_tile"
-      s.need_tile_reason = "Select a tiled pane in this practice window, then try again."
-    elseif p.floating and next_step < 7 then
-      s.recover = "need_tile"
-      s.need_tile_reason =
-        "That pane is floating. Select a tiled pane in this practice window, then try again."
-    else
-      s.recover = nil
-      s.need_tile_reason = nil
-      s.pane = p.pane
-      s.daemon = p.source.daemon
-      s.tab = t.id
-      s.step = next_step
-      remember_window_tabs(s)
-    end
-  elseif steps[s.step] and not s.recover and (
-    (e.signal == "button" and e.button == "skip")
-    or (e.signal == "applied" and e.effect == steps[s.step].observe)
-  ) then
-    s.step = s.step + 1
-  else
+    bind_to_focus(s)
+  elseif s.recover or not on_step_signal(s, e) then
     return
   end
 
-  local result = present(s)
-  if result then
-    zeno.log.warn("tour.paused", { reason = result.stderr })
-  end
+  present_logged(s)
 end)
 
 zeno.on("intent.ended", function(e)
+  local after = waiting[e.operation]
+  if after then
+    waiting[e.operation] = nil
+    return after(e)
+  end
   if not pending_bring_back or e.operation ~= pending_bring_back then return end
   pending_bring_back = nil
   local s = zeno.store:get("tour")
@@ -506,14 +1058,35 @@ zeno.on("intent.ended", function(e)
   if e.outcome == "done" and s.pane and zeno.pane.lifecycle(s.pane) == "open" then
     s.recover = nil
     s.need_tile_reason = nil
+    enter(s)
   else
     s.recover = "pane_missing"
     s.need_tile_reason = nil
   end
-  local result = present(s)
-  if result then
-    zeno.log.warn("tour.paused", { reason = result.stderr })
+  present_logged(s)
+end)
+
+-- The helper's reply to the demo agent, which wakes it in the demo's story.
+zeno.on("msg.posted", function(e)
+  local post = e.entry and e.entry.post
+  if not post or post.author ~= "tour-helper" then return end
+  local s = showing(6)
+  if not s or not s.helper or s.helper_replied then return end
+  helper_replied(s, post.body or HELPER_REPLY)
+  present_logged(s)
+end)
+
+-- The person's answer on the banner, which finishes step 8.
+zeno.on("msg.answered", function(e)
+  local s = zeno.store:get("tour")
+  if not s or not s.question or e.operation ~= s.question then return end
+  s.question = nil
+  cue("answered", e.answer or e.reply or "answered")
+  if s.step ~= 8 or not generation or s.recover then
+    return zeno.store:set("tour", s)
   end
+  go(s, 9)
+  present_logged(s)
 end)
 
 zeno.on("window.opened", function(e)
@@ -532,9 +1105,10 @@ zeno.on("tab.opened", function(e)
   if not s or s.window ~= e.window or s.window_replaced or not e.tab then return end
   if type(s.practice_tabs) ~= "table" or #s.practice_tabs == 0 then return end
   if not window_holds_practice_tab(s) then return end
-  if add_tab(s.practice_tabs, e.tab) then
-    zeno.store:set("tour", s)
-  end
+  local changed = add_tab(s.practice_tabs, e.tab)
+  s.own_tabs = s.own_tabs or {}
+  if add_tab(s.own_tabs, e.tab) then changed = true end
+  if changed then zeno.store:set("tour", s) end
 end)
 
 zeno.on("tab.reordered", function(e)
@@ -560,10 +1134,8 @@ zeno.on("tab.reordered", function(e)
     remember_window_tabs(s)
     s.recover = "tab_moved"
     s.need_tile_reason = nil
-    local result = present(s)
-    if result then
-      zeno.log.warn("tour.paused", { reason = result.stderr })
-    end
+    teardown(s, 0)
+    present_logged(s)
   else
     pause()
   end
@@ -581,4 +1153,4 @@ zeno.on("window.closed", function(e)
   end
 end)
 
-zeno.on("resync", pause)
+zeno.on("resync", function() pause() end)
