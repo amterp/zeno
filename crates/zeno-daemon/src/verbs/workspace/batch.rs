@@ -145,7 +145,7 @@ fn partly(ending: &Ending) -> Ending {
 fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<(), Ending> {
     let mut rehearsal = state.clone();
     let mut moved = false;
-    let mut zoomed = std::collections::BTreeSet::new();
+    let mut zoomed = BTreeSet::new();
     let mut hidden = Hidden::default();
     for (index, change) in changes.iter().enumerate() {
         let failed = |ending| numbered(index, change, ending);
