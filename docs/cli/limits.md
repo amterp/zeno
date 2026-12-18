@@ -144,9 +144,10 @@ Zeno compares the three version numbers and ignores suffixes like `-dev`. If the
 is older than the latest release but the running daemon is already at or ahead of it, the
 installer refuses the swap. The new daemon could not take over those panes.
 
-The installer keeps the previous app beside the replacement and prints its path. You can quit
-Zeno and move the previous bundle back. This restores the app only. The newer daemon keeps
-running until it restarts, and restarting it ends its agents.
+The installer saves the previous app as `Zeno-<version>.app` under `~/Library/Application
+Support/Zeno/backups/` and prints a command to restore it. Quit Zeno and move the current app
+out of the way before running that command. The newer daemon keeps running until it restarts,
+and restarting it ends its agents.
 
 ## A pane outlives the app that started it, and its permissions may not
 

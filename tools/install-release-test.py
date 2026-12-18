@@ -106,11 +106,33 @@ esac""")
 
     def test_upgrade_keeps_previous_bundle(self):
         make_app(self.app, "1.9.9")
-        self.install("--yes")
+        backups = self.root / "Library/Application Support/Zeno/backups"
+        self.install("--dry-run")
+        self.assertFalse(backups.exists())
+        output = self.install("--yes")
         self.assertEqual((self.root / "checked-env").read_text().splitlines(),
                          ["/bin/zsh", str(self.root / "custom")])
         self.assertIn("2.0.0", (self.app / CLI).read_text())
-        self.assertIn("1.9.9", (self.app.with_suffix(".app.1.9.9") / CLI).read_text())
+        backup = backups / "Zeno-1.9.9.app"
+        self.assertIn("1.9.9", (backup / CLI).read_text())
+        self.assertIn(str(backup), output)
+        self.assertEqual(list(self.app.parent.iterdir()), [self.app])
+
+        rollback = next(line.strip() for line in output.splitlines() if "/bin/mv " in line)
+        self.app.rename(self.app.with_name("Replacement.app"))
+        subprocess.run(["/bin/sh", "-c", rollback], check=True)
+        self.assertIn("1.9.9", (self.app / CLI).read_text())
+
+    def test_an_existing_backup_gets_a_distinct_bundle(self):
+        make_app(self.app, "1.9.9")
+        backups = self.root / "Library/Application Support/Zeno/backups"
+        earlier = backups / "Zeno-1.9.9.app"
+        earlier.mkdir(parents=True)
+        output = self.install("--yes")
+        self.assertEqual(list(earlier.iterdir()), [])
+        backup = backups / "Zeno-1.9.9-2.app"
+        self.assertIn("1.9.9", (backup / CLI).read_text())
+        self.assertIn(str(backup), output)
 
     def test_failed_checks_do_not_run_the_download(self):
         for fail in ("auth", "checksum", "signature", "notarization"):

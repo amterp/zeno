@@ -309,9 +309,10 @@ past the workspace, installed app and running daemon so that the new daemon take
 minor release can take them over again. Use `--dry-run` to preview the build or `--bundle` for an existing bundle.
 
 Both installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
-that flag. The swap keeps the old app beside the new one and reopens a running app. Replacement and rollback
-launches keep the selected `ZENO_HOME` and a basic login environment. They discard the installing pane's
-identity, harness credentials and job-scheduler job tags.
+that flag. The swap saves the old app in `~/Library/Application Support/Zeno/backups/`, prints a rollback
+command, and reopens a running app. Replacement and rollback launches keep the selected `ZENO_HOME` and a
+basic login environment. They discard the installing pane's identity, harness credentials and job-scheduler
+job tags.
 
 **`ZENO_SIGN_IDENTITY` is what makes a bundle somebody else can run**, and `./dev --notarize` is the rest of it.
 Set the variable to a Developer ID and the same `--bundle` signs with it instead, under the hardened runtime and with

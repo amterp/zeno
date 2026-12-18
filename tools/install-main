@@ -7,7 +7,8 @@ so the new app's daemon is handed every pane, and it is built for the installed 
 (ZENO_INSTALL), so it takes over that daemon rather than starting an empty one beside it. It
 is signed with this keychain's Developer ID when there is one, so macOS permissions survive.
 
-It asks before quitting Zeno. The old app is kept beside the new one, named for its version.
+It asks before quitting Zeno. The old app is kept in ~/Library/Application Support/Zeno/backups,
+named for its version.
 Run from a Zeno checkout: tools/install-main, or tools/install-main --dry-run first.
 ---
 args:
@@ -76,6 +77,9 @@ fn fail(lines):
 
 fn step(name):
     print(bold("\n▸ {name}"))
+
+fn shell_quote(path):
+    return "'" + path.replace("'", "'\"'\"'") + "'"
 
 // major.minor.patch as numbers, ignoring anything after a `-` or `+`: the comparison the
 // daemon handover makes (zeno-daemon-client/src/handover.rs), so "newer" here means the same
@@ -324,7 +328,7 @@ if dry_run:
 
 step("the swap")
 if installed:
-    print("A Zeno running from {app} quits, the app moves aside named for its version, and")
+    print("A Zeno running from {app} quits, the app moves to the backup directory, and")
     print("{target} takes its place and opens.")
     print("Every agent keeps running: the new daemon is handed the panes.")
 else:
@@ -359,13 +363,16 @@ running_version = running[0]
 before_panes = running[1]
 refuse_unless_newer(target, [installed_version, running_version])
 
-aside = "{app}.{installed_version or 'old'}"
-n = 2
-while quiet $`test -e {aside}`.ok:
-    aside = "{app}.{installed_version or 'old'}-{n}"
-    n += 1
-
 if installed:
+    backups = "{get_env('HOME')}/Library/Application Support/Zeno/backups"
+    quiet $`mkdir -p {backups}` catch:
+        fail(["Could not create the backup directory at {backups}.", "The installed app was left in place."])
+    backup_version = installed_version.replace("/", "_") or "old"
+    aside = "{backups}/Zeno-{backup_version}.app"
+    n = 2
+    while quiet $`test -e {aside} -o -L {aside}`.ok:
+        aside = "{backups}/Zeno-{backup_version}-{n}.app"
+        n += 1
     log = "{staged}.swap.log"
     quiet $`rm -f {log}`
     quiet $`nohup bash -c {SWAP} install-main-swap {app} {staged} {aside} {home} > {log} 2>&1 &`
@@ -414,7 +421,9 @@ if bundle == "":
 
 print("\n{app} is {target}.")
 if installed:
-    print("The previous app is {aside}; to go back, quit Zeno and move it back.")
+    print("The previous app is at {aside}.")
+    print("To roll back, quit Zeno and move the current app out of {app}, then run")
+    print("  test ! -e {shell_quote(app)} && test ! -L {shell_quote(app)} && /bin/mv {shell_quote(aside)} {shell_quote(app)}")
 if quit:
     print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
     reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:

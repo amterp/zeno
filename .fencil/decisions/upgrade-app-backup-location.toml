@@ -1,0 +1,26 @@
+id = "upgrade-app-backup-location"
+question = "Where do macOS upgrades keep the previous app bundle?"
+tags = ["upgrade", "macos", "packaging"]
+paths = ["tools/install-main", "tools/install-release", "docs/cli/limits.md"]
+
+[[revisions]]
+id = "mh9ueoni"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep versioned backups outside /Applications under ~/Library/Application Support/Zeno/backups/.
+Each backup keeps its .app suffix, and the installer prints a command to restore the specific
+bundle it saved.'''
+why = '''
+The suffix in /Applications/Zeno.app.<version> made macOS search tools treat the old app as an
+ordinary directory, exposing its nested ZenoDaemon.app. Keeping the previous app as a bundle
+outside /Applications lets users restore it from a single location.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "approved"
+  note = "Approved the upgrade-backup card, which recommends keeping backup bundles outside /Applications to keep the nested daemon out of search results."
