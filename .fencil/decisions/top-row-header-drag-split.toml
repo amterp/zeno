@@ -1,0 +1,20 @@
+id = "top-row-header-drag-split"
+question = "How does dragging a top-row pane header distinguish moving the window from rearranging panes?"
+tags = ["ui", "macos", "panes"]
+paths = ["Sources/ZenoMac/PaneHeader.swift", "Sources/ZenoMac/TabView.swift", "Sources/ZenoMac/ChromePalette.swift", "docs/configuration.md"]
+
+[[revisions]]
+id = "zxwvafgu"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Split each top-row tiled pane header horizontally without adding height: dragging the left identity block (keycaps, state icon, callsign, and title, with a theme-derived hover pill and open-hand cursor) drags the pane, while dragging the empty space to its right moves the window natively via AppKit. Lower tiled pane headers and floating pane headers still drag the pane across their full width."
+why = "Removing the separate macOS titlebar placed the top-row pane headers where people expect to grab and move a window. Keeping pane drag on the identity block preserves single-click pane rearrangement without adding a dedicated titlebar strip or increasing header height, and keeping the hover pill derived from the header theme color avoids adding new config keys."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "okay, for the dragging mock, i think A works, let's do that"
+  note = "Choosing Option A from the header-drag design mock: 24pt top-row headers where the pane identity drags the pane with a theme-matched hover pill and the empty space to its right moves the window."
