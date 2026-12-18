@@ -47,7 +47,10 @@ end
 
 function notice.member_state(held)
   local pane = held.pane and zeno.pane(held.pane)
-  if not pane or not pane.harness or pane.state == "unknown" then return nil, pane end
+  if not pane then return end
+  if pane.state == "crashed" then return "crashed", pane end
+  if not pane.harness and pane.display_state == "error" then return "error", pane end
+  if not pane.harness or pane.state == "unknown" then return nil, pane end
   return pane.state == "done" and "idle" or pane.state, pane
 end
 
@@ -69,6 +72,8 @@ local function why(held, work_ms, short)
         .. "ends it and resumes its session", program, unread.bytes, at)
   end
   if not state then return "no agent is in its pane any more" end
+  if state == "crashed" then return "its agent crashed" end
+  if state == "error" then return "its command exited with an error" end
   if state == "blocked" then return not short and held.held_reason or dialog end
   if not held.can_ring then
     return "its agent's prompt cannot be read, so it is never rung; it sees the message when it next reads"
@@ -133,6 +138,14 @@ end
 
 function notice.poster(held, now_ms, work_ms)
   return bounded(poster, held, now_ms, work_ms)
+end
+
+function notice.interrupted(held, state)
+  local what = state == "blocked" and "blocked" or state == "crashed" and "crashed"
+    or "exited with an error"
+  return string.format("%s %s before Zeno could deliver the wake for #%d. "
+    .. "`zeno pane read --pane %s` shows its screen.",
+    subject(held, true), what, held.first, address(held.pane))
 end
 
 local function person(short, held, now_ms)

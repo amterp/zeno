@@ -16,6 +16,7 @@ local function held(pane, group, changes, facts)
   local entry = { pane = pane, first = 4, authors = { "director" }, woken = true }
   local state, state_since_ms, unread_input, revision = "idle", t.now_ms(), nil, 1
   for key, value in pairs(changes or {}) do entry[key] = value end
+  local program_status
   for key, value in pairs(facts or {}) do
     if key == "activity" then state = value
     elseif key == "state_since_ms" then state_since_ms = value
@@ -24,12 +25,17 @@ local function held(pane, group, changes, facts)
     else entry[key] = value end
   end
   if state == "gone" then state = "unknown" end
+  if state == "error" then
+    state = "unknown"
+    program_status = { { id = "shell", state = "error", since_ms = state_since_ms } }
+  end
   if unread_input then
     unread_input.number, unread_input.since_ms, unread_input.pid = 1, state_since_ms, 0
   end
   local patch = {
     state = state, state_since_ms = state_since_ms, unread_input = unread_input or t.null,
     block_since_ms = state == "blocked" and state_since_ms or t.null,
+    program_status = program_status,
   }
   if state ~= "blocked" then patch.block = t.null end
   t.update_pane(pane, patch)
@@ -416,6 +422,75 @@ t.case("the notice names the dialog covering a blocked agent's prompt", function
   t.advance("2s")
   local said = poster(group)
   assert(said.body:find(reason, 1, true), said.body)
+end)
+
+t.case("an undelivered wake at a startup dialog tells its poster once", function()
+  local pane, group = setup()
+  local posted_ms = t.now_ms()
+  held(pane, group, { wake = "pending", agent_starting = true }, { activity = "gone" })
+  t.advance("1ms")
+  t.update_pane(pane, { turn = { number = 1, by = "unknown", since_ms = t.now_ms() } })
+  held(pane, group, { wake = "pending", first_at_ms = posted_ms }, { activity = "blocked", revision = 2 })
+  local said = poster(group)
+  assert(said.body:find("blocked before Zeno could deliver the wake for #4", 1, true), said.body)
+  assert(said.body:find("zeno pane read --pane otter", 1, true), said.body)
+  finish(said)
+  held(pane, group, { wake = "rung" }, { activity = "idle", revision = 3 })
+  t.advance("2s")
+  t.expect_no_intent()
+end)
+
+t.case("a queued startup wake at a helper dialog tells only its other poster", function()
+  local pane, group = setup()
+  local holding = { wake = "pending", first_at_ms = t.now_ms(), authors = { "director", "critic" } }
+  t.advance("1ms")
+  held(pane, group, holding, {
+    activity = "blocked", parents = { "director" },
+  })
+  finish(poster(group, "critic"))
+  t.advance("2s")
+  t.expect_no_intent()
+end)
+
+t.case("posting to a pane already at a dialog uses the ordinary stall delay", function()
+  local pane, group = setup()
+  held(pane, group, { wake = "pending" }, { activity = "blocked" })
+  t.expect_no_intent()
+  t.advance("2s")
+  finish(poster(group))
+end)
+
+t.case("a permission dialog during a turn keeps the ordinary stall delay", function()
+  local pane, group = setup()
+  local holding = { wake = "pending", first_at_ms = t.now_ms() }
+  held(pane, group, holding, { activity = "working" })
+  t.advance("1ms")
+  held(pane, group, holding, { activity = "blocked", revision = 2 })
+  t.expect_no_intent()
+  t.advance("2s")
+  finish(poster(group))
+end)
+
+for _, state in ipairs({ "crashed", "error" }) do
+  t.case("an undelivered wake tells the poster when the pane reads " .. state, function()
+    local pane, group = setup()
+    t.update_pane(pane, { harness = t.null })
+    held(pane, group, { wake = "pending", agent_starting = true }, { activity = state })
+    local said = poster(group)
+    assert(said.body:find("before Zeno could deliver the wake for #4", 1, true), said.body)
+    finish(said)
+    t.advance("2s")
+    t.expect_no_intent()
+  end)
+end
+
+t.case("a wake that has rung does not announce a startup interruption", function()
+  local pane, group = setup()
+  held(pane, group, { wake = "rung" }, { activity = "blocked" })
+  t.expect_no_intent()
+  t.holding(pane, group, false)
+  t.advance("2s")
+  t.expect_no_intent()
 end)
 
 t.case("a close by one waiting poster still tells the others", function()

@@ -1099,6 +1099,45 @@ fn an_agent_that_opens_on_a_dialog_is_not_rung_until_its_prompt_shows() {
     assert_eq!(agent.heard_to_here(), ["idle", RING]);
 }
 
+#[test]
+fn a_startup_dialog_wakes_the_poster_without_delivering_the_queued_wake() {
+    let mut agent = Agent::in_a_pane();
+    let release = agent.daemon.root().join("launch-worker");
+    let command = format!(
+        "while [ ! -f '{}' ]; do sleep 0.02; done; exec '{}' dialog",
+        release.display(),
+        agent.daemon.agent_path().display(),
+    );
+    let pane =
+        proto::pane_request::Create { command: Some(command), ..create("p2", in_new_tab("t2")) };
+    make(&mut agent.control, pane);
+    post_from_pane(&mut agent.control, "p1", "p2", "a brief");
+    std::fs::write(release, "").unwrap();
+    agent.daemon.until_agent_started("p2", proto::AgentState::Blocked);
+    let blocked = agent.pass(QUIET, 2);
+    agent.until_rung(1);
+    let rang = r#""event":"msg.rang""#;
+    assert_eq!(agent.logged(blocked, &[rang, r#""pane":"p2""#]), 0);
+    let told = agent.read_in_its_pane();
+    assert!(
+        matches!(told.as_slice(), [notice] if notice.starts_with("@zeno: ")
+        && notice.contains("blocked before Zeno could deliver the wake")),
+        "{told:?}"
+    );
+
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    agent.until_rung(2);
+    let delivered = agent.daemon.settle();
+    assert_eq!(agent.logged(delivered, &[rang, r#""pane":"p2""#]), 1);
+    let messages =
+        agent.reading(msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() });
+    let briefs = messages.iter().filter(|message| message.ends_with(": a brief")).count();
+    assert_eq!(briefs, 1, "{messages:?}");
+    agent.daemon.advance(STALLED);
+    assert!(agent.read_in_its_pane().is_empty());
+}
+
 /// A menu opened from the prompt keeps the state it opened over, idle, and a Return there
 /// picks an entry. The post says the menu is what holds its wake.
 #[test]

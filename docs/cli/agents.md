@@ -78,6 +78,16 @@ Antigravity are rung, and never while a dialog is open (`zeno docs limits`); `ze
 harnesses` says what Zeno gets from each harness. `zeno docs msg` is all of it. `pane send`, below, is the keyboard: for
 answering a prompt, not for telling an agent something.
 
+If a pane opens a startup dialog while Zeno still has a wake queued for it, Zeno tells the sender in the
+conversation. A helper's parent gets the usual helper notice about the dialog. To watch a pane
+start, wait for its first turn or a problem that needs your attention.
+
+    zeno pane wait --pane "$A" --until working,blocked,error,crashed
+
+`working` means the agent started a turn. `blocked` means it needs an answer. `error` is the
+failure state displayed by a plain pane's command, and `crashed` means the daemon recorded an
+agent crash. Use `zeno pane read --pane "$A"` to see what the pane displayed.
+
 Neither split moved the keyboard. Making a pane is not the same act as looking at one, and an
 agent opening three panes should not drag somebody's cursor through all three. `--focus` asks
 for it.

@@ -1,0 +1,28 @@
+id = "queued-wake-interruption-notice"
+question = "When does Zeno tell the sender that a queued wake is interrupted?"
+tags = ["messaging", "stalls", "startup"]
+paths = ["plugins/stalls/", "docs/cli/agents.md"]
+
+[[revisions]]
+id = "95qhvjfy"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+When a pane opens a startup dialog with a wake already queued, tell the sender in the
+conversation without waiting for the usual stall deadline. Report a crash or command error
+the same way if startup fails while a wake is still queued. Reuse the stall notice's
+per-recipient deduplication. A helper's parent hears through the existing helper notices.'''
+why = '''
+A post accepted before the first turn can leave the sender waiting for work that never began.
+The notice identifies the pane and queued message while leaving the message available once
+the target can run. Routine dialogs during a turn keep the usual stall deadline. Reusing the
+stall notice lets the group home route it even when the pane is on another machine.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "sgtm"
+  note = "Agreed to the recommendation to wake or notify the opener when a queued post is still waiting as a newly spawned pane blocks, and document pane wait for startup."

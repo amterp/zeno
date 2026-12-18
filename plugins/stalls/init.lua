@@ -23,7 +23,8 @@ local function closed_by(held, name)
 end
 
 local function who_waits(held, state, pane)
-  local let_parent_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
+  local let_parent_hear = state == "blocked" or state == "stuck" or state == "crashed"
+    or state == "error" or (pane and pane.unread_input)
   local names = {}
   for _, author in ipairs(held.authors) do
     if author ~= held.member and author ~= "@zeno" and not closed_by(held, author)
@@ -81,6 +82,7 @@ local function observed(key, held, phase, work_since_ms, now_ms)
     leave(episode, now_ms, phase)
     episode.phase, episode.since_ms = phase, now_ms
   end
+  if phase == "working" then episode.worked = true end
   episode.work_since_ms = work_since_ms
   return episode
 end
@@ -106,7 +108,7 @@ local function draft(known, render, ...)
   return render(...)
 end
 
-local function tell_poster(held, episode, recipient, now_ms, work_ms)
+local function tell_poster(held, episode, recipient, now_ms, work_ms, interrupted)
   -- The guard asks for a window, and a program can show the person a notice with none open.
   local person = is_human(recipient)
   if person and not zeno.person.in_reach then return end
@@ -121,7 +123,8 @@ local function tell_poster(held, episode, recipient, now_ms, work_ms)
     zeno.forget(operation)
     known = nil
   end
-  local body = draft(known, notice.poster, held, now_ms, work_ms)
+  local body = interrupted and draft(known, notice.interrupted, held, interrupted)
+    or draft(known, notice.poster, held, now_ms, work_ms)
   zeno.post{
     retry_after = "5s", operation = operation,
     group = held.group, to = recipient, body = body,
@@ -178,7 +181,20 @@ local function watch_holding(group, held, cfg, now_ms)
   if settled_without_agent(key, held, state, cfg, now_ms) then return end
   local recipients = who_waits(held, state, pane)
   if held.closed and #recipients == 0 then return end
-  local phase = held.stale and "unreachable" or held.agent_starting and "starting"
+  local queued = held.wake == "pending" or held.wake == "held"
+  local blocked_since_ms = state == "blocked" and (held.state_since_ms or pane.state_since_ms)
+  local turn = pane and pane.turn
+  -- Detection can open a pane's first turn when it first sees the startup dialog.
+  local dialog_opened_turn = blocked_since_ms and turn and turn.number == 1 and turn.by == "unknown"
+    and turn.since_ms >= blocked_since_ms
+  local previous = episodes[key]
+  local started = (turn and not dialog_opened_turn)
+    or (previous and previous.first == held.first and previous.worked)
+  local blocked = blocked_since_ms and held.first_at_ms < blocked_since_ms
+  local exited = state == "crashed" or state == "error"
+  local interrupted = not held.stale and not started and queued and (blocked or exited) and state or nil
+  local phase = held.stale and "unreachable" or interrupted and "interrupted"
+    or held.agent_starting and "starting"
     or state == "working" and "working" or "rest"
   local episode = observed(key, held, phase, pane and pane.state_since_ms, now_ms)
   episode.recipients = recipients
@@ -188,7 +204,7 @@ local function watch_holding(group, held, cfg, now_ms)
   local held_ms = now_ms - episode.since_ms
   local after_ms = zeno.duration_ms(cfg.after)
   local at_ms = episode.since_ms + (working and zeno.duration_ms(cfg.worked_after) or after_ms)
-  if now_ms < at_ms then
+  if not interrupted and now_ms < at_ms then
     zeno.again{ at_ms = at_ms }
     return key
   end
@@ -212,11 +228,13 @@ local function watch_holding(group, held, cfg, now_ms)
     zeno.again{ at_ms = rang_at_ms + ring_wait_ms }
   else
     for _, recipient in ipairs(recipients) do
-      tell_poster(held, episode, recipient, now_ms, working and held_ms or nil)
+      tell_poster(held, episode, recipient, now_ms, working and held_ms or nil, interrupted)
     end
   end
 
-  if phase == "rest" then escalate(held, episode, state, pane, now_ms, cfg.escalate_after) end
+  if phase == "rest" or phase == "interrupted" then
+    escalate(held, episode, state, pane, now_ms, cfg.escalate_after)
+  end
   return key
 end
 
