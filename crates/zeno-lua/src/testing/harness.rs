@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zeno_verbs::{Detail, Ending, GuardWord, Reason, Step};
 
+use super::group_log::GivenLog;
 use super::host::RecordingHost;
 use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
 use crate::host::{
@@ -568,6 +569,31 @@ impl Harness {
             .ok_or_else(|| format!("there is no group `{reference}`. Make it with t.group"))
     }
 
+    /// Sets the log `zeno.msg.history` finds for a group, in place of what it held.
+    pub fn group_log(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
+        let wrong = |error: String| format!("t.group_log: {error}");
+        let mut given = given.clone();
+        // An empty Lua list arrives as an empty object.
+        given.retain(|key, value| {
+            key != "entries" || value.as_object().is_none_or(|it| !it.is_empty())
+        });
+        let log: GivenLog = overlay("t.group_log", &given)?;
+        let log = log.project().map_err(wrong)?;
+        let group = if log.deleted {
+            reference.to_string()
+        } else {
+            self.group_id(reference).map_err(wrong)?.0
+        };
+        let newest = log.entries.last().map_or(log.held_after, |entry| entry.number);
+        self.last_seq.insert(group.clone(), newest);
+        let mut recorded = self.host.recorded();
+        if log.deleted {
+            recorded.world.groups.retain(|kept| kept.group != group);
+        }
+        recorded.group_logs.insert(group, log);
+        Ok(())
+    }
+
     /// Sets every row `zeno.pane.read` finds in a pane, in place of what it held.
     pub fn pane_text(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
         let mut given = given.clone();
@@ -773,6 +799,7 @@ impl Harness {
                 "body": given.remove("body").unwrap_or_else(|| Json::from("")),
             },
         });
+        let logged = super::group_log::entry(&post).map_err(|error| format!("t.post: {error}"))?;
         let mut posted = Observation::new(Kind::MsgPosted, Subject::Group(group.clone()), now_ms)
             .with("entry", post);
         posted.owned = owned;
@@ -781,6 +808,7 @@ impl Harness {
                 "t.post: `{unknown}` is not a field. The fields are group, author, to, via_plugin, delivery, override and body"
             ));
         }
+        self.host.recorded().group_logs.entry(group.clone()).or_default().entries.push(logged);
         if let Some(via_plugin) = &via_plugin {
             let Some(plugin) = via_plugin.as_str() else {
                 return Err("t.post: `via_plugin` must be a plugin name".into());

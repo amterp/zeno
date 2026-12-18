@@ -1385,7 +1385,7 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
-    use crate::verbs::{canvas, pane_text};
+    use crate::verbs::{canvas, group_log, pane_text};
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
     let proto::PeerCall { id, called: said, call } = call;
@@ -1417,6 +1417,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         Called::NavigateCanvas(ask) => return (canvas::step_for(shared, ask), Callsigns::new()),
         Called::ReadCanvas(asked) => return (canvas::read_for(shared, &asked), Callsigns::new()),
         Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
+        Called::History(asked) => return (group_log::read_for(shared, asked), Callsigns::new()),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1597,6 +1598,28 @@ pub(crate) fn read_pane(
             _ => Reason::Cannot,
         }),
         Ok((replied, _)) => Ok(replied),
+        Err(_) => Err(Reason::Unreachable),
+    }
+}
+
+/// A page of the log of a group `machine` keeps, in that machine's names.
+pub(crate) fn read_group_log(
+    shared: &Shared,
+    machine: &str,
+    asked: proto::peer_call::History,
+) -> Result<zeno_api::Page, zeno_verbs::Reason> {
+    use zeno_verbs::Reason;
+
+    let link = shared.peers.to(machine).ok_or(Reason::Unreachable)?;
+    if link.speaks.minor < proto::version::PEER_HISTORY {
+        return Err(Reason::PeerTooOld);
+    }
+    match link.call_within(Called::History(asked), PLUGIN_CALL) {
+        Ok((Replied::HistoryPage(page), _)) => {
+            prost::Message::decode(page.as_slice()).map_err(|_| Reason::Cannot)
+        }
+        Ok((Replied::Refused(refused), _)) if refused.code == "no_group" => Err(Reason::NoGroup),
+        Ok(_) => Err(Reason::Cannot),
         Err(_) => Err(Reason::Unreachable),
     }
 }

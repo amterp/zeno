@@ -193,13 +193,15 @@ impl Published {
         told.filter(|told| told.unread.count > 0).map(|told| told.unread.clone()).collect()
     }
 
-    /// The page of a group's log `asked` for, or why there is none. A connection from another
-    /// machine's daemon, `own_only`, is given none of a copy of a third machine's group.
+    /// The page of a group's log `asked` for, or why there is none, holding at most `most`
+    /// entries. A connection from another machine's daemon, `own_only`, is given none of a copy
+    /// of a third machine's group.
     pub(crate) fn history<S: Store>(
         &self,
         service: &Messaging<S>,
         api: &Api,
         asked: &api::History,
+        most: usize,
         own_only: bool,
     ) -> Result<api::Page, String> {
         let group = asked.group.clone();
@@ -222,7 +224,7 @@ impl Published {
         let whereabouts = Whereabouts::new(service, api);
         let mut page = Vec::new();
         let mut bytes = 0;
-        for entry in range.iter().rev() {
+        for entry in range.iter().rev().take(most) {
             let answered_by = answers.get(&entry.seq).copied();
             let entry = placed_entry(entry, answered_by, &whereabouts);
             // A field's tag and length come to a few bytes past the entry's own.

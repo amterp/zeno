@@ -121,6 +121,8 @@ pub struct Recorded {
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
+    /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
+    pub group_logs: BTreeMap<String, super::group_log::GroupLog>,
     /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
@@ -163,6 +165,7 @@ impl Default for Recorded {
         Recorded {
             canvases: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
+            group_logs: BTreeMap::new(),
             canvas_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
@@ -589,6 +592,19 @@ impl Host for RecordingHost {
         }
         let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();
         rows.read(asked.rows.as_ref())
+    }
+
+    fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {
+        let recorded = self.recorded();
+        let log = recorded.group_logs.get(&asked.group);
+        let group = recorded.world.groups.iter().find(|group| group.group == asked.group);
+        if group.is_none() && !log.is_some_and(|log| log.deleted) {
+            return Err(Reason::NoGroup);
+        }
+        if group.is_some_and(|group| !group.owned && recorded.down.contains(&group.home.machine)) {
+            return Err(Reason::Unreachable);
+        }
+        Ok(log.cloned().unwrap_or_default().page(asked))
     }
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {

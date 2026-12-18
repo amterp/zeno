@@ -134,7 +134,7 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&zeno_msg::Peer>)
 pub(crate) use banner_answers::{
     ask_every_home as ask_banner_answers, carry as carry_banner_answer,
 };
-pub(crate) use peer::{Peers, read_canvas, read_pane};
+pub(crate) use peer::{Peers, read_canvas, read_group_log, read_pane};
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
     TellPerson, addressed_within, out_of_reach, post as plugin_post, tell_between, tell_person,
@@ -583,15 +583,17 @@ impl Messages {
         &self.published
     }
 
-    /// The page of a group's log an API client asked for, or why there is none. A connection
-    /// from another machine's daemon, `own_only`, pages only the groups kept here.
+    /// The page of a group's log an API client or a plugin asked for, of at most `most` entries,
+    /// or why there is none. A connection from another machine's daemon, `own_only`, pages only
+    /// the groups kept here.
     pub(crate) fn history(
         &mut self,
         asked: &zeno_api::History,
+        most: usize,
         own_only: bool,
     ) -> Result<zeno_api::Page, String> {
         self.published.publish(&self.service, &self.api, None);
-        self.published.history(&self.service, &self.api, asked, own_only)
+        self.published.history(&self.service, &self.api, asked, most, own_only)
     }
 
     /// Marks a handoff as under way, or as over because it failed. Taken under this lock, so a

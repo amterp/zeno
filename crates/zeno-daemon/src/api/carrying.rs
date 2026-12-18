@@ -142,10 +142,7 @@ pub(super) fn history(
     };
     let mut answer = carry(caller.connection, &caller.client, request, "msg.history", &reaching);
     if let Some(api::answer::Detail::Page(page)) = answer.detail.as_mut() {
-        page.group = group.to_string();
-        for entry in &mut page.entries {
-            *entry = super::followed::entry(&reaching.peer, std::mem::take(entry));
-        }
+        *page = super::followed::page(&reaching.peer, group, std::mem::take(page));
     }
     shared.api.answer(caller.connection, answer);
     true

@@ -62,6 +62,11 @@ pub trait Host: Send {
     fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
         Err(Reason::NoPane)
     }
+    /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
+    /// nobody knows, and `unreachable` or `peer_too_old` for one kept on another machine.
+    fn history(&self, _asked: &HistoryAsked) -> Result<zeno_api::Page, Reason> {
+        Err(Reason::NoGroup)
+    }
     /// A canvas's document as it was last written, for a pane this host runs. The reason is
     /// `no_pane` for a pane nobody knows, `cannot` for one that holds no canvas or whose
     /// document could not be read, and `unreachable` for a canvas on another machine.
@@ -1263,6 +1268,16 @@ pub struct CanvasScreenshot {
 pub enum PaneRead {
     Text(zeno_api::PaneText),
     Matches(zeno_api::PaneMatches),
+}
+
+/// The entries of a group's log a plugin asks for: the newest `limit` of those numbered above
+/// `after`, up to and including `through`, where 0 is up to the newest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryAsked {
+    pub group: String,
+    pub after: u64,
+    pub through: u64,
+    pub limit: u32,
 }
 
 /// A canvas's document as a plugin reads it. `body` is bytes, since a canvas may hold an image.

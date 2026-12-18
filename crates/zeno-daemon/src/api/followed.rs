@@ -28,6 +28,12 @@ pub(super) fn group(peer: &Peer, daemon: &str, group: &api::Group) -> api::Group
     }
 }
 
+/// A page of the log of a group `peer` keeps, in this daemon's names, where the group is `group`.
+pub(crate) fn page(peer: &Peer, group: &str, page: api::Page) -> api::Page {
+    let entries = page.entries.into_iter().map(|each| entry(peer, each)).collect();
+    api::Page { group: group.to_string(), entries, ..page }
+}
+
 /// One of a followed group's entries, in this daemon's names.
 pub(super) fn entry(peer: &Peer, entry: api::Entry) -> api::Entry {
     use api::entry::What;

@@ -9,7 +9,7 @@ use zeno_lua::host::{
     CanvasScreenshot, Guards, Intent, Kind, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
-use zeno_lua::testing::{FixturePane as Pane, PaneRows};
+use zeno_lua::testing::{FixtureGroup, FixturePane as Pane, GroupLog, PaneRows};
 use zeno_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
 use crate::bench::Bench;
@@ -1475,7 +1475,6 @@ fn a_pane_read_past_the_plugins_memory_gives_a_reason_and_leaves_it_running() {
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
     assert_eq!(outcome.stdout.trim(), "nil|cannot|last", "{outcome:?}");
 }
-
 #[test]
 fn a_pane_is_sized_by_points_or_by_a_step_and_anything_else_raises() {
     use zeno_lua::workspace::{Change, FontSize};
@@ -1517,4 +1516,28 @@ end)",
 
     bench.host.recorded().world.workspace.font_size_offsets = Some(BTreeMap::new());
     assert!(run(&mut bench).ends_with("0\tnil"));
+}
+
+#[test]
+fn a_page_of_history_past_the_plugins_memory_gives_a_reason_and_leaves_it_running() {
+    let mut bench = Bench::running(
+        "zeno.action('read', { title = 'Read' }, function()
+           local page, why = zeno.msg.history('plan')
+           local last = zeno.msg.history({ group = 'plan' }, { limit = 1 })
+           return tostring(page) .. '|' .. why .. '|' .. last.entries[1].post.body
+         end)",
+    );
+    let plan = FixtureGroup { group: "plan".into(), owned: true, ..FixtureGroup::default() };
+    bench.host.recorded().world.groups.push(plan);
+    let post = |number, body: String| zeno_api::Entry {
+        number,
+        what: Some(zeno_api::entry::What::Post(zeno_api::Post { body, ..Default::default() })),
+        ..Default::default()
+    };
+    let large = "x".repeat(bench.runtime.limits().memory_bytes);
+    let entries = vec![post(1, large), post(2, "last".to_string())];
+    let log = GroupLog { entries, ..GroupLog::default() };
+    bench.host.recorded().group_logs.insert("plan".to_string(), log);
+    let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
+    assert_eq!(outcome.stdout.trim(), "nil|cannot|last", "{outcome:?}");
 }

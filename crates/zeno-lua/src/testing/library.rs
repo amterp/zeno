@@ -368,6 +368,16 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "group_log",
+        lua.create_function(move |lua, (group, spec): (Value, Value)| {
+            let group = group_reference(lua, "t.group_log", &group)?;
+            let spec = fields(lua, "t.group_log", &spec)?;
+            with(lua, &this, |harness| harness.group_log(&group, &spec))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "pane_text",
         lua.create_function(move |lua, (pane, spec): (Value, Value)| {
             let pane = reference(lua, "t.pane_text", &pane)?;

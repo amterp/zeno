@@ -5,6 +5,7 @@
 //! host that records. Nothing sleeps, and nothing reaches the network or the disk.
 
 mod fixtures;
+mod group_log;
 mod harness;
 mod host;
 mod io;
@@ -16,6 +17,7 @@ mod project;
 use mlua::chunk::ChunkMode;
 
 pub use fixtures::{FixtureGroup, FixturePane, FixtureWorld, GroupHome, Member};
+pub use group_log::GroupLog;
 pub use harness::Harness;
 pub use host::{Drawn, Record, Recorded, RecordingHost, Submission};
 pub use io::SpawnFixtureEvent;

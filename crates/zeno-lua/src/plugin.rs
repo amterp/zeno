@@ -27,9 +27,9 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
-    Decoration, DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise,
-    Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
+    Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
+    JsonMap, Kind, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId,
+    Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -1182,12 +1182,20 @@ impl Opts {
         }
     }
 
-    /// How many rows, which is at least one.
-    fn row_count(&mut self, key: &str) -> mlua::Result<Option<u32>> {
+    /// How many of something, which is at least one.
+    fn count(&mut self, key: &str) -> mlua::Result<Option<u32>> {
         let Some(given) = self.take(key) else { return Ok(None) };
         let count = given.as_u64().and_then(|count| u32::try_from(count).ok());
         count.filter(|&count| count > 0).map(Some).ok_or_else(|| {
             wrong(format!("{}: `{key}` must be a whole number above 0, and is {given}", self.what))
+        })
+    }
+
+    /// An entry's number in a group's log.
+    fn entry_number(&mut self, key: &str) -> mlua::Result<Option<u64>> {
+        let Some(given) = self.take(key) else { return Ok(None) };
+        given.as_u64().map(Some).ok_or_else(|| {
+            wrong(format!("{}: `{key}` must be an entry's number, and is {given}", self.what))
         })
     }
 
@@ -1591,10 +1599,10 @@ fn pane_read(pane: String, opts: &Value) -> mlua::Result<zeno_api::ReadPane> {
     use zeno_api::read_pane::Rows;
 
     let mut opts = Opts::new("zeno.pane.read", opts)?;
-    let count = opts.row_count("count")?;
+    let count = opts.count("count")?;
     let mut chosen = Vec::new();
     for key in ["rows", "newest"] {
-        if let Some(rows) = opts.row_count(key)? {
+        if let Some(rows) = opts.count(key)? {
             chosen.push(Rows::Newest(rows));
         }
     }
@@ -1628,6 +1636,53 @@ fn pane_read(pane: String, opts: &Value) -> mlua::Result<zeno_api::ReadPane> {
     }
     opts.done()?;
     Ok(zeno_api::ReadPane { pane, rows: chosen.pop() })
+}
+
+/// How many entries `zeno.msg.history` reads when the call does not say, and the most it may ask
+/// for, which keeps turning them into tables well inside a handler's CPU budget.
+const HISTORY_ENTRIES: u32 = 100;
+const MOST_HISTORY_ENTRIES: u32 = 1000;
+
+fn history_asked(group: String, opts: &Value) -> mlua::Result<HistoryAsked> {
+    let mut opts = Opts::new("zeno.msg.history", opts)?;
+    let limit = opts.count("limit")?.unwrap_or(HISTORY_ENTRIES);
+    if limit > MOST_HISTORY_ENTRIES {
+        return Err(wrong(format!(
+            "{}: `limit` is at most {MOST_HISTORY_ENTRIES}, and is {limit}",
+            opts.what
+        )));
+    }
+    let mut after = opts.entry_number("after")?.unwrap_or(0);
+    let through = match opts.entry_number("before")? {
+        // A `through` of 0 is up to the newest, so a range that ends before the first entry is
+        // written as one that begins past its end.
+        Some(0 | 1) => {
+            after = after.max(1);
+            1
+        }
+        Some(before) => before - 1,
+        None => 0,
+    };
+    opts.done()?;
+    Ok(HistoryAsked { group, after, through, limit })
+}
+
+/// About how much memory `json` takes once it is Lua tables and strings.
+fn lua_bytes(json: &Json) -> usize {
+    const TABLE: usize = 64;
+    // A table may have grown to twice what it holds.
+    const ITEM: usize = 32;
+    const FIELD: usize = 80;
+    match json {
+        Json::String(text) => text.len() + 32,
+        Json::Array(items) => {
+            TABLE + items.iter().map(|item| ITEM + lua_bytes(item)).sum::<usize>()
+        }
+        Json::Object(fields) => {
+            TABLE + fields.values().map(|value| FIELD + lua_bytes(value)).sum::<usize>()
+        }
+        _ => 0,
+    }
 }
 
 fn pane_read_table(lua: &Lua, read: &PaneRead) -> mlua::Result<Table> {
@@ -3265,6 +3320,22 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             });
             match read {
                 Ok(read) => Ok((Value::Table(pane_read_table(lua, &read)?), Value::Nil)),
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "history",
+        located(lua, move |lua, (group, opts): (String, Value)| {
+            let page = this.env.host().history(&history_asked(group, &opts)?).and_then(|page| {
+                let page = zeno_api::json::message_json("zeno.api.Page", &page);
+                let fits = fits_in_memory(lua, this.env.limits().memory_bytes, lua_bytes(&page));
+                if fits { Ok(page) } else { Err(zeno_verbs::Reason::Cannot) }
+            });
+            match page {
+                Ok(page) => Ok((json_to_lua(lua, &page)?, Value::Nil)),
                 Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
             }
         })?,

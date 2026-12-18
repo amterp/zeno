@@ -6360,6 +6360,9 @@ message PeerCall {
     // Since 1.28. Moves the page of a URL canvas this machine runs, once the app attached here
     // has answered. Answered with `canvas_navigated` or `refused`, whose `code` is the reason.
     NavigateCanvas navigate_canvas = 130;
+    // Since 1.28. To the daemon that keeps a group: a page of its log. Answered with
+    // `history_page`, or `refused` with `code` set to `no_group`.
+    History history = 135;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
     PeerCanvasPost canvas_post = 61;
   }
@@ -6388,6 +6391,17 @@ message PeerCall {
       PaneRequest.Read page = 1;
       PaneRequest.Find find = 2;
     }
+  }
+
+  // Since 1.28. The newest entries numbered above `after`, up to and including `through`, where a
+  // `through` of 0 is up to the newest. At most `limit` entries, and 4 MiB of them.
+  message History {
+    // As the daemon asked names it.
+    string group = 1;
+    uint64 after = 2;
+    uint64 through = 3;
+    // At least 1.
+    uint32 limit = 4;
   }
 
   // `to` is written as the asker writes it, and `body` in this machine's names. `head` is how
@@ -6545,6 +6559,8 @@ message PeerReply {
     PaneMatches pane_matches = 85;
     // Since 1.28. True once the app was told to move the canvas's page.
     bool canvas_navigated = 89;
+    // Since 1.28. An encoded zeno.api.Page, in the names of the daemon that keeps the group.
+    bytes history_page = 94;
     // Since 1.23. Where the canvas's post was kept on its opener's machine.
     CanvasPosted canvas_posted = 61;
   }

@@ -541,6 +541,31 @@ A failed read returns nil and a reason: `no_pane`, `invalid` for a pane with no 
 does not fit the plugin's memory; ask for fewer rows. In a test, `t.pane_text` sets what a read
 finds.
 
+`zeno.msg.history(group, opts)` returns a page of a group's log, on this machine or a linked one. It
+is a read too. With no options it is the newest 100 entries. `limit` asks for another number, up to
+1000, and `after` and `before` take entry numbers and leave those two entries out. This reads a
+whole log, newest page first:
+
+    local before
+    repeat
+      local page, why = zeno.msg.history("review", { before = before })
+      if not page then return "not read: " .. why end
+      for _, entry in ipairs(page.entries) do
+        if entry.what == "post" then print(entry.number, entry.post.author, entry.post.body) end
+      end
+      before = page.entries[1] and page.entries[1].number
+    until not page.more
+
+A page is `{ group, entries, more, held_after, deleted }`, with its entries oldest first. `more` says
+that older entries of the range were left out, because of `limit` or because a page holds at most
+4 MiB. No entry at or below `held_after` is kept. `what` names the field that holds the rest of an
+entry: `post`, `made`, `joined`, `left` or `changed`.
+
+A failed read returns nil and a reason: `no_group`, `cannot` when the page does not fit the plugin's
+memory, `unreachable` when the link to the machine that keeps the group is down or does not answer
+within 2 seconds, or `peer_too_old`. In a test, `t.group_log` sets a group's log, and `t.post` adds to
+it.
+
 `zeno.canvas.read(pane)` returns a canvas's document as it was last written: `revision`, `kind`,
 `body`, `title`, and `image_type` for an image. It is a read, so it takes no operation and no
 guards. For a pane with no canvas to read it returns nil and a reason: `no_pane`, `cannot` for a

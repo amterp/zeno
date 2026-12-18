@@ -1409,6 +1409,14 @@ the plugin's memory, `unreachable` and `peer_too_old`.
 `zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and
 returns true, or nil and a reason. `no_answer` means the window may have done it
 ([`lua-plugins.md`](lua-plugins.md#url-and-image-canvases-and-opening-a-page) lists the reasons).
+
+`zeno.msg.history(group, opts)` is a read in the same way, and returns a page of a group's log, for a
+group this daemon holds or one a linked daemon keeps. It is the page the API's `msg.history` gives,
+with at most `limit` entries: 100 when left out, and never more than 1000. `after` and `before`
+leave out the entries they number. When more entries match, the newest are kept and `more` is true.
+Its reasons are `no_group`, `cannot` when the page does not fit the plugin's memory, `unreachable`
+and `peer_too_old`. A deleted group is a page with `deleted` true, not a failure.
+
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's

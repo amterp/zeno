@@ -145,6 +145,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         | Called::TabPart(_)
         | Called::ReadCanvas(_)
         | Called::ReadPane(_)
+        | Called::History(_)
         | Called::EmitCanvas(_)
         | Called::NavigateCanvas(_)
         | Called::BannerAnswers(_) => {
@@ -386,6 +387,7 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
         | Replied::TabPart(_)
         | Replied::CanvasRead(_)
         | Replied::PaneText(_)
+        | Replied::HistoryPage(_)
         | Replied::PaneMatches(_)
         | Replied::CanvasEmitted(_)
         | Replied::CanvasNavigated(_)

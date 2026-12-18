@@ -58,6 +58,7 @@ mod pane_names;
 mod panes;
 mod persistence;
 mod person_elsewhere;
+mod plugin_messages;
 mod plugin_pane_io;
 mod plugins;
 mod program_resume;

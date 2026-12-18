@@ -863,3 +863,69 @@ fn a_test_sets_the_text_that_each_read_of_a_pane_finds() {
     let report = run("0.10", READER, cases);
     assert!(report.passed(), "{}", report.render());
 }
+
+const CLERK: &str = r#"
+  zeno.action("history", { title = "History", args = { opts = { type = "string" } } }, function(ctx)
+    local ok, page, why = pcall(zeno.msg.history, "plan", zeno.json.decode(ctx.args.opts))
+    if not ok then return { json = { raised = tostring(page) } } end
+    return { json = page or { refused = why } }
+  end)
+"#;
+
+#[test]
+fn a_test_sets_the_log_that_a_read_of_a_group_finds() {
+    let cases = r#"
+        local function history(opts)
+          return t.run_action("history", { opts = opts }).json
+        end
+        local function numbers(opts)
+          local found = {}
+          for _, entry in ipairs(history(opts).entries) do found[#found + 1] = entry.number end
+          return found
+        end
+        t.case("a range of a log, newest kept", function()
+          t.group{ group = "plan" }
+          t.group_log("plan", { held_after = 3, entries = {
+            { made = { by = "otter" } },
+            { joined = { who = "maple" } },
+            { number = 8, post = { author = "otter", to = { "maple" }, body = "Ready?" } },
+          } })
+          t.eq(t.post{ group = "plan", author = "maple", body = "Yes" }, 9)
+          t.eq(numbers("{}"), { 4, 5, 8, 9 })
+          t.eq(numbers('{"after":4,"before":9}'), { 5, 8 })
+          t.eq(numbers('{"before":1}'), {})
+          local page = history('{"limit":2}')
+          t.eq({ page.group, page.more, page.held_after, page.deleted }, { "plan", true, 3, false })
+          t.eq({ page.entries[1].what, page.entries[1].post.body }, { "post", "Ready?" })
+          t.eq(page.entries[2].post.author, "maple")
+        end)
+        t.case("a group with no log set has an empty one", function()
+          t.group{ group = "plan" }
+          t.eq(#history("{}").entries, 0)
+        end)
+        t.case("reads that fail", function()
+          t.eq(history("{}").refused, "no_group")
+          t.group{ group = "plan", owned = false, home = { machine = "devenv" } }
+          t.link("devenv", false)
+          t.eq(history("{}").refused, "unreachable")
+        end)
+        t.case("a deleted group", function()
+          t.group{ group = "plan" }
+          t.group_log("plan", { deleted = true })
+          t.eq({ history("{}").deleted, #history("{}").entries }, { true, 0 })
+        end)
+        t.case("options that make no sense raise", function()
+          for opts, why in pairs{
+            ['{"limit":0}'] = "`limit` must be a whole number above 0",
+            ['{"limit":1001}'] = "`limit` is at most 1000",
+            ['{"after":-1}'] = "`after` must be an entry's number",
+            ['{"through":1}'] = "through",
+          } do
+            local raised = history(opts).raised
+            assert(raised and raised:find(why, 1, true), opts .. ": " .. tostring(raised))
+          end
+        end)
+    "#;
+    let report = run("0.10", CLERK, cases);
+    assert!(report.passed(), "{}", report.render());
+}

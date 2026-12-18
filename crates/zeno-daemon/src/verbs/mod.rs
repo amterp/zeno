@@ -21,6 +21,7 @@
 pub(crate) mod canvas;
 mod carry;
 mod far;
+pub(crate) mod group_log;
 pub(crate) mod open_url;
 pub(crate) mod pane_text;
 mod program;

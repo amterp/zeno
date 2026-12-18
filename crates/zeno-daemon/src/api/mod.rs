@@ -5,7 +5,7 @@
 
 mod acting;
 mod carrying;
-mod followed;
+pub(crate) mod followed;
 mod hub;
 pub(crate) mod identity;
 mod intents;
@@ -461,7 +461,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
             let own_only = caller.reach == hub::Reach::OwnOnly;
             // A statement of its own, so the messages lock is let go before a page is carried
             // across: the other daemon's answer may need its own lock, and this one's.
-            let paged = shared.messages().history(&asked, own_only);
+            let paged = shared.messages().history(&asked, usize::MAX, own_only);
             let answer = match paged {
                 Ok(page) => api::Answer {
                     correlation,

@@ -344,6 +344,25 @@ local canvas = setmetatable_({
   __metatable = false,
 })
 
+-- The name of a group given as a record or a name.
+local function group_name(reference, what)
+  local name = reference
+  if type_(reference) == "table" then name = reference.group end
+  if type_(name) ~= "string" then error_(what .. ": expected a group or its name", 3) end
+  return name
+end
+
+local msg = setmetatable_({
+  history = function(reference, opts)
+    local page, reason = raw.history(group_name(reference, "zeno.msg.history"), opts)
+    if page == nil then return nil, reason end
+    return readonly(page, "a page of history")
+  end,
+}, {
+  __newindex = function() error_("zeno.msg is read-only", 2) end,
+  __metatable = false,
+})
+
 -- An action's and a command's handler is given the pane it runs for, not that pane's id.
 local function with_pane(handler, what)
   if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
@@ -564,6 +583,7 @@ zeno = setmetatable_({
   displays = function() return readonly(raw.displays(), "workspace displays") end,
   canvas = canvas,
   open_url = raw.open_url,
+  msg = msg,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
     for _, group in ipairs_(raw.groups()) do
