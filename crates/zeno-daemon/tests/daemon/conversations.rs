@@ -156,6 +156,28 @@ fn a_minimized_conversation_in_a_hidden_tab_is_shown_restored_and_focused() {
 }
 
 #[test]
+fn a_pane_hidden_conversation_returns_to_its_original_tab_when_opened() {
+    let daemon = workstation();
+    let mut control = with_a_window(&daemon);
+    let made = pane(&open(&mut control, "talk", "tab = 'one', split = 'right'"));
+    let hide = ended(&mut control, &format!("zeno.pane.hide('{made}', {{ await = true }})"));
+    assert_eq!(how(&hide), ("done", ""), "{hide}");
+    assert!(tab_holding(&mut control, &made).hidden);
+
+    let reopened = open(&mut control, "talk", "");
+    assert_eq!(how(&reopened), ("done", ""), "{reopened}");
+    assert_eq!(pane(&reopened), made);
+    let tab = tab_holding(&mut control, &made);
+    assert_eq!(tab.tab, "one");
+    assert!(!tab.hidden);
+    let window = get(&mut control).windows.remove(0);
+    let tabs: Vec<_> = window.tabs.iter().map(|held| held.id.as_str()).collect();
+    assert_eq!(tabs, ["one"], "no temporary hidden tab should be added to the window");
+    assert_eq!(window.active_tab.as_deref(), Some("one"));
+    assert_eq!(focused(&mut control), json!(made));
+}
+
+#[test]
 fn a_conversation_is_placed_as_a_new_pane_is() {
     let daemon = workstation();
     let mut control = with_a_window(&daemon);
