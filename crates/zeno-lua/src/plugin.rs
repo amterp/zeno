@@ -1778,21 +1778,7 @@ fn intent_from(
             then: opts.string("then_prompt")?,
             guards: opts.guards(now_ms)?,
         },
-        "type" => Intent::Type {
-            pane: needs_pane(pane)?,
-            text: opts.required("text")?,
-            turn_by: match opts.string("turn_by")?.as_deref() {
-                None | Some("message") => TurnBy::Message,
-                Some("chore") => TurnBy::Chore,
-                Some(other) => {
-                    return Err(wrong(format!(
-                        "{}: `turn_by` must be \"message\" or \"chore\", and is \"{other}\"",
-                        opts.what
-                    )));
-                }
-            },
-            guards: opts.guards(now_ms)?,
-        },
+        "type" => type_intent(needs_pane(pane)?, opts, now_ms)?,
         "send" => send_intent(needs_pane(pane)?, opts, now_ms)?,
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
@@ -1864,6 +1850,20 @@ fn intent_from(
     };
     check_intent_guards(name, &intent, &opts.what)?;
     Ok(intent)
+}
+
+fn type_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let turn_by = match opts.string("turn_by")?.as_deref() {
+        None | Some("message") => TurnBy::Message,
+        Some("chore") => TurnBy::Chore,
+        Some(other) => {
+            return Err(wrong(format!(
+                "{}: `turn_by` must be \"message\" or \"chore\", and is \"{other}\"",
+                opts.what
+            )));
+        }
+    };
+    Ok(Intent::Type { pane, text: opts.required("text")?, turn_by, guards: opts.guards(now_ms)? })
 }
 
 fn msg_intent(name: &str, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {

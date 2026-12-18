@@ -207,7 +207,7 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                             layout::tiled_tab(state, &PaneId::new(onto), &anchor)
                                 .map_err(failed)?;
                         }
-                        Some(anchor.part.tab.to_string())
+                        Some(anchor.part.tab.clone())
                     } else {
                         None
                     };

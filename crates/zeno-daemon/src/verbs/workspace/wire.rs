@@ -124,32 +124,26 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
             });
             Change::PaneSetFontSize { pane, size }
         }
-        Request::MsgOpen(api::MsgOpen {
-            group,
-            hidden,
-            tab,
-            window,
-            split,
-            floating,
-            scope,
-            rect,
-            minimized,
-        }) => Change::MsgOpen {
-            group,
-            hidden,
-            placement: NewPlacement {
-                tab,
-                window,
-                split,
-                floating,
-                scope,
-                rect: rect.map(rect_from_api),
-                minimized,
-                beside: None,
-                ratio_percent: None,
-            },
-        },
+        Request::MsgOpen(open) => msg_open_from_api(open),
         Request::MsgClose(api::MsgClose { group, pane }) => Change::MsgClose { group, pane },
+    }
+}
+
+fn msg_open_from_api(open: api::MsgOpen) -> Change {
+    Change::MsgOpen {
+        group: open.group,
+        hidden: open.hidden,
+        placement: NewPlacement {
+            tab: open.tab,
+            window: open.window,
+            split: open.split,
+            floating: open.floating,
+            scope: open.scope,
+            rect: open.rect.map(rect_from_api),
+            minimized: open.minimized,
+            beside: None,
+            ratio_percent: None,
+        },
     }
 }
 
@@ -230,31 +224,7 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
             });
             Change::PaneSetFontSize { pane, size }
         }
-        Request::MsgOpen(peer::MsgOpen {
-            group,
-            hidden,
-            tab,
-            window,
-            split,
-            floating,
-            scope,
-            rect,
-            minimized,
-        }) => Change::MsgOpen {
-            group,
-            hidden,
-            placement: NewPlacement {
-                tab,
-                window,
-                split,
-                floating,
-                scope,
-                rect: rect.map(rect_from_wire),
-                minimized,
-                beside: None,
-                ratio_percent: None,
-            },
-        },
+        Request::MsgOpen(open) => msg_open_from_peer(open),
         Request::MsgClose(peer::MsgClose { group, pane }) => Change::MsgClose { group, pane },
         Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points }) => {
             Change::WindowSetSidebar { window, shown, width_points }
@@ -268,6 +238,24 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
                     verb.change.map_or_else(|| Change::Batch { changes: Vec::new() }, from_peer)
                 })
                 .collect(),
+        },
+    }
+}
+
+fn msg_open_from_peer(open: peer::MsgOpen) -> Change {
+    Change::MsgOpen {
+        group: open.group,
+        hidden: open.hidden,
+        placement: NewPlacement {
+            tab: open.tab,
+            window: open.window,
+            split: open.split,
+            floating: open.floating,
+            scope: open.scope,
+            rect: open.rect.map(rect_from_wire),
+            minimized: open.minimized,
+            beside: None,
+            ratio_percent: None,
         },
     }
 }

@@ -74,15 +74,28 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
         .or(guard.map(|_| Reason::Guard));
     let step =
         word("a step", fields.step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
+    let detail = ending_detail(outcome, fields)?;
+    Ok(Ending { outcome, reason, guard, step, already: false, detail })
+}
+
+fn ending_detail(
+    outcome: zeno_verbs::Outcome,
+    fields: &EndingFields<'_>,
+) -> Result<Option<Detail>, String> {
+    use zeno_verbs::Outcome as Ended;
     let made = (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab);
+    let forwarded_fields = (fields.id, fields.listen, fields.url);
     if let Some(helpers) = &fields.helpers {
-        if outcome != Ended::Done || made != (None, None, None, None, None) {
+        if outcome != Ended::Done
+            || made != (None, None, None, None, None)
+            || forwarded_fields != (None, None, None)
+            || fields.message.is_some()
+        {
             return Err("t.finish: `helpers` is only valid on a `done` ending, with no other \
                         detail field"
                 .to_string());
         }
-        let detail = Some(Detail::Adopted { helpers: helpers.clone() });
-        return Ok(Ending { outcome, reason, guard, step, already: false, detail });
+        return Ok(Some(Detail::Adopted { helpers: helpers.clone() }));
     }
     let detail = match made {
         (None, None, None, None, None) => None,
@@ -122,7 +135,7 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
             return Err("t.finish: `pane` and `callsign` must be given together".to_string());
         }
     };
-    let forwarded = match (fields.id, fields.listen, fields.url) {
+    let forwarded = match forwarded_fields {
         (None, None, None) => None,
         _ if outcome != Ended::Done => {
             return Err(
@@ -146,14 +159,13 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
         }
         (detail, forwarded) => detail.or(forwarded),
     };
-    let detail = match (detail, fields.message) {
+    match (detail, fields.message) {
         (Some(_), Some(_)) => {
-            return Err("t.finish: `message` cannot be combined with other detail fields".into());
+            Err("t.finish: `message` cannot be combined with other detail fields".into())
         }
-        (None, Some(message)) => Some(Detail::Explanation { message: message.to_string() }),
-        (detail, None) => detail,
-    };
-    Ok(Ending { outcome, reason, guard, step, already: false, detail })
+        (None, Some(message)) => Ok(Some(Detail::Explanation { message: message.to_string() })),
+        (detail, None) => Ok(detail),
+    }
 }
 
 #[derive(Debug)]
