@@ -2,7 +2,7 @@
 // zeno_api.proto to. A copy, never edited by hand; zeno_api.proto's header says when it is
 // replaced.
 //
-// Version: 0.14
+// Version: 0.15
 //
 // Zeno's API for other programs, served by zeno-daemon (MIP-10).
 //
@@ -415,6 +415,8 @@ message Request {
     WorkspaceRequest workspace = 14;
     // Since 0.14. Overlays this connection publishes.
     UiRequest ui = 15;
+    // Since 0.15. Ports and sockets forwarded over this daemon's SSH links.
+    ForwardRequest forward = 16;
   }
 }
 
@@ -429,7 +431,20 @@ message ApiRequest {
     ReadOperation operation = 42;
     // "api.cancel", since 0.8: answered DONE.
     CancelOperation cancel = 43;
+    // "api.open_url", since 0.15: answered DONE, REFUSED, or UNKNOWN when the window did not say.
+    OpenUrl open_url = 44;
   }
+}
+
+// Since 0.15. Opens a page in the person's browser, through the Zeno window attached to this
+// daemon, which shows a notice naming the client. REFUSED is INVALID for a URL that is not
+// `http://` or `https://`, POLICY with `open_urls` set to deny, NEEDS_WINDOW with no window
+// attached, and LIMIT when too many were opened in the last few seconds. A reason never repeats
+// the URL.
+message OpenUrl {
+  // A loopback host means the machine this daemon runs on. Over SSH, the port is forwarded to
+  // the machine the window is on, and stays so until that link ends or the forward is removed.
+  string url = 1;
 }
 
 message Subscribe {
@@ -489,6 +504,19 @@ message WorkspaceRequest {
       WindowTarget window_focus = 22;
       WindowSetFrame window_set_frame = 23;
       PaneSetRect pane_set_rect = 24;
+      // Since 0.15.
+      PaneResize pane_resize = 25;
+      // Since 0.15. Hides every machine's part of the tab and takes it out of its window, its
+      // panes still running. Showing one of its panes brings the tab back.
+      TabTarget tab_hide = 30;
+      // Since 0.15. Sizes one pane's text, which WorkspaceSnapshot.font_sizes reads back.
+      PaneSetFontSize pane_set_font_size = 31;
+      // Since 0.15. "msg.open": shows the person the conversation of a group they are in, in the
+      // pane that already has it or a new one, and moves the keyboard there. Answered with
+      // Answer.made, the pane either way.
+      MsgOpen msg_open = 35;
+      // Since 0.15. "msg.close": closes a conversation's pane. The person stays in the group.
+      MsgClose msg_close = 36;
     }
   }
 
@@ -545,11 +573,67 @@ message WorkspaceRequest {
     optional string scope = 6;
     WorkspaceSnapshot.Bounds rect = 7;
     optional bool minimized = 8;
+    // Since 0.15. The pane to put this one beside, by its id. With `split` this pane goes on
+    // that side of it. Without, the two trade places when one tab holds both, and otherwise this
+    // pane lands to the right of it in its tab. Takes no `tab`, `window`, `new_tab` or floating
+    // option.
+    optional string onto = 9;
+    // Since 0.15. Into a tab of its own, made in the window that shows the pane and left
+    // unfocused. Answered with the tab it made (Answer.made_tab). Takes no other destination.
+    bool new_tab = 10;
+    // Since 0.15. What to call the tab `new_tab` makes.
+    optional string name = 11;
   }
 
   message PaneSetRect {
     string pane = 1;
     WorkspaceSnapshot.Bounds rect = 2;
+  }
+
+  // Since 0.15. Moves a divider of the tiled pane's tab: the nearest one toward `direction`, or
+  // every one `equalize` covers. One of the two is required.
+  message PaneResize {
+    string pane = 1;
+    // "left", "right", "up" or "down": the pane's edge on that side moves that way, and where
+    // the pane has no divider on that side, the one on the far side does.
+    optional string direction = 2;
+    // The share of the split's length the divider moves, above 0 and below 1. Unset is the step
+    // a keyboard resize takes. Only with `direction`.
+    optional float by_fraction = 3;
+    // "tab" evens out every split of the tab, "row" the columns of the row the pane is in, and
+    // "column" the rows of its column.
+    optional string equalize = 4;
+  }
+
+  message PaneSetFontSize {
+    string pane = 1;
+    oneof size {
+      // Whole points from the configured size, held to 64 either way.
+      sint32 offset_points = 2;
+      // "larger", "smaller" or "reset".
+      string step = 3;
+    }
+  }
+
+  // Since 0.15. With no placement, beside the pane the keyboard is in.
+  message MsgOpen {
+    // As the daemon asked names it.
+    string group = 1;
+    // Makes the pane hidden, which takes no placement and leaves the keyboard where it is.
+    bool hidden = 2;
+    optional string tab = 3;
+    optional string window = 4;
+    optional string split = 5;
+    optional bool floating = 6;
+    optional string scope = 7;
+    WorkspaceSnapshot.Bounds rect = 8;
+    optional bool minimized = 9;
+  }
+
+  // Since 0.15. Names one of the two.
+  message MsgClose {
+    optional string group = 1;
+    optional string pane = 2;
   }
 
   message WindowNew {
@@ -865,6 +949,13 @@ message PaneRequest {
     // "pane.screenshot_canvas", since 0.14: answered with CanvasScreenshot, or REFUSED
     // NEEDS_WINDOW when no Zeno window is attached to draw the canvas.
     ScreenshotCanvas screenshot_canvas = 80;
+    // "pane.reopenable", since 0.15: answered with ReopenablePanes.
+    ListReopenable reopenable = 21;
+    // "pane.adopt", since 0.15: answered with AdoptedHelpers once the verb ends.
+    AdoptHelpers adopt = 20;
+    // "pane.navigate_canvas", since 0.15: answered DONE once the window is told, REFUSED, or
+    // UNKNOWN when the window did not say.
+    NavigateCanvas navigate_canvas = 25;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -917,6 +1008,25 @@ message SetHidden {
   Guards guards = 3;
 }
 
+// Giving a helper, or every helper of a pane, a new parent, as `zeno.pane.adopt` does, since 0.15.
+// The helpers and the parent may be on any linked machine. Answered DONE with the helpers that
+// changed parent, or ALREADY_SO when each was that pane's helper already. REFUSED NOT_FOUND for a
+// pane that is not open, and REFUSED with the reason in words for a pane that is no helper, and for
+// a new parent that is one of the helpers or below one. UNKNOWN names the helpers handed over
+// before one could not be.
+message AdoptHelpers {
+  oneof whom {
+    // One helper's id.
+    string pane = 1;
+    // Every helper of this pane, by its id, but the new parent itself. It may have closed. Guards
+    // are about one helper, so none are taken with this.
+    string helpers_of = 2;
+  }
+  // The new parent's id.
+  string parent = 3;
+  Guards guards = 4;
+}
+
 // A pane running a command in a directory, as `zeno pane new --run` makes one. It gets a tab
 // of its own, which a window shows as soon as one is open, unless it is a helper or hidden.
 message NewPane {
@@ -957,6 +1067,12 @@ message NewPane {
   optional bool minimized = 16;
   // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 17;
+  // Since 0.15. The pane to split, by its id, where `split` alone splits the selected pane of
+  // `tab`. Needs `split`, and takes no `tab` or `window`: the pane says both.
+  optional string beside = 18;
+  // Since 0.15. The share of the split the existing pane keeps, above 0 and below 1. Unset is
+  // half. Needs `split`.
+  optional float ratio = 19;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.
@@ -1015,6 +1131,19 @@ message ReadCanvas {
 // the display's scale. Only a canvas this daemon runs.
 message ScreenshotCanvas {
   string pane = 1;
+}
+
+// Since 0.15. Moves the page of a URL canvas. Any other pane is refused INVALID, and a canvas
+// with no Zeno window attached to its daemon NEEDS_WINDOW.
+message NavigateCanvas {
+  enum Step {
+    STEP_UNSPECIFIED = 0;
+    STEP_RELOAD = 1;
+    STEP_BACK = 2;
+    STEP_FORWARD = 3;
+  }
+  string pane = 1;
+  Step step = 2;
 }
 
 // Since 0.14.
@@ -1102,7 +1231,8 @@ message MadePane {
 message SendToPane {
   // The pane's id.
   string pane = 1;
-  // A line exceeding the receiving terminal's canonical input limit refuses the entire send.
+  // A line exceeding the receiving terminal's canonical input limit refuses the entire send,
+  // unless `force` is set.
   string text = 2;
   // Keys pressed after the text as keystrokes rather than pasted, so a dialog or menu reads
   // them, each named as a keybinding in Zeno's config is: "down", "esc", "shift+tab",
@@ -1120,6 +1250,9 @@ message SendToPane {
   // whether the text arrived, not whether it was submitted. Without it, DONE means the daemon
   // handed the send to the pane's terminal.
   bool confirm = 6;
+  // Since 0.15. Send the text even when a line of it exceeds the receiving terminal's canonical
+  // input limit, which may then lose the line.
+  bool force = 7;
 }
 
 // Closing a pane, which ends whatever runs in it. Its DONE carries ClosedPane when the pane can
@@ -1467,9 +1600,22 @@ message Answer {
     PaneMatches pane_matches = 68;
     // Since 0.14. "pane.screenshot_canvas".
     CanvasScreenshot canvas_screenshot = 80;
+    // Since 0.15. "pane.reopenable".
+    ReopenablePanes reopenable = 74;
+    // Since 0.15. "pane.adopt".
+    AdoptedHelpers adopted = 75;
+    // Since 0.15. "forward.add" and "forward.open".
+    Forwarded forwarded = 85;
+    // Since 0.15. "forward.list".
+    Forwards forwards = 86;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
+}
+
+// Since 0.15. The helpers a "pane.adopt" gave a new parent, by id.
+message AdoptedHelpers {
+  repeated string helpers = 1;
 }
 
 message PaneMatches {
@@ -1506,7 +1652,8 @@ enum Refusal {
   // A question the request answers has its answer already, from somebody else or the human
   // elsewhere; `reason` says whose. Nothing was posted.
   REFUSAL_ANSWERED = 6;
-  // Since 0.8. The group's policy refused the requested delivery.
+  // Since 0.8. The group's policy refused the requested delivery or, since 0.15, the change to the
+  // group.
   REFUSAL_POLICY = 7;
   // Since 0.8. No action in the catalog has the id `plugin.run_action` named.
   REFUSAL_NO_ACTION = 47;
@@ -1515,7 +1662,7 @@ enum Refusal {
   // Since 0.14. The overlay's key holds a card that is taking an answer until it ends.
   REFUSAL_BUSY = 49;
   // Since 0.14. Past a limit on overlays: their size, how many one connection holds, or how
-  // often it publishes.
+  // often it publishes. Since 0.15, also too many URLs opened in a few seconds.
   REFUSAL_LIMIT = 50;
   // Since 0.14. The overlay names a target this connection may not attach to.
   REFUSAL_WRONG_SCOPE = 51;
@@ -1576,6 +1723,10 @@ message PluginHolding {
   string author = 6;
 }
 
+// Since 0.15. The closed panes a "pane.reopen" can still bring back, on the daemon asked and on
+// every machine linked to it, newest first. A machine whose link is down is listed as last known.
+message ListReopenable {}
+
 // Since 1.23.
 message ReopenablePanes {
   repeated ReopenablePane panes = 1;
@@ -1586,6 +1737,20 @@ message ReopenablePane {
   string pane = 1;
   optional string harness = 2;
   string directory = 3;
+  // Since 0.15, as the rest are. Its callsign as it closed, which an open pane may have taken since.
+  optional string callsign = 4;
+  // What it was called, when it had a name.
+  optional string name = 5;
+  // When it closed, and the latest a reopen can bring it back, in milliseconds since 1970 on the
+  // clock of the daemon it closed on. That daemon not having said the latest leaves it absent.
+  optional uint64 closed_at_ms = 6;
+  optional uint64 reopen_until_ms = 7;
+  // The pane it was a helper of, by id.
+  optional string parent = 8;
+  // Its daemon closed it for its closed parent, so reopening the parent reopens it too.
+  bool closed_with_parent = 9;
+  // The daemon it closed on, which "pane.reopen" takes as `machine`.
+  Source source = 10;
 }
 
 message SourceStatus {
@@ -1787,6 +1952,8 @@ message PaneClosed {
   optional string reason = 3;
   // Since 0.14. The closing pane's id, when known.
   optional string by = 4;
+  // Since 0.15. What a reopen would bring back, when the pane can be reopened.
+  ReopenablePane reopenable_pane = 5;
 }
 
 // Since 1.23. The pane can no longer be reopened on its daemon.
@@ -2228,9 +2395,103 @@ message MsgRequest {
     // "msg.ring", since 0.8: answered DONE when the wake was handed over, or REFUSED with the
     // reason word.
     Ring ring = 4;
+    // "msg.group_new", since 0.15: answered DONE once the group is made, as each of the six
+    // below is once the change is.
+    GroupNew group_new = 10;
+    // "msg.group_set", since 0.15.
+    GroupSet group_set = 11;
+    // "msg.group_add", since 0.15. ALREADY_SO when every member was in the group.
+    GroupAdd group_add = 12;
+    // "msg.group_remove", since 0.15.
+    GroupRemove group_remove = 13;
+    // "msg.group_delete", since 0.15.
+    GroupDelete group_delete = 14;
+    // "msg.pause", since 0.15. ALREADY_SO for a group paused already.
+    PauseGroup pause = 15;
+    // "msg.resume", since 0.15. ALREADY_SO for a group that is not paused.
+    ResumeGroup resume = 16;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 5;
+}
+
+// SSH forwards, which only the workstation's daemon holds: the one an app gave its SSH
+// configuration to. Every other daemon refuses these UNSUPPORTED, and so does that one when
+// another machine's daemon asks over their link. All since 0.15.
+message ForwardRequest {
+  oneof request {
+    // "forward.add": answered with a Forwarded, DONE when it was made and ALREADY_SO when one
+    // was asked for with the same two ends.
+    AddForward add = 1;
+    // "forward.list": answered with Forwards.
+    ListForwards list = 2;
+    // "forward.remove".
+    RemoveForward remove = 3;
+    // "forward.open": answered with a Forwarded, as "forward.add" is.
+    OpenForward open = 4;
+  }
+}
+
+// Forwards a port or a Unix socket between this machine and an SSH machine, until it is removed.
+message AddForward {
+  // Optional, here and below. Empty binds the request to no operation, so a repeat is a new one.
+  string operation = 1;
+  // The SSH machine, by its name in config.toml.
+  string machine = 2;
+  // Listen on `machine` and reach an end here, rather than the other way round.
+  bool reverse = 3;
+  // Where to listen: a TCP port on loopback, 0 for one the system picks, or an absolute path for
+  // a Unix socket.
+  string listen = 4;
+  // What to reach on the other machine: a port or an absolute path, as `listen` gives them.
+  string to = 5;
+}
+
+message ListForwards {
+  // Only the forwards of this machine. Empty is every machine's.
+  string machine = 1;
+}
+
+message RemoveForward {
+  string operation = 1;
+  string id = 2;
+}
+
+// Finds a port a pane's processes listen on and forwards it here when the pane is on an SSH
+// machine. It opens no browser. A window removes the forward once the pane closes.
+message OpenForward {
+  string operation = 1;
+  // The pane's id.
+  string pane = 2;
+  // Which port, for a pane that listens on several.
+  optional uint32 port = 3;
+}
+
+message Forwarded {
+  // The forward's id. Absent when the pane is on this machine, so its port needed none.
+  optional string id = 1;
+  // Where it listens: `127.0.0.1:` and a port, or a socket's path.
+  optional string listen = 2;
+  // Where this machine reaches the pane's port, for "forward.open".
+  optional string url = 3;
+}
+
+message Forwards {
+  repeated Forward forwards = 1;
+}
+
+message Forward {
+  string id = 1;
+  string machine = 2;
+  bool reverse = 3;
+  // Each end as `127.0.0.1:` or `[::1]:` and a port, or a socket's path.
+  string listen = 4;
+  string to = 5;
+  // False while its SSH link is down, when `detail` says why.
+  bool active = 6;
+  string detail = 7;
+  // The pane whose port it forwards, for one a "forward.open" or `zeno forward open` made.
+  optional string pane = 8;
 }
 
 // Ringing a member again about what it holds unread, as a plugin's `zeno.ring` does, without
@@ -2246,6 +2507,79 @@ message Ring {
   reserved "expect_first";
   // The operation the wake is bound to, as the header's "Operations on verbs" says.
   optional string operation = 24;
+}
+
+// Making a group, as `zeno msg group new` does: on this daemon, or at the human's home when the
+// human makes it and is homed elsewhere. Its maker, the human unless `as` names another
+// participant, is its first member.
+//
+// This and the changes below are refused INVALID for a name or a policy that cannot be taken,
+// NOT_FOUND for a group or a member that does not exist, POLICY where the group's `membership`
+// does not let `as` make the change, and UNSUPPORTED where the group is kept by a daemon too old
+// for it. Each is carried to the daemon that keeps the group. An answer lost on the way there is
+// UNKNOWN, and repeating the request under its operation then changes nothing more.
+message GroupNew {
+  // Required, as a post's is. A repeat is answered ALREADY_SO.
+  string operation = 1;
+  // Refused when a group has the name, which `api.operation` gives the reason `exists`.
+  string group = 2;
+  // The participant to make it as. Empty is the human.
+  string as = 3;
+  // Added after the maker, each named as a post's `to` names one.
+  repeated string members = 4;
+  // The fields of it that `fields` names, over what a new group starts with.
+  Policy policy = 5;
+  // Names of Policy's fields: "ring", "allow", "membership", "may_override", "delivery".
+  repeated string fields = 6;
+  bool paused = 7;
+}
+
+// Changes the fields of a group's policy that `fields` names. The group keeps the others.
+message GroupSet {
+  // Optional, here and below. Empty binds the request to no operation, so a repeat is a new one.
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  Policy policy = 4;
+  // At least one, as GroupNew's names them.
+  repeated string fields = 5;
+}
+
+// Adds members, each named as a post's `to` names one. A refusal adds nobody.
+message GroupAdd {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  repeated string members = 4;
+}
+
+// Removes members. A refusal removes nobody.
+message GroupRemove {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  repeated string members = 4;
+}
+
+// Deletes a group with its log, letting every member go.
+message GroupDelete {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+}
+
+// Pauses a group: its posts are kept and ring nobody but the human until it is resumed.
+message PauseGroup {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+}
+
+// Resumes a paused group, ringing each member once for what it holds unread there.
+message ResumeGroup {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
 }
 
 // A post, made as `zeno msg post` makes one: as the human unless `as` names another

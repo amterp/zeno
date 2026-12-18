@@ -227,3 +227,116 @@ entry = "api.read_pane.matches"
 field = "zeno.api.Answer.canvas_screenshot"
 minor = 14
 entry = "pane.screenshot_canvas"
+[[options]]
+field = "zeno.api.SendToPane.force"
+minor = 15
+entry = "pane.send.force"
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.pane_resize"
+minor = 15
+entry = "workspace.change.pane_resize"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.PaneMove.onto"
+minor = 15
+entry = "workspace.change.pane_move.onto"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.PaneMove.new_tab"
+minor = 15
+entry = "workspace.change.pane_move.new_tab"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.PaneMove.name"
+minor = 15
+entry = "workspace.change.pane_move.name"
+
+[[options]]
+field = "zeno.api.NewPane.beside"
+minor = 15
+entry = "pane.new.beside"
+
+[[options]]
+field = "zeno.api.NewPane.ratio"
+minor = 15
+entry = "pane.new.ratio"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.tab_hide"
+minor = 15
+entry = "workspace.change.tab_hide"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.pane_set_font_size"
+minor = 15
+entry = "workspace.change.pane_set_font_size"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.msg_open"
+minor = 15
+entry = "workspace.change.msg_open"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.msg_close"
+minor = 15
+entry = "workspace.change.msg_close"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.callsign"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.name"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.closed_at_ms"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.reopen_until_ms"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.parent"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.closed_with_parent"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.source"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.PaneClosed.reopenable_pane"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.Answer.reopenable"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.Answer.adopted"
+minor = 15
+entry = "pane.adopt"
+
+[[fields]]
+field = "zeno.api.Answer.forwarded"
+minor = 15
+entry = "forward.add"
+
+[[fields]]
+field = "zeno.api.Answer.forwards"
+minor = 15
+entry = "forward.list"

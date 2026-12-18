@@ -2,7 +2,7 @@
 // zeno-daemon-proto holds zeno_daemon.proto to. A copy, never edited by hand;
 // zeno_daemon.proto's header says when it is replaced.
 //
-// Version: 1.27
+// Version: 1.28
 //
 // What Zeno says to zeno-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -289,6 +289,9 @@ message SessionRequest {
     // Since 1.26. What came of a `TakeCanvasScreenshot` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScreenshotTaken canvas_screenshot_taken = 300;
+    // Since 1.28. What came of a `NavigateCanvas` or an `OpenUrl` this connection was sent.
+    // Answered as `core_action_ran` is.
+    WindowAnswered window_answered = 307;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1683,6 +1686,7 @@ message Presence {
 // a Claude session in a plain terminal takes part the same way as one in a pane. A message's body
 // never enters the daemon's log.
 
+// Since 1.20.
 enum Delivery {
   DELIVERY_UNSPECIFIED = 0;
   DELIVERY_NOW = 1;
@@ -1893,8 +1897,8 @@ message MsgRequest {
     bool exact_group = 6;
   }
 
-  // A group's rules (MIP-4, section 8). Names are participants' names, `*` for anyone, and
-  // `@human` for the human.
+  // Since 1.1. A group's rules (MIP-4, section 8). Names are participants' names, `*` for anyone,
+  // and `@human` for the human.
   message Policy {
     // Whom an unaddressed post wakes, by author; `*` is any author, or every member but the
     // human, whom a set wakes only by naming `@human`.
@@ -1904,12 +1908,13 @@ message MsgRequest {
     // Who may add or remove members, themselves included, and change the policy.
     repeated string membership = 3;
     reserved 4, 5, 6;
-    // Absent allows any author to ask to deliver now in a when_idle group.
+    // Since 1.20. Absent allows any author to ask to deliver now in a when_idle group.
     Names may_override = 7;
-    // Absent in group set preserves the group's delivery.
+    // Since 1.20. Absent in group set preserves the group's delivery.
     optional Delivery delivery = 8;
   }
 
+  // Since 1.1.
   message Names {
     repeated string names = 1;
   }
@@ -1917,39 +1922,50 @@ message MsgRequest {
   // Every group this daemon holds, with its members and policy.
   message Groups {}
 
-  // Makes a group, with `policy` or the default, and the caller its first member. Refused as
-  // `group_exists` when it is there already.
+  // Since 1.1. Makes a group, with `policy` or the default, and the caller its first member.
+  // Refused as `group_exists` when it is there already.
   message GroupNew {
     string group = 1;
     optional Policy policy = 2;
+    // Since 1.20.
     bool paused = 3;
+    // Since 1.28. Added after the caller, each read as GroupMembers reads a name to add. One that
+    // means nobody makes no group.
+    repeated string members = 4;
+    // Since 1.28. As GroupSet's, over what a group made without a policy starts with. `paused`
+    // names the field above.
+    repeated string only = 5;
   }
 
-  // Replaces a group's policy whole.
+  // Since 1.1. Replaces a group's policy whole, or the fields of it that `only` names.
   message GroupSet {
     string group = 1;
     Policy policy = 2;
+    // Since 1.28. The fields of `policy` to take, by their names in Policy; the group keeps the
+    // rest. Empty takes them all.
+    repeated string only = 3;
   }
 
-  // Adds and removes members, read as a post's `to` is read, so a pane is a name here too.
+  // Since 1.1. Adds and removes members, read as a post's `to` is read, so a pane is a name here
+  // too.
   message GroupMembers {
     string group = 1;
     repeated string add = 2;
     repeated string remove = 3;
   }
 
-  // While paused, a group's posts are kept and wake nobody but the human.
+  // Since 1.1. While paused, a group's posts are kept and wake nobody but the human.
   message Pause {
     string group = 1;
   }
 
-  // Answered as a post is: each member with waking messages unread is woken once.
+  // Since 1.1. Answered as a post is: each member with waking messages unread is woken once.
   message Resume {
     string group = 1;
   }
 
-  // Deletes a group kept here, with its log, letting every member go; answered with Deleted.
-  // Who may is the policy's `membership`, as for any other change (MIP-4, section 8).
+  // Since 1.3. Deletes a group kept here, with its log, letting every member go; answered with
+  // Deleted. Who may is the policy's `membership`, as for any other change (MIP-4, section 8).
   message GroupDelete {
     string group = 1;
   }
@@ -2344,6 +2360,65 @@ message ControlMessage {
     // Since 1.26. Sent to one subscriber that `runs_core_actions`, as `run_core_action` is: a
     // program asked for a picture of a canvas, which only the window drawing it can take.
     TakeCanvasScreenshot take_canvas_screenshot = 140;
+    // Since 1.28. Sent to one subscriber that `runs_core_actions`: a program asked for a URL
+    // canvas's page to move.
+    NavigateCanvas navigate_canvas = 305;
+    // Since 1.28. Sent to one subscriber that `runs_core_actions`: a program asked for a page to
+    // be opened in the browser of the machine the app runs on.
+    OpenUrl open_url = 306;
+  }
+}
+
+enum CanvasMove {
+  CANVAS_MOVE_UNSPECIFIED = 0;
+  CANVAS_MOVE_RELOAD = 1;
+  CANVAS_MOVE_BACK = 2;
+  CANVAS_MOVE_FORWARD = 3;
+}
+
+// Asks the app to move the page of a URL canvas this daemon runs. The app answers with
+// `WindowAnswered` carrying the same `asked`, once it has told the window drawing the canvas.
+// Since 1.28.
+message NavigateCanvas {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  // The canvas's pane ID here.
+  string pane = 2;
+  CanvasMove move = 3;
+}
+
+// Asks the app to open an http or https URL in the browser. A loopback host means the machine
+// this daemon runs on. The app answers with `WindowAnswered` carrying the same `asked`.
+// Since 1.28.
+message OpenUrl {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  string url = 2;
+  // The plugin or API client that asked, for the notice the app shows and its rate limit.
+  string asker = 3;
+}
+
+// What came of a `NavigateCanvas` or an `OpenUrl`. Since 1.28.
+message WindowAnswered {
+  uint64 asked = 1;
+  // Whether the app did it. When false, `refusal` and `reason` say why not.
+  bool done = 2;
+  Refusal refusal = 3;
+  // Written for the program that asked. Never repeats a URL it was given, which can carry a
+  // token.
+  string reason = 4;
+
+  enum Refusal {
+    // The app could not do it, or the daemon does not know its reason.
+    REFUSAL_UNSPECIFIED = 0;
+    // The URL is not one a program may open.
+    REFUSAL_INVALID = 1;
+    // `open_urls` is set to deny.
+    REFUSAL_POLICY = 2;
+    // The app has no window open.
+    REFUSAL_NEEDS_WINDOW = 3;
+    // Too many URLs were opened recently.
+    REFUSAL_RATE_LIMITED = 4;
   }
 }
 
@@ -5466,6 +5541,8 @@ message TabPartMetadata {
   bool closed = 6;
   FloatingPanes floating = 7;
   uint64 local_float_revision = 8;
+  // Since 1.28. The part's tree of tiled panes, as `Tab.root` has it.
+  Node root = 9;
 }
 
 // What a verb's caller expects of one pane, and of one holding, when the verb is carried out
@@ -5543,6 +5620,16 @@ message WorkspaceVerb {
     // checked before any takes effect, and a run of changes to the workspace's own state is
     // written in one commit.
     WorkspaceBatch batch = 26;
+    // Since 1.28.
+    PaneResize pane_resize = 27;
+    // Since 1.28. Hides every machine's part of the tab and takes it out of its window.
+    TabTarget tab_hide = 30;
+    // Since 1.28. Sizes one pane's text.
+    PaneSetFontSize pane_set_font_size = 31;
+    // Since 1.28. Ends with the pane showing the conversation, whether made or found.
+    MsgOpen msg_open = 35;
+    // Since 1.28.
+    MsgClose msg_close = 36;
   }
 
   message TabNew {
@@ -5596,11 +5683,59 @@ message WorkspaceVerb {
     optional string scope = 6;
     FloatingBounds rect = 7;
     optional bool minimized = 8;
+    // Since 1.28. The pane to put this one beside: on the `split` side of it, or with no
+    // `split` trading places with it in one tab and landing to its right across tabs.
+    optional string onto = 9;
+    // Since 1.28. Into a tab of its own in the window that shows the pane.
+    bool new_tab = 10;
+    // Since 1.28. What to call the tab `new_tab` makes.
+    optional string name = 11;
   }
 
   message PaneSetRect {
     string pane = 1;
     FloatingBounds rect = 2;
+  }
+
+  // Since 1.28. Moves the divider nearest a tiled pane toward `direction`, or evens out the
+  // splits `equalize` covers ("tab", "row" or "column").
+  message PaneResize {
+    string pane = 1;
+    optional string direction = 2;
+    // The share of the split's length the divider moves. Unset is the usual step.
+    optional float by_fraction = 3;
+    optional string equalize = 4;
+  }
+
+  message PaneSetFontSize {
+    string pane = 1;
+    oneof size {
+      // Whole points from the configured size, held to 64 either way.
+      sint32 offset_points = 2;
+      // `larger`, `smaller` or `reset`.
+      string step = 3;
+    }
+  }
+
+  // Since 1.28. With no placement, beside the pane the keyboard is in.
+  message MsgOpen {
+    // As the receiver names it.
+    string group = 1;
+    // Makes the pane hidden, which takes no placement and leaves the keyboard where it is.
+    bool hidden = 2;
+    optional string tab = 3;
+    optional string window = 4;
+    optional string split = 5;
+    optional bool floating = 6;
+    optional string scope = 7;
+    FloatingBounds rect = 8;
+    optional bool minimized = 9;
+  }
+
+  // Since 1.28. Names one of the two.
+  message MsgClose {
+    optional string group = 1;
+    optional string pane = 2;
   }
 
   message WindowNew {
@@ -5629,8 +5764,8 @@ message WorkspaceVerb {
     optional double width_points = 3;
   }
 
-  // Since 1.26. A batch holds no batch, and none of `window_new`, `window_close`, `tab_new` or
-  // `tab_close`.
+  // Since 1.26. A batch holds no batch, and none of `window_new`, `window_close`, `tab_new`,
+  // `tab_close`, `msg_open` or `msg_close`.
   message WorkspaceBatch {
     repeated WorkspaceVerb changes = 1;
   }
@@ -5673,6 +5808,17 @@ message VerbTry {
     string text = 2;
     // The turn the line starts is a chore of Zeno's, which nobody waits on an answer to.
     bool chore = 3;
+  }
+  // Since 1.28. Text, then keys, then Return, typed into any terminal pane at once, as the API's
+  // SendToPane says each field.
+  message Send {
+    string pane = 1;
+    string text = 2;
+    repeated string keys = 3;
+    bool enter = 4;
+    bool append = 5;
+    bool confirm = 6;
+    bool force = 7;
   }
   message Close {
     string pane = 1;
@@ -5771,13 +5917,23 @@ message VerbTry {
     optional string machine = 15;
     // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
     optional bool show_in_sidebar = 16;
+    // Since 1.28. The pane to split, in place of its tab's selected pane.
+    optional string beside = 17;
+    // Since 1.28. The share of the split the existing pane keeps, as a whole percentage.
+    optional uint32 ratio_percent = 18;
   }
-  // A canvas document as a verb carries one: text, in the verbs' own words.
+  // A canvas document as a verb carries one, in the verbs' own words.
   message Document {
-    // `markdown` or `html`.
+    // `markdown`, `html`, `url` or `image`. Minor 28 added the last two. This field is older,
+    // so the sender checks for `url` itself; an image sets fields that say their own minor.
     string kind = 1;
+    // The text, or a `url` document's address. Empty for an image.
     string body = 2;
     string title = 3;
+    // Since 1.28. An image's bytes.
+    bytes image = 4;
+    // Since 1.28. An image's media type, as `CanvasDocument.image_type` has it.
+    string image_type = 5;
   }
   // A canvas pane to make on the receiving daemon, holding `document`.
   message CanvasOpen {
@@ -5796,6 +5952,25 @@ message VerbTry {
   message CanvasWrite {
     string pane = 1;
     Document document = 2;
+  }
+  // Since 1.28. Brings back a pane closed on the receiving daemon, or on `machine`.
+  message Reopen {
+    // Its id, or its callsign as it closed.
+    string pane = 1;
+    // Set only on a try sent to the workstation, which asks that machine's daemon to reopen it.
+    optional string machine = 2;
+    // Put the keyboard on it, which only the workstation's daemon can do.
+    bool focus = 3;
+  }
+  // Since 1.28. Gives helpers on any machine a new parent. Sent only to the workstation, whose
+  // daemon sees every machine's panes.
+  message Adopt {
+    oneof whom {
+      string pane = 1;
+      // Every helper of this pane, which may have closed.
+      string helpers_of = 2;
+    }
+    string parent = 3;
   }
 
   oneof verb {
@@ -5825,6 +6000,25 @@ message VerbTry {
     CanvasWrite canvas_write = 23;
     // Since 1.23.
     WorkspaceVerb workspace = 24;
+    // Since 1.28.
+    Reopen reopen = 30;
+    // Since 1.28.
+    Adopt adopt = 31;
+    // Since 1.28.
+    Send send = 35;
+    // Since 1.28. Changes a group kept on the receiving daemon as Zeno, whom its `membership`
+    // does not hold, with names as the receiver writes them.
+    MsgRequest.GroupNew group_new = 40;
+    // Since 1.28.
+    MsgRequest.GroupSet group_set = 41;
+    // Since 1.28. Adds or removes, never both.
+    MsgRequest.GroupMembers group_members = 42;
+    // Since 1.28.
+    MsgRequest.GroupDelete group_delete = 43;
+    // Since 1.28.
+    MsgRequest.Pause pause = 44;
+    // Since 1.28.
+    MsgRequest.Resume resume = 45;
   }
 }
 
@@ -5923,8 +6117,21 @@ message VerbEnded {
     string callsign = 3;
   }
 
+  // The SSH forward a `forward.add` or a `forward.open` that ended `done` made or found.
+  message Forwarded {
+    // Both absent when the port needed no forward.
+    optional string id = 1;
+    optional string listen = 2;
+    optional string url = 3;
+  }
+
   message Explanation {
     string message = 1;
+  }
+
+  // The helpers an `adopt` that ended `done` gave a new parent, by id.
+  message Adopted {
+    repeated string helpers = 1;
   }
 
   // What a `done` verb made or found, for a verb with something to say. An older daemon reads
@@ -5944,6 +6151,10 @@ message VerbEnded {
     Explanation explanation = 13;
     // Since 1.23.
     MadeWindow made_window = 14;
+    // Since 1.28.
+    Adopted adopted = 20;
+    // Since 1.28.
+    Forwarded forwarded = 30;
   }
 }
 
@@ -6130,12 +6341,22 @@ message TabPartRequest {
   oneof request {
     string tab = 1;
     string pane = 2;
+    // A `Close`, `Rename`, `SetColor`, `SetTree` or, since 1.28, `SetHidden`.
     TabRequest tab_write = 3;
     PaneRequest.Move move = 4;
     PaneRequest.Create create = 5;
     PaneRequest.Zoom zoom = 6;
     WindowFloatRequest window_float = 7;
     PaneRequest.SetFloating set_floating = 8;
+    // Since 1.28. Brings a closed pane back and shows its tab if that was hidden, for the
+    // workstation to focus. Answered with `reopened` and `tab`.
+    PaneRequest.Reopen reopen = 12;
+    // Since 1.28. Gives a helper here a new parent, which the workstation has checked against
+    // every machine's panes.
+    PaneRequest.Adopt adopt = 13;
+    // Since 1.28. The parent an `adopt` named closed before the workstation had finished, so its
+    // helpers here are orphans.
+    PaneRequest.MakerClosed parent_closed = 14;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
@@ -6149,6 +6370,8 @@ message TabPartReply {
   bool quick_terminal = 5;
   WindowFloat window_float = 6;
   uint64 window_float_rev = 7;
+  // Since 1.28.
+  Reopened reopened = 12;
 }
 
 message PeerCall {
@@ -6198,6 +6421,20 @@ message PeerCall {
     ReadCanvas read_canvas = 123;
     // Since 1.26. Answered with canvas_emitted or refused.
     EmitCanvas emit_canvas = 124;
+    // Since 1.28. To the daemon that runs a pane: a page of its text, or the rows where a search
+    // matches. Answered with `pane_text`, `pane_matches`, or `refused` with `code` set to
+    // `no_pane`, `invalid` for a pane with no terminal, or `cannot`.
+    ReadPane read_pane = 125;
+    // Since 1.28. Moves the page of a URL canvas this machine runs, once the app attached here
+    // has answered. Answered with `canvas_navigated` or `refused`, whose `code` is the reason.
+    NavigateCanvas navigate_canvas = 130;
+    // Since 1.28. To the daemon that keeps a group: a page of its log. Answered with
+    // `history_page`, or `refused` with `code` set to `no_group`.
+    History history = 135;
+    // Since 1.28. To the daemon that runs a pane: the ports its processes listen on, on
+    // loopback. Answered with `pane_ports`, or `refused` with `code` set to `no_pane`, `invalid`
+    // for a pane with no terminal, or `cannot`.
+    PaneRequest.ListenPorts pane_ports = 136;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
     PeerCanvasPost canvas_post = 61;
   }
@@ -6217,6 +6454,26 @@ message PeerCall {
   // Since 1.23.
   message ReadCanvas {
     string pane = 1;
+  }
+
+  // Since 1.28.
+  message ReadPane {
+    oneof read {
+      // `prompt` is not read.
+      PaneRequest.Read page = 1;
+      PaneRequest.Find find = 2;
+    }
+  }
+
+  // Since 1.28. The newest entries numbered above `after`, up to and including `through`, where a
+  // `through` of 0 is up to the newest. At most `limit` entries, and 4 MiB of them.
+  message History {
+    // As the daemon asked names it.
+    string group = 1;
+    uint64 after = 2;
+    uint64 through = 3;
+    // At least 1.
+    uint32 limit = 4;
   }
 
   // `to` is written as the asker writes it, and `body` in this machine's names. `head` is how
@@ -6368,6 +6625,16 @@ message PeerReply {
     CanvasRead canvas_read = 82;
     // Since 1.26. True if the event was queued.
     bool canvas_emitted = 83;
+    // Since 1.28.
+    PaneText pane_text = 84;
+    // Since 1.28.
+    PaneMatches pane_matches = 85;
+    // Since 1.28. True once the app was told to move the canvas's page.
+    bool canvas_navigated = 89;
+    // Since 1.28. An encoded zeno.api.Page, in the names of the daemon that keeps the group.
+    bytes history_page = 94;
+    // Since 1.28.
+    PanePorts pane_ports = 95;
     // Since 1.23. Where the canvas's post was kept on its opener's machine.
     CanvasPosted canvas_posted = 61;
   }

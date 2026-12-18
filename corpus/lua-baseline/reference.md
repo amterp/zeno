@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.9. Oldest supported version 0.3.
+Lua API 0.10. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -57,16 +57,22 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.tab.rename(tab_id, name, [opts])` | 0.5 | Name a tab. Pass nil to clear the name. |
 | `zeno.tab.color(tab_id, color, [opts])` | 0.5 | Color a tab. Pass nil to clear the color. |
 | `zeno.tab.close(tab_id, [opts])` | 0.5 | Close the tab and all its panes. |
+| `zeno.tab.hide(tab_id, [opts])` | 0.10 | Take the tab out of its window with its panes still running, as core.hide_tab does. Every machine holding part of the tab hides its part. A tab already hidden ends `done` with `already`. `zeno.pane.show` brings back the part on that pane's machine. |
 | `zeno.tab.zoom(tab_id, pane_ids, [opts])` | 0.5 | Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs. |
 | `zeno.tab.unzoom(tab_id, [opts])` | 0.5 | Show all the tab's tiles. |
 | `zeno.pane.focus(pane, [opts])` | 0.5 | Focus the pane, its tab and its window. Restores and raises a floating pane. |
 | `zeno.pane.move(pane, opts)` | 0.5 | Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope ("tab" or "window"), rect ({x, y, w, h}) and minimized. |
+| `zeno.pane.move(pane, opts)` | 0.10 | `onto` names a tiled pane, by record, ID or callsign, to put this one beside: on the `split` side of it, or with no `split` trading places with it when one tab holds both, and landing to the right of it in its tab otherwise. `new_tab = true` moves the pane into a tab of its own, in the window that shows it and without showing the tab; `name` names that tab, and the intent that ended `done` has the new tab's `tab`. Each is a destination of its own: `onto` takes only `split`, and `new_tab` only `name`. |
+| `zeno.pane.resize(pane, { direction, [by] } | { equalize })` | 0.10 | Move a divider of a tiled pane's tab, as `zeno pane resize` does. `direction` ("left", "right", "up" or "down") moves the pane's edge on that side that way, or the edge on the far side where the pane has no divider there. `by` is the share of the split's length the divider moves, between 0 and 1; without it the divider moves the step a keyboard resize takes. `equalize` evens out splits instead: `true` or "tab" for every split of the tab, "row" for the panes side by side with this one, "column" for the panes stacked with it. Ends `done` with `already` when no divider moved, and is refused `invalid` for a floating pane. |
 | `zeno.pane.set_rect(pane, {x, y, w, h}, [opts])` | 0.5 | Move and resize a floating pane in fractional coordinates of its tab or window. |
 | `zeno.workspace.batch(changes, [opts])` | 0.8 | Apply several workspace changes as one intent. Each change is a verb, a target and the options that verb takes as its own call, named in the same table: `{ "tab.zoom", tab_id, panes = { pane_id } }` or `{ "window.set_sidebar", window_id, shown = false }`. The verbs are window.focus, window.set_frame, window.set_sidebar, tab.focus, tab.reorder, tab.rename, tab.color, tab.zoom, tab.unzoom, pane.focus, pane.move and pane.set_rect, up to 64 changes. Zeno checks every change before any takes effect, so one bad change refuses the whole batch and the refusal names it. A zoom or pane.set_rect after a pane.move is judged when it runs, and a change that fails after an earlier one took effect ends the batch `unknown`. The changes run in order, and consecutive changes to frames, sidebars, focus and tab order are written in one commit, which the window lays out once. A guard is about the pane the first change is about. |
 | `zeno.workspace.batch(changes, [opts])` | 0.9 | A change may also hold its options as a table in third place: `{ "pane.move", pane_id, { tab = tab_id, split = "right" } }`. An option set both by name and in that table, a third element that is not a table, or an element past the third raises an error naming the change. |
+| `zeno.workspace.batch(changes, [opts])` | 0.10 | A batch also takes pane.resize (judged as it runs when it follows a pane.move), tab.hide (a later change naming the tab it hides, or a pane in it, refuses the whole batch), and pane.set_font_size (whose option is `size`). A pane.move with `new_tab` makes a tab, so it stays a call of its own. |
 | `zeno.displays()` | 0.5 | Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records. |
 | `zeno.pane.lifecycle(id)` | 0.5 | Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down. |
-| `zeno.pane.rename(pane, name, [opts])` | 0.5 | Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `zeno.pane` does. |
+| `zeno.pane.font_size(pane)` | 0.10 | Read how far a pane's text is from the configured size, in whole points: 0 for a pane nobody sized. Returns nil for a pane this daemon does not see, and on a daemon that keeps no workspace, such as an SSH machine's. |
+| `zeno.pane.set_font_size(pane, size, [opts])` | 0.10 | Size a pane's text. `size` is a whole number of points from the configured size, held to 64 either way, or `larger`, `smaller` or `reset`. |
+| `zeno.pane.rename(pane, name, [opts])` | 0.5 | Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `zeno.pane` that acts on a pane does. |
 | `zeno.pane.color(pane, color, [opts])` | 0.5 | Color a pane with a terminal hue or #rrggbb, or take its color away with nil. |
 | `zeno.pane.quiet(pane, quiet, [opts])` | 0.5 | Make a pane quiet, so that nothing about it interrupts the person, or end that with false. |
 | `zeno.pane.mark_unread(pane, [opts])` | 0.5 | Mark an idle agent's finish unread, as one that finished out of sight is. |
@@ -74,12 +80,36 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.pane.hide(pane, [opts])` | 0.5 | Hide a pane from every window, in a tab of its own, with its agent running. |
 | `zeno.pane.show(pane, [opts])` | 0.5 | Show the hidden tab that holds a pane. |
 | `zeno.pane.restart(pane, [opts])` | 0.5 | End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`. |
+| `zeno.pane.send(pane, opts)` | 0.10 | Type into any terminal pane at once, as `zeno pane send` does: `text`, then `keys`, then Return with `enter`. It works on a plain shell and on a dialog, and does not wait for an agent to be ready. To give an agent a line once it is idle at an empty prompt, use `pane:type`. Returns an intent. It ends `done` once the input is handed to the pane's terminal, or with `confirm` once the pane shows it. A send that was typed and could not be confirmed ends `unknown` with `interrupted`, and is never typed again under its operation. When the daemon has a sentence about why it typed nothing, or could not confirm, the ending has it as `message`. |
+| `zeno.pane.read(pane, [opts])` | 0.10 | Read a terminal pane's text, as `zeno pane read` does. With no options it is the newest page, up to 4 MiB. Or give one of: `rows` (also `newest`), the newest that many rows; `from`, a row number to start at, with an optional `count`; `turn = true`, what the pane's agent printed since it last went to work; or `find`, literal text to search for, ignoring ASCII case. Rows are numbered from the start of the pane's history and keep their numbers as older ones are trimmed. A page is `{ text, first_row, rows, oldest_row, end_row, turn_row, turn_moved }`, where `rows` counts the rows in `text`, `end_row` is the row after the last one held, and `turn_row` is nil unless `turn` was asked for. `find` returns `{ rows, alternate }`: the number of each row where a match starts, and whether they number the alternate screen. Returns nil and a reason on failure: `no_pane`, `invalid` for a pane with no terminal, `cannot` when no turn has started, a search matches too much or the result is more than the plugin's memory holds, `unreachable` when the link is down or does not answer within 2 seconds, or `peer_too_old`. Options that do not go together raise an error. |
 | `zeno.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`. |
-| `zeno.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio], [show_in_sidebar] }` | 0.5 | Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, so a plugin writes a smaller document than the 12 MiB `zeno canvas write` takes. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. Since 0.6, `show_in_sidebar = false` leaves the canvas out of the sidebar. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
-| `zeno.canvas.write(pane, { kind, body, [title] })` | 0.5 | Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became. |
+| `zeno.pane.new{ ..., [beside], [ratio] }` | 0.10 | `beside` names the tiled pane to split, by record, ID or callsign, where `split` alone splits the selected pane of `tab`. It needs `split` and takes no `tab` or `window`. `ratio` is the share of the split the existing pane keeps, between 0 and 1, and half without it. It needs `split` too. |
+| `zeno.pane.reopenable()` | 0.10 | Read the closed panes that can still be reopened, here and on linked machines, the last to close first. Each is a `ReopenablePane`, which `zeno.pane.reopen` takes. A field its machine did not say, as one on an older Zeno does not, is absent, and a pane with no `closed_at_ms` is listed last. While a link is down, its machine's panes are listed as last known. |
+| `zeno.pane.reopen(pane, [opts])` | 0.10 | Bring back a closed pane, as `zeno pane reopen` does: under its id and callsign, where it was in its tab, with its agent's session started again. `pane` is its id, its callsign as it closed, or a record of it, such as one `zeno.pane.reopenable` returned. It reopens on the daemon a record names as its `source.daemon`, else on the one that remembers closing it; `machine` names another. A pane closed out of a tab that still holds panes on other machines gets a tab of its own. The keyboard stays where it is unless `focus` is true, which also shows the pane's tab if it was hidden. Takes no guards, since they read a live pane. The answer can take a few seconds, while what ran in the pane ends. The intent that ended `done` has the `pane` and the `callsign` it came back with. Refused `no_pane` when no daemon remembers the pane: its time is up, or it is open already. |
+| `zeno.pane.adopt(target, parent, [opts])` | 0.10 | Make a helper the helper of another pane, as `zeno pane adopt` does. `target` is the helper, or `{ helpers_of = pane }` for every helper of a pane but `parent` itself. The panes may be on any linked machine, and a pane in `helpers_of` that has closed is named by its id. A helper in a hidden tab its old parent's helpers had to themselves moves to the new parent's helpers' tab. The intent that ended `done` has `helpers`, the IDs of those that changed parent, and is `already` when none did. Nothing changes when it is refused: `no_pane` for a pane that is not open, and `cannot`, with a `message`, for a pane that is no helper, a pane with no helpers, or a parent that is one of the helpers or below one. It ends `unknown` when only some were handed over, and `message` names them. Guards are about the one helper, so `helpers_of` takes none. |
+| `zeno.msg.history(group, [opts])` | 0.10 | Read a group's log, as `msg.history` in the API does. `group` is a group or its name. With no options it is the newest 100 entries. `after` and `before` are entry numbers, and leave out those two entries themselves; `limit` is how many to read, at most 1000. When more match, the newest are kept. A page is `{ group, entries, more, held_after, deleted }`. `entries` run oldest first, and each is an entry as the API gives it: `number`, `at_ms`, and `what`, which names the field holding the rest, such as `post` with its `author`, `to` and `body`. `more` says that older entries of the range were left out, by `limit` or because a page holds at most 4 MiB; read them with `before` set to the number of the page's first entry. No entry at or below `held_after` is kept. `deleted` is true for a deleted group, which has no entries. Returns nil and a reason on failure: `no_group`, `cannot` when the page is more than the plugin's memory holds, `unreachable` when the link to the machine that keeps the group is down or does not answer within 2 seconds, or `peer_too_old`. |
+| `zeno.msg.group_new(group, { operation, members, [policy] })` | 0.10 | Make a message group on this daemon, as `zeno msg group new` does. `operation` is required. `members` is a list of participants, each a name, a pane or its ID or callsign, or `"@human"`; at least one is needed, since the group is Zeno's to make and not to join. `policy` is a table of the fields to set over what a new group starts with, spelled as `zeno.group_defaults` spells them. A name that means nobody makes no group. Returns an intent, as every function below does. It ends refused with `exists` when the name is taken. |
+| `zeno.msg.group_set(group, { policy })` | 0.10 | Change the fields of a group's policy that `policy` gives: `ring`, `allow`, `membership`, `may_override` and `delivery`. The group keeps the others. A plugin acts as Zeno, whom no group's `membership` holds, so it can change a group that only its director may. |
+| `zeno.msg.group_add(group, members, [opts])` | 0.10 | Add a member, or a list of them, to a group. A refusal adds nobody, and adding somebody already there ends `done` with `already`. |
+| `zeno.msg.group_remove(group, members, [opts])` | 0.10 | Remove a member, or a list of them, from a group. A refusal removes nobody, and is `not_member` for somebody who is not in the group. |
+| `zeno.msg.group_delete(group, [opts])` | 0.10 | Delete a group with its log, letting every member go. |
+| `zeno.msg.pause(group, [opts])` | 0.10 | Pause a group: its posts are kept and ring nobody but the person until it is resumed. Pausing a paused group ends `done` with `already`. |
+| `zeno.msg.resume(group, [opts])` | 0.10 | Resume a paused group, ringing each member once for what it holds unread there. |
+| `zeno.msg.open(group, { [hidden], [tab], [window], [split], [floating], [scope], [rect], [minimized] })` | 0.10 | Show the person a group's conversation in a pane, as `zeno msg open` does, and move the keyboard there. A pane already open for the group, on any machine, is brought forward, and the placement options are not read, except that `minimized = true` leaves it and the keyboard alone, as `hidden` does. Otherwise one is made on the person's own machine, placed as `zeno.pane.new` places a pane, or to the right of the pane the keyboard is in when no option is given, or in a tab of its own when the window has none. `hidden = true` makes it hidden, takes no placement, and leaves the keyboard alone. The intent that ended `done` has the pane's `pane` and `callsign`, and `already` when there was nothing to change. Refused `not_member` when the person is not in the group. |
+| `zeno.msg.close(conversation, [opts])` | 0.10 | Close a conversation's pane, named by its group, or by the pane, its ID or its callsign. The person stays in the group. Refused `no_pane` when no pane is open for the group, or the pane named shows no conversation. |
+| `zeno.forward.add{ machine, listen, to, [reverse] }` | 0.10 | Forward a port or a Unix socket over the SSH link to a machine, as `zeno forward add` does. `machine` is the SSH machine's name in config.toml. `listen` is where to listen on this machine, and `to` what that reaches on the other; with `reverse = true` it listens on the SSH machine and reaches this one. Each is a TCP port on loopback or the absolute path of a Unix socket, and a `listen` of 0 takes any free port. The forward stays until it is removed. Returns an intent, which ended `done` has the forward's `id` and the address it got as `listen`, and `already` when one was asked for with the same two ends. Like every function here it works only on the daemon of the machine the app runs on, and is refused `unsupported` on an SSH machine. A refusal has the daemon's sentence as `message`. |
+| `zeno.forward.list([machine])` | 0.10 | Read the SSH forwards, of one machine or of all. Each is `{ id, machine, reverse, listen, to, active, detail, pane }`: `listen` and `to` are addresses such as `127.0.0.1:3000` or a socket's path, `detail` says why one that is not `active` is down, and `pane` is the pane whose port it forwards, when it was opened for one. Returns nil and `unsupported` on an SSH machine. |
+| `zeno.forward.remove(forward, [opts])` | 0.10 | Close a forward, given its id or a table that has one, such as a row of the list or the intent that made it. Refused `invalid` when there is no such forward. |
+| `zeno.forward.open(pane, { [port] })` | 0.10 | Find a port a pane's processes listen on and make it reachable from this machine, as `zeno forward open` does without opening a browser. `port` says which, and is needed when the pane listens on several. The intent that ended `done` has the `url`, to pass to `zeno.open_url`. For a pane on an SSH machine it also has the forward's `id` and `listen`; a second call for the pane finds the same forward, and a window removes it once the pane closes. Refused `cannot` when the pane listens on no port, or not on that one, and `invalid` when it listens on several and none was named. |
+| `zeno.canvas.open{ operation, kind, body | url, [image_type], [title], [name], [beside], [side], [ratio], [show_in_sidebar] }` | 0.5 | Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text. Since 0.10, `kind = "url"` shows the page at `url`, an `http://` or `https://` address, and takes no `body`; `kind = "image"` shows the bytes in `body`, with `image_type` "image/png", "image/jpeg", "image/gif", "image/webp" or "image/svg+xml". The options of a call hold at most 4 MiB, an image's bytes included, so a plugin writes a smaller document than the 12 MiB `zeno canvas write` takes. A URL ends the intent `policy` when `open_urls` is set to deny and `invalid` when a canvas does not load it, and either new kind ends `peer_too_old` on a linked daemon before 1.28. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. Since 0.6, `show_in_sidebar = false` leaves the canvas out of the sidebar. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
+| `zeno.canvas.write(pane, { kind, body | url, [image_type], [title] })` | 0.5 | Replace a canvas's document whole, with a document of any kind `zeno.canvas.open` takes. The intent that ended `done` has the `revision` the write became. |
 | `zeno.canvas.emit(pane, event, [data])` | 0.8 | Send a transient event to an open HTML canvas by pane record, ID or callsign. The event name is 1 to 128 UTF-8 bytes. Pass a JSON value of at most 64 KiB after encoding (nil becomes null). Returns true when an attached app accepted the event, or nil and a reason: `invalid` for an oversized or empty name or oversized data, `no_pane` for a closed or unknown pane, `cannot` for a pane without an HTML canvas or no app accepting events, `unreachable` for a failed daemon link, or `peer_too_old` for a linked daemon before 1.26. Invalid Lua types raise an error. Only listeners registered through `window.zeno.on` for that HTML revision can receive it. Requires `canvas_policy = "unrestricted"` in the app for delivery. See `zeno docs canvas`. |
 | `zeno.canvas.read(pane)` | 0.5 | Read the last written document: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Since 0.7, a URL canvas also returns its stored address as `url`. If a window reported on this HTML revision, `script_errors` is a list of `{ kind, message, line, column, source }` and `script_errors_truncated` says whether the report was cut short. An empty list means no errors were reported. Error kinds are "parse", "exception", "rejection" and, since 0.8, "load" for a `<script src>` that did not load. Line and column start at 1, or are 0 when unavailable. Returns nil and a reason on failure: `no_pane`, `cannot` for a pane without a canvas, `unreachable` when the link is down, or `peer_too_old` when the daemon cannot serve the read. |
 | `zeno.canvas.screenshot(pane)` | 0.8 | Take a PNG of a canvas's page as the Zeno window drawing it shows it: the part in view, at the display's scale. Only a canvas this daemon runs, by pane record, ID or callsign. Returns `{ png, width_px, height_px }`, where `png` is the file's bytes as a string, or nil and a reason: `no_pane` for a pane this daemon does not run, `invalid` for a pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it, `cannot` when the window could not (the canvas is hidden or still loading) or the picture is more than the plugin's memory holds, or `no_answer` when it did not answer within 10 seconds. The call waits for the window, so take one from a handler rather than on every event. See `zeno docs canvas`. |
+| `zeno.canvas.reload(pane)` | 0.10 | Reload the page of a URL canvas, by pane record, ID or callsign, on this machine or a linked one. Returns true once the Zeno window is told, without waiting for the page, or nil and a reason: `no_pane`, `cannot` for a pane that is not a URL canvas or one `canvas_policy` keeps off the network, `needs_window` when no current Zeno window is attached to the canvas's daemon, `unreachable`, `peer_too_old` for a linked daemon before 1.28, or `no_answer` when the window did not answer within 10 seconds and the page may have moved. The call waits for the window, so make it from a handler that can. |
+| `zeno.canvas.back(pane)` | 0.10 | Go to the page before this one in a URL canvas, as its Back button does. Returns what `zeno.canvas.reload` does. With no earlier page, nothing moves and it still returns true. |
+| `zeno.canvas.forward(pane)` | 0.10 | Go to the page after this one in a URL canvas, as its Forward button does. Returns what `zeno.canvas.reload` does. With no later page, nothing moves and it still returns true. |
+| `zeno.open_url(url)` | 0.10 | Open an `http://` or `https://` page in the person's browser, through the Zeno window attached to this daemon, which shows a notice naming the plugin. `localhost` means the machine the plugin runs on: over SSH the port is forwarded to the window's machine, and stays forwarded until that machine detaches or somebody runs `zeno forward remove`. Returns true once the window has asked for the page, or nil and a reason: `invalid` for any other URL, `policy` with `open_urls` set to deny, `needs_window` with no current window attached, `rate_limited` past 4 pages in 10 seconds from one plugin or 8 from everyone, `unreachable` when the window's connection failed, `cannot` when the port could not be forwarded, or `no_answer` when the window did not answer within 10 seconds and the page may have opened. The call waits for the window. |
 | `zeno.groups()` | 0.2 | Read groups this daemon knows. |
 | `zeno.group(name)` | 0.2 | Read one group. Returns nil when absent. |
 | `zeno.holding([filter])` | 0.2 | Read unread holdings. Filters are group, member and pane. |
@@ -121,6 +151,9 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.case(name, fn)` | 0.1 | One test. It fails if `fn` raises. |
 | `t.eq(got, want, [what])` | 0.1 | Fails unless the two are equal, tables compared by content. |
 | `t.pane{...}` | 0.1 | Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = "devenv", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it. |
+| `t.forwards([forwards])` | 0.10 | Set the SSH forwards `zeno.forward.list` finds, in place of those it held. Each is a row as that read gives it, such as `{ machine = "devenv", listen = "127.0.0.1:3000", to = "127.0.0.1:3000" }`, with an `id` made up and `active` true when left out. Called with nothing, the daemon is an SSH machine's, where the read returns `unsupported`. |
+| `t.group_log(group, { entries, [held_after], [deleted] })` | 0.10 | Set the log `zeno.msg.history` finds for a group, in place of what it held. Each of `entries` is an entry as the API gives it, such as `{ number = 4, post = { author = "otter", body = "Done" } }`, oldest first. An entry with no `number` follows the one before it. `t.post` adds its post to the log. |
+| `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | 0.10 | Set what `zeno.pane.read` finds in a pane, in place of what it held. `rows` is a list of strings, oldest first, numbered from `oldest_row`, which defaults to 0. `turn_row` is where the agent's last turn began; without it a read of the turn returns `cannot`. `alternate` is what `find` reports. |
 | `t.group{...}` | 0.1 | Makes a group. `members` may be pane callsigns. |
 | `t.group_default([name])` | 0.1 | Read the policy a new group would start with, including the daemon's fallback and any declared overrides. |
 | `t.close(pane)` | 0.1 | Close a pane, and end the time in which it can be reopened. |
@@ -152,13 +185,16 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.overlay_feedback(key, fields)` | 0.8 | Report a presentation change or a response for a live overlay. An optional generation must match the live publication. |
 | `t.overlay_applied(key, [opts])` | 0.8 | Deliver a confirmed human `applied` effect for a live overlay. Defaults `effect`, `subject` and `generation` from the live publication, or takes explicit overrides (including a stale `generation`). |
 | `t.workspace{...}` | 0.8 | Update the workstation's workspace snapshot: `windows`, `focused_window` and `focused_pane`. Use `t.null` to clear focus. |
+| `t.workspace{...}` | 0.10 | Also takes `font_sizes`, each sized pane's offset in points by its ID or callsign. `zeno.pane.font_size` returns nil until a test gives it. |
 | `t.window_closed(window)` | 0.8 | Mark a workspace window closed and deliver `window.closed`. |
 | `t.tab_reordered(window, tabs)` | 0.8 | Deliver `tab.reordered` for a window and its resulting tab ID list. |
 | `t.canvas_events()` | 0.8 | Read the canvas events the plugin emitted so far, in order, as `{ pane, name, data }` records. Give `t.pane` a `canvas = { kind = "html" }` fixture. |
+| `t.canvas_steps()` | 0.10 | Read the steps `zeno.canvas.reload`, `back` and `forward` asked for so far, in order, as `{ pane, step }` records. Give `t.pane` a `canvas = { kind = "url" }` fixture. |
+| `t.opened_urls()` | 0.10 | Read the URLs `zeno.open_url` opened so far, in order. A URL no window would open is refused `invalid` and left out. |
 | `t.intents()` | 0.1 | Everything it asked for since the last assertion, which counts as asserting on it. |
 | `t.calls()` | 0.2 | Count calls that reached the daemon, including refusals and answers from existing bindings. |
 | `t.refuse([reason])` | 0.2 | Refuse calls that would begin a try. Omit reason to clear the refusal. |
-| `t.finish(which, outcome, [why])` | 0.2 | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending) `pane`, `callsign`, `revision`, `window` and `tab`: `t.finish(asked, "refused", { guard = "session" })`, `t.finish(asked, "done", { window = "window-2" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`. |
+| `t.finish(which, outcome, [why])` | 0.2 | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending) `pane`, `callsign`, `revision`, `window`, `tab` or `helpers`. Since 0.10 a `done` ending also takes `id`, `listen` and `url`, for a forward, and any ending takes the daemon's sentence as `message`, given without those: `t.finish(asked, "refused", { guard = "session" })`, `t.finish(asked, "done", { window = "window-2" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`. |
 | `t.posted()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
 | `t.records()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
 | `t.decorations(pane)` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
@@ -236,6 +272,17 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `text` | string | 0.1 | The line to type, as the first argument. |
 | `turn_by` | message or chore | 0.2 | Count the turn as a message by default. A chore is a line nobody waits on an answer to. |
 
+### `zeno.pane.send` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `text` | string | 0.10 | Text to type first. Refused `not_ready` while the prompt of the pane's agent holds a draft, unless `append` is set. |
+| `keys` | list of strings | 0.10 | Keys to press after the text, each named as a keybinding is: `esc`, `down`, `ctrl+c`, `shift+tab`. One that does not read refuses the whole send `invalid`. |
+| `enter` | boolean | 0.10 | Press Return last. |
+| `append` | boolean | 0.10 | Add the text to a draft the agent's prompt holds. |
+| `confirm` | boolean | 0.10 | Read the pane back for about a second, and end `done` only once the text shows or, for keys alone, the pane changes. |
+| `force` | boolean | 0.10 | Send a line longer than the pane's terminal takes, which is otherwise refused `invalid`. |
+
 ### `pane:close` options
 
 | Field | Type | Since | Meaning |
@@ -304,6 +351,17 @@ Takes the common intent options.
 | `scope` | string | 0.5 | Float over the tab ("tab", default) or over the window ("window"). Requires floating = true. |
 | `rect` | Rect | 0.5 | Fractional rectangle {x, y, w, h} within the tab or window. |
 | `minimized` | boolean | 0.5 | Minimize or restore a floating pane. |
+| `onto` | pane | 0.10 | Tiled pane to go beside, on the `split` side, or to trade places with when `split` is omitted and one tab holds both. |
+| `new_tab` | boolean | 0.10 | Move the pane into a tab of its own. |
+| `name` | string | 0.10 | Name of the tab `new_tab` makes. |
+
+### `zeno.pane.resize` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `direction` | string | 0.10 | Which way a divider moves (left, right, up, down). |
+| `by` | number | 0.10 | Share of the split's length the divider moves, between 0 and 1. Defaults to the keyboard's step. |
+| `equalize` | boolean or string | 0.10 | Even out splits instead: true or "tab", "row" or "column". |
 
 ### `zeno.ring` options
 
@@ -346,7 +404,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `msg.holding` | `member`, `holding` | 0.2 | A holding began, changed or ended. |
 | `person.reach` | `in_reach` | 0.2 | The person came into or went out of reach. |
 | `machine.changed` | `daemon`, `state` | 0.2 | Link state changed. A first too_old contact can have no daemon ID. |
-| `intent.ended` | `operation`, `submission`, `intent`, `outcome`, `step`, `reason`, `guard`, `already`, `attempt`, `retry_at_ms`, `data`, `program`, `killed`, `typed`, `callsign`, `revision`, `tab`, `window`, `message` | 0.2 | An intent this plugin submitted ended. |
+| `intent.ended` | `operation`, `submission`, `intent`, `outcome`, `step`, `reason`, `guard`, `already`, `attempt`, `retry_at_ms`, `data`, `program`, `killed`, `typed`, `callsign`, `revision`, `tab`, `window`, `helpers`, `id`, `listen`, `url`, `message` | 0.2 | An intent this plugin submitted ended. |
 | `timer` | `key`, `data`, `late_ms`, `attempt` | 0.2 | A durable timer came due. |
 | `ui.feedback` | `key`, `generation`, `signal`, `window`, `tab`, `reason`, `effect`, `invocation`, `subject`, `button`, `origin`, `submission`, `choice`, `text` | 0.8 | An overlay this plugin owns changed or received a response. |
 | `resync` | `dropped` | 0.2 | Events were dropped or a plugin was enabled. |
@@ -624,6 +682,22 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `pane` | string | 0.8 |
 | `daemon` | string | 0.8 |
 
+### ReopenablePane
+
+| Field | Type | Since |
+|---|---|---|
+| `pane` | string | 0.10 |
+| `harness` | string | 0.10 |
+| `directory` | string | 0.10 |
+| `callsign` | string | 0.10 |
+| `name` | string | 0.10 |
+| `closed_at_ms` | uint64 | 0.10 |
+| `reopen_until_ms` | uint64 | 0.10 |
+| `parent` | string | 0.10 |
+| `closed_with_parent` | bool | 0.10 |
+| `source` | Source | 0.10 |
+| `owned` | boolean (Lua) | 0.2 |
+
 ### Entry
 
 | Field | Type | Since |
@@ -736,6 +810,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `program` | string | 0.5 | The program a restart that ended `done` ended. |
 | `killed` | boolean | 0.5 | A restart's program did not end when asked, and was killed. |
 | `typed` | string | 0.5 | The line a restart typed at the pane's shell to resume the session. |
+| `helpers` | list of strings | 0.10 | The IDs of the helpers an `adopt` that ended `done` gave a new parent. Empty when each was its helper already. |
 
 ### Holding (Lua)
 
@@ -840,6 +915,18 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `name` | string | 0.5 | Tab name, when set. |
 | `color` | string | 0.5 | Tab palette color or RGB value, when set. |
 | `zoomed` | list of strings | 0.5 | Ordered tiled pane IDs shown while zoomed. Empty when unzoomed. |
+| `layout` | Layout node | 0.10 | The tab's tiled panes as a tree of splits, as `zeno window --json` gives a tab's `layout`. Nil while the tab has no tiled pane. |
+
+### Layout node (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `pane` | string | 0.10 | On a leaf: the ID of the pane tiled there. |
+| `daemon` | string | 0.10 | On a leaf: the window's name for the machine running the pane, as a window float's `daemon` gives it. |
+| `axis` | string | 0.10 | On a split: "columns" for two children side by side, "rows" for one above the other. |
+| `ratio` | number | 0.10 | On a split: the first child's share of it, between 0 and 1. |
+| `first` | Layout node | 0.10 | On a split: the left or upper child. |
+| `second` | Layout node | 0.10 | On a split: the right or lower child. |
 
 ### Action menu options (Lua)
 
