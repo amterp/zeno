@@ -6286,6 +6286,9 @@ message TabPartRequest {
     // Since 1.28. Gives a helper here a new parent, which the workstation has checked against
     // every machine's panes.
     PaneRequest.Adopt adopt = 13;
+    // Since 1.28. The parent an `adopt` named closed before the workstation had finished, so its
+    // helpers here are orphans.
+    PaneRequest.MakerClosed parent_closed = 14;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;

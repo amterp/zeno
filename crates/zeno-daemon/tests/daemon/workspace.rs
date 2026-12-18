@@ -3336,6 +3336,61 @@ fn a_machine_that_stops_answering_leaves_an_adoption_unknown_and_names_what_move
     assert_eq!(parent_of(&mut control, "near-helper").as_deref(), Some("other"));
 }
 
+#[test]
+fn a_helper_given_to_a_parent_that_closes_meanwhile_is_an_orphan_on_its_own_machine() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
+    helper_in_a_tab(&mut far, "far-helper", "pane-of-one");
+    make(&mut control, create("other", beside("pane-of-one", proto::Side::Right)));
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "far-helper");
+
+    signal(remote.pid(), "STOP");
+    let mut asker = local.connect();
+    let ended = std::thread::scope(|scope| {
+        let all = "{ helpers_of = 'pane-of-one' }";
+        let asked = scope.spawn(move || adopting(&mut asker, all, "other", ""));
+        events.event_matching("the near helper's new parent", |event| {
+            matches!(&event.event, Some(api::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|held| {
+                held.pane == "near-helper" && held.parent.as_deref() == Some("other")
+            }))
+        });
+        crate::reopen::close(&mut control, "other");
+        signal(remote.pid(), "CONT");
+        asked.join().unwrap()
+    });
+    assert_eq!(ended[0], "unknown", "{ended}");
+    for (control, helper) in [(&mut control, "near-helper"), (&mut far, "far-helper")] {
+        let held = snapshot(control).panes.into_iter().find(|held| held.pane == helper).unwrap();
+        assert_eq!(held.parent.as_deref(), Some("other"));
+        assert!(held.parent_closed && !held.quiet, "{held:?}");
+    }
+}
+
+#[test]
+fn no_helper_is_given_to_a_pane_on_a_machine_out_of_reach() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
+    helper_in_a_tab(&mut far, "far-helper", "pane-of-two");
+    let (mut near_events, mut far_events) = (local.api(), remote.api());
+    near_events.subscribe(&[api::Topic::Panes]);
+    far_events.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&local), following(&remote));
+    let link = link_to_workstation(&local, &remote, &mut near_log);
+    hear_of_pane(&mut near_events, "far-helper");
+    hear_of_pane(&mut far_events, "near-helper");
+    crate::linked::cut(link, &mut near_log, &mut far_log, 1);
+
+    let near = adopting(&mut control, "'near-helper'", "far-helper", "");
+    let away = adopting(&mut far, "'far-helper'", "near-helper", "");
+    assert_eq!([&near[1], &away[1]], ["unreachable", "unreachable"], "{near} {away}");
+    assert_eq!(parent_of(&mut control, "near-helper").as_deref(), Some("pane-of-one"));
+    assert_eq!(parent_of(&mut far, "far-helper").as_deref(), Some("pane-of-two"));
+}
+
 fn signal(pid: u32, name: &str) {
     let mut kill = std::process::Command::new("kill");
     assert!(kill.args([format!("-{name}"), pid.to_string()]).status().unwrap().success());

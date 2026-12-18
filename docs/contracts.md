@@ -965,17 +965,20 @@ pane closed out of a tab that still holds panes on other machines reopens in a t
 only a window can put a pane back among them.
 
 `adopt`, since Lua API 0.10, goes to the workstation's daemon, which is linked to every machine. A
-daemon with no link to it acts on the panes it can see. The daemon that acts finds the helpers and
-refuses, before it changes any, when:
+daemon whose link to it is down acts itself. The daemon that acts finds the helpers and refuses,
+before it changes any, when:
 
 - a pane named is not open (`no_pane`); a pane in `helpers_of` may have closed
 - the pane is no helper, `helpers_of` has none, or the new parent is one of the helpers or below one
   at any depth (`cannot`)
 - a helper's machine is out of reach (`unreachable`) or older than protocol 1.28 (`peer_too_old`)
+- the new parent, or a pane above it, is on a machine out of reach (`unreachable`), since that
+  machine could be making it a helper of the pane adopted here
 
 It then has each helper's daemon change that helper in turn. When one cannot after others have, or
 the new parent closes meanwhile, the verb ends `unknown` with `interrupted`, and its `message` names
-the helpers handed over. One daemon runs its adoptions one at a time, so two cannot make two panes
+the helpers handed over. A helper given to a parent that closed is an orphan, as when any parent
+closes. One daemon runs its adoptions one at a time, so two cannot make two panes
 each other's helper.
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,

@@ -436,6 +436,7 @@ impl Session {
             Request::WindowFloat(ask) => self.window_float(ask),
             Request::SetFloating(set) => self.set_floating(&set),
             Request::Adopt(adopt) => self.adopt_helper(adopt),
+            Request::ParentClosed(closed) => self.parent_closed(&closed, None, clock::now_ms()),
             _ => Reply::unsupported(),
         };
         self.state_changed();

@@ -33,6 +33,8 @@ struct Row {
     /// What a person calls it: its name, its callsign, or failing both its id.
     called: String,
     parent: Option<String>,
+    /// Whether its daemon knows that its parent closed.
+    orphan: bool,
     /// The linked machine it is on. None is this daemon.
     machine: Option<String>,
 }
@@ -45,7 +47,7 @@ impl Row {
             .map(|name| name.trim().to_string())
             .find(|name| !name.is_empty())
             .unwrap_or_else(|| pane.pane.clone());
-        Row { pane: pane.pane, called, parent: pane.parent, machine }
+        Row { pane: pane.pane, called, parent: pane.parent, orphan: pane.orphan.is_some(), machine }
     }
 }
 
@@ -117,6 +119,7 @@ fn adopt(
         return Err(refused(Reason::Cannot, "the quick terminal cannot have helpers"));
     }
     check_not_its_own_helper(&rows, &helpers, heir)?;
+    check_parents_are_current(&rows, heir, &shared.api.linked.out_of_reach())?;
     let moving: Vec<(&Row, Owner)> = helpers
         .into_iter()
         .filter(|helper| helper.parent.as_ref() != Some(&heir.pane))
@@ -134,18 +137,29 @@ fn adopt(
     }
 
     let mut moved: Vec<&Row> = Vec::new();
+    let mut holders: Vec<&Owner> = Vec::new();
     let mut stopped = None;
-    for (helper, owner) in moving {
-        match hand_over(shared, helper, &owner, heir) {
-            Ok(true) => moved.push(helper),
+    for (helper, owner) in &moving {
+        match hand_over(shared, helper, owner, heir) {
+            Ok(true) => {
+                moved.push(helper);
+                holders.push(owner);
+            }
             Ok(false) => {}
             Err(ending) => {
+                // That daemon may have changed the helper and been unable to say so.
+                if ending.outcome == Outcome::Unknown {
+                    holders.push(owner);
+                }
                 stopped = Some((helper, ending));
                 break;
             }
         }
     }
-    let parent_closed = !moved.is_empty() && orphan_if_closed(shared, heir);
+    let parent_closed = !holders.is_empty() && has_closed(shared, heir);
+    if parent_closed {
+        tell_of_close(shared, heir, holders);
+    }
     let names = |helpers: &[&Row]| {
         helpers.iter().map(|helper| helper.called.as_str()).collect::<Vec<_>>().join(", ")
     };
@@ -227,6 +241,35 @@ fn check_not_its_own_helper(rows: &[Row], helpers: &[&Row], heir: &Row) -> Resul
     Ok(())
 }
 
+/// Refuses a new parent whose own parents, at any depth, may have changed unseen: one on a machine
+/// in `out_of_reach`, or below a pane that is not known here while a machine is. That machine could
+/// be making one of them a helper of the pane adopted here.
+fn check_parents_are_current(
+    rows: &[Row],
+    heir: &Row,
+    out_of_reach: &[String],
+) -> Result<(), Ending> {
+    let unreachable = |machine: &str| {
+        let why = format!(
+            "{machine} is out of reach, so whose helper {} is cannot be checked",
+            heir.called
+        );
+        Err(refused(Reason::Unreachable, why))
+    };
+    let mut at = heir;
+    for _ in 0..rows.len() {
+        if let Some(machine) = at.machine.as_ref().filter(|name| out_of_reach.contains(name)) {
+            return unreachable(machine);
+        }
+        let Some(parent) = at.parent.as_ref().filter(|_| !at.orphan) else { break };
+        match rows.iter().find(|row| row.pane == *parent) {
+            Some(row) => at = row,
+            None => return out_of_reach.first().map_or(Ok(()), |machine| unreachable(machine)),
+        }
+    }
+    Ok(())
+}
+
 /// The daemon holding `helper`, when it can be asked to change the helper's parent.
 fn owner(shared: &Shared, helper: &Row) -> Result<Owner, Ending> {
     let Some(machine) = &helper.machine else {
@@ -280,20 +323,37 @@ fn until_mirrored(shared: &Shared, helper: &str, parent: &str) {
     }
 }
 
-/// Whether `heir` closed on another machine since it was checked. What told this daemon of that
-/// close found no helper of `heir` here, so its new helpers here are told again.
-fn orphan_if_closed(shared: &Shared, heir: &Row) -> bool {
+/// Whether `heir` closed since it was checked.
+fn has_closed(shared: &Shared, heir: &Row) -> bool {
     let Some(machine) = &heir.machine else { return !shared.lock().runs(&heir.pane) };
     let linked = &shared.api.linked;
-    if linked.holding(&heir.pane).is_some() || linked.named(machine).is_none() {
-        return false;
+    linked.holding(&heir.pane).is_none() && linked.named(machine).is_some()
+}
+
+/// Tells each daemon that took a helper of `heir` that `heir` closed. One that heard of the close
+/// before it took the helper found no helper to free then.
+fn tell_of_close(shared: &Shared, heir: &Row, mut holders: Vec<&Owner>) {
+    holders.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+    holders.dedup_by(|a, b| a.id == b.id);
+    for holder in holders {
+        let closed = pane_request::MakerClosed {
+            parent: heir.pane.clone(),
+            called: Some(heir.called.clone()),
+            number: None,
+            at_ms: None,
+        };
+        if let Err(ending) = holder.ask(shared, Request::ParentClosed(closed), None) {
+            log::warn(
+                "verb.adopt.close_untold",
+                fields! {
+                    "machine" => holder.id.as_str(),
+                    "parent" => heir.pane.clone(),
+                    "why" => explanation(&ending),
+                    "impact" => "a helper there may stay quiet under a parent that has closed",
+                    "check" => "whether that machine's daemon is running; `zeno pane adopt` gives \
+                                the helper an open parent",
+                },
+            );
+        }
     }
-    let closed = pane_request::MakerClosed {
-        parent: heir.pane.clone(),
-        called: Some(heir.called.clone()),
-        number: None,
-        at_ms: None,
-    };
-    shared.lock().parent_closed(&closed, None, clock::now_ms());
-    true
 }

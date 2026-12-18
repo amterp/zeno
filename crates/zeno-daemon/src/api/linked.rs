@@ -953,6 +953,13 @@ impl Linked {
             .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.name.clone())))
     }
 
+    /// The name of each linked machine whose panes are not known as they are now.
+    pub(crate) fn out_of_reach(&self) -> Vec<String> {
+        let view = self.view();
+        let stale = view.machines.values().filter(|held| held.state != api::SourceState::Current);
+        stale.map(|held| held.peer.name.clone()).collect()
+    }
+
     pub(crate) fn connected_pane(&self, pane: &str) -> Option<(api::Pane, Peer)> {
         self.view()
             .machines
