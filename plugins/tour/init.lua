@@ -975,6 +975,22 @@ local function resize(pane_id, direction, by)
   return { "pane.resize", pane_id, direction = direction, by = by }
 end
 
+-- A divider stops this share of its split from either edge, as the core holds it.
+local EDGE = 0.1
+
+-- Whether a resize of `pane` toward the first or second side of `split` moves that split's own
+-- divider. A resize moves the nearest divider on that side of the pane, so a split on the same
+-- axis further in, with the pane on the same side of it, takes the resize instead.
+local function reaches(split, pane, first)
+  local node = first and split.first or split.second
+  while not node.pane do
+    local in_first = holds(node.first, pane)
+    if node.axis == split.axis and in_first == first then return false end
+    node = in_first and node.first or node.second
+  end
+  return true
+end
+
 -- The resizes that widen `wide` at the cost of `narrow`. Where the tab is still as the tour
 -- laid it out, the first pane beside a split of the demo agent and the canvas, moving the
 -- divider between the two panes alone would change the canvas's width, since the canvas has a
@@ -984,25 +1000,32 @@ local function widening(layout, s, wide, narrow)
   local split, wide_first = parting(layout, wide, narrow)
   if not split then return nil, "The two panes are no longer in one tab." end
   local toward = split.axis == "columns" and { "right", "left" } or { "down", "up" }
-  local changes = { resize(wide, wide_first and toward[1] or toward[2], WIDEN_STEP) }
   local inner = layout.second
   local as_laid_out = split == layout and layout.axis == "columns" and layout.first.pane == s.pane
     and inner and inner.axis == "columns" and inner.first.pane == s.agent
     and inner.second.pane == s.canvas
-  if not as_laid_out then return changes end
+  if not as_laid_out then
+    if not reaches(split, wide, wide_first) then
+      return nil, "Put the two panes side by side again to widen one from here."
+    end
+    return { resize(wide, wide_first and toward[1] or toward[2], WIDEN_STEP) }
+  end
 
-  local agent_side = 1 - layout.ratio
-  local canvas_share = agent_side * (1 - inner.ratio)
-  local step = wide_first and WIDEN_STEP or -WIDEN_STEP
-  local moved = layout.ratio + step
-  -- The first pane takes room from the agent alone, so it stops while the agent has some left.
-  if wide_first then moved = math.min(moved, 1 - canvas_share / (1 - NARROWEST)) end
-  moved = math.max(NARROWEST, moved)
-  local by = math.abs(moved - layout.ratio)
-  if by < 0.01 then return nil, "That pane is as wide as it goes here." end
-  changes[1] = resize(wide, wide_first and "right" or "left", by)
-  local agent_share = 1 - canvas_share / (1 - moved)
-  local back = agent_share - inner.ratio
+  local canvas_share = (1 - layout.ratio) * (1 - inner.ratio)
+  local moved
+  if wide_first then
+    -- The first pane takes room from the agent alone, so it stops while the agent has some.
+    moved = math.min(layout.ratio + WIDEN_STEP, 1 - EDGE, 1 - canvas_share / (1 - NARROWEST))
+  else
+    -- The agent's side grows around the canvas, until the canvas's divider reaches its edge.
+    moved = math.max(layout.ratio - WIDEN_STEP, NARROWEST, 1 - canvas_share / EDGE)
+  end
+  local by = moved - layout.ratio
+  if (wide_first and by or -by) < 0.01 then
+    return nil, "That pane is as wide as it goes here."
+  end
+  local changes = { resize(wide, wide_first and "right" or "left", math.abs(by)) }
+  local back = (1 - canvas_share / (1 - moved)) - inner.ratio
   if math.abs(back) >= 0.001 then
     changes[2] = resize(s.canvas, back > 0 and "right" or "left", math.abs(back))
   end
@@ -1026,9 +1049,9 @@ zeno.action("canvas_resize", {
   end
   local changes, why = widening(layout, s, wide, narrow)
   if not changes then return failure(why) end
-  local asked = zeno.workspace.batch(changes, { operation = operation_id("widen") })
-  if asked.outcome == "refused" or asked.outcome == "gave_up" then
-    return failure("Could not resize (" .. (asked.reason or asked.outcome) .. ").")
+  local ended = zeno.workspace.batch(changes, { operation = operation_id("widen"), await = true })
+  if ended.outcome ~= "done" then
+    return failure("Could not resize (" .. (ended.message or ended.reason or ended.outcome) .. ").")
   end
   return { text = "Widened " .. callsign(wide, "the pane") .. ".\n" }
 end)

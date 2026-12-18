@@ -228,9 +228,11 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local function leaf(of) return { pane = of.id, daemon = "local" } end
   local function widened(widen)
     local ran = t.run_action("canvas_resize", { widen = widen })
-    t.eq(ran.exit, 0, ran.stderr)
+    t.eq(ran.waits, true, "the action waits for the resize to end")
     local batch = t.expect_intent { intent = "workspace.batch" }
     t.finish(batch, "done")
+    local finished = t.resumed()
+    t.eq(finished.exit, 0, finished.stderr)
     return batch.changes
   end
   -- The first pane has half the tab, and the canvas 0.4 of the agent's half: a fifth of the tab.
@@ -272,6 +274,39 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(full.exit, 1)
   has(full.stderr, "as wide as it goes")
   t.eq(t.run_action("canvas_resize", { widen = "sideways" }).exit ~= 0, true)
+
+  -- Dragged far over, the first pane widens only as far as its divider goes, and the canvas's
+  -- divider moves by what that leaves the canvas: 0.06 of the tab, of the 0.1 beside the pane.
+  laid_out {
+    axis = "columns", ratio = 0.85, first = leaf(otter),
+    second = { axis = "columns", ratio = 0.6, first = leaf(maple), second = leaf(cedar) },
+  }
+  local held = widened("first")
+  near(held[1].by_fraction, 0.05)
+  t.eq(held[2].direction, "left")
+  near(held[2].by_fraction, 0.2)
+
+  -- With the canvas between the two panes, a resize of the first pane would move the canvas's
+  -- divider and take nothing from the agent, so the button says how to get there instead.
+  laid_out {
+    axis = "columns", ratio = 0.6,
+    first = { axis = "columns", ratio = 0.5, first = leaf(otter), second = leaf(cedar) },
+    second = leaf(maple),
+  }
+  local apart = t.run_action("canvas_resize", { widen = "first" })
+  t.eq(apart.exit, 1)
+  has(apart.stderr, "side by side")
+
+  -- A resize the daemon refuses is the action's failure, which the page shows.
+  laid_out {
+    axis = "columns", ratio = 0.5, first = leaf(otter),
+    second = { axis = "columns", ratio = 0.6, first = leaf(maple), second = leaf(cedar) },
+  }
+  t.run_action("canvas_resize", { widen = "agent" })
+  t.finish(t.expect_intent { intent = "workspace.batch" }, "refused", { reason = "cannot" })
+  local refused = t.resumed()
+  t.eq(refused.exit, 1)
+  has(refused.stderr, "Could not resize")
   local out_of_range = t.run_action("canvas_reply", { ttl_hours = 3 })
   t.eq(out_of_range.exit, 1)
   local replied = t.run_action("canvas_reply", { ttl_hours = 12 })
