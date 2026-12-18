@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "pane-header-zoomed",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3JGK9Cvcu",
+      "body": "2026-12-17 re-triage: kept ai-proposed (UX/visual choice for owner). Recommendation: make zoom badge click to unzoom and ellipsis click to open the pane menu (while keeping drag on the header).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797555995787
+    }
+  ],
+  "created_at_millis": 1797555995629,
+  "creator": "Alexander Terp",
+  "description": "The diagonal arrows (zoomIcon) and ellipsis (grip) icons on the right side of a pane header in Sources/ZenoMac/PaneHeader.swift are non-interactive NSImageViews. Clicking them does nothing, making them read as broken toolbar buttons whose clicks are swallowed by header drag.\n\nOptions: make them interactive (click to unzoom / open the pane context menu) or replace them with iconography that clearly reads as a passive badge and drag grip.\n\nRaised from tooling feedback a_3J1z5HjBU (2026-12-17).",
+  "id": "a_3JGK8lD5d",
+  "position": "b4P",
+  "provenance": "ai-proposed",
+  "title": "Pane header zoomed and ellipsis icons read as broken clickable buttons",
+  "type": "enhancement",
+  "updated_at_millis": 1797555995787,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797555995629}
+  ]
+}

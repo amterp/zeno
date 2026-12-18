@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "codex-v0-178-status",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3JGK5IL7z",
+      "body": "2026-12-17 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797555993360
+    }
+  ],
+  "created_at_millis": 1797555993207,
+  "creator": "Alexander Terp",
+  "description": "Spawning a Codex helper pane and immediately posting its brief with zeno msg post drops the wake and fires a spurious 'went idle without posting' notice once Codex finishes booting.\n\nRoot cause (observed via zeno pane send): in Codex v0.178.0, the status line beneath the empty 'Ask Codex to do anything' input box ('[17:11:29] ~/src/\u003crepo\u003e on \u003cbranch\u003e') is parsed as typed prompt text, so Zeno holds every wake indefinitely (later emitting a stalls held-wake notice). In addition, initial startup-to-idle before a queued wake is delivered should not fire idle-without-posting.\n\nFix: update Codex prompt/draft extraction in manifest/detection so the status line under an empty composer is not read as typed text, ensure queued wakes deliver once a newly spawned agent reaches idle without firing a spurious idle-without-posting notice, and add corpus/regression tests.\n\nRaised from tooling feedback a_3JDO9fwt9 (2026-12-17).",
+  "id": "a_3JGK4rlkd",
+  "position": "ZzzV",
+  "provenance": "agent-approved",
+  "title": "Codex v0.178 status line misparsed as typed prompt, dropping wakes on fresh helpers",
+  "type": "bug",
+  "updated_at_millis": 1797555993360,
+  "history": [
+    {"field":"column","value":"next","at":1797555993207}
+  ]
+}

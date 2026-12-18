@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "built-in-zeno-json",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3JGKCg9v7",
+      "body": "2026-12-17 re-triage: kept ai-proposed (adds public Lua API surface zeno.json). Recommendation: approve - zero new crates needed and removes major plugin friction.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797555997942
+    }
+  ],
+  "created_at_millis": 1797555997790,
+  "creator": "Alexander Terp",
+  "description": "Zeno's Lua runtime has no built-in JSON encoder or decoder (zeno.json is nil), forcing plugins that call --json CLIs via zeno.exec or pass structured state into HTML canvases to hand-roll JSON parsing/serialization.\n\nFix: expose zeno.json.encode(value) and zeno.json.decode(str) (using serde_json already in the workspace), document in zeno docs plugins, and cover in plugin check/tests.\n\nRaised from tooling feedback a_3J14or7JG (2026-12-17).",
+  "id": "a_3JGKCFys1",
+  "position": "b4S",
+  "provenance": "ai-proposed",
+  "title": "Built-in zeno.json encode and decode in Lua plugin runtime",
+  "type": "feature",
+  "updated_at_millis": 1797555997942,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797555997790}
+  ]
+}

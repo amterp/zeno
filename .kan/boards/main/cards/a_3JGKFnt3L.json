@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "wake-or-notify",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3JGKGDHQt",
+      "body": "2026-12-17 re-triage: kept ai-proposed (changes agent wake/notice behavior). Recommendation: wake the opener when a pane they spawned enters blocked while holding a queued post, plus document in zeno docs agents.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797556000138
+    }
+  ],
+  "created_at_millis": 1797555999985,
+  "creator": "Alexander Terp",
+  "description": "When an agent spawns a new pane and immediately runs zeno msg post --to \u003cpane\u003e, zeno msg post returns 'rung once an agent is found'. If the new pane immediately stops in blocked at a folder-trust dialog, the opener assumes work started and the pane sits idle with its unread brief.\n\nOptions: wake the opener (or emit a notice) when a pane holding a queued msg post enters blocked at startup, and/or document in zeno docs agents to follow up with zeno pane wait.\n\nRaised from tooling feedback a_3JEhxrHxz (2026-12-17).",
+  "id": "a_3JGKFnt3L",
+  "position": "b4V",
+  "provenance": "ai-proposed",
+  "title": "Wake or notify opener when a newly spawned pane with a queued msg post blocks on a startup trust prompt",
+  "type": "enhancement",
+  "updated_at_millis": 1797556000138,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797555999985}
+  ]
+}

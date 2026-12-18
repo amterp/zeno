@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "zeno-workspace-batch",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3JGKF4ivy",
+      "body": "2026-12-17 re-triage: kept ai-proposed (deciding whether to expand Lua input shape vs docs/error-only). Recommendation: accept both flat keys and a 3rd-element options table, plus clear error and docs.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797555999423
+    }
+  ],
+  "created_at_millis": 1797555999269,
+  "creator": "Alexander Terp",
+  "description": "zeno docs plugins describes each batch change as { verb, target, options }, which reads like a 3-element tuple with a nested options table. Passing { \"pane.move\", id, opts } passes zeno plugin check and fails at runtime with an opaque error ('the options hold a table key that is a integer, not a string').\n\nOptions: (a) clarify docs and error message only, or (b) also accept a nested 3rd-element options table (or flag the shape in zeno plugin check).\n\nRaised from tooling feedback a_3J14oeLd3 (2026-12-17).",
+  "id": "a_3JGKEdzfD",
+  "position": "b4U",
+  "provenance": "ai-proposed",
+  "title": "zeno.workspace.batch docs phrasing and error message fight { verb, target, opts } usage",
+  "type": "enhancement",
+  "updated_at_millis": 1797555999423,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797555999269}
+  ]
+}

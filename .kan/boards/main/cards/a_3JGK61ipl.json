@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "idle-codex-panes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3JGK6RGnh",
+      "body": "2026-12-17 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797555994079
+    }
+  ],
+  "created_at_millis": 1797555993926,
+  "creator": "Alexander Terp",
+  "description": "Multiple long-idle Codex panes (16h to 8d idle) simultaneously flip idle -\u003e working within ~240ms of each other and return working -\u003e idle ~1.5s later, emitting daemon.agent.turn_ended and spurious '\u003cpane\u003e done' notifications. Affects both screen-detected and hook-reported Codex panes with no pane.report hook event at that timestamp, indicating a transient visible_working screen/title match overrides idle and immediately counts as a completed turn.\n\nFix: investigate what Codex emits during periodic background activity that trips visible_working, prevent transient background redraws/flickers from overriding idle or emitting done notifications without real turn activity, and add regression tests.\n\nRaised from tooling feedback a_3J2h3XEZi (2026-12-17).",
+  "id": "a_3JGK61ipl",
+  "position": "Zzzl",
+  "provenance": "agent-approved",
+  "title": "Idle Codex panes simultaneously blip working for 1.5s and fire spurious done notifications",
+  "type": "bug",
+  "updated_at_millis": 1797555994079,
+  "history": [
+    {"field":"column","value":"next","at":1797555993926}
+  ]
+}
