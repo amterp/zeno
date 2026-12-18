@@ -280,7 +280,6 @@ entry = "workspace.change.msg_open"
 field = "zeno.api.WorkspaceRequest.Change.msg_close"
 minor = 15
 entry = "workspace.change.msg_close"
-<<<<<<< HEAD
 
 [[fields]]
 field = "zeno.api.ReopenablePane.callsign"

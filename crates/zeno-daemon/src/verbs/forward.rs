@@ -140,9 +140,7 @@ fn open(shared: &Shared, pane: &str, port: Option<u16>) -> Result<Ending, Ending
         return Err(Ending::gave_up(Reason::Unreachable)
             .with(Detail::Explanation { message: format!("the SSH link to {machine} is down") }));
     };
-    let ports = crate::messages::pane_ports(shared, &machine, pane).map_err(|(reason, why)| {
-        if reason == Reason::Unreachable { Ending::gave_up(reason) } else { explained(reason, why) }
-    })?;
+    let ports = ports_there(shared, &machine, pane)?;
     let spec = proto::ForwardSpec {
         machine: machine.clone(),
         reverse: false,
@@ -154,12 +152,12 @@ fn open(shared: &Shared, pane: &str, port: Option<u16>) -> Result<Ending, Ending
     let (entry, ending) = made(shared, spec)?;
     // A window removes a pane's forwards as it closes, and one still being made then was not
     // among them. The pane's own daemon is asked, since what is known of its panes here may be
-    // behind it.
+    // behind it, and a forward it cannot vouch for is not kept.
     if !ending.already
-        && matches!(crate::messages::pane_ports(shared, &machine, pane), Err((Reason::NoPane, _)))
+        && let Err(refused) = ports_there(shared, &machine, pane)
     {
         asked(shared, Action::Remove(entry.id));
-        return Err(Ending::refused(Reason::NoPane));
+        return Err(refused);
     }
     let url = Some(reached(&entry)?);
     let row = described(entry);
@@ -284,6 +282,13 @@ fn chosen(ports: &[proto::PanePort], wanted: Option<u16>) -> Result<Address, End
     };
     let found = found.map_err(|why| explained(Reason::Cannot, why))?;
     Ok(if found.ipv6 { Address::Ipv6Port(found.port) } else { Address::Port(found.port) })
+}
+
+/// The ports of a pane on `machine`, or how a verb that needs them ends.
+fn ports_there(shared: &Shared, machine: &str, pane: &str) -> Result<Vec<proto::PanePort>, Ending> {
+    crate::messages::pane_ports(shared, machine, pane).map_err(|(reason, why)| {
+        if reason == Reason::Unreachable { Ending::gave_up(reason) } else { explained(reason, why) }
+    })
 }
 
 fn ports_here(shared: &Shared, pane: &str) -> Result<Vec<proto::PanePort>, (Reason, String)> {
