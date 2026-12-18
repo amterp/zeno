@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "suspend-plugin",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797604921310,
+  "creator": "Alexander Terp",
+  "description": "Currently zeno.canvas.screenshot, zeno.canvas.reload/back/forward, and zeno.open_url block the shared daemon plugin worker thread while waiting up to 10s (12s over a link) for an attached app window to answer. Convert these window waits to suspend the calling Lua coroutine as awaited verbs already do.",
+  "id": "a_3Jaqv8JqN",
+  "position": "b6r",
+  "provenance": "ai-proposed",
+  "title": "Suspend plugin handlers during window waits (screenshot, canvas nav, open_url)",
+  "type": "enhancement",
+  "updated_at_millis": 1797604921310,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797604921310}
+  ]
+}

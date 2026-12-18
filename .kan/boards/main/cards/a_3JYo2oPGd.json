@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3JaqueThQ",
+      "body": "Landed on main (8f74fe6f6..376288335): URL/image canvases in zeno.canvas.open/write, zeno.canvas.reload/back/forward, zeno.open_url, public API 0.15, docs. Two-pass Codex gpt-6.2-sol high review clean; ./dev --changed green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797604920884
+    }
+  ],
   "created_at_millis": 1797600044183,
   "creator": "Alexander Terp",
   "description": "Extend zeno.canvas.open and zeno.canvas.write to support kind = 'url' and kind = 'image' (image_type + bytes, matching CanvasDocument), add zeno.canvas.reload/back/forward for URL canvases, and add zeno.open_url(url) matching zeno open \u003curl\u003e (opening in the attached app's browser with SSH localhost forwarding).",
   "id": "a_3JYo2oPGd",
-  "position": "a4",
+  "position": "Yv9",
   "provenance": "approved",
   "title": "Lua parity for URL/image canvases, canvas navigation, and zeno.open_url",
   "type": "enhancement",
-  "updated_at_millis": 1797600044183,
+  "updated_at_millis": 1797604920884,
   "history": [
-    {"field":"column","value":"in-progress","at":1797600044183}
+    {"field":"column","value":"in-progress","at":1797600044183},
+    {"field":"column","value":"review","at":1797604920665}
   ]
 }
