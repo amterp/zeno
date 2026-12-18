@@ -1,8 +1,11 @@
 mod batch;
 mod float;
 mod layout;
+mod reopen;
 mod window;
 pub(crate) mod wire;
+
+pub(super) use reopen::reopen_and_focus;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -607,6 +610,16 @@ impl Owner {
         ask: TabPartRequest,
         writes: bool,
     ) -> Result<TabPartReply, Ending> {
+        self.send_within(shared, ask, writes, PART_WAIT)
+    }
+
+    fn send_within(
+        &self,
+        shared: &Shared,
+        ask: TabPartRequest,
+        writes: bool,
+        patience: Duration,
+    ) -> Result<TabPartReply, Ending> {
         if let (Some(link), Some(Request::Create(create))) = (&self.link, &ask.request)
             && create.show_in_sidebar == Some(false)
             && link.speaks.minor < proto::version::PANE_SIDEBAR
@@ -618,7 +631,7 @@ impl Owner {
         }
         let got = match &self.link {
             None => local_part(shared, ask),
-            Some(link) => link.tab_part(ask, PART_WAIT).ok_or_else(|| {
+            Some(link) => link.tab_part(ask, patience).ok_or_else(|| {
                 let message = format!("{} did not answer the tab part request", self.id);
                 if writes { uncertain(message) } else { refused(Reason::Unreachable, message) }
             })?,
@@ -672,6 +685,9 @@ pub(crate) fn part_for(shared: &Shared, link: &Arc<Link>, ask: TabPartRequest) -
 }
 
 fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
+    if let Some(Request::Reopen(reopen)) = ask.request {
+        return reopened_part(shared, reopen);
+    }
     let Some(Request::Create(mut create)) =
         ask.request.take_if(|r| matches!(r, Request::Create(_)))
     else {
@@ -706,4 +722,21 @@ fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
         return lost;
     }
     session_workspace::tab_part_reply(reply)
+}
+
+/// Reopens a pane closed on this daemon, with its tab shown, for the workstation to focus.
+fn reopened_part(shared: &Shared, reopen: proto::pane_request::Reopen) -> TabPartReply {
+    let (reply, ran) = session::reopen_here(shared, reopen);
+    let Some(proto::answer::Detail::Reopened(reopened)) = reply.detail.as_deref() else {
+        let mut lost = session_workspace::tab_part_reply(reply);
+        if ran {
+            lost.outcome = proto::Outcome::Unspecified.into();
+        }
+        return lost;
+    };
+    let mut session = shared.lock();
+    session.show_pane(&reopened.pane);
+    session.state_changed();
+    let (tab, reopened) = (session.pane_tab_record(&reopened.pane), Some(reopened.clone()));
+    TabPartReply { tab, reopened, ..session_workspace::tab_part_reply(reply) }
 }

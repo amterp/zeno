@@ -597,7 +597,9 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
             if let Some(intent) = intent_in(tried) {
                 if matches!(
                     intent,
-                    Intent::Workspace { .. } | Intent::New { placement: Some(_), .. }
+                    Intent::Workspace { .. }
+                        | Intent::New { placement: Some(_), .. }
+                        | Intent::Reopen { focus: true, .. }
                 ) && !shared.peers.has(link)
                 {
                     return;
@@ -850,6 +852,11 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 ratio_percent: p.and_then(|p| p.ratio_percent).map(u32::from),
             })
         }
+        Intent::Reopen { pane, machine, focus, .. } => verb_try::Verb::Reopen(verb_try::Reopen {
+            pane: pane.clone(),
+            machine: machine.clone().filter(|_| *focus),
+            focus: *focus,
+        }),
         Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => {
             canvas_open_out(name.as_ref(), document, beside.as_ref(), *show_in_sidebar)
         }
@@ -975,6 +982,12 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         // The daemon that hears an unplaced try is the machine it was asked of; a placed try
         // crosses to the workstation and carries its target machine with it.
         verb_try::Verb::New(new) => new_intent_in(new, guards),
+        verb_try::Verb::Reopen(reopen) => Intent::Reopen {
+            pane: reopen.pane,
+            machine: reopen.machine,
+            focus: reopen.focus,
+            guards,
+        },
         verb_try::Verb::CanvasOpen(open) => {
             let side = match open.side.as_deref() {
                 Some(word) => Some(Side::parse(word)?),
@@ -1336,6 +1349,15 @@ mod tests {
             guards: Guards::default(),
         };
         assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
+
+        let reopen = |machine: Option<&str>, focus| Intent::Reopen {
+            pane: "p1".into(),
+            machine: machine.map(str::to_string),
+            focus,
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
+        assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
 
         let document = |kind, bytes: &[u8]| CanvasDocument {
             kind,

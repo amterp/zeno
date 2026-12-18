@@ -850,6 +850,15 @@ impl Linked {
             .map(Reaching::of)
     }
 
+    /// Whether the machine a link calls `name` is known to have closed `pane`, by its id.
+    pub(crate) fn remembers_closed(&self, name: &str, pane: &str) -> bool {
+        self.view()
+            .machines
+            .values()
+            .filter(|held| held.peer.name == name)
+            .any(|held| held.closed.iter().any(|closed| closed.pane == pane))
+    }
+
     pub(crate) fn extend_plugin_world(&self, world: &mut zeno_lua::host::World) {
         use zeno_lua::host::{Group, MachineStatus};
 

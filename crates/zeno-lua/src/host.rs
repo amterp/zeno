@@ -1101,6 +1101,18 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Brings back a closed pane, as `zeno pane reopen` does.
+    Reopen {
+        /// Its id, or its callsign as it closed.
+        pane: String,
+        /// The daemon it closed on, by its identity or its name here. None is found by `pane`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        focus: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     /// Makes a canvas pane holding `document`, as `zeno canvas open` does. Its guards are
     /// about the pane it is placed beside.
     CanvasOpen {
@@ -1332,6 +1344,7 @@ impl Intent {
             Intent::Hidden { hidden: false, .. } => Verb::Show,
             Intent::Restart { .. } => Verb::Restart,
             Intent::New { .. } => Verb::New,
+            Intent::Reopen { .. } => Verb::Reopen,
             Intent::CanvasOpen { .. } => Verb::CanvasOpen,
             Intent::CanvasWrite { .. } => Verb::CanvasWrite,
             Intent::Workspace { change, .. } => change.verb(),
@@ -1373,7 +1386,8 @@ impl Intent {
             Intent::Post { about, .. } => about.as_deref(),
             Intent::New { helper_of, .. } => helper_of.as_deref(),
             Intent::CanvasOpen { beside, .. } => beside.as_ref().map(|beside| beside.pane.as_str()),
-            Intent::Ring { .. } => None,
+            // Guards read a live pane, and a closed one has nothing to read.
+            Intent::Ring { .. } | Intent::Reopen { .. } => None,
             Intent::Workspace { change, .. } => change.pane(),
         }
     }
@@ -1394,6 +1408,7 @@ impl Intent {
             | Intent::Hidden { guards, .. }
             | Intent::Restart { guards, .. }
             | Intent::New { guards, .. }
+            | Intent::Reopen { guards, .. }
             | Intent::CanvasOpen { guards, .. }
             | Intent::CanvasWrite { guards, .. }
             | Intent::Workspace { guards, .. } => guards,
@@ -1433,6 +1448,7 @@ impl Intent {
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
             | Intent::Restart { pane, .. }
+            | Intent::Reopen { pane, .. }
             | Intent::CanvasWrite { pane, .. } => pane.clone(),
             Intent::CanvasOpen { beside, .. } => {
                 beside.as_ref().map(|beside| beside.pane.clone()).unwrap_or_default()

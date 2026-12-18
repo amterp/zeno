@@ -2954,3 +2954,129 @@ fn a_font_size_request_naming_no_size_is_refused() {
     }
     assert_eq!(get(&mut control), before);
 }
+
+/// How a reopen ended, with the pane and callsign it says it brought back.
+fn reopening(control: &mut Control, pane: &str, opts: &str) -> serde_json::Value {
+    eval(
+        control,
+        &format!(
+            "local r = zeno.pane.reopen('{pane}', {{ await = true, {opts} }})
+             return {{ r.outcome, r.reason or '', r.pane or '', r.callsign or '' }}"
+        ),
+    )
+}
+
+fn callsign_of(control: &mut Control, pane: &str) -> String {
+    let panes = snapshot(control).panes;
+    panes.into_iter().find(|held| held.pane == pane).unwrap().callsign.unwrap()
+}
+
+fn hear_of_closing(events: &mut Api, pane: &str) {
+    events.event_matching("the linked pane closing", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneClosed(closed)) if closed.pane == pane)
+    });
+}
+
+#[test]
+fn a_plugin_reopens_a_pane_by_its_callsign_and_leaves_the_keyboard_alone() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    let callsign = callsign_of(&mut control, "other-in-one");
+    crate::reopen::close(&mut control, "other-in-one");
+    let before = get(&mut control);
+
+    let twice = eval(
+        &mut control,
+        &format!(
+            "local said = {{}}
+             for time = 1, 2 do
+               local r = zeno.pane.reopen('{callsign}', {{ operation = 'back', await = true }})
+               said[time] = {{ r.outcome, r.pane, r.callsign, r.already or false }}
+             end
+             return said"
+        ),
+    );
+    let said = |already: bool| serde_json::json!(["done", "other-in-one", callsign, already]);
+    assert_eq!(twice, serde_json::json!([said(false), said(true)]));
+    assert_eq!(callsign_of(&mut control, "other-in-one"), callsign);
+    assert_eq!(get(&mut control), before);
+
+    let open = reopening(&mut control, "other-in-one", "operation = 'open'");
+    assert_eq!(open[1], "no_pane", "{open}");
+}
+
+#[test]
+fn a_pane_past_its_time_is_not_reopened() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    crate::reopen::set_reopen_closed(&mut control, 0);
+    crate::reopen::close(&mut control, "other-in-one");
+    let gone = reopening(&mut control, "other-in-one", "focus = true");
+    assert_eq!(gone, serde_json::json!(["refused", "no_pane", "", ""]));
+}
+
+#[test]
+fn a_reopen_with_focus_brings_a_hidden_tab_back_to_the_window() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    put(&mut control, "window-1", &["one", "two"]);
+    let hide = "zeno.tab.hide('one', { operation = 'hide', await = true })";
+    assert_eq!(ended(&mut control, hide)[0], "done");
+    crate::reopen::close(&mut control, "other-in-one");
+
+    let back = reopening(&mut control, "other-in-one", "focus = true");
+    assert_eq!(back[0], "done", "{back}");
+    let now = get(&mut control);
+    assert_eq!(now.windows[0].active_tab.as_deref(), Some("one"));
+    let one = now.windows[0].tabs.iter().find(|tab| tab.id == "one").unwrap();
+    assert_eq!(one.regions[0].pane.as_deref(), Some("other-in-one"));
+    assert!(hidden_tabs(&mut control).is_empty());
+}
+
+#[test]
+fn a_pane_reopens_on_the_machine_it_closed_on_and_takes_the_keyboard_when_asked() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "pane-of-two");
+
+    crate::reopen::close(&mut far, "pane-of-two");
+    hear_of_closing(&mut events, "pane-of-two");
+    let back = reopening(&mut control, "pane-of-two", "operation = 'plain'");
+    assert_eq!(back[0], "done", "{back}");
+    assert_eq!(snapshot(&mut far).panes.len(), 1);
+
+    crate::reopen::close(&mut far, "pane-of-two");
+    let back = reopening(&mut control, "pane-of-two", "machine = 'far', focus = true");
+    assert_eq!(back[0], "done", "{back}");
+    let focused = |control: &mut Control, pane: &str| {
+        let window = get(control).windows.remove(0);
+        let active = window.active_tab.unwrap();
+        let tab = window.tabs.into_iter().find(|tab| tab.id == active).unwrap();
+        assert_eq!(tab.regions[0].pane.as_deref(), Some(pane));
+    };
+    focused(&mut control, "pane-of-two");
+
+    // Asked of the linked machine, which keeps no window.
+    let focus = "zeno.tab.focus('one', { operation = 'focus', await = true })";
+    assert_eq!(ended(&mut control, focus)[0], "done");
+    crate::reopen::close(&mut far, "pane-of-two");
+    let callsign = back[3].as_str().unwrap().to_string();
+    let back = reopening(&mut far, &callsign, "focus = true");
+    assert_eq!(back, serde_json::json!(["done", "", "pane-of-two", callsign]));
+    focused(&mut control, "pane-of-two");
+
+    let nowhere = reopening(&mut control, "pane-of-two", "machine = 'nowhere', focus = true");
+    assert_eq!(nowhere[1], "unreachable", "{nowhere}");
+}
+
+#[test]
+fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    crate::reopen::close(&mut far, "pane-of-two");
+    for opts in ["machine = 'far'", "machine = 'far', focus = true"] {
+        let refused = reopening(&mut control, "pane-of-two", opts);
+        assert_eq!(refused[1], "peer_too_old", "{opts}: {refused}");
+    }
+    assert!(snapshot(&mut far).panes.is_empty());
+}

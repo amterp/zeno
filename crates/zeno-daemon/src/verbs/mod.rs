@@ -25,6 +25,7 @@ pub(crate) mod open_url;
 pub(crate) mod pane_text;
 mod program;
 mod reading;
+mod reopen;
 mod send;
 pub(crate) mod store;
 pub(crate) mod workspace;

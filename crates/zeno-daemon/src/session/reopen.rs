@@ -7,6 +7,7 @@ use proto::event::Event as Payload;
 use proto::pane_request;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::names::{Mint, Minter};
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_proto as proto;
 
@@ -21,8 +22,9 @@ use crate::spawn;
 use crate::tab_layout::Layout;
 
 use super::{
-    Handled, Launched, ProgramLaunch, Reply, Session, Starting, Target, flag_names, given_name,
-    place_in, put_back, saved_canvas_record, saved_conversation_record, saved_pane, valid_name,
+    Cause, Handled, Launched, ProgramLaunch, Reply, Session, Shared, Starting, Target, flag_names,
+    given_name, place_in, put_back, saved_canvas_record, saved_conversation_record, saved_pane,
+    valid_name,
 };
 
 /// How long a closed pane is remembered for a reopen when no setting says, in minutes.
@@ -105,6 +107,68 @@ impl Reopening {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+    }
+}
+
+/// Starts and places a pane a reopen has prepared, and gives `then` the reply and whether what it
+/// runs had started. `then` runs under the lock that placed the pane. Waits seconds for what ran
+/// in the pane when it closed to end.
+pub(crate) fn carry_out<T>(
+    shared: &Shared,
+    prepared: Handled,
+    cause: Option<&Cause>,
+    then: impl FnOnce(&mut Session, Reply, bool) -> T,
+) -> T {
+    let _canvas;
+    let (reply, ran, mut session) = match prepared {
+        Handled::Start(mut starting) => {
+            let started = starting.start();
+            let ran = started.is_ok();
+            let mut session = shared.lock();
+            session.cause = cause.cloned();
+            (session.started(*starting, started), ran, session)
+        }
+        Handled::ReopenCanvas(starting) => {
+            _canvas = shared.canvases.operation();
+            let document = shared.canvases.read(starting.name());
+            let mut session = shared.lock();
+            session.cause = cause.cloned();
+            (session.reopen_canvas(*starting, document), false, session)
+        }
+        Handled::ReopenConversation(starting) => {
+            let mut session = shared.lock();
+            session.cause = cause.cloned();
+            (session.reopen_conversation(*starting), false, session)
+        }
+        other => unreachable!("only a prepared reopen gets here, never {other:?}"),
+    };
+    session.cause = None;
+    let given = then(&mut session, reply, ran);
+    session.state_changed();
+    given
+}
+
+/// A request to reopen `pane`, in a tab with a new name if it needs one.
+pub(crate) fn asking_back(pane: &str) -> pane_request::Reopen {
+    pane_request::Reopen { pane: pane.to_string(), tab: Minter::new(Mint::Drawn).tab().to_string() }
+}
+
+/// Brings back a pane closed here. Also says whether what it runs had started, after which a pane
+/// that was lost may have done something.
+pub(crate) fn reopen_here(shared: &Shared, reopen: pane_request::Reopen) -> (Reply, bool) {
+    let prepared = {
+        let mut session = shared.lock();
+        match session.unavailable() {
+            Some(why) => Err(Reply::refused(why)),
+            None if session.restoring => {
+                Err(Reply::refused("the daemon is still restoring its panes"))
+            }
+            None => session.prepare_reopen(reopen, false),
+        }
+    };
+    match prepared {
+        Ok(prepared) => carry_out(shared, prepared, None, |_, reply, ran| (reply, ran)),
+        Err(reply) => (reply, false),
     }
 }
 
@@ -641,6 +705,12 @@ impl Session {
             })
             .collect();
         zeno_api::ReopenablePanes { panes }
+    }
+
+    /// Whether a pane closed here can be reopened by `pane`, its id or its callsign as it closed.
+    pub(crate) fn remembers_closed(&self, pane: &str) -> bool {
+        self.remembered(clock::now_ms())
+            .any(|closed| closed.pane.name == pane || closed.pane.callsign.as_deref() == Some(pane))
     }
 
     /// The closed panes a reopen can still bring back at `now_ms`, oldest first.

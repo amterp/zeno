@@ -287,18 +287,7 @@ pub(super) fn focus_pane(
             format!("pane {id} is hidden; `zeno pane show {id}` brings it back"),
         ));
     }
-    if let Some((index, entry, total)) = tab_float_entry(&pane.part, id) {
-        let mut edits = Vec::new();
-        if entry.minimized {
-            edits.push(FloatEdit::Minimized(false));
-        }
-        if index + 1 < total {
-            edits.push(FloatEdit::StackPosition(StackPosition::Front));
-        }
-        if !edits.is_empty() {
-            apply_tab_float_edits(shared, state, pane, &pane_id, &edits)?;
-        }
-    }
+    raise_in_tab(shared, state, id, pane)?;
     let tab = TabId::new(&pane.part.tab);
     update(shared, |session, state| {
         let still_in_tab = if pane.owner.link.is_none() {
@@ -311,6 +300,27 @@ pub(super) fn focus_pane(
         }
         state.focus_tab(&tab, Some((&pane.owner.id, &pane_id)), now_ms())
     })
+}
+
+/// Restores and raises a pane that floats over its tab. Does nothing to one that is tiled.
+pub(super) fn raise_in_tab(
+    shared: &Shared,
+    state: &WorkspaceState,
+    id: &str,
+    pane: &PaneTarget,
+) -> Result<(), Ending> {
+    let Some((index, entry, total)) = tab_float_entry(&pane.part, id) else { return Ok(()) };
+    let mut edits = Vec::new();
+    if entry.minimized {
+        edits.push(FloatEdit::Minimized(false));
+    }
+    if index + 1 < total {
+        edits.push(FloatEdit::StackPosition(StackPosition::Front));
+    }
+    if !edits.is_empty() {
+        apply_tab_float_edits(shared, state, pane, &PaneId::new(id), &edits)?;
+    }
+    Ok(())
 }
 
 pub(super) fn set_rect(

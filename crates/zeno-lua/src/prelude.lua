@@ -278,6 +278,14 @@ local pane_verbs = setmetatable_({
     if opts.beside ~= nil then opts.beside = pane_id(opts.beside, "zeno.pane.new") end
     return call("new", nil, opts)
   end,
+  -- Passed on as it is given: an open pane may have taken the closed one's callsign.
+  reopen = function(reference, opts)
+    local id = id_of(reference)
+    if type_(id) ~= "string" then
+      error_("zeno.pane.reopen: expected a closed pane, its id or its callsign", 2)
+    end
+    return call("reopen", id, copied(opts, "zeno.pane.reopen"))
+  end,
 }, {
   __call = function(_, reference) return pane(reference) end,
   __newindex = function() error_("zeno.pane is read-only", 2) end,

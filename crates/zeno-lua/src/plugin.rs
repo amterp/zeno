@@ -1743,6 +1743,12 @@ fn intent_from(
             guards: opts.guards(now_ms)?,
         },
         "new" => new_pane(opts, now_ms)?,
+        "reopen" => Intent::Reopen {
+            pane: needs_pane(pane)?,
+            machine: opts.string("machine")?,
+            focus: opts.flag("focus")?,
+            guards: opts.guards(now_ms)?,
+        },
         "canvas_open" => canvas_open(opts, now_ms)?,
         "canvas_write" => Intent::CanvasWrite {
             pane: needs_pane(pane)?,

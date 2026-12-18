@@ -44,7 +44,7 @@ pub(crate) fn close(control: &mut Control, pane: &str) {
     expect(control, close_request(pane), proto::Outcome::Done);
 }
 
-fn set_reopen_closed(control: &mut Control, minutes: u32) {
+pub(crate) fn set_reopen_closed(control: &mut Control, minutes: u32) {
     let set = proto::SetReopenClosed { minutes };
     let request = session(session_request::Request::SetReopenClosed(set));
     expect(control, request, proto::Outcome::Done);

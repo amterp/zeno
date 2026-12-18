@@ -338,6 +338,7 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::TabUnzoom => (true, false, &[Unless::Holding]),
         Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),
         Verb::Ring => (false, true, &[]),
+        Verb::Reopen => (false, false, &[]),
     };
     if let (false, Some(word)) = (pane, expect.pane_words().first()) {
         return Err(*word);

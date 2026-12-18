@@ -197,6 +197,38 @@ fn a_restart_whose_variables_are_not_strings_by_name_raises() {
     assert!(errors[0].contains("`env` must be a table of strings by name"), "{errors:?}");
 }
 
+#[test]
+fn a_reopen_names_the_closed_pane_as_it_was_given_and_takes_no_guard() {
+    let mut bench = Bench::running(
+        "zeno.on('intent.ended', function(ev) print(ev.intent, ev.outcome, ev.pane, ev.callsign) end)
+         zeno.on('pane.facts', function(ev)
+           zeno.pane.reopen('otter', { operation = 'back', machine = 'devenv', focus = true })
+           print(pcall(zeno.pane.reopen, 'otter', { unless = { 'holding' } }))
+         end)",
+    );
+    // An open pane holds the callsign the closed one had.
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        asked(&bench),
+        [Intent::Reopen {
+            pane: "otter".into(),
+            machine: Some("devenv".into()),
+            focus: true,
+            guards: Guards::default(),
+        }],
+        "{:?}",
+        errors(&bench)
+    );
+    bench.finish(
+        1,
+        Ending::done().with(Detail::Made { pane: "id-heron".into(), callsign: "heron".into() }),
+    );
+    let printed = bench.printed();
+    assert!(printed[0].contains("it takes no `holding` guard"), "{printed:?}");
+    assert_eq!(printed[1], "reopen\tdone\tid-heron\theron");
+}
+
 const MAKES: &str = "
 zeno.on('intent.ended', function(ev)
   print('ended', ev.intent, ev.outcome, ev.pane, ev.callsign)

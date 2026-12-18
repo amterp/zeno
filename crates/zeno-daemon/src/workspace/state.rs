@@ -391,7 +391,7 @@ impl WorkspaceState {
     }
 
     /// The window that came to the front most recently: the one a tab nobody holds joins.
-    fn front_window(&self) -> Option<&WindowName> {
+    pub(crate) fn front_window(&self) -> Option<&WindowName> {
         self.parts
             .windows
             .iter()

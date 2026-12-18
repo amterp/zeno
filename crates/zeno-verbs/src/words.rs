@@ -75,6 +75,7 @@ words! {
         Show => "show",
         Restart => "restart",
         New => "new",
+        Reopen => "reopen",
         CanvasOpen => "canvas_open",
         CanvasWrite => "canvas_write",
         PaneFocus => "pane.focus",
@@ -208,7 +209,7 @@ pub enum Detail {
         killed: bool,
         typed: String,
     },
-    /// The pane a `new` made, by its id and its callsign.
+    /// The pane a `new` made or a `reopen` brought back, by its id and its callsign.
     Made {
         pane: String,
         callsign: String,
@@ -285,7 +286,9 @@ impl Detail {
                 killed: flag("killed"),
                 typed: text("typed")?,
             }),
-            Verb::New => Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? }),
+            Verb::New | Verb::Reopen => {
+                Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? })
+            }
             Verb::CanvasOpen => Some(Detail::MadeCanvas {
                 pane: text("pane")?,
                 callsign: text("callsign")?,

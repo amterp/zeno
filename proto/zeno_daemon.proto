@@ -5908,6 +5908,15 @@ message VerbTry {
     string pane = 1;
     Document document = 2;
   }
+  // Since 1.28. Brings back a pane closed on the receiving daemon, or on `machine`.
+  message Reopen {
+    // Its id, or its callsign as it closed.
+    string pane = 1;
+    // Set only on a try sent to the workstation, which asks that machine's daemon to reopen it.
+    optional string machine = 2;
+    // Put the keyboard on it, which only the workstation's daemon can do.
+    bool focus = 3;
+  }
 
   oneof verb {
     Compact compact = 9;
@@ -5936,6 +5945,8 @@ message VerbTry {
     CanvasWrite canvas_write = 23;
     // Since 1.23.
     WorkspaceVerb workspace = 24;
+    // Since 1.28.
+    Reopen reopen = 30;
     // Since 1.28.
     Send send = 35;
   }
@@ -6250,6 +6261,9 @@ message TabPartRequest {
     PaneRequest.Zoom zoom = 6;
     WindowFloatRequest window_float = 7;
     PaneRequest.SetFloating set_floating = 8;
+    // Since 1.28. Brings a closed pane back and shows its tab if that was hidden, for the
+    // workstation to focus. Answered with `reopened` and `tab`.
+    PaneRequest.Reopen reopen = 12;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
@@ -6263,6 +6277,8 @@ message TabPartReply {
   bool quick_terminal = 5;
   WindowFloat window_float = 6;
   uint64 window_float_rev = 7;
+  // Since 1.28.
+  Reopened reopened = 12;
 }
 
 message PeerCall {

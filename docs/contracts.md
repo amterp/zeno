@@ -406,11 +406,12 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | hide | `zeno.pane.hide(pane, {...})` | `pane.set_hidden` | `zeno pane hide` | the pane is in a hidden tab of its own |
 | show | `zeno.pane.show(pane, {...})` | `pane.set_hidden` | `zeno pane show` | the tab that holds the pane is shown |
 | restart | `zeno.pane.restart(pane, {...})` | `pane.restart` | `zeno pane restart` | the agent was ended and the line that resumes its session typed |
+| reopen | `zeno.pane.reopen(pane, {...})` | `pane.reopen` | `zeno pane reopen` | the closed pane is back, and has the keyboard when `focus` asked for that |
 | canvas_open | `zeno.canvas.open{...}` | `pane.new_canvas` | `zeno canvas open` | the canvas pane was made, with its document on disk |
 | canvas_write | `zeno.canvas.write(pane, {...})` | `pane.write_canvas` | `zeno canvas write` | the document was replaced on disk |
 | cancel | `pane:cancel(operation)`, `zeno.cancel(operation)` | `api.cancel` | `zeno pane cancel` | see 4.4 |
 
-For a program, `new`, `restart`, `canvas_open` and `canvas_write` are the requests they were before
+For a program, `new`, `reopen`, `restart`, `canvas_open` and `canvas_write` are the requests they were before
 a plugin could call them (6.1): each keeps a request id of its own and takes no guards. The CLI's
 commands for the verbs after `ring` take no `operation` and no guards either. Each is answered at
 once, and setting a pane's name, color or mark twice does no harm.
@@ -940,14 +941,20 @@ A verb that made or changed something says what on its `done` ending:
 | Verb | Its `done` ending carries |
 |---|---|
 | new | `pane` and `callsign`, of the pane it made |
+| reopen | `pane` and the `callsign` it came back with |
 | canvas_open | `pane` and `callsign`, of the canvas it made, and the `revision` its document began at |
 | canvas_write | the `revision` the write became |
 | restart | the `program` it ended, whether that was `killed`, and the line `typed` to resume the session |
 
 The daemon that acts keeps these with the ending, so a repeat of the use is answered with the same
-pane and nothing is made twice. `restart`, `new` and `canvas_write` end `unknown` with `interrupted`
-when the daemon acted and cannot say the work finished: the agent was ended and not resumed, the
-pane's command started and the pane was lost, or the document's file was replaced and not synced.
+pane and nothing is made twice. `restart`, `new`, `reopen` and `canvas_write` end `unknown` with
+`interrupted` when the daemon acted and cannot say the work finished: the agent was ended and not
+resumed, the pane's command started and the pane was lost, the pane came back and the keyboard could
+not be put on it, or the document's file was replaced and not synced.
+
+`reopen`, since Lua API 0.10, takes no guards, since a closed pane has no live state to check. It
+goes to the daemon that remembers closing the pane, or to `machine`. With `focus` it goes to the
+workstation's daemon, which has that daemon reopen the pane and then focuses it.
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
 `holding_changed`, `first_changed`, `block_changed`, `already_told`, `parent_busy`,

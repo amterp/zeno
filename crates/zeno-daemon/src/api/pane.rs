@@ -24,7 +24,7 @@ use crate::api::Cause;
 use crate::clock;
 use crate::operations::{self, Begun};
 use crate::persist::Made;
-use crate::session::{Handled, Session, Shared, Starting};
+use crate::session::{self, Handled, Session, Shared, Starting};
 use crate::test_hold;
 
 /// Lets a debug build hold a pane between its command starting and its placement during a test.
@@ -269,10 +269,7 @@ fn reopened(
     );
     let mut session = shared.lock();
     begun(&mut session, operation, asked_for, "nothing was reopened", UNCERTAIN_STARTED_PANE)?;
-    let reopen = proto::pane_request::Reopen {
-        pane: asked.pane.clone(),
-        tab: Minter::new(Mint::Drawn).tab().to_string(),
-    };
+    let reopen = session::asking_back(&asked.pane);
     let service = proto::request::Service::Pane(proto::PaneRequest {
         request: Some(proto::pane_request::Request::Reopen(reopen)),
     });
@@ -293,56 +290,34 @@ fn reopened(
     };
     drop(session);
 
-    let _canvas;
-    let (reply, ran, mut session) = match starting {
-        Handled::Start(mut starting) => {
-            // The pane starts once what ran in it has ended, which takes seconds.
-            let started = starting.start();
-            let ran = started.is_ok();
-            let mut session = shared.lock();
-            session.cause = Some(operation.cause.clone());
-            (session.started(*starting, started), ran, session)
-        }
-        Handled::ReopenCanvas(starting) => {
-            _canvas = shared.canvases.operation();
-            let document = shared.canvases.read(starting.name());
-            let mut session = shared.lock();
-            session.cause = Some(operation.cause.clone());
-            (session.reopen_canvas(*starting, document), false, session)
-        }
-        Handled::ReopenConversation(starting) => {
-            let mut session = shared.lock();
-            session.cause = Some(operation.cause.clone());
-            (session.reopen_conversation(*starting), false, session)
-        }
-        other => unreachable!("only a prepared reopen gets here, never {other:?}"),
-    };
-    session.cause = None;
-    let correlation = operation.cause.correlation.clone();
-    let answer = match reply.detail.as_deref() {
-        Some(proto::answer::Detail::Reopened(reopened)) => {
-            let made = Made { pane: reopened.pane.clone(), callsign: reopened.callsign.clone() };
-            session.pane_operations.done(operation.client, operation.id, made.clone());
-            made_answer(correlation, api::Outcome::Done, made)
-        }
-        _ if ran => {
-            session.pane_operations.uncertain(operation.client, operation.id);
-            unknown(
-                correlation,
-                &format!(
-                    "the pane started again, and was then lost: {}. Whether its agent did \
-                     anything meanwhile is unknown; the pane can be reopened again with a new \
-                     operation id",
-                    reply.reason
-                ),
-            )
-        }
-        _ => {
-            operation.forget(&mut session);
-            refused(correlation, api::Refusal::Unspecified, reply.reason)
-        }
-    };
-    session.state_changed();
+    let answer =
+        session::carry_out(shared, starting, Some(&operation.cause), |session, reply, ran| {
+            let correlation = operation.cause.correlation.clone();
+            match reply.detail.as_deref() {
+                Some(proto::answer::Detail::Reopened(reopened)) => {
+                    let made =
+                        Made { pane: reopened.pane.clone(), callsign: reopened.callsign.clone() };
+                    session.pane_operations.done(operation.client, operation.id, made.clone());
+                    made_answer(correlation, api::Outcome::Done, made)
+                }
+                _ if ran => {
+                    session.pane_operations.uncertain(operation.client, operation.id);
+                    unknown(
+                        correlation,
+                        &format!(
+                            "the pane started again, and was then lost: {}. Whether its agent did \
+                         anything meanwhile is unknown; the pane can be reopened again with a new \
+                         operation id",
+                            reply.reason
+                        ),
+                    )
+                }
+                _ => {
+                    operation.forget(session);
+                    refused(correlation, api::Refusal::Unspecified, reply.reason)
+                }
+            }
+        });
     Ok(answer)
 }
 

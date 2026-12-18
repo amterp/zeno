@@ -18,6 +18,7 @@ use zeno_verbs::{
     Detail, Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want,
 };
 
+use super::reopen::{self, ClosedOn};
 use super::{By, Job, Lost, Verbs, ending_for, far, pane_is};
 use crate::clock;
 use crate::compaction::{Rank, Ticket};
@@ -66,7 +67,9 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
     match intent {
-        Intent::Workspace { .. } | Intent::New { placement: Some(_), .. }
+        Intent::Workspace { .. }
+        | Intent::New { placement: Some(_), .. }
+        | Intent::Reopen { focus: true, .. }
             if shared.lock().workspace().is_none() =>
         {
             let home = messages::human_home_elsewhere(shared)
@@ -86,7 +89,16 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
                 None => linked(machine),
             }
         }
-        Intent::Workspace { .. } | Intent::New { .. } => here(),
+        Intent::Workspace { .. } | Intent::New { .. } | Intent::Reopen { focus: true, .. } => {
+            here()
+        }
+        Intent::Reopen { pane, machine, .. } => {
+            match reopen::closed_on(shared, pane, machine.as_deref(), None) {
+                ClosedOn::Here => here(),
+                ClosedOn::Linked(name) => Ok(name),
+                ClosedOn::UnknownMachine(name) => linked(&name),
+            }
+        }
         Intent::Post { .. } if intent.tells_person() && stale => {
             Err("a holding must be current to tell the person")
         }
@@ -254,6 +266,9 @@ fn act(
         }
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),
+        Intent::Reopen { pane, machine, focus, .. } => {
+            reopen::carry(verbs, shared, use_id, by, pane, machine.as_deref(), *focus)
+        }
         Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => super::canvas::open(
             verbs,
             shared,

@@ -48,8 +48,8 @@ pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, v
 use panes::given_name;
 pub(crate) use panes::{Close, Starting};
 use plugins::applying;
-pub(crate) use reopen::ReopeningDocument;
 use reopen::{REOPEN_CLOSED_MINUTES, Reopening, StartedPane};
+pub(crate) use reopen::{ReopeningDocument, asking_back, carry_out, reopen_here};
 pub(crate) use reports::{PromptReport, Turn};
 use reports::{is_waiting, silence};
 use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};

@@ -455,6 +455,7 @@ pub(crate) fn tab_part_reply(reply: Reply) -> proto::TabPartReply {
         quick_terminal: false,
         window_float: None,
         window_float_rev: 0,
+        reopened: None,
     }
 }
 
