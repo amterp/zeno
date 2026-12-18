@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "initial-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797571419625,
+  "creator": "Alexander Terp",
+  "description": "In crates/zeno-daemon-client/src/follow.rs, the follower publishes the connection at the snapshot before sending initial settings (shell, scrollback, callsign pool, etc.) after FollowLog answers. On a daemon's first run or after an offline config edit, a window's first pane can be created before the daemon receives those settings. Surfaced during Codex review of a_3JGKJgkjT.",
+  "id": "a_3JMnO8yHa",
+  "position": "b6q",
+  "provenance": "ai-proposed",
+  "title": "Initial daemon settings can race with first pane creation on fresh connect",
+  "type": "bug",
+  "updated_at_millis": 1797571419625,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797571419625}
+  ]
+}

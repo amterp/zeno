@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3JGKK6ty4",
       "body": "2026-12-17 re-triage: kept ai-proposed (adds new config.toml keys).",
       "author": "Alexander Terp",
       "created_at_millis": 1797556002548
+    },
+    {
+      "id": "c_3JN5DndhI",
+      "body": "Landed on main (a0c7ad26c, a02b6c585) with [callsigns] add/exclude, protocol 1.27 propagation, Fencil callsign-pool-and-config, Codex review clean, ./dev --changed green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797572104995
     }
   ],
   "created_at_millis": 1797556002395,
   "creator": "Alexander Terp",
   "description": "Let users exclude built-in callsigns that collide with their company, project, or internal tool names, and add custom callsigns to the pool via config.toml.\n\nRaised from tooling feedback a_3J85zGBVh (2026-12-17).",
   "id": "a_3JGKJgkjT",
-  "position": "Zy",
+  "position": "YvB",
   "provenance": "approved",
   "title": "Allow user-configured callsign additions and exclusions in config.toml",
   "type": "feature",
-  "updated_at_millis": 1797567645991,
+  "updated_at_millis": 1797572104996,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797556002395},
-    {"field":"column","value":"next","at":1797567645990}
+    {"field":"column","value":"next","at":1797567645990},
+    {"field":"column","value":"review","at":1797572096339}
   ]
 }
