@@ -553,8 +553,8 @@ whose `localhost` you mean. Welcome advertises `api.open_url`.
 ### workspace.get
 
 Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, described under
-Topics. A daemon that keeps no workspace refuses it as UNAVAILABLE. The API has no request that
-changes a workspace yet.
+Topics. A daemon that keeps no workspace refuses it as UNAVAILABLE. `WorkspaceRequest.Change`, also
+under Topics, changes the workspace.
 
 ## Topics
 
@@ -763,6 +763,12 @@ layout. Since 0.15, `PaneResize` moves a tiled pane's divider or evens out its t
 `name` (`workspace.change.pane_move.<field>`). A disconnected or older link refuses a request it
 cannot carry. See
 [Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes and their results.
+
+Two changes came in 0.15. `tab_hide` takes a tab out of its window on every machine holding part of
+it, with its panes still running, and is ALREADY_SO for a hidden tab. `pane_set_font_size` sets how
+far a pane's text is from the configured size, in whole points held to 64 either way, or steps it
+`larger` or `smaller`, or clears it with `reset`. Welcome lists the options
+`workspace.change.tab_hide` and `workspace.change.pane_set_font_size`.
 
 ## Other machines
 
