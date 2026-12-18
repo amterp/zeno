@@ -1141,6 +1141,12 @@ fn codexs_copy_differs_when_a_shipped_file_is_missing_or_changed() {
     assert_eq!(home.codex_differs(None), Some(0), "the shipped plugin");
     std::fs::write(home.copy().join("README.md"), "# an older readme").unwrap();
     assert_eq!(home.codex_differs(None), Some(0), "documentation alone");
+    std::fs::write(home.copy().join("skills/zeno/SKILL.md"), "an older skill").unwrap();
+    assert_eq!(home.codex_differs(None), Some(10), "the skill the agent reads");
+    home.copied_plugin();
+    std::fs::remove_file(home.copy().join("skills/zeno/SKILL.md")).unwrap();
+    assert_eq!(home.codex_differs(None), Some(10), "the skill missing");
+    home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
     assert_eq!(home.codex_differs(None), Some(10), "other hooks");
     home.copied_plugin();

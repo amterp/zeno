@@ -152,13 +152,14 @@ def copy_now(home):
 
 def differs(copy):
     """Whether a file the plugin ships is missing from `copy` or not the same there. Markdown is
-    left out: Codex asks for hooks to be trusted again only when they change, so a refresh over a
-    README would cost a review for nothing."""
+    left out, except the skills the agent reads: a refresh can make Codex ask for its hooks to be
+    trusted again, which a README alone is not worth."""
     for path in sorted(PLUGIN.rglob("*")):
-        if not path.is_file() or path.suffix == ".md":
+        relative = path.relative_to(PLUGIN)
+        if not path.is_file() or (path.suffix == ".md" and relative.parts[0] != "skills"):
             continue
         try:
-            theirs = (copy / path.relative_to(PLUGIN)).read_bytes()
+            theirs = (copy / relative).read_bytes()
         except OSError:
             return True
         if theirs != path.read_bytes():

@@ -43,7 +43,8 @@ where Tab reaches them and no digit picks one, a group's conversation drawn in i
 Esc, a conversation with one agent on that agent's row, every group you are in opened, left or deleted from a
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
 notice, its menus or the CLI, upgrading Zeno from a private GitHub release through its menu or `zeno upgrade`, installing a
-harness's adapter through the harness's own plugin command, with `zeno window` saying whose adapter is not reporting,
+harness's adapter through the harness's own plugin command, which also tells each agent its callsign and
+Zeno's verbs as its session starts and gives it the `zeno` skill, with `zeno window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
 manifest replays against with no Zeno running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
 whole with `zeno canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page

@@ -201,6 +201,16 @@ hand steps as shell comments, so its answer pastes into a shell. It cannot check
 marketplace registration; its comments explain how to remove a conflicting registration if needed.
 Sessions already running take an adapter up when they restart.
 
+The Claude Code, Codex and Antigravity adapters also give each agent two things about Zeno
+itself. Their session-start hook runs `"$ZENO_DAEMON" session-start`, which adds the pane's
+callsign and a short list of the verbs worth reaching for to the agent's context: in Claude Code
+and Codex as a session starts, after `/clear` and after a compaction, and in Antigravity as a
+conversation new to the pane starts. The daemon prints that text, so it describes the
+Zeno running the pane even when the harness's copy of the plugin is older. Each plugin also
+carries the `zeno` skill, which points the agent at `zeno docs`; the harness installs, refreshes
+and removes it with the plugin, beside any skill of yours. Set `ZENO_SESSION_START=off` in the
+agent's environment, or in a harness's own environment settings, to have the hook add nothing.
+
 The adapters are in `Zeno.app/Contents/Resources/extras/`. An SSH machine Zeno installed a
 daemon on has them too, linked at `~/.zeno/extras`, which keeps its path across an update. From
 a source checkout, they are its `extras/`. Each is a harness directory in `<extras>/harnesses/`,

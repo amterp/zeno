@@ -23,6 +23,10 @@ if [ "${1-}" = report ]; then
     exec "$AGY_TEST_DAEMON" "$@"
 fi
 
+if [ "${1-}" = session-start ]; then
+    exec "$AGY_TEST_DAEMON" "$@"
+fi
+
 work=$(pwd -P)
 plugin=$(cat "$work/plugin")
 export TMPDIR="$work"

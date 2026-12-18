@@ -87,6 +87,12 @@ reports only once the session's own transcript records a compaction, which takes
 seconds to give up (`docs/observations/claude-code-2.1.319.md`). It names the compaction by its
 boundary record's id, so the daemon counts it once when a sub-agent's hook finds it too.
 
+When Claude Code starts a session, `/clear` empties one or a compaction ends, another `SessionStart`
+hook runs `"$ZENO_DAEMON" session-start`, which adds the pane's callsign and the `zeno` verbs worth
+reaching for to the context. The daemon prints the text, so it matches the Zeno running the pane.
+`ZENO_SESSION_START=off` turns it off. `skills/zeno/` is the `zeno` skill, which Claude Code loads with
+the plugin.
+
 In a Zeno pane, `SessionStart` also adds one line to the session's context: when Claude Code ends
 a turn to wait on work it started, it first runs `"$ZENO_DAEMON" report --waiting "<what>"`,
 and for an answer from another pane adds `--until-message-from <its callsign>` (several, comma

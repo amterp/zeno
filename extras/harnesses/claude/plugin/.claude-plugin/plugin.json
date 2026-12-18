@@ -1,6 +1,6 @@
 {
   "name": "zeno",
-  "description": "Reports Claude Code's state and sub-agents to the Zeno daemon that owns its pane.",
+  "description": "Reports Claude Code's state and sub-agents to the Zeno daemon that owns its pane, and tells the session what Zeno offers it.",
   "homepage": "https://github.com/amterp/zeno",
   "license": "Apache-2.0"
 }

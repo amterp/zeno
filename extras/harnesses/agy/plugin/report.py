@@ -26,6 +26,8 @@ TRANSCRIPT_TAIL_BYTES = 1024 * 1024
 # Antigravity truncates injected PreInvocation system messages at ~48 KiB. Stay safely below that
 # cap so our truncation footer always reaches the model intact.
 MAX_INJECTED_BYTES = 40_000
+# The SessionStart hook's timeout in hooks.json, less a margin for Python's own start.
+HOOK_SECONDS = 4.5
 HEADER_RE = re.compile(r"^--- (\S+) #(\d+) \| ")
 
 
@@ -151,6 +153,30 @@ def last_compaction(transcript):
     return None
 
 
+def session_start(daemon, sampled_at):
+    """What `zeno-daemon session-start` says to a conversation starting in this pane, or "".
+
+    The daemon owns the text so that it describes the Zeno running this pane, whatever Zeno this
+    copy of the plugin came from. It gets what is left of the hook's time once the report is
+    sent, since agy discards the output of a hook that runs past its timeout.
+    """
+    left = HOOK_SECONDS - (time.monotonic_ns() - sampled_at) / 1e9
+    if left < 0.25:
+        return ""
+    try:
+        result = subprocess.run(
+            [daemon, "session-start"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=min(1.5, left),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return decode_stdout(result.stdout) if result.returncode == 0 else ""
+
+
 def hook_report(daemon, payload, seen, sampled_at):
     conversation = payload.get("conversationId")
     if not conversation or conversation != os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
@@ -214,6 +240,11 @@ def hook_report(daemon, payload, seen, sampled_at):
             seen["pending_conversation"] = conversation
             seen["hook_sampled_at"] = sampled_at
         return messages
+    if event == "SessionStart" and changed:
+        # Only once the daemon took the report as the pane's own: a nested agy's hook can carry
+        # this pane's environment and a conversation of its own.
+        brief = session_start(daemon, sampled_at)
+        messages = "\n\n".join(part for part in (brief, messages) if part)
     seen["conversation"] = conversation
     seen["hook_sampled_at"] = sampled_at
     seen["sampled_at"] = max(seen.get("sampled_at", 0), sampled_at)

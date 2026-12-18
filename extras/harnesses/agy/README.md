@@ -8,6 +8,12 @@ The status-line wrapper reports state, the conversation title, model, effort and
 the tokens in the context and the model's whole window where agy's status line gives them, and
 agy's own percent where it does not. Both use Python 3 on the machine running agy.
 
+When a conversation new to the pane starts, and the daemon has taken the hook's report as the
+pane's own, `report.py` adds what `"$ZENO_DAEMON" session-start` prints to the conversation, as
+an `injectSteps` system message: the pane's callsign and the `zeno` verbs worth reaching for. A
+sub-agent's start and a nested agy's get nothing. `ZENO_SESSION_START=off` turns it off.
+`plugin/skills/zeno/` is the `zeno` skill, which agy loads with the plugin.
+
 `zeno harness install agy` installs `plugin/` with agy's native plugin command; start a new agy
 process to load it. By hand, that is:
 

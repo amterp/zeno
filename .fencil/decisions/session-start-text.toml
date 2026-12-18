@@ -1,0 +1,35 @@
+id = "session-start-text"
+question = "How does a harness adapter tell an agent about Zeno when its session starts, and how is that turned off?"
+tags = ["harnesses", "hooks", "skill"]
+paths = ["crates/zeno-daemon/src/session_start.rs", "crates/zeno-daemon/src/session_start.md", "extras/harnesses/claude/plugin/**", "extras/harnesses/codex/plugin/**", "extras/harnesses/agy/plugin/**", "extras/skill/SKILL.md"]
+
+[[revisions]]
+id = "635jub3s"
+date = 2026-12-18
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon owns the text. `zeno-daemon session-start` prints the pane's callsign and id and a
+short list of `zeno` verbs, each with its `zeno docs` topic, from Markdown embedded in the
+daemon binary. The Claude Code, Codex and Antigravity plugins run it from their session-start
+hooks (on start, clear and compaction, not resume), and each plugin carries a copy of
+`extras/skill/SKILL.md` as its `zeno` skill, so the harness installs, refreshes and removes the
+skill with the adapter. The hook prints nothing outside a pane or when ZENO_SESSION_START is 0,
+off, false or no.'''
+why = '''
+A harness keeps its own copy of a plugin until it is refreshed, and Claude Code's copy has no
+refresh helper, so text shipped in the plugin would describe whichever Zeno it was copied from.
+`$ZENO_DAEMON` is the daemon running the pane, the same build on an SSH machine, so text it
+prints matches the running Zeno by construction; a test holds every verb and flag in it to the
+CLI's grammar. The skill stays a pointer at `zeno docs` (a_3B65QBn5r), so a stale copy of it
+teaches nothing wrong. Shipping both inside the plugin keeps Zeno out of the harness's config
+folder and away from a person's own hooks and skills.
+
+The opt-out is an environment variable because a daemon reads no config of Zeno's: a
+config.toml key would need a new daemon setting, a protocol request and persistence, for a
+switch read once per session start. An environment variable also works per harness, through
+each harness's own environment settings, and the hook stays free of any round trip to the
+daemon.'''
+review = "The opt-out is an environment variable rather than a config.toml key; the owner asked for an opt-out or config and may prefer a key that reloads live."

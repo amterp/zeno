@@ -70,6 +70,7 @@ mod restart;
 mod resume;
 mod schedules;
 mod session_names;
+mod session_start;
 mod since;
 mod spanning;
 mod ssh_terminfo;

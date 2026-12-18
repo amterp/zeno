@@ -69,7 +69,13 @@ struct AntigravityPane {
 }
 
 impl AntigravityPane {
+    /// A pane whose hooks add nothing at a conversation's start, so that a test of what they
+    /// report can expect `{}` from them.
     fn start() -> Self {
+        Self::start_with_session_start(false)
+    }
+
+    fn start_with_session_start(session_start: bool) -> Self {
         let daemon = daemon();
         let mut control = daemon.connect();
         let work = directory(&daemon, "scratch cwd");
@@ -79,9 +85,10 @@ impl AntigravityPane {
         let agent = bin.join("agy");
         std::os::unix::fs::symlink(AGY_PEER, &agent).unwrap();
         std::fs::write(work.join("plugin"), PLUGIN).unwrap();
+        let opt_out = if session_start { "" } else { "export ZENO_SESSION_START=off\n" };
         std::fs::write(
             home.join(".profile"),
-            "PATH=\"$HOME/.zeno/bin:$PATH\"\nexport PATH\nPS1='$ '\n",
+            format!("PATH=\"$HOME/.zeno/bin:$PATH\"\nexport PATH\nPS1='$ '\n{opt_out}"),
         )
         .unwrap();
         let create = proto::pane_request::Create {
@@ -305,6 +312,32 @@ fn recorded_antigravity_hooks_and_status_reach_the_panes_daemon() {
     let replaced = agent.transcript().expect("the next valid path replaces the missing one");
     assert_eq!(replaced.session_id, conversation(&second));
     assert_eq!(replaced.path, agent.work.join("second-full.jsonl").display().to_string());
+}
+
+/// Antigravity adds a SessionStart hook's `injectSteps` to the conversation, so `report.py` wraps
+/// what `zeno-daemon session-start` prints there, for the pane's own conversation only.
+#[test]
+fn antigravity_is_told_about_zeno_as_its_own_conversation_starts() {
+    let mut agent = AntigravityPane::start_with_session_start(true);
+    let start = payload("start");
+    let first = conversation(&start);
+    let told = |output: &Value| {
+        output["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("# Zeno\n") && text.contains(", id `p1`"))
+    };
+    // A nested agy's hook carries this pane's environment; the daemon refuses its report.
+    assert!(!told(&agent.hook_output_as("nested", &start, first)));
+    let output = agent.hook_output(&start, first);
+    assert!(told(&output), "{output}");
+    assert!(!told(&agent.hook_output(&start, first)), "told twice about one conversation");
+
+    let mut subagent = start.clone();
+    subagent["rootConversationId"] = "another-conversation".into();
+    assert!(!told(&agent.hook_output(&subagent, first)));
+    assert!(!told(&agent.hook_output(&start, "an-unrelated-conversation")));
+    let output = agent.hook_output(&payload("pre-invocation"), first);
+    assert!(!told(&output), "{output}");
 }
 
 #[test]

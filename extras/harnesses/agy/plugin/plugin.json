@@ -2,5 +2,5 @@
   "name": "zeno",
   "displayName": "Zeno",
   "version": "0.1.0",
-  "description": "Reports Antigravity turns and conversations to Zeno."
+  "description": "Reports Antigravity turns and conversations to Zeno, and tells each conversation what Zeno offers it."
 }

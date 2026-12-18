@@ -99,6 +99,12 @@ conversation can still consume the pane's messages through these hooks, and end 
 without the visible conversation seeing them. Start a fresh Codex process to isolate a new
 assignment. `docs/observations/codex-0.166.0.md` records the transitions and limits.
 
+When Codex starts a session, `/clear` empties one or a compaction ends, another `SessionStart`
+hook runs `"$ZENO_DAEMON" session-start`, which adds the pane's callsign and the `zeno` verbs worth
+reaching for to the context. The daemon prints the text, so it matches the Zeno running the pane.
+`ZENO_SESSION_START=off` turns it off. `skills/zeno/` is the `zeno` skill, which Codex loads with
+the plugin.
+
 In a Zeno pane, `SessionStart` also adds one line to the session's context: when Codex ends a
 turn to wait on work it started, it first runs `"$ZENO_DAEMON" report --waiting "<what>"`, for
 an answer from another pane adds `--until-message-from <its callsign>` (several, comma separated,

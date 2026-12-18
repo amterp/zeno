@@ -278,3 +278,18 @@ fn built_in_plugin_declares(words: &[&str], span: &str) {
         assert!(declared, "`{span}`: {} declares no `{word}`", path.display());
     }
 }
+
+/// Each harness plugin carries the skill so that installing or refreshing the adapter installs it
+/// too. A copy that drifted from `extras/skill/SKILL.md` would teach one harness something the
+/// others are not told.
+#[test]
+fn every_plugins_copy_of_the_skill_is_the_skill() {
+    let root = conformance::repo_root();
+    let skill = std::fs::read_to_string(root.join("extras/skill/SKILL.md")).unwrap();
+    for harness in ["claude", "codex", "agy"] {
+        let path = root.join(format!("extras/harnesses/{harness}/plugin/skills/zeno/SKILL.md"));
+        let copy = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} could not be read: {error}", path.display()));
+        assert_eq!(copy, skill, "{} is not extras/skill/SKILL.md: copy it again", path.display());
+    }
+}

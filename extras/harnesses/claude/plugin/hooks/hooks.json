@@ -35,6 +35,15 @@
             "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" report --agent claude --from session-id=/session_id >/dev/null || { report_status=$?; printf 'Zeno SessionStart session ID report exited %s\\n' \"$report_status\" >&2; }"
           }
         ]
+      },
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$ZENO_DAEMON\" ] || \"$ZENO_DAEMON\" session-start 2>/dev/null || true"
+          }
+        ]
       }
     ],
     "SubagentStart": [

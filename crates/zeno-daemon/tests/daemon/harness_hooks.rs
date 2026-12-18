@@ -102,7 +102,7 @@ const CLAUDE_CODE: Harness = Harness {
         (
             "SessionStart",
             "[report][--clear][report][--agent][claude][--context-cleared][report][--agent]\
-             [claude][--from][session-id=/session_id]",
+             [claude][--from][session-id=/session_id][session-start]",
         ),
         ("SubagentStart", "[report][--subagent-started]"),
         ("SubagentStop", "[report][--subagent-stopped]"),
@@ -146,7 +146,7 @@ const CODEX: Harness = Harness {
         "/../../extras/harnesses/codex/plugin/hooks/hooks.json"
     )),
     reports: &[
-        ("SessionStart", "[report][--agent][codex][--clear]"),
+        ("SessionStart", "[report][--agent][codex][--clear][session-start]"),
         ("SubagentStart", "[report][--agent][codex][--subagent-started]"),
         ("SubagentStop", "[report][--agent][codex][--subagent-stopped]"),
         (
