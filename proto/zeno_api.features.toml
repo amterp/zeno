@@ -316,3 +316,8 @@ entry = "pane.reopenable"
 field = "zeno.api.Answer.reopenable"
 minor = 15
 entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.Answer.adopted"
+minor = 15
+entry = "pane.adopt"

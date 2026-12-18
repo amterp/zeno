@@ -723,8 +723,9 @@ codegen - a surface that cannot express an action is a missing message, visible 
   parent is the same kind of fact, kept on the helper's record (MIP-7, Fencil: `helper-relation-explicit-on-pane`,
   `helpers-shared-hidden-tab`), and the daemon puts a parent's hidden helpers in one hidden tab as each is placed.
   Handing a helper to another parent (`zeno pane adopt`) is a change to that record on the helper's own daemon, which
-  moves it into the new parent's helpers' tab there; the window checks across every machine that the new parent is none
-  of the helpers' own, since each daemon sees only its own panes.
+  moves it into the new parent's helpers' tab there. Whoever asks for it checks across every machine that the new parent
+  is none of the helpers' own, since each daemon sees only its own panes: the window for a person, and the workstation's
+  daemon for a plugin or an API client.
 - **A pane is shown once a tree places it.** The daemon announces a pane as opened before the change to the tab that
   places it, so for a moment a pane belongs to no tab. The mirror holds it aside rather than showing it, and adds it
   when a tree names it (`mirror/state.rs`), because everything that draws or lists a pane does so by its tab.

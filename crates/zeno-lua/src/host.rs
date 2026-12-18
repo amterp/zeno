@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use zeno_verbs::{
-    Detail, Ending, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb, asked,
+    Detail, Ending, EpisodeFacts, Expect, Field, PaneFacts, Reason, Scalar, Unless, Verb, asked,
 };
 
 use crate::store::{StoreError, Stored};
@@ -768,7 +768,7 @@ kinds!(
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "message"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
@@ -1124,6 +1124,15 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Makes a helper, or every helper of a pane, the helper of `parent`, as `zeno pane adopt`
+    /// does. Its guards are about the one helper.
+    Adopt {
+        #[serde(flatten)]
+        whom: Adoptees,
+        parent: String,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     /// Makes a canvas pane holding `document`, as `zeno canvas open` does. Its guards are
     /// about the pane it is placed beside.
     CanvasOpen {
@@ -1333,6 +1342,18 @@ pub fn msg_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) 
     answered
 }
 
+/// Whom an `adopt` gives a new parent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Adoptees {
+    Pane(String),
+    /// Every helper of this pane, which may have closed, on every machine.
+    HelpersOf(String),
+}
+
+/// Before the old parent in the target of an `adopt` of all its helpers.
+const HELPERS_OF: &str = "helpers_of ";
+
 /// The person, as a post's recipient.
 pub const PERSON: &str = zeno_msg::HUMAN;
 
@@ -1356,6 +1377,7 @@ impl Intent {
             Intent::Restart { .. } => Verb::Restart,
             Intent::New { .. } => Verb::New,
             Intent::Reopen { .. } => Verb::Reopen,
+            Intent::Adopt { .. } => Verb::Adopt,
             Intent::CanvasOpen { .. } => Verb::CanvasOpen,
             Intent::CanvasWrite { .. } => Verb::CanvasWrite,
             Intent::Workspace { change, .. } => change.verb(),
@@ -1393,12 +1415,15 @@ impl Intent {
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
             | Intent::Restart { pane, .. }
-            | Intent::CanvasWrite { pane, .. } => Some(pane),
+            | Intent::CanvasWrite { pane, .. }
+            | Intent::Adopt { whom: Adoptees::Pane(pane), .. } => Some(pane),
             Intent::Post { about, .. } => about.as_deref(),
             Intent::New { helper_of, .. } => helper_of.as_deref(),
             Intent::CanvasOpen { beside, .. } => beside.as_ref().map(|beside| beside.pane.as_str()),
             // Guards read a live pane, and a closed one has nothing to read.
-            Intent::Ring { .. } | Intent::Reopen { .. } => None,
+            Intent::Ring { .. }
+            | Intent::Reopen { .. }
+            | Intent::Adopt { whom: Adoptees::HelpersOf(_), .. } => None,
             Intent::Workspace { change, .. } => change.pane(),
         }
     }
@@ -1420,6 +1445,7 @@ impl Intent {
             | Intent::Restart { guards, .. }
             | Intent::New { guards, .. }
             | Intent::Reopen { guards, .. }
+            | Intent::Adopt { guards, .. }
             | Intent::CanvasOpen { guards, .. }
             | Intent::CanvasWrite { guards, .. }
             | Intent::Workspace { guards, .. } => guards,
@@ -1460,7 +1486,8 @@ impl Intent {
             | Intent::Hidden { pane, .. }
             | Intent::Restart { pane, .. }
             | Intent::Reopen { pane, .. }
-            | Intent::CanvasWrite { pane, .. } => pane.clone(),
+            | Intent::CanvasWrite { pane, .. }
+            | Intent::Adopt { whom: Adoptees::Pane(pane), .. } => pane.clone(),
             Intent::CanvasOpen { beside, .. } => {
                 beside.as_ref().map(|beside| beside.pane.clone()).unwrap_or_default()
             }
@@ -1478,6 +1505,7 @@ impl Intent {
             }
             Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
             Intent::New { machine, .. } => machine.clone().unwrap_or_default(),
+            Intent::Adopt { whom: Adoptees::HelpersOf(old), .. } => format!("{HELPERS_OF}{old}"),
             Intent::Workspace { change, .. } => change.target(),
         };
         asked::Work { verb: self.verb(), target }
@@ -1578,7 +1606,7 @@ impl Bound {
                 | Verb::TabHide
                 | Verb::TabZoom
                 | Verb::TabUnzoom
-        );
+        ) && !binding.work.target.starts_with(HELPERS_OF);
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),
@@ -1603,11 +1631,15 @@ pub fn ending_of(ended: &Observation) -> Option<Ending> {
         detail: word("intent").and_then(Verb::parse).and_then(|verb| {
             Detail::of_fields(verb, |name| match (name, &ended.subject) {
                 // The pane a verb made is the event's pane, which is no field of its body.
-                ("pane", Subject::Pane(pane)) => Some(Scalar::Text(pane.clone())),
+                ("pane", Subject::Pane(pane)) => Some(Field::Text(pane.clone())),
                 _ => match body.get(name)? {
-                    Json::String(text) => Some(Scalar::Text(text.clone())),
-                    Json::Bool(flag) => Some(Scalar::Bool(*flag)),
-                    Json::Number(number) => number.as_i64().map(Scalar::Int),
+                    Json::String(text) => Some(Field::Text(text.clone())),
+                    Json::Bool(flag) => Some(Field::Bool(*flag)),
+                    Json::Number(number) => number.as_i64().map(Field::Int),
+                    Json::Array(names) => {
+                        let name = |name: &Json| name.as_str().map(str::to_string);
+                        names.iter().map(name).collect::<Option<Vec<_>>>().map(Field::Names)
+                    }
                     _ => None,
                 },
             })
@@ -1630,7 +1662,7 @@ pub fn intent_ended(
     // A verb that made a pane is about no pane until it ends, and its ending is about that one.
     let detail = || ending.detail.iter().flat_map(Detail::fields);
     let made = detail().find_map(|(name, value)| match value {
-        Scalar::Text(pane) if name == "pane" => Some(pane),
+        Field::Text(pane) if name == "pane" => Some(pane),
         _ => None,
     });
     let subject = made
@@ -1657,9 +1689,10 @@ pub fn intent_ended(
     }
     for (name, value) in detail().filter(|(name, _)| *name != "pane") {
         ended = match value {
-            Scalar::Text(text) => ended.with(name, text),
-            Scalar::Bool(flag) => ended.with(name, flag),
-            Scalar::Int(number) => ended.with(name, number),
+            Field::Text(text) => ended.with(name, text),
+            Field::Bool(flag) => ended.with(name, flag),
+            Field::Int(number) => ended.with(name, number),
+            Field::Names(names) => ended.with(name, names),
         };
     }
     ended

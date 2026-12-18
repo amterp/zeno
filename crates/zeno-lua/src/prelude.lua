@@ -295,6 +295,18 @@ local pane_verbs = setmetatable_({
     end
     return call("reopen", id, opts)
   end,
+  -- `target` is a helper, or `{ helpers_of = pane }` for every helper of a pane.
+  adopt = function(target, parent, opts)
+    local what = "zeno.pane.adopt"
+    opts = copied(opts, what)
+    opts.parent = pane_id(parent, what)
+    local old = type_(target) == "table" and target.helpers_of or nil
+    if old ~= nil then
+      opts.helpers_of = pane_id(old, what)
+      return call("adopt", nil, opts)
+    end
+    return on_pane("adopt", target, opts)
+  end,
 }, {
   __call = function(_, reference) return pane(reference) end,
   __newindex = function() error_("zeno.pane is read-only", 2) end,

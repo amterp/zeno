@@ -407,6 +407,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | show | `zeno.pane.show(pane, {...})` | `pane.set_hidden` | `zeno pane show` | the tab that holds the pane is shown |
 | restart | `zeno.pane.restart(pane, {...})` | `pane.restart` | `zeno pane restart` | the agent was ended and the line that resumes its session typed |
 | reopen | `zeno.pane.reopen(pane, {...})` | `pane.reopen` | `zeno pane reopen` | the closed pane is back, and has the keyboard when `focus` asked for that |
+| adopt | `zeno.pane.adopt(target, parent, {...})` | `pane.adopt` | `zeno pane adopt` | each helper's parent is the pane named |
 | canvas_open | `zeno.canvas.open{...}` | `pane.new_canvas` | `zeno canvas open` | the canvas pane was made, with its document on disk |
 | canvas_write | `zeno.canvas.write(pane, {...})` | `pane.write_canvas` | `zeno canvas write` | the document was replaced on disk |
 | cancel | `pane:cancel(operation)`, `zeno.cancel(operation)` | `api.cancel` | `zeno pane cancel` | see 4.4 |
@@ -473,6 +474,7 @@ unnamed call is a new use each time, and would make a second pane after a reload
 | new | `run` | a shell line for the pane's shell to run as it starts. In Lua, `command` is a list of words that are quoted into one, and a call gives `run` or `command` |
 | new | `directory`, `env`, `name` | the absolute path it starts in, variables set for it, and its name |
 | new | `helper_of` | the pane it is a helper of. It is made hidden in the tab that pane's helpers share, and quiet unless `quiet` says otherwise. `expect` and `unless` are checked against this pane |
+| adopt | `target`, `parent` | the helper to hand over, or `{ helpers_of = pane }` in Lua and `helpers_of` in the API for every helper of a pane but `parent`, and the pane to be its parent |
 | new | `hidden`, `quiet` | makes it in a hidden tab of its own, or quiet |
 | new | `machine` | the daemon to make it on, as a pane's `source.daemon` names it. Absent is the daemon that was asked |
 | rename | `name` | the name. Absent takes the name away |
@@ -543,6 +545,7 @@ Which guards a verb takes, what they read, and who checks them:
 | send | the verb's pane | `pending`, `holding` | the daemon that runs the pane, as it takes the verb up, and `expect` again just before it hands the input to the pane's terminal |
 | close | the verb's pane | `holding` | the daemon that runs the pane: `expect` under the lock it closes with, `unless = holding` before that lock |
 | rename, color, quiet, mark_unread, mark_seen, hide, show, restart, canvas_write | the verb's pane | `holding` | the daemon that runs the pane, as it takes the verb up |
+| adopt | the one helper | `holding` | the daemon that runs the helper, when the daemon that acts asks it, before anything changes. With `helpers_of`, a guard is an error |
 | new, canvas_open | the `helper_of` pane, or the `beside` pane | `holding` | the daemon that makes the pane, as it takes the verb up. With no such pane, a guard on a pane is an error |
 | post | the `about` pane, and `holding` | `pending` and `holding` about the `about` pane, `out_of_reach` | each fact by the daemon that owns it, as below |
 | ring | `holding` only | none | the member's daemon, as it hands the wake over |
@@ -942,6 +945,7 @@ A verb that made or changed something says what on its `done` ending:
 |---|---|
 | new | `pane` and `callsign`, of the pane it made |
 | reopen | `pane` and the `callsign` it came back with |
+| adopt | `helpers`, the ids of those that changed parent |
 | canvas_open | `pane` and `callsign`, of the canvas it made, and the `revision` its document began at |
 | canvas_write | the `revision` the write became |
 | restart | the `program` it ended, whether that was `killed`, and the line `typed` to resume the session |
@@ -957,6 +961,20 @@ goes to the daemon that remembers closing the pane, or to `machine`. With `focus
 workstation's daemon, which has that daemon reopen the pane and then focuses it.
 `zeno.pane.reopenable()` reads the panes it can bring back, here and on linked machines, the last
 to close first, as the API's `pane.reopenable` does. A record it returned names its own daemon.
+
+`adopt`, since Lua API 0.10, goes to the workstation's daemon, which is linked to every machine. A
+daemon with no link to it acts on the panes it can see. The daemon that acts finds the helpers and
+refuses, before it changes any, when:
+
+- a pane named is not open (`no_pane`); a pane in `helpers_of` may have closed
+- the pane is no helper, `helpers_of` has none, or the new parent is one of the helpers or below one
+  at any depth (`cannot`)
+- a helper's machine is out of reach (`unreachable`) or older than protocol 1.28 (`peer_too_old`)
+
+It then has each helper's daemon change that helper in turn. When one cannot after others have, or
+the new parent closes meanwhile, the verb ends `unknown` with `interrupted`, and its `message` names
+the helpers handed over. One daemon runs its adoptions one at a time, so two cannot make two panes
+each other's helper.
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
 `holding_changed`, `first_changed`, `block_changed`, `already_told`, `parent_busy`,
@@ -1786,6 +1804,7 @@ terminal text out of shell strings.
 | `api.cancel` | new | takes `operation`, and is asked of the same daemon (4.4) |
 | `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | `pane.new` takes `env` and workspace placement (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`) |
 | `pane.reopenable` | new | takes nothing and lists the closed panes a reopen can still bring back, here and on linked machines |
+| `pane.adopt` | new | the verb adopt. Takes `pane` or `helpers_of`, `parent`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered with the helpers that changed parent when it ends |
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |

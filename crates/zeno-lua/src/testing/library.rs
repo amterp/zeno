@@ -956,7 +956,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             if let Some(unknown) = why.keys().find(|key| {
                 ![
                     "reason", "guard", "step", "pane", "callsign", "revision", "window", "tab",
-                    "message",
+                    "message", "helpers",
                 ]
                 .contains(&key.as_str())
             }) {
@@ -964,7 +964,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     lua,
                     format!(
                         "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
-                         step, pane, callsign, revision, window, tab and message"
+                         step, pane, callsign, revision, window, tab, message and helpers"
                     ),
                 ));
             }
@@ -981,6 +981,19 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let window = text_field("window")?;
             let tab = text_field("tab")?;
             let message = text_field("message")?;
+            let helpers = match why.get("helpers") {
+                None => None,
+                Some(Json::Array(ids)) => {
+                    let id = |id: &Json| id.as_str().map(str::to_string);
+                    let ids = ids.iter().map(id).collect::<Option<Vec<_>>>();
+                    Some(ids.ok_or_else(|| {
+                        failed(lua, "t.finish: `helpers` must be a list of pane ids")
+                    })?)
+                }
+                Some(_) => {
+                    return Err(failed(lua, "t.finish: `helpers` must be a list of pane ids"));
+                }
+            };
             let revision = match why.get("revision") {
                 None => None,
                 Some(Json::Number(number)) => match number.as_u64() {
@@ -1008,6 +1021,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     window,
                     tab,
                     message,
+                    helpers,
                 },
             )
             .map_err(|error| failed(lua, error))?;

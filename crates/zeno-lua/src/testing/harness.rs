@@ -42,11 +42,12 @@ pub(super) struct EndingFields<'a> {
     pub window: Option<&'a str>,
     pub tab: Option<&'a str>,
     pub message: Option<&'a str>,
+    pub helpers: Option<Vec<String>>,
 }
 
 /// An ending as a test writes it: the outcome, whichever of the reason, the guard that failed and
-/// the step it gives, and optional detail fields (`pane`, `callsign`, `revision`, `window`, `tab`)
-/// on a `done` ending. A guard alone is refused for the reason `guard`.
+/// the step it gives, and optional detail fields (`pane`, `callsign`, `revision`, `window`, `tab`,
+/// `helpers`) on a `done` ending. A guard alone is refused for the reason `guard`.
 pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending, String> {
     fn word<T: Copy>(
         what: &str,
@@ -69,7 +70,17 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
         .or(guard.map(|_| Reason::Guard));
     let step =
         word("a step", fields.step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
-    let detail = match (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab) {
+    let made = (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab);
+    if let Some(helpers) = &fields.helpers {
+        if outcome != Ended::Done || made != (None, None, None, None, None) {
+            return Err("t.finish: `helpers` is only valid on a `done` ending, with no other \
+                        detail field"
+                .to_string());
+        }
+        let detail = Some(Detail::Adopted { helpers: helpers.clone() });
+        return Ok(Ending { outcome, reason, guard, step, already: false, detail });
+    }
+    let detail = match made {
         (None, None, None, None, None) => None,
         _ if outcome != Ended::Done => {
             return Err(

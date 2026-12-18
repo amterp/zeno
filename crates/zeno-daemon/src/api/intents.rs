@@ -11,7 +11,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use zeno_api as api;
-use zeno_lua::host::{Guards, Intent, TurnBy};
+use zeno_lua::host::{Adoptees, Guards, Intent, TurnBy};
 use zeno_verbs::acting::Standing as Stands;
 use zeno_verbs::{Ending, Episode, EpisodeWant, Expect, GuardWord, Outcome, Reason, Unless, Want};
 
@@ -123,7 +123,7 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
 }
 
 /// A verb that sets one thing about a pane (`pane.rename`, `pane.color`, `pane.set_quiet`,
-/// `pane.set_seen`, `pane.set_hidden`), answered when it ends.
+/// `pane.set_seen`, `pane.set_hidden`, `pane.adopt`), answered when it ends.
 pub(super) fn set_on_pane(
     shared: &Shared,
     caller: &Caller,
@@ -137,6 +137,32 @@ pub(super) fn set_on_pane(
         Ok(calling) => ended(correlation, &calling, ANSWERING),
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// `pane.adopt`: helpers given a new parent, answered when the verb ends.
+pub(super) fn adopt(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: api::AdoptHelpers,
+) {
+    let whom = match asked.whom {
+        Some(api::adopt_helpers::Whom::Pane(pane)) => Adoptees::Pane(pane),
+        Some(api::adopt_helpers::Whom::HelpersOf(old)) => Adoptees::HelpersOf(old),
+        None => {
+            let reason = "a helper, or the pane whose helpers to hand over, is needed; nothing was \
+                          changed";
+            let answer = refused(correlation, api::Refusal::Invalid, reason.to_string());
+            shared.api.answer(caller.connection, answer);
+            return;
+        }
+    };
+    let parent = asked.parent;
+    set_on_pane(shared, caller, correlation, asked.guards.as_ref(), |guards| Intent::Adopt {
+        whom,
+        parent,
+        guards,
+    });
 }
 
 /// `api.operation`: how a program's operation stands, which submits nothing.
@@ -387,6 +413,9 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
                 pane: pane.clone(),
                 callsign: callsign.clone(),
             }))
+        }
+        Some(zeno_verbs::Detail::Adopted { helpers }) => {
+            Some(api::answer::Detail::Adopted(api::AdoptedHelpers { helpers: helpers.clone() }))
         }
         Some(zeno_verbs::Detail::MadeWindow { window }) => {
             Some(api::answer::Detail::MadeWindow(api::MadeWindow { window: window.clone() }))

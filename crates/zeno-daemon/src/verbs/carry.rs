@@ -80,6 +80,13 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             Ok(home)
         }
         Intent::New { placement: Some(_), .. } => here(),
+        // The workstation's daemon sees every machine's panes, so it finds the helpers and checks
+        // who is whose. With no link to it, this daemon answers for what it can see.
+        Intent::Adopt { .. } => {
+            let keeps_workspace = shared.lock().workspace().is_some();
+            let home = messages::human_home_elsewhere(shared).filter(|_| !keeps_workspace);
+            home.filter(|home| far::reaches(shared, home)).map_or_else(here, Ok)
+        }
         // A machine is named as a pane's `source.daemon` names it, or by its name here.
         Intent::New { machine: Some(machine), .. }
             if !machine.is_empty() && *machine != shared.api.source().daemon =>
@@ -145,6 +152,9 @@ pub(super) fn carry(
     }
     if let Intent::Workspace { change, .. } = intent {
         return super::workspace::carry(verbs, shared, use_id, by, change, guards, left_ms);
+    }
+    if let Intent::Adopt { whom, parent, .. } = intent {
+        return super::workspace::carry_adopt(verbs, shared, use_id, whom, parent, guards, left_ms);
     }
     if matches!(intent, Intent::New { placement: Some(_), .. }) {
         return super::workspace::carry_new(verbs, shared, use_id, by, intent, left_ms);
@@ -297,6 +307,7 @@ fn act(
         Intent::Compact { .. }
         | Intent::Clear { .. }
         | Intent::Type { .. }
+        | Intent::Adopt { .. }
         | Intent::Workspace { .. } => Carried::Ended(Ending::refused(Reason::Invalid)),
     }
 }

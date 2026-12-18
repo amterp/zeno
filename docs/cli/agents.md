@@ -921,7 +921,8 @@ in a tab of your own stays there. A helper whose parent had closed is quiet agai
 closes once idle. From then on the new parent is told when the helper needs somebody, including a
 need the old parent was already told of, and closing the new parent closes it as closing the old one
 would have. Only a helper can be adopted, and its new parent cannot be the helper itself or one of
-its own helpers at any depth; each of these is refused before any helper is handed over.
+its own helpers at any depth; each of these is refused before any helper is handed over. A plugin
+does the same with `zeno.pane.adopt`, and a program with the API's `pane.adopt`.
 
 A helper is a pane started for its parent's own work. An agent you ask to start a peer, one that
 takes part of the work at its own level and answers to you, starts it with plain `zeno pane

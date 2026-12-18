@@ -304,6 +304,17 @@ closed and the latest it can be reopened, and its `source`, whose `daemon` `pane
 listed as last known, and one on an older Zeno leaves out what it does not report. A PaneClosed
 event carries the same record as `reopenable_pane`, when the pane can be reopened.
 
+### pane.adopt
+
+Since 0.15, gives a helper a new parent, as `zeno pane adopt` does: `pane` names one helper, and
+`helpers_of` every helper of a pane but `parent` itself, on every linked machine. Answered when it
+ends, with AdoptedHelpers: DONE with the ids of the helpers that changed parent, or ALREADY_SO with
+none when each was that pane's helper already. A pane that is not open is REFUSED as NOT_FOUND,
+though the one in `helpers_of` may have closed. A pane that is no helper, and a new parent that is
+one of the helpers or below one, are REFUSED with the reason in words, and nothing changes. UNKNOWN
+gives in its reason the helpers handed over before one could not be. It takes `guards`, which are
+about `pane`, so a request with `helpers_of` can carry only an operation.
+
 ### pane.compact
 
 Compacts the context of the agent in a pane, as `zeno pane compact` does, with an optional focus

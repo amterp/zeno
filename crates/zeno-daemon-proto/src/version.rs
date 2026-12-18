@@ -130,6 +130,10 @@ pub const TAB_PART_HIDES: u32 = 28;
 /// (`TabPartRequest.reopen`). An older one drops the unknown request and answers it as unsupported.
 pub const TAB_PART_REOPENS: u32 = 28;
 
+/// The first minor whose daemon gives a helper a new parent when its workstation asks
+/// (`TabPartRequest.adopt`). An older one drops the unknown request and answers it as unsupported.
+pub const TAB_PART_ADOPTS: u32 = 28;
+
 /// The first minor whose daemon answers `PeerCall.read_canvas` for a plugin reading a canvas on
 /// another machine. An older one drops the unknown oneof unread, so none is sent to it.
 pub const PEER_CANVAS_READ: u32 = 23;

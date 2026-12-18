@@ -61,6 +61,7 @@ const REQUESTS: &[&str] = &[
     "msg.history",
     "msg.post",
     "msg.ring",
+    "pane.adopt",
     "pane.clear",
     "pane.close",
     "pane.color",
@@ -560,6 +561,7 @@ fn pane_request(
         }
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
+        Pane::Adopt(asked) => intents::adopt(shared, caller, correlation, asked),
         Pane::Reopenable(api::ListReopenable {}) => pane::reopenable(shared, caller, correlation),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),
         Pane::WriteCanvas(asked) => pane::canvas::write(shared, caller, correlation, asked),

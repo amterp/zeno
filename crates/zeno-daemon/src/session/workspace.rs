@@ -435,6 +435,7 @@ impl Session {
             Request::Zoom(zoom) => self.zoom(&zoom),
             Request::WindowFloat(ask) => self.window_float(ask),
             Request::SetFloating(set) => self.set_floating(&set),
+            Request::Adopt(adopt) => self.adopt_helper(adopt),
             _ => Reply::unsupported(),
         };
         self.state_changed();

@@ -1,3 +1,4 @@
+mod adopt;
 mod batch;
 mod float;
 mod layout;
@@ -5,6 +6,7 @@ mod reopen;
 mod window;
 pub(crate) mod wire;
 
+pub(super) use adopt::carry as carry_adopt;
 pub(super) use reopen::reopen_and_focus;
 
 use std::collections::BTreeMap;

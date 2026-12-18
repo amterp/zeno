@@ -915,6 +915,8 @@ message PaneRequest {
     ScreenshotCanvas screenshot_canvas = 80;
     // "pane.reopenable", since 0.15: answered with ReopenablePanes.
     ListReopenable reopenable = 21;
+    // "pane.adopt", since 0.15: answered with AdoptedHelpers once the verb ends.
+    AdoptHelpers adopt = 20;
     // "pane.navigate_canvas", since 0.15: answered DONE once the window is told, REFUSED, or
     // UNKNOWN when the window did not say.
     NavigateCanvas navigate_canvas = 25;
@@ -968,6 +970,25 @@ message SetHidden {
   string pane = 1;
   bool hidden = 2;
   Guards guards = 3;
+}
+
+// Giving a helper, or every helper of a pane, a new parent, as `zeno.pane.adopt` does, since 0.15.
+// The helpers and the parent may be on any linked machine. Answered DONE with the helpers that
+// changed parent, or ALREADY_SO when each was that pane's helper already. REFUSED NOT_FOUND for a
+// pane that is not open, and REFUSED with the reason in words for a pane that is no helper, and for
+// a new parent that is one of the helpers or below one. UNKNOWN names the helpers handed over
+// before one could not be.
+message AdoptHelpers {
+  oneof whom {
+    // One helper's id.
+    string pane = 1;
+    // Every helper of this pane, by its id, but the new parent itself. It may have closed. Guards
+    // are about one helper, so none are taken with this.
+    string helpers_of = 2;
+  }
+  // The new parent's id.
+  string parent = 3;
+  Guards guards = 4;
 }
 
 // A pane running a command in a directory, as `zeno pane new --run` makes one. It gets a tab
@@ -1545,9 +1566,16 @@ message Answer {
     CanvasScreenshot canvas_screenshot = 80;
     // Since 0.15. "pane.reopenable".
     ReopenablePanes reopenable = 74;
+    // Since 0.15. "pane.adopt".
+    AdoptedHelpers adopted = 75;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
+}
+
+// Since 0.15. The helpers a "pane.adopt" gave a new parent, by id.
+message AdoptedHelpers {
+  repeated string helpers = 1;
 }
 
 message PaneMatches {

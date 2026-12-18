@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use zeno_lua::host::{
-    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead, CanvasScreenshot,
-    Guards, Intent, Kind, Side,
+    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead,
+    CanvasScreenshot, Guards, Intent, Kind, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
 use zeno_lua::testing::{FixturePane as Pane, PaneRows};
@@ -266,6 +266,53 @@ fn closed_panes_read_newest_first_and_a_reopen_goes_to_the_daemon_one_names() {
         })
         .collect();
     assert_eq!(machines, [("id-linked".into(), daemon), ("id-linked".into(), "devenv".into())]);
+}
+
+#[test]
+fn an_adoption_names_one_helper_or_every_helper_of_a_pane() {
+    let mut bench = Bench::running(
+        "zeno.on('intent.ended', function(ev)
+           print(ev.intent, ev.outcome, ev.pane, table.concat(ev.helpers, ','))
+         end)
+         zeno.on('pane.facts', function(ev)
+           zeno.pane.adopt('otter', 'heron', { operation = 'one', expect = { session = 's1' } })
+           zeno.pane.adopt({ helpers_of = zeno.pane('heron') }, 'otter', { operation = 'all' })
+           zeno.pane.adopt({ helpers_of = 'gone' }, 'heron', { operation = 'closed' })
+           print(pcall(zeno.pane.adopt, { helpers_of = 'heron' }, 'otter', { unless = { 'holding' } }))
+           print(pcall(zeno.pane.adopt, 'otter'))
+           print(zeno.intent('one').pane, zeno.intent('all').pane)
+         end)",
+    );
+    let (otter, heron) = (bench.pane("otter"), bench.pane("heron"));
+    bench.facts(&otter, serde_json::json!({}));
+    let (otter, heron) = (otter.id, heron.id);
+    let adopt = |whom, parent: &str, guards| Intent::Adopt { whom, parent: parent.into(), guards };
+    let guarded = Guards {
+        expect: Expect { session: Some(Want::Is("s1".into())), ..Expect::default() },
+        ..Guards::default()
+    };
+    assert_eq!(
+        asked(&bench),
+        [
+            adopt(Adoptees::Pane(otter.clone()), &heron, guarded),
+            adopt(Adoptees::HelpersOf(heron.clone()), &otter, Guards::default()),
+            adopt(Adoptees::HelpersOf("gone".into()), &heron, Guards::default()),
+        ],
+        "{:?}",
+        errors(&bench)
+    );
+    let helpers = |ids: &[&str]| {
+        let helpers = ids.iter().map(|id| (*id).to_string()).collect();
+        Ending::done().with(Detail::Adopted { helpers })
+    };
+    bench.finish(1, helpers(&[&otter]));
+    bench.finish(2, helpers(&["h1", "h2"]));
+    let printed = bench.printed();
+    assert!(printed[0].contains("a guard on a pane needs a pane"), "{printed:?}");
+    assert!(printed[1].contains("zeno.pane.adopt: expected a pane"), "{printed:?}");
+    assert_eq!(printed[2], format!("{otter}\tnil"));
+    assert_eq!(printed[3], format!("adopt\tdone\t{otter}\t{otter}"));
+    assert_eq!(printed[4], "adopt\tdone\tnil\th1,h2");
 }
 
 const MAKES: &str = "

@@ -2,8 +2,6 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::guard::Scalar;
-
 /// The id of one use of an operation's name, which no other use has. The daemon that acts hears
 /// this and never the name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -76,6 +74,7 @@ words! {
         Restart => "restart",
         New => "new",
         Reopen => "reopen",
+        Adopt => "adopt",
         CanvasOpen => "canvas_open",
         CanvasWrite => "canvas_write",
         PaneFocus => "pane.focus",
@@ -197,6 +196,15 @@ pub struct Ending {
     pub detail: Option<Detail>,
 }
 
+/// One field of a [`Detail`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Field {
+    Text(String),
+    Bool(bool),
+    Int(i64),
+    Names(Vec<String>),
+}
+
 /// What a verb that ended `done` has to say beyond that it happened. It is kept with the ending,
 /// so a repeat of the use is answered with the same one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +221,10 @@ pub enum Detail {
     Made {
         pane: String,
         callsign: String,
+    },
+    /// The helpers an `adopt` gave a new parent, by id. Empty when each was its helper already.
+    Adopted {
+        helpers: Vec<String>,
     },
     /// The canvas a `canvas_open` made, and the revision its document began at.
     MadeCanvas {
@@ -239,42 +251,43 @@ pub enum Detail {
 
 impl Detail {
     /// The detail as the fields an intent and an `intent.ended` carry beside the ending's own.
-    pub fn fields(&self) -> Vec<(&'static str, Scalar)> {
+    pub fn fields(&self) -> Vec<(&'static str, Field)> {
         match self {
             Detail::Restarted { program, killed, typed } => vec![
-                ("program", Scalar::Text(program.clone())),
-                ("killed", Scalar::Bool(*killed)),
-                ("typed", Scalar::Text(typed.clone())),
+                ("program", Field::Text(program.clone())),
+                ("killed", Field::Bool(*killed)),
+                ("typed", Field::Text(typed.clone())),
             ],
             Detail::Made { pane, callsign } => vec![
-                ("pane", Scalar::Text(pane.clone())),
-                ("callsign", Scalar::Text(callsign.clone())),
+                ("pane", Field::Text(pane.clone())),
+                ("callsign", Field::Text(callsign.clone())),
             ],
+            Detail::Adopted { helpers } => vec![("helpers", Field::Names(helpers.clone()))],
             Detail::MadeCanvas { pane, callsign, revision } => vec![
-                ("pane", Scalar::Text(pane.clone())),
-                ("callsign", Scalar::Text(callsign.clone())),
+                ("pane", Field::Text(pane.clone())),
+                ("callsign", Field::Text(callsign.clone())),
                 ("revision", revision_field(*revision)),
             ],
             Detail::CanvasWritten { revision } => vec![("revision", revision_field(*revision))],
-            Detail::MadeWindow { window } => vec![("window", Scalar::Text(window.clone()))],
+            Detail::MadeWindow { window } => vec![("window", Field::Text(window.clone()))],
             Detail::MadeTab { tab, pane, callsign } => vec![
-                ("tab", Scalar::Text(tab.clone())),
-                ("pane", Scalar::Text(pane.clone())),
-                ("callsign", Scalar::Text(callsign.clone())),
+                ("tab", Field::Text(tab.clone())),
+                ("pane", Field::Text(pane.clone())),
+                ("callsign", Field::Text(callsign.clone())),
             ],
-            Detail::Explanation { message } => vec![("message", Scalar::Text(message.clone()))],
+            Detail::Explanation { message } => vec![("message", Field::Text(message.clone()))],
         }
     }
 
     /// Reads the detail of a `verb` back from the fields [`Detail::fields`] gave.
-    pub fn of_fields(verb: Verb, field: impl Fn(&str) -> Option<Scalar>) -> Option<Detail> {
+    pub fn of_fields(verb: Verb, field: impl Fn(&str) -> Option<Field>) -> Option<Detail> {
         let text = |name: &str| match field(name) {
-            Some(Scalar::Text(text)) => Some(text),
+            Some(Field::Text(text)) => Some(text),
             _ => None,
         };
-        let flag = |name: &str| matches!(field(name), Some(Scalar::Bool(true)));
+        let flag = |name: &str| matches!(field(name), Some(Field::Bool(true)));
         let revision = || match field("revision") {
-            Some(Scalar::Int(revision)) => u64::try_from(revision).ok(),
+            Some(Field::Int(revision)) => u64::try_from(revision).ok(),
             _ => None,
         };
         if let Some(message) = text("message") {
@@ -289,6 +302,10 @@ impl Detail {
             Verb::New | Verb::Reopen => {
                 Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? })
             }
+            Verb::Adopt => match field("helpers") {
+                Some(Field::Names(helpers)) => Some(Detail::Adopted { helpers }),
+                _ => None,
+            },
             Verb::CanvasOpen => Some(Detail::MadeCanvas {
                 pane: text("pane")?,
                 callsign: text("callsign")?,
@@ -307,8 +324,8 @@ impl Detail {
     }
 }
 
-fn revision_field(revision: u64) -> Scalar {
-    Scalar::Int(i64::try_from(revision).unwrap_or(i64::MAX))
+fn revision_field(revision: u64) -> Field {
+    Field::Int(i64::try_from(revision).unwrap_or(i64::MAX))
 }
 
 impl Ending {

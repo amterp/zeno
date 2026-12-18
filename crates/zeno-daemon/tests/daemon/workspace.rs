@@ -3142,3 +3142,179 @@ fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
     }
     assert!(snapshot(&mut far).panes.is_empty());
 }
+
+/// How an adoption ended: its outcome, its reason, whether it was so already, and the helpers it
+/// moved.
+fn adopting(control: &mut Control, target: &str, parent: &str, opts: &str) -> serde_json::Value {
+    eval(
+        control,
+        &format!(
+            "local r = zeno.pane.adopt({target}, '{parent}', {{ await = true, {opts} }})
+             local moved = table.concat(r.helpers or {{}}, ' ')
+             return {{ r.outcome, r.reason or '', r.already or false, moved }}"
+        ),
+    )
+}
+
+fn helper_in_a_tab(control: &mut Control, pane: &str, parent: &str) {
+    let made = proto::pane_request::Create {
+        parent: Some(parent.to_string()),
+        ..create(pane, in_new_tab(&format!("tab-of-{pane}")))
+    };
+    make(control, made);
+}
+
+fn parent_of(control: &mut Control, pane: &str) -> Option<String> {
+    let panes = snapshot(control).panes;
+    panes.into_iter().find(|held| held.pane == pane).unwrap().parent
+}
+
+#[test]
+fn a_plugin_hands_a_helper_to_another_pane() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    helper_in_a_tab(&mut control, "h1", "pane-of-one");
+    helper_in_a_tab(&mut control, "h2", "h1");
+
+    let twice = eval(
+        &mut control,
+        "local said = {}
+         for time = 1, 2 do
+           local r = zeno.pane.adopt('h1', 'other-in-one', { operation = 'once', await = true })
+           said[time] = { r.outcome, r.already or false, r.pane, r.helpers[1], #r.helpers }
+         end
+         return said",
+    );
+    let said = |already: bool| serde_json::json!(["done", already, "h1", "h1", 1]);
+    assert_eq!(twice, serde_json::json!([said(false), said(true)]));
+    assert_eq!(parent_of(&mut control, "h1").as_deref(), Some("other-in-one"));
+
+    let so = adopting(&mut control, "'h1'", "other-in-one", "operation = 'so'");
+    assert_eq!(so, serde_json::json!(["done", "", true, ""]));
+    for (target, parent, opts, reason) in [
+        ("'pane-of-one'", "other-in-one", "", "cannot"),
+        ("'h1'", "h1", "", "cannot"),
+        ("'h1'", "h2", "", "cannot"),
+        ("'h1'", "nobody", "", "no_pane"),
+        ("'nobody'", "pane-of-one", "", "no_pane"),
+        ("{ helpers_of = 'pane-of-one' }", "other-in-one", "", "cannot"),
+        ("'h1'", "pane-of-one", "expect = { session = 'another' }", "guard"),
+    ] {
+        let refused = adopting(&mut control, target, parent, opts);
+        assert_eq!(refused, serde_json::json!(["refused", reason, false, ""]), "{target} {parent}");
+    }
+    crate::reopen::close(&mut control, "pane-of-one");
+    let closed = adopting(&mut control, "'h1'", "pane-of-one", "");
+    assert_eq!(closed[1], "no_pane", "{closed}");
+    assert_eq!(parent_of(&mut control, "h1").as_deref(), Some("other-in-one"));
+}
+
+#[test]
+fn helpers_on_every_machine_are_handed_over_from_either_of_them() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
+    helper_in_a_tab(&mut far, "far-helper", "pane-of-one");
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "far-helper");
+
+    let all = "{ helpers_of = 'pane-of-one' }";
+    let moved = adopting(&mut control, all, "pane-of-two", "operation = 'out'");
+    assert_eq!(moved, serde_json::json!(["done", "", false, "near-helper far-helper"]));
+    let parents = |control: &mut Control, far: &mut Control| {
+        [parent_of(control, "near-helper"), parent_of(far, "far-helper")].map(Option::unwrap)
+    };
+    assert_eq!(parents(&mut control, &mut far), ["pane-of-two", "pane-of-two"]);
+
+    // Each machine sees one link of this loop, so only the workstation's check can refuse it.
+    let onto_far = adopting(&mut control, "'near-helper'", "far-helper", "operation = 'chain'");
+    assert_eq!(onto_far[0], "done", "{onto_far}");
+    for (asked_of, operation) in [(&mut control, "near"), (&mut far, "far")] {
+        let opts = format!("operation = 'loop-{operation}'");
+        let looped = adopting(asked_of, "'far-helper'", "near-helper", &opts);
+        assert_eq!(looped, serde_json::json!(["refused", "cannot", false, ""]), "{operation}");
+    }
+
+    // Asked of the machine that keeps no window.
+    let back = adopting(&mut far, "'near-helper'", "pane-of-one", "operation = 'back'");
+    assert_eq!(back, serde_json::json!(["done", "", false, "near-helper"]));
+    assert_eq!(parents(&mut control, &mut far), ["pane-of-one", "pane-of-two"]);
+}
+
+#[test]
+fn a_client_hands_over_helpers_and_hears_which() {
+    use api::adopt_helpers::Whom;
+
+    let (daemon, mut control) = a_window_with_two_tiles();
+    helper_in_a_tab(&mut control, "h1", "pane-of-one");
+    let mut client = daemon.api();
+    let mut ask = |whom| {
+        client.ask(api::request::Request::Pane(api::PaneRequest {
+            request: Some(api::pane_request::Request::Adopt(api::AdoptHelpers {
+                whom,
+                parent: "other-in-one".into(),
+                guards: None,
+            })),
+        }))
+    };
+    let adopted = |helpers: &[&str]| {
+        let helpers = helpers.iter().map(|id| (*id).to_string()).collect();
+        Some(api::answer::Detail::Adopted(api::AdoptedHelpers { helpers }))
+    };
+    let moved = ask(Some(Whom::HelpersOf("pane-of-one".into())));
+    assert_eq!(moved.outcome(), api::Outcome::Done, "{:?}", moved.answer);
+    assert_eq!(moved.answer.detail, adopted(&["h1"]));
+    let so = ask(Some(Whom::Pane("h1".into())));
+    assert_eq!(so.outcome(), api::Outcome::AlreadySo, "{:?}", so.answer);
+    assert_eq!(so.answer.detail, adopted(&[]));
+    let stray = ask(Some(Whom::Pane("pane-of-one".into())));
+    assert_eq!(stray.outcome(), api::Outcome::Refused);
+    assert!(stray.answer.reason.contains("is no helper"), "{:?}", stray.answer);
+    assert_eq!(ask(None).answer.refusal(), api::Refusal::Invalid);
+}
+
+#[test]
+fn no_helper_is_handed_over_when_one_is_on_a_machine_too_old_to_be_asked() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
+    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
+    helper_in_a_tab(&mut far, "far-helper", "pane-of-one");
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "far-helper");
+    for asked_of in [&mut control, &mut far] {
+        let refused = adopting(asked_of, "{ helpers_of = 'pane-of-one' }", "pane-of-two", "");
+        assert_eq!(refused[1], "peer_too_old", "{refused}");
+    }
+    assert_eq!(parent_of(&mut control, "near-helper").as_deref(), Some("pane-of-one"));
+    assert_eq!(parent_of(&mut far, "far-helper").as_deref(), Some("pane-of-one"));
+}
+
+#[test]
+fn a_machine_that_stops_answering_leaves_an_adoption_unknown_and_names_what_moved() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
+    helper_in_a_tab(&mut far, "far-helper", "pane-of-one");
+    make(&mut control, create("other", beside("pane-of-one", proto::Side::Right)));
+    let called = callsign_of(&mut control, "near-helper");
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "far-helper");
+
+    signal(remote.pid(), "STOP");
+    let partly = eval(
+        &mut control,
+        "local r = zeno.pane.adopt({ helpers_of = 'pane-of-one' }, 'other', { await = true })
+         return { r.outcome, r.reason, r.message }",
+    );
+    signal(remote.pid(), "CONT");
+    assert_eq!(partly[0], "unknown", "{partly}");
+    assert!(partly[2].as_str().unwrap().starts_with(&format!("handed over {called}, then")));
+    assert_eq!(parent_of(&mut control, "near-helper").as_deref(), Some("other"));
+}
+
+fn signal(pid: u32, name: &str) {
+    let mut kill = std::process::Command::new("kill");
+    assert!(kill.args([format!("-{name}"), pid.to_string()]).status().unwrap().success());
+}

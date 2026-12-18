@@ -18,8 +18,8 @@ use zeno_daemon_proto::peer_reply::Reply as Replied;
 use zeno_daemon_proto::verb_record::{Live, Standing as Said};
 use zeno_daemon_proto::{self as proto, expect, verb_ended, verb_try};
 use zeno_lua::host::{
-    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, Delivery, Guards, Intent, Raise,
-    Side, TurnBy,
+    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, Delivery, Guards,
+    Intent, Raise, Side, TurnBy,
 };
 use zeno_msg::Peer;
 use zeno_verbs::acting::{Arrival, Standing, Told};
@@ -429,6 +429,9 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                 pane: pane.clone(),
                 callsign: callsign.clone(),
             }),
+            Detail::Adopted { helpers } => {
+                verb_ended::Detail::Adopted(verb_ended::Adopted { helpers: helpers.clone() })
+            }
             Detail::MadeCanvas { pane, callsign, revision } => {
                 verb_ended::Detail::MadeCanvas(verb_ended::MadeCanvas {
                     pane: pane.clone(),
@@ -600,6 +603,7 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
                     Intent::Workspace { .. }
                         | Intent::New { placement: Some(_), .. }
                         | Intent::Reopen { focus: true, .. }
+                        | Intent::Adopt { .. }
                 ) && !shared.peers.has(link)
                 {
                     return;
@@ -694,6 +698,7 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
             verb_ended::Detail::Made(made) => {
                 Detail::Made { pane: made.pane, callsign: made.callsign }
             }
+            verb_ended::Detail::Adopted(adopted) => Detail::Adopted { helpers: adopted.helpers },
             verb_ended::Detail::MadeCanvas(made) => Detail::MadeCanvas {
                 pane: made.pane,
                 callsign: made.callsign,
@@ -857,6 +862,13 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             machine: machine.clone().filter(|_| *focus),
             focus: *focus,
         }),
+        Intent::Adopt { whom, parent, .. } => verb_try::Verb::Adopt(verb_try::Adopt {
+            whom: Some(match whom {
+                Adoptees::Pane(pane) => verb_try::adopt::Whom::Pane(pane.clone()),
+                Adoptees::HelpersOf(old) => verb_try::adopt::Whom::HelpersOf(old.clone()),
+            }),
+            parent: parent.clone(),
+        }),
         Intent::CanvasOpen { name, document, beside, show_in_sidebar, .. } => {
             canvas_open_out(name.as_ref(), document, beside.as_ref(), *show_in_sidebar)
         }
@@ -930,6 +942,7 @@ fn document_in(document: Option<verb_try::Document>) -> Option<CanvasDocument> {
     Some(CanvasDocument { kind, bytes, title: document.title })
 }
 
+#[expect(clippy::too_many_lines, reason = "one mapping per verb in the protocol")]
 fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
     let unless: Option<Vec<Unless>> = tried.unless.iter().map(|word| Unless::parse(word)).collect();
     let guards = Guards {
@@ -986,6 +999,14 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             pane: reopen.pane,
             machine: reopen.machine,
             focus: reopen.focus,
+            guards,
+        },
+        verb_try::Verb::Adopt(adopt) => Intent::Adopt {
+            whom: match adopt.whom? {
+                verb_try::adopt::Whom::Pane(pane) => Adoptees::Pane(pane),
+                verb_try::adopt::Whom::HelpersOf(old) => Adoptees::HelpersOf(old),
+            },
+            parent: adopt.parent,
             guards,
         },
         verb_try::Verb::CanvasOpen(open) => {
@@ -1359,6 +1380,11 @@ mod tests {
         assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
         assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
 
+        for whom in [Adoptees::Pane("p1".into()), Adoptees::HelpersOf("p2".into())] {
+            let adopt = Intent::Adopt { whom, parent: "p3".into(), guards: Guards::default() };
+            assert_eq!(crossed(&adopt), Some(adopt));
+        }
+
         let document = |kind, bytes: &[u8]| CanvasDocument {
             kind,
             bytes: bytes.to_vec(),
@@ -1694,6 +1720,7 @@ mod tests {
                 revision: 1,
             }),
             Ending::done().with(Detail::CanvasWritten { revision: 7 }),
+            Ending::done().with(Detail::Adopted { helpers: vec!["p1".into(), "p2".into()] }),
         ];
         for ending in endings {
             assert_eq!(ending_in(&told(&ending)), Some(ending));

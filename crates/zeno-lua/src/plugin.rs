@@ -14,7 +14,7 @@ use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
 use zeno_msg::GroupDefaults;
 use zeno_verbs::{
-    Episode, EpisodeWant, Expect, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
+    Episode, EpisodeWant, Expect, Field, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
 };
 
 use crate::PLUGIN_API;
@@ -26,10 +26,10 @@ use crate::convert::{
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
-    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock, Decoration,
-    DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind, Observation,
-    PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise, Refused,
-    Side, Subject, Tone, TurnBy, World, caps, pane_facts,
+    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
+    Decoration, DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind,
+    Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise,
+    Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -816,9 +816,10 @@ pub(crate) fn intent_table(
         }
         for (name, value) in ending.detail.iter().flat_map(zeno_verbs::Detail::fields) {
             match value {
-                Scalar::Text(text) => table.set(name, text)?,
-                Scalar::Bool(flag) => table.set(name, flag)?,
-                Scalar::Int(number) => table.set(name, number)?,
+                Field::Text(text) => table.set(name, text)?,
+                Field::Bool(flag) => table.set(name, flag)?,
+                Field::Int(number) => table.set(name, number)?,
+                Field::Names(names) => table.set(name, names)?,
             }
         }
     }
@@ -1662,6 +1663,24 @@ fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Inten
     })
 }
 
+fn reopen(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    Ok(Intent::Reopen {
+        pane,
+        machine: opts.string("machine")?,
+        focus: opts.flag("focus")?,
+        guards: opts.guards(now_ms)?,
+    })
+}
+
+fn adopt(helper: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let old = opts.string("helpers_of")?;
+    let parent = opts.string("parent")?;
+    let whom = old.map(Adoptees::HelpersOf).or(helper.map(Adoptees::Pane));
+    let (Some(whom), Some(parent)) = (whom, parent) else {
+        return Err(wrong(format!("{}: a helper and its new parent are needed", opts.what)));
+    };
+    Ok(Intent::Adopt { whom, parent, guards: opts.guards(now_ms)? })
+}
 fn intent_from(
     name: &str,
     pane: Option<String>,
@@ -1743,12 +1762,8 @@ fn intent_from(
             guards: opts.guards(now_ms)?,
         },
         "new" => new_pane(opts, now_ms)?,
-        "reopen" => Intent::Reopen {
-            pane: needs_pane(pane)?,
-            machine: opts.string("machine")?,
-            focus: opts.flag("focus")?,
-            guards: opts.guards(now_ms)?,
-        },
+        "reopen" => reopen(needs_pane(pane)?, opts, now_ms)?,
+        "adopt" => adopt(pane, opts, now_ms)?,
         "canvas_open" => canvas_open(opts, now_ms)?,
         "canvas_write" => Intent::CanvasWrite {
             pane: needs_pane(pane)?,

@@ -5917,6 +5917,16 @@ message VerbTry {
     // Put the keyboard on it, which only the workstation's daemon can do.
     bool focus = 3;
   }
+  // Since 1.28. Gives helpers on any machine a new parent. Sent only to the workstation, whose
+  // daemon sees every machine's panes.
+  message Adopt {
+    oneof whom {
+      string pane = 1;
+      // Every helper of this pane, which may have closed.
+      string helpers_of = 2;
+    }
+    string parent = 3;
+  }
 
   oneof verb {
     Compact compact = 9;
@@ -5947,6 +5957,8 @@ message VerbTry {
     WorkspaceVerb workspace = 24;
     // Since 1.28.
     Reopen reopen = 30;
+    // Since 1.28.
+    Adopt adopt = 31;
     // Since 1.28.
     Send send = 35;
   }
@@ -6051,6 +6063,11 @@ message VerbEnded {
     string message = 1;
   }
 
+  // The helpers an `adopt` that ended `done` gave a new parent, by id.
+  message Adopted {
+    repeated string helpers = 1;
+  }
+
   // What a `done` verb made or found, for a verb with something to say. An older daemon reads
   // the ending without it.
   oneof detail {
@@ -6068,6 +6085,8 @@ message VerbEnded {
     Explanation explanation = 13;
     // Since 1.23.
     MadeWindow made_window = 14;
+    // Since 1.28.
+    Adopted adopted = 20;
   }
 }
 
@@ -6264,6 +6283,9 @@ message TabPartRequest {
     // Since 1.28. Brings a closed pane back and shows its tab if that was hidden, for the
     // workstation to focus. Answered with `reopened` and `tab`.
     PaneRequest.Reopen reopen = 12;
+    // Since 1.28. Gives a helper here a new parent, which the workstation has checked against
+    // every machine's panes.
+    PaneRequest.Adopt adopt = 13;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
