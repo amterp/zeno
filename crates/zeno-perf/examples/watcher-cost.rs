@@ -67,6 +67,7 @@ fn main() {
             remote: false,
             runs_core_actions: false,
             patience: zeno_harness::PATIENCE,
+            handing_over: None,
         },
         Arc::clone(&mirror),
         Arc::new(move |notice| {

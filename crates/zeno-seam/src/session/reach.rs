@@ -80,6 +80,12 @@ pub(super) struct Handover {
 }
 
 impl Handover {
+    /// The run of the daemon to be asked, which the window sends nothing configurable until it
+    /// is known whether that run stays (`Following::handing_over`).
+    pub(super) fn instance(&self) -> u64 {
+        self.instance
+    }
+
     /// Whether to send it, which for a gone app uses up the one time this run of the app asks
     /// `daemon`. Asked only once nothing is left to wait for, so that an attach which fails
     /// before then leaves the asking to the next.
@@ -250,12 +256,16 @@ pub(super) fn hand_over_later(
                 || !finished_restoring(&daemon)
                 || !handover.may_be_sent(&daemon)
             {
+                send_held_configuration(&daemon);
                 if let Some(here) = here {
                     app_gone::look(&here);
                 }
                 return;
             }
             let asked = ask_to_hand_over(&daemon, &socket, &handover);
+            if asked.is_err() {
+                send_held_configuration(&daemon);
+            }
             if let Some(here) = here {
                 app_gone::look(&here);
             }
@@ -270,6 +280,27 @@ pub(super) fn hand_over_later(
                 "check" => "whether this process has run out of threads",
             },
         );
+    }
+}
+
+/// How many handoffs of this machine's daemon have finished, for [`wait_for_local_handoff`].
+pub(super) fn local_handoffs_finished() -> u64 {
+    LOCAL_HANDOFFS.finished()
+}
+
+/// Waits, for at most as long as a daemon's launch may take, until a handoff of this machine's
+/// daemon has finished since `finished` were. A window attaching an older daemon there asks it
+/// to hand over (`hand_over_later`), and the handoff finishes whichever way that goes.
+pub(super) fn wait_for_local_handoff(finished: u64) {
+    LOCAL_HANDOFFS.finished_since(finished, LAUNCH_PATIENCE);
+}
+
+/// The daemon that was to hand over is staying: it gets the settings and manifests the window
+/// held back from it.
+fn send_held_configuration(daemon: &DaemonId) {
+    let session = poison::lock(&SESSION, "session");
+    if let Some(backend) = session.backends.get(daemon) {
+        backend.follower.send_held_configuration();
     }
 }
 

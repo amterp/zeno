@@ -22,6 +22,9 @@ use super::{Severity, Unattached, carried, clear_problem, patience, raise_proble
 struct Plan {
     socket: PathBuf,
     implicit: bool,
+    /// Whether the socket is where this install's daemon listens, which is the only daemon a
+    /// window asks to hand over.
+    managed: bool,
     set: proto::SetMachineLinks,
     schedules: Option<Asked>,
 }
@@ -100,8 +103,9 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
         let implicit = default.as_ref() == Some(&socket)
             && !locals.contains(&socket)
             && (!set.machines.is_empty() || current.owner.is_some());
+        let managed = default.as_ref() == Some(&socket);
         current.generation += 1;
-        current.plan = Some(Plan { socket, implicit, set, schedules });
+        current.plan = Some(Plan { socket, implicit, managed, set, schedules });
         current.generation
     };
     let started = std::thread::Builder::new()
@@ -150,31 +154,31 @@ pub(super) fn stop(
 
 fn publish(generation: u64) {
     let mut attempts = reconnect::Attempts::new();
+    let mut waited_for_handover = false;
     loop {
-        let (socket, implicit) = {
+        let (socket, implicit, managed) = {
             let current = poison::lock(&CURRENT, "machine link configuration");
             let Some(plan) = &current.plan else { return };
             if generation != current.generation {
                 return;
             }
-            (plan.socket.clone(), plan.implicit)
+            (plan.socket.clone(), plan.implicit, plan.managed)
         };
-        if implicit
-            && let Ok(here) = start_here("the window cannot reach SSH machines")
-            && handover::age(&here.welcome.daemon_version) == Age::Older
-        {
-            let _ = handover::hand_over(
-                &socket,
-                Path::new(&here.binary),
-                here.data.as_deref().map(Path::new),
-                here.welcome.instance,
-            );
+        let handoffs_finished = super::reach::local_handoffs_finished();
+        if implicit {
+            hand_over_if_older(&socket);
         }
         if let Ok((mut stream, welcome)) = connect(&socket)
             && welcome
                 .protocol
                 .is_some_and(|protocol| protocol.minor >= proto::version::MACHINE_LINKS)
         {
+            if managed && !implicit && !waited_for_handover && handing_over(&welcome) {
+                drop(stream);
+                waited_for_handover = true;
+                super::reach::wait_for_local_handoff(handoffs_finished);
+                continue;
+            }
             let sent = {
                 let _sending = poison::lock(&SENDING, "sending machine link configuration");
                 let (set, record, schedules) = {
@@ -250,6 +254,36 @@ fn publish(generation: u64) {
         }
         std::thread::sleep(Duration::from_nanos(attempts.failed().after));
     }
+}
+
+/// Asks an older daemon Zeno started for the SSH links alone to hand its panes to this build's
+/// before it is told the SSH machines. No window follows that one to ask it.
+fn hand_over_if_older(socket: &Path) {
+    if let Ok(here) = start_here("the window cannot reach SSH machines")
+        && handover::age(&here.welcome.daemon_version) == Age::Older
+    {
+        let _ = handover::hand_over(
+            socket,
+            Path::new(&here.binary),
+            here.data.as_deref().map(Path::new),
+            here.welcome.instance,
+        );
+    }
+}
+
+/// Whether the daemon here is one a window following it asks to hand its panes to this build's,
+/// once it has restored them. Told the SSH machines first, it would start installing this
+/// build's daemon and syncing packages on them, and drop that part way when it hands over; its
+/// successor starts the links again from what it was told last.
+fn handing_over(welcome: &proto::Welcome) -> bool {
+    let older = handover::age(&welcome.daemon_version) == Age::Older;
+    if older {
+        log::info(
+            "machine_links.waiting_for_handover",
+            fields! { "running" => welcome.daemon_version.clone() },
+        );
+    }
+    older
 }
 
 fn write_owner(record: &Path, socket: &Path) -> io::Result<()> {

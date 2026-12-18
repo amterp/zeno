@@ -46,6 +46,32 @@ fn an_older_daemon_left_running_is_handed_to_this_builds() {
     until("the window to follow the successor's pane", || window_panes() == ["p1"], ());
 }
 
+/// An older daemon the window follows while it hands over is sent none of this build's settings
+/// or detection manifests: it would read them with its own code, and hand over a moment later.
+#[test]
+fn an_older_daemon_is_not_configured_on_its_way_out() {
+    let home = scratch_home();
+    let mut daemon = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_VERSION_SAID", "0.0.1")]);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let before = daemon.connect().welcome().instance;
+    let log = home.join("on-its-way-out.jsonl");
+    let _ = std::fs::remove_file(&log);
+
+    let _turn = zeno::testing::fresh_session();
+    left_running(home, daemon.socket_path());
+    open_a_window_with(&built_daemon(), None, &log);
+
+    let after = until_some("the older daemon to hand its panes to this build's", || {
+        let welcome = daemon.connect().welcome().clone();
+        (welcome.instance != before).then_some(welcome)
+    });
+    daemon.served_by(after.pid.cast_signed());
+    until("the window to follow the successor's pane", || window_panes() == ["p1"], ());
+    let logged = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(logged.contains("daemon.configuration_held"), "the older daemon was configured");
+    assert!(!logged.contains("daemon.configuration_released"), "it was configured after all");
+}
+
 #[test]
 fn a_named_daemon_that_does_not_report_pane_kinds_cannot_attach() {
     scratch_home();
@@ -76,11 +102,13 @@ fn a_refusal_is_said_once_and_the_older_daemon_goes_on() {
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     let before = daemon.connect().welcome().instance;
 
+    let log = home.join("refused.jsonl");
+    let _ = std::fs::remove_file(&log);
     let _turn = zeno::testing::fresh_session();
     *PROBLEMS.lock().expect("a panicking test poisoned the problems") = None;
     zeno::ffi::zeno_set_event_callback(Some(note));
     left_running(home, daemon.socket_path());
-    open_a_window(None);
+    open_a_window_with(&built_daemon(), None, &log);
 
     until(
         "the window to say the older daemon kept its panes",
@@ -95,6 +123,11 @@ fn a_refusal_is_said_once_and_the_older_daemon_goes_on() {
     assert_eq!(said.len(), 1, "the refusal was said more than once: {said:?}");
     assert!(said[0].contains("nothing in them is lost"), "the refusal said {said:?}");
     assert_eq!(daemon.connect().welcome().instance, before, "a refused handoff changed daemons");
+    until(
+        "the window to configure the daemon that kept its panes",
+        || std::fs::read_to_string(&log).is_ok_and(|text| text.contains("configuration_released")),
+        (),
+    );
 }
 
 /// macOS may refuse panes whose daemon's app is gone, and a daemon taking over serves as its own app,

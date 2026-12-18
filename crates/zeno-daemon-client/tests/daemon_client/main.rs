@@ -26,5 +26,6 @@ fn following(socket: &Path) -> Following {
         remote: false,
         runs_core_actions: false,
         patience: zeno_harness::PATIENCE,
+        handing_over: None,
     }
 }

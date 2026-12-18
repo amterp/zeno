@@ -65,6 +65,28 @@ impl LocalHandoffs {
         Seen { finished: state.finished, in_flight: state.in_flight > 0 }
     }
 
+    /// How many local handoffs have finished, for [`LocalHandoffs::finished_since`].
+    pub(super) fn finished(&self) -> u64 {
+        poison::lock(&self.state, "local handoffs").finished
+    }
+
+    /// Waits, for at most `patience`, until a local handoff has finished since `finished` were
+    /// and none is in flight, and says whether that happened.
+    pub(super) fn finished_since(&self, finished: u64, patience: Duration) -> bool {
+        let deadline = Instant::now() + patience;
+        let mut state = poison::lock(&self.state, "local handoffs");
+        state.waiting += 1;
+        while state.finished == finished || state.in_flight > 0 {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
+            state = match self.changed.wait_timeout(state, left) {
+                Ok((state, _)) => state,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+        }
+        state.waiting -= 1;
+        state.finished != finished && state.in_flight == 0
+    }
+
     /// Whether a local handoff was in flight at `seen`, is in flight now, or ran in between.
     fn ran_since(&self, seen: Seen) -> bool {
         let state = poison::lock(&self.state, "local handoffs");
@@ -192,6 +214,27 @@ mod tests {
         assert_eq!(installed, Err("the disk is full".to_string()));
         assert_eq!(tries, 1);
         assert!(!refreshed, "a master was refreshed though no local handoff ran");
+    }
+
+    #[test]
+    fn a_wait_for_a_local_handoff_ends_when_one_begun_after_it_finishes() {
+        let handoffs = LocalHandoffs::new();
+        let before = handoffs.finished();
+        let handoff = handoffs.begin();
+        let waiting = Arc::clone(&handoffs);
+        let waited = std::thread::spawn(move || waiting.finished_since(before, PATIENCE));
+        while handoffs.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        handoff.finish();
+        assert!(waited.join().unwrap(), "the wait ended without the handoff finishing");
+    }
+
+    #[test]
+    fn a_wait_for_a_local_handoff_that_never_begins_gives_up() {
+        let handoffs = LocalHandoffs::new();
+        let before = handoffs.finished();
+        assert!(!handoffs.finished_since(before, Duration::from_millis(10)));
     }
 
     #[test]

@@ -12,13 +12,13 @@
 use zeno_daemon_client::follow::SnapshotFailure;
 
 use super::{
-    BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Health, LOCAL, Mutex, Path,
-    SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, app_gone, clear_problem,
-    daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
-    hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
-    raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows,
-    show_what_each_window_was_asked_for, ssh_latency, startup, tell_closed_parents_later,
-    unconfirmed_panes,
+    BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Handover, Health, LOCAL, Mutex,
+    Path, SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, app_gone,
+    clear_problem, daemon_binary, event, ffi, fields, following_anything,
+    hand_over_before_following, hand_over_later, health, is_following, log, machine_links,
+    patience, poison, publish, raise_problem, reach, reconnect, requiet_every_helper,
+    settle_what_every_window_shows, show_what_each_window_was_asked_for, ssh_latency, startup,
+    tell_closed_parents_later, unconfirmed_panes,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -581,7 +581,8 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
         if !attach_current(&daemon.id, ticket) {
             return Err(Unattached::Abandoned);
         }
-        session.follow(daemon, reached).map_err(Unattached::Failed)?
+        let handing_over = handover.as_ref().map(Handover::instance);
+        session.follow(daemon, reached, handing_over).map_err(Unattached::Failed)?
     };
     // Not under the session's lock: announcing the snapshot takes it.
     if let Some(connection) = connection

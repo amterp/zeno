@@ -153,8 +153,8 @@ use spanning_tabs::{
 };
 
 use reach::{
-    Here, Reached, app_gone, hand_over_before_following, hand_over_later, pane_environment, reach,
-    start_here,
+    Handover, Here, Reached, app_gone, hand_over_before_following, hand_over_later,
+    pane_environment, reach, start_here,
 };
 
 use attaching::{
@@ -615,6 +615,7 @@ impl Session {
         &mut self,
         daemon: &Daemon,
         reached: Reached,
+        handing_over: Option<u64>,
     ) -> Result<Option<Arc<zeno_daemon_client::follow::Connection>>, String> {
         let id = daemon.id.clone();
         for window in self.windows.values_mut() {
@@ -635,6 +636,7 @@ impl Session {
                 remote: reached.remote_host.is_some(),
                 runs_core_actions: true,
                 patience: patience(zeno_daemon_client::follow::PATIENCE),
+                handing_over,
             },
             Arc::clone(&mirror),
             Arc::new(move |notice| announce(&reporting, notice)),

@@ -47,11 +47,15 @@ fn follow_as(daemon: &Daemon, remote: bool) -> Followed {
 }
 
 fn follow_at(socket: &Path, remote: bool) -> Followed {
+    follow_with(Following { remote, ..crate::following(socket) })
+}
+
+fn follow_with(following: Following) -> Followed {
     let mirror = Arc::new(Mutex::new(Mirror::new()));
     let notices = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&notices);
     let follower = Follower::start(
-        Following { remote, ..crate::following(socket) },
+        following,
         Arc::clone(&mirror),
         Arc::new(move |notice| heard.lock().unwrap().push(notice)),
     )
@@ -354,6 +358,36 @@ fn settings_reach_the_daemon() {
     let shell = held.shell.expect("the shell was sent");
     assert_eq!(shell.mode(), proto::ShellMode::Login);
     assert_eq!((shell.ssh_env, shell.ssh_terminfo, shell.sudo), (Some(false), None, Some(true)));
+}
+
+/// A daemon that is to hand its panes to a newer one is sent no settings, since its older code
+/// would read them and its successor read them again a moment later, until it is known to stay.
+#[test]
+fn a_daemon_about_to_hand_over_is_configured_only_once_it_stays() {
+    let daemon = Daemon::start_built();
+    let instance = daemon.connect().welcome().instance;
+    let followed = follow_with(Following {
+        handing_over: Some(instance),
+        ..crate::following(daemon.socket_path())
+    });
+    let settings = DaemonSettings { human_name: Some("Alex".to_string()), ..Default::default() };
+    followed.follower.configure(&settings);
+    // Requests on one connection are taken in order, so once this is answered, anything the
+    // follower sent when it connected or was configured has been taken too.
+    let control = followed.follower.connection().control().expect("the follower is connected");
+    control.follow_log(None).wait(PATIENCE).expect("the daemon answers");
+    let mut reading = daemon.connect();
+    assert_eq!(snapshot(&mut reading).settings.unwrap_or_default().human_name, None);
+
+    followed.follower.send_held_configuration();
+    until(
+        "the settings to arrive once the daemon stays",
+        || {
+            snapshot(&mut reading).settings.unwrap_or_default().human_name.as_deref()
+                == Some("Alex")
+        },
+        (),
+    );
 }
 
 /// A daemon from before telemetry refuses the setting, so it is not sent it.

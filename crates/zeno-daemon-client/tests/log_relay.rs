@@ -34,6 +34,7 @@ fn a_daemons_records_arrive_in_this_runs_log_naming_it() {
             remote: false,
             runs_core_actions: false,
             patience: zeno_harness::PATIENCE,
+            handing_over: None,
         },
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(|_| {}),

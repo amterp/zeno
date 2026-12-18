@@ -135,6 +135,11 @@ pub struct Following {
     pub runs_core_actions: bool,
     /// How long the daemon has to answer each request: [`PATIENCE`] for a window.
     pub patience: Duration,
+    /// The run of the daemon (its welcome's `instance`) that is to hand its panes to a newer
+    /// one. Neither settings nor detection manifests are sent to that run, since it would read
+    /// them with the older daemon's code and drop them a moment later, until
+    /// [`Follower::send_held_configuration`] says it is staying.
+    pub handing_over: Option<u64>,
 }
 
 /// One daemon's connections as they stand now, shared by everything that talks to it.
@@ -161,6 +166,8 @@ pub struct Connection {
     /// `settings` says it has: a daemon partway through a handoff refuses every change, and a
     /// handoff that fails keeps this connection, so no reconnect puts it right.
     settings_sent: Mutex<Vec<Pending>>,
+    /// [`Following::handing_over`], until the run it names is known to stay.
+    handing_over: Mutex<Option<u64>>,
     /// What to report of the person at the desk, for a daemon this window attends.
     presence: Mutex<Option<PresenceSource>>,
     /// How to time the daemon, if at all.
@@ -386,8 +393,11 @@ impl Follower {
         notify: Notify,
         overlays: Option<OverlayNotify>,
     ) -> std::io::Result<Follower> {
-        let connection =
-            Arc::new(Connection { patience: following.patience, ..Connection::default() });
+        let connection = Arc::new(Connection {
+            patience: following.patience,
+            handing_over: Mutex::new(following.handing_over),
+            ..Connection::default()
+        });
         let (notify, overlays) = notifier(&following.daemon, &connection, notify, overlays)?;
         let shared = Arc::clone(&connection);
         let daemon = following.daemon.clone();
@@ -524,9 +534,14 @@ impl Follower {
         settings: &DaemonSettings,
         reload_plugins: bool,
     ) -> Option<Pending> {
+        // Before the settings, as everything that sends them takes it.
+        let handing_over = lock(&self.connection.handing_over);
         let mut current = lock(&self.connection.settings);
         let previous = current.replace(settings.clone());
         let control = self.connection.control()?;
+        if *handing_over == Some(control.welcome().instance) {
+            return None;
+        }
         let mut sent = lock(&self.connection.settings_sent);
         let previous = previous.filter(|_| sent.iter().all(taken));
         let (pending, plugins) = send_settings(
@@ -540,6 +555,40 @@ impl Follower {
         *sent = pending;
         plugins
     }
+
+    /// The daemon run [`Following::handing_over`] named is staying, because it refused to hand
+    /// over or was never asked: it is configured now if it is the one connected, and at every
+    /// connect after.
+    pub fn send_held_configuration(&self) {
+        let mut handing_over = lock(&self.connection.handing_over);
+        let Some(held) = handing_over.take() else { return };
+        let Some(control) = self.connection.control() else { return };
+        if control.welcome().instance != held {
+            return;
+        }
+        log::info(
+            "daemon.configuration_released",
+            fields! { "daemon" => self.daemon.clone(), "instance" => held },
+        );
+        send_configuration(&self.daemon, self.remote, &self.connection, &control);
+    }
+}
+
+/// Sends the daemon every setting and the detection manifests this app carries.
+///
+/// At every connect, a reconnect after a handoff included: the daemon keeps its panes across an
+/// update of the app, and this is how the rules the new app carries reach them. The daemon reads
+/// its override directory again at the same moment, and changes nothing in a pane whose agent's
+/// rules came out the same.
+fn send_configuration(daemon: &str, remote: bool, connection: &Connection, control: &Control) {
+    {
+        let settings = lock(&connection.settings);
+        if let Some(settings) = settings.as_ref() {
+            *lock(&connection.settings_sent) =
+                send_settings(control, None, settings, daemon, remote, false).0;
+        }
+    }
+    control.send_manifests(zeno_detect::ENGINE_VERSION, app_manifests());
 }
 
 /// Hands notices to `notify` on a thread of their own, in order (see [`Notify`]).
@@ -783,19 +832,24 @@ fn connect(
     }
 
     {
-        let settings = lock(&connection.settings);
-        if let Some(settings) = settings.as_ref() {
-            *lock(&connection.settings_sent) =
-                send_settings(&control, None, settings, &following.daemon, following.remote, false)
-                    .0;
+        // Under the hold's lock, so that a hold released meanwhile either finds this connection
+        // already configured or leaves it to be configured here.
+        let handing_over = lock(&connection.handing_over);
+        if *handing_over == Some(instance) {
+            log::info(
+                "daemon.configuration_held",
+                fields! {
+                    "daemon" => following.daemon.clone(),
+                    "instance" => instance,
+                    "detail" => "it is to hand its panes to this build's daemon, which is \
+                                 configured instead",
+                },
+            );
+        } else {
+            send_configuration(&following.daemon, following.remote, connection, &control);
         }
     }
     send_presence(connection, &control);
-    // At every connect, a reconnect after a handoff included: the daemon keeps its panes across
-    // an update of the app, and this is how the rules the new app carries reach them. The daemon
-    // reads its override directory again at the same moment, and changes nothing in a pane
-    // whose agent's rules came out the same.
-    control.send_manifests(zeno_detect::ENGINE_VERSION, app_manifests());
 
     log::info(
         "daemon.followed",
@@ -1266,6 +1320,7 @@ mod tests {
             remote: false,
             runs_core_actions: false,
             patience: zeno_harness::PATIENCE,
+            handing_over: None,
         };
         let connection = Arc::new(Connection::default());
         let mirror = Arc::new(Mutex::new(Mirror::new()));
@@ -1323,6 +1378,7 @@ mod tests {
                 remote: false,
                 runs_core_actions: false,
                 patience: zeno_harness::PATIENCE,
+                handing_over: None,
             },
             Arc::new(Mutex::new(Mirror::new())),
             Arc::new(|_| {}),
