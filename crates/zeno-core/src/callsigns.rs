@@ -10,7 +10,9 @@
 //! mean, and a completer has nothing to choose between after them. Plain lowercase nouns of
 //! four to seven letters: nothing that reads as an agent's state (`idle`, `stuck`), as one of
 //! Zeno's own nouns (`pane`, `tab`, `shell`), as a harness or a language, or badly when it is
-//! the subject of "is stuck" or "needs you". The tests below hold the list to all of it.
+//! the subject of "is stuck" or "needs you", nor anything speech-to-text mishears or that names
+//! an AI model or a common UI or programming noun. The tests below hold the list to the rules
+//! code can check.
 //!
 //! The daemon draws, because it knows which words its live panes hold and is the one that has
 //! to name a pane no window asked for. It also knows what would make a word a poor choice: one
@@ -25,37 +27,47 @@ use crate::diagnostics::monotonic_now;
 
 /// Every word a pane can be drawn.
 pub const CALLSIGNS: &[&str] = &[
-    "acorn", "adder", "agate", "alder", "algae", "almond", "amber", "anchor", "anvil", "apple",
-    "apricot", "arch", "aspen", "aster", "atlas", "aurora", "badger", "bagel", "bamboo", "banjo",
-    "barley", "basil", "beaver", "bell", "berry", "birch", "bison", "blossom", "bobcat", "bonsai",
-    "boulder", "bramble", "brook", "bubble", "buffalo", "burrow", "button", "cabin", "cactus",
-    "camel", "canyon", "carrot", "castle", "cedar", "cello", "cherry", "cider", "cinder", "clover",
-    "cobalt", "cocoa", "comet", "condor", "copper", "coral", "cotton", "cougar", "crane",
-    "cricket", "crocus", "cumin", "cypress", "daisy", "dancer", "delta", "denim", "dingo",
-    "dolphin", "domino", "dove", "dragon", "drum", "dune", "eagle", "easel", "eclipse", "egret",
-    "elbow", "elder", "ember", "engine", "ermine", "falcon", "fawn", "feather", "fennel", "ferret",
-    "fiddle", "field", "finch", "fjord", "flint", "flute", "forest", "fossil", "frost", "fudge",
-    "galaxy", "garnet", "gazelle", "gecko", "geyser", "ginger", "glacier", "globe", "goose",
-    "gopher", "grape", "gull", "guppy", "hammock", "harbor", "hazel", "heron", "hickory", "hippo",
-    "holly", "honey", "hornet", "husky", "ibex", "iceberg", "igloo", "indigo", "iris", "island",
-    "ivory", "jade", "jaguar", "jasmine", "jelly", "jester", "jigsaw", "journey", "juniper",
-    "kayak", "kelp", "kettle", "kite", "kiwi", "knot", "koala", "ladder", "lagoon", "lake",
-    "lantern", "lark", "laurel", "lava", "lemon", "lentil", "leopard", "lily", "lime", "linen",
-    "lion", "lizard", "llama", "lobster", "locket", "lotus", "lynx", "magpie", "mango", "maple",
-    "marble", "meadow", "melon", "mesa", "meteor", "mint", "mirror", "mitten", "mole", "monsoon",
-    "moose", "moss", "moth", "mussel", "narwhal", "nebula", "nectar", "needle", "nest", "newt",
-    "nickel", "nimbus", "noodle", "nutmeg", "oasis", "oatmeal", "ocean", "olive", "onyx", "opal",
-    "orbit", "orchid", "oriole", "osprey", "otter", "oyster", "paddle", "panda", "papaya",
-    "parrot", "peach", "pebble", "pecan", "pelican", "pepper", "petal", "pigeon", "pine", "plum",
-    "pollen", "pony", "poppy", "prairie", "puffin", "pumpkin", "quartz", "quill", "quokka",
-    "rabbit", "radish", "raven", "reef", "ribbon", "ripple", "river", "robin", "rocket", "rudder",
-    "saffron", "sage", "salmon", "sandal", "sapling", "satin", "scarab", "seal", "sequoia",
-    "shadow", "sierra", "silver", "skylark", "snail", "sonnet", "sorrel", "sparrow", "spruce",
-    "squid", "stone", "summit", "sunset", "swan", "tabby", "taffy", "tango", "tapir", "teal",
-    "temple", "thistle", "thunder", "tiger", "timber", "toad", "topaz", "toucan", "trout", "tulip",
-    "tundra", "turtle", "umber", "unicorn", "urchin", "valley", "vanilla", "velvet", "violet",
-    "vole", "voyage", "walrus", "wasp", "water", "whale", "willow", "wind", "wombat", "wren",
-    "yarrow", "yodel", "yucca", "zebra", "zenith", "zephyr", "zinnia",
+    "acorn", "adder", "algae", "almond", "amber", "anchor", "anvil", "apricot", "aspen", "aster",
+    "attic", "baboon", "bacon", "badger", "bagel", "bamboo", "banjo", "barley", "basil", "beaver",
+    "beetle", "birch", "bison", "blaze", "blimp", "blossom", "bluff", "bobcat", "bonsai", "bottle",
+    "boulder", "bramble", "breeze", "brook", "buckle", "buffalo", "bunny", "buzzard", "cabin",
+    "cactus", "cairn", "canyon", "carrot", "castle", "cavern", "cedar", "cello", "chalk", "chimp",
+    "chowder", "cider", "cinder", "cliff", "clover", "coast", "cobalt", "colt", "condor", "copper",
+    "coral", "cotton", "cougar", "cove", "cowboy", "crane", "crest", "cricket", "crocus", "cuckoo",
+    "cupcake", "daisy", "dancer", "denim", "diamond", "dingo", "dodo", "dolphin", "domino",
+    "donkey", "dragon", "drum", "dune", "dusk", "eagle", "eclipse", "egret", "elbow", "elder",
+    "ember", "ermine", "falcon", "fawn", "feather", "fennel", "ferret", "fiddle", "finch", "fjord",
+    "flan", "flint", "flute", "forest", "fossil", "frost", "fudge", "galaxy", "gannet", "garnet",
+    "gazelle", "gecko", "geode", "gerbil", "geyser", "giant", "gibbon", "ginger", "giraffe",
+    "glacier", "glider", "globe", "goat", "goblet", "gold", "gong", "goose", "gopher", "gourd",
+    "grape", "guava", "guitar", "gull", "gumbo", "guppy", "gust", "hammock", "harbor", "hawk",
+    "hazel", "hedge", "helmet", "heron", "hickory", "hill", "hippo", "holly", "honey", "hornet",
+    "hound", "husky", "ibex", "ibis", "iceberg", "igloo", "indigo", "ingot", "iris", "iron",
+    "island", "ivory", "jackal", "jade", "jaguar", "jasmine", "jelly", "jerky", "jester", "jigsaw",
+    "journey", "juniper", "kale", "kayak", "kazoo", "kelp", "kettle", "kimchi", "kiosk", "kite",
+    "kiwi", "koala", "kraken", "krill", "lagoon", "lake", "lamb", "lantern", "lapis", "lark",
+    "lasso", "laurel", "lava", "ledge", "lemon", "lentil", "leopard", "lily", "lime", "linen",
+    "lion", "lizard", "lobster", "locket", "lodge", "lotus", "magpie", "mammoth", "mango", "maple",
+    "marble", "meadow", "meerkat", "melon", "merlin", "mesa", "meteor", "mint", "mitten", "mochi",
+    "mole", "monsoon", "moose", "moss", "moth", "mound", "muffin", "nacho", "napkin", "narwhal",
+    "nebula", "nectar", "needle", "nest", "nettle", "newt", "nickel", "nimbus", "nomad", "noodle",
+    "nutmeg", "oasis", "oatmeal", "ocean", "okra", "olive", "onion", "onyx", "opal", "orbit",
+    "orchid", "organ", "oriole", "osprey", "ostrich", "otter", "oyster", "paddle", "palace",
+    "papaya", "parrot", "pastry", "peach", "pebble", "pecan", "pelican", "penguin", "pepper",
+    "perch", "pesto", "pigeon", "pike", "pine", "pirate", "pixie", "plover", "plum", "pocket",
+    "pollen", "pony", "poodle", "poppy", "possum", "prairie", "pretzel", "prism", "puffin",
+    "pulsar", "pumpkin", "puzzle", "quartz", "quill", "quokka", "rabbit", "radish", "rainbow",
+    "ramen", "ranger", "rapids", "rattle", "raven", "redwood", "reef", "rhino", "ribbon", "ridge",
+    "ripple", "river", "robin", "rocket", "rook", "rover", "rudder", "saddle", "saffron", "sage",
+    "sailor", "salmon", "sandal", "sapling", "satin", "scarab", "seal", "shadow", "shield",
+    "shore", "shrew", "sickle", "sierra", "silver", "skate", "skunk", "skylark", "slate", "sleet",
+    "sloth", "snail", "snipe", "sorrel", "sparrow", "spear", "spire", "sponge", "spruce", "squid",
+    "statue", "stone", "summit", "sunset", "sushi", "swan", "sword", "taco", "taffy", "tango",
+    "tapir", "tassel", "tavern", "teal", "temple", "thistle", "thorn", "thunder", "tiger",
+    "timber", "tofu", "topaz", "tram", "trifle", "trout", "tuba", "tulip", "tundra", "turtle",
+    "typhoon", "unicorn", "urchin", "valley", "velvet", "viking", "villa", "vine", "violet",
+    "vixen", "vortex", "voyage", "waffle", "walrus", "wasp", "water", "weasel", "whale", "willow",
+    "wolf", "wombat", "yarrow", "yeti", "yodel", "yucca", "zebra", "zephyr", "zest", "zipper",
 ];
 
 /// A word `taken` says no live pane is called, chosen with the machine's entropy, and one
@@ -102,8 +114,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn there_are_a_few_hundred_plain_short_words() {
-        assert!(CALLSIGNS.len() >= 250, "{} words", CALLSIGNS.len());
+    fn there_are_four_hundred_plain_short_words() {
+        assert_eq!(CALLSIGNS.len(), 400);
         for word in CALLSIGNS {
             assert!((4..=7).contains(&word.len()), "{word} is not four to seven letters");
             assert!(word.bytes().all(|byte| byte.is_ascii_lowercase()), "{word} is not plain");
@@ -128,6 +140,15 @@ mod tests {
             "ruby",
         ];
         for word in NOT {
+            assert!(!CALLSIGNS.contains(word), "{word} is in the list");
+        }
+    }
+
+    #[test]
+    fn no_word_names_a_model_a_ui_noun_or_one_speech_to_text_mishears() {
+        const PRUNED: &[&str] =
+            &["sonnet", "llama", "tabby", "engine", "button", "field", "bell", "mirror", "wren"];
+        for word in PRUNED {
             assert!(!CALLSIGNS.contains(word), "{word} is in the list");
         }
     }
