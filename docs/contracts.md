@@ -1451,9 +1451,9 @@ workstation's, and never cross a link. Any other daemon refuses them `unsupporte
 refuses them from another machine's daemon, so nothing on an SSH machine can open a port on the
 workstation through them. They take `operation`, `await` and `give_up_after` and no guards. None
 requires an operation, since a repeated `add` of a fixed `listen` or a repeated `open` finds the
-first one's forward; an `add` with `listen = 0` makes another each time unless an operation names it. An
-unknown machine or forward is refused `invalid`, and a machine whose SSH link is down ends
-`gave_up` with `unreachable`. `open` asks the daemon that runs the pane which ports its processes
+first one's forward; an `add` with `listen = 0` makes another each time unless an operation names
+it. An unknown machine or forward is refused `invalid`, and a machine whose SSH link is down, or a
+forward still reconnecting, ends `gave_up` with `unreachable`. `open` asks the daemon that runs the pane which ports its processes
 listen on. It is refused `cannot` when there is none or not the one named, and `invalid` when there
 are several and `port` names none. Its forward belongs to the pane, and a window removes it once the
 pane has closed. `zeno.forward.list(machine)` is a read, which returns nil and `unsupported` where

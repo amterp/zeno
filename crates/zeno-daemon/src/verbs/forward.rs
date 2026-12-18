@@ -153,21 +153,29 @@ fn open(shared: &Shared, pane: &str, port: Option<u16>) -> Result<Ending, Ending
     };
     let (entry, ending) = made(shared, spec)?;
     // A window removes a pane's forwards as it closes, and one still being made then was not
-    // among them.
-    let closed =
-        shared.api.linked.named(&machine).is_some() && shared.api.linked.holding(pane).is_none();
-    if closed {
-        if !ending.already {
-            asked(shared, Action::Remove(entry.id));
-        }
+    // among them. The pane's own daemon is asked, since what is known of its panes here may be
+    // behind it.
+    if !ending.already
+        && matches!(crate::messages::pane_ports(shared, &machine, pane), Err((Reason::NoPane, _)))
+    {
+        asked(shared, Action::Remove(entry.id));
         return Err(Ending::refused(Reason::NoPane));
     }
-    let Some(bound) = entry.bound.as_ref().and_then(|bound| bound.address.as_ref()) else {
-        return Err(explained(Reason::Cannot, "the forward has no port on this machine"));
-    };
-    let url = Some(url(bound));
+    let url = Some(reached(&entry)?);
     let row = described(entry);
     Ok(ending.with(Detail::Forwarded { id: row.id, listen: row.listen, url }))
+}
+
+/// The URL `entry` is reached at, while its SSH link carries it.
+fn reached(entry: &proto::ForwardEntry) -> Result<String, Ending> {
+    if !entry.active {
+        let message = format!("the forward is reconnecting: {}", entry.detail);
+        return Err(Ending::gave_up(Reason::Unreachable).with(Detail::Explanation { message }));
+    }
+    let bound = entry.bound.as_ref().and_then(|bound| bound.address.as_ref());
+    bound
+        .map(url)
+        .ok_or_else(|| explained(Reason::Cannot, "the forward has no port on this machine"))
 }
 
 /// The forward for `spec` with an ending that says whether it was there already.
@@ -309,6 +317,15 @@ mod tests {
         assert_eq!(chosen(&several, None).unwrap_err().reason, Some(Reason::Invalid));
         assert_eq!(chosen(&several, Some(5000)).unwrap_err().reason, Some(Reason::Cannot));
         assert_eq!(chosen(&[], None).unwrap_err().reason, Some(Reason::Cannot));
+    }
+
+    #[test]
+    fn a_forward_waiting_for_its_link_gives_no_url() {
+        let bound = proto::ForwardEndpoint { address: Some(Address::Port(8080)) };
+        let up = proto::ForwardEntry { bound: Some(bound), active: true, ..Default::default() };
+        assert_eq!(reached(&up), Ok("http://127.0.0.1:8080/".to_string()));
+        let down = reached(&proto::ForwardEntry { active: false, ..up }).unwrap_err();
+        assert_eq!(down.reason, Some(Reason::Unreachable));
     }
 
     #[test]

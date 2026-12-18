@@ -168,6 +168,25 @@ fn opening_a_linked_panes_port_forwards_it_once_for_that_pane() {
     assert_eq!(again["url"], opened["url"]);
 }
 
+/// A window that saw the pane close before the forward was in the list found none to remove.
+#[test]
+fn a_pane_that_closes_while_its_port_is_being_forwarded_leaves_no_forward() {
+    let (ssh, mut control) = linked(&[]);
+    a_server(&ssh.far, "server", 1);
+    until_seen(&ssh.near, "server");
+    let (hold, holding) = (ssh.log.with_extension("hold"), ssh.log.with_extension("holding"));
+    std::fs::write(&hold, "").unwrap();
+    let opened = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| open(&mut ssh.near.connect(), "server", ""));
+        until("the forward to be under way", || holding.exists(), ());
+        expect(&mut ssh.far.connect(), close_request("server"), proto::Outcome::Done);
+        std::fs::remove_file(&hold).unwrap();
+        opening.join().unwrap()
+    });
+    assert_eq!(how(&opened), ("refused", "no_pane"), "{opened}");
+    assert!(listed(&mut control).is_empty());
+}
+
 #[test]
 fn a_port_of_a_pane_on_this_machine_is_reached_with_no_forward() {
     let (ssh, mut control) = linked(&[]);

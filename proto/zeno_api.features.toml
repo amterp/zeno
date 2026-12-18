@@ -280,6 +280,7 @@ entry = "workspace.change.msg_open"
 field = "zeno.api.WorkspaceRequest.Change.msg_close"
 minor = 15
 entry = "workspace.change.msg_close"
+<<<<<<< HEAD
 
 [[fields]]
 field = "zeno.api.ReopenablePane.callsign"
@@ -330,3 +331,13 @@ entry = "pane.reopenable"
 field = "zeno.api.Answer.adopted"
 minor = 15
 entry = "pane.adopt"
+
+[[fields]]
+field = "zeno.api.Answer.forwarded"
+minor = 15
+entry = "forward.add"
+
+[[fields]]
+field = "zeno.api.Answer.forwards"
+minor = 15
+entry = "forward.list"

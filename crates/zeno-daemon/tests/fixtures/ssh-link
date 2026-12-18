@@ -20,7 +20,13 @@ case "$operation" in
             rm -f "$ctl"
         fi
         exit 0 ;;
-    forward) test -f "$ctl" && ln -s "$far" "$near"; exit ;;
+    forward)
+        # A test that makes this file holds a forward while it is being made, until it is gone.
+        if [ -e "$ZENO_TEST_SSH_LOG.hold" ]; then
+            : > "$ZENO_TEST_SSH_LOG.holding"
+            while [ -e "$ZENO_TEST_SSH_LOG.hold" ]; do sleep 0.02; done
+        fi
+        test -f "$ctl" && ln -s "$far" "$near"; exit ;;
     cancel) test -h "$near" && test "$(readlink "$near")" = "$far" && rm -f "$near"; exit ;;
 esac
 

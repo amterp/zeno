@@ -17,7 +17,7 @@ use crate::api_linked::LogsOnFailure;
 use crate::plugins::saved_when;
 
 pub(crate) struct Ssh {
-    log: PathBuf,
+    pub(crate) log: PathBuf,
     pub(crate) near: Daemon,
     pub(crate) far: Daemon,
 }
