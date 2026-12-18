@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "zeno-msg-post-as",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797573353822,
+  "creator": "Alexander Terp",
+  "description": "Running 'zeno msg post --as NAME' once from an agent pane rebinds that session to NAME for subsequent plain 'zeno msg post' commands (causing refusals like 'NAME is not in group') and routes messages addressed to NAME to that pane. Expected: --as should apply only to that single invocation. Workaround: pass --as \"$ZENO_PANE\". Discovered during Wave 3 Slot 4 tour work.",
+  "id": "a_3JNbhqCGv",
+  "position": "b49",
+  "provenance": "ai-proposed",
+  "title": "zeno msg post --as NAME permanently rebinds a pane session's message identity",
+  "type": "bug",
+  "updated_at_millis": 1797573353822,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797573353822}
+  ]
+}
