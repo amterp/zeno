@@ -1560,6 +1560,7 @@ end)
 | Call | |
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
+| `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, parent)` | Change a pane. |
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
@@ -1578,7 +1579,7 @@ end)
 | `t.canvas_events()` | Read the canvas events the plugin emitted, in order. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered`. |
-| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
+| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |

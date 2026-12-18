@@ -439,8 +439,8 @@ conversation:
 | `zeno.post{...}` | Posts a message as `@zeno`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `zeno.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
 
-The rest make a pane or a canvas, or set something about a pane. Each takes the pane as a record,
-an id or a callsign:
+The rest type into a pane, make a pane or a canvas, or set something about a pane. Each takes the
+pane as a record, an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
@@ -455,6 +455,7 @@ an id or a callsign:
 | `zeno.pane.mark_seen(pane, {...})` | Marks its finish seen. | |
 | `zeno.pane.hide(pane, {...})`, `zeno.pane.show(pane, {...})` | Hides it in a tab of its own with its agent running, and shows that tab again. | |
 | `zeno.pane.restart(pane, {...})` | Ends its agent and starts it again in its session. | `env` |
+| `zeno.pane.send(pane, {...})` | Types text, then keys, then Return, into any terminal pane at once. | `text`, `keys`, `enter`, `append`, `confirm`, `force` |
 | `zeno.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `title`, `name`, `beside`, `side`, `ratio` |
 | `zeno.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `title` |
 
@@ -477,6 +478,48 @@ image or URL canvas, though `zeno.canvas.read` reads one, with `kind` `"image"` 
 With `beside` the
 canvas splits that pane, to the right unless `side` says otherwise, and without it the canvas gets
 a tab of its own.
+
+Use `pane:type` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
+never types over a draft or into a dialog. Use `zeno.pane.send` for everything else: a command in a
+plain shell, an answer to a dialog, or a key such as `esc`. It types at once, whatever the pane is
+doing:
+
+    zeno.pane.send(shell, { text = "make test", enter = true })
+    zeno.pane.send(agent, { keys = { "down", "down" }, enter = true, confirm = true })
+
+`confirm` reads the pane back, and the intent ends `done` only once the text shows or, for keys
+alone, the pane changes. A send that was typed and could not be confirmed ends `unknown` with
+`interrupted`. Read the pane before sending again, because the first send may have worked.
+
+`zeno.pane.read(pane, opts)` returns a terminal pane's text, on this machine or a linked one. It is
+a read, so it takes no operation and no guards. Give it at most one way of choosing rows:
+
+| Options | Reads |
+|---|---|
+| none | the newest page, up to 4 MiB |
+| `rows = 20`, or `newest = 20` | the newest 20 rows |
+| `from = 400`, with an optional `count = 50` | rows by number, from 400 |
+| `turn = true` | what the pane's agent printed since it last went to work |
+| `find = "error:"` | the number of each row where this text starts, ignoring ASCII case |
+
+A page is `{ text, first_row, rows, oldest_row, end_row, turn_row, turn_moved }`, and `find` returns
+`{ rows, alternate }`. A row keeps its number as older rows are trimmed, so a found row can be read
+with `from`:
+
+    local found, why = zeno.pane.read(pane, { find = "error:" })
+    if not found then return "not read: " .. why end
+    if #found.rows > 0 then
+      local page = zeno.pane.read(pane, { from = found.rows[#found.rows], count = 10 })
+    end
+
+When `alternate` is true the rows number a full-screen program's screen, which `from` reads only
+while that screen is showing.
+
+A failed read returns nil and a reason: `no_pane`, `invalid` for a pane with no terminal, `cannot`,
+`unreachable` when the machine's link is down or does not answer within 2 seconds, or
+`peer_too_old`. `cannot` means that no turn has started, a search matched too much, or the result
+does not fit the plugin's memory; ask for fewer rows. In a test, `t.pane_text` sets what a read
+finds.
 
 `zeno.canvas.read(pane)` returns a canvas's document as it was last written: `revision`, `kind`,
 `body`, `title`, and `image_type` for an image. It is a read, so it takes no operation and no

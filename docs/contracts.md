@@ -393,6 +393,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | compact | `pane:compact{...}` | `pane.compact` | `zeno pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
 | type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
+| send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the pane's terminal has the input, or with `confirm` the pane shows it |
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
@@ -415,9 +416,15 @@ commands for the verbs after `ring` take no `operation` and no guards either. Ea
 once, and setting a pane's name, color or mark twice does no harm.
 
 These are all the ways a plugin acts on a pane or a conversation. The API has more requests, which
-section 6 lists. `pane.send`, which types at once without waiting for a ready prompt, stays an API
-request and a CLI verb and is not offered to plugins: a plugin that types into an agent waits for
-its prompt.
+section 6 lists.
+
+`type` and `send` both type into a pane. `type` is for giving an agent a line: it waits until the
+agent is idle at an empty prompt, and refuses a pane with no agent. `send` types at once into any
+terminal pane, so it reaches a plain shell, a dialog or a menu, and takes keys as well as text. It
+refuses text `not_ready` while an agent's prompt holds a draft, unless `append` is set. A send that
+was typed and could not be confirmed ends `unknown` with `interrupted`, never `refused`: a refused
+operation may be tried again, which would type the text twice. For a program, `pane.send` is the
+request it was before a plugin could call it, as for `new` above.
 
 What replaces today's nine intents:
 
@@ -442,6 +449,10 @@ unnamed call is a new use each time, and would make a second pane after a reload
 | compact, clear | `then_prompt` | a prompt typed once the new context is ready |
 | type | `text` | the line |
 | type | `turn_by` | what the turn this line starts is attributed to (3.2): `message`, the default, or `chore`, a line nobody waits on an answer to |
+| send | `text`, `keys`, `enter` | what to type, in that order: text, keys named as a keybinding is (`esc`, `ctrl+c`), then Return |
+| send | `append` | adds the text to a draft the agent's prompt holds |
+| send | `confirm` | reads the pane back, and ends `done` only once the text shows or, for keys alone, the pane changes |
+| send | `force` | sends a line longer than the pane's terminal takes, which is otherwise refused `invalid` |
 | close | `with_parent` | the pane closes as part of its parent's closing, so reopening the parent reopens it. Refused `busy` unless the pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it. The daemon checks that under the lock it closes with, whatever `expect` says |
 | post | `to` | a participant name or the id of a pane this daemon can see, or a list of them |
 | post | `group` | the group to post in |
@@ -1302,6 +1313,15 @@ image's `image_type`. A read of a canvas on another machine uses a short bounded
 read: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is
 down or times out, and `peer_too_old` when the machine's daemon is too old to serve it.
 
+`zeno.pane.read(pane, opts)` is a read in the same way, and returns the text of a terminal pane on
+this machine or a linked one, under the same 2 second limit for a linked one. With no options it
+returns the newest page, up to 4 MiB. `rows` (or `newest`) asks for that many of the newest rows,
+`from` with an optional `count` for rows by number, `turn = true` for what the agent printed since it
+last went to work, and `find` for the rows where a literal text starts. A call gives one of these,
+and one that gives two raises an error. Its reasons are `no_pane`, `invalid` for a pane with no
+terminal, `cannot` when no turn has started, a search matches too much or the result does not fit
+the plugin's memory, `unreachable` and `peer_too_old`.
+
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's
@@ -1586,7 +1606,8 @@ watches together, 1024 timers, 64 actions and 32 commands; a record of 16 KiB, 2
 Intents: 256 in flight for each plugin, counted once by the plugin's own daemon, those carried to
 another machine included, as today, and a daemon carrying out another daemon's verb counts nothing
 for it; 20 a second with bursts of 40; and 4 a minute of compact, clear and type
-together for each plugin and pane. Plugins do not share that last limit. What bounds them together
+together for each plugin and pane. `send` counts toward the first two and not the last, since
+answering a menu takes several. Plugins do not share that last limit. What bounds them together
 is the queue's own rule of one compaction and one line for a pane (4.3). A call past a limit
 returns an intent that ends `refused` with `queue_full` or `rate_limited`. Today one of those
 returns `nil` and the other returns an id.
