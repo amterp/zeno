@@ -240,7 +240,10 @@ lost its result. The header's "Operation ids" has the rest.
 Types into a pane as `zeno pane send` does: the text, then each key as a keystroke a dialog or
 menu reads, then Return if asked. Text sent to an agent whose prompt already holds a draft is
 refused unless the request asks to append, since the next Return would submit both. A key the
-daemon cannot read, or a send of nothing, is refused INVALID before anything is typed.
+daemon cannot read, or a send of nothing, is refused INVALID before anything is typed. Text with a
+line longer than the pane's terminal takes is refused too, and since 0.15 `force` sends it anyway;
+test for `pane.send.force` in `features.options`. A linked daemon older than 0.15 ignores `force`
+and still refuses the text.
 
 With `confirm`, the daemon reads the pane back: DONE once the text shows more often than it did,
 REFUSED when the pane shows it was not taken, and UNKNOWN when the pane changed without showing it

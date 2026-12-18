@@ -261,19 +261,7 @@ fn sent(send: &input_event::Send) -> Option<Input> {
     }
 }
 
-/// Checks canonical input and queues it, or says why nothing was typed.
-pub(crate) fn typed(shared: &Shared, pane: &str, input: Input, text: &str) -> Result<(), String> {
-    let io = shared.lock().pane_io(pane).map_err(|refused| {
-        if refused.outcome == proto::Outcome::NotThere {
-            format!("pane {pane} closed; nothing was sent")
-        } else {
-            refused.reason
-        }
-    })?;
-    check_canonical_send(pane, &io, text)?;
-    typed_into(shared, pane, &io, input)
-}
-
+/// Says why `text` is refused: a line of it is longer than the pane's terminal takes.
 pub(crate) fn check_canonical_send(pane: &str, io: &PaneIo, text: &str) -> Result<(), String> {
     if text.is_empty() {
         return Ok(());

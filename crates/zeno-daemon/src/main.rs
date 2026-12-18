@@ -59,6 +59,7 @@ mod screen;
 mod scrollback;
 mod scrollback_compression;
 mod scrollback_save;
+mod sending;
 mod server;
 mod session;
 mod session_name;

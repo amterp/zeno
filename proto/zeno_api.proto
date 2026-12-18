@@ -1096,7 +1096,8 @@ message MadePane {
 message SendToPane {
   // The pane's id.
   string pane = 1;
-  // A line exceeding the receiving terminal's canonical input limit refuses the entire send.
+  // A line exceeding the receiving terminal's canonical input limit refuses the entire send,
+  // unless `force` is set.
   string text = 2;
   // Keys pressed after the text as keystrokes rather than pasted, so a dialog or menu reads
   // them, each named as a keybinding in Zeno's config is: "down", "esc", "shift+tab",
@@ -1114,6 +1115,9 @@ message SendToPane {
   // whether the text arrived, not whether it was submitted. Without it, DONE means the daemon
   // handed the send to the pane's terminal.
   bool confirm = 6;
+  // Since 0.15. Send the text even when a line of it exceeds the receiving terminal's canonical
+  // input limit, which may then lose the line.
+  bool force = 7;
 }
 
 // Closing a pane, which ends whatever runs in it. Its DONE carries ClosedPane when the pane can

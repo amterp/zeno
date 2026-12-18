@@ -164,6 +164,14 @@ fn a_confirmed_api_send_checks_canonical_input_before_it_can_echo() {
     let fits = format!("{}fits", "x".repeat(limit_bytes - 5));
     let accepted = api.ask(send("p1", &fits, true));
     assert_eq!(accepted.outcome(), api::Outcome::Done, "{accepted:?}");
+
+    let forced = api.ask(on_pane(Pane::Send(api::SendToPane {
+        pane: "p1".to_string(),
+        text: oversized,
+        force: true,
+        ..api::SendToPane::default()
+    })));
+    assert_eq!(forced.outcome(), api::Outcome::Done, "{forced:?}");
 }
 
 /// A close made on one connection is heard on another as nobody's request of its own.

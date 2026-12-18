@@ -227,3 +227,8 @@ entry = "api.read_pane.matches"
 field = "zeno.api.Answer.canvas_screenshot"
 minor = 14
 entry = "pane.screenshot_canvas"
+
+[[options]]
+field = "zeno.api.SendToPane.force"
+minor = 15
+entry = "pane.send.force"

@@ -436,6 +436,23 @@ pub fn when_idle_conflict(keys: usize, append: bool, confirm: bool) -> Option<St
     ))
 }
 
+/// What a send does before it types: refuses when the prompt of the pane's agent holds something
+/// and `append` was not asked for, and otherwise reads what the pane shows, when the send will be
+/// read back. `prompt` and `read` are [`send`]'s.
+pub fn before_sending(
+    pane: &str,
+    text: &str,
+    append: bool,
+    readback: Readback,
+    prompt: impl Fn() -> Option<String>,
+    read: impl FnOnce(u32) -> Result<String, String>,
+) -> Result<Option<String>, String> {
+    if checks_prompt(text, append) {
+        into_held_prompt(pane, prompt().as_deref())?;
+    }
+    Ok(readback.before(read))
+}
+
 /// Types `text` into `pane` as a send does from every caller that is not a window: refused
 /// before anything is typed when the prompt of the pane's agent holds something and `append`
 /// was not asked for, then typed, then read back when sending keys or asked to confirm.
@@ -453,10 +470,8 @@ pub fn send(
     mut read: impl FnMut(u32) -> Result<String, String>,
     typed: impl FnOnce() -> Result<(), Unconfirmed>,
 ) -> Result<(), Unconfirmed> {
-    if checks_prompt(text, append) {
-        into_held_prompt(pane, prompt().as_deref()).map_err(Unconfirmed::Refused)?;
-    }
-    let before = readback.before(&mut read);
+    let before = before_sending(pane, text, append, readback, &prompt, &mut read)
+        .map_err(Unconfirmed::Refused)?;
     typed()?;
     before.map_or(Ok(()), |before| after_sending(readback, pane, text, &before, read, prompt))
 }

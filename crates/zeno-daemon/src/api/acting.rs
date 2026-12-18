@@ -4,11 +4,12 @@
 
 use proto::pane_request;
 use zeno_api as api;
-use zeno_core::pane_text::{self, Unconfirmed};
+use zeno_core::pane_text::Unconfirmed;
 use zeno_daemon_proto as proto;
 
 use super::{Caller, refused};
 use crate::api::Cause;
+use crate::sending::{self, Unsent};
 use crate::session::{Handled, Reply, Shared};
 
 pub(super) fn send(shared: &Shared, caller: &Caller, correlation: String, asked: &api::SendToPane) {
@@ -71,59 +72,26 @@ pub(super) fn restart(
     answer_after(shared, caller, answer);
 }
 
-/// Types the send, confirming it when asked, by the sequence `zeno pane send` follows with no
-/// window: the reads and the typing are this daemon's own.
+/// Types the send, and confirms it when asked.
 fn sent(shared: &Shared, correlation: String, asked: &api::SendToPane) -> api::Answer {
-    let pane = asked.pane.as_str();
-    if asked.text.is_empty() && asked.keys.is_empty() && !asked.enter {
-        let reason = "a send needs text, keys or Return; nothing was sent";
-        return refused(correlation, api::Refusal::Invalid, reason);
+    match sending::begin(shared, asked, || Ok(())) {
+        Ok(typed) => sent_answer(correlation, typed.finish(shared)),
+        Err(unsent) => unsent_answer(correlation, unsent),
     }
-    let send = proto::input_event::Send {
-        text: asked.text.clone(),
-        keys: asked.keys.clone(),
-        enter: asked.enter,
-    };
-    let input = match crate::input::sent_input(&send) {
-        Ok(input) => input,
-        Err(refusal) => {
-            let reason = format!("{refusal}; nothing was sent");
-            return refused(correlation, api::Refusal::Invalid, reason);
+}
+
+fn unsent_answer(correlation: String, unsent: Unsent) -> api::Answer {
+    let (kind, why) = match unsent {
+        Unsent::NoPane(why) => (api::Refusal::NotFound, why),
+        Unsent::Invalid(why) => (api::Refusal::Invalid, why),
+        Unsent::LineTooLong(why) | Unsent::PromptHeld(why) | Unsent::Cannot(why) => {
+            (api::Refusal::Unspecified, why)
+        }
+        Unsent::Guard(word) => {
+            (api::Refusal::Unspecified, format!("the guard `{word}` failed; nothing was sent"))
         }
     };
-    if let Err(rejected) = shared.lock().pane_io(pane) {
-        let kind = if rejected.outcome == proto::Outcome::NotThere {
-            api::Refusal::NotFound
-        } else {
-            api::Refusal::Invalid
-        };
-        return refused(correlation, kind, format!("{}; nothing was sent", rejected.reason));
-    }
-    let read_page = |read: pane_request::Read| {
-        let reading = shared.lock().reading(&read).ok()?;
-        reading.page()
-    };
-    let prompt = || {
-        let read = pane_request::Read {
-            pane: pane.to_string(),
-            last: 1,
-            prompt: true,
-            ..Default::default()
-        };
-        read_page(read)?.prompt
-    };
-    // The pane's last `rows` rows, or as many as a page holds for zero, as the CLI reads them.
-    let read = |rows: u32| {
-        let last = if rows == 0 { u32::MAX } else { rows };
-        let read = pane_request::Read { pane: pane.to_string(), last, ..Default::default() };
-        let text = read_page(read).ok_or_else(|| format!("pane {pane} closed"))?.text;
-        Ok(pane_text::PaneText { text, ..Default::default() }.tail(rows).text)
-    };
-    let typed =
-        || crate::input::typed(shared, pane, input, &asked.text).map_err(Unconfirmed::Refused);
-    let readback = pane_text::Readback::for_send(asked.confirm, asked.keys.len(), asked.enter);
-    let outcome = pane_text::send(pane, &asked.text, asked.append, readback, prompt, read, typed);
-    sent_answer(correlation, outcome)
+    refused(correlation, kind, why)
 }
 
 fn sent_answer(correlation: String, outcome: Result<(), Unconfirmed>) -> api::Answer {

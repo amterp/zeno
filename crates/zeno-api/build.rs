@@ -30,8 +30,12 @@ fn main() {
             "#[expect(clippy::large_enum_variant, reason = \"a request is never queued\")]",
         );
     }
-    for name in [".zeno.api.Pane", ".zeno.api.PaneCan", ".zeno.api.WorkspaceSnapshot.Presentation"]
-    {
+    for name in [
+        ".zeno.api.Pane",
+        ".zeno.api.PaneCan",
+        ".zeno.api.WorkspaceSnapshot.Presentation",
+        ".zeno.api.SendToPane",
+    ] {
         config.message_attribute(
             name,
             "#[expect(clippy::struct_excessive_bools, reason = \"each field is independent\")]",
