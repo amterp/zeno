@@ -1702,6 +1702,9 @@ public final class SidebarView: NSView {
   static let draggedTab = NSPasteboard.PasteboardType("dev.zeno.tab")
 
   private let table = SidebarTable()
+  var selectionHighlightStyle: NSTableView.SelectionHighlightStyle {
+    table.selectionHighlightStyle
+  }
   private let strip = NeedsYouStripView()
   private let scroll = SidebarScrollView()
   private let problemsView = ProblemsView()
@@ -1733,7 +1736,9 @@ public final class SidebarView: NSView {
     // No gap between rows: the tab on screen's raised panel is drawn a row at a time and has to
     // read as one rectangle.
     table.intercellSpacing = .zero
-    table.selectionHighlightStyle = .regular
+    // A row draws its own inset card for the pane being typed into. AppKit's highlight would be a
+    // second, full-width one behind it, left grey because the table never takes the keyboard.
+    table.selectionHighlightStyle = .none
     table.backgroundColor = .clear
     table.dataSource = self
     table.delegate = self

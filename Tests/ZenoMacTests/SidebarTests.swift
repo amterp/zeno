@@ -3352,3 +3352,9 @@ private func tableView(in view: NSView) -> NSTableView? {
   if let table = view as? NSTableView { return table }
   return view.subviews.lazy.compactMap { tableView(in: $0) }.first
 }
+
+@Test("the agent list draws no selection of AppKit's behind a row's own card")
+@MainActor func theListDrawsNoSystemSelection() {
+  #expect(
+    SidebarView(frame: .zero).selectionHighlightStyle == NSTableView.SelectionHighlightStyle.none)
+}
