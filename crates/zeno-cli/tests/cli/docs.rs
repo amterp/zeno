@@ -193,3 +193,88 @@ fn the_plugin_and_all_topics_include_the_generated_lua_reference() {
     let all = printed(&["docs", "all"]).expect("all docs print");
     assert_eq!(all.matches(&plugins).count(), 1);
 }
+
+/// What `zeno-daemon session-start` tells every agent that starts in a pane. It names verbs and
+/// flags outright, as the skill may not, because it ships inside the build it describes; this
+/// holds it to that build, so a renamed verb or flag fails here rather than in every session.
+#[test]
+fn every_command_the_session_start_text_names_is_one_this_zeno_has() {
+    let path = conformance::repo_root().join("crates/zeno-daemon/src/session_start.md");
+    let text = std::fs::read_to_string(&path).expect("the session-start text is in the repo");
+    let grammar = args::grammar();
+    let mut checked = 0;
+    for span in text.split('`').skip(1).step_by(2) {
+        let Some(rest) = span.strip_prefix("zeno ") else { continue };
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        if words.first() == Some(&"docs") {
+            if let Some(topic) = words.get(1) {
+                assert!(docs::topic(topic).is_some(), "`{span}` names no topic");
+            }
+            checked += 1;
+            continue;
+        }
+        let mut command = &grammar;
+        let mut depth = 0;
+        for word in &words {
+            match command.find_subcommand(word) {
+                Some(sub) => {
+                    command = sub;
+                    depth += 1;
+                }
+                None => break,
+            }
+        }
+        if depth == 0 {
+            built_in_plugin_declares(&words, span);
+            checked += 1;
+            continue;
+        }
+        if let Some(next) = words.get(depth) {
+            let literal = !next.starts_with(['-', '<', '@']);
+            assert!(
+                !(literal && command.has_subcommands()),
+                "`{span}`: `zeno {}` has no subcommand `{next}`",
+                command.get_name()
+            );
+        }
+        for flag in words.iter().filter_map(|word| word.strip_prefix("--")) {
+            let known = command
+                .get_arguments()
+                .chain(grammar.get_arguments())
+                .any(|argument| argument.get_long() == Some(flag));
+            assert!(
+                known,
+                "`{span}` gives `--{flag}`, which `zeno {}` does not take",
+                command.get_name()
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 10, "only {checked} commands were found in {}", path.display());
+}
+
+/// A command a built-in Lua plugin declares, such as `zeno watch`, is not in the CLI's own
+/// grammar. Its declaration is read as text, which is enough to catch a verb or flag renamed in
+/// the plugin.
+fn built_in_plugin_declares(words: &[&str], span: &str) {
+    let command = words[0];
+    let path = conformance::repo_root().join(format!("plugins/{command}/init.lua"));
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("`{span}` names no command `zeno` or a built-in plugin has"));
+    assert!(
+        source.contains(&format!("zeno.command(\"{command}\"")),
+        "`{span}`: {} declares no `{command}` command",
+        path.display()
+    );
+    for word in &words[1..] {
+        let declared = match word.strip_prefix("--") {
+            Some(flag) => {
+                source.contains(&format!("[\"{flag}\"] ="))
+                    || source.contains(&format!(" {flag} ="))
+            }
+            None if word.starts_with('<') => true,
+            None => source.contains(&format!(" {word} = {{")),
+        };
+        assert!(declared, "`{span}`: {} declares no `{word}`", path.display());
+    }
+}

@@ -583,6 +583,18 @@ foreground holds its harness that long at most.
 A report naming an agent other than the pane's, and not a harness the pane's manifest extends, is
 refused whole. So is one from a process Zeno can tell is a nested agent: see below.
 
+### Telling the agent about Zeno: `zeno-daemon session-start`
+
+`"$ZENO_DAEMON" session-start` prints Markdown an agent starting in a Zeno pane should have in its
+context: the pane's callsign and id, and the `zeno` verbs worth reaching for, each with the
+`zeno docs` topic that covers it. A session-start hook hands it to the model, as plain stdout in
+Claude Code and Codex, or wrapped in `injectSteps` in Antigravity. It prints nothing and exits 0
+outside a pane (`$ZENO_PANE` unset) and when `ZENO_SESSION_START` is `0`, `off`, `false` or `no`,
+and dials no daemon. A daemon from before the subcommand refuses it on stderr, so run it as
+`"$ZENO_DAEMON" session-start 2>/dev/null || true` to keep that from failing the hook. Run it
+when a session starts, is cleared or is compacted, not when one resumes, since a resumed session
+already holds what its start was told.
+
 ## What a pane gives its programs
 
 Every program in a pane, and everything it starts, has these, set by the daemon and never

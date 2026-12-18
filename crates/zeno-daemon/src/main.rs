@@ -62,6 +62,7 @@ mod scrollback_save;
 mod server;
 mod session;
 mod session_name;
+mod session_start;
 mod settle;
 mod shell_integration;
 mod spawn;
@@ -120,7 +121,8 @@ const HANDED_OFF_FLUSH: Duration = Duration::from_secs(4);
 
 const USAGE: &str = "usage: zeno-daemon [--socket PATH] [--data DIR] [--extras DIR] [--launch TOKEN] [--no-scripts]\n       zeno-daemon report ...\n       \
     zeno-daemon delegate ...\n       \
-    zeno-daemon replace ...\n\n\
+    zeno-daemon replace ...\n       \
+    zeno-daemon session-start\n\n\
     Serves Zeno's panes on this machine. Without --socket, listens where this install's \
     daemon listens: $ZENO_HOME/daemon/<install>.sock. Its log and its saved tabs are beside \
     the socket, as <name>.log and <name>.state.json; ZENO_LOG=0 turns the log off. Without \
@@ -136,13 +138,15 @@ const USAGE: &str = "usage: zeno-daemon [--socket PATH] [--data DIR] [--extras D
     `zeno-daemon report --help` says how. `delegate` mints or revokes a delegated attachment \
     token (`ZENO_PANE_TOKEN`) for an out-of-process-group worker; `zeno-daemon delegate \
     --help` says how. `replace` hands a running daemon's panes to another \
-    daemon without ending any; `zeno-daemon replace --help` says how.";
+    daemon without ending any; `zeno-daemon replace --help` says how. `session-start` prints \
+    what a harness's session-start hook tells the agent in this pane about Zeno.";
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("report") => return report::run(std::env::args().skip(2)),
         Some("delegate") => return delegate::run(std::env::args().skip(2)),
         Some("replace") => return replace::run(std::env::args().skip(2)),
+        Some("session-start") => return session_start::run(std::env::args().skip(2)),
         Some("ssh") => return ssh::run(std::env::args().skip(2)),
         Some("exec-resume") => return program_resume::exec(std::env::args_os().skip(2)),
         Some("resume-shell") => return program_resume::shell(std::env::args_os().skip(2)),

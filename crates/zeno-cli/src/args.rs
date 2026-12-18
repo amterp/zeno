@@ -2634,7 +2634,7 @@ impl WithTab {
 }
 
 /// Every command and flag Zeno itself declares, as clap reads them.
-pub(crate) fn grammar() -> clap::Command {
+pub fn grammar() -> clap::Command {
     Cli::command()
 }
 
