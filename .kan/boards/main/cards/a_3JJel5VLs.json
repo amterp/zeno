@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "shell-add-layout-law",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797563938133,
+  "creator": "Alexander Terp",
+  "description": "Recent macOS UI regressions (`ffb1ca420`, `ee78051bf`, `2c5dedb00`, `fff56631d`, `d4a505366`) escaped `Tests/ZenoMacTests` because existing tests check targeted properties on isolated views rather than structural invariants across a composed `ZenoWindow`.\n\nAdd a small reusable layout oracle inside `Tests/ZenoMacTests` and run it over a matrix of composed window states (narrow and standard widths, sidebar shown and hidden, overlay and legacy scrollers, zoomed pane, active overlay cards) inside the existing fast, headless Swift suite - no new `./dev` tier and no pixel diffs.\n\nKeep the laws coarse and contractual so intentional visual tweaks do not churn tests, and avoid mirroring production layout math:\n- Containment: overlay rings, cards, and headers stay within their allowed container and window bounds.\n- Non-overlap: pane header controls and labels do not intersect each other or `windowControlArea` (traffic lights); sidebar rows stay clear of legacy scrollers.\n- Truncation: overflowing single-line `NSTextField` labels carry a truncating `NSParagraphStyle` or `lineBreakMode` rather than hard-clipping mid-glyph.\n- Retained-vs-fresh equivalence: running a push split/close animation with mid-animation focus or title updates, or rapid progress-text updates, settles to the same subview frames as building a fresh view tree for the same final state.\n\nProve the oracle catches at least one past regression (such as `ee78051bf` or `2c5dedb00`) against a deliberately injected fault before keeping it.",
+  "id": "a_3JJel5VLs",
+  "position": "b49",
+  "provenance": "approved",
+  "title": "shell: Add layout-law and retained-vs-fresh oracles to ZenoMacTests",
+  "type": "enhancement",
+  "updated_at_millis": 1797563938133,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797563938133}
+  ]
+}
