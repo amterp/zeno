@@ -6,7 +6,9 @@
 //! remembers that across a reconnect.
 //!
 //! A daemon names a pane in its overlays by the identity of the daemon holding it, which this
-//! app never chose, so each daemon is asked its identity before its overlays are followed.
+//! app never chose, so each daemon is asked its identity before its overlays are followed, and
+//! again at every connection after one ended: a daemon that went away took its identity with it
+//! (`overlays::detached`), and the one answering now may be its successor.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -41,6 +43,11 @@ struct Following {
     connection: Option<Arc<Connection>>,
     /// Whether the daemon was asked its identity and its overlays followed.
     overlays_followed: bool,
+    /// Which of the follower's connections this is, counted from its first. One ends each time
+    /// the daemon goes away.
+    connection_count: u64,
+    /// The connection the daemon was last asked its identity on.
+    asked_on: Option<u64>,
 }
 
 struct Link;
@@ -119,7 +126,13 @@ pub(super) fn starting(daemon: &DaemonId) -> OverlayNotify {
         let token = followed.next_token;
         followed.daemons.insert(
             daemon.clone(),
-            Following { token, connection: None, overlays_followed: false },
+            Following {
+                token,
+                connection: None,
+                overlays_followed: false,
+                connection_count: 0,
+                asked_on: None,
+            },
         );
         token
     };
@@ -140,34 +153,73 @@ fn current(followed: &Followed, daemon: &DaemonId, token: u64) -> bool {
 /// The follower of `daemon` started: reports and follows go over `connection`, and it follows
 /// as the foreground app if this app is in front.
 pub(super) fn started(daemon: &DaemonId, connection: &Arc<Connection>) {
-    let token = {
+    {
         let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
         let Some(following) = followed.daemons.get_mut(daemon) else { return };
         following.connection = Some(Arc::clone(connection));
-        following.token
-    };
+    }
     overlays::connect_unless_connected(Arc::new(Link));
+    ask_identity_unless_asked(daemon);
+}
+
+/// The follower of `daemon` has the daemon's state from its current connection: the daemon is
+/// asked its identity if it has not been on this connection.
+pub(super) fn connected(daemon: &DaemonId) {
+    ask_identity_unless_asked(daemon);
+}
+
+/// The follower of `daemon` lost its connection. The next one asks the daemon its identity again.
+pub(super) fn disconnected(daemon: &DaemonId) {
+    let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+    if let Some(following) = followed.daemons.get_mut(daemon) {
+        following.connection_count += 1;
+    }
+}
+
+fn ask_identity_unless_asked(daemon: &DaemonId) {
+    let (connection, asked) = {
+        let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
+        let Some(following) = followed.daemons.get_mut(daemon) else { return };
+        // Not started yet: starting asks.
+        let Some(connection) = following.connection.clone() else { return };
+        if following.asked_on == Some(following.connection_count) {
+            return;
+        }
+        following.asked_on = Some(following.connection_count);
+        (connection, Asked { token: following.token, on: following.connection_count })
+    };
     let daemon = daemon.clone();
-    let connection = Arc::clone(connection);
     let asking = thread::Builder::new()
         .name("overlay-identity".to_string())
-        .spawn(move || follow_once_identified(&daemon, token, &connection));
+        .spawn(move || follow_once_identified(&daemon, asked, &connection));
     if let Err(error) = asking {
         log::warn("overlay.identity.unasked", fields! { "error" => error.to_string() });
     }
 }
 
-/// Asks the daemon its identity once it first answers, then follows its overlays again. The
-/// client follows them on its own at every connection, so a card that arrived first and could
-/// not be checked against the identity arrives again, in the snapshot that follow starts. A
-/// daemon that does not say is still followed: a card naming one of its panes may then be
-/// refused, which the run log says.
-fn follow_once_identified(daemon: &DaemonId, token: u64, connection: &Connection) {
-    let identity = identity_of(daemon, token, connection);
+/// Which follower of a daemon asked it its identity, and on which of that follower's connections.
+#[derive(Clone, Copy)]
+struct Asked {
+    token: u64,
+    on: u64,
+}
+
+/// Asks the daemon its identity once it answers, then follows its overlays again. The client
+/// follows them on its own at every connection, so a card that arrived first and could not be
+/// checked against the identity arrives again, in the snapshot that follow starts. A daemon that
+/// does not say is still followed: a card naming one of its panes may then be refused, which the
+/// run log says.
+fn follow_once_identified(daemon: &DaemonId, asked: Asked, connection: &Connection) {
+    let identity = identity_of(daemon, asked.token, connection);
     let in_front = {
         let mut followed = poison::lock(&FOLLOWED, "followed-overlays");
         let in_front = followed.in_front;
-        let Some(following) = followed.daemons.get_mut(daemon).filter(|it| it.token == token)
+        // An answer from a connection that has since ended binds nothing: the daemon's cards
+        // went with it, and the connection after it asks again.
+        let Some(following) = followed
+            .daemons
+            .get_mut(daemon)
+            .filter(|it| it.token == asked.token && it.connection_count == asked.on)
         else {
             return;
         };

@@ -12,9 +12,9 @@ use zeno::proto::{
     OverlayCardEmphasis, OverlayCardView, OverlayLayer, OverlayLayout, OverlayMeasuredCard,
     OverlayPresentation, OverlayPresented, OverlayRect, OverlayResponse, OverlayTarget,
     OverlayTargetGeometry, OverlayTargetRole, OverlayVisibility, OverlaysChanged, ReadAppearance,
-    ReloadConfig, Request, Response, RunAction, Startup, TerminalLinkRules, WindowFocus, event,
-    expand_link_preview::Capture, link_match_overlay, overlay_response, request, response,
-    terminal_link_click::Match,
+    ReloadConfig, Request, Response, RunAction, SendToPane, Startup, TerminalLinkRules,
+    WindowFocus, event, expand_link_preview::Capture, link_match_overlay, overlay_response,
+    request, response, terminal_link_click::Match,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -261,6 +261,48 @@ extern "C" fn note(bytes: *const u8, len: usize) {
 
 /// A window showing the daemon's one pane, p1, with the guide plugin as the user's `init.lua`
 /// and `plugin_ui` in the config file.
+/// A card on one of a daemon's panes is drawn there after the daemon hands its panes to a
+/// successor, and the panes still take what is typed.
+///
+/// A daemon names a pane in its cards by its own identity, which the window learns by asking.
+/// The window forgets it when the daemon goes away, and used to ask only when it first followed
+/// the daemon, so after a handover every card on a pane was suspended as aimed at a pane that
+/// was gone, while cards on the window still showed.
+#[test]
+fn a_card_on_a_pane_is_drawn_there_after_its_daemon_hands_over() {
+    let (_turn, mut daemon) = window_with_plugin("");
+    assert_eq!(run("user.guide"), "1");
+    assert!(shown(&until_cards(|cards| has(cards, "Try a split")), "Try a split"));
+
+    let handed = daemon.replace(None);
+    assert_eq!(handed.outcome(), daemon_proto::Outcome::Done, "{}", handed.reason);
+    until_cards(|cards| !has(cards, "Try a split"));
+    until(
+        "the successor to load the plugin and publish the card again",
+        || matches!(answer("user.guide").payload, Some(response::Payload::Ok(_))),
+        || format!("it answers {:?}", answer("user.guide").payload),
+    );
+    let changed = until_cards(|cards| has(cards, "Try a split"));
+    assert!(shown(&changed, "Try a split"), "{:?}", lay_out(&changed));
+
+    assert_ok(&dispatch(request::Payload::SendToPane(SendToPane {
+        pane_id: "p1".to_string(),
+        text: "echo zeno-after-handover\r".to_string(),
+        ..SendToPane::default()
+    })));
+    until_text(&mut daemon.connect(), "p1", "zeno-after-handover");
+}
+
+/// Whether a layout pass with every target visible shows the card titled `wanted`.
+fn shown(changed: &OverlaysChanged, wanted: &str) -> bool {
+    let id = &card(changed, wanted).id;
+    lay_out(changed).placements.iter().any(|placed| {
+        &placed.id == id
+            && placed.presentation() == OverlayPresentation::Shown
+            && placed.rect.is_some()
+    })
+}
+
 fn window_with_plugin(plugin_ui: &str) -> (zeno::testing::Turn, Daemon) {
     let turn = zeno::testing::fresh_session();
     CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();

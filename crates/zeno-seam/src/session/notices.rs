@@ -108,6 +108,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
+            super::daemon_overlays::connected(daemon);
             release_closed_forwards(daemon, None);
             super::link_rules::changed(daemon);
             super::overlays::link_rules_changed();
@@ -283,7 +284,9 @@ fn announce_stale(daemon: &DaemonId, detail: String) {
     publish("stale");
     ssh_latency::disconnected(daemon);
     // A daemon that is away cannot hear what happens to its overlays, and reattaching brings a
-    // fresh snapshot rather than what was clicked meanwhile.
+    // fresh snapshot rather than what was clicked meanwhile. Its identity goes too, and the next
+    // connection asks it again (`daemon_overlays::connected`).
+    super::daemon_overlays::disconnected(daemon);
     super::overlays::detached(daemon);
 }
 
