@@ -202,6 +202,11 @@ public final class ZenoWindow: NSObject {
   /// reported one by one.
   private var placing = false
 
+  /// Whether the window moved or resized before it had a name. A nameless report would be
+  /// addressed to the window in front, so it waits for the name, and goes once the window is on
+  /// screen: a frame from before `show()` is AppKit's default rectangle, not a place.
+  private var frameAwaitsName = false
+
   /// Asks for the agent list's width while its edge is dragged, one request at a time: a drag
   /// reports a width per frame of motion, and each one ends in a file write.
   private lazy var sidebarWidths = LatestRequestSender<Void>(
@@ -437,6 +442,8 @@ public final class ZenoWindow: NSObject {
     guard let name, !name.isEmpty else { return false }
     self.name = name
     Windows.register(self)
+    if frameAwaitsName, window.isVisible { reportFrame() }
+    frameAwaitsName = false
     claimPendingCanvases()
     if window.isKeyWindow { Windows.cameToTheFront(self) }
     return true
@@ -1447,9 +1454,13 @@ extension ZenoWindow: NSWindowDelegate {
       NSApp.terminate(nil)
       return false
     }
-    speaking {
-      Core.setWindowFrameNow(frameReport())
-      Core.closeWindow()
+    // A window that never got a name has nothing in the core to close, and a request from it
+    // would be addressed to the window in front.
+    if !name.isEmpty {
+      speaking {
+        Core.setWindowFrameNow(frameReport())
+        Core.closeWindow()
+      }
     }
     Windows.remove(self)
     return true
@@ -1466,6 +1477,9 @@ extension ZenoWindow: NSWindowDelegate {
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     surfaces.releaseAll()
     onClosed?(self)
+    // A closed window kept as this object's is still on a screen as far as AppKit knows, and
+    // would go on hearing about display changes it no longer has anything to do with.
+    window.delegate = nil
   }
 
   public func windowDidBecomeKey(_ notification: Notification) {
@@ -1572,6 +1586,10 @@ extension ZenoWindow {
   /// the position the gesture finished at.
   private func reportFrame() {
     if placing { return }
+    if name.isEmpty {
+      frameAwaitsName = true
+      return
+    }
     speaking { frames.send(frameReport()) }
   }
 

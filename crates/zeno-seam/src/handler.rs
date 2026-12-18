@@ -261,6 +261,16 @@ fn handle(mut request: Request, origin: Origin) -> Response {
              screenshot`",
         );
     }
+    // Every other request naming no window means the one in front. A frame is only ever one
+    // window's own, and one from a window with no name yet would overwrite the front window's.
+    if request.window.is_empty()
+        && matches!(request.payload, Some(request::Payload::SetWindowFrame(_)))
+    {
+        return Response::failure(
+            "a window frame named no window, so no window's frame changed. A window reports \
+             its frame once the core has given it a name, so the shell sending this has a bug.",
+        );
+    }
     if let Some(payload) = request.payload.as_mut()
         && let Err(ambiguous) = session::address_panes(payload)
     {

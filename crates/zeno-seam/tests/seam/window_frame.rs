@@ -3,8 +3,8 @@
 //! The fit rules are pinned by `window-frame.json` and the file format by
 //! `composition_saved.rs`. What needs a session is the round trip between them: that a shell
 //! asking where to open is answered against the screens it reported, that saying where it
-//! settled reaches the same file the arrangement does, and - the one that has broken before -
-//! that a frame reported during launch is not thrown away by the restore that follows it.
+//! settled reaches the same file the arrangement does, and that a frame naming no window is
+//! refused rather than taken as the front window's.
 //!
 //! The roster's width rides the same round trip, into the same `[window]` table.
 //!
@@ -64,15 +64,17 @@ fn a_window_comes_back_the_size_it_was_left() {
         "the window was opened off the side of the only screen there is: {rect:?}"
     );
 
-    // Then where it actually opened, which in a real launch is reported before the window is
-    // asked to open onto anything. This is the ordering that has gone wrong before: `open`
-    // replaces the whole presentation from the file, so a wholesale restore would put the
-    // window back on the monitor that is gone.
-    assert_ok(&answer(request::Payload::SetWindowFrame(SetWindowFrame {
-        frame: Some(WindowFrame { rect: Some(rect), full_screen: false }),
-        ..SetWindowFrame::default()
-    })));
-    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    // Then where it actually opened. The shell holds that report until the core has named the
+    // window, so it lands after the restore and the file says where the window is rather than
+    // the monitor that is gone.
+    let window = opened_window();
+    assert_ok(&answer_in(
+        &window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(rect), full_screen: false }),
+            ..SetWindowFrame::default()
+        }),
+    ));
 
     zeno::testing::flush_arrangements();
     let written = std::fs::read_to_string(&state)
@@ -97,10 +99,13 @@ fn a_window_comes_back_the_size_it_was_left() {
     // Full-screen is remembered as itself, and the rectangle underneath it is the one to come
     // back out to. macOS reports a full-screen window's frame as the whole display, so a
     // window that wrote that down would leave full-screen the size of somebody's monitor.
-    assert_ok(&answer(request::Payload::SetWindowFrame(SetWindowFrame {
-        frame: Some(WindowFrame { rect: Some(rect), full_screen: true }),
-        ..SetWindowFrame::default()
-    })));
+    assert_ok(&answer_in(
+        &window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(rect), full_screen: true }),
+            ..SetWindowFrame::default()
+        }),
+    ));
     let reopening = frame_answer(&[LAPTOP]);
     assert!(reopening.full_screen, "quitting from full-screen was not remembered");
     assert_eq!(
@@ -116,6 +121,55 @@ fn a_window_comes_back_the_size_it_was_left() {
         frame_answer(&[]).rect.map(|r| (r.x, r.y)),
         Some((rect.x, rect.y)),
         "reporting no screens moved the window"
+    );
+}
+
+/// A window AppKit has built but the core has not yet named moves as it is built. Named after
+/// nothing, its report would be the front window's, and a maximized window would come back from
+/// the next display change at a new window's default size.
+#[test]
+fn a_frame_naming_no_window_leaves_the_front_window_where_it_is() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let state = daemon.zeno_config().with_file_name("window.toml");
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        state_path: state.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    let window = opened_window();
+    let maximized = WindowRect { x: 0.0, y: 0.0, width: 1440.0, height: 875.0 };
+    assert_ok(&answer_in(
+        &window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(maximized), full_screen: false }),
+            ..SetWindowFrame::default()
+        }),
+    ));
+
+    let nameless = answer(request::Payload::SetWindowFrame(SetWindowFrame {
+        frame: Some(WindowFrame {
+            rect: Some(WindowRect { x: 240.0, y: 137.0, width: 960.0, height: 600.0 }),
+            full_screen: false,
+        }),
+        ..SetWindowFrame::default()
+    }));
+    assert!(
+        matches!(nameless.payload, Some(response::Payload::Failure(_))),
+        "a frame naming no window was accepted: {nameless:?}"
+    );
+
+    zeno::testing::flush_arrangements();
+    let written = std::fs::read_to_string(&state).expect("the window wrote its state");
+    let kept = zeno_core::composition::saved::from_toml(&written)
+        .expect("the core can read back what it just wrote")
+        .presentation
+        .frame
+        .expect("the file records no rectangle at all");
+    assert_eq!(
+        (kept.width, kept.height),
+        (maximized.width, maximized.height),
+        "a frame naming no window resized the front window:\n{written}"
     );
 }
 
@@ -192,8 +246,24 @@ fn frame_answer(screens: &[WindowRect]) -> WindowFrame {
     }
 }
 
+/// Opens the window the session was started for, and gives back the name the core gave it.
+fn opened_window() -> String {
+    match answer(request::Payload::OpenWindow(OpenWindow::default())).payload {
+        Some(response::Payload::Opened(opened)) => opened.window,
+        other => panic!("expected the window to open, and the core answered {other:?}"),
+    }
+}
+
 fn answer(payload: request::Payload) -> Response {
-    let bytes = Request::new(payload).encode_to_vec();
+    answer_request(&Request::new(payload))
+}
+
+fn answer_in(window: &str, payload: request::Payload) -> Response {
+    answer_request(&Request::new(payload).for_window(window))
+}
+
+fn answer_request(request: &Request) -> Response {
+    let bytes = request.encode_to_vec();
     let reply = zeno::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }

@@ -528,6 +528,71 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("a window opening reports only its own frame, and a closed one stops listening")
+  func openingWindowReportsOnlyItsOwnFrame() async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let recording = recorder()
+    let previousWindow = Core.windowInFront
+    let front = ZenoWindow(renderer: renderer, executable: "/unused")
+    front.opened(as: "window-front")
+    Windows.cameToTheFront(front)
+    let opening = ZenoWindow(renderer: renderer, executable: "/unused")
+    defer {
+      for zeno in [front, opening] {
+        Windows.remove(zeno)
+        zeno.window.delegate = nil
+        zeno.window.close()
+      }
+      Core.windowInFront = previousWindow
+    }
+    let mark = recording.requests.count
+    let frames = {
+      recording.sent(since: mark) {
+        if case .setWindowFrame = $0.payload { true } else { false }
+      }
+    }
+
+    // AppKit moves a window it is still building, before the core has named it. Unnamed, the
+    // report would be addressed to the window in front and overwrite its saved frame.
+    opening.window.setFrame(NSRect(x: 40, y: 40, width: 960, height: 600), display: false)
+    opening.windowDidMove(Notification(name: NSWindow.didMoveNotification))
+    opening.windowDidResize(Notification(name: NSWindow.didResizeNotification))
+    opening.opened(as: "window-opening")
+    await settled()
+    #expect(frames().isEmpty, "a window off screen reported a frame")
+
+    opening.show()
+    await until("the opened window's frame") { !frames().isEmpty }
+    await settled()
+    #expect(frames().map(\.window).allSatisfy { $0 == "window-opening" })
+
+    opening.window.performClose(nil)
+    #expect(opening.window.delegate == nil, "a closed window still hears about its screen")
+
+    // The launch's window is on screen before the core answers with its name, and says where
+    // it opened once it has one.
+    let launching = ZenoWindow(renderer: renderer, executable: "/unused")
+    defer {
+      Windows.remove(launching)
+      launching.window.delegate = nil
+      launching.window.close()
+    }
+    let launchMark = recording.requests.count
+    let launchFrames = {
+      recording.sent(since: launchMark) {
+        if case .setWindowFrame = $0.payload { true } else { false }
+      }
+    }
+    launching.show()
+    await settled()
+    #expect(launchFrames().isEmpty, "a window with no name reported a frame")
+    launching.opened(as: "window-launch")
+    await until("the launch window's frame") { !launchFrames().isEmpty }
+    #expect(launchFrames().map(\.window) == ["window-launch"])
+  }
+
+  @MainActor
   @Test("SetupSheet dismisses completely before running startTour")
   func startTourRunsAfterSheetDismissal() async {
     _ = NSApplication.shared
