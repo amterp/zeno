@@ -316,15 +316,6 @@ pub(super) fn logged_by(daemon: &Daemon, pid: Option<i32>) -> Vec<Value> {
         .collect()
 }
 
-/// Waits until the daemon's login shell has answered the background probe whose environment
-/// its plugins run programs with.
-fn until_login_probed(daemon: &Daemon) {
-    until_some("the login shell's environment", || {
-        let records = logged_by(daemon, None);
-        records.iter().any(|record| record["event"] == "plugin.exec.login_resolved").then_some(())
-    });
-}
-
 pub(super) fn submission(record: &Value) -> u64 {
     let id = &record["submission"];
     id.as_u64().or_else(|| id.as_str()?.parse().ok()).unwrap_or_else(|| panic!("{record}"))
@@ -3101,6 +3092,7 @@ case "$1" in
 esac
 PROFILE=$(/bin/cat "$LOGIN_PHASE")
 test "$PROFILE" != hung || exec /bin/sleep 20
+test "$PROFILE" != initial || /bin/sleep 0.5
 PATH="$LOGIN_FIXTURES:$PATH"
 OVERRIDE=profile
 export PATH PROFILE OVERRIDE
@@ -3131,8 +3123,13 @@ end)
         ],
     );
     let mut control = daemon.connect();
-    until_login_probed(&daemon);
+    // The probe runs in the background, and a program started before it answers waits for it.
     assert_eq!(exec_json(control.ask(exec_action("run")).answer)["stdout"], "initial:given");
+    assert!(
+        logged_by(&daemon, None)
+            .iter()
+            .any(|record| record["event"] == "plugin.exec.login_resolved")
+    );
 
     let reload = |control: &mut Control| {
         expect(
@@ -3615,7 +3612,6 @@ exit 7"#,
     ]);
     std::fs::write(daemon.root().join("home/where-am-i"), []).unwrap();
     let mut control = daemon.connect();
-    until_login_probed(&daemon);
     assert_eq!(fixture_action(&mut control, "stream")["started"], true);
 
     let status = until_some("the streamed child to finish", || {

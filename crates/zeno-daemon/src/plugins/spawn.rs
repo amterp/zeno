@@ -79,7 +79,7 @@ impl Spawns {
         plugin: &PluginIdentity,
         id: ProcessId,
         request: Spawn,
-        environment: Arc<Environment>,
+        login: Arc<exec::Login>,
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         let (active, stopping) = state.jobs.values().filter(|job| &job.plugin == plugin).fold(
@@ -119,7 +119,7 @@ impl Spawns {
             started: clock::machine_now(),
         };
         let thread = thread::Builder::new().name("plugin-spawn".into()).spawn(move || {
-            let exit = reader.run(&request, &environment);
+            let exit = reader.run(&request, &login.environment());
             reader.finished(exit);
         })?;
         state.jobs.insert(id, Job { plugin: plugin.clone(), cancelled, pending, wake, thread });

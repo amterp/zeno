@@ -128,3 +128,24 @@ fn a_record_read_from_zeno_encodes_as_its_fields() {
     assert_eq!(decoded["callsign"], json!("otter"));
     assert!(decoded["plugin"].is_string());
 }
+
+#[test]
+fn numbers_decode_to_the_value_they_were_encoded_from() {
+    let decoded = returned(
+        "local float = 10198149225210.873
+         local again = zeno.json.decode(zeno.json.encode({ float }))[1]
+         local thousand = zeno.json.decode('1e3')
+         local past = zeno.json.decode('9223372036854775808')
+         return { same = again == float, thousand = math.type(thousand), past = math.type(past) }",
+    );
+    assert_eq!(decoded, json!({ "same": true, "thousand": "float", "past": "float" }));
+}
+
+#[test]
+fn text_that_decodes_past_the_memory_limit_raises_as_lua_runs_out() {
+    let stderr = raised(
+        "local text = '[' .. string.rep('0,', 3000000) .. '0]'
+         zeno.json.decode(text)",
+    );
+    assert!(stderr.contains("memory"), "{stderr}");
+}

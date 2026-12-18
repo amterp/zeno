@@ -1568,6 +1568,9 @@ text, so a plugin can read a command's `--json` output from `zeno.exec` or hand 
 to an HTML canvas. `encode` writes object keys in sorted order and raises on a value the rules
 refuse. `decode` returns nil and a reason, with a line and column, for text that is not JSON. A
 document that is only `null` decodes to `zeno.null`, so nil from `decode` always means failure.
+A number with a fraction or an exponent, or outside the signed 64-bit range, decodes as a float.
+Text nested more than 128 deep is refused as not JSON, and `decode` raises when what the text
+holds passes the plugin's memory limit.
 
 ### 5.13 Limits and errors
 

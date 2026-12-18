@@ -426,15 +426,19 @@ zeno = setmetatable_({
         end
         if type_(change) ~= "table" then refuse("is a " .. type_(change) .. ", not a table") end
         local entry = {}
+        -- The third element is read from `pairs` like the named options, so a metatable's
+        -- `__index` cannot make one up.
+        local options
         for key, value in pairs_(change) do
           if type_(key) == "string" then
             entry[key] = plain(value)
-          elseif key ~= 1 and key ~= 2 and key ~= 3 then
+          elseif key == 3 then
+            options = value
+          elseif key ~= 1 and key ~= 2 then
             refuse("has an element at index " .. tostring_(key)
               .. ", past the verb, the target and an options table")
           end
         end
-        local options = change[3]
         if options ~= nil and type_(options) ~= "table" then
           refuse("has a " .. type_(options) .. " third, where its options table goes")
         end

@@ -648,6 +648,7 @@ fn a_batch_change_takes_its_options_by_name_or_as_a_third_table() {
               { 'pane.move', 'otter', tab = 't2', split = 'right' },
               { 'pane.move', 'otter', { tab = 't2', split = 'right' } },
               { 'window.set_sidebar', 'window-1', { shown = false }, width_points = 200 },
+              setmetatable({ 'window.focus', 'window-1' }, { __index = function() return false end }),
             }, { operation = 'arrange' })
           end)
           zeno.action('refused', { title = 'Refused' }, function()
@@ -675,6 +676,7 @@ fn a_batch_change_takes_its_options_by_name_or_as_a_third_table() {
             t.eq(changes[1].split, 'right')
             t.eq(changes[3].shown, false)
             t.eq(changes[3].width_points, 200.0)
+            t.eq(changes[4].verb, 'window.focus')
           end)
 
           t.case('shapes it refuses', function()

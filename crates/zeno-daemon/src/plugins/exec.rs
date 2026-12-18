@@ -27,6 +27,7 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(2);
 /// Where the programs a person runs from a terminal often live when launchd's PATH, or a login
 /// profile that sets PATH only in an interactive shell, leaves them out. `~` is the daemon's home.
 const USUAL_BINS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin"];
+const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 const LOGIN_CAPTURE_BYTES: usize = 1024 * 1024;
 const LOGIN_MARKER: &[u8] = b"\0zeno-login-environment\0";
 const LOGIN_CAPTURE: &str = "printf '\\000zeno-login-environment\\000'; exec /usr/bin/env -0";
@@ -36,14 +37,45 @@ pub(super) type Environment = Vec<(OsString, OsString)>;
 pub(super) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<JoinHandle<()>>,
-    environment: Arc<Mutex<Settled>>,
+    login: Arc<Login>,
+    probe: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 }
 
-/// The environment programs run with, and whether a login probe or a reload has replaced the
-/// fallback the pool started with.
+/// The environment programs run with. Until the login probe a daemon starts with has answered,
+/// a program waits for it rather than starting with a PATH that may lack it, which the probe
+/// bounds by `LOGIN_TIMEOUT`.
+pub(super) struct Login {
+    settled: Mutex<Settled>,
+    answered: Condvar,
+}
+
 struct Settled {
     environment: Arc<Environment>,
+    probing: bool,
+    /// Whether a probe has replaced the fallback, so the startup probe yields to a reload's,
+    /// which read the profile later.
     probed: bool,
+}
+
+impl Login {
+    pub(super) fn environment(&self) -> Arc<Environment> {
+        let settled = poison::lock(&self.settled, "plugin.exec.environment");
+        let settled = self
+            .answered
+            .wait_while(settled, |settled| settled.probing)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(&settled.environment)
+    }
+
+    fn answer(&self, resolved: Option<Environment>, from_reload: bool) {
+        let mut settled = poison::lock(&self.settled, "plugin.exec.environment");
+        if let Some(resolved) = resolved.filter(|_| from_reload || !settled.probed) {
+            settled.environment = Arc::new(resolved);
+            settled.probed = true;
+        }
+        settled.probing = false;
+        self.answered.notify_all();
+    }
 }
 
 #[derive(Default)]
@@ -75,14 +107,26 @@ struct Job {
 
 impl Pool {
     pub(super) fn start(sender: &WorkerSender) -> Self {
+        let inherited: Environment = std::env::vars_os().collect();
+        let login = Arc::new(Login {
+            settled: Mutex::new(Settled {
+                environment: Arc::new(with_usual_bins(inherited.clone())),
+                probing: true,
+                probed: false,
+            }),
+            answered: Condvar::new(),
+        });
+        let probe = probe_login_in_background(inherited, &login);
         let shared = Arc::new(Shared::default());
         let mut workers = Vec::with_capacity(EXEC_WORKERS);
         for worker in 0..EXEC_WORKERS {
             let shared = Arc::clone(&shared);
             let sender = sender.clone();
+            let login = Arc::clone(&login);
             match thread::Builder::new().name(format!("plugin-exec-{worker}")).spawn(move || {
                 while let Some((plugin, mut job)) = shared.next() {
                     log::info("plugin.exec.started", exec_fields(&plugin, job.id));
+                    job.environment = login.environment();
                     let result = execute(&mut job);
                     log_exec_ended(&plugin, job.id, &result);
                     let _ = sender.send(ToWorker::ExecFinished { id: job.id, result });
@@ -95,22 +139,15 @@ impl Pool {
                 }
             }
         }
-        let inherited: Environment = std::env::vars_os().collect();
-        let environment = Arc::new(Mutex::new(Settled {
-            environment: Arc::new(with_usual_bins(inherited.clone())),
-            probed: false,
-        }));
-        probe_login_in_background(inherited, Arc::clone(&environment));
-        Self { shared, workers, environment }
+        Self { shared, workers, login, probe }
     }
 
     pub(super) fn set_environment(&self, environment: Environment) {
-        let mut settled = poison::lock(&self.environment, "plugin.exec.environment");
-        *settled = Settled { environment: Arc::new(environment), probed: true };
+        self.login.answer(Some(environment), true);
     }
 
-    pub(super) fn environment(&self) -> Arc<Environment> {
-        Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment").environment)
+    pub(super) fn login(&self) -> Arc<Login> {
+        Arc::clone(&self.login)
     }
 
     pub(super) fn submit(
@@ -123,7 +160,6 @@ impl Pool {
         if self.workers.is_empty() {
             return Err(IoFailure::new("exec_unavailable"));
         }
-        let environment = self.environment();
         let mut state = poison::lock(&self.shared.state, "plugin.exec");
         if !state.has_room(plugin, request.concurrency, self.workers.len()) {
             return Err(IoFailure::new("exec_limit"));
@@ -134,7 +170,15 @@ impl Pool {
             .insert(id, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
         state.queued.push_back((
             plugin.clone(),
-            Job { id, request, matcher, environment, accepted: clock::machine_now(), cancelled },
+            Job {
+                id,
+                request,
+                matcher,
+                // The worker fills it in, once the login probe has answered.
+                environment: Arc::default(),
+                accepted: clock::machine_now(),
+                cancelled,
+            },
         ));
         self.shared.ready.notify_one();
         Ok(())
@@ -215,8 +259,17 @@ impl Drop for Pool {
             }
         }
         self.shared.ready.notify_all();
+        // The login shell's process group would outlive a daemon that stopped without it, and
+        // a worker waiting for its answer would hold up the stop.
+        let probe = self.probe.take().map(|(probe, cancelled)| {
+            cancelled.store(true, Ordering::Release);
+            probe
+        });
         for worker in self.workers.drain(..) {
             let _ = worker.join();
+        }
+        if let Some(probe) = probe {
+            let _ = probe.join();
         }
     }
 }
@@ -225,44 +278,53 @@ impl Drop for Pool {
 /// than `LOGIN_TIMEOUT`, with `USUAL_BINS` and Zeno's `bin` at the end of its PATH.
 pub(super) fn login_environment() -> Environment {
     let inherited: Environment = std::env::vars_os().collect();
-    with_usual_bins(resolve_login(&inherited).unwrap_or(inherited))
+    with_usual_bins(resolve_login(&inherited, Arc::default()).unwrap_or(inherited))
 }
 
 /// A daemon starting must not wait on a login profile, which can take seconds, before its
-/// plugins can run anything: until the probe answers, programs run with the fallback.
-fn probe_login_in_background(inherited: Environment, settled: Arc<Mutex<Settled>>) {
-    let probe = move || {
-        let started = clock::machine_now();
-        let resolved = resolve_login(&inherited);
-        let duration_ms = started.elapsed().as_millis().to_string();
-        let Some(resolved) = resolved else {
+/// plugins load.
+fn probe_login_in_background(
+    inherited: Environment,
+    login: &Arc<Login>,
+) -> Option<(JoinHandle<()>, Arc<AtomicBool>)> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let probe = {
+        let login = Arc::clone(login);
+        let cancelled = Arc::clone(&cancelled);
+        move || {
+            let started = clock::machine_now();
+            let resolved = resolve_login(&inherited, cancelled);
+            let duration_ms = started.elapsed().as_millis().to_string();
+            if resolved.is_some() {
+                log::info("plugin.exec.login_resolved", fields! { "duration_ms" => duration_ms });
+            } else {
+                log::warn(
+                    "plugin.exec.login_unresolved",
+                    fields! {
+                        "duration_ms" => duration_ms,
+                        "impact" => "plugins run programs with the PATH the daemon was started \
+                                     with, and the usual program directories added to it",
+                        "check" => "that the login shell starts within two seconds and exits 0",
+                    },
+                );
+            }
+            login.answer(resolved.map(with_usual_bins), false);
+        }
+    };
+    match thread::Builder::new().name("plugin-exec-login".into()).spawn(probe) {
+        Ok(probe) => Some((probe, cancelled)),
+        Err(error) => {
             log::warn(
-                "plugin.exec.login_unresolved",
+                "plugin.exec.login_unprobed",
                 fields! {
-                    "duration_ms" => duration_ms,
+                    "error" => error,
                     "impact" => "plugins run programs with the PATH the daemon was started \
                                  with, and the usual program directories added to it",
-                    "check" => "that the login shell starts within two seconds and exits 0",
                 },
             );
-            return;
-        };
-        let mut settled = poison::lock(&settled, "plugin.exec.environment");
-        // A reload's probe ran later, so it read the newer profile.
-        if !settled.probed {
-            *settled = Settled { environment: Arc::new(with_usual_bins(resolved)), probed: true };
+            login.answer(None, false);
+            None
         }
-        log::info("plugin.exec.login_resolved", fields! { "duration_ms" => duration_ms });
-    };
-    if let Err(error) = thread::Builder::new().name("plugin-exec-login".into()).spawn(probe) {
-        log::warn(
-            "plugin.exec.login_unprobed",
-            fields! {
-                "error" => error,
-                "impact" => "plugins run programs with the PATH the daemon was started with, \
-                             and the usual program directories added to it",
-            },
-        );
     }
 }
 
@@ -277,8 +339,9 @@ fn with_usual_bins(mut environment: Environment) -> Environment {
     let zeno_bin = zeno_daemon_proto::install::zeno_home(|name| variable(name).map(str::to_owned))
         .map(|zeno_home| zeno_home.join("bin"));
     let path = environment.iter().find(|(key, _)| key == "PATH").map(|(_, path)| path.clone());
-    let mut directories: Vec<PathBuf> =
-        path.as_deref().map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    // With no PATH a program is looked for where the OS would look for it.
+    let path = path.unwrap_or_else(|| OsString::from(DEFAULT_PATH));
+    let mut directories: Vec<PathBuf> = std::env::split_paths(&path).collect();
     let usual = USUAL_BINS.iter().filter_map(|bin| match bin.strip_prefix("~/") {
         Some(rest) => home.as_deref().map(|home| Path::new(home).join(rest)),
         None => Some(PathBuf::from(bin)),
@@ -324,7 +387,7 @@ pub(super) fn launch_error(
             environment.iter().find(|(key, _)| key == "PATH").map(|(_, path)| path.as_os_str())
         });
         let searched = path.map_or_else(|| "unset".into(), OsStr::to_string_lossy);
-        match path.and_then(|path| file_on_path(program, path)) {
+        match path.and_then(|path| file_on_path(program, path, cwd)) {
             Some(found) => {
                 format!("{cause}; it is {}{script}. PATH is {searched}", found.display())
             }
@@ -334,14 +397,19 @@ pub(super) fn launch_error(
     io::Error::new(error.kind(), explained)
 }
 
-fn file_on_path(program: &str, path: &OsStr) -> Option<PathBuf> {
+/// Where the OS would find `program` on `path`, which looks in an empty or relative entry
+/// from the program's working directory.
+fn file_on_path(program: &str, path: &OsStr, cwd: Option<&str>) -> Option<PathBuf> {
+    let base = Path::new(cwd.unwrap_or_default());
     std::env::split_paths(path)
-        .filter(|directory| directory.is_absolute())
-        .map(|directory| directory.join(program))
+        .map(|directory| base.join(directory).join(program))
         .find(|candidate| candidate.is_file())
 }
 
-fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
+fn resolve_login(
+    inherited: &[(OsString, OsString)],
+    cancelled: Arc<AtomicBool>,
+) -> Option<Environment> {
     let shell = pty::default_shell(inherited);
     let mut capture = Job {
         id: 0,
@@ -358,7 +426,7 @@ fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
         matcher: None,
         environment: Arc::new(inherited.to_vec()),
         accepted: clock::machine_now(),
-        cancelled: Arc::new(AtomicBool::new(false)),
+        cancelled,
     };
     let result = execute(&mut capture);
     if !result.ok() || result.stdout_truncated {
@@ -715,6 +783,9 @@ mod tests {
         assert_eq!(unchanged[..3], [zeno, "/bin".into(), local]);
         assert_eq!(unchanged.iter().filter(|bin| bin.starts_with(&home.0)).count(), 2);
 
+        let unset = path_of(&with_usual_bins(vec![("HOME".into(), home.0.clone().into())]));
+        assert_eq!(unset[..2], [PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+
         let elsewhere = Scratch::new("bare-home");
         let bare = with_usual_bins(vec![
             ("HOME".into(), elsewhere.0.clone().into()),
@@ -749,6 +820,10 @@ mod tests {
         let orphaned = launched(&["orphaned"], None, &path);
         assert!(orphaned.contains(&format!("it is {}", script.display())), "{orphaned}");
         assert!(orphaned.contains("the interpreter on its #! line may be missing"), "{orphaned}");
+
+        let cwd = scratch.0.to_str().unwrap();
+        let relative = launched(&["orphaned"], Some(cwd), OsStr::new("/nonexistent:."));
+        assert!(relative.contains("the interpreter on its #! line"), "{relative}");
 
         let absent = launched(&["/nonexistent/tool"], None, &path);
         assert!(absent.starts_with("could not start `/nonexistent/tool`: "), "{absent}");

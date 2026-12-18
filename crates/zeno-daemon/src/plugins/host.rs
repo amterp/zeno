@@ -175,7 +175,7 @@ impl Host for DaemonHost {
         id: ProcessId,
         request: Spawn,
     ) -> Result<(), IoFailure> {
-        self.spawns.submit(plugin, id, request, self.exec.environment())
+        self.spawns.submit(plugin, id, request, self.exec.login())
     }
 
     fn stop_spawn(&self, id: ProcessId, _reason: &'static str) {

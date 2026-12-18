@@ -315,9 +315,10 @@ pub(crate) fn batch_table(lua: &Lua, batch: &SpawnBatch) -> mlua::Result<Table> 
 }
 
 pub(crate) fn exit_table(lua: &Lua, exit: &SpawnExit) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 3)?;
+    let table = lua.create_table_with_capacity(0, 4)?;
     table.raw_set("exit_code", exit.exit_code)?;
     table.raw_set("signal", exit.signal)?;
     table.raw_set("reason", exit.reason)?;
+    table.raw_set("error", exit.error.as_deref())?;
     Ok(table)
 }

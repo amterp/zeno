@@ -191,3 +191,25 @@ fn spawn_callback_hears_a_failed_handoff_and_pid_exits_wait_for_resume() {
     };
     assert_eq!(result.json.unwrap(), serde_json::json!([{"reason": "handoff"}]));
 }
+
+#[test]
+fn a_spawn_that_could_not_start_tells_its_callback_why_and_the_log_only_that_it_failed() {
+    use zeno_lua::runtime::{Call, Caller};
+
+    let mut bench = crate::bench::Bench::running(CALLS);
+    let error = "could not start `example`: no directory on PATH holds it. PATH is /private/bin";
+    let exit =
+        SpawnExit { reason: Some("error"), error: Some(error.into()), ..SpawnExit::default() };
+    bench.host.expect_spawn(vec![(Duration::ZERO, SpawnFixtureEvent::Exit(exit))]);
+    let call = Call::from(Caller::Api);
+    bench.runtime.start_action("subject.start", &call);
+    while let Some(event) = bench.host.take_process() {
+        bench.runtime.process_event(event);
+    }
+    let viewed = bench.runtime.run_action("subject.view", &call);
+    let told = &viewed.json.expect("the callback's results")[0];
+    assert_eq!((told["reason"].as_str(), told["error"].as_str()), (Some("error"), Some(error)));
+    let exited = &bench.logged("plugin.spawn.exited")[0];
+    assert_eq!(exited["reason"], "error");
+    assert!(!exited.contains_key("error"), "{exited:?}");
+}

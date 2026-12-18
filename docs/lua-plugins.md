@@ -698,12 +698,13 @@ Each plugin gets a separate state and resource limits for daemon stability and o
 `zeno.exec(argv, opts?)` takes a nonempty list of strings. Each element becomes one argument.
 For shell syntax, pass a shell explicitly. The daemon uses its login-shell environment and lays
 `opts.env` over it. It asks the login shell in the background when it starts, so a slow profile
-never holds up its plugins, and again, waiting for the answer, when it reloads pushed plugins.
-Until the first answer lands, and when the shell fails or takes more than two seconds, programs
-get the environment the daemon was started with. Either way, `PATH` gains at its end each of
-`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and Zeno's own `bin` that exists and is
-missing from it. On macOS launchd starts the daemon with only `/usr/bin:/bin:/usr/sbin:/sbin`,
-and these directories are where a person's terminal finds most of the rest.
+never holds up loading its plugins, and again, waiting for the answer, when it reloads pushed
+plugins. A program started before the first answer waits for it. When the shell fails or takes
+more than two seconds, programs get the environment the daemon was started with. Either way,
+`PATH` gains at its end each of `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and Zeno's
+own `bin` that exists and is missing from it. On macOS launchd starts the daemon with only
+`/usr/bin:/bin:/usr/sbin:/sbin`, and these directories are where a person's terminal finds most
+of the rest.
 
 A program that cannot start returns `reason`, such as `not_found`, and an `error` that names it.
 For a program looked up on `PATH`, the error also gives the `PATH` searched and, when the file is
@@ -790,7 +791,7 @@ in `env`.
 | `max_batch_bytes` | Bytes retained for a batch, including one byte per line delimiter. Defaults to 4,096 bytes and accepts 1 through 65,536. |
 | `max_line_bytes` | Bytes kept from one line before filtering. Defaults to 16,384 bytes and accepts 1 through 65,536. |
 | `on_lines` | Function called with a batch `{ lines, stream, dropped, truncated }`. |
-| `on_exit` | Function called after the last batch, with `{ exit_code, signal, reason? }`. The run reports `reason = "error"` if it could not start or read the process. |
+| `on_exit` | Function called after the last batch, with `{ exit_code, signal, reason?, error? }`. The run reports `reason = "error"` if it could not start or read the process, and `error` says why: for a program that could not start, as `zeno.exec` does. |
 
 Lines are byte strings without their newline delimiters. A batch says `stdout`, `stderr`, or
 `mixed`. It counts lines discarded under backpressure in `dropped`. With coalescing disabled,
@@ -1847,7 +1848,9 @@ other warnings do.
 | `plugin.exec.timeout` | warn | `exec_id`, `duration_ms` |
 | `plugin.spawn.started` | info | `spawn_id` |
 | `plugin.spawn.stopped` | info | `spawn_id`, `reason` |
-| `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason`, `error` when available |
+| `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason` when available |
+| `plugin.exec.login_resolved` | info | `duration_ms` |
+| `plugin.exec.login_unresolved` | warn | `duration_ms` |
 | `plugin.eval` | info | `script`, `pane`, `exit`, `took_ms` |
 | `plugin.ephemeral.loaded` | info | `owner_pane`, `expires_at_ms` |
 | `plugin.ephemeral.expired` | info | `why` (`ttl`, `pane_closed`) |

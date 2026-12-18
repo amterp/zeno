@@ -3700,11 +3700,12 @@ impl Runtime {
                 let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
                     let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
                     let spawn = loaded.shared.state().spawns.remove(&id)?;
+                    // `error` can name the program and the paths it was looked for on, which
+                    // stay out of the run log as a program's arguments do.
                     let record = [
                         ("exit_code", exit.exit_code.map(|code| code.to_string())),
                         ("signal", exit.signal.map(|signal| signal.to_string())),
                         ("reason", exit.reason.map(str::to_string)),
-                        ("error", exit.error.clone()),
                     ]
                     .into_iter()
                     .filter_map(|(key, value)| Some((key.to_string(), value?)))

@@ -17,7 +17,8 @@ prost.workspace = true
 prost-reflect.workspace = true
 regex.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `zeno.json.decode` must read back the float `zeno.json.encode` wrote.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 toml.workspace = true
 
 [lints]
