@@ -29,19 +29,30 @@ const KINDS: &[Kind] = &[
 /// has no name: a linked machine is not told what the windows call it.
 type NamedPart = (Option<String>, TabPartMetadata);
 
+/// `socket` is the socket this daemon serves, which says what the windows call it.
 pub(crate) fn project(
     snapshot: &WorkspaceSnapshot,
+    socket: &str,
     tab_parts: impl Fn(&wire::Tab) -> Vec<NamedPart>,
 ) -> Workspace {
+    let workstation = listed_name(snapshot, socket);
     Workspace {
-        windows: snapshot.windows.iter().map(|record| window(record, &tab_parts)).collect(),
+        windows: snapshot
+            .windows
+            .iter()
+            .map(|record| window(record, workstation, &tab_parts))
+            .collect(),
         focused_window: focused_window(snapshot).map(|window| window.window_id.clone()),
         focused_pane: focused_pane(snapshot).map(|focus| focus.pane.to_string()),
         displays: snapshot.displays.iter().map(display).collect(),
     }
 }
 
-fn window(window: &wire::Window, tab_parts: &impl Fn(&wire::Tab) -> Vec<NamedPart>) -> Window {
+fn window(
+    window: &wire::Window,
+    workstation: &str,
+    tab_parts: &impl Fn(&wire::Tab) -> Vec<NamedPart>,
+) -> Window {
     let mut floating: Vec<WindowFloat> = window
         .floating
         .iter()
@@ -87,7 +98,7 @@ fn window(window: &wire::Window, tab_parts: &impl Fn(&wire::Tab) -> Vec<NamedPar
                         .filter_map(|(_, part)| part.color.as_ref())
                         .max_by_key(|color| color.generation)
                         .and_then(|color| color.value.clone()),
-                    layout: newest_layout(tab, &parts),
+                    layout: newest_layout(tab, &parts, workstation),
                     zoomed: parts
                         .into_iter()
                         .max_by_key(|(_, part)| part.layout_generation)
@@ -100,23 +111,28 @@ fn window(window: &wire::Window, tab_parts: &impl Fn(&wire::Tab) -> Vec<NamedPar
 
 /// The tab's tree as its newest part has it. A part of a tab that spans machines keeps the whole
 /// tree, with the other machines' panes in their places, so the newest part's copy is the tab's
-/// layout. The first of two equally new parts is this daemon's own.
-fn newest_layout(tab: &wire::Tab, parts: &[NamedPart]) -> Option<Layout> {
-    let mut newest: Option<(Option<&str>, &TabPartMetadata, &proto::Node)> = None;
-    for (daemon, part) in parts {
-        let Some(root) = &part.root else { continue };
-        if newest.is_none_or(|(_, held, _)| part.layout_generation > held.layout_generation) {
-            newest = Some((daemon.as_deref(), part, root));
+/// layout. The first of two equally new parts is this daemon's own. A linked machine's part
+/// with no tree is passed over, since a daemon older than the field sends none either way.
+fn newest_layout(tab: &wire::Tab, parts: &[NamedPart], workstation: &str) -> Option<Layout> {
+    let mut newest: Option<&NamedPart> = None;
+    for part in parts {
+        let (daemon, held) = part;
+        if daemon.is_some() && held.root.is_none() {
+            continue;
+        }
+        if newest.is_none_or(|(_, newest)| held.layout_generation > newest.layout_generation) {
+            newest = Some(part);
         }
     }
-    let (daemon, _, root) = newest?;
-    layout(root, daemon.unwrap_or_else(|| own_name(tab, root)))
+    let (daemon, part) = newest?;
+    let root = part.root.as_ref()?;
+    layout(root, daemon.as_deref().unwrap_or_else(|| own_name(tab, root, workstation)))
 }
 
 /// What the windows call the daemon whose own copy of `tab`'s tree is `root`: the one machine
-/// the tab has a part on that the tree names for none of its panes. Empty while the tab's parts
-/// and the tree disagree, as they do for a moment during a move between machines.
-fn own_name<'a>(tab: &'a wire::Tab, root: &proto::Node) -> &'a str {
+/// the tab has a part on that the tree names for none of its panes, else `workstation`. The
+/// tree names no machine that holds only floating panes of the tab.
+fn own_name<'a>(tab: &'a wire::Tab, root: &proto::Node, workstation: &'a str) -> &'a str {
     fn foreign<'a>(node: &'a proto::Node, found: &mut HashSet<&'a str>) {
         match &node.node {
             Some(proto::node::Node::Foreign(leaf)) => {
@@ -138,9 +154,29 @@ fn own_name<'a>(tab: &'a wire::Tab, root: &proto::Node) -> &'a str {
         .map(|region| region.daemon.as_str())
         .filter(|daemon| !named.contains(daemon));
     match (own.next(), own.next()) {
-        (Some(one), other) if other.is_none_or(|other| other == one) => one,
-        _ => "",
+        (Some(one), None) => one,
+        _ => workstation,
     }
+}
+
+/// What the windows call the daemon serving `socket`, as the workspace's own state reads it:
+/// the local daemon listed at that path, else the one listed at none, else the first, else
+/// `local`.
+fn listed_name<'a>(snapshot: &'a WorkspaceSnapshot, socket: &str) -> &'a str {
+    use wire::daemon::Endpoint;
+    let local = || {
+        snapshot.daemons.iter().filter_map(|daemon| match &daemon.endpoint {
+            Some(Endpoint::Local(local)) => {
+                Some((daemon.id.as_str(), local.socket_path.as_deref()))
+            }
+            _ => None,
+        })
+    };
+    local()
+        .find(|(_, path)| *path == Some(socket))
+        .or_else(|| local().find(|(_, path)| path.is_none()))
+        .or_else(|| local().next())
+        .map_or("local", |(id, _)| id)
 }
 
 fn layout(node: &proto::Node, own: &str) -> Option<Layout> {

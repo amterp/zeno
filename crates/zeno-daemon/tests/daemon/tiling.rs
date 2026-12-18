@@ -194,6 +194,18 @@ fn a_move_into_a_new_tab_names_the_tab_and_leaves_the_window_showing_what_it_sho
     let label = held.tabs.iter().find(|tab| tab.tab == made).and_then(|tab| tab.label.clone());
     assert_eq!(label.and_then(|label| label.text).as_deref(), Some("Logs"));
 
+    // A pane alone in the tab its window shows leaves that tab closed behind it, and the window
+    // then shows the tab that was beside it, not the one just made.
+    let workspace = get(&mut control);
+    done(&verb(&mut control, &format!("zeno.tab.focus('{made}'"), "operation = 'show-it'"));
+    let again = moving(&mut control, "other-in-one", "new_tab = true, operation = 'lone'");
+    done(&again);
+    let remade = again["tab"].as_str().expect("the new tab's id").to_string();
+    let after = get(&mut control);
+    let tabs: Vec<_> = after.windows[0].tabs.iter().map(|tab| tab.id.as_str()).collect();
+    assert_eq!(tabs, ["one", remade.as_str()], "from {:?}", workspace.windows[0].tabs);
+    assert_eq!(after.windows[0].active_tab.as_deref(), Some("one"));
+
     let batched = eval(
         &mut control,
         "local ok, why = pcall(zeno.workspace.batch,
@@ -517,4 +529,28 @@ fn a_batch_widens_one_pane_against_another_and_keeps_a_third_as_wide_as_it_was()
     );
     assert_eq!(ended["outcome"], "done", "{ended}");
     assert_eq!(tab_shape(&mut control, "one"), "[pane-of-one|[other-in-one|third 0.67] 0.40]");
+}
+
+#[test]
+fn a_batch_judges_a_resize_after_a_zoom_as_it_runs_and_a_pane_to_go_onto_before_any_change() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    done(&verb(&mut control, "zeno.tab.zoom('one', { 'pane-of-one' }", "operation = 'zoom'"));
+    let ended = batch(
+        &mut control,
+        "unzoom-then-resize",
+        "{ { 'tab.unzoom', 'one' },
+           { 'pane.resize', 'pane-of-one', direction = 'right', by = 0.1 } }",
+    );
+    assert_eq!(ended["outcome"], "done", "{ended}");
+    assert_eq!(tab_shape(&mut control, "one"), "[pane-of-one|other-in-one 0.60]");
+
+    let ended = batch(
+        &mut control,
+        "onto-nobody",
+        "{ { 'pane.resize', 'pane-of-one', direction = 'right', by = 0.1 },
+           { 'pane.move', 'pane-of-one', onto = 'missing' } }",
+    );
+    assert_eq!(ended["outcome"], "refused", "{ended}");
+    assert!(ended["message"].as_str().unwrap().starts_with("change 2 (pane.move)"), "{ended}");
+    assert_eq!(tab_shape(&mut control, "one"), "[pane-of-one|other-in-one 0.60]");
 }

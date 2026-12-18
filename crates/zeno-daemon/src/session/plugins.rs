@@ -331,7 +331,8 @@ impl Session {
             .map(|closed| closed.pane.name.clone())
             .collect();
         let workspace = self.workspace().map_or_else(Default::default, |workspace| {
-            crate::plugins::workspace::project(workspace, |tab| {
+            let socket = self.socket_path().to_string_lossy();
+            crate::plugins::workspace::project(workspace, &socket, |tab| {
                 self.tab_record(&tab.id)
                     .as_ref()
                     .map(|part| (None, super::workspace::tab_metadata(part)))

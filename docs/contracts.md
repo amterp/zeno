@@ -1011,7 +1011,8 @@ names, or the selected pane of the tab it names. A request that names neither, a
 is checked against the pane with the keyboard in the addressed window, or in the focused window when
 it addresses none. That is the window's floating pane when the keyboard is on one. A guard that needs
 a pane is refused when there is none. For `pane.new` with `split`, the guard checks the pane it
-splits, which is the selected pane of the tab even when a floating pane has the keyboard.
+splits: the one `beside` names, else the selected pane of the tab even when a floating pane has
+the keyboard.
 
 `tab.new` takes its machine and directory from the pane its guard would check. With a `machine` and
 no `pane`, it takes the directory only from a pane on that machine: the one with the keyboard, else
@@ -1049,7 +1050,7 @@ and pane exists, that a tab color is one a tab takes, that `pane.set_rect` names
 pane, and that a `pane.resize` names a tiled pane with a divider to move. A batch with one bad
 change changes nothing, and its refusal begins `change N (verb):`.
 The check does not rehearse `pane.move`, so a zoom, a `pane.resize` or a `pane.set_rect` after one
-is judged when it runs. The changes run in order. Each run of consecutive changes to frames, sidebars, focus and
+is judged when it runs, as is a `pane.resize` after a zoom, which decides the dividers on screen. The changes run in order. Each run of consecutive changes to frames, sidebars, focus and
 tab order is written in one commit, which the app receives as one workspace and lays out once. A
 zoom, name, color or pane move is written to the tab part of the machine holding it, as its single
 verb would be. A change that fails after an earlier one took effect, such as one whose link
@@ -1075,9 +1076,9 @@ floating over a window, which is tiled first with `floating = false`.
 `pane.resize` (Lua API 0.10) changes how a tab's room is shared among its tiled panes, as
 `zeno pane resize` does. `direction` (`left`, `right`, `up` or `down`) moves a divider that way:
 the nearest one on that side of the pane, else the nearest on the other side. `by` is how far, as
-a share of what the divider divides, above 0 and below 1. Without it the divider moves 0.05. A
-divider stops a tenth of its split from either edge, and a resize that moves nothing ends `done`
-with `already`. A pane with no split on that axis is refused. `equalize` takes `"tab"` (or `true`),
+a share of what the divider divides, above 0 and below 1. Without it the divider moves 0.05, and
+one resize moves it 0.5 at most. A divider stops a tenth of its split from either edge, and a
+resize that moves nothing ends `done` with `already`. A pane with no split on that axis is refused. `equalize` takes `"tab"` (or `true`),
 `"row"` or `"column"` and takes no `by`: every tile of the tab comes out the same size, or the
 tiles beside the pane, or the ones above and below it. Give `direction` or `equalize`, not both.
 A floating pane and the quick terminal are refused.

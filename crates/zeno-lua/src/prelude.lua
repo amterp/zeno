@@ -443,7 +443,9 @@ zeno = setmetatable_({
         local entry = {}
         -- The pane a `pane.move` goes onto may be a pane a read returned, as its target may.
         local function option(key, value)
-          if key == "onto" then return id_of(value) end
+          if key == "onto" then
+            return pane_id(value, "zeno.workspace.batch: change " .. index .. " `onto`")
+          end
           return plain(value)
         end
         -- The third element is read from `pairs` like the named options, so a metatable's

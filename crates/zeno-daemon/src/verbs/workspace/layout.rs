@@ -649,8 +649,10 @@ pub(super) fn move_to_new_tab(
         }],
     };
     update(shared, |_, state| {
-        let added = state.add_tab(&window, saved, false, now_ms())?;
+        // The pane leaves first: a tab it was alone in closes, and the window then shows the tab
+        // beside that one, which must not be the tab being added.
         let left = state.remove_pane_from_tab(&source_tab, &owner, pane, replacement)?;
+        let added = state.add_tab(&window, saved, false, now_ms())?;
         Ok(added || left)
     })
     .map_err(after_move)?;

@@ -1167,13 +1167,14 @@ fn malformed_resizes_and_placements_raise_without_submitting_an_intent() {
              raised(zeno.pane.new, { ratio = 0.5 }),
              raised(zeno.pane.new, { split = 'right', ratio = 1.5 }),
              raised(zeno.workspace.batch, { { 'pane.move', 'otter', new_tab = true } }),
+             raised(zeno.workspace.batch, { { 'pane.move', 'otter', split = 'right', onto = {} } }),
            }, '\\n')
          end)",
     );
     bench.pane("otter");
     let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
     let lines: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(lines.len(), 10, "{outcome:?}");
+    assert_eq!(lines.len(), 11, "{outcome:?}");
     for (line, expected) in lines.iter().zip([
         "`direction` or `equalize` is required",
         "`direction` must be",
@@ -1185,6 +1186,7 @@ fn malformed_resizes_and_placements_raise_without_submitting_an_intent() {
         "say which side with `split`",
         "`ratio` must be a number between 0 and 1",
         "stays a call of its own",
+        "change 1 `onto`: expected a pane",
     ]) {
         assert!(line.contains(expected), "{line} lacks {expected}");
     }
