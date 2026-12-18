@@ -156,4 +156,33 @@ struct ShortcutsTests {
     #expect(
       Shortcuts.spell(Core.Binding(action: "x", key: "BracketLeft", modifiers: ["super"])) == "⌘[")
   }
+
+  @Test("chords are spoken as words, in the order they are printed")
+  func chordsAreSpoken() {
+    #expect(
+      Shortcuts.spoken(
+        Core.Binding(action: "x", key: "KeyL", modifiers: ["shift", "alt", "super"]))
+        == "Option Shift Command L")
+    #expect(
+      Shortcuts.spoken(Core.Binding(action: "x", key: "ArrowLeft", modifiers: ["control"]))
+        == "Control Left Arrow")
+    #expect(Shortcuts.spoken(Core.Binding(action: "x", key: "", modifiers: ["super"])) == "")
+  }
+
+  @Test(
+    "an overlay card's shortcut is the binding spelled as a menu spells it, not its config name")
+  func overlayCardShortcut() {
+    var card = Zeno_OverlayCardView()
+    card.content.title = "Split to the right"
+    card.content.shortcut.action = "core.split_right"
+    card.content.shortcut.key = "KeyL"
+    card.content.shortcut.modifiers = ["shift", "alt", "super"]
+    let model = OverlayCardModel(card)
+    #expect(model.shortcut == "⌥⇧⌘L")
+    #expect(!model.shortcut.contains("Key") && !model.shortcut.contains("+"))
+    #expect(model.spokenShortcut == "Option Shift Command L")
+
+    card.content.clearShortcut()
+    #expect(OverlayCardModel(card).shortcut == "")
+  }
 }

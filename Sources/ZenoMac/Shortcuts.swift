@@ -187,7 +187,7 @@ public enum Shortcuts {
   /// Modifiers in the platform's own order - control, option, shift, command - because that
   /// is the order they are printed in everywhere else on this machine, and a list that spelled
   /// them differently would be one more thing to translate.
-  static func spell(_ binding: Core.Binding) -> String {
+  nonisolated static func spell(_ binding: Core.Binding) -> String {
     if binding.key.isEmpty { return "" }
     var spelled = ""
     if binding.modifiers.contains("control") { spelled += "⌃" }
@@ -197,8 +197,37 @@ public enum Shortcuts {
     return spelled + printed(key: binding.key)
   }
 
+  /// One chord in words, in the order `spell` prints it: "Shift Command L", for VoiceOver,
+  /// which reads a glyph such as ⇞ by its Unicode name.
+  nonisolated static func spoken(_ binding: Core.Binding) -> String {
+    if binding.key.isEmpty { return "" }
+    let modifiers = [
+      ("control", "Control"), ("alt", "Option"), ("shift", "Shift"), ("super", "Command"),
+    ]
+    .filter { binding.modifiers.contains($0.0) }
+    .map(\.1)
+    return (modifiers + [spokenKey(binding.key)]).joined(separator: " ")
+  }
+
+  nonisolated private static func spokenKey(_ key: String) -> String {
+    switch key {
+    case "ArrowLeft": return "Left Arrow"
+    case "ArrowRight": return "Right Arrow"
+    case "ArrowUp": return "Up Arrow"
+    case "ArrowDown": return "Down Arrow"
+    case "PageUp": return "Page Up"
+    case "PageDown": return "Page Down"
+    case "Enter": return "Return"
+    case "Escape": return "Escape"
+    case "Backspace": return "Delete"
+    case "Delete": return "Forward Delete"
+    case "Home", "End", "Tab", "Space": return key
+    default: return printed(key: key)
+    }
+  }
+
   /// A key as it is printed on a menu, or on the cap when the menu has no glyph for it.
-  static func printed(key: String) -> String {
+  nonisolated static func printed(key: String) -> String {
     switch key {
     case "ArrowLeft": return "←"
     case "ArrowRight": return "→"

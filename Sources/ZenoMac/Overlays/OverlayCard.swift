@@ -13,7 +13,10 @@ struct OverlayCardModel: Equatable {
   var id: String
   var title: String
   var tone: Zeno_OverlayCardTone
+  /// The chord bound to the card's shortcut action, as a menu spells it, or empty.
   var shortcut: String
+  /// The same chord in words, for VoiceOver.
+  var spokenShortcut: String
   var body: [Zeno_MarkdownBlock]
   var actions: [Zeno_OverlayCardButton]
   var choices: [Zeno_OverlayCardChoice]
@@ -34,7 +37,16 @@ struct OverlayCardModel: Equatable {
     id = card.id
     title = card.content.title
     tone = card.content.tone
-    shortcut = card.content.shortcutLabel
+    if card.content.hasShortcut {
+      let binding = Core.Binding(
+        action: card.content.shortcut.action, key: card.content.shortcut.key,
+        modifiers: card.content.shortcut.modifiers)
+      shortcut = Shortcuts.spell(binding)
+      spokenShortcut = Shortcuts.spoken(binding)
+    } else {
+      shortcut = ""
+      spokenShortcut = ""
+    }
     body = card.content.body
     actions = card.content.actions
     choices = card.content.choices
@@ -182,11 +194,12 @@ struct OverlayCardContent: View {
       }
       if !model.title.isEmpty {
         Text(model.title).font(.callout.bold()).foregroundStyle(look.text)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 4)
       if !model.shortcut.isEmpty {
         ChordCap(text: model.shortcut)
-          .accessibilityLabel("Shortcut \(model.shortcut)")
+          .accessibilityLabel("Shortcut \(model.spokenShortcut)")
       }
       Button(action: actions.dismiss) {
         Image(systemName: "xmark").font(.caption.bold())

@@ -5786,8 +5786,8 @@ enum OverlayLayer {
 message OverlayCardContent {
   string title = 1;
   OverlayCardTone tone = 2;
-  // The current binding of the card's shortcut action, as the shell draws a binding.
-  string shortcut_label = 3;
+  reserved 3;
+  reserved "shortcut_label";
   // A text body arrives as one paragraph of plain runs.
   repeated MarkdownBlock body = 4;
   repeated OverlayCardButton actions = 5;
@@ -5796,6 +5796,9 @@ message OverlayCardContent {
   string status = 8;
   // The latest submission's state, while one is outstanding or failed.
   optional OverlaySubmissionChanged submission = 9;
+  // The chord bound to the card's shortcut action now, which the shell spells as it spells
+  // every other binding. Absent when the card names no action or the action has no chord.
+  optional Binding shortcut = 10;
 }
 
 enum OverlayCardTone {

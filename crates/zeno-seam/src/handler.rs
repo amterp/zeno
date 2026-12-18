@@ -3914,7 +3914,10 @@ fn bindings_message() -> proto::Bindings {
     }
 }
 
-fn binding_message(name: &str, chord: Option<zeno_core::input::Chord>) -> proto::Binding {
+pub(crate) fn binding_message(
+    name: &str,
+    chord: Option<zeno_core::input::Chord>,
+) -> proto::Binding {
     proto::Binding {
         action: name.to_string(),
         key: chord.map(|chord| chord.key.as_str().to_string()).unwrap_or_default(),

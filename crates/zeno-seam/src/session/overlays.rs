@@ -819,7 +819,7 @@ fn content_message(card: &Card) -> proto::OverlayCardContent {
     proto::OverlayCardContent {
         title: card.title.clone().unwrap_or_default(),
         tone: tone_message(card.tone).into(),
-        shortcut_label: card.shortcut.as_deref().map(shortcut_label).unwrap_or_default(),
+        shortcut: card.shortcut.as_deref().and_then(shortcut_binding),
         body,
         actions: card
             .actions
@@ -857,16 +857,11 @@ fn tone_message(tone: Tone) -> proto::OverlayCardTone {
     }
 }
 
-/// The chord bound to a `core.` action now, spelled as the config file spells one, or nothing
-/// for an action without one.
-fn shortcut_label(action: &str) -> String {
-    let Some(action) = zeno_core::input::Action::parse_catalog(action) else {
-        return String::new();
-    };
-    let Some(chord) = super::startup::bindings().chord(action) else { return String::new() };
-    let mut spelled = chord.modifiers.names();
-    spelled.push(chord.key.as_str());
-    spelled.join("+")
+/// The chord bound to a `core.` action now, or nothing for an action without one.
+fn shortcut_binding(action: &str) -> Option<proto::Binding> {
+    let parsed = zeno_core::input::Action::parse_catalog(action)?;
+    let chord = super::startup::bindings().chord(parsed)?;
+    Some(crate::handler::binding_message(action, Some(chord)))
 }
 
 /// Records what a card's daemon is to be told about where it shows, if that changed.

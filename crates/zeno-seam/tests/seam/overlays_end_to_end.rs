@@ -44,6 +44,14 @@ zeno.action("crowd", { title = "Publish two" }, function()
   local second, refused = ui.overlay("second", card("Second", "ring"))
   return tostring(first or why) .. " " .. tostring(second or refused)
 end)
+zeno.action("bound", { title = "Publish a card naming a shortcut" }, function()
+  local id, why = ui.overlay("bound", {
+    at = { role = "sidebar.row", daemon = "local", pane = "p1", side = "right" },
+    card = { title = "Split", shortcut = "core.split_right" },
+  })
+  assert(id, why)
+  return tostring(id)
+end)
 zeno.action("heard", { title = "What the plugin heard" }, function()
   return table.concat(heard, ",")
 end)
@@ -118,6 +126,18 @@ fn a_plugin_card_reaches_the_window_and_its_button_reaches_the_plugin() {
         || run("user.heard").ends_with(",guide:button:next"),
         || run("user.heard"),
     );
+}
+
+#[test]
+fn a_card_shortcut_reaches_the_window_as_the_binding_the_shell_spells() {
+    let (_turn, _daemon) = window_with_plugin("");
+    assert_eq!(run("user.bound"), "1");
+    let changed = until_cards(|cards| has(cards, "Split"));
+    let content = card(&changed, "Split").content.as_ref().expect("the card has content");
+    let shortcut = content.shortcut.as_ref().expect("split_right is bound by default");
+    assert_eq!(shortcut.action, "core.split_right");
+    assert_eq!(shortcut.key, "KeyD");
+    assert_eq!(shortcut.modifiers, ["super"]);
 }
 
 #[test]

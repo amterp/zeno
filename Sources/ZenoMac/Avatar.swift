@@ -121,6 +121,10 @@ struct ChordCap: View {
   var body: some View {
     Text(text)
       .font(.system(size: 11, weight: .semibold))
+      // A chord read across two lines is two chords, so the cap keeps its width and anything
+      // beside it gives way instead.
+      .lineLimit(1)
+      .fixedSize(horizontal: true, vertical: false)
       .padding(.horizontal, 5)
       .frame(minWidth: 20, minHeight: 17)
       .foregroundStyle(onAccent ? Color.white : look.text)
