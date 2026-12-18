@@ -2748,9 +2748,9 @@ impl<S: Store> Messaging<S> {
         }
         let mut removing = Vec::new();
         for name in remove {
-            let Some(name) = self.member_named(group, name)?.or_else(|| self.lookup_name(name))
-            else {
-                return Err(Refusal::NoSuchParticipant { name: name.clone() });
+            let name = match self.member_named(group, name)? {
+                Some(member) => member,
+                None => self.removed_as(group, name, presence)?,
             };
             if !self.groups[group].members.contains(&name) && !adding.contains(&name) {
                 return Err(self.not_a_member(&name, group));
@@ -3040,6 +3040,20 @@ impl<S: Store> Messaging<S> {
             .filter(|policy| !policy.permits(name))
             .map(|policy| policy.membership.clone());
         Refusal::NotAMember { name: name.to_string(), group: group.to_string(), permitted }
+    }
+
+    /// Who `name`, which is no member's name, means as somebody to take out of `group`: the agent
+    /// in the pane called that, as where one is added, or else the participant it names.
+    fn removed_as(
+        &self,
+        group: &str,
+        name: &str,
+        presence: &dyn Presence,
+    ) -> Result<String, Refusal> {
+        if let Some(pane) = self.pane_called(self.own(name), &[], Some(group), presence)? {
+            return Ok(self.by_pane(&pane).unwrap_or(pane));
+        }
+        self.lookup_name(name).ok_or_else(|| Refusal::NoSuchParticipant { name: name.to_string() })
     }
 
     /// The participant a name means, by its own name or its pane's, without making one.

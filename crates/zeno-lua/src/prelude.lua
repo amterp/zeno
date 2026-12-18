@@ -359,7 +359,10 @@ local function member_names(members, what)
   end
   if type_(members) ~= "table" then error_(what .. ": expected a member or a list of members", 3) end
   local names = {}
-  for index, each in ipairs_(members) do names[index] = id_of(each) end
+  for index, each in ipairs_(members) do
+    names[index] = id_of(each)
+    if type_(names[index]) ~= "string" then error_(what .. ": each member is a name or a pane", 3) end
+  end
   return names
 end
 

@@ -327,6 +327,55 @@ fn a_plugin_changes_a_group_where_the_linked_machine_keeps_it() {
     assert!(!has_group(&far, "g"));
 }
 
+/// Nobody on the program's machine is in the group, so its daemon holds no copy of it.
+#[test]
+fn a_program_changes_a_linked_machines_group_that_nobody_here_is_in() {
+    use api::msg_request::Request as Msg;
+    let (near, far) = (daemon(), daemon());
+    join(&mut near.connect(), &named("c"), "c", "lobby");
+    group_with_posts(&mut far.connect(), 0);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    group_once(&near, "g@far", |_| true);
+
+    let pause = || Msg::Pause(api::PauseGroup { group: "g@far".into(), ..Default::default() });
+    let paused = ask(&near, pause());
+    assert_eq!(paused.outcome(), api::Outcome::Done, "{paused:?}");
+    group_once(&far, "g", |held| held.paused);
+    assert_eq!(ask(&near, pause()).outcome(), api::Outcome::AlreadySo);
+
+    let set = Msg::GroupSet(api::GroupSet {
+        group: "g@far".into(),
+        r#as: "c".into(),
+        policy: Some(api::Policy { membership: vec!["a@far".into()], ..Default::default() }),
+        fields: vec!["membership".into()],
+        ..Default::default()
+    });
+    assert_eq!(ask(&near, set).outcome(), api::Outcome::Done);
+    group_once(&far, "g", |held| policy(held).membership == ["a"]);
+    let delete = Msg::GroupDelete(api::GroupDelete { group: "g@far".into(), ..Default::default() });
+    assert_eq!(ask(&near, delete).refusal(), api::Refusal::Policy, "its home holds it to that");
+    assert!(has_group(&far, "g"));
+}
+
+#[test]
+fn a_member_added_by_its_panes_callsign_is_removed_by_it() {
+    let daemon = clerk(&[]);
+    let mut control = daemon.connect();
+    join(&mut control, &named("a"), "a", "g");
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let pane = snapshot(&mut control).panes.into_iter().find(|held| held.pane == "p1");
+    let callsign = pane.and_then(|held| held.callsign).expect("a callsign");
+
+    let members =
+        |verb: &str| change(&daemon, &json!({ "verb": verb, "group": "g", "members": [callsign] }));
+    assert_eq!(members("group_add"), done());
+    assert_eq!(group_once(&daemon, "g", |_| true).members.len(), 2);
+    assert_eq!(members("group_remove"), done());
+    assert_eq!(group_once(&daemon, "g", |_| true).members, ["a"]);
+    assert_eq!(members("group_remove"), refused("not_member"));
+}
+
 #[test]
 fn a_linked_daemon_that_would_reset_a_policy_is_sent_no_change() {
     let (near, far) = (clerk(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]), daemon());

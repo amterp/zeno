@@ -158,3 +158,16 @@ fn a_conversation_is_opened_by_its_group_and_closed_by_its_group_or_its_pane() {
         ]
     );
 }
+
+#[test]
+fn a_member_that_is_neither_a_name_nor_a_pane_raises_and_changes_nothing() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.facts', function()
+           zeno.msg.group_new('g', { operation = 'make', members = { '@human', {} } })
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    assert!(errors(&bench)[0].contains("each member is a name or a pane"), "{:?}", errors(&bench));
+    assert!(asked(&bench).is_empty());
+}

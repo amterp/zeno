@@ -56,15 +56,22 @@ pub(super) fn destination(
     {
         return None;
     }
+    // A linked machine's group that nobody here is in, which the messages here know nothing of.
+    // Read before the messages are locked.
+    let unheld = (code == "no_such_group")
+        .then(|| shared.api.linked.group(carried_to_its_home(asked)?))
+        .flatten()
+        .map(|(home, _)| home.peer.name);
     let mut messages = shared.messages();
     let home = messages.service.person_elsewhere(caller, panes);
-    if matches!(code, "human_elsewhere" | "no_such_group") {
+    if code == "human_elsewhere" || (code == "no_such_group" && home.is_some()) {
         return home.map(Destination::HumanHome);
     }
-    if code != "kept_elsewhere" {
-        return None;
-    }
-    let machine = messages.service.home_of(group_of(asked)?)?;
+    let machine = match code {
+        "no_such_group" => unheld?,
+        "kept_elsewhere" => messages.service.home_of(group_of(asked)?)?,
+        _ => return None,
+    };
     if let Some(home) = home
         && home.machine == machine
     {
