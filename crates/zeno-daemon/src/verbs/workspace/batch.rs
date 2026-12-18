@@ -7,7 +7,7 @@
 //! layout (zoom, a name, a color, a pane's place) is written to the tab part of the machine that
 //! holds it, as the single verb would.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use zeno_core::composition::{Frame, WindowName};
@@ -165,10 +165,7 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             }
             Change::TabHide { tab } => {
                 let copies = layout::hideable(shared, state, tab).map_err(failed)?;
-                hidden.panes.extend(
-                    copies.iter().flat_map(|copy| &copy.part.holds).map(ToString::to_string),
-                );
-                hidden.tabs.insert(tab.clone());
+                hidden.hide(tab, copies.iter().flat_map(|copy| &copy.part.holds));
                 rehearsal
                     .drop_tabs(&[TabId::new(tab)])
                     .map_err(|why| failed(state_refusal(&why)))?;
@@ -199,13 +196,24 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
             | Change::PaneMove { pane, .. }
             | Change::PaneSetFontSize { pane, .. } => {
                 pane_target(shared, state, pane).map_err(failed)?;
-                if let Change::PaneMove { onto: Some(onto), .. } = change {
-                    let anchor = pane_target(shared, state, onto).map_err(failed)?;
-                    if !moved {
-                        layout::tiled_tab(state, &PaneId::new(onto), &anchor).map_err(failed)?;
+                if let Change::PaneMove { onto, tab, window, .. } = change {
+                    let onto_tab = if let Some(onto) = onto {
+                        let anchor = pane_target(shared, state, onto).map_err(failed)?;
+                        if !moved {
+                            layout::tiled_tab(state, &PaneId::new(onto), &anchor)
+                                .map_err(failed)?;
+                        }
+                        Some(anchor.part.tab.to_string())
+                    } else {
+                        None
+                    };
+                    moved = true;
+                    if onto_tab.is_some() {
+                        hidden.moved.insert(pane.clone(), onto_tab);
+                    } else if tab.is_some() || window.is_some() {
+                        hidden.moved.insert(pane.clone(), tab.clone());
                     }
                 }
-                moved |= matches!(change, Change::PaneMove { .. });
             }
             Change::PaneResize { pane, .. } => {
                 let target = pane_target(shared, state, pane).map_err(failed)?;
@@ -226,9 +234,21 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
 struct Hidden {
     tabs: BTreeSet<String>,
     panes: BTreeSet<String>,
+    /// The panes earlier changes move, each with the tab it was sent to. None is a window's
+    /// choice of tab.
+    moved: BTreeMap<String, Option<String>>,
 }
 
 impl Hidden {
+    /// Hides `tab`, which held `panes` before the batch, with the panes it holds by now.
+    fn hide<P: ToString>(&mut self, tab: &str, panes: impl Iterator<Item = P>) {
+        let stayed = panes.map(|pane| pane.to_string()).filter(|id| !self.moved.contains_key(id));
+        let arrived = self.moved.iter().filter(|(_, to)| to.as_deref() == Some(tab));
+        let holds: Vec<String> = stayed.chain(arrived.map(|(pane, _)| pane.clone())).collect();
+        self.panes.extend(holds);
+        self.tabs.insert(tab.to_string());
+    }
+
     fn allows(&self, change: &Change) -> Result<(), Ending> {
         let (tabs, panes): (Vec<&String>, &[String]) = match change {
             Change::TabReorder { tab, before, after, .. } => {

@@ -3143,6 +3143,28 @@ fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
     assert!(snapshot(&mut far).panes.is_empty());
 }
 
+#[test]
+fn a_batch_hides_a_tab_with_the_panes_its_own_moves_leave_there() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    put(&mut control, "window-1", &["one", "two"]);
+
+    let into = "{ { 'pane.move', 'pane-of-two', tab = 'one' }, { 'tab.hide', 'one' },
+                  { 'pane.focus', 'pane-of-two' } }";
+    let refused = batch(&mut control, "into", into);
+    assert_eq!(refused["outcome"], "refused", "{refused}");
+    assert!(refused["message"].as_str().unwrap().starts_with("change 3 ("), "{refused}");
+    assert!(hidden_tabs(&mut control).is_empty());
+
+    let out_of = "{ { 'pane.move', 'other-in-one', tab = 'two' }, { 'tab.hide', 'one' },
+                    { 'pane.focus', 'other-in-one' } }";
+    let done = batch(&mut control, "out-of", out_of);
+    assert_eq!(done["outcome"], "done", "{done}");
+    assert_eq!(hidden_tabs(&mut control), ["one"]);
+    let held = snapshot(&mut control);
+    assert_eq!(tiled_tab_of(&held, "other-in-one"), Some("two"));
+}
+
 /// How an adoption ended: its outcome, its reason, whether it was so already, and the helpers it
 /// moved.
 fn adopting(control: &mut Control, target: &str, parent: &str, opts: &str) -> serde_json::Value {
