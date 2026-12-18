@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "comments": [
     {
       "id": "c_3JGKDqjib",
       "body": "2026-12-17 re-triage: kept ai-proposed (changes daemon PATH resolution semantics). Recommendation: approve - capture login-shell PATH once at daemon start (with safe fallback) plus clear ENOENT diagnostics.",
       "author": "Alexander Terp",
       "created_at_millis": 1797555998665
+    },
+    {
+      "id": "c_3JHwnJEhb",
+      "body": "Owner approved on 2026-12-17 triage: resolve login-shell PATH once asynchronously at macOS daemon startup (cached with timeout + safe Homebrew/local fallback, zero per-call overhead) and include missing binary + effective PATH on spawn failure.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797559864655
     }
   ],
   "created_at_millis": 1797555998501,
   "creator": "Alexander Terp",
   "description": "On macOS, the workstation daemon inherits launchd's minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin), so user-installed CLIs (Homebrew, ~/.local/bin, etc.) that work in Zeno terminal panes fail under zeno.exec with empty stderr and an opaque error.\n\nFix: resolve/inherit the user's login shell PATH (or a clean documented fallback PATH including Homebrew and user bin dirs) for macOS daemon zeno.exec, and return a clear error naming the missing executable and effective PATH on spawn failure.\n\nRaised from tooling feedback a_3J14p5aTx (2026-12-17).",
   "id": "a_3JGKDPxwe",
-  "position": "b4T",
-  "provenance": "ai-proposed",
+  "position": "ZzzzV",
+  "provenance": "approved",
   "title": "zeno.exec on macOS daemon inherits minimal launchd PATH and gives opaque spawn failures",
   "type": "enhancement",
-  "updated_at_millis": 1797555998665,
+  "updated_at_millis": 1797559865013,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797555998501}
+    {"field":"column","value":"backlog-hi","at":1797555998501},
+    {"field":"column","value":"next","at":1797559865013}
   ]
 }

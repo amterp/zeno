@@ -5,28 +5,35 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "comments": [
     {
       "id": "c_3JGKHOKpO",
       "body": "2026-12-17 re-triage: kept ai-proposed (new adapter-installed prompt hook \u0026 skill surface). Great out-of-the-box story for new users/demos; needs owner call on default-on vs opt-in and hook content.",
       "author": "Alexander Terp",
       "created_at_millis": 1797556000864
+    },
+    {
+      "id": "c_3JI0S0UVK",
+      "body": "Owner approved on 2026-12-17 triage for tonight: ship native version-matched SessionStart hook and skill via harness adapters. Goal: very concise (context-window respectful) summary of Zeno's capabilities, erring on the side of mentioning more functionality so agents actively use Zeno during sessions (with opt-out/config so workflow stays optional).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797560005203
     }
   ],
   "created_at_millis": 1797556000708,
   "creator": "Alexander Terp",
   "description": "Have zeno harness install / zeno harness refresh natively provide:\n1. A concise, version-matched SessionStart context injection (only when $ZENO_PANE is set) giving the agent its pane callsign/ID and summarizing the installed Zeno's core primitives.\n2. The zeno skill installed/refreshed alongside the adapter so agent instructions stay in lockstep with the installed Zeno binary without manual dotfiles setup.\nConfigurable (opt-out or toggleable sections) to keep Zeno workflow-agnostic.\n\nRaised from tooling feedback a_3J0tiDSc5 (2026-12-17).",
   "id": "a_3JGKGxP8M",
-  "position": "b4W",
-  "provenance": "ai-proposed",
+  "position": "Zzzzx",
+  "provenance": "approved",
   "related": [
     "a_3B65QBn5r"
   ],
   "title": "Ship a version-matched session-start prompt hook and agent skill natively via harness adapters",
   "type": "feature",
-  "updated_at_millis": 1797556001112,
+  "updated_at_millis": 1797560005499,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797556000708}
+    {"field":"column","value":"backlog-hi","at":1797556000708},
+    {"field":"column","value":"next","at":1797560005499}
   ]
 }
