@@ -477,6 +477,57 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("a bound plugin action runs from a menu click, and not from a held-down key")
+  func boundPluginActionFromAMenuClick() async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let recording = recorder()
+    let zeno = ZenoWindow(renderer: renderer, executable: "/unused")
+    zeno.opened(as: "window-menu-click")
+    defer {
+      Windows.remove(zeno)
+      zeno.window.delegate = nil
+      zeno.window.close()
+    }
+    let item = NSMenuItem(
+      title: "Start Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
+      keyEquivalent: "")
+    item.representedObject = "tour.start"
+    let mark = recording.requests.count
+    let tours = {
+      recording.sent(since: mark) {
+        if case .runAction(let run) = $0.payload { return run.action == "tour.start" }
+        return false
+      }.count
+    }
+    // Reading `isARepeat` from this event raises, and AppKit swallowed that, so a click on the
+    // Help menu's item did nothing at all.
+    let click = try #require(
+      NSEvent.mouseEvent(
+        with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: zeno.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+        pressure: 0))
+    let key = { (held: Bool) in
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+        windowNumber: zeno.window.windowNumber, context: nil, characters: "t",
+        charactersIgnoringModifiers: "t", isARepeat: held, keyCode: 17)
+    }
+
+    zeno.runBoundPluginAction(item, during: click)
+    await until("a menu click to run tour.start") { tours() == 1 }
+
+    zeno.runBoundPluginAction(item, during: try #require(key(true)))
+    zeno.runBoundPluginAction(item, during: nil)
+    await until("an event-less pick to run tour.start") { tours() == 2 }
+
+    zeno.runBoundPluginAction(item, during: try #require(key(false)))
+    await until("a chord to run tour.start") { tours() == 3 }
+    await settled()
+    #expect(tours() == 3, "a held-down chord ran the action again")
+  }
+
+  @MainActor
   @Test("SetupSheet dismisses completely before running startTour")
   func startTourRunsAfterSheetDismissal() async {
     _ = NSApplication.shared

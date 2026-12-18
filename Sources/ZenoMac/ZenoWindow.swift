@@ -1942,7 +1942,13 @@ extension ZenoWindow {
   }
 
   @objc public func runBoundPluginAction(_ sender: NSMenuItem) {
-    guard NSApp.currentEvent?.isARepeat != true,
+    runBoundPluginAction(sender, during: NSApp.currentEvent)
+  }
+
+  /// `event` is whatever AppKit is delivering: a key down for a chord, a mouse up for a menu
+  /// click. Only a key event has `isARepeat`; AppKit raises on reading it from any other.
+  func runBoundPluginAction(_ sender: NSMenuItem, during event: NSEvent?) {
+    guard event.map({ $0.type == .keyDown && $0.isARepeat }) != true,
       let binding = sender.representedObject as? String,
       binding.contains("."), !binding.hasPrefix("core.")
     else { return }
