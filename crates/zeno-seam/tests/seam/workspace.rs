@@ -1481,8 +1481,12 @@ fn sizes(window: &str, control: &mut Control) -> (BTreeMap<String, i32>, BTreeMa
 }
 
 fn press_larger(window: &str) {
-    let larger = AdjustFontSize { change: "larger".into() };
-    assert_ok(&answer(&in_window(window, request::Payload::AdjustFontSize(larger))));
+    press_size(window, "larger");
+}
+
+fn press_size(window: &str, change: &str) {
+    let change = AdjustFontSize { change: change.into() };
+    assert_ok(&answer(&in_window(window, request::Payload::AdjustFontSize(change))));
 }
 
 #[test]
@@ -1520,6 +1524,36 @@ fn a_size_set_at_the_daemon_shows_and_outlives_a_chord_pressed_at_the_same_momen
     until(
         "both sizes to hold in the window and at the daemon",
         || sizes("window-1", &mut control) == (expected.clone(), expected.clone()),
+        || format!("{expected:?}"),
+    );
+}
+
+#[test]
+fn a_size_put_back_while_the_first_change_is_on_its_way_stays_put_back() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        use daemon_proto::{Request, request::Service, session_request::Request as Session};
+        matches!(request, Request { service: Some(Service::Session(session)), .. }
+            if matches!(&session.request, Some(Session::Workspace(asked))
+                if matches!(&asked.ask, Some(Ask::PutShared(shared))
+                    if !shared.font_sizes.is_empty())))
+    });
+    let tab = one_window(&daemon, &relay.zeno_config());
+    let mut control = daemon.connect();
+    until_open_window(&mut control, "window-1", &tab);
+    let pane = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    quiet(&mut control);
+
+    press_larger("window-1");
+    until("the larger size to be sent", || gate.held() > 0, String::new);
+    press_size("window-1", "reset");
+    gate.release_all();
+    quiet(&mut control);
+    let expected = (BTreeMap::from([(pane, 0)]), BTreeMap::new());
+    until(
+        "the pane's own size to hold in the window and at the daemon",
+        || sizes("window-1", &mut control) == expected,
         || format!("{expected:?}"),
     );
 }

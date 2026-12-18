@@ -560,7 +560,7 @@ enum Sent {
 }
 
 fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
-    let (pending, base_rev) = {
+    let (pending, base_rev, sizes_sent) = {
         let session = poison::lock(&SESSION, "session");
         if !current(&session, queue) {
             return Sent::Unanswered { connected: false };
@@ -568,18 +568,20 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         // What the windows share replaces what the daemon holds, a size set there included. It
         // is sent against the workspace the sizes were merged with, and merged again when that
         // one has moved on.
-        let (base_rev, ask) = match (owed, &session.workspace.confirmed) {
+        let (base_rev, ask, sizes_sent) = match (owed, &session.workspace.confirmed) {
             (Owed::Shared(shared), Some(confirmed)) => {
                 let font_sizes = session.workspace.merged_sizes(&session.font_sizes);
                 let shared = WorkspaceShared { font_sizes, ..shared.clone() };
-                (Some(confirmed.rev), wire::put_shared(&shared))
+                let ours = session.font_sizes.clone();
+                (Some(confirmed.rev), wire::put_shared(&shared), Some(ours))
             }
-            _ => (None, owed.ask()),
+            _ => (None, owed.ask(), None),
         };
         let request = daemon_proto::WorkspaceRequest { base_rev, ask: Some(ask) };
         let backend =
             session.workspace.daemon.as_ref().and_then(|daemon| session.backends.get(daemon));
-        (backend.and_then(|backend| backend.follower.workspace(request)), base_rev)
+        let pending = backend.and_then(|backend| backend.follower.workspace(request));
+        (pending, base_rev, sizes_sent)
     };
     let answer = pending.and_then(|pending| pending.wait(patience(ANSWER_WITHIN)).ok());
     let mut session = poison::lock(&SESSION, "session");
@@ -641,6 +643,10 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
             );
         }
         session.workspace.queue.settle_later();
+    }
+    if taken && let Some(sizes) = sizes_sent {
+        // So that a pane put back to its old size while this was on its way reads as sized since.
+        session.workspace.sizes_agreed = sizes;
     }
     if let Some(workspace) = said {
         let sync = &mut session.workspace;
