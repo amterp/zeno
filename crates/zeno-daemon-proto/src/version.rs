@@ -14,6 +14,9 @@ use crate::msg_request::{self, Request as Asked};
 /// baseline follows, and the `compatible` test holds the two together.
 pub const PROTOCOL: Version = Version { major: 1, minor: 28 };
 
+/// The first minor whose daemon takes a verb's canvas document as a URL or an image.
+pub const CANVAS_VERB_KINDS: u32 = 28;
+
 /// The first minor that takes the words to draw callsigns from (`SetCallsignPool`).
 pub const CALLSIGN_POOL: u32 = 27;
 

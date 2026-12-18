@@ -1,6 +1,7 @@
 //! The Lua plugin runtime (`docs/lua-plugins.md`).
 
 pub mod breaker;
+mod canvas_document;
 pub mod check;
 pub mod command;
 mod convert;

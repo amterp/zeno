@@ -5777,12 +5777,18 @@ message VerbTry {
     // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
     optional bool show_in_sidebar = 16;
   }
-  // A canvas document as a verb carries one: text, in the verbs' own words.
+  // A canvas document as a verb carries one, in the verbs' own words.
   message Document {
-    // `markdown` or `html`.
+    // `markdown`, `html`, `url` or `image`. Minor 28 added the last two. This field is older,
+    // so the sender checks for `url` itself; an image sets fields that say their own minor.
     string kind = 1;
+    // The text, or a `url` document's address. Empty for an image.
     string body = 2;
     string title = 3;
+    // Since 1.28. An image's bytes.
+    bytes image = 4;
+    // Since 1.28. An image's media type, as `CanvasDocument.image_type` has it.
+    string image_type = 5;
   }
   // A canvas pane to make on the receiving daemon, holding `document`.
   message CanvasOpen {

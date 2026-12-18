@@ -2,7 +2,8 @@
 //! the guards every verb takes.
 
 use zeno_lua::host::{
-    Beside, CanvasDocument, CanvasRead, CanvasScreenshot, CanvasText, Guards, Intent, Side,
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead, CanvasScreenshot,
+    Guards, Intent, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
 use zeno_lua::testing::PaneRows;
@@ -296,8 +297,8 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
         show_in_sidebar: None,
         name: Some("report".into()),
         document: CanvasDocument {
-            kind: CanvasText::Markdown,
-            body: "# Hi".into(),
+            kind: CanvasDocumentKind::Markdown,
+            bytes: "# Hi".into(),
             title: "Report".into(),
         },
         beside: Some(Beside {
@@ -320,8 +321,8 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
     let write = Intent::CanvasWrite {
         pane: "id-heron".into(),
         document: CanvasDocument {
-            kind: CanvasText::Html,
-            body: "<p>done</p>".into(),
+            kind: CanvasDocumentKind::Html,
+            bytes: "<p>done</p>".into(),
             title: String::new(),
         },
         guards: Guards::default(),
@@ -398,20 +399,69 @@ fn a_canvas_call_that_cannot_be_carried_out_raises_before_anything_is_asked() {
              raised(zeno.canvas.open, with{ side = 'left' }),
              raised(zeno.canvas.open, with{ beside = 'otter', ratio = 2 }),
              raised(zeno.canvas.write, 'otter', { kind = 'markdown' }),
+             raised(zeno.canvas.open, with{ kind = 'gif' }),
+             raised(zeno.canvas.open, with{ kind = 'image', image_type = 'image/tiff' }),
+             raised(zeno.canvas.open, with{ kind = 'url', url = 'https://example.com' }),
+             raised(zeno.canvas.write, 'otter', { kind = 'url' }),
+             raised(zeno.canvas.open, with{ url = 'https://example.com' }),
+             raised(zeno.canvas.open, with{ body = '\\xff' }),
+             raised(zeno.canvas.open, with{ title = 'a', kind = 'image', image_type = 'image/png',
+               body = string.rep('\\xff', 4 * 1024 * 1024) }),
            }, '\\n')
          end)",
     );
     bench.pane("otter");
     let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
     let said: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(said.len(), 6, "{outcome:?}");
+    assert_eq!(said.len(), 13, "{outcome:?}");
     assert!(said[0].contains("zeno.canvas.open: `operation` is required"), "{said:?}");
-    assert!(said[1].contains("`kind` must be \"markdown\" or \"html\""), "{said:?}");
+    assert!(said[1].contains("`image_type` is required"), "{said:?}");
     assert!(said[2].contains("or 4194304 bytes of text"), "{said:?}");
     assert!(said[3].contains("`side` and `ratio` say how to split `beside`"), "{said:?}");
     assert!(said[4].contains("`ratio` must be a number between 0 and 1"), "{said:?}");
     assert!(said[5].contains("zeno.canvas.write: `body` is required"), "{said:?}");
+    assert!(said[6].contains("`kind` must be \"markdown\", \"html\", \"image\" or"), "{said:?}");
+    assert!(said[7].contains("`image_type` must be \"image/png\""), "{said:?}");
+    assert!(said[8].contains("takes its address as `url`, and no `body`"), "{said:?}");
+    assert!(said[9].contains("zeno.canvas.write: `url` is required"), "{said:?}");
+    assert!(said[10].contains("`url` is not an option it takes"), "{said:?}");
+    assert!(said[11].contains("`body` must be UTF-8 text"), "{said:?}");
+    assert!(said[12].contains("or 4194304 bytes of text"), "{said:?}");
     assert!(asked(&bench).is_empty());
+}
+
+#[test]
+fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
+    let mut bench = Bench::running(
+        "zeno.action('draw', { title = 'Draw' }, function()
+           zeno.canvas.open{ operation = 'page', kind = 'url', url = 'https://example.com/a' }
+           zeno.canvas.write('otter', { kind = 'image', image_type = 'image/png',
+             body = '\\x89PNG\\r\\n\\x1a\\n\\xff\\0' })
+         end)",
+    );
+    bench.pane("otter");
+    let outcome = bench.runtime.run_action("subject.draw", &Call::from(Caller::Cli));
+    let page = Intent::CanvasOpen {
+        show_in_sidebar: None,
+        name: None,
+        document: CanvasDocument {
+            kind: CanvasDocumentKind::Url,
+            bytes: b"https://example.com/a".to_vec(),
+            title: String::new(),
+        },
+        beside: None,
+        guards: Guards::default(),
+    };
+    let image = Intent::CanvasWrite {
+        pane: "id-otter".into(),
+        document: CanvasDocument {
+            kind: CanvasDocumentKind::Image(CanvasImageType::Png),
+            bytes: b"\x89PNG\r\n\x1a\n\xff\0".to_vec(),
+            title: String::new(),
+        },
+        guards: Guards::default(),
+    };
+    assert_eq!(asked(&bench), [page, image], "{outcome:?}");
 }
 
 #[test]

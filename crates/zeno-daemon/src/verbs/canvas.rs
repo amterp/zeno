@@ -7,7 +7,9 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, pane_request};
-use zeno_lua::host::{Beside, CanvasDocument, CanvasRead, CanvasScreenshot, CanvasText, Side};
+use zeno_lua::host::{
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasRead, CanvasScreenshot, Side,
+};
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::Verbs;
@@ -15,17 +17,20 @@ use super::carry::Carried;
 use crate::canvas::{self, Failure, FailureKind};
 use crate::session::Shared;
 
-fn document(document: &CanvasDocument) -> proto::CanvasDocument {
-    let kind = match document.kind {
-        CanvasText::Markdown => proto::CanvasKind::Markdown,
-        CanvasText::Html => proto::CanvasKind::Html,
-    };
-    proto::CanvasDocument {
-        kind: kind.into(),
-        body: document.body.clone().into_bytes(),
-        image_type: String::new(),
-        title: document.title.clone(),
+/// Whether `open_urls` keeps this daemon from loading `document`, as the public API refuses one.
+fn denied(shared: &Shared, verb: &str, document: &CanvasDocument) -> Option<Ending> {
+    if document.kind != CanvasDocumentKind::Url || shared.lock().open_urls_allowed() {
+        return None;
     }
+    log::info(
+        "verb.refused",
+        fields! {
+            "verb" => verb,
+            "reason" => Reason::Policy.as_str(),
+            "why" => "open_urls is set to deny in config.toml",
+        },
+    );
+    Some(Ending::refused(Reason::Policy))
 }
 
 fn side(side: Option<Side>) -> proto::Side {
@@ -48,6 +53,9 @@ pub(super) fn open(
     beside: Option<&Beside>,
     show_in_sidebar: Option<bool>,
 ) -> Carried {
+    if let Some(refused) = denied(shared, "canvas_open", content) {
+        return Carried::Ended(refused);
+    }
     let mut drawn = Minter::new(Mint::Drawn);
     let pane = drawn.pane().to_string();
     let placement = match beside {
@@ -69,7 +77,7 @@ pub(super) fn open(
         pane: pane.clone(),
         placement: Some(proto::Placement { r#where: Some(placement) }),
         name: name.filter(|name| !name.is_empty()).map(str::to_string),
-        document: Some(document(content)),
+        document: Some(proto::canvas::encode(content.clone())),
         show_in_sidebar,
         ..Default::default()
     };
@@ -132,8 +140,13 @@ pub(super) fn write(
         );
         return Carried::Ended(Ending::refused(reason));
     }
-    let write =
-        pane_request::WriteCanvas { pane: pane.to_string(), document: Some(document(content)) };
+    if let Some(refused) = denied(shared, "canvas_write", content) {
+        return Carried::Ended(refused);
+    }
+    let write = pane_request::WriteCanvas {
+        pane: pane.to_string(),
+        document: Some(proto::canvas::encode(content.clone())),
+    };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
     let pane = pane.to_string();
     in_turn("canvas_write", move || {

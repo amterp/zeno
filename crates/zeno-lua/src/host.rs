@@ -20,6 +20,7 @@ pub type JsonMap = serde_json::Map<String, Json>;
 
 pub use crate::host_io::*;
 pub use crate::identity::PluginIdentity;
+pub use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind, CanvasImageType};
 pub use zeno_core::plugin_manifest::PluginId;
 
 fn overlays_unavailable() -> Rejection {
@@ -1097,6 +1098,7 @@ pub enum Intent {
     CanvasOpen {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(with = "crate::canvas_document")]
         document: CanvasDocument,
         /// None is a tab of its own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1109,6 +1111,7 @@ pub enum Intent {
     /// Replaces a canvas's document whole.
     CanvasWrite {
         pane: String,
+        #[serde(with = "crate::canvas_document")]
         document: CanvasDocument,
         #[serde(flatten)]
         guards: Guards,
@@ -1138,40 +1141,6 @@ pub struct NewPlacement {
 impl NewPlacement {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
-    }
-}
-
-/// A canvas document a plugin writes. A plugin writes text; an image is written by a program
-/// or the CLI, since an intent is kept as JSON and an image's bytes are not text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CanvasDocument {
-    pub kind: CanvasText,
-    pub body: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub title: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CanvasText {
-    Markdown,
-    Html,
-}
-
-impl CanvasText {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CanvasText::Markdown => "markdown",
-            CanvasText::Html => "html",
-        }
-    }
-
-    pub fn parse(word: &str) -> Option<CanvasText> {
-        match word {
-            "markdown" => Some(CanvasText::Markdown),
-            "html" => Some(CanvasText::Html),
-            _ => None,
-        }
     }
 }
 
@@ -1346,7 +1315,7 @@ impl Intent {
     /// what a send typed, which can be a secret.
     pub fn shed(&mut self) {
         if let Intent::CanvasOpen { document, .. } | Intent::CanvasWrite { document, .. } = self {
-            document.body = String::new();
+            document.bytes = Vec::new();
         }
         if let Intent::Send { text, keys, .. } = self {
             *text = String::new();

@@ -20,14 +20,16 @@ use zeno_verbs::{
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
-use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array, readonly_source};
+use crate::convert::{
+    json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
+};
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
-    Beside, CanvasDocument, CanvasText, Clock, Decoration, DecorationKind, Delivery, ExecId,
-    Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement, PaneRead, PluginId,
-    PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World,
-    caps, pane_facts,
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, Clock, Decoration, DecorationKind,
+    Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement,
+    PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject,
+    Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -1104,13 +1106,34 @@ pub(crate) fn caller(lua: &Lua) -> String {
 struct Opts {
     what: String,
     fields: JsonMap,
+    /// A canvas document's `body`, which JSON cannot hold when it is an image.
+    body: Option<Vec<u8>>,
 }
 
 impl Opts {
     fn new(what: &str, value: &Value) -> mlua::Result<Opts> {
+        Opts::beside(what, value, None)
+    }
+
+    /// The options of a call that takes a canvas document, with its `body` taken out of them.
+    fn with_body(what: &str, value: &Value) -> mlua::Result<Opts> {
+        let body = match value {
+            Value::Table(table) => match table.raw_get("body")? {
+                Value::String(body) => {
+                    table.raw_set("body", Value::Nil)?;
+                    Some(body.as_bytes().to_vec())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        Opts::beside(what, value, body)
+    }
+
+    fn beside(what: &str, value: &Value, body: Option<Vec<u8>>) -> mlua::Result<Opts> {
         let fields = match value {
             Value::Nil => JsonMap::new(),
-            Value::Table(_) => match lua_to_json(value) {
+            Value::Table(_) => match lua_to_json_beside(value, body.as_ref().map_or(0, Vec::len)) {
                 Ok(Json::Object(fields)) => fields,
                 Ok(_) => return Err(wrong(format!("{what}: expected a table of named options"))),
                 Err(error) => return Err(wrong(format!("{what}: the options hold {error}"))),
@@ -1122,7 +1145,7 @@ impl Opts {
                 )));
             }
         };
-        Ok(Opts { what: what.to_string(), fields })
+        Ok(Opts { what: what.to_string(), fields, body })
     }
 
     fn take(&mut self, key: &str) -> Option<Json> {
@@ -1167,20 +1190,53 @@ impl Opts {
         })
     }
 
-    /// The `kind`, `body` and `title` of a canvas document, which a plugin writes as text.
+    /// The document a canvas call names: its `kind`, `title`, and `body`, or `url` for a page on
+    /// the web. An address a canvas does not load ends the intent rather than raising, since it
+    /// is as often data as a mistake in the plugin.
     fn canvas_document(&mut self) -> mlua::Result<CanvasDocument> {
-        let kind = self.required("kind")?;
-        let Some(kind) = CanvasText::parse(&kind) else {
-            return Err(wrong(format!(
-                "{}: `kind` must be \"markdown\" or \"html\", and is \"{kind}\". A plugin \
-                 writes text; an image is written with `zeno canvas write`",
-                self.what
-            )));
+        let kind = match self.required("kind")?.as_str() {
+            "markdown" => CanvasDocumentKind::Markdown,
+            "html" => CanvasDocumentKind::Html,
+            "url" => CanvasDocumentKind::Url,
+            "image" => CanvasDocumentKind::Image(self.image_type()?),
+            other => {
+                return Err(wrong(format!(
+                    "{}: `kind` must be \"markdown\", \"html\", \"image\" or \"url\", and is \
+                     \"{other}\"",
+                    self.what
+                )));
+            }
         };
-        // The options of a call hold at most 4 MiB of text, under the daemon's limit on a
-        // document, so a body over that limit never gets this far.
-        let body = self.required("body")?;
-        Ok(CanvasDocument { kind, body, title: self.string("title")?.unwrap_or_default() })
+        // The options of a call hold at most 4 MiB, under the daemon's limit on a document, so a
+        // body over that limit never gets this far.
+        let bytes = if kind == CanvasDocumentKind::Url {
+            if self.body.is_some() || self.fields.contains_key("body") {
+                return Err(wrong(format!(
+                    "{}: a canvas of kind \"url\" takes its address as `url`, and no `body`",
+                    self.what
+                )));
+            }
+            self.required("url")?.into_bytes()
+        } else if let Some(body) = self.body.take() {
+            body
+        } else {
+            self.required("body")?.into_bytes()
+        };
+        if !matches!(kind, CanvasDocumentKind::Image(_)) && std::str::from_utf8(&bytes).is_err() {
+            return Err(wrong(format!("{}: `body` must be UTF-8 text", self.what)));
+        }
+        Ok(CanvasDocument { kind, bytes, title: self.string("title")?.unwrap_or_default() })
+    }
+
+    fn image_type(&mut self) -> mlua::Result<CanvasImageType> {
+        let named = self.required("image_type")?;
+        CanvasImageType::from_media_type(&named).ok_or_else(|| {
+            wrong(format!(
+                "{}: `image_type` must be \"image/png\", \"image/jpeg\", \"image/gif\", \
+                 \"image/webp\" or \"image/svg+xml\", and is \"{named}\"",
+                self.what
+            ))
+        })
     }
 
     fn side(&mut self) -> mlua::Result<Option<Side>> {
@@ -1768,7 +1824,8 @@ fn workspace_change(
                 Some(Json::Object(fields)) => fields,
                 _ => return Err(wrong("zeno.tab.reorder: placement must be a table")),
             };
-            let mut placement = Opts { what: "zeno.tab.reorder placement".to_string(), fields };
+            let mut placement =
+                Opts { what: "zeno.tab.reorder placement".to_string(), fields, body: None };
             let index = match placement.take("index") {
                 None => None,
                 Some(index) => Some(
@@ -1888,7 +1945,8 @@ fn workspace_batch(opts: &mut Opts) -> mlua::Result<crate::workspace::Change> {
                     )));
                 }
             };
-            let mut inner = Opts { what: format!("{what}: change {number} ({verb})"), fields };
+            let mut inner =
+                Opts { what: format!("{what}: change {number} ({verb})"), fields, body: None };
             let change = workspace_change(&verb, target, &mut inner)?;
             inner.done()?;
             Ok(change)
@@ -2839,7 +2897,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 name if name.contains('.') => format!("zeno.{name}"),
                 _ => format!("zeno.pane.{name}"),
             };
-            let mut opts = Opts::new(&what, &opts)?;
+            let mut opts = if matches!(name.as_str(), "canvas_open" | "canvas_write") {
+                Opts::with_body(&what, &opts)?
+            } else {
+                Opts::new(&what, &opts)?
+            };
             let operation = opts.string("operation")?;
             let awaits = {
                 let said = opts.said("await")?;

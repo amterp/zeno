@@ -83,7 +83,15 @@ fn map_to_lua_with_null(lua: &Lua, fields: &JsonMap, null: &Value) -> mlua::Resu
 /// A table with a sequence and nothing else is an array, and any other table is an object
 /// whose keys must be strings. An empty table is an object.
 pub(crate) fn lua_to_json(value: &Value) -> Result<Json, String> {
-    to_json(value, 0, &mut Room { values: MOST_VALUES, text_bytes: MOST_TEXT_BYTES })
+    lua_to_json_beside(value, 0)
+}
+
+/// [`lua_to_json`] for a table whose `taken_bytes` of text were taken out of it first, which
+/// count toward its limit all the same.
+pub(crate) fn lua_to_json_beside(value: &Value, taken_bytes: usize) -> Result<Json, String> {
+    let mut room = Room { values: MOST_VALUES, text_bytes: MOST_TEXT_BYTES };
+    room.text(taken_bytes)?;
+    to_json(value, 0, &mut room)
 }
 
 /// How much one conversion may produce. A table can hold one subtable or one string many

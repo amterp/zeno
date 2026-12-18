@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 flexid.workspace = true
 libc.workspace = true
 mlua.workspace = true

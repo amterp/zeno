@@ -18,7 +18,8 @@ use zeno_daemon_proto::peer_reply::Reply as Replied;
 use zeno_daemon_proto::verb_record::{Live, Standing as Said};
 use zeno_daemon_proto::{self as proto, expect, verb_ended, verb_try};
 use zeno_lua::host::{
-    Beside, CanvasDocument, CanvasText, Delivery, Guards, Intent, Raise, Side, TurnBy,
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, Delivery, Guards, Intent, Raise,
+    Side, TurnBy,
 };
 use zeno_msg::Peer;
 use zeno_verbs::acting::{Arrival, Standing, Told};
@@ -294,7 +295,19 @@ fn try_frame(
 fn minor_needed(frame: &proto::VerbTry) -> u32 {
     let newest = proto::since::newest_minor("VerbTry", &frame.encode_to_vec(), field_since());
     let tracked = matches!(&frame.verb, Some(verb_try::Verb::Post(post)) if post.raised.is_some());
-    newest.max(if tracked { proto::version::BANNER_ANSWER_SOURCE } else { proto::version::VERBS })
+    let document = match &frame.verb {
+        Some(verb_try::Verb::CanvasOpen(open)) => open.document.as_ref(),
+        Some(verb_try::Verb::CanvasWrite(write)) => write.document.as_ref(),
+        _ => None,
+    };
+    newest
+        .max(if tracked { proto::version::BANNER_ANSWER_SOURCE } else { proto::version::VERBS })
+        // A kind is a word, which no field's minor dates.
+        .max(if document.is_some_and(|document| document.kind == URL) {
+            proto::version::CANVAS_VERB_KINDS
+        } else {
+            0
+        })
 }
 
 /// Whether `machine`'s daemon, linked now, is too old to be sent `intent`. False while no link
@@ -866,21 +879,46 @@ fn canvas_open_out(
     })
 }
 
+const MARKDOWN: &str = "markdown";
+const HTML: &str = "html";
+const URL: &str = "url";
+const IMAGE: &str = "image";
+
 fn document_out(document: &CanvasDocument) -> verb_try::Document {
-    verb_try::Document {
-        kind: document.kind.as_str().to_string(),
-        body: document.body.clone(),
-        title: document.title.clone(),
+    let title = document.title.clone();
+    let text = |kind: &str| verb_try::Document {
+        kind: kind.to_string(),
+        body: String::from_utf8_lossy(&document.bytes).into_owned(),
+        title: title.clone(),
+        ..Default::default()
+    };
+    match document.kind {
+        CanvasDocumentKind::Markdown => text(MARKDOWN),
+        CanvasDocumentKind::Html => text(HTML),
+        CanvasDocumentKind::Url => text(URL),
+        CanvasDocumentKind::Image(image) => verb_try::Document {
+            kind: IMAGE.to_string(),
+            title,
+            image: document.bytes.clone(),
+            image_type: image.media_type().to_string(),
+            ..Default::default()
+        },
     }
 }
 
 fn document_in(document: Option<verb_try::Document>) -> Option<CanvasDocument> {
     let document = document?;
-    Some(CanvasDocument {
-        kind: CanvasText::parse(&document.kind)?,
-        body: document.body,
-        title: document.title,
-    })
+    let (kind, bytes) = match document.kind.as_str() {
+        MARKDOWN => (CanvasDocumentKind::Markdown, document.body.into_bytes()),
+        HTML => (CanvasDocumentKind::Html, document.body.into_bytes()),
+        URL => (CanvasDocumentKind::Url, document.body.into_bytes()),
+        IMAGE => {
+            let image = CanvasImageType::from_media_type(&document.image_type)?;
+            (CanvasDocumentKind::Image(image), document.image)
+        }
+        _ => return None,
+    };
+    Some(CanvasDocument { kind, bytes, title: document.title })
 }
 
 fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
@@ -1294,11 +1332,15 @@ mod tests {
         };
         assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
 
-        let document = |kind| CanvasDocument { kind, body: "# Hi".into(), title: "Report".into() };
+        let document = |kind, bytes: &[u8]| CanvasDocument {
+            kind,
+            bytes: bytes.to_vec(),
+            title: "Report".into(),
+        };
         let open = |beside| Intent::CanvasOpen {
             show_in_sidebar: None,
             name: Some("report".into()),
-            document: document(CanvasText::Markdown),
+            document: document(CanvasDocumentKind::Markdown, b"# Hi"),
             beside,
             guards: Guards::default(),
         };
@@ -1306,12 +1348,18 @@ mod tests {
         for open in [open(None), open(Some(beside))] {
             assert_eq!(crossed(&open), Some(open));
         }
-        let write = Intent::CanvasWrite {
-            pane: "p1".into(),
-            document: document(CanvasText::Html),
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&write), Some(write));
+        for (kind, bytes) in [
+            (CanvasDocumentKind::Html, &b"<p>"[..]),
+            (CanvasDocumentKind::Url, b"https://example.com/"),
+            (CanvasDocumentKind::Image(CanvasImageType::Png), b"\x89PNG\r\n\x1a\n\xff"),
+        ] {
+            let write = Intent::CanvasWrite {
+                pane: "p1".into(),
+                document: document(kind, bytes),
+                guards: Guards::default(),
+            };
+            assert_eq!(crossed(&write), Some(write));
+        }
 
         let post = |about: &str, to: &str, group: &str| Intent::Post {
             about: Some(about.into()),
@@ -1369,6 +1417,32 @@ mod tests {
             proto::since::newest_minor("VerbTry", &tracked.encode_to_vec(), &[]),
             proto::version::BANNER_ANSWER_SOURCE,
         );
+    }
+
+    #[test]
+    fn a_web_page_or_an_image_needs_a_daemon_that_reads_one_from_a_verb() {
+        let needed = |kind, bytes: &[u8]| {
+            let document = CanvasDocument { kind, bytes: bytes.to_vec(), title: String::new() };
+            let write = verb_try::CanvasWrite {
+                pane: "p1".into(),
+                document: Some(document_out(&document)),
+            };
+            let open = verb_try::CanvasOpen {
+                document: Some(document_out(&document)),
+                ..Default::default()
+            };
+            let of = |verb| minor_needed(&proto::VerbTry { verb: Some(verb), ..tried(1) });
+            let needed = of(verb_try::Verb::CanvasWrite(write));
+            assert_eq!(of(verb_try::Verb::CanvasOpen(open)), needed);
+            needed
+        };
+        let png = CanvasDocumentKind::Image(CanvasImageType::Png);
+        assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), proto::version::WORKSPACE_VERBS);
+        assert_eq!(
+            needed(CanvasDocumentKind::Url, b"https://example.com/"),
+            proto::version::CANVAS_VERB_KINDS
+        );
+        assert_eq!(needed(png, b"\x89PNG"), proto::version::CANVAS_VERB_KINDS);
     }
 
     #[test]

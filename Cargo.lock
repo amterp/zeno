@@ -1527,6 +1527,7 @@ dependencies = [
 name = "zeno-lua"
 version = "0.37.0"
 dependencies = [
+ "base64",
  "flexid",
  "libc",
  "mlua",
