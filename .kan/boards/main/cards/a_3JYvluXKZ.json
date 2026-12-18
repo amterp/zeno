@@ -5,17 +5,18 @@
   "area": [
     "testing"
   ],
-  "column": "next",
+  "column": "in-progress",
   "created_at_millis": 1797600341227,
   "creator": "Alexander Terp",
   "description": "Add a Rust test enumerating every CLI subcommand and every zeno_api request (via prost-reflect) and requiring each to either exist in crates/zeno-lua/src/reference.rs or be explicitly listed in a small CLI_ONLY allowlist with a one-line justification, plus an AGENTS.md rule that new user/agent verbs land on the daemon shared-verb layer first so CLI, API, and Lua stay in parity by construction.",
   "id": "a_3JYvluXKZ",
-  "position": "a2",
+  "position": "a0",
   "provenance": "approved",
   "title": "Exhaustive CLI/API-to-Lua parity test and AGENTS.md shared-verb rule",
   "type": "chore",
-  "updated_at_millis": 1797600341227,
+  "updated_at_millis": 1797610686212,
   "history": [
-    {"field":"column","value":"next","at":1797600341227}
+    {"field":"column","value":"next","at":1797600341227},
+    {"field":"column","value":"in-progress","at":1797610686212}
   ]
 }
