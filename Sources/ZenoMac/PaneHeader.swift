@@ -108,7 +108,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let directory = NSTextField(labelWithString: "")
   private let stateWord = NSTextField(labelWithString: "")
   private let pluginStatus = NSTextField(labelWithString: "")
-  private let pluginProgress = NSProgressIndicator()
+  private let progressBar = NSProgressIndicator()
   private let grip = PaneHeaderButton(symbol: "ellipsis", pointSize: 10, label: "Pane menu")
   private let zoomIcon = PaneHeaderButton(
     symbol: "arrow.up.left.and.arrow.down.right", pointSize: 11, label: "Unzoom pane")
@@ -163,8 +163,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownPluginStatus: String? {
     pluginStatus.superview == nil || pluginStatus.isHidden ? nil : pluginStatus.stringValue
   }
-  var shownPluginProgress: Double? {
-    pluginProgress.superview == nil ? nil : pluginProgress.doubleValue
+  var shownProgress: Double? {
+    progressBar.superview == nil ? nil : progressBar.doubleValue
   }
 
   override init(frame: NSRect) {
@@ -186,11 +186,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     directory.lineBreakMode = .byTruncatingMiddle
     name.font = .systemFont(ofSize: 12, weight: .regular)
     pluginStatus.font = .systemFont(ofSize: 11, weight: .regular)
-    pluginProgress.style = .bar
-    pluginProgress.controlSize = .small
-    pluginProgress.isIndeterminate = false
-    pluginProgress.minValue = 0
-    pluginProgress.maxValue = 100
+    progressBar.style = .bar
+    progressBar.controlSize = .small
+    progressBar.isIndeterminate = false
+    progressBar.minValue = 0
+    progressBar.maxValue = 100
     directory.font = .systemFont(ofSize: 11, weight: .regular)
     grip.isHidden = true
     grip.onPress = { [weak self] in self?.openMenu() }
@@ -258,7 +258,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     keys = []
     contextBar?.removeFromSuperview()
     contextBar = nil
-    for view in [directory, stateWord, canvasIcon, pluginStatus, pluginProgress] as [NSView] {
+    for view in [directory, stateWord, canvasIcon, pluginStatus, progressBar] as [NSView] {
       view.removeFromSuperview()
     }
     guard shown != nil || canvasTitle != nil else {
@@ -387,16 +387,19 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       name.attributedStringValue = SidebarRowView.firstLine(
         for: row, color: palette.text.color, withBeside: true, background: fill, chrome: chrome)
     }
+    // A failure draws no bar here, where the system's bar has no color for one and a full bar
+    // would read as finished. The agent list's row draws it in red.
+    let progress = SidebarModel.progress(of: row).flatMap { $0.state == "error" ? nil : $0 }
+    if let progress {
+      progressBar.doubleValue = Double(progress.percent ?? 0)
+      addSubview(progressBar)
+    }
     if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
-      pluginStatus.alignment = status.hasProgressPercent ? .right : .left
+      pluginStatus.alignment = progress != nil ? .right : .left
       pluginStatus.textColor = status.legibleColor(
         palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
-      if status.hasProgressPercent {
-        pluginProgress.doubleValue = Double(status.progressPercent)
-        addSubview(pluginProgress)
-      }
     }
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
@@ -554,13 +557,20 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       place(directory, x: right - width, width: width)
       right -= width + 8
     }
+    let hasProgress = progressBar.superview != nil
+    if hasProgress, pluginStatus.superview == nil {
+      progressBar.isHidden = max(0, (right - left) * 0.35) < 44
+      if !progressBar.isHidden {
+        progressBar.frame = CGRect(x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
+        right -= 44
+      }
+    }
     if pluginStatus.superview != nil {
       let available = max(0, (right - left) * 0.35)
-      let hasProgress = pluginProgress.superview != nil
       let showProgress = hasProgress && available >= 90
-      pluginProgress.isHidden = !showProgress
+      progressBar.isHidden = !showProgress
       if showProgress {
-        pluginProgress.frame = CGRect(
+        progressBar.frame = CGRect(
           x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
         right -= 44
       }

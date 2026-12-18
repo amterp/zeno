@@ -17,7 +17,9 @@ func testHeaderRow(
   _ id: String, state: String = "working", since: Double? = nil, tabPress: Int = 0,
   press: Int = 0, callsign: String = "otter", givenName: String = "",
   directory: String = "/Users/me/src/zeno", context: Float? = nil, subtitle: String = "",
-  now: Date = epoch, color: String = "", decorations: [Zeno_PaneDecoration] = []
+  now: Date = epoch, color: String = "", decorations: [Zeno_PaneDecoration] = [],
+  programStatus: [PaneAgent.ProgramStatus] = [], displayedProgram: String? = nil,
+  terminalProgress: PaneAgent.Progress? = nil
 ) -> SidebarModel.Row {
   let pane = Roster.Pane(
     key: PaneKey(daemon: "local", pane: id), place: press, tabPress: tabPress, press: press,
@@ -29,6 +31,9 @@ func testHeaderRow(
   agent.sinceMS = since.map { Int64((now.timeIntervalSince1970 - $0) * 1000) } ?? 0
   agent.contextUsed = context
   agent.decorations = decorations
+  agent.programStatus = programStatus
+  agent.displayProgramStatusID = displayedProgram
+  agent.progress = terminalProgress
   return SidebarModel.paneRow(
     pane, in: "w1:t1", agent: agent, now: now, presses: (tabPress, press), onScreen: true)
 }
@@ -99,13 +104,13 @@ func testHeaderRow(
   view.show(row)
   view.layout()
   #expect(view.shownPluginStatus == "3")
-  #expect(view.shownPluginProgress == 40)
+  #expect(view.shownProgress == 40)
   let plain = testHeaderRow("p1", givenName: "release")
   sidebar.show(plain)
   view.show(plain)
   #expect(sidebar.shownTaskLine == "release")
   #expect(view.shownPluginStatus == nil)
-  #expect(view.shownPluginProgress == nil)
+  #expect(view.shownProgress == nil)
 }
 
 @Test("progress text updates leave header frames steady", arguments: [CGFloat(240), 520])
@@ -136,12 +141,12 @@ func testHeaderRow(
   let longStatus = "Building and signing the release for macOS and Linux"
   showProgress(longStatus, percent: 50)
   #expect(view.shownPluginStatus == longStatus)
-  #expect(view.shownPluginProgress == 50)
+  #expect(view.shownProgress == 50)
   #expect(visibleFrames() == shortFrames)
 
   showProgress("Done", percent: 100)
   #expect(view.shownPluginStatus == "Done")
-  #expect(view.shownPluginProgress == 100)
+  #expect(view.shownProgress == 100)
   #expect(visibleFrames() == shortFrames)
 }
 
@@ -488,7 +493,7 @@ struct PaneHeaderTests {
   view.show(row)
   view.layout()
   #expect(view.shownPluginStatus == "Deploy 45%")
-  #expect(view.shownPluginProgress == 45)
+  #expect(view.shownProgress == 45)
   let sidebar = SidebarRowView()
   sidebar.frame = NSRect(x: 0, y: 0, width: 260, height: 100)
   sidebar.show(row)
@@ -690,4 +695,111 @@ private func center(_ view: NSView) -> NSPoint {
   header.layout()
   #expect(header.identityMaxX <= header.bounds.width - PaneHeaderView.windowGrabWidth)
   #expect(header.pressTarget(at: NSPoint(x: header.bounds.width - 60, y: 12)) == .window)
+}
+
+// Which of the three things that can say a pane's progress its bar draws: a plugin's status, then
+// the program's OSC 7501 report, then OSC 9;4.
+
+private func program(
+  _ id: String, state: String = "working", percent: UInt32? = nil
+) -> PaneAgent.ProgramStatus {
+  PaneAgent.ProgramStatus(
+    id: id, state: state, kind: "", progressPercent: percent, app: "", title: "build",
+    message: "", sinceMS: 0)
+}
+
+private let pluginStatus60 = Zeno_PaneDecoration.with {
+  $0.plugin = "user"
+  $0.kind = .status
+  $0.text = "Deploy"
+  $0.progressPercent = 60
+}
+
+@Test("a pane's progress bar takes a plugin's, then OSC 7501's, then OSC 9;4's percentage")
+@MainActor func progressPrecedence() {
+  let terminal = PaneAgent.Progress(state: "running", percent: 20)
+  let report = program("", percent: 40)
+  let rows: [(SidebarModel.Row, Double?)] = [
+    (testHeaderRow("p1"), nil),
+    (testHeaderRow("p1", terminalProgress: terminal), 20),
+    (
+      testHeaderRow(
+        "p1", programStatus: [report], displayedProgram: "", terminalProgress: terminal), 40
+    ),
+    (
+      testHeaderRow(
+        "p1", decorations: [pluginStatus60], programStatus: [report], displayedProgram: "",
+        terminalProgress: terminal), 60
+    ),
+  ]
+  for (row, expected) in rows {
+    #expect(SidebarModel.progress(of: row)?.percent.map(Double.init) == expected)
+
+    let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
+    header.show(row)
+    header.layout()
+    #expect(header.shownProgress == expected)
+
+    let sidebar = SidebarRowView()
+    sidebar.frame = NSRect(x: 0, y: 0, width: 260, height: 44)
+    sidebar.show(row)
+    sidebar.layout()
+    #expect(sidebar.showsProgress == (expected != nil))
+    if let expected, let frames = sidebar.progressFrames {
+      #expect(abs(frames.bar.width - frames.track.width * expected / 100) < 0.5)
+    }
+  }
+}
+
+@Test("a plugin status with no percentage leaves the bar to OSC 7501")
+@MainActor func aPluginStatusWithoutAPercentage() {
+  let words = Zeno_PaneDecoration.with {
+    $0.kind = .status
+    $0.text = "opus·XH"
+  }
+  let row = testHeaderRow(
+    "p1", decorations: [words], programStatus: [program("", percent: 35)], displayedProgram: "")
+  #expect(SidebarModel.progress(of: row)?.percent == 35)
+  let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
+  header.show(row)
+  header.layout()
+  #expect(header.shownProgress == 35)
+  #expect(header.shownPluginStatus == "opus·XH")
+}
+
+/// An agent pane displays its agent's state rather than any record, so the bar takes the newest
+/// record still at work that gave a percentage.
+@Test("an agent pane's bar takes the newest OSC 7501 record at work that gave a percentage")
+@MainActor func anUndisplayedReport() {
+  let row = testHeaderRow(
+    "p1",
+    programStatus: [
+      program("old", percent: 10), program("new", percent: 70),
+      program("finished", state: "done", percent: 100), program("quiet"),
+    ])
+  #expect(SidebarModel.progress(of: row)?.percent == 70)
+
+  let finished = testHeaderRow(
+    "p1", programStatus: [program("finished", state: "done", percent: 100)])
+  #expect(SidebarModel.progress(of: finished) == nil)
+
+  let failed = testHeaderRow(
+    "p1", programStatus: [program("", state: "error", percent: 30)], displayedProgram: "")
+  #expect(SidebarModel.progress(of: failed)?.state == "error")
+  let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
+  header.show(failed)
+  header.layout()
+  #expect(header.shownProgress == nil, "the header's bar has no color for a failure")
+}
+
+@Test("a progress change redraws one header, and an unchanged one none")
+@MainActor func progressRedraws() {
+  let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
+  header.show(testHeaderRow("p1", programStatus: [program("", percent: 10)], displayedProgram: ""))
+  let drawn = header.redrawCount
+  header.show(testHeaderRow("p1", programStatus: [program("", percent: 10)], displayedProgram: ""))
+  #expect(header.redrawCount == drawn)
+  header.show(testHeaderRow("p1", programStatus: [program("", percent: 11)], displayedProgram: ""))
+  #expect(header.redrawCount == drawn + 1)
+  #expect(header.shownProgress == 11)
 }

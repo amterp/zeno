@@ -1204,10 +1204,24 @@ public enum SidebarModel {
     return fraction * fraction
   }
 
-  /// The progress a row draws, if any. A percentage or a failure is worth a bar; indeterminate
-  /// progress is some agents' way of saying they are working, which the dot already says.
+  /// The progress a pane's row and header draw, if any.
+  ///
+  /// Three things can say it, and the first that does wins: a plugin's status from
+  /// `pane:decorate`, then the program status a program reports with OSC 7501, then OSC 9;4. A
+  /// plugin is somebody's own choice of what to show, and OSC 7501 is the newer and richer of the
+  /// two escapes, which a program writing both means to be read. A percentage or a failure is worth
+  /// a bar; indeterminate OSC 9;4 progress is some agents' way of saying they are working, which
+  /// the dot already says.
   public static func progress(of row: Row) -> PaneAgent.Progress? {
-    guard let progress = row.agent?.progress else { return nil }
+    guard let agent = row.agent else { return nil }
+    if let status = agent.pluginStatus, status.hasProgressPercent {
+      return .init(state: "running", percent: Int(min(status.progressPercent, 100)))
+    }
+    if let program = agent.progressReport, let percent = program.progressPercent {
+      return .init(
+        state: program.state == "error" ? "error" : "running", percent: Int(min(percent, 100)))
+    }
+    guard let progress = agent.progress else { return nil }
     switch progress.state {
     case "error": return progress
     case "running", "paused": return progress.percent == nil ? nil : progress

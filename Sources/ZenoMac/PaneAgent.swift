@@ -107,6 +107,17 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
 
   var displayState: String { displayProgramStatus?.state ?? state }
 
+  /// The OSC 7501 record whose percentage a bar draws: the displayed one, or, on a pane that
+  /// displays its agent's state rather than a record, the newest record still at work that gave
+  /// a percentage.
+  var progressReport: ProgramStatus? {
+    guard state != "unreachable" else { return nil }
+    if let shown = displayProgramStatus { return shown }
+    return programStatus.last {
+      ($0.state == "working" || $0.state == "blocked") && $0.progressPercent != nil
+    }
+  }
+
   var displaySinceMS: Int64 {
     displayProgramStatus.map { Int64(clamping: $0.sinceMS) } ?? sinceMS
   }
