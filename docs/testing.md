@@ -452,6 +452,38 @@ Zeno's principles, adapted to that evidence:
 
 The seams these tests inject at, and the oracles they read, are defined in `architecture.md` (seams and test hooks).
 
+## The UI contact sheet
+
+The suite asserts no pixels, so nothing in it can see a dashed ring vanish into dense terminal text or a header lose
+its contrast in a light theme. `./dev --ui-sheet` draws the window for someone to look at instead: six variants in
+one PNG, each under a caption bar. It asserts nothing and never runs in the gate or in CI, because pixels move with
+macOS releases, font smoothing and display scale, and a golden image compared against them fails for reasons no
+code change caused.
+
+Run it after changing anything drawn in the window - the sidebar, pane headers, borders, overlay cards, colors,
+pane animations - and open what it wrote. `./dev --changed` reminds you when a change touches `Sources/ZenoMac/`.
+The sheet goes to `target/ui-sheet/contact-sheet.png`, or wherever `--out` says, and each tile at twice its point
+size to a directory of the same name beside it. An agent reads the sheet with its image-reading file tool for the
+whole picture, then reads the tile it changed for detail, since a tool that shrinks a large image loses a header's
+text. The tiles are:
+
+| Tile | Size (pt) | What it is for |
+|---|---|---|
+| Dark, standard width | 1280×800 | sidebar, a four-pane split, the top-left header's drag pill and menu button, a program's progress bar, a colored tab and pane |
+| Dark, narrow width | 760×560 | how headers truncate and what the sidebar gives up |
+| Light, standard width | 1280×800 | chrome contrast on a light terminal |
+| Sidebar hidden | 1280×800 | the traffic lights over the top-left header |
+| Overlay | 1280×800 | a card, a dashed emphasis ring and the spotlight over a busy grid |
+| Animation | 1280×800 | a push about half way through a split |
+
+Each tile is a real `ZenoWindow` handed a roster, agent states and a pane tree as the core would send them, with a
+recording seam answering its requests (`Tests/ZenoMacTests/UIContactSheetScenes.swift`). In place of libghostty,
+each pane gets a `PaneSurface` that draws nothing and a view under it that paints colored shell, build and agent
+output. The window is never put on screen: `cacheDisplay(in:to:)` draws its frame view, traffic lights included,
+into a bitmap, so no Screen Recording permission is asked for. It is a Swift test because the suite's fixtures
+already stand up a window. `ZENO_UI_SHEET` names the PNG and enables it, and without it the gate lists it as
+skipped. A new variant is a new entry in `SheetVariant.all`.
+
 ## The conformance corpus
 
 Three things go wrong with tests-as-data, and each is answered by something that fails the build rather than by

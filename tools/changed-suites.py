@@ -52,6 +52,12 @@ CONTRACT = (
     "deps/ghostty.pin", "deps/ghostty-patches/", "packaging/Zeno.icns",
     "packaging/zeno-daemon-data/bin/", "packaging/zeno-release.entitlements",
 )
+# The window's chrome, which `./dev --ui-sheet` draws for a person or an agent to look at. A reminder only:
+# the sheet asserts nothing, so it is never chosen as a suite.
+UI_SHEET = (
+    "Sources/ZenoMac/", "Tests/ZenoMacTests/UIContactSheetDrawing.swift",
+    "Tests/ZenoMacTests/UIContactSheetScenes.swift", "Tests/ZenoMacTests/UIContactSheetTests.swift",
+)
 # No suite reads these. Some are checked by a tier or a step that is not a suite.
 NO_SUITE = (
     ".claude/", ".fencil/", ".github/", ".gitignore", ".kan/", ".swift-format", "AGENTS.md", "CLAUDE.md",
@@ -194,6 +200,7 @@ class Selection:
     def __init__(self, workspace, files):
         self.files = sorted(files)
         self.contract_paths = [path for path in self.files if under(path, CONTRACT)]
+        self.ui_sheet_paths = [path for path in self.files if under(path, UI_SHEET)]
         # Suite to why it was chosen: crates, then Swift and the gate's own tests.
         self.rust = {}
         self.swift = None
@@ -457,6 +464,7 @@ def main():
         "gate": list(selection.gate),
         "count_skipped": count_skipped,
         "contract_paths": selection.contract_paths,
+        "ui_sheet_paths": selection.ui_sheet_paths,
     }))
 
 

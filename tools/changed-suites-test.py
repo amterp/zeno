@@ -148,6 +148,14 @@ def contract_paths_remind_without_changing_headless_suite_selection():
                   "crates/zeno-cli/src/dial.rs").contract_paths == []
 
 
+def ui_sheet_paths_remind_without_changing_suite_selection():
+    paths = ["Sources/ZenoMac/PaneHeader.swift", "Tests/ZenoMacTests/UIContactSheetScenes.swift"]
+    assert chosen(*paths, "docs/testing.md").ui_sheet_paths == sorted(paths)
+    assert chosen(*paths).swift is not None
+    assert chosen("Sources/ZenoRenderer/Renderer.swift", "Tests/ZenoMacTests/PaneHeaderTests.swift",
+                  "dev").ui_sheet_paths == []
+
+
 READ_EVERY_TOOL = {"jobserver-test.py", "changed-suites-test.py"}
 EVERY_GATE_TEST = {Path(test).name for test in changed.GATE_TESTS}
 
@@ -318,6 +326,7 @@ CHECKS = [
     the_corpus_runs_every_driver,
     the_shell_runs_swift_alone,
     contract_paths_remind_without_changing_headless_suite_selection,
+    ui_sheet_paths_remind_without_changing_suite_selection,
     the_gate_runs_the_tests_of_what_changed,
     a_tool_no_test_names_runs_all_of_them,
     every_test_of_the_gate_is_one_it_runs,
