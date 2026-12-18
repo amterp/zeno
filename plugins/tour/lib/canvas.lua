@@ -1,6 +1,7 @@
 -- The page the tour's demo agent opens as an HTML canvas. Its slider works on its own; its reply
--- button runs `tour.canvas_reply` through `window.zeno`, which a page has only under
--- `canvas_policy = "unrestricted"`, so under any other policy the page says to use Skip instead.
+-- button runs `tour.canvas_reply` and its two Widen buttons run `tour.canvas_resize` through
+-- `window.zeno`, which a page has only under `canvas_policy = "unrestricted"`, so under any other
+-- policy the page says to use Skip instead.
 
 local M = {}
 
@@ -32,6 +33,9 @@ button { margin-top: 14px; width: 100%; padding: 8px 10px; border: 0; border-rad
   background: var(--accent); color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 #note { margin-top: 8px; min-height: 1.4em; }
+h2 { font-size: 13px; margin: 18px 0 2px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pair button { margin-top: 8px; background: var(--card); color: var(--fg); }
 </style></head><body>
 <h1>Auth Refresh Audit</h1>
 <p class="sub">Findings from __AGENT__'s offline demo review</p>
@@ -46,6 +50,13 @@ button:disabled { opacity: .6; cursor: default; }
 <div id="risk" class="dim"></div>
 <button id="reply" type="button">Reply 12h TTL to __AGENT__</button>
 <div id="note" class="dim"></div>
+<h2>Resize the panes beside this one</h2>
+<div class="dim">A page can drive the workspace too. This canvas keeps its width.</div>
+<div class="pair">
+  <button id="widen-first" type="button">Widen __FIRST__</button>
+  <button id="widen-agent" type="button">Widen __AGENT__</button>
+</div>
+<div id="resize-note" class="dim"></div>
 <noscript><p class="dim">Scripts are off for canvases here, so this page cannot change.
 Use Skip on the tour card to go on.</p></noscript>
 <script>
@@ -86,7 +97,20 @@ Use Skip on the tour card to go on.</p></noscript>
       $("note").textContent = (error && error.message) || String(error);
     }
   });
+  for (const widen of ["first", "agent"]) {
+    $("widen-" + widen).addEventListener("click", async () => {
+      if (!bridge) return;
+      try {
+        await bridge.action("tour.canvas_resize", { pane: agent, args: { widen } });
+        $("resize-note").textContent = "";
+      } catch (error) {
+        $("resize-note").textContent = (error && error.message) || String(error);
+      }
+    });
+  }
   if (!bridge) {
+    $("widen-first").disabled = true;
+    $("widen-agent").disabled = true;
     $("reply").disabled = true;
     $("note").textContent = "This canvas cannot reach Zeno under the current canvas_policy, "
       + "so the reply cannot be sent. The slider still works. Use Skip on the tour card.";
@@ -97,12 +121,16 @@ Use Skip on the tour card to go on.</p></noscript>
 </body></html>
 ]=]
 
--- `agent` is the demo agent's pane, whose id and callsign Zeno minted, so neither holds anything
--- that needs escaping in HTML or JavaScript; anything else is refused rather than escaped.
-function M.page(agent)
+-- `agent` is the demo agent's pane and `first` the practice pane beside it. Zeno minted the id
+-- and both callsigns, so none holds anything that needs escaping in HTML or JavaScript; anything
+-- else is refused rather than escaped.
+function M.page(agent, first)
   local id, callsign = tostring(agent.id or ""), tostring(agent.callsign or "")
-  if not id:match("^[%w_-]+$") or not callsign:match("^[%w_-]+$") then return nil end
-  return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign))
+  local beside = tostring(first.callsign or "")
+  for _, name in ipairs({ id, callsign, beside }) do
+    if not name:match("^[%w_-]+$") then return nil end
+  end
+  return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign):gsub("__FIRST__", beside))
 end
 
 return M

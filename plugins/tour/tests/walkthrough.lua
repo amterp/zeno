@@ -35,6 +35,11 @@ local function has(text, wanted)
   assert(text and text:find(wanted, 1, true), ("%q does not hold %q"):format(tostring(text), wanted))
 end
 
+local function near(got, wanted)
+  assert(type(got) == "number" and math.abs(got - wanted) < 1e-6,
+    ("%s is not %s"):format(tostring(got), tostring(wanted)))
+end
+
 local function button_ids()
   local ids = {}
   for _, button in ipairs(card().actions) do ids[#ids + 1] = button.id end
@@ -204,6 +209,69 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(t.overlays()[1].spec.at.role, "pane.header")
   t.eq(t.overlays()[1].spec.at.pane, cedar.id)
   has(markdown(), "slider inside `cedar`")
+
+  -- The canvas's Widen buttons move the divider between the two panes, and the canvas's own
+  -- divider by what keeps the canvas as wide as it was.
+  has(opened.document.body, "Widen otter")
+  has(opened.document.body, "Widen maple")
+  has(opened.document.body, "tour.canvas_resize")
+  local function laid_out(layout)
+    t.workspace {
+      windows = {
+        { id = "window-1", tabs = { { id = "tab-work" } } },
+        { id = "window-2", tabs = { { id = "tab-practice", layout = layout } } },
+      },
+      focused_window = "window-2",
+      focused_pane = maple,
+    }
+  end
+  local function leaf(of) return { pane = of.id, daemon = "local" } end
+  local function widened(widen)
+    local ran = t.run_action("canvas_resize", { widen = widen })
+    t.eq(ran.exit, 0, ran.stderr)
+    local batch = t.expect_intent { intent = "workspace.batch" }
+    t.finish(batch, "done")
+    return batch.changes
+  end
+  -- The first pane has half the tab, and the canvas 0.4 of the agent's half: a fifth of the tab.
+  laid_out {
+    axis = "columns", ratio = 0.5, first = leaf(otter),
+    second = { axis = "columns", ratio = 0.6, first = leaf(maple), second = leaf(cedar) },
+  }
+  local first = widened("first")
+  t.eq(#first, 2)
+  t.eq(first[1].verb, "pane.resize")
+  t.eq({ first[1].pane, first[1].direction }, { otter.id, "right" })
+  near(first[1].by_fraction, 0.1)
+  -- The agent's side is then 0.4 of the tab, so a fifth of the tab is half of it.
+  t.eq({ first[2].pane, first[2].direction }, { cedar.id, "left" })
+  near(first[2].by_fraction, 0.1)
+  local agent = widened("agent")
+  t.eq({ agent[1].pane, agent[1].direction }, { maple.id, "left" })
+  near(agent[1].by_fraction, 0.1)
+  -- The agent's side is then 0.6 of the tab, of which a fifth of the tab is a third.
+  t.eq({ agent[2].pane, agent[2].direction }, { cedar.id, "right" })
+  near(agent[2].by_fraction, 2 / 3 - 0.6)
+
+  -- With the canvas moved under both panes, the divider between them is not the canvas's too.
+  laid_out {
+    axis = "rows", ratio = 0.7,
+    first = { axis = "columns", ratio = 0.5, first = leaf(maple), second = leaf(otter) },
+    second = leaf(cedar),
+  }
+  local alone = widened("first")
+  t.eq(#alone, 1)
+  t.eq({ alone[1].pane, alone[1].direction }, { otter.id, "left" })
+
+  -- An agent pane with no room left to give is not narrowed further.
+  laid_out {
+    axis = "columns", ratio = 0.7, first = leaf(otter),
+    second = { axis = "columns", ratio = 0.15, first = leaf(maple), second = leaf(cedar) },
+  }
+  local full = t.run_action("canvas_resize", { widen = "first" })
+  t.eq(full.exit, 1)
+  has(full.stderr, "as wide as it goes")
+  t.eq(t.run_action("canvas_resize", { widen = "sideways" }).exit ~= 0, true)
   local out_of_range = t.run_action("canvas_reply", { ttl_hours = 3 })
   t.eq(out_of_range.exit, 1)
   local replied = t.run_action("canvas_reply", { ttl_hours = 12 })

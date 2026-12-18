@@ -668,7 +668,10 @@ end
 
 local function open_canvas(s)
   if canvas_job or (s.canvas and is_open(s.canvas)) then return end
-  local page = canvas_page.page({ id = s.agent, callsign = s.agent_cs })
+  local page = canvas_page.page(
+    { id = s.agent, callsign = s.agent_cs },
+    { callsign = callsign(s.pane, "") }
+  )
   if not page then
     s.status = "Could not build the canvas. Skip to go on."
     return
@@ -942,6 +945,92 @@ zeno.action("canvas_reply", {
   if result then return result end
   return { text = "Sent " .. hours .. "h TTL to " .. (s.agent_cs or "the demo agent") .. ".\n",
     json = { ttl_hours = hours } }
+end)
+
+-- The step 7 canvas's Widen buttons ------------------------------------------------------------
+
+-- How far one press moves the divider between the two panes, as a share of their split.
+local WIDEN_STEP = 0.1
+-- The least share of a split the tour leaves either side of a divider it moves.
+local NARROWEST = 0.15
+
+local function holds(node, pane_id)
+  if not node then return false end
+  if node.pane then return node.pane == pane_id end
+  return holds(node.first, pane_id) or holds(node.second, pane_id)
+end
+
+-- The split that parts panes `a` and `b`, and whether `a` is on its first side.
+local function parting(node, a, b)
+  if not node or node.pane then return nil end
+  for _, side in ipairs({ "first", "second" }) do
+    if holds(node[side], a) and holds(node[side], b) then return parting(node[side], a, b) end
+  end
+  if holds(node.first, a) and holds(node.second, b) then return node, true end
+  if holds(node.first, b) and holds(node.second, a) then return node, false end
+  return nil
+end
+
+local function resize(pane_id, direction, by)
+  return { "pane.resize", pane_id, direction = direction, by = by }
+end
+
+-- The resizes that widen `wide` at the cost of `narrow`. Where the tab is still as the tour
+-- laid it out, the first pane beside a split of the demo agent and the canvas, moving the
+-- divider between the two panes alone would change the canvas's width, since the canvas has a
+-- share of the agent's side. A second resize moves the canvas's divider to give back exactly
+-- that, so the canvas stays as wide as it was.
+local function widening(layout, s, wide, narrow)
+  local split, wide_first = parting(layout, wide, narrow)
+  if not split then return nil, "The two panes are no longer in one tab." end
+  local toward = split.axis == "columns" and { "right", "left" } or { "down", "up" }
+  local changes = { resize(wide, wide_first and toward[1] or toward[2], WIDEN_STEP) }
+  local inner = layout.second
+  local as_laid_out = split == layout and layout.axis == "columns" and layout.first.pane == s.pane
+    and inner and inner.axis == "columns" and inner.first.pane == s.agent
+    and inner.second.pane == s.canvas
+  if not as_laid_out then return changes end
+
+  local agent_side = 1 - layout.ratio
+  local canvas_share = agent_side * (1 - inner.ratio)
+  local step = wide_first and WIDEN_STEP or -WIDEN_STEP
+  local moved = layout.ratio + step
+  -- The first pane takes room from the agent alone, so it stops while the agent has some left.
+  if wide_first then moved = math.min(moved, 1 - canvas_share / (1 - NARROWEST)) end
+  moved = math.max(NARROWEST, moved)
+  local by = math.abs(moved - layout.ratio)
+  if by < 0.01 then return nil, "That pane is as wide as it goes here." end
+  changes[1] = resize(wide, wide_first and "right" or "left", by)
+  local agent_share = 1 - canvas_share / (1 - moved)
+  local back = agent_share - inner.ratio
+  if math.abs(back) >= 0.001 then
+    changes[2] = resize(s.canvas, back > 0 and "right" or "left", math.abs(back))
+  end
+  return changes
+end
+
+-- It is in no menu: the person reaches it only from the canvas.
+zeno.action("canvas_resize", {
+  title = "Resize from the tour canvas",
+  menus = {},
+  args = { widen = { type = "enum", values = { "first", "agent" }, required = true } },
+}, function(ctx)
+  local s = showing(7)
+  if not s or not s.canvas then return failure("The tour is not waiting on its canvas.") end
+  local widen = ctx.args and ctx.args.widen
+  local wide, narrow = s.pane, s.agent
+  if widen == "agent" then wide, narrow = s.agent, s.pane end
+  local layout
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if tab.id == s.tab then layout = tab.layout end
+  end
+  local changes, why = widening(layout, s, wide, narrow)
+  if not changes then return failure(why) end
+  local asked = zeno.workspace.batch(changes, { operation = operation_id("widen") })
+  if asked.outcome == "refused" or asked.outcome == "gave_up" then
+    return failure("Could not resize (" .. (asked.reason or asked.outcome) .. ").")
+  end
+  return { text = "Widened " .. callsign(wide, "the pane") .. ".\n" }
 end)
 
 local function bind_to_focus(s)
