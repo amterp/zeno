@@ -116,11 +116,17 @@ private struct Shown {
   var rows: [PaneKey: SidebarModel.Row]
   var focused: PaneKey?
 
+  /// The window's panes, then enough more that the list overflows and shows its scroller.
   var roster: Roster {
-    let panes = rows.keys.sorted { $0.pane < $1.pane }.enumerated().map { index, key in
+    let shown = rows.keys.sorted { $0.pane < $1.pane }.map { key in
+      (key, rows[key]?.givenName ?? key.pane, rows[key]?.callsign ?? key.pane, true)
+    }
+    let more = (1...30).map { index in
+      (PaneKey(daemon: "local", pane: "more-\(index)"), "zeno · claude", "more\(index)", false)
+    }
+    let panes = (shown + more).enumerated().map { index, pane in
       Roster.Pane(
-        key: key, place: index + 1, label: rows[key]?.givenName ?? key.pane,
-        onScreen: true, callsign: rows[key]?.callsign ?? key.pane)
+        key: pane.0, place: index + 1, label: pane.1, onScreen: pane.3, callsign: pane.2)
     }
     return Roster(
       tabs: [
@@ -252,11 +258,19 @@ struct LayoutLawTests {
           $0.cards = [card("c1", target: "header"), card("c2", target: "body")]
         })
       composed.overlays.layoutNow()
-      #expect(composed.overlays.view.backdrop.rings.count == 2, "the rings were not drawn")
+      let cards = composed.overlays.view.subviews.compactMap { $0 as? OverlayCardChrome }
+      #expect(cards.filter { !$0.isHidden }.count == 2, "the cards were not drawn")
     }
 
     #expect(!LayoutLaws.shown(PaneHeaderView.self, in: composed.root).isEmpty)
-    let broken = LayoutLaws.violations(in: composed.root)
+    if !composed.sidebar.isHidden {
+      let list = try #require(LayoutLaws.shown(NSScrollView.self, in: composed.sidebar).first)
+      #expect(
+        list.documentView.map { $0.frame.height > list.contentSize.height } == true,
+        "the list does not overflow, so it shows no scroller to check")
+    }
+    let marks = state.cards ? composed.places.sorted { $0.key > $1.key }.map(\.value) : []
+    let broken = LayoutLaws.violations(in: composed.root, marks: marks)
     #expect(broken.isEmpty, "\(broken.map(\.description).joined(separator: "\n"))")
   }
 
@@ -264,6 +278,11 @@ struct LayoutLawTests {
     "a push animation interrupted by focus and title updates settles where a fresh window starts",
     arguments: [false, true], LayoutPushEdit.allCases)
   func anInterruptedPushSettlesFresh(sidebarShown: Bool, edit: LayoutPushEdit) {
+    let fresh = ComposedWindow(width: 900, sidebarShown: sidebarShown)
+    defer { fresh.window.close() }
+    fresh.show(edit.final)
+    let started = SettledFrames(of: fresh.tabs, in: fresh.root)
+
     let retained = ComposedWindow(width: 900, sidebarShown: sidebarShown)
     defer { retained.window.close() }
     retained.show(edit.before)
@@ -273,24 +292,23 @@ struct LayoutLawTests {
     retained.tabs.endPaneAnimation(id: action)
     // Updates landing at the animation's start and middle, each laid out at once, as a focus
     // change or a shell's title would be.
+    var moving = false
     for step in edit.midway {
       retained.paint(step)
       retained.settle()
       retained.nowSeconds += 0.05
       retained.tabs.animate(at: retained.nowSeconds)
       retained.settle()
+      let tiles = SettledFrames(of: retained.tabs, in: retained.root, panesOnly: true)
+      moving = moving || !tiles.differences(from: started).isEmpty
     }
+    #expect(moving, "nothing was in motion while the updates landed")
     retained.paint(edit.final)
     retained.nowSeconds += 5
     retained.tabs.animate(at: retained.nowSeconds)
     retained.settle()
 
-    let fresh = ComposedWindow(width: 900, sidebarShown: sidebarShown)
-    defer { fresh.window.close() }
-    fresh.show(edit.final)
-
     let settled = SettledFrames(of: retained.tabs, in: retained.root)
-    let started = SettledFrames(of: fresh.tabs, in: fresh.root)
     #expect(
       settled.differences(from: started).isEmpty,
       "\(settled.differences(from: started).joined(separator: "\n"))")
@@ -299,7 +317,7 @@ struct LayoutLawTests {
   }
 
   @Test(
-    "a header given progress after progress settles where one given only the last starts",
+    "a header given progress after progress matches one given only the latest, at every update",
     arguments: [220.0, 360.0, 640.0])
   func progressUpdatesSettleFresh(width: CGFloat) {
     let tree = PaneTree.split(
@@ -316,27 +334,27 @@ struct LayoutLawTests {
     let retained = ComposedWindow(width: 900, sidebarShown: false)
     defer { retained.window.close() }
     retained.show(final)
-    for (index, message) in messages.enumerated() {
+    let steps = messages.enumerated().map { index, message in
       var step = final
       step.rows[local("a")] = busyRow(
         "a", status: message, percent: UInt32(index * 100 / messages.count))
+      return step
+    }
+    for (index, step) in (steps + [final]).enumerated() {
       retained.paint(step)
       retained.settle()
+      let fresh = ComposedWindow(width: 900, sidebarShown: false)
+      defer { fresh.window.close() }
+      fresh.show(step)
+      let settled = SettledFrames(of: retained.tabs, in: retained.root)
+      let started = SettledFrames(of: fresh.tabs, in: fresh.root)
+      #expect(
+        settled.differences(from: started).isEmpty,
+        "update \(index): \(settled.differences(from: started).joined(separator: "\n"))")
+      let broken = LayoutLaws.violations(in: retained.root)
+      #expect(
+        broken.isEmpty, "update \(index): \(broken.map(\.description).joined(separator: "\n"))")
     }
-    retained.paint(final)
-    retained.settle()
-
-    let fresh = ComposedWindow(width: 900, sidebarShown: false)
-    defer { fresh.window.close() }
-    fresh.show(final)
-
-    let settled = SettledFrames(of: retained.tabs, in: retained.root)
-    let started = SettledFrames(of: fresh.tabs, in: fresh.root)
-    #expect(
-      settled.differences(from: started).isEmpty,
-      "\(settled.differences(from: started).joined(separator: "\n"))")
-    let broken = LayoutLaws.violations(in: retained.root)
-    #expect(broken.isEmpty, "\(broken.map(\.description).joined(separator: "\n"))")
   }
 }
 

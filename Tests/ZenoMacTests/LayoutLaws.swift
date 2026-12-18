@@ -21,16 +21,17 @@ enum LayoutLaws {
   nonisolated static let slackPoints: CGFloat = 0.5
 
   /// Every law, over everything drawn inside `root`, which should be a window's content view.
-  static func violations(in root: NSView) -> [Violation] {
-    containment(in: root) + nonOverlap(in: root) + truncation(in: root)
+  /// `marks` is the view each of the overlay layer's rings marks, in the order they are drawn.
+  static func violations(in root: NSView, marks: [NSView] = []) -> [Violation] {
+    containment(in: root, marks: marks) + nonOverlap(in: root) + truncation(in: root)
   }
 
   // MARK: Containment
 
-  /// Headers stay inside their pane and the window, what a header draws stays inside it, and the
-  /// overlay layer's rings and cards stay inside the window, with each ring inside the chrome it
-  /// marks.
-  static func containment(in root: NSView) -> [Violation] {
+  /// Headers stay inside their pane and the window, and what a header draws stays inside it. The
+  /// overlay layer's cards stay inside the window, and each ring, with the wider halo under its
+  /// dashes, stays inside the view it marks.
+  static func containment(in root: NSView, marks: [NSView] = []) -> [Violation] {
     var found: [Violation] = []
     for header in shown(PaneHeaderView.self, in: root) {
       let frame = root.convert(header.bounds, from: header)
@@ -52,24 +53,35 @@ enum LayoutLaws {
     }
     for host in shown(OverlayHostView.self, in: root) {
       let window = root.convert(root.bounds, to: host)
-      let markable = (shown(PaneChrome.self, in: root) + shown(PaneHeaderView.self, in: root))
-        .map { host.convert($0.bounds, from: $0) }
-      for ring in host.backdrop.rings {
-        guard let path = ring.path else { continue }
-        let stroke = path.boundingBoxOfPath.insetBy(
-          dx: -ring.lineWidth / 2, dy: -ring.lineWidth / 2)
-        if !within(stroke, window) {
-          found.append(.init(law: "containment", detail: "ring \(stroke) leaves the window"))
-        }
-        if !markable.contains(where: { within(stroke, $0) }) {
-          found.append(
-            .init(law: "containment", detail: "ring \(stroke) is inside no pane or header"))
+      let backdrop = host.backdrop
+      if backdrop.rings.count != marks.count {
+        found.append(
+          .init(
+            law: "containment",
+            detail: "\(backdrop.rings.count) rings drawn for \(marks.count) marked views"))
+      }
+      for (index, (ring, mark)) in zip(backdrop.rings, marks).enumerated() {
+        let target = host.convert(mark.bounds, from: mark)
+        let strokes =
+          [ring] + (backdrop.halos.indices.contains(index) ? [backdrop.halos[index]] : [])
+        for stroke in strokes {
+          guard let path = stroke.path else {
+            found.append(.init(law: "containment", detail: "ring \(index) has no path"))
+            continue
+          }
+          let drawn = path.boundingBoxOfPath.insetBy(
+            dx: -stroke.lineWidth / 2, dy: -stroke.lineWidth / 2)
+          if !within(drawn, window) || !within(drawn, target) {
+            found.append(
+              .init(
+                law: "containment",
+                detail: "ring \(index) \(drawn) leaves what it marks \(target) or the window"))
+          }
         }
       }
       for card in host.subviews.compactMap({ $0 as? OverlayCardChrome }) where !card.isHidden {
-        if !within(card.cardRect, window) {
-          found.append(
-            .init(law: "containment", detail: "card \(card.cardRect) leaves the window"))
+        if !within(card.frame, window) || !within(card.cardRect, window) {
+          found.append(.init(law: "containment", detail: "card \(card.frame) leaves the window"))
         }
       }
     }
@@ -78,8 +90,9 @@ enum LayoutLaws {
 
   // MARK: Non-overlap
 
-  /// What a header draws does not overlap, no header is under the traffic lights, and no row of
-  /// the agent list is under a legacy scroller, which is opaque.
+  /// What a header draws does not overlap, no header is under the traffic lights, and no table
+  /// row is under a legacy scroller, which is opaque. The agent list shows no legacy scroller at
+  /// all: one takes its width from every row, which the list is laid out not to give up.
   static func nonOverlap(in root: NSView) -> [Violation] {
     var found: [Violation] = []
     let controls = trafficLights(in: root)
@@ -101,9 +114,14 @@ enum LayoutLaws {
     }
     for scroll in shown(NSScrollView.self, in: root) where scroll.scrollerStyle == .legacy {
       guard let scroller = scroll.verticalScroller, !scroller.isHiddenOrHasHiddenAncestor,
-        scroller.frame.width > 0, let table = scroll.documentView as? NSTableView
+        scroller.frame.width > 0
       else { continue }
       let bar = scroll.convert(scroller.bounds, from: scroller)
+      if ancestor(SidebarView.self, of: scroll) != nil {
+        found.append(
+          .init(law: "non-overlap", detail: "the agent list shows a legacy scroller \(bar)"))
+      }
+      guard let table = scroll.documentView as? NSTableView else { continue }
       for index in table.rows(in: table.visibleRect).asRange {
         guard let row = table.rowView(atRow: index, makeIfNecessary: false) else { continue }
         let frame = scroll.convert(row.bounds, from: row)
@@ -212,13 +230,14 @@ enum LayoutLaws {
 struct SettledFrames {
   private(set) var frames: [String: CGRect] = [:]
 
-  /// Everything shown inside `tabs`, in `root`'s coordinates.
+  /// Everything shown inside `tabs`, in `root`'s coordinates, or only each pane's own frame.
   @MainActor
-  init(of tabs: TabView, in root: NSView) {
+  init(of tabs: TabView, in root: NSView, panesOnly: Bool = false) {
     for chrome in LayoutLaws.shown(PaneChrome.self, in: tabs) {
       guard let key = chrome.key else { continue }
       let pane = "\(key.daemon)/\(key.pane)"
       record(pane, chrome, in: root)
+      if panesOnly { continue }
       record("\(pane)/header", chrome.header, in: root)
       var seen: [String: Int] = [:]
       for part in chrome.header.subviews where !part.isHidden && !part.frame.isEmpty {

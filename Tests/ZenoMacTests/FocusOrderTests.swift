@@ -77,6 +77,8 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
   private var recorded: [Zeno_Request] = []
   private var parked: [(kind: String, gate: DispatchSemaphore)] = []
   private var finishedByKind: [String: Int] = [:]
+  private var log: [String] = []
+  private var closed = false
 
   /// The agent list's order, which a step walks.
   let roster: [PaneKey]
@@ -114,6 +116,10 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
   /// How many requests are waiting on their daemon.
   var waiting: Int { lock.withLock { parked.count } }
 
+  /// When each held request reached the core and when it was answered, as "sent <kind>" and
+  /// "answered <kind>", in order.
+  var timeline: [String] { lock.withLock { log } }
+
   /// How many requests of `kind` the core has answered.
   func finished(_ kind: String) -> Int { lock.withLock { finishedByKind[kind, default: 0] } }
 
@@ -138,12 +144,22 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
     if let gate { gate.signal() } else { Issue.record("no \(kind) was waiting to be let go") }
   }
 
+  /// Lets every held request go, and holds none that arrive later, so nothing waits past the test.
   func releaseAll() {
     let gates = lock.withLock {
+      closed = true
       defer { parked = [] }
       return parked.map(\.gate)
     }
     for gate in gates { gate.signal() }
+  }
+
+  /// The shell opened a closed window to show `pane`, which takes the keyboard there.
+  func opened(showing pane: PaneKey) {
+    lock.withLock {
+      place = pane
+      visited.append(pane)
+    }
   }
 
   func dispatch(_ bytes: [UInt8]) -> [UInt8] {
@@ -153,18 +169,30 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
     if case .logRecord = request.payload { return (try? response.serializedBytes()) ?? [] }
     lock.withLock { recorded.append(request) }
     let kind = kind(of: request)
+    // The core picks the row a step goes to when the step reaches it, before any daemon wait.
+    let row = lock.withLock { () -> PaneKey? in
+      guard case .focusRosterRelative(let step) = request.payload else { return nil }
+      return self.row(after: place, direction: step.direction)
+    }
     if let kind, held.contains(kind) {
       if Thread.isMainThread {
         Issue.record("a daemon wait reached the main thread: \(kind)")
       } else {
         let gate = DispatchSemaphore(value: 0)
-        lock.withLock { parked.append((kind, gate)) }
-        gate.wait()
+        let waits = lock.withLock { () -> Bool in
+          log.append("sent \(kind)")
+          if !closed { parked.append((kind, gate)) }
+          return !closed
+        }
+        if waits { gate.wait() }
       }
     }
     lock.withLock {
-      if let payload = answer(request) { response.payload = payload }
-      if let kind { finishedByKind[kind, default: 0] += 1 }
+      if let payload = answer(request, row: row) { response.payload = payload }
+      if let kind {
+        finishedByKind[kind, default: 0] += 1
+        log.append("answered \(kind)")
+      }
     }
     return (try? response.serializedBytes()) ?? []
   }
@@ -181,8 +209,14 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
     }
   }
 
-  /// Carries out `request` under the lock.
-  private func answer(_ request: Zeno_Request) -> Zeno_Response.OneOf_Payload? {
+  private func row(after pane: PaneKey, direction: String) -> PaneKey? {
+    guard let index = roster.firstIndex(of: pane) else { return nil }
+    let offset = direction == "previous" ? roster.count - 1 : 1
+    return roster[(index + offset) % roster.count]
+  }
+
+  /// Carries out `request` under the lock; a step goes to `row`, picked when it arrived.
+  private func answer(_ request: Zeno_Request, row: PaneKey?) -> Zeno_Response.OneOf_Payload? {
     let since = request.hasKeyboardUnlessMovedSince ? request.keyboardUnlessMovedSince : nil
     switch request.payload {
     case .readKeyboardMoves:
@@ -191,7 +225,9 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
       return .keyboardMoves(counted)
     case .readWindow:
       return windowShowing(keyboard: place)
-    case .splitPane, .createTab:
+    case .splitPane(let split) where split.takeFocus:
+      move(to: made, since: since)
+    case .createTab(let create) where create.takeFocus:
       move(to: made, since: since)
     case .focusAsking:
       move(to: asking, since: since)
@@ -205,9 +241,7 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
         move(to: pane, since: since)
       }
     case .focusRosterRelative(let step):
-      guard let index = roster.firstIndex(of: place), !roster.isEmpty else { return nil }
-      let offset = step.direction == "previous" ? roster.count - 1 : 1
-      let next = roster[(index + offset) % roster.count]
+      guard let next = row else { return nil }
       if step.withoutWaiting {
         moves += 1
         if waits.contains(next) { return focusWaits(next) }
@@ -230,24 +264,26 @@ private final class KeyboardCore: Dispatcher, @unchecked Sendable {
   }
 
   /// Moves the keyboard, unless it carries a count somebody has moved the keyboard since. A move
-  /// by hand without one is counted by its caller.
+  /// by hand without one is counted by its caller. A pane in a closed window is not reached until
+  /// the shell opens the window.
   private func move(to pane: PaneKey, since: UInt64?) {
     if let since, since != moves { return }
     let from = windows[place] ?? "window-1"
-    place = pane
-    visited.append(pane)
     let to = windows[pane] ?? "window-1"
-    guard to != from else { return }
     var event = Zeno_Event()
-    if closedWindows.contains(to) {
+    if closedWindows.contains(to), to != from {
       event.reopenWindow.name = to
       event.reopenWindow.show = pane.pane
       if let since { event.reopenWindow.keyboardUnlessMovedSince = since }
-    } else {
-      event.window = to
-      event.raiseWindow = Zeno_RaiseWindow()
-      if let since { event.raiseWindow.keyboardUnlessMovedSince = since }
+      emitted.append(event)
+      return
     }
+    place = pane
+    visited.append(pane)
+    guard to != from else { return }
+    event.window = to
+    event.raiseWindow = Zeno_RaiseWindow()
+    if let since { event.raiseWindow.keyboardUnlessMovedSince = since }
     emitted.append(event)
   }
 }
@@ -280,7 +316,10 @@ private final class FocusOracle {
       standIns.append(window)
     }
     seam(core)
-    Core.openWindowAsked = { [unowned self] asked in fronts.append(asked.name) }
+    Core.openWindowAsked = { [unowned self] asked in
+      fronts.append(asked.name)
+      core.opened(showing: PaneKey(daemon: "local", pane: asked.show))
+    }
   }
 
   func finish() {
@@ -314,10 +353,11 @@ private final class FocusOracle {
   }
 
   /// Lets the held request `kind` go, whose answer would put the keyboard at `place` were nothing
-  /// pressed since, and waits for the window's lane to send what was waiting behind it.
-  func reply(_ kind: String, for ticket: FocusIntent.Ticket, landingOn place: FocusPlace) async {
+  /// pressed since, and waits for the window's lane to send what was waiting behind it. An answer
+  /// that only asks for a closed window to open lands nowhere yet.
+  func reply(_ kind: String, for ticket: FocusIntent.Ticket, landingOn place: FocusPlace?) async {
     let before = core.finished(kind)
-    intent.lands(ticket, on: place)
+    if let place { intent.lands(ticket, on: place) }
     core.release(kind)
     await until("the \(kind) being answered") { core.finished(kind) > before }
     await until("the lane sending what waited behind the \(kind)") {
@@ -326,8 +366,10 @@ private final class FocusOracle {
     check("reply to \(kind)")
   }
 
-  /// Hands the shell the window events the core has sent.
-  func deliverEvents() {
+  /// Hands the shell the window events the core has sent, which land `ticket` on `place` when
+  /// they are what takes the keyboard there.
+  func deliverEvents(landing ticket: FocusIntent.Ticket? = nil, on place: FocusPlace? = nil) {
+    if let ticket, let place { intent.lands(ticket, on: place) }
     for event in core.takeEvents() { Core.deliver(event) }
     check("deliver window events")
   }
@@ -468,7 +510,6 @@ struct FocusOrderTests {
     let second = await oracle.press("Step in Roster again", waitsOnDaemon: false) {
       #expect(Core.focus(rosterStep: "next"))
     }
-    #expect(core.waiting == 1, "the second step was sent before the first had landed")
 
     if click == .beforeFirstLands { oracle.click(b) }
     await oracle.reply(
@@ -477,6 +518,11 @@ struct FocusOrderTests {
     if click == .beforeSecondLands { oracle.click(b) }
     await oracle.reply(
       "queued step", for: second, landingOn: FocusPlace(pane: after, window: "window-1"))
+    #expect(
+      core.timeline == [
+        "sent go to pane", "answered go to pane", "sent queued step", "answered queued step",
+      ],
+      "the second step reached the core before the first had landed")
   }
 
   @Test(
@@ -494,14 +540,15 @@ struct FocusOrderTests {
     let ticket = await oracle.press("Go to Pane") {
       Core.focus(daemonID: elsewhere.daemon, paneID: elsewhere.pane)
     }
-    await oracle.reply(
-      "go to pane", for: ticket, landingOn: FocusPlace(pane: elsewhere, window: window))
+    let there = FocusPlace(pane: elsewhere, window: window)
+    await oracle.reply("go to pane", for: ticket, landingOn: order.reopens ? nil : there)
     #expect(core.eventsWaiting, "the core asked for no window to come forward")
+    let landing = order.reopens ? ticket : nil
     if order.clickFirst {
       oracle.click(b)
-      oracle.deliverEvents()
+      oracle.deliverEvents(landing: landing, on: there)
     } else {
-      oracle.deliverEvents()
+      oracle.deliverEvents(landing: landing, on: there)
       oracle.click(b)
     }
     if order == .clickThenReopen {
