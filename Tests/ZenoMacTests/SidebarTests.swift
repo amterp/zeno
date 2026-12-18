@@ -1827,6 +1827,32 @@ struct SidebarTests {
     #expect(after.map { $0?.marksKeyboard } == [false, true, false])
   }
 
+  @Test("an overlay ring targets the card a row draws, not the table's whole row")
+  @MainActor func anOverlayRowIsTheDrawnCard() throws {
+    let sidebar = SidebarView(
+      frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    let panes = [pane("local", "w1:p1"), pane("local", "w1:p2", place: 2)]
+    sidebar.apply(
+      roster: roster([tab("local", "w1:t1", panes: panes)]), agents: [:], keyboard: panes[0].key)
+    _ = sidebar.drawnRows
+    let table = try #require(tableView(in: sidebar))
+
+    let paneRow = try #require(sidebar.overlayRow(pane: panes[0].key))
+    #expect(paneRow.view === table)
+    let drawn = try #require(sidebar.rowView(at: 1))
+    let mark = try #require(drawn.keyboardMarkFrame)
+    #expect(paneRow.rect == table.convert(mark, from: drawn))
+    let full = table.rect(ofRow: 1)
+    #expect(full.contains(paneRow.rect) && paneRow.rect != full)
+    #expect(paneRow.rect.minX > full.minX && paneRow.rect.maxX < full.maxX)
+    #expect(!paneRow.rect.intersects(table.rect(ofRow: 0)))
+    #expect(!paneRow.rect.intersects(table.rect(ofRow: 2)))
+
+    let caption = try #require(sidebar.overlayRow(tab: "w1:t1"))
+    #expect(table.rect(ofRow: 0).contains(caption.rect))
+    #expect(caption.rect.minX > table.rect(ofRow: 0).minX)
+  }
+
   @Test("a row shown again takes away what the row before it had")
   @MainActor func aReusedRowForgetsItsLastRow() {
     let sidebar = SidebarView(

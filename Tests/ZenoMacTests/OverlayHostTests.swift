@@ -528,7 +528,16 @@ struct OverlayHostTests {
     #expect(path.contains(CGPoint(x: 600, y: 100), using: .evenOdd))
     #expect(!path.contains(CGPoint(x: 200, y: 450), using: .evenOdd))
     #expect(backdrop.rings.count == 1)
+    #expect(backdrop.halos.count == 1)
     #expect(backdrop.rings[0].lineDashPattern == [6, 4])
+    #expect(backdrop.halos[0].lineDashPattern == nil, "the halo under the dashes is solid")
+    #expect(backdrop.halos[0].lineWidth > backdrop.rings[0].lineWidth)
+    #expect(backdrop.rings[0].path == backdrop.halos[0].path)
+    let ring = try #require(backdrop.rings[0].path).boundingBoxOfPath
+    let halfHalo = backdrop.halos[0].lineWidth / 2
+    #expect(
+      ring.insetBy(dx: -halfHalo, dy: -halfHalo) == CGRect(x: 10, y: 310, width: 380, height: 280),
+      "a ring around a pane is drawn just inside it")
     #expect(fixture.hit(NSPoint(x: 600, y: 500)) == nil)
     #expect(fixture.hit(NSPoint(x: 12, y: 312)) == nil)
 
@@ -536,6 +545,32 @@ struct OverlayHostTests {
     fixture.host.layoutNow()
     #expect(backdrop.spotlight.path == nil)
     #expect(backdrop.rings.isEmpty)
+    #expect(backdrop.halos.isEmpty)
+  }
+
+  @Test("a ring sits inside chrome it marks, outside the omni bar, and never past the window")
+  func ringGeometry() {
+    let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let target = CGRect(x: 100, y: 100, width: 200, height: 40)
+    let inside = OverlayRing(rect: target, outside: false).path(lineWidth: 4, within: bounds)
+    #expect(inside == target.insetBy(dx: 2, dy: 2))
+
+    let outside = OverlayRing(rect: target, outside: true).path(lineWidth: 4, within: bounds)
+    let gap = OverlayRing.outsideGap + 2
+    #expect(outside == target.insetBy(dx: -gap, dy: -gap))
+
+    let atEdge = CGRect(x: 0, y: 0, width: 800, height: 30)
+    let clamped = OverlayRing(rect: atEdge, outside: true).path(lineWidth: 4, within: bounds)
+    #expect(clamped.minX == 2 && clamped.minY == 2 && clamped.maxX == 798)
+
+    let offscreen = CGRect(x: 900, y: 900, width: 10, height: 10)
+    #expect(OverlayRing(rect: offscreen, outside: false).path(lineWidth: 4, within: bounds).isNull)
+
+    #expect(OverlayRing.drawsOutside(.windowOmniBar))
+    #expect(OverlayRing.drawsOutside(.terminalMatch))
+    #expect(!OverlayRing.drawsOutside(.sidebarRow))
+    #expect(!OverlayRing.drawsOutside(.tab))
+    #expect(!OverlayRing.drawsOutside(.paneHeader))
   }
 
   @Test("Reduce Motion puts a card up at once rather than fading it in")

@@ -839,6 +839,12 @@ final class SidebarRowView: NSView {
   /// The least of a plugin's status worth drawing in the list; its hover text says the rest.
   static let statusFloor: CGFloat = 24
 
+  /// The part of a row of `bounds` its highlight and tint fill: the card a person sees as the
+  /// row, in from the list's edges, further inside a tab's raised panel.
+  static func card(in bounds: CGRect, inTabBlock: Bool) -> CGRect {
+    bounds.insetBy(dx: inTabBlock ? 10 : 4, dy: 1)
+  }
+
   override func layout() {
     super.layout()
     CATransaction.begin()
@@ -847,8 +853,7 @@ final class SidebarRowView: NSView {
     if let place = shown?.tabBlock?.place {
       layoutTabBlock(place)
     }
-    let side: CGFloat = shown?.tabBlock == nil ? 4 : 10
-    let marked = bounds.insetBy(dx: side, dy: 1)
+    let marked = Self.card(in: bounds, inTabBlock: shown?.tabBlock != nil)
     highlight.frame = marked
     zoomOutline.frame = marked.insetBy(dx: 2, dy: 2)
     if isPaneRow {

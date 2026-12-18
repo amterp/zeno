@@ -28,8 +28,10 @@ pub const WINDOW_TARGET: &str = "window";
 /// inside.
 pub const ARROW_CORNER_PT: f64 = 10.0;
 
-/// How far a ring or a spotlight's cutout stands off the target's visible part.
-pub const RING_OUTSET_PT: f64 = 3.0;
+/// How far a spotlight's cutout stands off the target's visible part. A ring is the visible
+/// part itself: the shell knows whether its target is chrome a ring belongs inside or a window
+/// over this one it has to go around, and draws it on that side.
+pub const SPOTLIGHT_OUTSET_PT: f64 = 3.0;
 
 /// The height of a fold's count and Show button.
 pub const FOLD_HEIGHT_PT: f64 = 28.0;
@@ -653,7 +655,7 @@ impl<'a> Pass<'a> {
             Ok(target) => target,
             Err(because) => return CardPlacement::suspended(&card.id, because),
         };
-        let ring = (card.emphasis != Emphasis::None).then(|| target.outset(RING_OUTSET_PT));
+        let ring = (card.emphasis != Emphasis::None).then_some(target);
         if !card.has_content {
             return CardPlacement {
                 id: card.id.clone(),
@@ -1089,10 +1091,8 @@ impl<'a> Pass<'a> {
     }
 
     fn shown(&self, card: &CardRequest, rect: &Rect, clamped: bool) -> CardPlacement {
-        let ring = (card.emphasis != Emphasis::None)
-            .then(|| self.target(&card.target).ok())
-            .flatten()
-            .map(|target| target.outset(RING_OUTSET_PT));
+        let ring =
+            (card.emphasis != Emphasis::None).then(|| self.target(&card.target).ok()).flatten();
         CardPlacement {
             id: card.id.clone(),
             presentation: Presentation::Shown,
@@ -1208,7 +1208,7 @@ impl<'a> Pass<'a> {
                 return None;
             }
             let target = self.target(&card.target).ok()?;
-            Some(Spotlight { card: card.id.clone(), cutout: target.outset(RING_OUTSET_PT) })
+            Some(Spotlight { card: card.id.clone(), cutout: target.outset(SPOTLIGHT_OUTSET_PT) })
         })
     }
 
@@ -1305,7 +1305,7 @@ fn emphasis_only(card: &CardRequest, container: &Rect) -> CardPlacement {
         arrow_tip: None,
         side: None,
         fallback: Fallback::None,
-        ring: (card.emphasis != Emphasis::None).then(|| container.outset(RING_OUTSET_PT)),
+        ring: (card.emphasis != Emphasis::None).then_some(*container),
         suspended_because: None,
     }
 }

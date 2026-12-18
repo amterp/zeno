@@ -32,8 +32,8 @@ pub use feedback::{
 };
 pub use layout::{
     ARROW_CORNER_PT, CardPlacement, CardRequest, FOLD_HEIGHT_PT, FOLD_MIN_WIDTH_PT, Fallback, Fold,
-    Geometry, Layer, Layout, MIN_TARGET_PT, Placer, Point, Presentation, RING_OUTSET_PT, Rect,
-    Reserved, Size, Spotlight, TargetGeometry, Visibility, WINDOW_TARGET, stack_name,
+    Geometry, Layer, Layout, MIN_TARGET_PT, Placer, Point, Presentation, Rect, Reserved,
+    SPOTLIGHT_OUTSET_PT, Size, Spotlight, TargetGeometry, Visibility, WINDOW_TARGET, stack_name,
 };
 pub use ledger::{
     Accepted, Acknowledged, Dismissed, Ended, Handle, Identity, Ledger, MAX_ANSWER_ID_BYTES,

@@ -508,9 +508,9 @@ fn one_spotlight_draws_and_a_losing_one_rings() {
     let layout = place(&measured, &[a.clone(), b.clone()]);
     let spotlight = layout.spotlight.clone().expect("one spotlight");
     assert_eq!(spotlight.card, "a");
-    assert_eq!(spotlight.cutout, rows[0].outset(RING_OUTSET_PT));
+    assert_eq!(spotlight.cutout, rows[0].outset(SPOTLIGHT_OUTSET_PT));
     assert_eq!(placement(&layout, "a").ring, None);
-    assert_eq!(placement(&layout, "b").ring, Some(rows[1].outset(RING_OUTSET_PT)));
+    assert_eq!(placement(&layout, "b").ring, Some(rows[1]), "the shell picks the ring's side");
 
     let limits = Limits { allow_spotlight: false, ..Limits::default() };
     let off = Placer::default().place(&measured, &[a, b], &limits);
@@ -527,7 +527,7 @@ fn emphasis_alone_rings_the_target_with_no_card() {
     let layout = place(&geometry(vec![target("row", row)], &[]), &[ring]);
     let card = placement(&layout, "r");
     assert_eq!((card.presentation, card.rect), (Presentation::Shown, None));
-    assert_eq!(card.ring, Some(row.outset(RING_OUTSET_PT)));
+    assert_eq!(card.ring, Some(row));
 }
 
 #[test]

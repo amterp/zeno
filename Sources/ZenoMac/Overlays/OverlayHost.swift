@@ -323,7 +323,7 @@ final class OverlayHost {
     }
     lastLayout = layout
     let byID = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    var rings: [CGRect] = []
+    var rings: [OverlayRing] = []
     var pinned = false
     for placement in layout.placements {
       if let message = drawnMessages[placement.id] {
@@ -332,7 +332,13 @@ final class OverlayHost {
       }
       guard let card = byID[placement.id] else { continue }
       let shown = placement.presentation == .shown && !dismissed.contains(card.id)
-      if shown, placement.hasRing { rings.append(OverlayGeometry.rect(placement.ring)) }
+      if shown, placement.hasRing {
+        let role = wanted.first { $0.id == card.target }?.role
+        rings.append(
+          OverlayRing(
+            rect: OverlayGeometry.rect(placement.ring),
+            outside: role.map(OverlayRing.drawsOutside) ?? false))
+      }
       if let drawn = drawn[card.id] {
         if shown, placement.hasRect {
           place(drawn, at: placement)
@@ -969,11 +975,50 @@ final class OverlayHostView: NSView {
   }
 }
 
+/// A card's emphasis ring: the visible part of its target, and which side of that edge it is
+/// drawn on.
+struct OverlayRing: Equatable {
+  var rect: CGRect
+  /// Drawn just outside the target rather than just inside it.
+  var outside: Bool
+
+  /// Whether a ring around a target with `role` goes outside it. A ring inside a sidebar row or
+  /// a pane stays within the chrome that draws it, never crossing a divider or the row above.
+  /// The omni bar is a window of its own over this one, which would hide a ring inside it, and a
+  /// ring inside a terminal match would cross the text it is marking.
+  static func drawsOutside(_ role: Zeno_OverlayTargetRole) -> Bool {
+    role == .windowOmniBar || role == .terminalMatch
+  }
+
+  static let cornerRadius: CGFloat = 6
+
+  /// The corner radius for a ring centered on `rect`, smaller on a sliver of a target, since a
+  /// rounded rect's corners may take at most half of its width and height.
+  static func corner(of rect: CGRect) -> CGFloat {
+    min(cornerRadius, rect.width / 2, rect.height / 2)
+  }
+  static let outsideGap: CGFloat = 2
+
+  /// The rect the ring's stroke is centered on, with its whole stroke kept inside `bounds`.
+  func path(lineWidth: CGFloat, within bounds: CGRect) -> CGRect {
+    let half = lineWidth / 2
+    let centered =
+      outside
+      ? rect.insetBy(dx: -(Self.outsideGap + half), dy: -(Self.outsideGap + half))
+      : rect.insetBy(dx: half, dy: half)
+    let clamped = centered.intersection(bounds.insetBy(dx: half, dy: half))
+    return clamped.isNull || clamped.width <= 0 || clamped.height <= 0 ? .null : clamped
+  }
+}
+
 /// The spotlight's dimming and the emphasis rings, under every card and never hit.
 @MainActor
 final class OverlayBackdropView: NSView {
   let spotlight = CAShapeLayer()
   private(set) var rings: [CAShapeLayer] = []
+  /// A wider, solid stroke in the background color under each ring, so its dashes stay readable
+  /// over a terminal's text.
+  private(set) var halos: [CAShapeLayer] = []
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -989,11 +1034,12 @@ final class OverlayBackdropView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  /// Dims everything but `spotlight`, and draws a dashed ring around each of `rings`: dashed so
+  /// Dims everything but `spotlight`, and draws a dashed ring for each of `rings`: dashed so
   /// that a plugin's emphasis is never mistaken for the solid ring around the pane that has the
   /// keyboard.
   func draw(
-    rings wanted: [CGRect], spotlight cutout: CGRect?, look: PaneLook, increasedContrast: Bool
+    rings wanted: [OverlayRing], spotlight cutout: CGRect?, look: PaneLook,
+    increasedContrast: Bool
   ) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -1009,22 +1055,47 @@ final class OverlayBackdropView: NSView {
     } else {
       spotlight.path = nil
     }
-    while rings.count > wanted.count { rings.removeLast().removeFromSuperlayer() }
+    while rings.count > wanted.count {
+      rings.removeLast().removeFromSuperlayer()
+      halos.removeLast().removeFromSuperlayer()
+    }
     while rings.count < wanted.count {
-      let ring = CAShapeLayer()
-      ring.actions = ["path": NSNull(), "strokeColor": NSNull()]
-      ring.fillColor = nil
+      let halo = Self.strokeLayer()
+      let ring = Self.strokeLayer()
+      layer?.addSublayer(halo)
       layer?.addSublayer(ring)
+      halos.append(halo)
       rings.append(ring)
     }
-    for (ring, rect) in zip(rings, wanted) {
+    let lineWidth: CGFloat = increasedContrast ? 3 : 2
+    let haloWidth = lineWidth + (increasedContrast ? 4 : 3)
+    for ((ring, halo), wanted) in zip(zip(rings, halos), wanted) {
+      // Both strokes share one center line, kept inside the window by the wider of the two.
+      let centered = wanted.path(lineWidth: haloWidth, within: bounds)
+      let path =
+        centered.isNull
+        ? nil
+        : CGPath(
+          roundedRect: centered, cornerWidth: OverlayRing.corner(of: centered),
+          cornerHeight: OverlayRing.corner(of: centered), transform: nil)
+      halo.frame = bounds
+      halo.path = path
+      halo.strokeColor =
+        look.surface.background.color.withAlphaComponent(increasedContrast ? 1 : 0.85).cgColor
+      halo.lineWidth = haloWidth
       ring.frame = bounds
-      ring.path = CGPath(
-        roundedRect: rect.insetBy(dx: -3, dy: -3), cornerWidth: 6, cornerHeight: 6, transform: nil)
+      ring.path = path
       ring.strokeColor = look.surface.accentText.color.cgColor
-      ring.lineWidth = increasedContrast ? 3 : 2
+      ring.lineWidth = lineWidth
       ring.lineDashPattern = [6, 4]
     }
+  }
+
+  private static func strokeLayer() -> CAShapeLayer {
+    let stroke = CAShapeLayer()
+    stroke.actions = ["path": NSNull(), "strokeColor": NSNull()]
+    stroke.fillColor = nil
+    return stroke
   }
 }
 

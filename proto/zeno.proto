@@ -5918,7 +5918,7 @@ message OverlayPlacement {
   // The side chosen, never AUTO, for an attached card.
   OverlayCardSide side = 5;
   OverlayFallback fallback = 6;
-  // A ring's rect around the target's visible part.
+  // The target's visible part, for a ring the shell draws inside it or around it.
   optional OverlayRect ring = 7;
   // SUSPENDED: why.
   OverlayVisibility suspended_because = 8;

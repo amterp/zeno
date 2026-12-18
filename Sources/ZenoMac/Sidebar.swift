@@ -1974,7 +1974,9 @@ public final class SidebarView: NSView {
     -> (view: NSView, rect: CGRect)?
   {
     guard let index = rows.firstIndex(where: matches) else { return nil }
-    return (table, table.rect(ofRow: index))
+    // The cell a row view fills, which sits in from the table's row on both sides.
+    let cell = table.frameOfCell(atColumn: 0, row: index)
+    return (table, SidebarRowView.card(in: cell, inTabBlock: rows[index].tabBlock != nil))
   }
 
   /// The view drawing a row, or nil when the table has none loaded for it.
