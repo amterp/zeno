@@ -10,12 +10,13 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use prost::Message;
 use zeno_proto::{
-    AskForWindow, Failure, Ok as Accepted, OtherWindow, Request, Response, Window, frame, request,
-    response,
+    AskForWindow, Failure, Ok as Accepted, OtherWindow, Request, Response, ViewChanged, Window,
+    frame, request, response,
 };
 
 #[test]
@@ -116,9 +117,37 @@ fn an_app_of_another_install_is_not_asked() {
     assert!(app.asked().is_empty(), "another install's app was asked for a window");
 }
 
+/// A window listed in the app before its first tab has arrived is not returned until a targeted
+/// read reports a tab, so an immediate follow-up command targeting that window does not race
+/// `pane.create`.
+#[test]
+fn a_new_window_waits_for_its_first_tab_before_returning() {
+    let scratch = Scratch::new("ask-wait-tab");
+    let app = App::listening(
+        scratch.home(),
+        507,
+        "window-1",
+        Some("window-2".to_string()),
+        zeno_daemon_proto::install::INSTALL,
+        1,
+    );
+
+    let (code, out, errors) =
+        run(&["window", "new", "--daemon", "local"], scratch.home(), BTreeMap::new());
+
+    assert_eq!(code, 0, "waiting for the new window's first tab failed: {errors}");
+    assert_eq!(out.trim(), "window-2");
+    assert_eq!(
+        app.target_reads(),
+        2,
+        "expected one empty-tab read followed by one ready read for window-2"
+    );
+}
+
 /// What a stand-in app was asked, and whether it says yes.
 struct App {
     asked: Arc<Mutex<Vec<AskForWindow>>>,
+    target_reads: Arc<AtomicUsize>,
 }
 
 impl App {
@@ -131,16 +160,17 @@ impl App {
             name,
             Some(opens.to_string()),
             zeno_daemon_proto::install::INSTALL,
+            0,
         )
     }
 
     /// An app too old to say its install, which refuses every request for a window.
     fn refusing(home: &Path, pid: u32, name: &str) -> App {
-        App::listening(home, pid, name, None, "")
+        App::listening(home, pid, name, None, "", 0)
     }
 
     fn of_another_install(home: &Path, pid: u32, name: &str, opens: &str) -> App {
-        App::listening(home, pid, name, Some(opens.to_string()), "another-install")
+        App::listening(home, pid, name, Some(opens.to_string()), "another-install", 0)
     }
 
     fn listening(
@@ -149,11 +179,14 @@ impl App {
         name: &str,
         opens: Option<String>,
         install: &'static str,
+        empty_target_reads: usize,
     ) -> App {
         let path = home.join("state").join(format!("command-{pid}.sock"));
         let listener = UnixListener::bind(&path).expect("the temporary directory is writable");
         let asked = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&asked);
+        let target_reads = Arc::new(AtomicUsize::new(0));
+        let seen_target_reads = Arc::clone(&target_reads);
         let name = name.to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -186,10 +219,23 @@ impl App {
                             ..OtherWindow::default()
                         })
                         .collect();
+                    let targeting_opened =
+                        opened && opens.as_deref() == Some(request.window.as_str());
+                    let (answering, tab_id) = if targeting_opened {
+                        let read = seen_target_reads.fetch_add(1, Ordering::SeqCst);
+                        let tab = if read < empty_target_reads { "" } else { "t2" };
+                        (request.window.clone(), tab)
+                    } else {
+                        (name.clone(), "t1")
+                    };
                     response::Payload::Window(Window {
-                        name: name.clone(),
+                        name: answering,
                         windows: others,
                         install: install.to_string(),
+                        view: Some(Box::new(ViewChanged {
+                            tab_id: tab_id.to_string(),
+                            ..ViewChanged::default()
+                        })),
                         ..Window::default()
                     })
                 };
@@ -199,11 +245,15 @@ impl App {
                 let _ = stream.read_to_end(&mut drained);
             }
         });
-        App { asked }
+        App { asked, target_reads }
     }
 
     fn asked(&self) -> Vec<AskForWindow> {
         self.asked.lock().expect("a test thread panicked").clone()
+    }
+
+    fn target_reads(&self) -> usize {
+        self.target_reads.load(Ordering::SeqCst)
     }
 }
 

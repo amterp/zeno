@@ -179,18 +179,13 @@ pub(crate) fn await_daemon_window(
     socket: &str,
     name: &str,
 ) -> Result<(), Trouble> {
-    let request = crate::read_window().for_window(name);
     let deadline = Instant::now() + PATIENCE;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             break;
         }
-        if let Ok(Response { payload: Some(response::Payload::Window(window)) }) =
-            dial::ask_within(&request, Some(socket), environment, remaining / 2)
-            && window.name == name
-            && window.view.is_some_and(|view| !view.tab_id.is_empty())
-        {
+        if window_has_tab(socket, environment, name, remaining) {
             return Ok(());
         }
         std::thread::sleep(INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
@@ -199,6 +194,25 @@ pub(crate) fn await_daemon_window(
         "the daemon created {name}, but the Zeno at {socket} did not make it addressable \
          within {PATIENCE:?}. Run `zeno window list` to see whether it has opened."
     )))
+}
+
+/// Whether the app at `socket` can answer for `name` and has placed a tab in it.
+fn window_has_tab(
+    socket: &str,
+    environment: &BTreeMap<String, String>,
+    name: &str,
+    remaining: Duration,
+) -> bool {
+    if remaining.is_zero() {
+        return false;
+    }
+    let request = crate::read_window().for_window(name);
+    matches!(
+        dial::ask_within(&request, Some(socket), environment, remaining / 2),
+        Ok(Response { payload: Some(response::Payload::Window(window)) })
+            if window.name == name
+                && window.view.as_deref().is_some_and(|view| !view.tab_id.is_empty())
+    )
 }
 
 /// The apps to ask, the one this command is running in first.
@@ -239,8 +253,8 @@ fn windows_open(
     Ok((answering, open, window))
 }
 
-/// The window that opened in the app at `socket`: `name` once it is open, or the first window
-/// open there that was not before.
+/// The window that opened in the app at `socket`: `name` once it is open and holds a tab, or the
+/// first window open there that was not before.
 fn opened_in(
     socket: &str,
     environment: &BTreeMap<String, String>,
@@ -255,10 +269,13 @@ fn opened_in(
                 None => open.difference(before).next().cloned(),
             };
             if let Some(window) = found {
-                return Some(Opened { window, socket: socket.to_string() });
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if window_has_tab(socket, environment, &window, remaining) {
+                    return Some(Opened { window, socket: socket.to_string() });
+                }
             }
         }
-        std::thread::sleep(INTERVAL);
+        std::thread::sleep(INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
     }
     None
 }
