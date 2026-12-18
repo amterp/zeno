@@ -150,6 +150,98 @@
       }
     },
     {
+      "name": "a late daemon's tabs on both sides of a tab across two machines keep their order",
+      "why": "An upgrade relaunched Zeno with nine tabs on a devenv, the seventh shared with the laptop. The laptop answered first and the window opened onto the seventh alone. Each devenv tab was then put back beside its neighbour in the file, and the neighbour it found was another devenv tab that had not been put back yet, still where the devenv's answer had opened it. The tabs came back as seven, eight, nine, one to six. A late tab goes back beside the nearest neighbour already in its place.",
+      "given": {
+        "left": [
+          {
+            "tab": "t1",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t2",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t3",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t4",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t5",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t6",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t7",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t7",
+            "daemon": "local",
+            "weight": 1.0
+          },
+          {
+            "tab": "t8",
+            "daemon": "devenv",
+            "weight": 1.0
+          },
+          {
+            "tab": "t9",
+            "daemon": "devenv",
+            "weight": 1.0
+          }
+        ],
+        "late": [
+          "devenv"
+        ],
+        "now": [
+          {
+            "tab": "t7",
+            "daemon": "local",
+            "weight": 1.0
+          }
+        ]
+      },
+      "expect": {
+        "kept": [
+          "t1 devenv@1",
+          "t2 devenv@1",
+          "t3 devenv@1",
+          "t4 devenv@1",
+          "t5 devenv@1",
+          "t6 devenv@1",
+          "t7 devenv@1 local@1*",
+          "t8 devenv@1",
+          "t9 devenv@1"
+        ],
+        "arrived": [
+          "t1 devenv@1*",
+          "t2 devenv@1*",
+          "t3 devenv@1*",
+          "t4 devenv@1*",
+          "t5 devenv@1*",
+          "t6 devenv@1*",
+          "t7 devenv@1 local@1*",
+          "t8 devenv@1*",
+          "t9 devenv@1*"
+        ]
+      }
+    },
+    {
       "name": "the late half of a tab across two machines goes back on its own side",
       "why": "A tab holding a devenv's panes beside the laptop's is laid out left to right as it was left. A half arriving late would otherwise land on the far side of the one already there, which is a window somebody has to rearrange every time the devenv is slow.",
       "given": {

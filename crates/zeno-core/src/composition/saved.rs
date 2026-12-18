@@ -180,6 +180,17 @@ impl Saved {
         if awaiting.is_empty() {
             return self;
         }
+        let late_only =
+            |tab: &SavedTab| tab.regions.iter().all(|region| awaiting.contains(&region.daemon));
+        // Tabs only late daemons hold sit wherever a reconcile opened them until each is moved,
+        // so none of them is a neighbour to place another by until it has been.
+        let mut unplaced: BTreeSet<TabId> = self
+            .tabs
+            .iter()
+            .filter(|held| late_only(held))
+            .filter(|held| left.tabs.iter().any(|tab| tab.id == held.id))
+            .map(|held| held.id.clone())
+            .collect();
         for (at, tab) in left.tabs.iter().enumerate() {
             let late: Vec<&SavedRegion> =
                 tab.regions.iter().filter(|region| awaiting.contains(&region.daemon)).collect();
@@ -190,11 +201,12 @@ impl Saved {
             // A tab only late daemons hold, open because they have now answered, is moved to its
             // place as a whole: it opened at the end, where a reconcile puts a new tab.
             if let Some(index) = position
-                && self.tabs[index].regions.iter().all(|region| awaiting.contains(&region.daemon))
+                && late_only(&self.tabs[index])
             {
                 let mut moved = self.tabs.remove(index);
                 moved.regions.sort_by_key(|region| side_of(tab, &region.daemon));
-                let place = self.place_of(left, at);
+                unplaced.remove(&tab.id);
+                let place = self.place_of(left, at, &unplaced);
                 self.tabs.insert(place, moved);
             } else if let Some(index) = position {
                 let here = &mut self.tabs[index];
@@ -209,7 +221,7 @@ impl Saved {
                 }
                 here.regions.sort_by_key(|region| side_of(tab, &region.daemon));
             } else {
-                let place = self.place_of(left, at);
+                let place = self.place_of(left, at, &unplaced);
                 self.tabs.insert(
                     place,
                     SavedTab { id: tab.id.clone(), regions: late.into_iter().cloned().collect() },
@@ -232,9 +244,15 @@ impl Saved {
     }
 
     /// Where the tab `left` had at `at` goes among these: after the nearest tab before it in
-    /// `left` that is here, or else before the nearest one after it, or else at the end.
-    fn place_of(&self, left: &Saved, at: usize) -> usize {
-        let here = |id: &TabId| self.tabs.iter().position(|tab| &tab.id == id);
+    /// `left` that is here, or else before the nearest one after it, or else at the end. A tab in
+    /// `unplaced` is here only where a reconcile opened it, so it is passed over.
+    fn place_of(&self, left: &Saved, at: usize, unplaced: &BTreeSet<TabId>) -> usize {
+        let here = |id: &TabId| {
+            if unplaced.contains(id) {
+                return None;
+            }
+            self.tabs.iter().position(|tab| &tab.id == id)
+        };
         if let Some(before) = left.tabs[..at].iter().rev().find_map(|tab| here(&tab.id)) {
             return before + 1;
         }

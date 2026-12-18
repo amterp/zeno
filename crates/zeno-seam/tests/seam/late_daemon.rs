@@ -232,6 +232,75 @@ fn a_tab_on_two_machines_keeps_its_place_across_a_relaunch() {
     drop(late_devenv);
 }
 
+/// A late daemon's tabs on both sides of a tab it shares come back in their order, through the
+/// handovers an upgrade brings.
+///
+/// An upgrade relaunched Zeno onto nine devenv tabs, the seventh shared with the laptop, and both
+/// daemons handed over to the new build's. The laptop answered first, so the window opened onto
+/// the seventh alone, and the devenv's tabs came back as seven, eight, nine, one to six.
+#[test]
+fn a_late_daemons_tabs_around_a_shared_tab_keep_their_order_through_handovers() {
+    let turn = zeno::testing::fresh_session();
+    let (mut laptop, mut devenv) = (Daemon::start_built(), Daemon::start_built());
+    let tabs: Vec<String> = (1..=9).map(|n| format!("t{n}devenv00")).collect();
+    for (n, tab) in tabs.iter().enumerate() {
+        make(&mut devenv.connect(), create(&format!("p{}devenv00", n + 1), in_new_tab(tab)));
+    }
+    let arrangement = laptop.root().join("window-1.toml");
+    let config = laptop.root().join("two-machines.toml");
+    start(&two_machines(&config, laptop.socket_path(), devenv.socket_path()), &arrangement);
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the devenv's tabs to be listed",
+        || listed_tabs() == tabs,
+        || format!("the window lists {:?}", listed_tabs()),
+    );
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        pane_id: "p7devenv00".to_string(),
+        new_pane_daemon_id: "laptop".to_string(),
+        side: "down".to_string(),
+        ..SplitPane::default()
+    })));
+    until(
+        "the seventh tab to hold a pane on the laptop too",
+        || spanning_tabs() == ["t7devenv00"],
+        || format!("the window lists {:?}", listed_tabs()),
+    );
+    until(
+        "the arrangement to list the tabs",
+        || saved_tabs(&arrangement) == tabs,
+        || format!("the arrangement lists {:?}", saved_tabs(&arrangement)),
+    );
+    assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
+
+    turn.relaunch();
+    watch_problems();
+    let late_devenv = devenv.delaying_answers_where(first_subscription(), SLOW);
+    start(&two_machines(&config, laptop.socket_path(), late_devenv.socket_path()), &arrangement);
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    let handed = laptop.replace(None);
+    assert_eq!(handed.outcome(), daemon_proto::Outcome::Done, "{}", handed.reason);
+    until(
+        "the devenv to answer and its tabs to come back in their order",
+        || listed_tabs() == tabs && spanning_tabs() == ["t7devenv00"],
+        || format!("the window lists {:?}", listed_tabs()),
+    );
+
+    HEALTH.lock().expect("a panicking test poisoned the health").clear();
+    let handed = devenv.replace(None);
+    assert_eq!(handed.outcome(), daemon_proto::Outcome::Done, "{}", handed.reason);
+    until(
+        "the window to follow the devenv's successor",
+        || {
+            let told = health_of("devenv");
+            told.len() > 1 && told.last().map(String::as_str) == Some("connected")
+        },
+        || format!("the window was told {:?}", health_of("devenv")),
+    );
+    assert_eq!(listed_tabs(), tabs, "the devenv's handover moved its tabs");
+    drop(late_devenv);
+}
+
 /// The tabs the window lists that hold panes on more than one machine.
 /// A machine taken out of the config, and Zeno relaunched, leaves every tab the window holds:
 /// the laptop's copy of the tab they shared is written without the devenv's pane, and the devenv,
