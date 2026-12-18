@@ -18,7 +18,9 @@ local REPLAY = { id = "replay", label = "Replay" }
 local CLOSE_WINDOW = { id = "close_window", label = "Close practice window" }
 
 local HELPER_REPLY = "All 3 integration tests cover the 12h TTL cleanly."
-local QUESTION = "Rotate token TTL from 24h to 12h?"
+local function question(hours)
+  return "Rotate token TTL from 24h to " .. hours .. "h?"
+end
 local ANSWERS = { "Approve", "Keep 24h", "Ask later" }
 
 local generation
@@ -71,13 +73,14 @@ local function close_pane(pane_id)
   if pane then pane:close { operation = operation_id("close") } end
 end
 
--- Calls `fn(ended)` once the intent `asked` ends, or at once when it never began.
+-- Calls `fn(ended)` once the intent `asked` ends. Returns nil and the reason when it never
+-- began, which the caller reports on the state it is about to publish.
 local function when_ended(asked, op, fn)
   if type(asked) == "table" and (asked.outcome == "refused" or asked.outcome == "gave_up") then
-    fn({ outcome = asked.outcome, reason = asked.reason })
-    return
+    return nil, asked.reason or asked.outcome
   end
   waiting[op] = fn
+  return true
 end
 
 -- The demo agent and helper scripts, and the file the tour cues the agent's scenes through.
@@ -96,10 +99,24 @@ local function write_scripts()
   return true
 end
 
-local function cue(scene, a, b)
+local function cue(scene, a, b, c)
   cue_count = cue_count + 1
-  local lines = { zeno.now_ms() .. "." .. cue_count, scene, a or "", b or "" }
+  local lines = { zeno.now_ms() .. "." .. cue_count, scene, a or "", b or "", c or "" }
   zeno.fs.write(demo_dir() .. "/cue", table.concat(lines, "\n") .. "\n", { create_parents = true })
+end
+
+-- Ends the tour's interest in its question, for good: an answer to it changes nothing after.
+local function forget_question(s)
+  if s and s.question then
+    zeno.forget(s.question)
+    s.question = nil
+  end
+end
+
+-- Deletes the tour, forgetting its question.
+local function discard()
+  forget_question(zeno.store:get("tour"))
+  zeno.store:delete("tour")
 end
 
 local function agent_ready(s)
@@ -121,10 +138,6 @@ local function teardown(s, to)
   if to ~= 7 and s.canvas then
     close_pane(s.canvas)
     s.canvas = nil
-  end
-  if to ~= 8 and s.question then
-    zeno.forget(s.question)
-    s.question = nil
   end
   if to ~= 10 and to ~= FINISH and s.decorated then
     local pane = zeno.pane(s.pane)
@@ -507,10 +520,11 @@ local function agent_made(e)
     end
     return
   end
-  if not s then
-    cue("reset")
-    return
-  end
+  -- A start the tour no longer wants, after Back, Pause or the tour's end, touches no other
+  -- pane: closing its own pane ends its shell, and the demo agent with it.
+  local wanted = s and generation and not s.recover and s.step >= 5 and s.step <= 10
+    and tab_in_window(s.window, s.tab)
+  if not wanted then return close_pane(e.pane) end
   s.agent, s.agent_cs, s.agent_live = e.pane, e.callsign, true
   -- The demo agent takes the place of the plain shell beside the first pane, and the first
   -- pane goes back into the split if it was left floating.
@@ -523,16 +537,8 @@ local function agent_made(e)
     })
   end
   s.status = nil
-  if generation and not s.recover and s.step >= 5 and s.step <= 10 then
-    if s.step == job.step then job.fn(s) end
-    return present_logged(s)
-  end
-  teardown(s, s.recover and 0 or s.step)
-  if s.agent_live then
-    cue("reset")
-    s.agent_live = nil
-  end
-  zeno.store:set("tour", s)
+  if s.step == job.step then job.fn(s) end
+  present_logged(s)
 end
 
 -- Runs `fn(s)` with the demo agent running, starting it first when it is not. The agent runs in
@@ -562,7 +568,11 @@ local function with_agent(s, step, fn)
     split = "right",
     run = "sh " .. quoted(dir .. "/agent.sh") .. " " .. quoted(dir) .. " &",
   }
-  when_ended(asked, op, agent_made)
+  local began, reason = when_ended(asked, op, agent_made)
+  if not began then
+    agent_job = nil
+    s.status = "Could not start the demo agent (" .. reason .. "). Continue or Skip to go on."
+  end
 end
 
 -- Step 6: a hidden, quiet helper of the demo agent --------------------------------------------
@@ -603,13 +613,13 @@ local function helper_made(e)
     body = "Double-check the 3 TTL tests in tests/auth/ttl.rs.",
     no_reply = true,
   }
-  -- The helper posts its reply with `zeno msg post`; should that never land, the step still
-  -- finishes rather than waiting forever.
+  -- The helper posts its reply with `zeno msg post`; should that never land, the card says so
+  -- rather than leaving the person watching for a wake that will not come.
   helper_fallback = zeno.after("15s", function()
     helper_fallback = nil
     local now = showing(6)
     if now and now.helper == e.pane and not now.helper_replied then
-      helper_replied(now, HELPER_REPLY)
+      now.status = now.helper_cs .. " has not replied. Replay to try again, or Continue."
       present_logged(now)
     end
   end)
@@ -631,7 +641,11 @@ local function start_helper(s)
     run = "sh " .. quoted(dir .. "/helper.sh") .. " " .. quoted(s.agent) .. " "
       .. quoted(s.agent_cs or "the demo agent"),
   }
-  when_ended(asked, op, helper_made)
+  local began, reason = when_ended(asked, op, helper_made)
+  if not began then
+    helper_job = nil
+    s.status = "Could not start the helper (" .. reason .. "). Continue to go on."
+  end
 end
 
 -- Step 7: an HTML canvas beside the demo agent ------------------------------------------------
@@ -672,27 +686,56 @@ local function open_canvas(s)
     side = "right",
     ratio = 0.4,
   }
-  when_ended(asked, op, canvas_made)
+  local began, reason = when_ended(asked, op, canvas_made)
+  if not began then
+    canvas_job = nil
+    s.status = "Could not open the canvas (" .. reason .. "). Skip to go on."
+  end
 end
 
 -- Step 8: a question for the person, answered from Zeno's banner -----------------------------
 
+local function question_failed(e)
+  if e.outcome == "done" then return end
+  local s = zeno.store:get("tour")
+  if not s or s.question ~= e.operation then return end
+  s.question = nil
+  if s.step == 8 and generation and not s.recover then
+    s.status = "Could not post the question. Skip to go on."
+    present_logged(s)
+  else
+    zeno.store:set("tour", s)
+  end
+end
+
+-- Posts the question once, with the TTL the person chose on the canvas; a question already
+-- posted and not yet answered is still in the banner and the conversation, so coming back to
+-- the step reuses it. The reply from the canvas, when there is one, is played before it in
+-- the same cue, since a later cue would replace it before the agent read it.
 local function ask(s)
-  if s.question then return end
+  local from = s.reply_from
+  s.reply_from = nil
+  if s.question then
+    cue("ask", from, tostring(s.ttl_hours or s.asked_ttl), tostring(s.asked_ttl))
+    return
+  end
+  local target = s.ttl_hours
+  if not target or target == 24 then target = 12 end
   local op = operation_id("ask")
   local asked = zeno.post {
     operation = op,
     to = "@human",
-    body = chip(s.agent_cs or "the demo agent") .. " asks: " .. QUESTION,
+    body = chip(s.agent_cs or "the demo agent") .. " asks: " .. question(target),
     options = ANSWERS,
     track_reply = true,
   }
-  if type(asked) == "table" and asked.outcome == "refused" then
-    s.status = "Could not post the question. Skip to go on."
+  local began, reason = when_ended(asked, op, question_failed)
+  if not began then
+    s.status = "Could not post the question (" .. reason .. "). Skip to go on."
     return
   end
-  s.question = op
-  cue("ask")
+  s.question, s.asked_ttl = op, target
+  cue("ask", from, tostring(s.ttl_hours or target), tostring(target))
 end
 
 -- Starts what step `s.step` shows that is not running yet.
@@ -728,11 +771,12 @@ local function replay(s)
   end
 end
 
+-- Closes the tabs the tour opened in the practice window, or the person opened there, and
+-- none moved in from elsewhere: those hold their own work.
 local function close_practice_window(s)
   teardown(s, 0)
-  local own = s.own_tabs or {}
   for _, tab in ipairs(zeno.tabs(s.window)) do
-    if tab.id == s.tab or list_contains(own, tab.id) then
+    if list_contains(s.own_tabs, tab.id) then
       zeno.tab.close(tab.id, { operation = operation_id("close_tab") })
     end
   end
@@ -771,11 +815,11 @@ local function prompt_unavailable_window()
   starting = false
   if choice == "Start over" then
     pause()
-    zeno.store:delete("tour")
+    discard()
     return start_new_tour()
   elseif choice == "Leave tour" then
     pause()
-    zeno.store:delete("tour")
+    discard()
     return { exit = 0 }
   end
   return failure("The practice window is unavailable.")
@@ -791,7 +835,7 @@ zeno.action("start", {
   if existing then
     if existing.step and existing.step >= FINISH then
       pause()
-      zeno.store:delete("tour")
+      discard()
     elseif is_practice_window(existing) then
       return failure("A tour is already in progress. Use Resume Zeno Tour to return to it.")
     else
@@ -803,7 +847,7 @@ zeno.action("start", {
       starting = false
       if choice ~= "Start over" then return { exit = 0 } end
       pause()
-      zeno.store:delete("tour")
+      discard()
     end
   end
   return start_new_tour()
@@ -892,8 +936,7 @@ zeno.action("canvas_reply", {
     return failure("ttl_hours must be from 4 to 48.")
   end
   hours = math.floor(hours)
-  cue("reply", s.canvas_cs or "the canvas", tostring(hours))
-  s.ttl_hours = hours
+  s.ttl_hours, s.reply_from = hours, s.canvas_cs or "the canvas"
   go(s, 8)
   local result = present(s)
   if result then return result end
@@ -912,6 +955,10 @@ local function bind_to_focus(s)
   elseif not p or not t or not p.source or not p.source.daemon then
     s.recover = "need_tile"
     s.need_tile_reason = "Select a tiled pane in this practice window, then try again."
+  elseif type(s.own_tabs) == "table" and not list_contains(s.own_tabs, t.id) then
+    s.recover = "need_tile"
+    s.need_tile_reason =
+      "That tab was not opened for the tour. Select a pane in the practice tab, then try again."
   elseif p.floating and next_step < 5 then
     s.recover = "need_tile"
     s.need_tile_reason =
@@ -945,7 +992,15 @@ local function on_step_signal(s, e)
   if s.step == FINISH then
     if button == "restart" then
       teardown(s, 0)
+      forget_question(s)
+      -- The practice tab goes back to the one pane the tour started with, so the split on
+      -- step 1 makes the only second pane again.
+      if s.agent and s.agent ~= s.pane and is_open(s.agent) then close_pane(s.agent) end
+      if s.pane2 and s.pane2 ~= s.pane and s.pane2 ~= s.agent and is_open(s.pane2) then
+        close_pane(s.pane2)
+      end
       s.step, s.pane2, s.agent, s.agent_cs, s.zoomed, s.status = 0, nil, nil, nil, nil, nil
+      s.ttl_hours, s.asked_ttl = nil, nil
       return true
     end
     return false
@@ -1002,20 +1057,20 @@ zeno.on("ui.feedback", function(e)
     end
   elseif e.signal == "dismissed" or e.signal == "ended" then
     pause()
-    if s.step and s.step >= FINISH then zeno.store:delete("tour") end
+    if s.step and s.step >= FINISH then discard() end
     return
   elseif e.signal == "button" and e.button == "leave" then
     pause()
-    zeno.store:delete("tour")
+    discard()
     return
   elseif e.signal == "button" and e.button == "close_window" then
     pause(true)
     close_practice_window(s)
-    zeno.store:delete("tour")
+    discard()
     return
   elseif e.signal == "button" and e.button == "keep" and s.step == FINISH then
     pause()
-    zeno.store:delete("tour")
+    discard()
     return
   elseif e.signal == "button" and e.button == "pause" then
     return pause()
@@ -1069,9 +1124,12 @@ end)
 -- The helper's reply to the demo agent, which wakes it in the demo's story.
 zeno.on("msg.posted", function(e)
   local post = e.entry and e.entry.post
-  if not post or post.author ~= "tour-helper" then return end
+  if not post or type(post.author) ~= "string" then return end
   local s = showing(6)
   if not s or not s.helper or s.helper_replied then return end
+  -- Each helper posts under a name of its own, so a late reply from one a Replay closed does
+  -- not finish the step for the next.
+  if post.author ~= "tour-helper-" .. s.helper then return end
   helper_replied(s, post.body or HELPER_REPLY)
   present_logged(s)
 end)
@@ -1081,7 +1139,7 @@ zeno.on("msg.answered", function(e)
   local s = zeno.store:get("tour")
   if not s or not s.question or e.operation ~= s.question then return end
   s.question = nil
-  cue("answered", e.answer or e.reply or "answered")
+  cue("answered", e.answer or e.reply or "answered", tostring(s.asked_ttl or 12))
   if s.step ~= 8 or not generation or s.recover then
     return zeno.store:set("tour", s)
   end

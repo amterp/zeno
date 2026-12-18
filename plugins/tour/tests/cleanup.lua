@@ -48,6 +48,10 @@ local function to_canvas(helper)
   return cedar
 end
 
+local function has(text, wanted)
+  assert(text and text:find(wanted, 1, true), ("%q does not hold %q"):format(tostring(text), wanted))
+end
+
 local function title()
   return t.overlays()[1].spec.card.title
 end
@@ -121,19 +125,145 @@ t.case("a canvas the person closes is opened again rather than ending the tour",
   t.eq(t.expect_intent { intent = "canvas_open" }.beside.pane, maple.id)
 end)
 
-t.case("Skip past the question forgets it, and a late answer changes nothing", function()
+t.case("a question skipped stays the one question, and only ending the tour forgets it", function()
   local _, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
-  t.overlay_action("guide", "skip")
+  t.eq(t.run_action("canvas_reply", { ttl_hours = 40 }).exit, 0)
   t.eq(title(), "8/10  Answer from anywhere")
   t.eq(t.expect_intent { intent = "close" }.pane, cedar.id)
   local asked = t.expect_intent { intent = "post" }
   t.eq(asked.to, { "@human" })
+  has(asked.body, "Rotate token TTL from 24h to 40h?")
+
+  -- A posted question cannot be taken back, so Skip keeps it and Back shows it again rather
+  -- than posting a second copy.
   t.overlay_action("guide", "skip")
   t.eq(title(), "9/10  Built to be programmable")
-  t.expect_cancel(asked.operation)
+  t.overlay_action("guide", "back")
+  t.eq(title(), "8/10  Answer from anywhere")
+  t.expect_no_intent()
+
+  -- Answering it once the tour moved on changes nothing on the card.
+  t.overlay_action("guide", "skip")
   t.answer_post(asked.operation, { answer = "Approve" })
   t.eq(title(), "9/10  Built to be programmable")
+
+  -- Leaving the tour forgets an unanswered question.
+  t.overlay_action("guide", "back")
+  local again = t.expect_intent { intent = "post" }
+  for _, button in ipairs({ "skip", "next", "skip_finish", "close_window" }) do
+    t.overlay_action("guide", button)
+  end
+  t.expect_cancel(again.operation)
+end)
+
+t.case("a question refused before it was posted says so on the card", function()
+  local _, maple = at_act_two()
+  to_canvas(to_helper(maple))
+  t.refuse("rate_limited")
+  t.overlay_action("guide", "skip")
+  t.eq(title(), "8/10  Answer from anywhere")
+  t.eq(t.overlays()[1].spec.card.status, "Could not post the question (rate_limited). Skip to go on.")
+  t.refuse()
+  t.overlay_action("guide", "skip")
+  t.eq(title(), "9/10  Built to be programmable")
+end)
+
+t.case("a demo agent refused at once says why instead of starting forever", function()
+  local otter = t.pane { callsign = "otter" }
+  t.run_action("start", {}, { interactive = true })
+  local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = { { id = "window-2", tabs = { { id = "tab-practice" } } } },
+    focused_window = "window-2",
+    focused_pane = otter,
+  }
+  t.finish(asked, "done", { window = "window-2" })
+  t.resumed()
+  t.overlay_action("guide", "begin")
+  for _ = 1, 3 do t.overlay_action("guide", "skip") end
+  t.refuse("rate_limited")
+  t.overlay_action("guide", "skip")
+  t.eq(title(), "5/10  Watch agents at a glance")
+  t.eq(t.overlays()[1].spec.card.status,
+    "Could not start the demo agent (rate_limited). Continue or Skip to go on.")
+end)
+
+t.case("a demo agent that starts after Back closes only its own pane", function()
+  local otter = t.pane { callsign = "otter" }
+  t.run_action("start", {}, { interactive = true })
+  local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = { { id = "window-2", tabs = { { id = "tab-practice" } } } },
+    focused_window = "window-2",
+    focused_pane = otter,
+  }
+  t.finish(asked, "done", { window = "window-2" })
+  t.resumed()
+  t.overlay_action("guide", "begin")
+  local birch = t.pane { callsign = "birch" }
+  t.workspace { focused_window = "window-2", focused_pane = birch }
+  t.overlay_applied("guide")
+  t.update_pane(otter, { floating = { scope = "tab" } })
+  for _ = 1, 3 do t.overlay_action("guide", "skip") end
+  local made = t.expect_intent { intent = "new" }
+  t.overlay_action("guide", "back")
+  local late = t.pane { callsign = "maple" }
+  t.finish(made, "done", { pane = late.id, callsign = "maple" })
+  t.eq(t.expect_intent { intent = "close" }.pane, late.id)
+  -- Neither the second pane nor the floating first pane was touched.
+  t.expect_no_intent()
+  t.eq(title(), "4/10  Omni bar and floating panes")
+end)
+
+t.case("a helper that never replies is reported, not replied for", function()
+  local _, maple = at_act_two()
+  to_helper(maple)
+  t.advance("16s")
+  t.eq(t.overlays()[1].spec.card.status, "ember has not replied. Replay to try again, or Continue.")
+end)
+
+t.case("Restart closes the demo agent, so the practice tab holds the first pane alone", function()
+  local _, maple = at_act_two()
+  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+    t.overlay_action("guide", button)
+  end
+  t.intents()
+  t.overlay_action("guide", "restart")
+  t.eq(title(), "Welcome to Zeno")
+  local closed = {}
+  for _, intent in ipairs(t.intents()) do
+    if intent.intent == "close" then closed[#closed + 1] = intent.pane end
+  end
+  t.eq(closed, { maple.id })
+end)
+
+t.case("the tour will not bind to a tab moved into the practice window", function()
+  local otter = t.pane { callsign = "otter" }
+  local work = t.pane { callsign = "raven" }
+  t.run_action("start", {}, { interactive = true })
+  local asked = t.expect_intent { intent = "window.new" }
+  t.workspace {
+    windows = { { id = "window-2", tabs = { { id = "tab-practice" } } } },
+    focused_window = "window-2",
+    focused_pane = otter,
+  }
+  t.finish(asked, "done", { window = "window-2" })
+  t.resumed()
+  t.workspace {
+    windows = {
+      { id = "window-2", tabs = { { id = "tab-practice" }, { id = "tab-work" } },
+        active_tab = "tab-work" },
+    },
+    focused_window = "window-2",
+    focused_pane = work,
+  }
+  t.tab_reordered("window-2", { "tab-practice", "tab-work" })
+  t.overlay_action("guide", "begin")
+  t.eq(title(), "Select a tile in this practice window")
+  has(t.overlays()[1].spec.card.body.markdown, "not opened for the tour")
+  t.overlay_action("guide", "leave")
+  t.expect_no_intent()
 end)
 
 t.case("Restart from the finish removes the badge and starts again in the same window", function()

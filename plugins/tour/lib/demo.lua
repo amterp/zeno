@@ -4,7 +4,7 @@
 
 local M = {}
 
--- Plays the scene the tour last wrote to `$1/cue`: a sequence number, a scene and two
+-- Plays the scene the tour last wrote to `$1/cue`: a sequence number, a scene and up to three
 -- arguments, one per line. It runs in the background of the pane's shell, so the shell stays at
 -- its prompt and the pane shows the states this reports rather than a running command. It stops
 -- when that shell exits, when the cue file is gone, or after two hours.
@@ -44,8 +44,8 @@ nap() {
 }
 
 play() {
-  scene= a= b=
-  { read -r seen; read -r scene; read -r a; read -r b; } < "$dir/cue" 2>/dev/null
+  scene= a= b= c=
+  { read -r seen; read -r scene; read -r a; read -r b; read -r c; } < "$dir/cue" 2>/dev/null
   case $scene in
     audit)
       printf '\033[H\033[2J'
@@ -84,28 +84,30 @@ play() {
       say "⏺ Opened HTML canvas $a (Auth Refresh Audit)"
       report idle "Waiting on your choice in $a"
       ;;
-    reply)
-      say "❯ [from $a] Apply ${b}h TTL"
-      say "Got it - ready to apply the ${b}h TTL update."
-      report done "Chose ${b}h TTL"
-      ;;
     ask)
+      if [ -n "$a" ]; then
+        say "❯ [from $a] Apply ${b}h TTL"
+        say "Got it. Checking with you before I change it."
+      fi
       say ""
-      say "⏸ Asked @human: \"Rotate token TTL from 24h to 12h?\""
+      say "⏸ Asked @human: \"Rotate token TTL from 24h to ${c}h?\""
       say "  Waiting on your reply..."
-      report blocked "Rotate token TTL from 24h to 12h?" question
+      report blocked "Rotate token TTL from 24h to ${c}h?" question
       ;;
     answered)
       say "❯ [@human] $a"
       if [ "$a" = "Approve" ]; then
-        say "⏺ Edit(src/auth/refresh.rs) - TTL set to 12h, 3 tests passing."
+        say "⏺ Edit(src/auth/refresh.rs) - TTL set to ${b}h, 3 tests passing."
       else
         say "Understood - leaving the TTL as it is for now."
       fi
       report done "Answered: $a"
       ;;
     idle) report idle ;;
-    stop) exit 0 ;;
+    stop)
+      report clear
+      exit 0
+      ;;
     reset)
       report clear
       say ""
@@ -139,7 +141,8 @@ sleep 1
 printf '%s\n' "⏺ Read(tests/auth/ttl.rs) - 3 tests"
 sleep 1.5
 printf '%s\n' "All 3 integration tests cover the 12h TTL cleanly."
-zeno msg post --as tour-helper --to "$parent" --no-reply \
+# A name of this helper's own, since its pane's id and callsign are reserved for an agent in it.
+zeno msg post --as "tour-helper-$ZENO_PANE" --to "$parent" --no-reply \
   "All 3 integration tests cover the 12h TTL cleanly." >/dev/null 2>&1
 printf '\033]7501;state=done:id=tour/helper:app=demo-helper\007'
 ]=]

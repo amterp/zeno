@@ -171,10 +171,15 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local brief = t.expect_intent { intent = "post" }
   t.eq(brief.to, { ember.id })
   t.eq(card().status, "ember is checking the tests, hidden and quiet under maple.")
-  t.group { group = "maple+tour-helper", members = { "maple", "tour-helper" } }
+  -- A reply under another helper's name, as a closed helper's late one would be, is not it.
+  local name = "tour-helper-" .. ember.id
+  t.group { group = "maple+stale", members = { "maple", "tour-helper-p-old" } }
+  t.post { group = "maple+stale", author = "tour-helper-p-old", to = { "maple" }, body = "late" }
+  t.eq(card().status, "ember is checking the tests, hidden and quiet under maple.")
+  t.group { group = "maple+helper", members = { "maple", name } }
   t.post {
-    group = "maple+tour-helper",
-    author = "tour-helper",
+    group = "maple+helper",
+    author = name,
     to = { "maple" },
     body = "All 3 integration tests cover the 12h TTL cleanly.",
   }
