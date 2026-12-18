@@ -2750,7 +2750,7 @@ impl<S: Store> Messaging<S> {
         for name in remove {
             let name = match self.member_named(group, name)? {
                 Some(member) => member,
-                None => self.removed_as(group, name, presence)?,
+                None => self.removed_as(group, name, found, presence)?,
             };
             if !self.groups[group].members.contains(&name) && !adding.contains(&name) {
                 return Err(self.not_a_member(&name, group));
@@ -3043,17 +3043,31 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Who `name`, which is no member's name, means as somebody to take out of `group`: the agent
-    /// in the pane called that, as where one is added, or else the participant it names.
+    /// in the pane called that, here or on a machine that answered in `found`, as where one is
+    /// added, or else the participant it names.
     fn removed_as(
         &self,
         group: &str,
         name: &str,
+        found: &[Found],
         presence: &dyn Presence,
     ) -> Result<String, Refusal> {
-        if let Some(pane) = self.pane_called(self.own(name), &[], Some(group), presence)? {
+        if let Some(pane) = self.pane_called(self.own(name), found, Some(group), presence)? {
             return Ok(self.by_pane(&pane).unwrap_or(pane));
         }
-        self.lookup_name(name).ok_or_else(|| Refusal::NoSuchParticipant { name: name.to_string() })
+        let members = &self.groups[group].members;
+        let elsewhere: Vec<String> = found
+            .iter()
+            .filter(|each| each.name == name && members.contains(&each.there))
+            .map(|each| each.there.clone())
+            .collect();
+        match elsewhere.as_slice() {
+            [] => self
+                .lookup_name(name)
+                .ok_or_else(|| Refusal::NoSuchParticipant { name: name.to_string() }),
+            [only] => Ok(only.clone()),
+            _ => Err(Refusal::WhichParticipant { name: name.to_string(), candidates: elsewhere }),
+        }
     }
 
     /// The participant a name means, by its own name or its pane's, without making one.

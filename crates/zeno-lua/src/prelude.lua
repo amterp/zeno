@@ -358,9 +358,11 @@ local function member_names(members, what)
     members = { members }
   end
   if type_(members) ~= "table" then error_(what .. ": expected a member or a list of members", 3) end
-  local names = {}
-  for index, each in ipairs_(members) do
-    names[index] = id_of(each)
+  local names, entries = {}, 0
+  for _ in pairs_(members) do entries = entries + 1 end
+  -- Counted first, because a nil among the members would end the list at it.
+  for index = 1, entries do
+    names[index] = id_of(members[index])
     if type_(names[index]) ~= "string" then error_(what .. ": each member is a name or a pane", 3) end
   end
   return names

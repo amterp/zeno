@@ -377,6 +377,25 @@ fn a_member_added_by_its_panes_callsign_is_removed_by_it() {
 }
 
 #[test]
+fn a_linked_machines_pane_is_removed_by_the_callsign_that_added_it() {
+    let (near, far) = (clerk(&[]), daemon());
+    join(&mut near.connect(), &named("a"), "a", "g");
+    let mut control = far.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let pane = snapshot(&mut control).panes.into_iter().find(|held| held.pane == "p1");
+    let callsign = format!("{}@far", pane.and_then(|held| held.callsign).expect("a callsign"));
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+
+    let members =
+        |verb: &str| change(&near, &json!({ "verb": verb, "group": "g", "members": [callsign] }));
+    assert_eq!(members("group_add"), done());
+    assert_eq!(group_once(&near, "g", |_| true).members.len(), 2);
+    assert_eq!(members("group_remove"), done());
+    assert_eq!(group_once(&near, "g", |_| true).members, ["a"]);
+}
+
+#[test]
 fn a_linked_daemon_that_would_reset_a_policy_is_sent_no_change() {
     let (near, far) = (clerk(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]), daemon());
     group_with_posts(&mut far.connect(), 0);
