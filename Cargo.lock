@@ -256,7 +256,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
 name = "conformance"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "serde_json",
 ]
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-adapters"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-api"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-baseline"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "prost-types",
  "protox",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-bridge"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "prost",
@@ -1327,7 +1327,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-cli"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "anstream 0.6.21",
  "anstyle",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-contract"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-core"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "base64",
  "conformance",
@@ -1389,7 +1389,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-daemon"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "base64",
  "conformance",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-daemon-client"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "conformance",
  "libc",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-daemon-launch"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -1455,7 +1455,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-daemon-proto"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -1470,14 +1470,14 @@ dependencies = [
 
 [[package]]
 name = "zeno-descriptors"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "zeno-detect"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "conformance",
  "libc",
@@ -1491,14 +1491,14 @@ dependencies = [
 
 [[package]]
 name = "zeno-frame"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "zeno-harness"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "prost",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-latency"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "prost",
@@ -1525,7 +1525,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-lua"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "flexid",
  "libc",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-msg"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "conformance",
  "serde",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-perf"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "prost",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-proto"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-seam"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "libc",
  "prost",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-ssh"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "conformance",
  "libc",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-verbs"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1616,7 +1616,7 @@ dependencies = [
 
 [[package]]
 name = "zeno-vt"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "bindgen",
  "conformance",

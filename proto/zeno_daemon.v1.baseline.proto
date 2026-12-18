@@ -2,7 +2,7 @@
 // zeno-daemon-proto holds zeno_daemon.proto to. A copy, never edited by hand;
 // zeno_daemon.proto's header says when it is replaced.
 //
-// Version: 1.26
+// Version: 1.27
 //
 // What Zeno says to zeno-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -283,6 +283,9 @@ message SessionRequest {
     ShowPlugin show_plugin = 261;
     // Since 1.25. Sets whether the public API accepts new URL documents for canvases.
     SetOpenUrls set_open_urls = 262;
+    // Since 1.27. Sets which words the daemon draws a new pane's callsign from. REFUSED when a
+    // word is not a callsign or nothing would be left to draw.
+    SetCallsignPool set_callsign_pool = 263;
     // Since 1.26. What came of a `TakeCanvasScreenshot` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScreenshotTaken canvas_screenshot_taken = 300;
@@ -1342,6 +1345,14 @@ message SetPersistScrollback {
 // Since 1.25.
 message SetOpenUrls {
   bool allowed = 1;
+}
+
+// Since 1.27. `[callsigns]` in the app's config: the daemon's own built-in words less `exclude`,
+// then `add`. A word in `exclude` that is not built in is ignored. Panes already open keep their
+// callsigns.
+message SetCallsignPool {
+  repeated string add = 1;
+  repeated string exclude = 2;
 }
 
 // Whether this daemon, and the `zeno` commands run on its machine, record which of Zeno's
@@ -4486,6 +4497,8 @@ message Settings {
   optional SetTelemetry telemetry = 14;
   // Since 1.25. Absent: allowed.
   optional bool open_urls = 15;
+  // Since 1.27. Absent: the built-in words.
+  optional SetCallsignPool callsign_pool = 16;
 }
 
 // ---------------------------------------------------------------------------------------------
