@@ -1680,6 +1680,7 @@ message Presence {
 // a Claude session in a plain terminal takes part the same way as one in a pane. A message's body
 // never enters the daemon's log.
 
+// Since 1.20.
 enum Delivery {
   DELIVERY_UNSPECIFIED = 0;
   DELIVERY_NOW = 1;
@@ -1890,8 +1891,8 @@ message MsgRequest {
     bool exact_group = 6;
   }
 
-  // A group's rules (MIP-4, section 8). Names are participants' names, `*` for anyone, and
-  // `@human` for the human.
+  // Since 1.1. A group's rules (MIP-4, section 8). Names are participants' names, `*` for anyone,
+  // and `@human` for the human.
   message Policy {
     // Whom an unaddressed post wakes, by author; `*` is any author, or every member but the
     // human, whom a set wakes only by naming `@human`.
@@ -1901,12 +1902,13 @@ message MsgRequest {
     // Who may add or remove members, themselves included, and change the policy.
     repeated string membership = 3;
     reserved 4, 5, 6;
-    // Absent allows any author to ask to deliver now in a when_idle group.
+    // Since 1.20. Absent allows any author to ask to deliver now in a when_idle group.
     Names may_override = 7;
-    // Absent in group set preserves the group's delivery.
+    // Since 1.20. Absent in group set preserves the group's delivery.
     optional Delivery delivery = 8;
   }
 
+  // Since 1.1.
   message Names {
     repeated string names = 1;
   }
@@ -1914,11 +1916,12 @@ message MsgRequest {
   // Every group this daemon holds, with its members and policy.
   message Groups {}
 
-  // Makes a group, with `policy` or the default, and the caller its first member. Refused as
-  // `group_exists` when it is there already.
+  // Since 1.1. Makes a group, with `policy` or the default, and the caller its first member.
+  // Refused as `group_exists` when it is there already.
   message GroupNew {
     string group = 1;
     optional Policy policy = 2;
+    // Since 1.20.
     bool paused = 3;
     // Since 1.28. Added after the caller, each read as GroupMembers reads a name to add. One that
     // means nobody makes no group.
@@ -1928,7 +1931,7 @@ message MsgRequest {
     repeated string only = 5;
   }
 
-  // Replaces a group's policy whole, or the fields of it that `only` names.
+  // Since 1.1. Replaces a group's policy whole, or the fields of it that `only` names.
   message GroupSet {
     string group = 1;
     Policy policy = 2;
@@ -1937,25 +1940,26 @@ message MsgRequest {
     repeated string only = 3;
   }
 
-  // Adds and removes members, read as a post's `to` is read, so a pane is a name here too.
+  // Since 1.1. Adds and removes members, read as a post's `to` is read, so a pane is a name here
+  // too.
   message GroupMembers {
     string group = 1;
     repeated string add = 2;
     repeated string remove = 3;
   }
 
-  // While paused, a group's posts are kept and wake nobody but the human.
+  // Since 1.1. While paused, a group's posts are kept and wake nobody but the human.
   message Pause {
     string group = 1;
   }
 
-  // Answered as a post is: each member with waking messages unread is woken once.
+  // Since 1.1. Answered as a post is: each member with waking messages unread is woken once.
   message Resume {
     string group = 1;
   }
 
-  // Deletes a group kept here, with its log, letting every member go; answered with Deleted.
-  // Who may is the policy's `membership`, as for any other change (MIP-4, section 8).
+  // Since 1.3. Deletes a group kept here, with its log, letting every member go; answered with
+  // Deleted. Who may is the policy's `membership`, as for any other change (MIP-4, section 8).
   message GroupDelete {
     string group = 1;
   }
