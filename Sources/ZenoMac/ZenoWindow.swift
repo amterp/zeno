@@ -1285,6 +1285,8 @@ extension ZenoWindow: PaneAnimatingWindow {
 
   @objc private func accessibilityDisplayChanged(_ notification: Notification) {
     tabView.respectReduceMotion()
+    // An emphasis ring already showing reads Reduce Motion and Increase Contrast when drawn.
+    overlays.refresh()
   }
 }
 

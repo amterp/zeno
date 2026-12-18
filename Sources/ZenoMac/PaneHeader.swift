@@ -114,6 +114,15 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let progressBar = CALayer()
   /// The percentage the bar shows, and whether it shows a failure.
   private var progress: (percent: Double, failed: Bool)?
+  /// What VoiceOver finds for the bar, which as two layers it would otherwise not know about.
+  private lazy var progressElement: NSAccessibilityElement = {
+    let element = NSAccessibilityElement()
+    element.setAccessibilityRole(.progressIndicator)
+    element.setAccessibilityParent(self)
+    element.setAccessibilityMinValue(0)
+    element.setAccessibilityMaxValue(100)
+    return element
+  }()
   private let grip = PaneHeaderButton(symbol: "ellipsis", pointSize: 10, label: "Pane menu")
   private let zoomIcon = PaneHeaderButton(
     symbol: "arrow.up.left.and.arrow.down.right", pointSize: 11, label: "Unzoom pane")
@@ -172,6 +181,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var showsProgressFailure: Bool { progress?.failed == true }
   var progressFrames: (track: CGRect, bar: CGRect)? {
     progressBar.superlayer == nil ? nil : (progressTrack.frame, progressBar.frame)
+  }
+
+  override func accessibilityChildren() -> [Any]? {
+    let children = super.accessibilityChildren() ?? []
+    return progress == nil ? children : children + [progressElement]
   }
 
   override init(frame: NSRect) {
@@ -399,12 +413,16 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     if let shownProgress = SidebarModel.progress(of: row) {
       let failed = shownProgress.state == "error"
       progress = (failed ? 100 : Double(min(max(shownProgress.percent ?? 0, 0), 100)), failed)
-      progressTrack.backgroundColor = palette.text.color.withAlphaComponent(0.16).cgColor
-      let accent = palette.accent.pushed(
-        toward: palette.text, until: ChromePalette.markContrast, on: [fill])
       var red = RGB.black
       effectiveAppearance.performAsCurrentDrawingAppearance { red = RGB(NSColor.systemRed) }
-      progressBar.backgroundColor = (failed ? red : accent).color.cgColor
+      let colors = ChromePalette.progressBar(
+        failed ? red : palette.accent, text: palette.text, on: fill)
+      progressTrack.backgroundColor = colors.track.color.cgColor
+      progressBar.backgroundColor = colors.fill.color.cgColor
+      progressElement.setAccessibilityLabel(failed ? "Progress, failed" : "Progress")
+      progressElement.setAccessibilityValue(progress?.percent ?? 0)
+      progressElement.setAccessibilityValueDescription(
+        failed ? "Failed" : "\(Int(progress?.percent ?? 0)) percent")
       layer?.addSublayer(progressTrack)
       layer?.addSublayer(progressBar)
     }
@@ -619,6 +637,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     progressTrack.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
     progressBar.frame = CGRect(
       x: 0, y: 0, width: bounds.width * progress.percent / 100, height: height)
+    progressElement.setAccessibilityFrameInParentSpace(progressTrack.frame)
   }
 
   private func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {

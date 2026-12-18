@@ -605,6 +605,27 @@ struct OverlayHostTests {
     #expect(halo.rim.shadowRadius == OverlayHaloLayer.stillRadius)
   }
 
+  @Test("a halo already showing follows Reduce Motion and Increase Contrast when they change")
+  func haloFollowsSettingsLive() throws {
+    let fixture = Fixture()
+    fixture.answer = { request in
+      var layout = self.shown(request)
+      layout.placements[0].ring = self.rect(10, 310, 380, 280)
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    let halo = try #require(fixture.host.view.backdrop.halos.first)
+    #expect(halo.isBreathing)
+
+    fixture.host.reduceMotion = { true }
+    fixture.host.increaseContrast = { true }
+    fixture.host.refresh()
+    fixture.host.layoutNow()
+    #expect(!halo.isBreathing)
+    #expect(!halo.backing.isHidden)
+  }
+
   @Test("with Increase Contrast a halo's rim is wider, over a stroke in the background color")
   func haloWithIncreasedContrast() throws {
     let (_, halo) = drawnHalo(contrast: true)

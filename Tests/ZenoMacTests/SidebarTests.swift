@@ -2567,6 +2567,16 @@ struct SidebarTests {
     #expect(frames.bar.minX == frames.card.minX)
     #expect(abs(frames.bar.width - frames.card.width * 0.4) < 0.5)
     #expect(frames.card.minY >= 0 && frames.card.maxY <= view.bounds.height)
+
+    // At 1% on the narrowest list the fill would sit wholly inside the card's rounded corner.
+    busy.progress = PaneAgent.Progress(state: "running", percent: 1)
+    sidebar.frame.size.width = 140
+    sidebar.apply(roster: roster([plain]), agents: [plain.key: busy])
+    _ = sidebar.drawnRows
+    let narrow = try #require(sidebar.rowView(at: 1))
+    narrow.layoutSubtreeIfNeeded()
+    let sliver = try #require(narrow.progressFrames)
+    #expect(sliver.bar.width >= SidebarRowView.cardRadius, "the corner does not clip it away")
   }
 
   @Test("a listed helper draws its progress, at its own percent on a view an entry used before")

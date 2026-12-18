@@ -498,11 +498,12 @@ final class SidebarRowView: NSView {
         progressFilled = failed ? 1 : CGFloat(min(max(progress.percent ?? 0, 0), 100)) / 100
         // The track and fill are worked out from the row's own text and background, so they
         // read on a tab's colored band and on the row the keyboard is in as well as on the list.
-        let text = bandColors?.text ?? palette.text
-        paint(progressTrack, text.color.withAlphaComponent(0.16))
-        let fill = palette.accent.pushed(
-          toward: text, until: ChromePalette.markContrast, on: [background])
-        paint(progressBar, failed ? .systemRed : fill.color)
+        var red = RGB.black
+        effectiveAppearance.performAsCurrentDrawingAppearance { red = RGB(NSColor.systemRed) }
+        let colors = ChromePalette.progressBar(
+          failed ? red : palette.accent, text: bandColors?.text ?? palette.text, on: background)
+        paint(progressTrack, colors.track.color)
+        paint(progressBar, colors.fill.color)
         layer?.addSublayer(progressClip)
       }
     }
@@ -1059,7 +1060,9 @@ final class SidebarRowView: NSView {
     progressClip.frame = card
     let height = min(SidebarRowView.progressHeight, card.height)
     progressTrack.frame = CGRect(x: 0, y: 0, width: card.width, height: height)
-    progressBar.frame = CGRect(x: 0, y: 0, width: card.width * progressFilled, height: height)
+    // A sliver of progress is as wide as the card's corner, which would otherwise clip it away.
+    let filled = progressFilled > 0 ? max(card.width * progressFilled, Self.cardRadius) : 0
+    progressBar.frame = CGRect(x: 0, y: 0, width: min(filled, card.width), height: height)
   }
 
   /// A helper listed under its parent's entry: its callsign, then its state or else its directory,

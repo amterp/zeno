@@ -826,6 +826,25 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
   #expect(busy.shownPluginStatus == plain.shownPluginStatus)
 }
 
+@Test("VoiceOver finds a header's progress, and hears a failure as one")
+@MainActor func progressForVoiceOver() throws {
+  func element(_ progress: PaneAgent.Progress?) -> NSAccessibilityElement? {
+    let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))
+    header.show(testHeaderRow("p1", terminalProgress: progress))
+    header.layout()
+    return header.accessibilityChildren()?.compactMap { $0 as? NSAccessibilityElement }
+      .first { $0.accessibilityRole() == .progressIndicator }
+  }
+  #expect(element(nil) == nil)
+  let running = try #require(element(PaneAgent.Progress(state: "running", percent: 30)))
+  #expect(running.accessibilityValue() as? Double == 30)
+  #expect(running.accessibilityValueDescription() == "30 percent")
+  #expect(running.accessibilityFrameInParentSpace().width == 520)
+  let failed = try #require(element(PaneAgent.Progress(state: "error", percent: nil)))
+  #expect(failed.accessibilityValueDescription() == "Failed")
+  #expect(failed.accessibilityLabel() == "Progress, failed")
+}
+
 @Test("a progress change redraws one header, and an unchanged one none")
 @MainActor func progressRedraws() {
   let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 520, height: 24))

@@ -90,6 +90,15 @@ public struct ChromePalette: Equatable, Sendable {
   public static let minimumContrast = 4.5
   /// WCAG's floor for a mark that is not text, such as a progress bar's fill against its row.
   public static let markContrast = 3.0
+  /// How far a progress bar's unfilled track is mixed from its row toward the row's text.
+  static let progressTrackAmount = 0.16
+
+  /// A progress bar's unfilled track on `background`, and its fill: `color` pushed toward `text`
+  /// until it reaches `markContrast` against both the row and the track beside it.
+  static func progressBar(_ color: RGB, text: RGB, on background: RGB) -> (track: RGB, fill: RGB) {
+    let track = background.mixed(toward: text, progressTrackAmount)
+    return (track, color.pushed(toward: text, until: markContrast, on: [background, track]))
+  }
 
   /// How far a tint is mixed from its surface toward the state's color.
   static let tintAmount = 0.14

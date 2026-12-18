@@ -302,15 +302,47 @@ struct ChromePaletteTests {
 
   @Test("an inline code span's tint keeps its text readable on every surface a message is on")
   func codeSpanTintKeepsContrast() {
-    for theme in themes {
-      let look = PaneLook(surface: ChromePalette.make(terminal: theme.terminal, agents: [:]).pane)
+    // A mid-gray theme with a much lighter raised panel and a white accent, where no one ink
+    // reads on every surface at the usual wash.
+    var gray = ChromePalette.Overrides()
+    gray.surface.raised = rgb("#737373")
+    gray.surface.accent = rgb("#ffffff")
+    let grayTerminal = ChromePalette.Terminal(
+      background: rgb("#4f4f4f"), foreground: rgb("#ffffff"))
+    let palettes =
+      themes.map { ($0.name, ChromePalette.make(terminal: $0.terminal, agents: [:])) }
+      + [("gray", ChromePalette.make(terminal: grayTerminal, agents: [:], overrides: gray))]
+    for (name, palette) in palettes {
+      let look = PaneLook(surface: palette.pane)
       for increased in [false, true] {
         let span = look.codeSpanColors(increasedContrast: increased)
         #expect(span.chips.count == 3)
         for chip in span.chips {
           #expect(
             span.text.contrast(with: chip) >= ChromePalette.minimumContrast,
-            "\(theme.name), increased contrast \(increased)")
+            "\(name), increased contrast \(increased)")
+        }
+      }
+    }
+  }
+
+  @Test("a progress bar's fill reads against its row and its track, failed or not")
+  func progressBarContrast() {
+    for theme in themes {
+      let palette = ChromePalette.make(terminal: theme.terminal, agents: [:])
+      for surface in [palette.list, palette.header] {
+        let rows = [
+          surface.background,
+          palette.listRowBackground(raised: false, tint: nil, keyboard: true),
+          palette.listRowBackground(raised: true, tint: nil, keyboard: false),
+        ]
+        for row in rows {
+          for color in [surface.accent, rgb("#ff3b30"), rgb("#ff453a")] {
+            let bar = ChromePalette.progressBar(color, text: surface.text, on: row)
+            #expect(
+              bar.fill.contrast(againstAll: [row, bar.track]) >= ChromePalette.markContrast,
+              "\(theme.name), \(color.hex) on \(row.hex)")
+          }
         }
       }
     }

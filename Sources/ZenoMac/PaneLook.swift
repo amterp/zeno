@@ -41,13 +41,19 @@ struct PaneLook: Equatable {
   /// How much of the accent a code span lays over its surface, the surfaces that can be under
   /// it with that wash over them, and its text.
   func codeSpanColors(increasedContrast: Bool) -> (wash: Double, chips: [RGB], text: RGB) {
-    let wash = increasedContrast ? 0.24 : 0.16
-    let chips = [surface.background, surface.raised, surface.accentTint].map {
-      $0.mixed(toward: surface.accentText, wash)
+    let surfaces = [surface.background, surface.raised, surface.accentTint]
+    var wash = increasedContrast ? 0.24 : 0.16
+    while true {
+      let chips = surfaces.map { $0.mixed(toward: surface.accentText, wash) }
+      let text = surface.text.pushed(
+        toward: isDark ? .white : .black, until: ChromePalette.minimumContrast, on: chips)
+      // Chips far apart in lightness may leave no ink that reads on all of them, and then the
+      // wash gives way. With none at all the text is the surface's own, which reads by design.
+      if wash <= 0 || text.contrast(againstAll: chips) >= ChromePalette.minimumContrast {
+        return (wash, chips, text)
+      }
+      wash = max(0, wash - 0.02)
     }
-    let text = surface.text.pushed(
-      toward: isDark ? .white : .black, until: ChromePalette.minimumContrast, on: chips)
-    return (wash, chips, text)
   }
 
   /// A state's word, readable on this surface.
