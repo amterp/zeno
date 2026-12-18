@@ -510,7 +510,7 @@ struct OverlayHostTests {
     #expect(fixture.window.firstResponder === fixture.typing)
   }
 
-  @Test("the spotlight dims everything but its cutout, and rings are dashed; neither takes a click")
+  @Test("the spotlight dims everything but its cutout, and rings are halos; neither takes a click")
   func spotlightAndRings() throws {
     let fixture = Fixture()
     fixture.answer = { request in
@@ -527,25 +527,110 @@ struct OverlayHostTests {
     let path = try #require(backdrop.spotlight.path)
     #expect(path.contains(CGPoint(x: 600, y: 100), using: .evenOdd))
     #expect(!path.contains(CGPoint(x: 200, y: 450), using: .evenOdd))
-    #expect(backdrop.rings.count == 1)
     #expect(backdrop.halos.count == 1)
-    #expect(backdrop.rings[0].lineDashPattern == [6, 4])
-    #expect(backdrop.halos[0].lineDashPattern == nil, "the halo under the dashes is solid")
-    #expect(backdrop.halos[0].lineWidth > backdrop.rings[0].lineWidth)
-    #expect(backdrop.rings[0].path == backdrop.halos[0].path)
-    let ring = try #require(backdrop.rings[0].path).boundingBoxOfPath
-    let halfHalo = backdrop.halos[0].lineWidth / 2
+    let halo = backdrop.halos[0]
+    #expect(halo.rim.lineDashPattern == nil, "the rim is solid")
+    #expect(halo.rim.lineWidth == OverlayHaloLayer.rimWidth)
+    #expect(halo.backing.isHidden, "only Increase Contrast draws a backing stroke")
+    #expect(halo.rim.shadowColor == halo.rim.strokeColor, "the glow is the rim's own accent")
+    #expect(halo.rim.shadowOffset == .zero)
+    #expect(halo.rim.shadowPath != nil)
+    let target = CGRect(x: 10, y: 310, width: 380, height: 280)
+    let rim = try #require(halo.rim.path).boundingBoxOfPath
+    let half = halo.rim.lineWidth / 2
     #expect(
-      ring.insetBy(dx: -halfHalo, dy: -halfHalo) == CGRect(x: 10, y: 310, width: 380, height: 280),
-      "a ring around a pane is drawn just inside it")
+      rim.insetBy(dx: -half, dy: -half) == target, "a ring around a pane is drawn just inside it")
+    #expect(halo.frame == target, "the glow of a ring inside a pane is clipped to the pane")
+    #expect(halo.masksToBounds)
     #expect(fixture.hit(NSPoint(x: 600, y: 500)) == nil)
     #expect(fixture.hit(NSPoint(x: 12, y: 312)) == nil)
 
     fixture.answer = { self.shown($0) }
     fixture.host.layoutNow()
     #expect(backdrop.spotlight.path == nil)
-    #expect(backdrop.rings.isEmpty)
     #expect(backdrop.halos.isEmpty)
+    #expect(halo.superlayer == nil)
+  }
+
+  /// A backdrop the size of the fixture's window drawing one ring around `target`.
+  private func drawnHalo(
+    around target: CGRect = CGRect(x: 100, y: 100, width: 200, height: 40), outside: Bool = false,
+    contrast: Bool = false, reduceMotion: Bool = false
+  ) -> (OverlayBackdropView, OverlayHaloLayer) {
+    let backdrop = OverlayBackdropView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+    backdrop.draw(
+      rings: [OverlayRing(rect: target, outside: outside)], spotlight: nil, look: .standard,
+      increasedContrast: contrast, reduceMotion: reduceMotion)
+    return (backdrop, backdrop.halos[0])
+  }
+
+  @Test("a halo's glow breathes, and drawing it again keeps the same breath")
+  func haloBreathes() throws {
+    let (backdrop, halo) = drawnHalo()
+    #expect(halo.rim.animationKeys() == [OverlayHaloLayer.breathKey])
+    let breath = try #require(
+      halo.rim.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
+    #expect(breath.autoreverses)
+    #expect(breath.repeatCount == .infinity)
+    #expect(breath.duration * 2 == 2.6, "one breath, dim to bright and back, takes 2.6s")
+    let paths = (breath.animations ?? []).compactMap { ($0 as? CABasicAnimation)?.keyPath }
+    #expect(Set(paths) == ["shadowRadius", "shadowOpacity"])
+    #expect(halo.rim.shadowRadius == OverlayHaloLayer.breathingRadius.lowerBound)
+
+    for _ in 0..<3 {
+      backdrop.draw(
+        rings: [OverlayRing(rect: CGRect(x: 100, y: 100, width: 200, height: 40), outside: false)],
+        spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: false)
+    }
+    #expect(backdrop.halos.count == 1)
+    #expect(backdrop.halos[0] === halo, "the same ring keeps its layer")
+    #expect(halo.rim.animationKeys() == [OverlayHaloLayer.breathKey], "one breath, not three")
+    let after = try #require(halo.rim.animation(forKey: OverlayHaloLayer.breathKey))
+    #expect(after.beginTime == breath.beginTime, "the breath was not restarted")
+  }
+
+  @Test("with Reduce Motion a halo's glow holds still, and stops breathing when it is turned on")
+  func haloHoldsStill() {
+    let (_, still) = drawnHalo(reduceMotion: true)
+    #expect(still.rim.animationKeys() == nil)
+    #expect(still.rim.shadowRadius == OverlayHaloLayer.stillRadius)
+    #expect(still.rim.shadowOpacity == OverlayHaloLayer.stillOpacity)
+
+    let (backdrop, halo) = drawnHalo()
+    #expect(halo.isBreathing)
+    backdrop.draw(
+      rings: [OverlayRing(rect: CGRect(x: 100, y: 100, width: 200, height: 40), outside: false)],
+      spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: true)
+    #expect(!halo.isBreathing)
+    #expect(halo.rim.shadowRadius == OverlayHaloLayer.stillRadius)
+  }
+
+  @Test("with Increase Contrast a halo's rim is wider, over a stroke in the background color")
+  func haloWithIncreasedContrast() throws {
+    let (_, halo) = drawnHalo(contrast: true)
+    #expect(halo.rim.lineWidth == OverlayHaloLayer.contrastRimWidth)
+    #expect(!halo.backing.isHidden)
+    #expect(halo.backing.lineWidth > halo.rim.lineWidth)
+    #expect(halo.backing.path == halo.rim.path)
+    #expect(halo.backing.strokeColor == PaneLook.standard.surface.background.color.cgColor)
+    let rim = try #require(halo.rim.path).boundingBoxOfPath
+    let half = halo.backing.lineWidth / 2
+    #expect(
+      rim.insetBy(dx: -half, dy: -half) == CGRect(x: 100, y: 100, width: 200, height: 40),
+      "the backing stroke stays inside the target too")
+  }
+
+  @Test("a halo outside its target glows past it but stays inside the window")
+  func haloOutside() throws {
+    let (_, halo) = drawnHalo(around: CGRect(x: 0, y: 0, width: 800, height: 30), outside: true)
+    #expect(halo.frame == CGRect(x: 0, y: 0, width: 800, height: 600))
+    let rim = try #require(halo.rim.path).boundingBoxOfPath
+    let half = halo.rim.lineWidth / 2
+    #expect(rim.minX - half >= 0 && rim.minY - half >= 0 && rim.maxX + half <= 800)
+
+    let (_, offscreen) = drawnHalo(around: CGRect(x: 900, y: 900, width: 10, height: 10))
+    #expect(offscreen.isHidden)
+    #expect(!offscreen.isBreathing)
   }
 
   @Test("a ring sits inside chrome it marks, outside the omni bar, and never past the window")

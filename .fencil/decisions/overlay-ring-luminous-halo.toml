@@ -1,0 +1,20 @@
+id = "overlay-ring-luminous-halo"
+question = "How does the window draw a card's ring emphasis around its target?"
+tags = ["ui", "overlays"]
+paths = ["Sources/ZenoMac/Overlays/OverlayHost.swift"]
+
+[[revisions]]
+id = "pv81een9"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "As a Luminous Halo: a solid 1.5pt rim in the theme's accent with a glow in the same color around it, which breathes slowly (its radius and opacity rise and fall on a 2.6s cycle). With Reduce Motion the glow holds still. With Increase Contrast the rim is 2.5pt over a wider stroke in the background color. A ring inside a row or pane keeps its rim and its glow inside the target; a ring outside its target stays inside the window. Plugins keep asking for `emphasis = \"ring\"`, `\"spotlight\"` or `\"none\"`, and the window decides how each looks from the theme, with no new API or setting."
+why = "The dashed ring it replaces read as thin and noisy over dense terminal text. A glow in the accent tells a plugin's emphasis apart from the plain ring around the pane holding the keyboard, which the dashes did before, and reads on dark and light themes. Keeping emphasis a semantic intent lets themes shape what it looks like without plugins changing."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-17
+  quote = "I really like how that luminous halo looks... I do think it's nice that we offer these semantic intents at a slightly higher level, and then that also means that themes can kind of influence what that looks like in practice. So, yeah, I think what you said here makes sense."
+  note = "Shown an emphasis style study of candidate ring styles for overlay cards, Luminous Halo among them, with the recommendation to keep emphasis a semantic intent the theme styles rather than adding style knobs to the plugin API."
