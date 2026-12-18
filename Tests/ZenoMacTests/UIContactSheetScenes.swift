@@ -313,7 +313,7 @@ final class SheetScene {
     var paragraph = Zeno_MarkdownBlock()
     var run = Zeno_MarkdownRun()
     run.text =
-      "Is the dashed ring around this pane still legible over dense terminal text? "
+      "Is the luminous halo around this pane still legible over dense terminal text? "
       + "Check the halo under the dashes."
     paragraph.paragraph.runs = [run]
     content.body = [paragraph]
