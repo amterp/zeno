@@ -11,6 +11,7 @@ use zeno_verbs::{
     Detail, Ending, EpisodeFacts, Expect, Field, PaneFacts, Reason, Scalar, Unless, Verb, asked,
 };
 
+use crate::group_change::GroupChange;
 use crate::store::{StoreError, Stored};
 
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
@@ -1044,6 +1045,17 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Makes a message group, or changes one wherever it is kept.
+    Group {
+        group: String,
+        #[serde(flatten)]
+        change: GroupChange,
+        /// The participant a program changes it as. A plugin's change is Zeno's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     Rename {
         pane: String,
         /// None takes the pane's name away.
@@ -1382,6 +1394,7 @@ impl Intent {
             Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
+            Intent::Group { change, .. } => change.verb(),
             Intent::Rename { .. } => Verb::Rename,
             Intent::Color { .. } => Verb::Color,
             Intent::Quiet { .. } => Verb::Quiet,
@@ -1437,6 +1450,7 @@ impl Intent {
             Intent::CanvasOpen { beside, .. } => beside.as_ref().map(|beside| beside.pane.as_str()),
             // Guards read a live pane, and a closed one has nothing to read.
             Intent::Ring { .. }
+            | Intent::Group { .. }
             | Intent::Reopen { .. }
             | Intent::Adopt { whom: Adoptees::HelpersOf(_), .. } => None,
             Intent::Workspace { change, .. } => change.pane(),
@@ -1452,6 +1466,7 @@ impl Intent {
             | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
             | Intent::Ring { guards, .. }
+            | Intent::Group { guards, .. }
             | Intent::Rename { guards, .. }
             | Intent::Color { guards, .. }
             | Intent::Quiet { guards, .. }
@@ -1484,7 +1499,7 @@ impl Intent {
     }
 
     /// What an operation's name is bound to by this intent (`docs/contracts.md`, section 4.4):
-    /// its verb, and its pane, or its group and recipients, or its group and member. A call
+    /// its verb, and its pane, or its group and recipients, or its group and members. A call
     /// under the name with any of these different is `operation_reused`, and no other field is
     /// compared.
     pub fn work(&self) -> asked::Work {
@@ -1519,6 +1534,7 @@ impl Intent {
                 format!("{conversation}\n\n{}", sorted(to))
             }
             Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
+            Intent::Group { group, change, .. } => change.target(group),
             Intent::New { machine, .. } => machine.clone().unwrap_or_default(),
             Intent::Adopt { whom: Adoptees::HelpersOf(old), .. } => format!("{HELPERS_OF}{old}"),
             Intent::Workspace { change, .. } => change.target(),
@@ -1604,6 +1620,13 @@ impl Bound {
             binding.work.verb,
             Verb::Post
                 | Verb::Ring
+                | Verb::GroupNew
+                | Verb::GroupSet
+                | Verb::GroupAdd
+                | Verb::GroupRemove
+                | Verb::GroupDelete
+                | Verb::GroupPause
+                | Verb::GroupResume
                 | Verb::New
                 | Verb::CanvasOpen
                 | Verb::WindowNew

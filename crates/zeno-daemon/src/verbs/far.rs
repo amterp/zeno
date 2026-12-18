@@ -12,6 +12,7 @@ use std::time::Duration;
 use prost::Message;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_daemon_proto::msg_request::Request as Asked;
 use zeno_daemon_proto::peer_call::{Call as Called, CheckGuards, VerbRecordRead};
 use zeno_daemon_proto::peer_frame::Frame;
 use zeno_daemon_proto::peer_reply::Reply as Replied;
@@ -29,7 +30,7 @@ use zeno_verbs::{
 };
 
 use super::{Admitted, By, Held, Job, Verbs};
-use crate::messages::peer::Link;
+use crate::messages::{self, peer::Link};
 use crate::session::Shared;
 
 /// A try as it arrived over a link, in this machine's names.
@@ -269,7 +270,7 @@ fn field_since() -> &'static [(String, u32)] {
 fn try_frame(
     peer: &Peer,
     speaks: u32,
-    is_pane: &dyn Fn(&str) -> bool,
+    naming: &Naming<'_>,
     arrival: &Arrival,
     by: &By,
     intent: &Intent,
@@ -285,7 +286,7 @@ fn try_frame(
         by_plugin: by.plugin,
         expect: Some(expect_out(peer, speaks, &guards.expect)),
         unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
-        verb: Some(verb_of(peer, is_pane, intent)),
+        verb: Some(verb_of(peer, naming, intent)),
     }
 }
 
@@ -321,7 +322,9 @@ pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) 
         deadline_at_ms: u64::MAX,
         asker: machine.to_string(),
     };
-    let frame = try_frame(&link.peer, speaks, &is_pane(shared), &unsent, by, intent, u64::MAX);
+    let frame = Naming::with(shared, &link.peer, |naming| {
+        try_frame(&link.peer, speaks, naming, &unsent, by, intent, u64::MAX)
+    });
     speaks < minor_needed(&frame)
 }
 
@@ -343,7 +346,9 @@ pub(super) fn send_try(
         });
     };
     let speaks = link.speaks.minor;
-    let frame = try_frame(&link.peer, speaks, &is_pane(shared), arrival, by, intent, left_ms);
+    let frame = Naming::with(shared, &link.peer, |naming| {
+        try_frame(&link.peer, speaks, naming, arrival, by, intent, left_ms)
+    });
     // Bound while no link said what the machine speaks, and the link that came up is too old.
     let needed = minor_needed(&frame);
     if link.speaks.minor < needed {
@@ -485,7 +490,7 @@ pub(super) fn post_at_home(
     away: &zeno_msg::Away,
     use_id: &UseId,
 ) -> Option<(String, u64)> {
-    crate::messages::peer::post_at_home(shared, away, READING, |link, frame| {
+    messages::peer::post_at_home(shared, away, READING, |link, frame| {
         send_on(shared, link, frame, "read", use_id);
     })
 }
@@ -725,17 +730,29 @@ fn delivery_word(delivery: Delivery) -> &'static str {
     }
 }
 
-/// Whether a name in a post is a pane's id, which crosses a link as it is, where a participant's
-/// name is rewritten for the machine that reads it.
-fn is_pane(shared: &Shared) -> impl Fn(&str) -> bool + '_ {
-    |name| shared.lock().runs(name) || shared.api.linked.holding(name).is_some()
+/// What turning an intent's names into the receiving machine's asks of this daemon.
+struct Naming<'a> {
+    /// Whether a name in a post is a pane's id, which crosses a link as it is, where a
+    /// participant's name is rewritten for the machine that reads it.
+    is_pane: &'a dyn Fn(&str) -> bool,
+    /// A change to a group in the receiving machine's names.
+    group: &'a dyn Fn(Asked) -> Asked,
+}
+
+impl Naming<'_> {
+    fn with<T>(shared: &Shared, peer: &Peer, made: impl FnOnce(&Naming<'_>) -> T) -> T {
+        made(&Naming {
+            is_pane: &|name| shared.lock().runs(name) || shared.api.linked.holding(name).is_some(),
+            group: &|asked| messages::in_names_of(shared, peer, asked),
+        })
+    }
 }
 
 #[expect(clippy::too_many_lines, reason = "one mapping per verb in the protocol")]
-fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb_try::Verb {
+fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb {
     let named = |names: &[String]| -> Vec<String> {
         // `@human` is the one person on every machine, which knows where they are homed.
-        let as_it_is = |name: &str| name == zeno_msg::HUMAN || is_pane(name);
+        let as_it_is = |name: &str| name == zeno_msg::HUMAN || (naming.is_pane)(name);
         let out = |name: &String| if as_it_is(name) { name.clone() } else { peer.outward(name) };
         names.iter().map(out).collect()
     };
@@ -803,6 +820,9 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             member: peer.outward(member),
             group: peer.outward(group),
         }),
+        Intent::Group { group, change, .. } => {
+            super::group::tried((naming.group)(super::group::request(group, change)))
+        }
         Intent::Rename { pane, name, .. } => {
             verb_try::Verb::Rename(verb_try::Rename { pane: pane.clone(), name: name.clone() })
         }
@@ -976,6 +996,12 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Close(close) => {
             Intent::Close { pane: close.pane, with_parent: close.with_parent, guards }
         }
+        verb_try::Verb::GroupNew(new) => group_intent(Asked::GroupNew(new), guards)?,
+        verb_try::Verb::GroupSet(set) => group_intent(Asked::GroupSet(set), guards)?,
+        verb_try::Verb::GroupMembers(asked) => group_intent(Asked::GroupMembers(asked), guards)?,
+        verb_try::Verb::GroupDelete(asked) => group_intent(Asked::GroupDelete(asked), guards)?,
+        verb_try::Verb::Pause(pause) => group_intent(Asked::Pause(pause), guards)?,
+        verb_try::Verb::Resume(resume) => group_intent(Asked::Resume(resume), guards)?,
         verb_try::Verb::Rename(rename) => {
             Intent::Rename { pane: rename.pane, name: rename.name, guards }
         }
@@ -1058,6 +1084,11 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             Intent::Ring { member: ring.member, group: ring.group, guards }
         }
     })
+}
+
+fn group_intent(asked: Asked, guards: Guards) -> Option<Intent> {
+    let (group, change) = super::group::requested(asked)?;
+    Some(Intent::Group { group, change, program: None, guards })
 }
 
 fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
@@ -1246,6 +1277,8 @@ mod tests {
 
     use crate::verbs::{State, now_ms};
 
+    use zeno_lua::group_change::GroupChange;
+
     use super::*;
 
     /// What a daemon of this build speaks.
@@ -1323,10 +1356,11 @@ mod tests {
 
     fn crossed(intent: &Intent) -> Option<Intent> {
         let guards = intent.guards();
+        let naming = Naming { is_pane: &|name| name.starts_with('p'), group: &|asked| asked };
         intent_in(proto::VerbTry {
             expect: Some(expect_out(&peer(), THIS, &guards.expect)),
             unless: guards.unless.iter().map(|u| u.word().as_str().to_string()).collect(),
-            verb: Some(verb_of(&peer(), &|name| name.starts_with('p'), intent)),
+            verb: Some(verb_of(&peer(), &naming, intent)),
             ..proto::VerbTry::default()
         })
     }
@@ -1440,6 +1474,33 @@ mod tests {
             crossed(&post("p1", "@human", "review")),
             Some(post("p1", "@human", "review@laptop"))
         );
+    }
+
+    #[test]
+    fn a_change_to_a_group_crosses_a_link_whole_and_needs_the_protocol_that_has_it() {
+        let names = || vec!["builder".to_string()];
+        let policy = zeno_msg::PolicyFields {
+            membership: Some(Vec::new()),
+            delivery: Some(zeno_msg::Delivery::WhenIdle),
+            ..Default::default()
+        };
+        for change in [
+            GroupChange::New { members: names(), policy: policy.clone() },
+            GroupChange::New { members: names(), policy: zeno_msg::PolicyFields::default() },
+            GroupChange::Set { policy },
+            GroupChange::Add { members: names() },
+            GroupChange::Remove { members: names() },
+            GroupChange::Delete,
+            GroupChange::Pause,
+            GroupChange::Resume,
+        ] {
+            let guards = Guards::default();
+            let intent = Intent::Group { group: "crew".into(), change, program: None, guards };
+            assert_eq!(crossed(&intent).as_ref(), Some(&intent));
+            let naming = Naming { is_pane: &|_| false, group: &|asked| asked };
+            let verb = Some(verb_of(&peer(), &naming, &intent));
+            assert_eq!(minor_needed(&proto::VerbTry { verb, ..tried(1) }), 28, "{intent:?}");
+        }
     }
 
     fn tried(try_number: u32) -> proto::VerbTry {

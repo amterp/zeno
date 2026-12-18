@@ -296,6 +296,7 @@ fn a_held_carried_reply_does_not_hold_up_later_requests_on_the_connection() {
                 group: "local".to_string(),
                 policy: None,
                 paused: false,
+                ..Default::default()
             }),
         ),
         proto::Outcome::Done,
@@ -1664,6 +1665,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
         group: "board".to_string(),
         policy: None,
         paused: false,
+        ..Default::default()
     });
     let made = expect(&mut far_control, msg(&person, asked), proto::Outcome::Done);
     let Some(Answer::Changed(changed)) = &msg_answer(&made).answer else { panic!("{made:?}") };
@@ -1848,6 +1850,7 @@ fn group_policy_and_members_change_at_their_home_in_both_directions() {
             Asked::GroupSet(msg_request::GroupSet {
                 group: home_group.into(),
                 policy: Some(carried_policy(home_owner, source_agent)),
+                ..Default::default()
             })
         };
         let members = |add: &[&str], remove: &[&str]| {
@@ -1975,7 +1978,11 @@ fn an_agents_changes_to_a_group_kept_on_the_dialed_machine_are_carried_and_done_
             may_override: None,
             delivery: None,
         };
-        Asked::GroupSet(msg_request::GroupSet { group: group.to_string(), policy: Some(policy) })
+        Asked::GroupSet(msg_request::GroupSet {
+            group: group.to_string(),
+            policy: Some(policy),
+            ..Default::default()
+        })
     };
     let delete = |group: &str| Asked::GroupDelete(msg_request::GroupDelete { group: group.into() });
     expect(
@@ -2976,7 +2983,11 @@ fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
         &mut home,
         msg(
             &worker,
-            Asked::GroupSet(msg_request::GroupSet { group: "crew".into(), policy: Some(policy) }),
+            Asked::GroupSet(msg_request::GroupSet {
+                group: "crew".into(),
+                policy: Some(policy),
+                ..Default::default()
+            }),
         ),
         proto::Outcome::Done,
     );

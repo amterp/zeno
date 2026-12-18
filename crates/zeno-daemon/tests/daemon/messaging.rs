@@ -164,7 +164,12 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
     let make_group = |group: &str, policy| {
         msg(
             &creator,
-            Asked::GroupNew(msg_request::GroupNew { group: group.into(), policy, paused: false }),
+            Asked::GroupNew(msg_request::GroupNew {
+                group: group.into(),
+                policy,
+                paused: false,
+                ..Default::default()
+            }),
         )
     };
     expect(&mut control, make_group("review", None), proto::Outcome::Done);
@@ -231,6 +236,7 @@ fn lua_group_defaults_outlast_a_failed_handoff() {
             group: "after".into(),
             policy: None,
             paused: false,
+            ..Default::default()
         }),
     );
     expect(&mut control, made, proto::Outcome::Done);
@@ -1114,7 +1120,7 @@ fn a_named_read_that_moves_a_human_groups_member_invalidates_who_once() {
 }
 
 #[test]
-fn a_partly_refused_member_change_invalidates_who() {
+fn a_refused_member_change_removes_nobody_and_invalidates_nothing() {
     let daemon = daemon();
     let mut control = daemon.connect();
     attend(&mut control);
@@ -1133,7 +1139,7 @@ fn a_partly_refused_member_change_invalidates_who() {
             .iter()
             .filter(|event| matches!(event.event, Some(proto::event::Event::MessagingChanged(_))))
             .count(),
-        1
+        0
     );
     let asked = expect(
         &mut control,
@@ -1141,7 +1147,7 @@ fn a_partly_refused_member_change_invalidates_who() {
         DONE,
     );
     let Some(Answer::Members(members)) = &msg_answer(&asked).answer else { panic!("no members") };
-    assert!(!members.members.iter().any(|member| member.name == "b"));
+    assert!(members.members.iter().any(|member| member.name == "b"));
 }
 
 #[test]
@@ -1265,6 +1271,7 @@ fn acting_as_the_human_keeps_the_agents_wake_socket_and_human_unread_separate() 
                 group: "human-group".into(),
                 policy: None,
                 paused: false,
+                ..Default::default()
             }),
         ),
         DONE,
@@ -1331,7 +1338,11 @@ fn a_window_hears_what_waits_for_the_human_under_a_new_policy() {
         let names = names.iter().map(ToString::to_string).collect();
         let ring = HashMap::from([("*".to_string(), msg_request::Names { names })]);
         let policy = msg_request::Policy { ring, ..default_policy() };
-        Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) })
+        Asked::GroupSet(msg_request::GroupSet {
+            group: "g".to_string(),
+            policy: Some(policy),
+            ..Default::default()
+        })
     };
 
     expect(&mut control, msg(&named("a"), ringing(&["*"])), DONE);
@@ -1355,7 +1366,11 @@ fn omitting_may_override_allows_any_author_again() {
         let policy = msg_request::Policy { may_override, ..default_policy() };
         msg(
             &named("director"),
-            Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) }),
+            Asked::GroupSet(msg_request::GroupSet {
+                group: "g".to_string(),
+                policy: Some(policy),
+                ..Default::default()
+            }),
         )
     };
     let may_override = |control: &mut Control| {

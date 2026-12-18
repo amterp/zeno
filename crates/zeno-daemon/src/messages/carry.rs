@@ -139,6 +139,19 @@ fn unkept(asked: &Asked, speaks: proto::Version, machine: &str) -> Option<(&'sta
         );
         return Some(("recommended_unsupported", words));
     }
+    let needs_group_fields = match asked {
+        Asked::GroupSet(set) => !set.only.is_empty(),
+        Asked::GroupNew(new) => !(new.only.is_empty() && new.members.is_empty()),
+        _ => false,
+    };
+    if needs_group_fields && speaks.minor < proto::version::GROUP_FIELDS {
+        let words = format!(
+            "this is done on {machine}, whose zeno-daemon speaks protocol {speaks}, which cannot \
+             change part of a group's policy or make a group with its members. Nothing was sent; \
+             update Zeno there"
+        );
+        return Some(("group_fields_unsupported", words));
+    }
     match asked {
         Asked::Post(post) if post.via_pane.is_some() => {
             super::pane_attribution_unsupported(speaks, machine)
@@ -242,6 +255,7 @@ fn turned(
         Asked::GroupNew(mut new) => {
             new.group = group(new.group);
             new.policy = new.policy.map(policy);
+            new.members = names(new.members);
             Asked::GroupNew(new)
         }
         Asked::GroupSet(mut set) => {
@@ -382,6 +396,28 @@ mod tests {
         let refused = unkept(&recommending, older, "lap").map(|(code, _)| code);
         assert_eq!(refused, Some("recommended_unsupported"));
         assert!(unkept(&recommending, current, "lap").is_none());
+    }
+
+    #[test]
+    fn a_change_to_part_of_a_policy_is_not_carried_to_a_daemon_that_would_reset_the_rest() {
+        let older = proto::Version { major: 1, minor: proto::version::GROUP_FIELDS - 1 };
+        let current = proto::Version { major: 1, minor: proto::version::GROUP_FIELDS };
+        let set = |only: &[&str]| {
+            Asked::GroupSet(proto::msg_request::GroupSet {
+                only: only.iter().map(ToString::to_string).collect(),
+                ..Default::default()
+            })
+        };
+        let peopled = Asked::GroupNew(proto::msg_request::GroupNew {
+            members: vec!["builder".to_string()],
+            ..Default::default()
+        });
+        for asked in [set(&["delivery"]), peopled] {
+            let refused = unkept(&asked, older, "lap").map(|(code, _)| code);
+            assert_eq!(refused, Some("group_fields_unsupported"));
+            assert!(unkept(&asked, current, "lap").is_none());
+        }
+        assert!(unkept(&set(&[]), older, "lap").is_none());
     }
 
     #[test]

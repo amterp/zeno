@@ -488,6 +488,7 @@ fn a_banner_in_the_persons_own_conversation_with_an_agent_keeps_its_delivery() {
         group: "plan".into(),
         policy: Some(policy),
         paused: false,
+        ..Default::default()
     });
     let person = msg_request::Caller::default();
     expect(&mut control, msg(&person, made), proto::Outcome::Done);

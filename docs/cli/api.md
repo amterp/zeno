@@ -366,14 +366,14 @@ A compaction, a clear or a line is answered as soon as it is queued or refused, 
 | REFUSED | | not taken up, with the reason word, or a repeat of work that ended another way, in `ending` |
 
 A pane no daemon this one reaches runs is NOT_FOUND, and a request during a handoff UNAVAILABLE.
-`msg.ring` and `pane.close` with `with_parent` or `guards` are answered when they end instead, with the outcome
-the ending gives. The endings are a plugin's: `done`, `refused`, `gave_up`, `cancelled`,
-`superseded` and `unknown`, the last for a line that was typed and whose taking nobody saw. A
-request about a pane on a linked machine is sent to that machine's daemon by the daemon asked, and
-is answered the same way, once that machine's daemon has queued or refused it. Until it has, the
-request waits for its `give_up_after_ms` or for a minute, whichever is shorter. Past the minute it
-is UNKNOWN with no `ending`: the work may still be taken up, and `api.operation` reads how it
-stands.
+`msg.ring`, the changes to groups and `pane.close` with `with_parent` or `guards` are answered when
+they end instead, with the outcome the ending gives. The endings are a plugin's: `done`, `refused`,
+`gave_up`, `cancelled`, `superseded` and `unknown`, the last for a line that was typed and whose
+taking nobody saw. A request about a pane on a linked machine is sent to that machine's daemon by
+the daemon asked, and is answered the same way, once that machine's daemon has queued or refused
+it. Until it has, the request waits for its `give_up_after_ms` or for a minute, whichever is
+shorter. Past the minute it is UNKNOWN with no `ending`: the work may still be taken up, and
+`api.operation` reads how it stands.
 
 How a queued verb ends later is an `intentEnded` event on the panes topic, which every subscriber
 hears, whoever asked: the pane, the verb, the operation, the submission, the client, and the
@@ -391,6 +391,26 @@ the default, or `chore`, a line nobody waits on. Takes `guards` as `pane.compact
 Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `zeno.ring`
 does. It takes no guards: a program cannot read a holding. Refused `nothing_held` when the member
 holds nothing, and `woken` when it was already rung for what it holds.
+
+### msg.group_new and the other changes to groups
+
+Since 0.15. `msg.group_new`, `msg.group_set`, `msg.group_add`, `msg.group_remove`,
+`msg.group_delete`, `msg.pause` and `msg.resume` make and change message groups, as `zeno msg
+group`, `zeno msg pause` and `zeno msg resume` do. Each acts as the human, or as the participant
+`as` names, and is held to the group's `membership`: a change it does not allow is refused
+`POLICY`. A change to a group another machine keeps is carried there. `operation` names the change,
+and only `msg.group_new` requires it.
+
+`msg.group_new` makes the group of its maker and `members`, and makes none when a member means
+nobody (`NOT_FOUND`). `policy` gives values and `fields` says which of them to take: `ring`, `allow`,
+`membership`, `may_override` and `delivery`. A new group takes the rest from what any group starts
+with, and `msg.group_set` leaves them as they are, so a client need not read a policy to change part
+of it. `msg.group_add`, `msg.pause` and `msg.resume` are answered `ALREADY_SO` when they changed
+nothing. Removing somebody who is not in the group is `NOT_FOUND`.
+
+A name already taken is `REFUSED` with the sentence in `reason`, and `api.operation` gives that
+ending the reason `exists`. A change whose answer was lost on its way back is `UNKNOWN`: read the
+group before making it again under another operation.
 
 ### api.operation
 

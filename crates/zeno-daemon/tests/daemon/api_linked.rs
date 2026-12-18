@@ -913,6 +913,7 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
         group: "later".to_string(),
         policy: None,
         paused: false,
+        ..Default::default()
     });
     expect(&mut far_control, msg(&named("scout"), later), proto::Outcome::Done);
     join(&mut far_control, &named("scout"), "scout", "later");

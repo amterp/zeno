@@ -106,6 +106,22 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     shared.api.answer(caller.connection, answer);
 }
 
+/// A change to a message group, answered when it ends.
+pub(super) fn change_group(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    operation: &str,
+    intent: Result<Intent, String>,
+) {
+    let operation = (!operation.is_empty()).then(|| operation.to_string());
+    let answer = match called(shared, caller, operation, intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
 /// `pane.close` `with_parent`, with guards or under an operation: the close verb, answered when
 /// it ends.
 pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked: &api::ClosePane) {
@@ -454,8 +470,11 @@ fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStandin
 
 pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
     match ending.reason {
-        Some(Reason::Unsupported) => api::Refusal::Unsupported,
-        Some(Reason::NoPane | Reason::NoTab | Reason::NoWindow) => api::Refusal::NotFound,
+        Some(Reason::Unsupported | Reason::PeerTooOld) => api::Refusal::Unsupported,
+        Some(
+            Reason::NoPane | Reason::NoTab | Reason::NoWindow | Reason::NoGroup | Reason::NotMember,
+        ) => api::Refusal::NotFound,
+        Some(Reason::Policy) => api::Refusal::Policy,
         Some(Reason::Invalid) => api::Refusal::Invalid,
         Some(Reason::OperationReused) => api::Refusal::OperationReused,
         _ => api::Refusal::Unspecified,

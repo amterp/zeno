@@ -438,6 +438,11 @@ conversation:
 | `pane:close{...}` | Closes the pane. | `with_parent` |
 | `zeno.post{...}` | Posts a message as `@zeno`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `zeno.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
+| `zeno.msg.group_new(group, {...})` | Makes a group of `members`. | `members`, `policy` |
+| `zeno.msg.group_set(group, {...})` | Changes the policy fields given, and keeps the others. | `policy` |
+| `zeno.msg.group_add(group, members, {...})`, `group_remove` | Adds or removes a member, or a list of them. | |
+| `zeno.msg.group_delete(group, {...})` | Deletes a group with its log. | |
+| `zeno.msg.pause(group, {...})`, `resume` | Holds a group's wakes, or lets them go. | |
 
 The rest type into a pane, make a pane or a canvas, or set something about a pane. Each takes the
 pane as a record, an id or a callsign:
@@ -540,6 +545,24 @@ A failed read returns nil and a reason: `no_pane`, `invalid` for a pane with no 
 `peer_too_old`. `cannot` means that no turn has started, a search matched too much, or the result
 does not fit the plugin's memory; ask for fewer rows. In a test, `t.pane_text` sets what a read
 finds.
+
+The `zeno.msg` group verbs do what `zeno msg group`, `zeno msg pause` and `zeno msg resume` do, for a
+group on this machine or a linked one. `group` is a group or its name, and a member is a name, a pane
+or `"@human"`:
+
+    local made = zeno.msg.group_new("review", {
+      operation = "review:" .. ticket,
+      members = { director, reviewer, "@human" },
+      policy = { membership = { director.pane }, delivery = "when_idle" },
+    })
+    if made.reason == "exists" then zeno.msg.group_add("review", { director, reviewer }) end
+
+The plugin makes the group as Zeno, which is never a member, so `members` names at least one.
+`policy` takes the fields `zeno.group_defaults` takes: `group_new` lays them over what a new group
+starts with, and `group_set` over what the group has. `paused` is a field of `group_new` alone. No
+group's `membership` holds a plugin, so one can change a group that only its director may. A refusal
+has changed nothing, and its `message` says why. A change the group already shows, such as pausing a
+paused group, ends `done` with `already`.
 
 `zeno.msg.history(group, opts)` returns a page of a group's log, on this machine or a linked one. It
 is a read too. With no options it is the newest 100 entries. `limit` asks for another number, up to

@@ -397,6 +397,11 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
+| msg.group_new | `zeno.msg.group_new(group, {...})` | `msg.group_new` | `zeno msg group new` | the group was made with its members |
+| msg.group_set | `zeno.msg.group_set(group, {...})` | `msg.group_set` | `zeno msg group set` | the policy fields given were set, and the others kept |
+| msg.group_add, msg.group_remove | `zeno.msg.group_add(group, members, {...})` and the like | the same names | `zeno msg group add`, `remove` | every member named was added or removed. `already` when all were there to begin with |
+| msg.group_delete | `zeno.msg.group_delete(group, {...})` | `msg.group_delete` | `zeno msg group delete` | the group and its log are gone |
+| msg.pause, msg.resume | `zeno.msg.pause(group, {...})`, `zeno.msg.resume(group, {...})` | the same names | `zeno msg pause`, `resume` | the group is paused or resumed. `already` when it was |
 | new | `zeno.pane.new{...}` | `pane.new` | `zeno pane new` | the pane was made and its command started |
 | rename | `zeno.pane.rename(pane, name, {...})` | `pane.rename` | `zeno pane rename` | the pane has that name, or none |
 | color | `zeno.pane.color(pane, color, {...})` | `pane.color` | `zeno pane color` | the pane has that color, or none |
@@ -920,9 +925,11 @@ Reasons a verb can end with:
 | `not_ready` | `refused` | send | the agent's prompt holds a draft, and `append` is not set |
 | `cannot` | `refused` | new, rename, quiet, mark_seen, hide, show, restart, canvas_open, canvas_write | the daemon could not do it as things stand: a restart of an agent that reported no session, a hide of a pane in a tab two machines hold, a write to a pane that holds no canvas. Its log says which |
 | `pending` | `refused` | compact, clear, type | something of that kind is already queued (4.3) |
-| `no_group` | `refused` | post, ring | no such group |
-| `not_member` | `refused` | post, ring | the participant is not in the group |
+| `no_group` | `refused` | post, ring, group verbs | no such group |
+| `exists` | `refused` | msg.group_new | a group has the name already |
+| `not_member` | `refused` | post, ring, group verbs | the participant is not in the group, or a name to add means nobody |
 | `policy` | `refused` | post | the group's policy does not let this author post this way |
+| `policy` | `refused` | group verbs, from a program | the group's `membership` does not let the participant change it |
 | `quiet` | `refused` | post to the person with `about` | the pane is quiet and has no parent. A helper is quiet because it is a helper, and a post about one is not refused for it, as today |
 | `nothing_held` | `refused` | ring | the member holds nothing unread |
 | `woken` | `refused` | ring | the member was already rung for what it holds |
@@ -1417,6 +1424,16 @@ leave out the entries they number. When more entries match, the newest are kept 
 Its reasons are `no_group`, `cannot` when the page does not fit the plugin's memory, `unreachable`
 and `peer_too_old`. A deleted group is a page with `deleted` true, not a failure.
 
+The group verbs (`zeno.msg.group_new` to `zeno.msg.resume`) take `operation`, `await` and
+`give_up_after` and no guards, and only `group_new` requires an operation. A plugin acts as Zeno,
+so a group's `membership` does not hold it, as a group's policy does not hold its posts: a plugin
+that makes a group only its director may change can still change that group. A program acts as the
+participant it names and is held to `membership`. A group is made on the daemon asked, and every
+other verb is done by the daemon that keeps the group. `group_new` takes its members with it,
+because Zeno joins no group and one with nobody in it would have no reader. `group_set` changes
+only the fields it is given, merged where the group is kept, so it cannot undo a change another
+machine made to the others. A refusal has changed nothing, and `message` says why in a sentence.
+
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
 A restart or a handoff loses nothing the runtime needs: each use's binding is in the plugin's
@@ -1825,6 +1842,7 @@ terminal text out of shell strings.
 | `msg.history`, `msg.ack` | today | |
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
+| `msg.group_new`, `msg.group_set`, `msg.group_add`, `msg.group_remove`, `msg.group_delete`, `msg.pause`, `msg.resume` | new | the group verbs, as the human or the participant in `as`; `fields` names the parts of `policy` to take |
 | `plugin.run_action` | today | `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |
 | `plugin.run_command` | today | `pane` and `caller_pane` as for `run_action` |

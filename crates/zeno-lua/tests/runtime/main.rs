@@ -9,6 +9,7 @@ mod ephemeral;
 mod eval;
 mod exec;
 mod fs;
+mod groups;
 mod harness;
 mod hostile;
 mod identity;

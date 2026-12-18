@@ -6,6 +6,7 @@
 mod acting;
 mod carrying;
 pub(crate) mod followed;
+mod groups;
 mod hub;
 pub(crate) mod identity;
 mod intents;
@@ -58,8 +59,15 @@ const REQUESTS: &[&str] = &[
     "api.read_pane",
     "api.subscribe",
     "msg.ack",
+    "msg.group_add",
+    "msg.group_delete",
+    "msg.group_new",
+    "msg.group_remove",
+    "msg.group_set",
     "msg.history",
+    "msg.pause",
     "msg.post",
+    "msg.resume",
     "msg.ring",
     "pane.adopt",
     "pane.clear",
@@ -486,6 +494,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Msg(api::MsgRequest {
             request: Some(api::msg_request::Request::Ring(asked)),
         })) => intents::ring(shared, caller, correlation, &asked),
+        Some(Namespace::Msg(api::MsgRequest { request: Some(asked) })) => {
+            groups::change(shared, caller, correlation, asked);
+        }
         Some(Namespace::Api(api::ApiRequest {
             request: Some(api::api_request::Request::ReadPane(asked)),
         })) => read_pane(shared, caller.connection, correlation, &asked),

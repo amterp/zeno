@@ -850,11 +850,12 @@ impl Messages {
                     .collect();
                 Ok((String::new(), Answer::Groups(msg_answer::Groups { groups })))
             }
-            Asked::GroupNew(new) => {
-                let policy = new.policy.map(|policy| policy_from(policy, new.paused));
-                self.service
-                    .group_new(caller, &new.group, policy, panes, now_ms())
-                    .map(|made| changed("made", made, telling))
+            Asked::GroupSet(set) if !set.only.is_empty() => {
+                let asked = policy_from(set.policy.unwrap_or_default(), false);
+                // A group not held here is refused by name below, whatever policy is asked for.
+                let kept = self.service.policy(&set.group).cloned().unwrap_or_default();
+                let policy = policy_with(kept, &asked, &set.only)?;
+                self.set_policy(caller, &set.group, policy, panes)
             }
             Asked::GroupSet(set) => {
                 let asked = set.policy.unwrap_or_default();
@@ -863,11 +864,7 @@ impl Messages {
                 if delivery_unsaid && let Some(kept) = self.service.policy(&set.group) {
                     policy.delivery = kept.delivery;
                 }
-                let changed_it =
-                    self.service.group_set(caller, &set.group, policy, panes, now_ms())?;
-                // The policy decides which messages ring the human, so what waits may have moved.
-                self.told.push(self.for_human(&self.service.human_notice(&changed_it.group)));
-                Ok(changed("set_policy", changed_it, &mut self.telling))
+                self.set_policy(caller, &set.group, policy, panes)
             }
             Asked::Pause(pause) => self
                 .service
@@ -875,6 +872,19 @@ impl Messages {
                 .map(|paused| changed("paused", paused, telling)),
             _ => unreachable!("only group requests are answered here"),
         }
+    }
+
+    fn set_policy(
+        &mut self,
+        caller: &Caller,
+        group: &str,
+        policy: Policy,
+        panes: &Panes,
+    ) -> Result<(String, Answer), Refusal> {
+        let changed_it = self.service.group_set(caller, group, policy, panes, now_ms())?;
+        // The policy decides which messages ring the human, so what waits may have moved.
+        self.told.push(self.for_human(&self.service.human_notice(&changed_it.group)));
+        Ok(changed("set_policy", changed_it, &mut self.telling))
     }
 }
 
@@ -1008,6 +1018,34 @@ pub(crate) fn handle_api(
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
     handle_inner(shared, request, By::Anyone, api, None, hung_up)
+}
+
+/// Changes a group kept here as Zeno, for a plugin, held to no group's `membership`.
+pub(crate) fn change_as_zeno(shared: &Arc<Shared>, asked: Asked) -> Reply {
+    let panes = Panes::of(shared);
+    let zeno = zeno_msg::ZENO.to_string();
+    let caller = Caller { at_ms: now_ms(), elsewhere: Some(zeno), ..Caller::default() };
+    shared.messages().service.called(&panes);
+    let reply = respond(shared, &caller, asked, &|| false, &panes, RequestContext::default());
+    naming_the_panes(shared, reply, &panes)
+}
+
+/// The machine `group` is kept on, or none when it is kept here or nothing here knows it.
+pub(crate) fn kept_on(shared: &Shared, group: &str) -> Option<String> {
+    // A statement of its own, so the messages are let go before the links are read.
+    let held = {
+        let messages = shared.messages();
+        let held = messages.service.locate(group);
+        held.map(|group| messages.service.home_of(&group))
+    };
+    held.unwrap_or_else(|_| shared.api.linked.group(group).map(|(home, _)| home.peer.name))
+}
+
+/// `asked` in the names `peer` knows its group and everybody in it by.
+pub(crate) fn in_names_of(shared: &Shared, peer: &zeno_msg::Peer, asked: Asked) -> Asked {
+    let panes = Panes::of(shared);
+    let carried = carry::outward(&shared.messages().service, asked, &panes, &peer.name);
+    carry::inward(&peer.turned_around(), carried)
 }
 
 /// [`handle`], authenticated by a delegated attachment token.
@@ -1478,6 +1516,7 @@ fn respond(
         Asked::Join(join) => joining(shared, caller, &join, panes),
         Asked::Leave(leave) => leaving(shared, caller, &leave, panes),
         Asked::Who(who) => whoing(shared, &who, panes),
+        Asked::GroupNew(new) => grouping(shared, caller, new, panes),
         Asked::GroupMembers(members) => membering(shared, caller, &members, panes),
         Asked::GroupDelete(delete) => deleting(shared, caller, &delete.group, panes),
         Asked::Peer(_) => {
@@ -2488,11 +2527,65 @@ fn membering(
         let (group, add, remove) = (&members.group, &members.add, &members.remove);
         let changed =
             messages.service.group_members(caller, group, add, remove, found, panes, now_ms());
-        // Members are changed one at a time, so a refusal may come after some were.
         messages.appended();
         let answer = messages.members_changed(changed?);
         Ok(Some((answer, messages.take_told(), std::mem::take(&mut messages.telling))))
     });
+    changed_members(shared, result)
+}
+
+/// Makes a group with its members, found as [`membering`] finds them.
+fn grouping(
+    shared: &Arc<Shared>,
+    caller: &Caller,
+    new: proto::msg_request::GroupNew,
+    panes: &Panes,
+) -> Reply {
+    let proto::msg_request::GroupNew { group, policy, paused, members, mut only } = new;
+    let policy = match policy {
+        Some(asked) if !only.is_empty() => {
+            let starting = shared.messages().service.starting_policy(&group);
+            let says_paused = only.iter().any(|field| field == "paused");
+            let paused = if says_paused { paused } else { starting.paused };
+            only.retain(|field| field != "paused");
+            let starting = Policy { paused, ..starting };
+            match policy_with(starting, &policy_from(asked, false), &only) {
+                Ok(policy) => Some(policy),
+                Err(refusal) => return refused("", &refusal),
+            }
+        }
+        policy => policy.map(|policy| policy_from(policy, paused)),
+    };
+    let result = finding(shared, panes, &members, |found| {
+        let mut messages = shared.messages();
+        if messages.handing_over {
+            return Ok(None);
+        }
+        let made = messages.service.group_new(
+            caller,
+            &group,
+            policy.clone(),
+            &members,
+            found,
+            panes,
+            now_ms(),
+        );
+        messages.appended();
+        let answer = changed("made", made?, &mut messages.telling);
+        Ok(Some((answer, messages.take_told(), std::mem::take(&mut messages.telling))))
+    });
+    changed_members(shared, result)
+}
+
+/// A change to who is in a group: who made it and what it came to, and what the windows and the
+/// linked machines are to be told. None while this daemon hands over, when nothing is changed.
+type MembersChanged = Option<((String, Answer), Told, Vec<Tell>)>;
+
+/// The answer to a request that changed who is in a group, once everybody who hears of it is told.
+fn changed_members(
+    shared: &Shared,
+    result: Result<(MembersChanged, Vec<Found>), Refusal>,
+) -> Reply {
     match result {
         Err(refusal) => refused("", &refusal),
         Ok((None, _)) => refused_as("", "handing_over", HANDING_OVER),
@@ -3841,7 +3934,7 @@ pub(super) fn operation_from(operation: proto::msg_request::Operation) -> Operat
     Operation { client: operation.client, id: operation.id, asked: operation.asked }
 }
 
-pub(super) fn policy_of(policy: &Policy) -> proto::msg_request::Policy {
+pub(crate) fn policy_of(policy: &Policy) -> proto::msg_request::Policy {
     let map = |map: &BTreeMap<String, Vec<String>>| {
         map.iter()
             .map(|(author, names)| {
@@ -3861,7 +3954,7 @@ pub(super) fn policy_of(policy: &Policy) -> proto::msg_request::Policy {
     }
 }
 
-pub(super) fn policy_from(policy: proto::msg_request::Policy, paused: bool) -> Policy {
+pub(crate) fn policy_from(policy: proto::msg_request::Policy, paused: bool) -> Policy {
     let map = |map: HashMap<String, proto::msg_request::Names>| {
         map.into_iter().map(|(author, names)| (author, names.names)).collect()
     };
@@ -3874,6 +3967,22 @@ pub(super) fn policy_from(policy: proto::msg_request::Policy, paused: bool) -> P
         may_override: policy.may_override.map(|names| names.names),
         paused,
     }
+}
+
+/// `kept` with the fields of `asked` that `only` names, by their names in the schema.
+fn policy_with(kept: Policy, asked: &Policy, only: &[String]) -> Result<Policy, Refusal> {
+    let mut policy = kept;
+    for field in only {
+        match field.as_str() {
+            "ring" => policy.ring.clone_from(&asked.ring),
+            "allow" => policy.allow.clone_from(&asked.allow),
+            "membership" => policy.membership.clone_from(&asked.membership),
+            "may_override" => policy.may_override.clone_from(&asked.may_override),
+            "delivery" => policy.delivery = asked.delivery,
+            _ => return Err(Refusal::BadName { name: field.clone() }),
+        }
+    }
+    Ok(policy)
 }
 
 pub(super) fn delivery_from(delivery: proto::Delivery) -> Option<Delivery> {

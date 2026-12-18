@@ -70,6 +70,13 @@ fn ringing_message(log: &[Entry], entry: &Entry) -> Option<(String, Vec<String>,
 }
 
 impl Peer {
+    /// This machine as the peer knows it, so that its [`Self::inward`] writes names as the peer
+    /// does.
+    #[must_use]
+    pub fn turned_around(&self) -> Peer {
+        Peer { name: self.calls_us.clone(), calls_us: self.name.clone() }
+    }
+
     /// A name as the peer wrote it, as this machine writes it: the peer's own members gain its
     /// name, and this machine's lose theirs.
     pub fn inward(&self, name: &str) -> String {

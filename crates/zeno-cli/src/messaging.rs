@@ -443,15 +443,11 @@ pub fn parse(
             if let Some(policy) = policy {
                 policy_from = Some(crate::args::file_to_read(policy, here)?);
             }
-            Asked::GroupNew(msg_request::GroupNew {
-                group: group.clone(),
-                policy: None,
-                paused: false,
-            })
+            Asked::GroupNew(msg_request::GroupNew { group: group.clone(), ..Default::default() })
         }
         Verb::Group(GroupVerb::Set { group, policy }) => {
             policy_from = Some(crate::args::file_to_read(policy, here)?);
-            Asked::GroupSet(msg_request::GroupSet { group: group.clone(), policy: None })
+            Asked::GroupSet(msg_request::GroupSet { group: group.clone(), ..Default::default() })
         }
         Verb::Group(GroupVerb::Add { group, names }) => {
             Asked::GroupMembers(msg_request::GroupMembers {
@@ -1666,6 +1662,7 @@ mod tests {
             group: "g".to_string(),
             policy: Some(policy),
             paused: false,
+            ..Default::default()
         }));
         assert_eq!(
             proto::version::msg_needs(&new).map(|(_, minor)| minor),

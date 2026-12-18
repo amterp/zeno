@@ -1494,7 +1494,7 @@ fn a_devenv_pane_added_to_a_laptop_council_takes_a_name_in_it() {
         let (laptop, sessions) = wire.split(Side::Laptop);
         laptop.join(&director, Some("director"), None, sessions, now).unwrap();
         let policy = Some(directed(&["director", HUMAN]));
-        laptop.group_new(&director, "council", policy, sessions, now).unwrap();
+        laptop.group_new(&director, "council", policy, &[], &[], sessions, now).unwrap();
         let found = wire.found(Side::Laptop, &["p9".to_string()]).unwrap();
         let now = wire.tick();
         let (laptop, sessions) = wire.split(Side::Laptop);
@@ -1539,7 +1539,9 @@ fn a_forwarded_post_is_held_to_the_homes_policy() {
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);
     laptop.join(&director, Some("director"), None, sessions, now).unwrap();
-    laptop.group_new(&director, "council", Some(directed(&["*"])), sessions, now).unwrap();
+    laptop
+        .group_new(&director, "council", Some(directed(&["*"])), &[], &[], sessions, now)
+        .unwrap();
     wire.join(Side::Laptop, &builder, Some("builder"), "council");
     assert_eq!(wire.join(Side::Devenv, &critic, Some("critic"), "council"), "council@lap");
 
@@ -1564,7 +1566,9 @@ fn a_forwarded_join_is_held_to_the_homes_membership() {
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);
     laptop.join(&director, Some("director"), None, sessions, now).unwrap();
-    laptop.group_new(&director, "council", Some(directed(&["director"])), sessions, now).unwrap();
+    laptop
+        .group_new(&director, "council", Some(directed(&["director"])), &[], &[], sessions, now)
+        .unwrap();
 
     let (devenv, sessions) = wire.split(Side::Devenv);
     let route =
@@ -1723,7 +1727,7 @@ fn a_bare_name_join_is_not_made_a_group_here_while_a_known_machine_is_down() {
     let Err(Refusal::Unchecked { group, machines }) = route else { panic!("{route:?}") };
     assert_eq!((group.as_str(), machines), ("review", vec!["devenv".to_string()]));
 
-    let made = laptop.group_new(&builder, "review", None, sessions, 1);
+    let made = laptop.group_new(&builder, "review", None, &[], &[], sessions, 1);
     assert!(made.is_ok(), "group new makes it here regardless: {made:?}");
 }
 
@@ -2013,7 +2017,9 @@ fn a_leave_from_every_group_is_refused_before_any_is_left() {
     let (laptop, sessions) = wire.split(Side::Laptop);
     let director = session("director");
     laptop.join(&director, Some("director"), None, sessions, now).unwrap();
-    laptop.group_new(&director, "desk", Some(directed(&["director"])), sessions, now).unwrap();
+    laptop
+        .group_new(&director, "desk", Some(directed(&["director"])), &[], &[], sessions, now)
+        .unwrap();
     let builder_added = ["builder".to_string()];
     laptop.group_members(&director, "desk", &builder_added, &[], &[], sessions, now).unwrap();
 
@@ -2226,7 +2232,7 @@ fn a_group_made_during_an_outage_reaches_its_remote_member_on_relink() {
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);
     laptop.join(&builder, Some("builder"), None, sessions, now).unwrap();
-    laptop.group_new(&builder, "review", None, sessions, now).unwrap();
+    laptop.group_new(&builder, "review", None, &[], &[], sessions, now).unwrap();
     laptop.group_members(&builder, "review", &names, &[], &found, sessions, now).unwrap();
     assert!(laptop.kept_for_members_at("unrelated").is_empty());
     assert!(wire.devenv.log("review@lap", 0).is_err());
@@ -2262,7 +2268,7 @@ fn a_person_on_the_far_machine_is_the_laptops_human() {
     assert_eq!(devenv.read(&human(), None, sessions).unwrap_err(), human_elsewhere());
     assert_eq!(devenv.wait(&human(), None, sessions).unwrap_err(), human_elsewhere());
     assert_eq!(devenv.leave(&human(), None, sessions, now).unwrap_err(), human_elsewhere());
-    let refused = devenv.group_new(&human(), "mine", None, sessions, now);
+    let refused = devenv.group_new(&human(), "mine", None, &[], &[], sessions, now);
     assert_eq!(refused.unwrap_err(), human_elsewhere());
     assert!(devenv.participant(HUMAN).is_none(), "the devenv made a human of its own");
 }
@@ -2651,7 +2657,7 @@ fn a_replica_of_a_recreated_group_drops_the_previous_lua_policy() {
     let (home, sessions) = wire.split(Side::Laptop);
     home.group_delete(&builder, "review", sessions).unwrap();
     home.set_group_defaults(GroupDefaults::default());
-    home.group_new(&builder, "review", None, sessions, now).unwrap();
+    home.group_new(&builder, "review", None, &[], &[], sessions, now).unwrap();
     let joined = home.answer(
         &Side::Laptop.peer(),
         Call::Join { name: "critic".into(), group: "review".into(), head, was: None },
@@ -2745,7 +2751,7 @@ fn a_policy_names_a_member_on_another_machine() {
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);
     laptop.join(&builder, Some("builder"), None, sessions, now).unwrap();
-    laptop.group_new(&builder, "council", Some(council), sessions, now).unwrap();
+    laptop.group_new(&builder, "council", Some(council), &[], &[], sessions, now).unwrap();
 
     assert_eq!(wire.join(Side::Devenv, &director, Some("director"), "council"), "council@lap");
     let now = wire.tick();
@@ -3030,7 +3036,7 @@ fn laptop_pane_in_a_devenv_group(policy: Option<Policy>) -> (Wire, Caller) {
     let now = wire.tick();
     let (devenv, sessions) = wire.split(Side::Devenv);
     devenv.join(&director, Some("director"), None, sessions, now).unwrap();
-    devenv.group_new(&director, "review", policy, sessions, now).unwrap();
+    devenv.group_new(&director, "review", policy, &[], &[], sessions, now).unwrap();
     let pane = ["p1".to_string()];
     let found = wire.found(Side::Devenv, &pane).unwrap();
     let now = wire.tick();
@@ -3167,8 +3173,10 @@ fn devenv_pane_in_a_laptop_group() -> (Wire, Caller) {
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);
     laptop.join(&director, Some("director"), None, sessions, now).unwrap();
-    laptop.group_new(&director, "review", None, sessions, now).unwrap();
-    laptop.group_new(&director, "council", Some(directed(&["director"])), sessions, now).unwrap();
+    laptop.group_new(&director, "review", None, &[], &[], sessions, now).unwrap();
+    laptop
+        .group_new(&director, "council", Some(directed(&["director"])), &[], &[], sessions, now)
+        .unwrap();
     let found = wire.found(Side::Laptop, &["p9".to_string()]).unwrap();
     let now = wire.tick();
     let (laptop, sessions) = wire.split(Side::Laptop);

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use zeno_msg::{
     Activity, Caller, Change, Delivery, Entry, GroupDefaults, HUMAN, Memory, Messaging,
-    Participant, Policy, PolicyFields, Presence, Refusal, Saved, Via, WakeSocket, What,
+    Participant, Policy, PolicyFields, Presence, Refusal, Saved, Via, WakeSocket, What, ZENO,
 };
 
 struct Everyone;
@@ -167,14 +167,14 @@ fn a_lua_policy_is_durable_with_the_first_entry_and_restored_from_it() {
     service.store_mut().failing = true;
     let caller = session("a");
     assert!(matches!(
-        service.group_new(&caller, "g", None, &Everyone, 1),
+        service.group_new(&caller, "g", None, &[], &[], &Everyone, 1),
         Err(Refusal::Store { .. })
     ));
     assert_eq!(service.policy("g"), None);
     assert!(service.store().logs().is_empty());
 
     service.store_mut().failing = false;
-    service.group_new(&caller, "g", None, &Everyone, 2).unwrap();
+    service.group_new(&caller, "g", None, &[], &[], &Everyone, 2).unwrap();
     let logs = service.store().logs();
     assert!(matches!(
         &logs["g"].entries[0].what,
@@ -192,7 +192,7 @@ fn a_lua_policy_is_durable_with_the_first_entry_and_restored_from_it() {
 #[test]
 fn a_group_made_under_the_default_keeps_its_whole_policy_in_its_first_entry() {
     let mut service = Messaging::new(Memory::default());
-    service.group_new(&session("a"), "g", None, &Everyone, 1).unwrap();
+    service.group_new(&session("a"), "g", None, &[], &[], &Everyone, 1).unwrap();
     let logs = service.store().logs();
     let created = &logs["g"].entries[0];
     assert!(
@@ -222,7 +222,7 @@ fn a_group_made_with_a_policy_is_made_with_it_in_one_entry() {
         .unwrap(),
     );
     let given = Policy { paused: true, ..Policy::default() };
-    service.group_new(&session("a"), "g", Some(given.clone()), &Everyone, 1).unwrap();
+    service.group_new(&session("a"), "g", Some(given.clone()), &[], &[], &Everyone, 1).unwrap();
     let logs = service.store().logs();
     let entries = &logs["g"].entries;
     assert!(
@@ -548,4 +548,49 @@ fn state_written_before_unsent_rings_loads_without_them() {
     .expect("preexisting message state");
     assert!(saved.participants[0].woken.contains("g"));
     assert!(saved.participants[0].unsent_rings.is_empty());
+}
+
+#[test]
+fn zeno_makes_a_group_of_others_and_is_held_to_no_membership() {
+    let mut service = Messaging::new(Memory::default());
+    for name in ["a", "b"] {
+        service.join(&session(name), Some(name), Some("lobby"), &Everyone, 1).unwrap();
+    }
+    let zeno = Caller { elsewhere: Some(ZENO.to_string()), ..Caller::default() };
+    let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let closed = Policy { membership: names(&["a"]), ..Policy::default() };
+    let members = names(&["a", "b"]);
+    let policy = Some(closed.clone());
+    service.group_new(&zeno, "g", policy, &members, &[], &Everyone, 2).unwrap();
+    let made = service.groups().into_iter().find(|group| group.name == "g").unwrap();
+    assert_eq!((made.members, made.policy), (members, closed.clone()));
+
+    let nobodys = Policy { membership: Vec::new(), ..closed };
+    let refused = service.group_set(&session("b"), "g", nobodys.clone(), &Everyone, 3);
+    assert!(matches!(refused, Err(Refusal::NotPermitted { .. })), "{refused:?}");
+    service.group_set(&zeno, "g", nobodys, &Everyone, 3).unwrap();
+    service.pause(&zeno, "g", &Everyone, 4).unwrap();
+    assert!(!service.resume(&zeno, "g", &Everyone, 5).unwrap().already);
+    assert!(service.resume(&zeno, "g", &Everyone, 6).unwrap().already);
+    service.group_delete(&zeno, "g", &Everyone).unwrap();
+    assert!(service.deleted("g"));
+}
+
+#[test]
+fn a_member_nobody_has_the_name_of_leaves_a_group_unmade_or_as_it_was() {
+    let mut service = Messaging::new(Memory::default());
+    for name in ["a", "b"] {
+        service.join(&session(name), Some(name), Some("lobby"), &Everyone, 1).unwrap();
+    }
+    let names = ["b".to_string(), "nobody".to_string()];
+    let maker = session("a");
+    let refused = service.group_new(&maker, "g", None, &names, &[], &Everyone, 2);
+    assert!(matches!(refused, Err(Refusal::NoSuchParticipant { .. })), "{refused:?}");
+    assert_eq!(service.policy("g"), None);
+
+    service.group_new(&maker, "g", None, &[], &[], &Everyone, 3).unwrap();
+    let refused = service.group_members(&maker, "g", &names, &[], &[], &Everyone, 4);
+    assert!(matches!(refused, Err(Refusal::NoSuchParticipant { .. })), "{refused:?}");
+    let held = service.groups().into_iter().find(|group| group.name == "g").unwrap();
+    assert_eq!(held.members, ["a"]);
 }

@@ -126,6 +126,7 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
                 group: "later".to_string(),
                 policy: None,
                 paused: false,
+                ..Default::default()
             });
             making = Some(agents.send(msg(&named("scout"), later)));
         },

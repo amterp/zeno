@@ -12,6 +12,7 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, making, pane_request};
+use zeno_lua::group_change::GroupChange;
 use zeno_lua::host::{Delivery, Intent, TurnBy};
 use zeno_msg::Away;
 use zeno_verbs::{
@@ -59,8 +60,11 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
         if here { None } else { shared.api.linked.holding(pane).map(|reaching| reaching.peer.name) }
     };
     let here = || Ok(super::HERE.to_string());
-    // No other machine may post as a participant of this one.
-    if let Intent::Post { program: Some(_), .. } = intent {
+    // No other machine may act as a participant of this one, and a group is made where it is asked.
+    if let Intent::Post { program: Some(_), .. }
+    | Intent::Group { program: Some(_), .. }
+    | Intent::Group { change: GroupChange::New { .. }, .. } = intent
+    {
         return here();
     }
     let guards = intent.guards();
@@ -108,6 +112,9 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
         }
         Intent::Post { .. } if intent.tells_person() && stale => {
             Err("a holding must be current to tell the person")
+        }
+        Intent::Group { group, .. } => {
+            messages::kept_on(shared, group).map_or_else(here, |home| linked(&home))
         }
         Intent::Ring { member, .. } => match zeno_msg::split_machine(member) {
             Some((_, machine)) => linked(machine),
@@ -299,6 +306,9 @@ fn act(
                 force: *force,
             };
             super::send::carry(verbs, shared, use_id, &asked, &guards.expect, give_up_at)
+        }
+        Intent::Group { group, change, program, .. } => {
+            super::group::carry(verbs, shared, use_id, group, change, program.as_deref())
         }
         Intent::CanvasWrite { pane, document, .. } => {
             super::canvas::write(verbs, shared, use_id, pane, document)

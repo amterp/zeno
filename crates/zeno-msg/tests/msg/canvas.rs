@@ -199,7 +199,7 @@ fn a_named_group_holds_a_canvas_to_its_delivery() {
         may_override: Some(vec!["otter".to_string()]),
         ..Policy::default()
     };
-    messaging.group_new(&in_pane("p1"), "crew", Some(policy), &Open, 1).unwrap();
+    messaging.group_new(&in_pane("p1"), "crew", Some(policy), &[], &[], &Open, 1).unwrap();
 
     let quiet = from_canvas(&mut messaging, Some("crew"), &says("when you can")).unwrap();
     let log = messaging.log("crew", 0).unwrap();

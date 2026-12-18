@@ -1612,7 +1612,8 @@ enum Refusal {
   // A question the request answers has its answer already, from somebody else or the human
   // elsewhere; `reason` says whose. Nothing was posted.
   REFUSAL_ANSWERED = 6;
-  // Since 0.8. The group's policy refused the requested delivery.
+  // Since 0.8. The group's policy refused the requested delivery or, since 0.15, the change to the
+  // group.
   REFUSAL_POLICY = 7;
   // Since 0.8. No action in the catalog has the id `plugin.run_action` named.
   REFUSAL_NO_ACTION = 47;
@@ -2354,6 +2355,21 @@ message MsgRequest {
     // "msg.ring", since 0.8: answered DONE when the wake was handed over, or REFUSED with the
     // reason word.
     Ring ring = 4;
+    // "msg.group_new", since 0.15: answered DONE once the group is made, as each of the six
+    // below is once the change is.
+    GroupNew group_new = 10;
+    // "msg.group_set", since 0.15.
+    GroupSet group_set = 11;
+    // "msg.group_add", since 0.15. ALREADY_SO when every member was in the group.
+    GroupAdd group_add = 12;
+    // "msg.group_remove", since 0.15.
+    GroupRemove group_remove = 13;
+    // "msg.group_delete", since 0.15.
+    GroupDelete group_delete = 14;
+    // "msg.pause", since 0.15. ALREADY_SO for a group paused already.
+    PauseGroup pause = 15;
+    // "msg.resume", since 0.15. ALREADY_SO for a group that is not paused.
+    ResumeGroup resume = 16;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 5;
@@ -2372,6 +2388,79 @@ message Ring {
   reserved "expect_first";
   // The operation the wake is bound to, as the header's "Operations on verbs" says.
   optional string operation = 24;
+}
+
+// Making a group, as `zeno msg group new` does: on this daemon, or at the human's home when the
+// human makes it and is homed elsewhere. Its maker, the human unless `as` names another
+// participant, is its first member.
+//
+// This and the changes below are refused INVALID for a name or a policy that cannot be taken,
+// NOT_FOUND for a group or a member that does not exist, POLICY where the group's `membership`
+// does not let `as` make the change, and UNSUPPORTED where the group is kept by a daemon too old
+// for it. Each is carried to the daemon that keeps the group. An answer lost on the way there is
+// UNKNOWN, and repeating the request under its operation then changes nothing more.
+message GroupNew {
+  // Required, as a post's is. A repeat is answered ALREADY_SO.
+  string operation = 1;
+  // Refused when a group has the name, which `api.operation` gives the reason `exists`.
+  string group = 2;
+  // The participant to make it as. Empty is the human.
+  string as = 3;
+  // Added after the maker, each named as a post's `to` names one.
+  repeated string members = 4;
+  // The fields of it that `fields` names, over what a new group starts with.
+  Policy policy = 5;
+  // Names of Policy's fields: "ring", "allow", "membership", "may_override", "delivery".
+  repeated string fields = 6;
+  bool paused = 7;
+}
+
+// Changes the fields of a group's policy that `fields` names. The group keeps the others.
+message GroupSet {
+  // Optional, here and below. Empty binds the request to no operation, so a repeat is a new one.
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  Policy policy = 4;
+  // At least one, as GroupNew's names them.
+  repeated string fields = 5;
+}
+
+// Adds members, each named as a post's `to` names one. A refusal adds nobody.
+message GroupAdd {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  repeated string members = 4;
+}
+
+// Removes members. A refusal removes nobody.
+message GroupRemove {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+  repeated string members = 4;
+}
+
+// Deletes a group with its log, letting every member go.
+message GroupDelete {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+}
+
+// Pauses a group: its posts are kept and ring nobody but the human until it is resumed.
+message PauseGroup {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
+}
+
+// Resumes a paused group, ringing each member once for what it holds unread there.
+message ResumeGroup {
+  string operation = 1;
+  string group = 2;
+  string as = 3;
 }
 
 // A post, made as `zeno msg post` makes one: as the human unless `as` names another

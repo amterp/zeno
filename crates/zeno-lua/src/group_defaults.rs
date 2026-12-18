@@ -28,7 +28,7 @@ pub(crate) fn parse(value: Json) -> Result<GroupDefaults, String> {
 
 /// A Lua table of policy fields, where an empty table is an empty list and `delivery` is spelled
 /// as `zeno msg group policy` spells it.
-fn fields(value: Json) -> Result<PolicyFields, String> {
+pub(crate) fn fields(value: Json) -> Result<PolicyFields, String> {
     let Json::Object(mut fields) = value else {
         return Err("expected a table of policy fields".to_string());
     };

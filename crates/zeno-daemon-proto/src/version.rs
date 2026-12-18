@@ -146,6 +146,11 @@ pub const PEER_PANE_READ: u32 = 28;
 /// group kept on another machine.
 pub const PEER_HISTORY: u32 = 28;
 
+/// The first minor whose daemon changes the fields of a group's policy that a request names and
+/// makes a group with its members. An older one would take the policy whole, resetting every field
+/// left out, and drop the members.
+pub const GROUP_FIELDS: u32 = 28;
+
 /// The first minor whose daemon tells the machine a plugin runs on how the person answered that
 /// plugin's banner in a group this daemon keeps (`PeerFrame.banner_answered`), and answers
 /// `PeerCall.banner_answers`. An older one drops both unread, so neither is sent to it.
@@ -520,6 +525,7 @@ mod tests {
                     delivery: Some(mode.into()),
                     ..msg_request::Policy::default()
                 }),
+                ..Default::default()
             })),
         };
         for mode in [crate::Delivery::WhenIdle, crate::Delivery::Now] {

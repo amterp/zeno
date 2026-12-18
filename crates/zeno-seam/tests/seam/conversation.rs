@@ -712,8 +712,11 @@ fn the_first_opening_counts_whom_the_policy_rings_the_human_for() {
         .and_then(|group| group.policy)
         .expect("g has a policy");
     policy.ring.insert("b".to_string(), msg_request::Names { names: vec!["@human".to_string()] });
-    let set =
-        Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) });
+    let set = Asked::GroupSet(msg_request::GroupSet {
+        group: "g".to_string(),
+        policy: Some(policy),
+        ..Default::default()
+    });
     expect(&mut open.control, msg(&the_human(), set), daemon_proto::Outcome::Done);
     post(&mut open.control, "a", "@human", "addressed to you");
     let read =
@@ -1321,6 +1324,7 @@ fn what_the_daemon_wakes_the_human_for_is_what_the_thread_leaves_unfolded() {
         group: "crew".to_string(),
         policy: Some(policy),
         paused: false,
+        ..Default::default()
     });
     expect(&mut open.control, msg(&named("director"), made), daemon_proto::Outcome::Done);
     for (caller, name) in [(the_human(), "@human"), (named("a"), "a"), (named("b"), "b")] {

@@ -67,11 +67,17 @@ impl Default for Policy {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PolicyFields {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<BTreeMap<String, Vec<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub allow: Option<BTreeMap<String, Vec<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub membership: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub may_override: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
 }
 

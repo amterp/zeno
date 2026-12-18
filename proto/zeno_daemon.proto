@@ -1920,12 +1920,21 @@ message MsgRequest {
     string group = 1;
     optional Policy policy = 2;
     bool paused = 3;
+    // Since 1.28. Added after the caller, each read as GroupMembers reads a name to add. One that
+    // means nobody makes no group.
+    repeated string members = 4;
+    // Since 1.28. As GroupSet's, over what a group made without a policy starts with. `paused`
+    // names the field above.
+    repeated string only = 5;
   }
 
-  // Replaces a group's policy whole.
+  // Replaces a group's policy whole, or the fields of it that `only` names.
   message GroupSet {
     string group = 1;
     Policy policy = 2;
+    // Since 1.28. The fields of `policy` to take, by their names in Policy; the group keeps the
+    // rest. Empty takes them all.
+    repeated string only = 3;
   }
 
   // Adds and removes members, read as a post's `to` is read, so a pane is a name here too.
@@ -5961,6 +5970,19 @@ message VerbTry {
     Adopt adopt = 31;
     // Since 1.28.
     Send send = 35;
+    // Since 1.28. Changes a group kept on the receiving daemon as Zeno, whom its `membership`
+    // does not hold, with names as the receiver writes them.
+    MsgRequest.GroupNew group_new = 40;
+    // Since 1.28.
+    MsgRequest.GroupSet group_set = 41;
+    // Since 1.28. Adds or removes, never both.
+    MsgRequest.GroupMembers group_members = 42;
+    // Since 1.28.
+    MsgRequest.GroupDelete group_delete = 43;
+    // Since 1.28.
+    MsgRequest.Pause pause = 44;
+    // Since 1.28.
+    MsgRequest.Resume resume = 45;
   }
 }
 

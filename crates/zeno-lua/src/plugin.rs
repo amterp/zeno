@@ -12,7 +12,7 @@ use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmSt
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
-use zeno_msg::GroupDefaults;
+use zeno_msg::{GroupDefaults, PolicyFields};
 use zeno_verbs::{
     Episode, EpisodeWant, Expect, Field, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
 };
@@ -25,6 +25,7 @@ use crate::convert::{
 };
 use crate::duration;
 use crate::filter::Filter;
+use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
     Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
@@ -1784,6 +1785,7 @@ fn intent_from(
             group: opts.required("group")?,
             guards: opts.guards(now_ms)?,
         },
+        name if name.starts_with("msg.") => group_intent(name, opts, now_ms)?,
         "rename" => Intent::Rename {
             pane: needs_pane(pane)?,
             name: opts.string("name")?,
@@ -1839,6 +1841,53 @@ fn intent_from(
     };
     check_intent_guards(name, &intent, &opts.what)?;
     Ok(intent)
+}
+
+fn group_intent(name: &str, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    Ok(Intent::Group {
+        group: opts.required("group")?,
+        change: group_change(name, opts)?,
+        program: None,
+        guards: opts.guards(now_ms)?,
+    })
+}
+
+fn group_change(name: &str, opts: &mut Opts) -> mlua::Result<GroupChange> {
+    let what = opts.what.clone();
+    let policy = |opts: &mut Opts| match opts.take("policy") {
+        None => Ok(PolicyFields::default()),
+        Some(policy) => crate::group_defaults::fields(policy)
+            .map_err(|error| wrong(format!("{what}: `policy`: {error}"))),
+    };
+    let members = |opts: &mut Opts| {
+        let members = opts.strings("members")?;
+        if members.is_empty() {
+            return Err(wrong(format!("{what}: name at least one member")));
+        }
+        Ok(members)
+    };
+    Ok(match name {
+        "msg.group_new" => GroupChange::New { members: members(opts)?, policy: policy(opts)? },
+        "msg.group_set" => {
+            let policy = policy(opts)?;
+            if policy.paused.is_some() {
+                return Err(wrong(format!(
+                    "{what}: `zeno.msg.pause` and `zeno.msg.resume` change whether a group is \
+                     paused, and `policy` does not"
+                )));
+            }
+            if policy == PolicyFields::default() {
+                return Err(wrong(format!("{what}: `policy` gives no field to change")));
+            }
+            GroupChange::Set { policy }
+        }
+        "msg.group_add" => GroupChange::Add { members: members(opts)? },
+        "msg.group_remove" => GroupChange::Remove { members: members(opts)? },
+        "msg.group_delete" => GroupChange::Delete,
+        "msg.pause" => GroupChange::Pause,
+        "msg.resume" => GroupChange::Resume,
+        other => return Err(wrong(format!("`{other}` is not an intent"))),
+    })
 }
 
 fn check_intent_guards(name: &str, intent: &Intent, what: &str) -> mlua::Result<()> {
@@ -3123,7 +3172,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
             // An unnamed call is a new use each time, so a reload would make a second one.
-            let makes = matches!(intent.verb(), Verb::New | Verb::CanvasOpen | Verb::TabNew | Verb::WindowNew);
+            let makes = matches!(
+                intent.verb(),
+                Verb::New
+                    | Verb::CanvasOpen
+                    | Verb::TabNew
+                    | Verb::WindowNew
+                    | Verb::GroupNew
+            );
             if operation.is_none() && makes {
                 return Err(wrong(format!(
                     "{what}: `operation` is required, so that calling again after a reload \

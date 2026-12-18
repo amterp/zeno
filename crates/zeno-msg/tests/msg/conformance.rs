@@ -622,7 +622,7 @@ fn group_step(
     let group = text("group").unwrap_or_default();
     match text("do").unwrap_or_default() {
         "group new" => service
-            .group_new(who, group, policy(step), sessions, now)
+            .group_new(who, group, policy(step), &[], &[], sessions, now)
             .map(|made| changed(&made, "made")),
         "group set" => service
             .group_set(who, group, policy(step).unwrap_or_default(), sessions, now)

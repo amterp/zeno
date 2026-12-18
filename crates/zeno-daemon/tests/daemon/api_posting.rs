@@ -120,6 +120,7 @@ fn a_post_keeps_its_delivery_when_the_policy_changes() {
                 may_override: Some(msg_request::Names { names: vec!["a".to_string()] }),
                 delivery: Some(delivery.into()),
             }),
+            ..Default::default()
         })
     };
     expect(&mut control, msg(&the_human(), set(proto::Delivery::WhenIdle)), DONE);

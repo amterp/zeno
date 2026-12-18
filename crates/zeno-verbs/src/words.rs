@@ -97,6 +97,13 @@ words! {
         TabZoom => "tab.zoom",
         TabUnzoom => "tab.unzoom",
         WorkspaceBatch => "workspace.batch",
+        GroupNew => "msg.group_new",
+        GroupSet => "msg.group_set",
+        GroupAdd => "msg.group_add",
+        GroupRemove => "msg.group_remove",
+        GroupDelete => "msg.group_delete",
+        GroupPause => "msg.pause",
+        GroupResume => "msg.resume",
     }
 }
 
@@ -133,6 +140,7 @@ words! {
         Cannot => "cannot",
         Pending => "pending",
         NoGroup => "no_group",
+        Exists => "exists",
         NotMember => "not_member",
         Policy => "policy",
         Quiet => "quiet",

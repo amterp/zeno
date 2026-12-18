@@ -76,7 +76,8 @@ pub struct Caller {
     pub at_ms: u64,
     /// A participant on another machine, named as this machine writes it (`builder@lap`), that a
     /// request carried here is done for: it deletes, pauses or resumes a group kept here, held
-    /// to the group's policy, and does nothing that would make it a participant here.
+    /// to the group's policy, and does nothing that would make it a participant here. Or [`ZENO`],
+    /// acting for a plugin, which is held to no group's `membership`.
     pub elsewhere: Option<String>,
 }
 
@@ -2612,6 +2613,11 @@ impl<S: Store> Messaging<S> {
         })
     }
 
+    /// The policy a group named `group` would start with if it were made now without one.
+    pub fn starting_policy(&self, group: &str) -> Policy {
+        self.group_defaults.resolve(Some(group))
+    }
+
     /// Whether `group` names a group deleted here and not made again.
     pub fn deleted(&self, group: &str) -> bool {
         !self.groups.contains_key(group) && self.retired.contains_key(group)
@@ -2622,12 +2628,17 @@ impl<S: Store> Messaging<S> {
         self.groups.get(group).map(|group| &group.policy)
     }
 
-    /// Makes a group, with `policy` or the default, and the caller its first member.
+    /// Makes a group, with `policy` or the default, its members the caller and then `members`,
+    /// each read as [`Self::group_members`] reads a name to add. A name that means nobody makes no
+    /// group. Zeno, which is nobody's fellow member, makes one of `members` alone.
+    #[allow(clippy::too_many_arguments)]
     pub fn group_new(
         &mut self,
         caller: &Caller,
         group: &str,
         policy: Option<Policy>,
+        members: &[String],
+        found: &[Found],
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Changed, Refusal> {
@@ -2638,17 +2649,34 @@ impl<S: Store> Messaging<S> {
         if self.groups.contains_key(group) {
             return Err(Refusal::GroupExists { group: group.to_string() });
         }
-        let by = self.identify(caller, presence)?;
-        // Its maker is its only member, so a policy that gives the maker no say would leave a
-        // group nobody in it can add to, leave or change.
+        let by_zeno = caller.elsewhere.as_deref() == Some(ZENO);
+        let by = if by_zeno { ZENO.to_string() } else { self.identify(caller, presence)? };
+        let members = members
+            .iter()
+            .map(|name| self.addressed_as(name, &by, found, None, None, presence))
+            .collect::<Result<Vec<_>, _>>()?;
         // An explicit policy wins over every declaration, and is the creation entry's own, so the
         // group never exists under any other.
         let initial = policy.unwrap_or_else(|| self.group_defaults.resolve(Some(group)));
-        initial.member(group, &by, Action::Make)?;
+        // A policy that gives the maker no say would leave it a group it could not add to, leave
+        // or change.
+        if !by_zeno {
+            initial.member(group, &by, Action::Make)?;
+        }
         self.ensure_group(group, &by, initial, now_ms)?;
-        self.add_member(group, &by, now_ms)?;
+        if !by_zeno {
+            self.add_member(group, &by, now_ms)?;
+        }
+        let mut changed = Changed::by(&by, group, None);
+        for name in members {
+            if !self.groups[group].members.contains(&name) {
+                self.add_member(group, &name, now_ms)?;
+                changed.added.push(name);
+            }
+        }
+        changed.tell = self.tell(group, 0, None);
         self.save()?;
-        Ok(Changed::by(&by, group, None))
+        Ok(changed)
     }
 
     /// Replaces a group's policy but for whether it is paused, which only `pause` and `resume`
@@ -2669,7 +2697,8 @@ impl<S: Store> Messaging<S> {
         // As `group_new` refuses for its maker: a policy nobody in the group has a say under
         // leaves a group none of its members can add to, leave or change.
         let kept = &self.groups[group];
-        if !policy.permits(&by) && !kept.members.iter().any(|member| policy.permits(member)) {
+        let says = |name: &String| name == ZENO || policy.permits(name);
+        if !says(&by) && !kept.members.iter().any(says) {
             return Err(Refusal::NotPermitted {
                 name: by,
                 group: group.to_string(),
@@ -2712,20 +2741,31 @@ impl<S: Store> Messaging<S> {
         let after = self.groups[group].head();
         // Told from before the change too, so the machine of a member removed there lets it go.
         let before = self.tell(group, after, None);
+        // Every name is read before anybody is added or removed, so a refusal changes nothing.
+        let mut adding = Vec::new();
         for name in add {
-            let name = self.addressed_as(name, &by, found, Some(group), None, presence)?;
-            if !self.groups[group].members.contains(&name) {
-                self.add_member(group, &name, now_ms)?;
-                changed.added.push(name);
-            }
+            adding.push(self.addressed_as(name, &by, found, Some(group), None, presence)?);
         }
+        let mut removing = Vec::new();
         for name in remove {
             let Some(name) = self.member_named(group, name)?.or_else(|| self.lookup_name(name))
             else {
                 return Err(Refusal::NoSuchParticipant { name: name.clone() });
             };
-            if !self.groups[group].members.contains(&name) {
+            if !self.groups[group].members.contains(&name) && !adding.contains(&name) {
                 return Err(self.not_a_member(&name, group));
+            }
+            removing.push(name);
+        }
+        for name in adding {
+            if !self.groups[group].members.contains(&name) {
+                self.add_member(group, &name, now_ms)?;
+                changed.added.push(name);
+            }
+        }
+        for name in removing {
+            if !self.groups[group].members.contains(&name) {
+                continue;
             }
             self.dismiss(group, &name, now_ms)?;
             let kept_to_it = self
@@ -2802,6 +2842,7 @@ impl<S: Store> Messaging<S> {
             already: false,
         };
         if !self.groups[group].policy.paused {
+            posted.already = true;
             return Ok(posted);
         }
         posted.seq = self.append(
@@ -2980,8 +3021,12 @@ impl<S: Store> Messaging<S> {
         }
     }
 
-    /// Refuses `name` an action its group's `membership` does not give it.
+    /// Refuses `name` an action its group's `membership` does not give it. Zeno, which acts for a
+    /// plugin, is given every one.
     pub(crate) fn permitted(&self, group: &str, name: &str, action: Action) -> Result<(), Refusal> {
+        if name == ZENO {
+            return Ok(());
+        }
         self.group(group)?.policy.member(group, name, action)
     }
 

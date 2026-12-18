@@ -352,7 +352,51 @@ local function group_name(reference, what)
   return name
 end
 
+-- The members a call names, as a list of names and pane ids: one, or a list, each a name or a pane.
+local function member_names(members, what)
+  if type_(members) == "string" or (type_(members) == "table" and id_of(members) ~= nil) then
+    members = { members }
+  end
+  if type_(members) ~= "table" then error_(what .. ": expected a member or a list of members", 3) end
+  local names = {}
+  for index, each in ipairs_(members) do names[index] = id_of(each) end
+  return names
+end
+
+local function change_group(verb)
+  local what = "zeno.msg." .. verb
+  return function(reference, opts)
+    opts = copied(opts, what)
+    opts.group = group_name(reference, what)
+    return call("msg." .. verb, nil, opts)
+  end
+end
+
+-- A member may be a pane's record, as a post's recipient may.
+local function change_members(verb)
+  local what = "zeno.msg." .. verb
+  return function(reference, members, opts)
+    opts = copied(opts, what)
+    opts.group = group_name(reference, what)
+    opts.members = member_names(members, what)
+    return call("msg." .. verb, nil, opts)
+  end
+end
+
 local msg = setmetatable_({
+  group_new = function(reference, opts)
+    local what = "zeno.msg.group_new"
+    opts = copied(opts, what)
+    opts.group = group_name(reference, what)
+    opts.members = member_names(opts.members, what)
+    return call("msg.group_new", nil, opts)
+  end,
+  group_set = change_group("group_set"),
+  group_add = change_members("group_add"),
+  group_remove = change_members("group_remove"),
+  group_delete = change_group("group_delete"),
+  pause = change_group("pause"),
+  resume = change_group("resume"),
   history = function(reference, opts)
     local page, reason = raw.history(group_name(reference, "zeno.msg.history"), opts)
     if page == nil then return nil, reason end
