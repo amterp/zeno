@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797564570914,
+  "creator": "Alexander Terp",
+  "description": "Observed during 2026-12-17 gates under parallel test load (both pass on retry/isolation):\n- doorbell::a_daemon_handoff_does_not_rering_an_urgent_wake_while_its_agent_stays_working (seen in Dec 17 canvas-screenshot gate and W2 Slot 2 gate)\n- doorbell::a_handoff_never_submits_a_ring_after_someone_typed_into_its_prompt (seen in W1 Slot 4 gate)\n\nInvestigate timing/race sensitivity around daemon handoff doorbell tests so gates stay flake-free under heavy parallelism.",
+  "id": "a_3JJvDky96",
+  "position": "b6o",
+  "provenance": "agent-approved",
+  "title": "Flaky daemon doorbell handoff tests under parallel load",
+  "type": "bug",
+  "updated_at_millis": 1797564570914,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797564570914}
+  ]
+}
