@@ -832,8 +832,9 @@ fn connect(
     }
 
     {
-        // Under the hold's lock, so that a hold released meanwhile either finds this connection
-        // already configured or leaves it to be configured here.
+        // Under the hold's lock, so that a hold released meanwhile is seen here. A release that
+        // lands once the snapshot has published this connection configures it too, and the
+        // daemon taking the same settings twice costs it nothing.
         let handing_over = lock(&connection.handing_over);
         if *handing_over == Some(instance) {
             log::info(

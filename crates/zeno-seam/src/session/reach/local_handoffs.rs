@@ -6,6 +6,7 @@
 //! made after any local handoff in flight, and one that fails across a local handoff is made
 //! once more on the new daemon's master.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -29,6 +30,8 @@ struct State {
     /// How many callers are waiting for the handoffs in flight, so that a test can tell when
     /// one has started to wait.
     waiting: usize,
+    /// The runs of this machine's daemon that were to hand over and are staying instead.
+    stayed: BTreeSet<u64>,
 }
 
 impl LocalHandoffs {
@@ -63,6 +66,16 @@ impl LocalHandoffs {
         }
         state.waiting -= 1;
         Seen { finished: state.finished, in_flight: state.in_flight > 0 }
+    }
+
+    /// The run `instance` of this machine's daemon was to hand over and is staying.
+    pub(super) fn stayed(&self, instance: u64) {
+        poison::lock(&self.state, "local handoffs").stayed.insert(instance);
+    }
+
+    /// Whether the run `instance` was to hand over and is staying.
+    pub(super) fn has_stayed(&self, instance: u64) -> bool {
+        poison::lock(&self.state, "local handoffs").stayed.contains(&instance)
     }
 
     /// How many local handoffs have finished, for [`LocalHandoffs::finished_since`].

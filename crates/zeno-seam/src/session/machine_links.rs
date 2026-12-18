@@ -22,7 +22,7 @@ use super::{Severity, Unattached, carried, clear_problem, patience, raise_proble
 struct Plan {
     socket: PathBuf,
     implicit: bool,
-    /// Whether the socket is where this install's daemon listens, which is the only daemon a
+    /// Whether a window follows this install's own daemon at the socket, the only daemon a
     /// window asks to hand over.
     managed: bool,
     set: proto::SetMachineLinks,
@@ -103,7 +103,10 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
         let implicit = default.as_ref() == Some(&socket)
             && !locals.contains(&socket)
             && (!set.machines.is_empty() || current.owner.is_some());
-        let managed = default.as_ref() == Some(&socket);
+        let managed = default.as_ref() == Some(&socket)
+            && daemons
+                .iter()
+                .any(|daemon| daemon.endpoint == Endpoint::Local { socket_path: None });
         current.generation += 1;
         current.plan = Some(Plan { socket, implicit, managed, set, schedules });
         current.generation
@@ -272,11 +275,12 @@ fn hand_over_if_older(socket: &Path) {
 }
 
 /// Whether the daemon here is one a window following it asks to hand its panes to this build's,
-/// once it has restored them. Told the SSH machines first, it would start installing this
-/// build's daemon and syncing packages on them, and drop that part way when it hands over; its
-/// successor starts the links again from what it was told last.
+/// once it has restored them, and has not been found to be staying. Told the SSH machines first,
+/// it would start installing this build's daemon and syncing packages on them, and drop that
+/// part way when it hands over; its successor starts the links again from what it was told last.
 fn handing_over(welcome: &proto::Welcome) -> bool {
-    let older = handover::age(&welcome.daemon_version) == Age::Older;
+    let older = handover::age(&welcome.daemon_version) == Age::Older
+        && !super::reach::local_daemon_stayed(welcome.instance);
     if older {
         log::info(
             "machine_links.waiting_for_handover",

@@ -249,6 +249,7 @@ pub(super) fn hand_over_later(
     handover: Handover,
     here: Option<Here>,
 ) {
+    let (unasked, instance, local) = (daemon.clone(), handover.instance, handover.local.is_some());
     let daemon = daemon.clone();
     let spawned =
         std::thread::Builder::new().name(format!("zeno-handover-{daemon}")).spawn(move || {
@@ -256,7 +257,7 @@ pub(super) fn hand_over_later(
                 || !finished_restoring(&daemon)
                 || !handover.may_be_sent(&daemon)
             {
-                send_held_configuration(&daemon);
+                staying(&daemon, handover.instance, handover.local.is_some());
                 if let Some(here) = here {
                     app_gone::look(&here);
                 }
@@ -264,7 +265,7 @@ pub(super) fn hand_over_later(
             }
             let asked = ask_to_hand_over(&daemon, &socket, &handover);
             if asked.is_err() {
-                send_held_configuration(&daemon);
+                staying(&daemon, handover.instance, handover.local.is_some());
             }
             if let Some(here) = here {
                 app_gone::look(&here);
@@ -280,7 +281,23 @@ pub(super) fn hand_over_later(
                 "check" => "whether this process has run out of threads",
             },
         );
+        staying(&unasked, instance, local);
     }
+}
+
+/// The run `instance` of `daemon`, which was to hand over, is staying: it gets the settings and
+/// manifests the window held back from it, and, on this machine, the SSH configuration
+/// (`machine_links`) stops waiting for its handoff.
+fn staying(daemon: &DaemonId, instance: u64, local: bool) {
+    if local {
+        LOCAL_HANDOFFS.stayed(instance);
+    }
+    send_held_configuration(daemon);
+}
+
+/// Whether the run `instance` of this machine's daemon was to hand over and is staying instead.
+pub(super) fn local_daemon_stayed(instance: u64) -> bool {
+    LOCAL_HANDOFFS.has_stayed(instance)
 }
 
 /// How many handoffs of this machine's daemon have finished, for [`wait_for_local_handoff`].
@@ -295,8 +312,6 @@ pub(super) fn wait_for_local_handoff(finished: u64) {
     LOCAL_HANDOFFS.finished_since(finished, LAUNCH_PATIENCE);
 }
 
-/// The daemon that was to hand over is staying: it gets the settings and manifests the window
-/// held back from it.
 fn send_held_configuration(daemon: &DaemonId) {
     let session = poison::lock(&SESSION, "session");
     if let Some(backend) = session.backends.get(daemon) {
