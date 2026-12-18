@@ -301,7 +301,7 @@ impl Unless {
 /// not take, which is a mistake in the call and not a guard that failed.
 pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), GuardWord> {
     let (pane, holding, words): (bool, bool, &[Unless]) = match verb {
-        Verb::Compact | Verb::Clear | Verb::Type => {
+        Verb::Compact | Verb::Clear | Verb::Type | Verb::Send => {
             (true, false, &[Unless::Pending, Unless::Holding])
         }
         Verb::Close
@@ -482,7 +482,7 @@ mod tests {
         };
         let all = [Unless::Pending, Unless::Holding, Unless::OutOfReach];
 
-        for verb in [Verb::Compact, Verb::Clear, Verb::Type] {
+        for verb in [Verb::Compact, Verb::Clear, Verb::Type, Verb::Send] {
             assert_eq!(admits(verb, &pane, &[Unless::Pending, Unless::Holding]), Ok(()));
             assert_eq!(admits(verb, &holding, &[]), Err(GuardWord::Holding));
             assert_eq!(admits(verb, &pane, &all), Err(GuardWord::OutOfReach));

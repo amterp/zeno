@@ -15,6 +15,7 @@ const V04: &str = "0.4";
 const V05: &str = "0.5";
 const V08: &str = "0.8";
 const V09: &str = "0.9";
+const V10: &str = "0.10";
 
 struct Item {
     name: &'static str,
@@ -96,6 +97,7 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
     V05 "zeno.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
     V05 "zeno.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
+    V10 "zeno.pane.send" "(pane, opts)" "Type into any terminal pane at once, as `zeno pane send` does: `text`, then `keys`, then Return with `enter`. It works on a plain shell and on a dialog, and does not wait for an agent to be ready. To give an agent a line once it is idle at an empty prompt, use `pane:type`. Returns an intent. It ends `done` once the pane's terminal has the input, or with `confirm` once the pane shows it. A send that was typed and could not be confirmed ends `unknown` with `interrupted`, and is never typed again under its operation. A refused or unknown ending carries the daemon's sentence as `message`.";
     V05 "zeno.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` \"window\" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`.";
     V05 "zeno.canvas.open" "{ operation, kind, body, [title], [name], [beside], [side], [ratio], [show_in_sidebar] }" "Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is \"markdown\" or \"html\", and `body` its text; the options of a call hold at most 4 MiB of text, so a plugin writes a smaller document than the 12 MiB `zeno canvas write` takes. `beside` is the pane it splits, and the pane its guards are about; `side` is \"left\", \"right\" (when not said), \"up\" or \"down\", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. Since 0.6, `show_in_sidebar = false` leaves the canvas out of the sidebar. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`.";
     V05 "zeno.canvas.write" "(pane, { kind, body, [title] })" "Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became.";
@@ -178,7 +180,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
     V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
     V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
-    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending) `pane`, `callsign`, `revision`, `window` and `tab`: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { window = \"window-2\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending) `pane`, `callsign`, `revision`, `window` and `tab`. Since 0.10 any ending takes the daemon's sentence as `message`, given without those: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { window = \"window-2\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
     V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";
@@ -257,6 +259,17 @@ const VERBS: &[Verb] = &[
         options: items![
             V01 "text" "string" "The line to type, as the first argument.";
             V02 "turn_by" "message or chore" "Count the turn as a message by default. A chore is a line nobody waits on an answer to.";
+        ],
+    },
+    Verb {
+        call: "zeno.pane.send",
+        options: items![
+            V10 "text" "string" "Text to type first. Refused `not_ready` while the prompt of the pane's agent holds a draft, unless `append` is set.";
+            V10 "keys" "list of strings" "Keys to press after the text, each named as a keybinding is: `esc`, `down`, `ctrl+c`, `shift+tab`. One that does not read refuses the whole send `invalid`.";
+            V10 "enter" "boolean" "Press Return last.";
+            V10 "append" "boolean" "Add the text to a draft the agent's prompt holds.";
+            V10 "confirm" "boolean" "Read the pane back for about a second, and end `done` only once the text shows or, for keys alone, the pane changes.";
+            V10 "force" "boolean" "Send a line longer than the pane's terminal takes, which is otherwise refused `invalid`.";
         ],
     },
     Verb {

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use zeno_api as api;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
@@ -261,6 +262,18 @@ fn act(
             beside.as_ref(),
             *show_in_sidebar,
         ),
+        Intent::Send { pane, text, keys, enter, append, confirm, force, guards } => {
+            let asked = api::SendToPane {
+                pane: pane.clone(),
+                text: text.clone(),
+                keys: keys.clone(),
+                enter: *enter,
+                append: *append,
+                confirm: *confirm,
+                force: *force,
+            };
+            super::send::carry(verbs, shared, use_id, &asked, &guards.expect)
+        }
         Intent::CanvasWrite { pane, document, .. } => {
             super::canvas::write(verbs, shared, use_id, pane, document)
         }

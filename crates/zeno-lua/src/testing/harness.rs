@@ -41,6 +41,7 @@ pub(super) struct EndingFields<'a> {
     pub revision: Option<u64>,
     pub window: Option<&'a str>,
     pub tab: Option<&'a str>,
+    pub message: Option<&'a str>,
 }
 
 /// An ending as a test writes it: the outcome, whichever of the reason, the guard that failed and
@@ -105,6 +106,13 @@ pub(super) fn ending(outcome: &str, fields: &EndingFields<'_>) -> Result<Ending,
         (Some(_), None, _, _, _) | (None, Some(_), _, _, _) => {
             return Err("t.finish: `pane` and `callsign` must be given together".to_string());
         }
+    };
+    let detail = match (detail, fields.message) {
+        (Some(_), Some(_)) => {
+            return Err("t.finish: `message` cannot be combined with other detail fields".into());
+        }
+        (None, Some(message)) => Some(Detail::Explanation { message: message.to_string() }),
+        (detail, None) => detail,
     };
     Ok(Ending { outcome, reason, guard, step, already: false, detail })
 }

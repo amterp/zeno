@@ -15,7 +15,7 @@ use crate::support::*;
 use crate::verbs::{cancel, journal, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
-const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.8\"\n";
+const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.10\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard]`; and every tick is counted.
@@ -118,6 +118,8 @@ zeno.on("msg.posted", function(ev)
     at_call(op, pane:compact{ operation = op, expect = { context_generation = 99 } })
   elseif verb == "rename" then
     at_call(op, zeno.pane.rename(pane, words[4], { operation = op }))
+  elseif verb == "send" then
+    at_call(op, zeno.pane.send(pane, { operation = op, text = words[4], enter = true }))
   elseif verb == "color" then
     at_call(op, zeno.pane.color(pane, words[4], { operation = op }))
   elseif verb == "quiet" then
@@ -817,6 +819,34 @@ fn a_verb_the_linked_daemon_is_too_old_for_is_refused_and_never_sent() {
     let held = snapshot(&mut far.connect());
     let pane = held.panes.iter().find(|pane| pane.pane == "f1").expect("f1");
     assert_eq!((pane.name.as_deref(), pane.color.as_deref()), (None, Some("blue")));
+}
+
+fn heard_by_the_far_agent(far: &Daemon, line: &str) -> bool {
+    std::fs::read_to_string(far.root().join("home/fake-agent-heard"))
+        .unwrap_or_default()
+        .lines()
+        .any(|heard| heard == line)
+}
+
+#[test]
+fn a_raw_send_is_typed_into_the_linked_machines_pane_at_once() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    tell(&mut near_control, "send f1 s1 hello-there");
+    assert_eq!(heard(&near, 1), ["s1:line:done:"]);
+    until_some("the far agent to read the line", || {
+        heard_by_the_far_agent(&far, "hello-there").then_some(())
+    });
+}
+
+#[test]
+fn a_raw_send_to_a_linked_daemon_that_predates_it_is_refused_and_types_nothing() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } =
+        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
+    tell(&mut near_control, "send f1 s1 hello-there");
+    assert_eq!(heard(&near, 1), ["s1:call:refused:peer_too_old"]);
+    tell(&mut near_control, "color f1 hue blue");
+    assert_eq!(heard(&near, 2)[1], "hue:line:done:");
+    assert!(!heard_by_the_far_agent(&far, "hello-there"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ const FAILS_ON_REQUEST: &str = "zeno.on('pane.facts', function(ev) \
 
 #[test]
 fn a_plugin_outside_the_served_api_range_is_not_loaded() {
-    for api in ["0.1", "0.10", "1.0"] {
+    for api in ["0.1", "0.99", "1.0"] {
         let plugin = PluginSource::in_memory(
             &format!("name = \"outside\"\napi = \"{api}\"\n"),
             &[("init.lua", "error('ran')")],

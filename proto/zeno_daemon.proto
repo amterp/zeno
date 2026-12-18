@@ -5668,6 +5668,17 @@ message VerbTry {
     // The turn the line starts is a chore of Zeno's, which nobody waits on an answer to.
     bool chore = 3;
   }
+  // Since 1.28. Text, then keys, then Return, typed into any terminal pane at once, as the API's
+  // SendToPane says each field.
+  message Send {
+    string pane = 1;
+    string text = 2;
+    repeated string keys = 3;
+    bool enter = 4;
+    bool append = 5;
+    bool confirm = 6;
+    bool force = 7;
+  }
   message Close {
     string pane = 1;
     // The pane closes as part of its parent's closing, so reopening the parent reopens it.
@@ -5819,6 +5830,8 @@ message VerbTry {
     CanvasWrite canvas_write = 23;
     // Since 1.23.
     WorkspaceVerb workspace = 24;
+    // Since 1.28.
+    Send send = 35;
   }
 }
 

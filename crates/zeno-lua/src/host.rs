@@ -944,6 +944,28 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Types text, then keys, then Return into any terminal pane at once, as `zeno pane send`
+    /// does.
+    Send {
+        pane: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        enter: bool,
+        /// Adds to a draft the agent's prompt holds, which otherwise refuses the text.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        append: bool,
+        /// Reads the pane back until the send shows.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirm: bool,
+        /// Sends a line longer than the pane's terminal takes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     Close {
         pane: String,
         /// The pane closes as part of its parent's closing, so reopening the parent reopens it.
@@ -1282,6 +1304,7 @@ impl Intent {
             Intent::Compact { .. } => Verb::Compact,
             Intent::Clear { .. } => Verb::Clear,
             Intent::Type { .. } => Verb::Type,
+            Intent::Send { .. } => Verb::Send,
             Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
@@ -1305,10 +1328,15 @@ impl Intent {
     }
 
     /// Drops what only carrying the intent out needs and nothing reads once its try has ended:
-    /// a canvas document's body, which is megabytes to keep for as long as a binding is kept.
+    /// a canvas document's body, which is megabytes to keep for as long as a binding is kept, and
+    /// what a send typed, which can be a secret.
     pub fn shed(&mut self) {
         if let Intent::CanvasOpen { document, .. } | Intent::CanvasWrite { document, .. } = self {
             document.body = String::new();
+        }
+        if let Intent::Send { text, keys, .. } = self {
+            *text = String::new();
+            *keys = Vec::new();
         }
     }
 
@@ -1318,6 +1346,7 @@ impl Intent {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
+            | Intent::Send { pane, .. }
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
@@ -1339,6 +1368,7 @@ impl Intent {
             Intent::Compact { guards, .. }
             | Intent::Clear { guards, .. }
             | Intent::Type { guards, .. }
+            | Intent::Send { guards, .. }
             | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
             | Intent::Ring { guards, .. }
@@ -1380,6 +1410,7 @@ impl Intent {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
+            | Intent::Send { pane, .. }
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }

@@ -236,6 +236,7 @@ local pane_verbs = setmetatable_({
   hide = function(reference, opts) return on_pane("hide", reference, opts) end,
   show = function(reference, opts) return on_pane("show", reference, opts) end,
   restart = function(reference, opts) return on_pane("restart", reference, opts) end,
+  send = function(reference, opts) return on_pane("send", reference, opts) end,
   new = function(opts)
     opts = copied(opts, "zeno.pane.new")
     local parent = id_of(opts.helper_of)

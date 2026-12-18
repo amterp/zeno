@@ -926,14 +926,17 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 other => fields(lua, "t.finish", other)?,
             };
             if let Some(unknown) = why.keys().find(|key| {
-                !["reason", "guard", "step", "pane", "callsign", "revision", "window", "tab"]
-                    .contains(&key.as_str())
+                ![
+                    "reason", "guard", "step", "pane", "callsign", "revision", "window", "tab",
+                    "message",
+                ]
+                .contains(&key.as_str())
             }) {
                 return Err(failed(
                     lua,
                     format!(
                         "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
-                         step, pane, callsign, revision, window and tab"
+                         step, pane, callsign, revision, window, tab and message"
                     ),
                 ));
             }
@@ -949,6 +952,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let callsign = text_field("callsign")?;
             let window = text_field("window")?;
             let tab = text_field("tab")?;
+            let message = text_field("message")?;
             let revision = match why.get("revision") {
                 None => None,
                 Some(Json::Number(number)) => match number.as_u64() {
@@ -975,6 +979,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     revision,
                     window,
                     tab,
+                    message,
                 },
             )
             .map_err(|error| failed(lua, error))?;

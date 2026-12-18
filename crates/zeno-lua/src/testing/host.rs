@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
+use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
@@ -289,7 +290,9 @@ impl Recorded {
             .submissions
             .iter()
             .filter(|told| told.ending.is_none() && cannot_be_typed(&told.intent))
-            .filter(|told| self.runs_an_agent(&told.intent))
+            .filter(|told| {
+                matches!(told.intent, Intent::Send { .. }) || self.runs_an_agent(&told.intent)
+            })
             .map(|told| told.id)
             .filter(|id| self.was_sent(*id) && self.is_in_flight(*id))
             .collect();
@@ -306,13 +309,18 @@ impl Recorded {
     }
 }
 
-/// Whether a compaction or a clear holds a line a daemon would refuse to type.
+/// Whether a compaction, a clear or a send holds something a daemon would refuse to type.
 fn cannot_be_typed(intent: &Intent) -> bool {
     match intent {
         Intent::Compact { focus, then, .. } => {
             lines::compact_lines(focus.as_deref(), then.as_deref()).is_err()
         }
         Intent::Clear { then, .. } => lines::then_prompt(then.as_deref()).is_err(),
+        Intent::Send { text, keys, enter, .. } => {
+            (text.is_empty() && keys.is_empty() && !enter)
+                || check_key_count(keys.len()).is_err()
+                || keys.iter().any(|key| Chord::parse(key).is_err())
+        }
         _ => false,
     }
 }

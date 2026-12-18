@@ -62,6 +62,7 @@ words! {
         Compact => "compact",
         Clear => "clear",
         Type => "type",
+        Send => "send",
         Close => "close",
         Post => "post",
         Ring => "ring",

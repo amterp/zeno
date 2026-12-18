@@ -245,6 +245,10 @@ fn main() {
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
     );
     config.message_attribute(
+        ".zeno.daemon.VerbTry.Send",
+        "#[expect(clippy::struct_excessive_bools, reason = \"each option is independent\")]",
+    );
+    config.message_attribute(
         ".zeno.daemon.PaneCan",
         "#[expect(clippy::struct_excessive_bools, reason = \"each capability is independent\")]",
     );

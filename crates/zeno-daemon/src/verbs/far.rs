@@ -733,6 +733,17 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             text: text.clone(),
             chore: *turn_by == TurnBy::Chore,
         }),
+        Intent::Send { pane, text, keys, enter, append, confirm, force, .. } => {
+            verb_try::Verb::Send(verb_try::Send {
+                pane: pane.clone(),
+                text: text.clone(),
+                keys: keys.clone(),
+                enter: *enter,
+                append: *append,
+                confirm: *confirm,
+                force: *force,
+            })
+        }
         Intent::Close { pane, with_parent, .. } => {
             verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_parent: *with_parent })
         }
@@ -890,6 +901,16 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             pane: line.pane,
             text: line.text,
             turn_by: if line.chore { TurnBy::Chore } else { TurnBy::Message },
+            guards,
+        },
+        verb_try::Verb::Send(send) => Intent::Send {
+            pane: send.pane,
+            text: send.text,
+            keys: send.keys,
+            enter: send.enter,
+            append: send.append,
+            confirm: send.confirm,
+            force: send.force,
             guards,
         },
         verb_try::Verb::Close(close) => {

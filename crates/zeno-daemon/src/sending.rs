@@ -56,7 +56,7 @@ pub(crate) fn begin(
     };
     let input = crate::input::sent_input(&send)
         .map_err(|refusal| Unsent::Invalid(format!("{refusal}; nothing was sent")))?;
-    let io = shared.lock().pane_io(pane).map_err(no_terminal)?;
+    let io = shared.lock().pane_io(pane).map_err(|refused| no_terminal(&refused))?;
     let readback = Readback::for_send(asked.confirm, asked.keys.len(), asked.enter);
     let before = pane_text::before_sending(
         pane,
@@ -78,6 +78,11 @@ pub(crate) fn begin(
 }
 
 impl Typed {
+    /// Whether [`Self::finish`] waits on the pane.
+    pub(crate) fn is_read_back(&self) -> bool {
+        self.before.is_some()
+    }
+
     /// Waits for the pane to take the send, when it has keys or asked to be confirmed.
     pub(crate) fn finish(&self, shared: &Shared) -> Result<(), Unconfirmed> {
         let Some(before) = &self.before else { return Ok(()) };
@@ -92,7 +97,7 @@ impl Typed {
     }
 }
 
-fn no_terminal(refused: Reply) -> Unsent {
+fn no_terminal(refused: &Reply) -> Unsent {
     let why = format!("{}; nothing was sent", refused.reason);
     match refused.outcome {
         proto::Outcome::NotThere => Unsent::NoPane(why),

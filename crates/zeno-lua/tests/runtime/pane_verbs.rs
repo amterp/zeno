@@ -340,6 +340,46 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
 }
 
 #[test]
+fn a_raw_send_reaches_the_host_with_what_it_types_and_its_guards() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function(ev)
+           zeno.pane.send(ev.pane, { text = 'ls', enter = true })
+           zeno.pane.send('otter', { keys = { 'down', 'ctrl+c' }, append = true, confirm = true,
+             force = true, unless = { 'pending', 'holding' } })
+         end)
+         zeno.action('wrong', { title = 'Wrong' }, function()
+           local function raised(opts)
+             return tostring(select(2, pcall(zeno.pane.send, 'otter', opts)))
+           end
+           return raised{ keys = 'esc' } .. '\\n' .. raised{ text = 'x', key = 'esc' }
+         end)",
+    );
+    bench.pane("otter");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let send = |text: &str, keys: &[&str], enter, more, unless| Intent::Send {
+        pane: "id-otter".into(),
+        text: text.into(),
+        keys: keys.iter().map(ToString::to_string).collect(),
+        enter,
+        append: more,
+        confirm: more,
+        force: more,
+        guards: Guards { unless, ..Guards::default() },
+    };
+    assert_eq!(
+        asked(&bench),
+        [
+            send("ls", &[], true, false, vec![]),
+            send("", &["down", "ctrl+c"], false, true, vec![Unless::Pending, Unless::Holding]),
+        ]
+    );
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let said: Vec<&str> = outcome.stdout.lines().collect();
+    assert!(said[0].contains("`keys` must be a list of strings"), "{said:?}");
+    assert!(said[1].contains("`key` is not an option it takes"), "{said:?}");
+}
+
+#[test]
 fn a_canvas_call_that_cannot_be_carried_out_raises_before_anything_is_asked() {
     let mut bench = Bench::running(
         "local function raised(f, ...) local ok, problem = pcall(f, ...) return tostring(problem) end

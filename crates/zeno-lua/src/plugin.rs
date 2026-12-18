@@ -1506,6 +1506,19 @@ fn canvas_open(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
     })
 }
 
+fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    Ok(Intent::Send {
+        pane,
+        text: opts.string("text")?.unwrap_or_default(),
+        keys: opts.strings("keys")?,
+        enter: opts.flag("enter")?,
+        append: opts.flag("append")?,
+        confirm: opts.flag("confirm")?,
+        force: opts.flag("force")?,
+        guards: opts.guards(now_ms)?,
+    })
+}
+
 fn intent_from(
     name: &str,
     pane: Option<String>,
@@ -1542,6 +1555,7 @@ fn intent_from(
             },
             guards: opts.guards(now_ms)?,
         },
+        "send" => send_intent(needs_pane(pane)?, opts, now_ms)?,
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,
