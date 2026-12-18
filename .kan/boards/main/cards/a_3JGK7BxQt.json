@@ -5,28 +5,35 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3JGK7brWI",
       "body": "2026-12-17 re-triage: promoted to agent-approved (defect/upkeep fix, no public interface change; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797555994799
+    },
+    {
+      "id": "c_3JIHU7xgn",
+      "body": "Fixed in fb929fdc6 \u0026 9eeb69852: Follower holds config/plugins/manifests on an older daemon marked for handover and releases only if handover does not happen; local SetMachineLinks waits only while a local handoff is pending (client + older_daemon + unit tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797560659993
     }
   ],
   "created_at_millis": 1797555994645,
   "creator": "Alexander Terp",
   "description": "Two structural handover issues observed during 0.35.0 -\u003e 0.36.0 launch handover:\n1. Per-daemon setup is split between initial attach (attach_daemon_in / daemon_overlays::started) and reconnect (announce_bootstrap), so anything cleared on announce_stale that only initializes on attach breaks across upgrades and SSH reconnects.\n2. hand_over_later fully attaches to the older daemon first, pushing new-version manifests (causing daemon.detect.manifest_ignored warnings), starting package syncs that die mid-pipe, and opening streams before replacing the daemon a second later.\n\nFix: unify per-connection setup through one bootstrap hook (carrying connection metadata like daemon_identity in Welcome), complete pending local handovers before pushing new-version manifests, plugins, and syncs, and add a seam test covering overlays, pane actions, and tab order across a live handover -\u003e stale -\u003e bootstrap cycle.\n\nRaised from tooling feedback a_3J0jnWCMK (2026-12-17).",
   "id": "a_3JGK7BxQt",
-  "position": "b4O",
+  "position": "YvQ",
   "provenance": "agent-approved",
   "related": [
     "a_3JGJyeVFB"
   ],
   "title": "Unify attach/bootstrap lifecycle and avoid pushing new config before handover",
   "type": "enhancement",
-  "updated_at_millis": 1797555995046,
+  "updated_at_millis": 1797560660293,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797555994645}
+    {"field":"column","value":"backlog-hi","at":1797555994645},
+    {"field":"column","value":"review","at":1797560660293}
   ]
 }

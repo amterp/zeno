@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3JGJz6apc",
       "body": "2026-12-17 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797555989525
+    },
+    {
+      "id": "c_3JIHTKBDC",
+      "body": "Fixed in db52cd45d: daemon_overlays re-queries daemon identity on every new connection bootstrap (reusing PullTelemetry, no proto break) so pane-anchored overlays draw immediately after handover (seam regression test).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797560659503
     }
   ],
   "created_at_millis": 1797555989369,
   "creator": "Alexander Terp",
   "description": "After a local daemon handover on upgrade (or an SSH daemon disconnect/reconnect), window-anchored overlays render normally, but every pane-anchored overlay disappears with overlay.placed: because=gone, presentation=suspended.\n\nRoot cause: announce_stale calls overlays::detached(daemon), clearing overlays.identities for that daemon. When the follower reconnects, daemon_overlays::started does not run again, so overlays.identities is never repopulated and name_as_attached cannot rewrite the daemon identity to the attached daemon name.\n\nFix: re-populate daemon identity mapping on every bootstrap/reconnect (or carry daemon_identity in Welcome) and add a seam test exercising a pane-anchored overlay across handover/reconnect.\n\nRaised from tooling feedback a_3J0gUpnqu (2026-12-17).",
   "id": "a_3JGJyeVFB",
-  "position": "ZzV",
+  "position": "YvR",
   "provenance": "agent-approved",
   "title": "Pane-anchored overlays stay suspended after daemon handover or reconnect",
   "type": "bug",
-  "updated_at_millis": 1797555989525,
+  "updated_at_millis": 1797560659803,
   "history": [
-    {"field":"column","value":"next","at":1797555989369}
+    {"field":"column","value":"next","at":1797555989369},
+    {"field":"column","value":"review","at":1797560659803}
   ]
 }
