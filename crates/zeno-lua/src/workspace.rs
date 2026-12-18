@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mlua::{Lua, Table, Value};
@@ -13,6 +14,9 @@ pub struct Workspace {
     pub focused_window: Option<String>,
     pub focused_pane: Option<String>,
     pub displays: Vec<Display>,
+    /// How far each sized pane's text is from the configured size, in points. None where no
+    /// workspace is kept.
+    pub font_size_offsets: Option<BTreeMap<String, i32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -220,11 +224,24 @@ pub enum Change {
         pane: String,
         rect: Rect,
     },
+    PaneSetFontSize {
+        pane: String,
+        size: FontSize,
+    },
     /// Several changes the workstation applies as one: checked whole before any takes effect,
     /// with the workspace's own state (frames, sidebars, focus, tab order) written once.
     Batch {
         changes: Vec<Change>,
     },
+}
+
+/// What a pane's text size becomes: points from the configured size, or one of
+/// [`FontSizeChange::READABLE`](zeno_core::composition::FontSizeChange::READABLE).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FontSize {
+    OffsetPoints(i32),
+    Step(String),
 }
 
 impl Change {
@@ -248,6 +265,7 @@ impl Change {
             Self::PaneMove { .. } => Verb::PaneMove,
             Self::PaneSetRect { .. } => Verb::PaneSetRect,
             Self::PaneResize { .. } => Verb::PaneResize,
+            Self::PaneSetFontSize { .. } => Verb::PaneSetFontSize,
             Self::Batch { .. } => Verb::WorkspaceBatch,
         }
     }
@@ -257,7 +275,8 @@ impl Change {
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
             | Self::PaneResize { pane, .. }
-            | Self::PaneSetRect { pane, .. } => Some(pane),
+            | Self::PaneSetRect { pane, .. }
+            | Self::PaneSetFontSize { pane, .. } => Some(pane),
             _ => None,
         }
     }
@@ -289,7 +308,8 @@ impl Change {
             Self::PaneFocus { pane }
             | Self::PaneMove { pane, .. }
             | Self::PaneResize { pane, .. }
-            | Self::PaneSetRect { pane, .. } => pane.clone(),
+            | Self::PaneSetRect { pane, .. }
+            | Self::PaneSetFontSize { pane, .. } => pane.clone(),
             // Each change's verb with its target, so that one operation name used for two
             // different batches is two different works.
             Self::Batch { changes } => changes
@@ -396,6 +416,17 @@ pub(crate) fn register(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Re
                 })
             });
             to_lua(lua, pane)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "pane_font_size",
+        located(lua, move |_, id: String| {
+            let world = this.world();
+            let live = world.panes.iter().any(|pane| pane.record.pane == id);
+            let sizes = world.workspace.font_size_offsets.as_ref().filter(|_| live);
+            Ok(sizes.map(|sizes| sizes.get(&id).copied().unwrap_or(0)))
         })?,
     )?;
 

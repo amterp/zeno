@@ -1,6 +1,8 @@
 //! The verbs under `zeno.pane` and `zeno.canvas`: each reaches the host as its intent, under the operation and
 //! the guards every verb takes.
 
+use std::collections::BTreeMap;
+
 use zeno_lua::host::{
     Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead, CanvasScreenshot,
     Guards, Intent, Side,
@@ -843,6 +845,7 @@ end)
         focused_window: Some("window-1".into()),
         focused_pane: Some(wf_front.id),
         displays: Vec::new(),
+        ..Workspace::default()
     };
 
     let result = bench
@@ -1338,7 +1341,6 @@ fn a_malformed_batch_raises_without_submitting_anything() {
     assert!(said[8].contains("no gaps"), "{said:?}");
     assert!(asked(&bench).is_empty());
 }
-
 #[test]
 fn a_pane_read_past_the_plugins_memory_gives_a_reason_and_leaves_it_running() {
     let mut bench = Bench::running(
@@ -1354,4 +1356,47 @@ fn a_pane_read_past_the_plugins_memory_gives_a_reason_and_leaves_it_running() {
     bench.host.recorded().pane_rows.insert(otter.id, text);
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
     assert_eq!(outcome.stdout.trim(), "nil|cannot|last", "{outcome:?}");
+}
+
+#[test]
+fn a_pane_is_sized_by_points_or_by_a_step_and_anything_else_raises() {
+    use zeno_lua::workspace::{Change, FontSize};
+
+    let mut bench = Bench::running(
+        r"
+zeno.action('size', {title = 'Size'}, function()
+  for _, size in ipairs({3, -900, 'larger'}) do zeno.pane.set_font_size('id-otter', size) end
+  for _, bad in ipairs({1.5, 'bigger', true}) do
+    print(pcall(zeno.pane.set_font_size, 'id-otter', bad))
+  end
+  print(pcall(zeno.pane.set_font_size, 'id-otter'))
+  print(zeno.pane.font_size('id-otter'), zeno.pane.font_size('nobody'))
+end)",
+    );
+    bench.pane("otter");
+    let run = |bench: &mut Bench| {
+        let before = bench.printed().len();
+        let went = bench.runtime.run_action("subject.size", &Call::from(Caller::Cli));
+        assert_eq!(went.exit, 0, "{went:?}");
+        bench.printed()[before..].join("\n")
+    };
+    let without_a_workspace = run(&mut bench);
+    assert!(without_a_workspace.ends_with("nil\tnil"), "{without_a_workspace}");
+    let refusals = without_a_workspace.matches("a whole number of points").count();
+    assert_eq!(refusals, 4, "{without_a_workspace}");
+    let sizes: Vec<_> = asked(&bench)
+        .into_iter()
+        .map(|intent| match intent {
+            Intent::Workspace { change: Change::PaneSetFontSize { pane, size }, .. } => {
+                assert_eq!(pane, "id-otter");
+                size
+            }
+            other => panic!("not a size: {other:?}"),
+        })
+        .collect();
+    let points = FontSize::OffsetPoints;
+    assert_eq!(sizes, [points(3), points(-64), FontSize::Step("larger".into())]);
+
+    bench.host.recorded().world.workspace.font_size_offsets = Some(BTreeMap::new());
+    assert!(run(&mut bench).ends_with("0\tnil"));
 }

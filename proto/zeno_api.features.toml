@@ -266,3 +266,8 @@ entry = "pane.new.ratio"
 field = "zeno.api.WorkspaceRequest.Change.tab_hide"
 minor = 15
 entry = "workspace.change.tab_hide"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.pane_set_font_size"
+minor = 15
+entry = "workspace.change.pane_set_font_size"

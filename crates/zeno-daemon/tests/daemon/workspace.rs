@@ -2890,3 +2890,67 @@ fn a_batch_hides_a_tab_and_refuses_later_changes_to_it() {
     assert!(!now.windows[0].presentation.as_ref().unwrap().sidebar);
     assert_eq!(hidden_tabs(&mut control), ["one"]);
 }
+
+#[test]
+fn a_pane_is_sized_by_points_and_by_steps_on_either_machine() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "pane-of-two");
+    let mut sized = |pane: &str, size: &str, operation: &str| {
+        let call = format!(
+            "zeno.pane.set_font_size('{pane}', {size}, {{ operation = '{operation}', await = true }})"
+        );
+        let went = ended(&mut control, &call);
+        (went, eval(&mut control, &format!("return zeno.pane.font_size('{pane}') or 'none'")))
+    };
+    let done = serde_json::json!(["done", "", false]);
+    let already = serde_json::json!(["done", "", true]);
+
+    assert_eq!(sized("pane-of-one", "5", "five"), (done.clone(), 5.into()));
+    assert_eq!(sized("pane-of-one", "5", "five-again"), (already, 5.into()));
+    assert_eq!(sized("pane-of-one", "'smaller'", "smaller"), (done.clone(), 4.into()));
+    assert_eq!(sized("pane-of-one", "-500", "far-down"), (done.clone(), (-64).into()));
+    assert_eq!(sized("pane-of-two", "'larger'", "larger"), (done.clone(), 1.into()));
+    assert_eq!(sized("pane-of-one", "'reset'", "reset"), (done.clone(), 0.into()));
+    assert_eq!(sized("nobody", "2", "nobody").0[1], "no_pane");
+    assert_eq!(eval(&mut control, "return zeno.pane.font_size('nobody') == nil"), true);
+
+    let from_there =
+        "zeno.pane.set_font_size('pane-of-two', 9, { operation = 'there', await = true })";
+    assert_eq!(ended(&mut far, from_there), done);
+    let held = get(&mut control).font_sizes;
+    assert_eq!(
+        held,
+        [wire::FontSize { daemon: "far".into(), pane: "pane-of-two".into(), offset_points: 9 }]
+    );
+    assert_eq!(eval(&mut far, "return zeno.pane.font_size('pane-of-two') == nil"), true);
+
+    let batched = batch(
+        &mut control,
+        "batched",
+        "{ { 'pane.set_font_size', 'pane-of-one', size = 3 },
+           { 'pane.set_font_size', 'pane-of-two', size = 'reset' } }",
+    );
+    assert_eq!(batched["outcome"], "done", "{batched}");
+    let held = get(&mut control).font_sizes;
+    assert_eq!(held.iter().map(|size| size.offset_points).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn a_font_size_request_naming_no_size_is_refused() {
+    use api::workspace_request::{PaneSetFontSize, change::Request as Verb, pane_set_font_size};
+
+    let (daemon, mut control) = a_window_with_two_tiles();
+    let before = get(&mut control);
+    for (operation, size) in
+        [("none", None), ("bigger", Some(pane_set_font_size::Size::Step("bigger".into())))]
+    {
+        let asked = Verb::PaneSetFontSize(PaneSetFontSize { pane: "pane-of-one".into(), size });
+        let refused = workspace_verb(&mut daemon.api(), operation, asked);
+        assert_eq!(refused.outcome(), api::Outcome::Refused);
+        assert!(refused.answer.reason.contains("larger, smaller, reset"), "{:?}", refused.answer);
+    }
+    assert_eq!(get(&mut control), before);
+}

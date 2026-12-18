@@ -2,7 +2,7 @@ use zeno_api::workspace_request as api;
 use zeno_api::workspace_snapshot as api_ws;
 use zeno_daemon_proto::FloatingBounds;
 use zeno_daemon_proto::workspace_verb as peer;
-use zeno_lua::workspace::{Change, Rect};
+use zeno_lua::workspace::{Change, FontSize, Rect};
 
 fn rect_from_api(bounds: api_ws::Bounds) -> Rect {
     Rect {
@@ -39,6 +39,11 @@ fn missing_rect() -> Rect {
         width_fraction: f64::NAN,
         height_fraction: f64::NAN,
     }
+}
+
+/// A size a request left out, which validation refuses.
+fn missing_size() -> FontSize {
+    FontSize::Step(String::new())
 }
 
 pub(crate) fn from_api(request: api::change::Request) -> Change {
@@ -108,6 +113,15 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
                 by_fraction: by_fraction.map(f64::from),
                 equalize,
             }
+        }
+        Request::PaneSetFontSize(api::PaneSetFontSize { pane, size }) => {
+            let size = size.map_or_else(missing_size, |size| match size {
+                api::pane_set_font_size::Size::OffsetPoints(offset) => {
+                    FontSize::OffsetPoints(offset)
+                }
+                api::pane_set_font_size::Size::Step(step) => FontSize::Step(step),
+            });
+            Change::PaneSetFontSize { pane, size }
         }
     }
 }
@@ -179,6 +193,15 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
                 by_fraction: by_fraction.map(f64::from),
                 equalize,
             }
+        }
+        Request::PaneSetFontSize(peer::PaneSetFontSize { pane, size }) => {
+            let size = size.map_or_else(missing_size, |size| match size {
+                peer::pane_set_font_size::Size::OffsetPoints(offset) => {
+                    FontSize::OffsetPoints(offset)
+                }
+                peer::pane_set_font_size::Size::Step(step) => FontSize::Step(step),
+            });
+            Change::PaneSetFontSize { pane, size }
         }
         Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points }) => {
             Change::WindowSetSidebar { window, shown, width_points }
@@ -263,6 +286,15 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
         Change::PaneSetRect { pane, rect } => {
             Request::PaneSetRect(peer::PaneSetRect { pane, rect: Some(rect_to_wire(rect)) })
         }
+        Change::PaneSetFontSize { pane, size } => {
+            let size = match size {
+                FontSize::OffsetPoints(offset) => {
+                    peer::pane_set_font_size::Size::OffsetPoints(offset)
+                }
+                FontSize::Step(step) => peer::pane_set_font_size::Size::Step(step),
+            };
+            Request::PaneSetFontSize(peer::PaneSetFontSize { pane, size: Some(size) })
+        }
         Change::WindowSetSidebar { window, shown, width_points } => {
             Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points })
         }
@@ -285,6 +317,8 @@ mod tests {
             changes: vec![
                 Change::TabZoom { tab: "one".into(), panes: vec!["a".into()] },
                 Change::TabHide { tab: "two".into() },
+                Change::PaneSetFontSize { pane: "a".into(), size: FontSize::OffsetPoints(-3) },
+                Change::PaneSetFontSize { pane: "a".into(), size: FontSize::Step("reset".into()) },
                 Change::WindowSetSidebar {
                     window: "window-1".into(),
                     shown: false,

@@ -9,11 +9,11 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use zeno_core::composition::{DaemonId, SavedTab, WindowName};
+use zeno_core::composition::{DaemonId, FontSizeChange, SavedTab, WindowName};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_daemon_proto::{self as proto, TabPartReply, TabPartRequest, tab_part_request::Request};
 use zeno_lua::host::{Guards, Intent, NewPlacement};
-use zeno_lua::workspace::Change;
+use zeno_lua::workspace::{Change, FontSize};
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::{
@@ -335,6 +335,18 @@ fn validate(change: &Change) -> Result<(), Ending> {
         Change::PaneResize { pane, direction, by_fraction, equalize } => {
             named("pane", pane)?;
             layout::validate_resize(direction.as_deref(), *by_fraction, equalize.as_deref())?;
+        }
+        Change::PaneSetFontSize { pane, size } => {
+            named("pane", pane)?;
+            if let FontSize::Step(step) = size
+                && FontSizeChange::parse(step).is_none()
+            {
+                let steps = FontSizeChange::READABLE.join(", ");
+                return Err(refused(
+                    Reason::Invalid,
+                    format!("a text size is an offset in points, or one of {steps}"),
+                ));
+            }
         }
         Change::PaneFocus { pane } => named("pane", pane)?,
         Change::TabReorder { tab, window, before, after, .. } => {

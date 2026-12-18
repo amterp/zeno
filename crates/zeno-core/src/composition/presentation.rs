@@ -22,7 +22,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::composition::record::PaneKey;
+use crate::composition::record::{DaemonId, PaneKey};
 use crate::mirror::backend::TabId;
 
 /// A rectangle in whatever coordinates the platform draws windows in.
@@ -329,6 +329,31 @@ impl FontSizes {
         self.set(pane, self.offset(from));
     }
 
+    /// These sizes with every change made from `base` to `ours`, for two sides that each sized
+    /// panes since they last agreed on `base`. A pane both sized takes ours.
+    #[must_use]
+    pub fn with_changes(&self, base: &FontSizes, ours: &FontSizes) -> FontSizes {
+        let mut merged = self.clone();
+        for pane in base.offsets.keys().chain(ours.offsets.keys()) {
+            if base.offset(pane) != ours.offset(pane) {
+                merged.set(pane, ours.offset(pane));
+            }
+        }
+        merged
+    }
+
+    /// Moves the sizes of one daemon's panes to the name it has now. A pane sized under both
+    /// keeps the size under the new name.
+    pub fn rename_daemon(&mut self, was: &DaemonId, now: &DaemonId) {
+        for (pane, offset) in std::mem::take(&mut self.offsets) {
+            if &pane.daemon == was {
+                self.offsets.entry(PaneKey::new(now, &pane.pane)).or_insert(offset);
+            } else {
+                self.offsets.insert(pane, offset);
+            }
+        }
+    }
+
     /// Forgets every pane a caller no longer vouches for.
     ///
     /// Kept rather than dropped for a daemon that is not answering, on the same terms as a
@@ -398,6 +423,31 @@ mod tests {
 
     fn pane(name: &str) -> PaneKey {
         PaneKey::new(&DaemonId::new("local"), &PaneId::new(name))
+    }
+
+    #[test]
+    fn sizes_changed_on_two_sides_merge_and_a_pane_both_changed_takes_ours() {
+        let sizes = |entries: &[(&str, i32)]| -> FontSizes {
+            entries.iter().map(|(name, offset)| (pane(name), *offset)).collect()
+        };
+        let base = sizes(&[("kept", 1), ("reset-here", 2), ("reset-there", 3), ("both", 4)]);
+        let ours = sizes(&[("kept", 1), ("reset-there", 3), ("both", 5), ("new-here", 6)]);
+        let theirs = sizes(&[("kept", 1), ("reset-here", 2), ("both", 7), ("new-there", 8)]);
+        let merged = sizes(&[("kept", 1), ("both", 5), ("new-here", 6), ("new-there", 8)]);
+        assert_eq!(theirs.with_changes(&base, &ours), merged);
+    }
+
+    #[test]
+    fn a_renamed_daemon_takes_its_sizes_and_keeps_the_one_under_its_new_name() {
+        let laptop = DaemonId::new("laptop");
+        let under_laptop = |name: &str| PaneKey::new(&laptop, &PaneId::new(name));
+        let mut sizes: FontSizes =
+            [(pane("moved"), 1), (pane("both"), 2), (under_laptop("both"), 3)]
+                .into_iter()
+                .collect();
+        sizes.rename_daemon(&DaemonId::new("local"), &laptop);
+        let expected = [(under_laptop("moved"), 1), (under_laptop("both"), 3)];
+        assert_eq!(sizes, expected.into_iter().collect());
     }
 
     #[test]

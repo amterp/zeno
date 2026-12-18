@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use zeno_core::composition::{DaemonId, SavedRegion, SavedTab, WindowName};
+use zeno_core::composition::{DaemonId, PaneKey, SavedRegion, SavedTab, WindowName};
 use zeno_core::equalize::Evenly;
 use zeno_core::intent::Side;
 use zeno_core::mirror::backend::{PaneId, TabId};
@@ -48,6 +48,11 @@ pub(super) fn perform(
             let source = pane.expect("resize names a pane");
             let (copies, layout) = resized(shared, state, id, &source, &how)?;
             write_trees(shared, &copies, &source.part.tab, &layout)
+        }
+        Change::PaneSetFontSize { pane: id, size } => {
+            let owner = pane.expect("set_font_size names a pane").owner;
+            let pane = PaneKey::new(&owner.id, &PaneId::new(id));
+            update(shared, |_, state| state.size_pane(&pane, size))
         }
         _ => unreachable!("focus and reorder use the workspace state"),
     }

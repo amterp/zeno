@@ -5605,6 +5605,8 @@ message WorkspaceVerb {
     PaneResize pane_resize = 27;
     // Since 1.28. Hides every machine's part of the tab and takes it out of its window.
     TabTarget tab_hide = 30;
+    // Since 1.28. Sizes one pane's text.
+    PaneSetFontSize pane_set_font_size = 31;
   }
 
   message TabNew {
@@ -5682,6 +5684,15 @@ message WorkspaceVerb {
     optional string equalize = 4;
   }
 
+  message PaneSetFontSize {
+    string pane = 1;
+    oneof size {
+      // Whole points from the configured size, held to 64 either way.
+      sint32 offset_points = 2;
+      // `larger`, `smaller` or `reset`.
+      string step = 3;
+    }
+  }
   message WindowNew {
     optional string tab = 1;
     optional string machine = 2;

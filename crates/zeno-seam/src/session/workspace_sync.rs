@@ -33,8 +33,8 @@ use zeno_core::composition::workspace::{
     placement,
 };
 use zeno_core::composition::{
-    Composition, DaemonId, Endpoint, Frame, HeldWindow, PaneKey, Presentation, Saved, SavedTab,
-    WindowName,
+    Composition, DaemonId, Endpoint, FontSizes, Frame, HeldWindow, PaneKey, Presentation, Saved,
+    SavedTab, WindowName,
 };
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
@@ -130,6 +130,9 @@ pub(super) struct Sync {
     /// Each open window's part of what the windows share.
     parts: BTreeMap<WindowName, WorkspaceShared>,
     shared_sent: Option<WorkspaceShared>,
+    /// The text sizes the windows and the daemon last both held. A pane whose size here differs
+    /// from this one was sized here since, and any other takes the daemon's.
+    sizes_agreed: FontSizes,
     /// The open windows the daemon's account has been applied to at least once. A window that
     /// opens between two settles sends nothing until it is one of these, so its arrangement
     /// file does not overwrite what the daemon holds for it.
@@ -165,6 +168,21 @@ pub(super) struct Sync {
 impl Sync {
     fn active(&self) -> bool {
         self.confirmed.is_some()
+    }
+
+    /// The daemon's text sizes with the changes made here since the two agreed.
+    fn merged_sizes(&self, ours: &FontSizes) -> FontSizes {
+        let theirs = self.confirmed.as_ref().map(|confirmed| &confirmed.shared.font_sizes);
+        theirs.map_or_else(|| ours.clone(), |theirs| theirs.with_changes(&self.sizes_agreed, ours))
+    }
+
+    /// Takes a size read from an arrangement file as one the daemon already had its say on, so
+    /// that a pane sized at the daemon while Zeno was not running keeps that size. A daemon
+    /// holding no window has had no say, and is told the file's.
+    pub(super) fn size_restored(&mut self, pane: &PaneKey, offset: i32) {
+        if self.confirmed.as_ref().is_some_and(|confirmed| !confirmed.windows.is_empty()) {
+            self.sizes_agreed.set(pane, offset);
+        }
     }
 }
 
@@ -542,15 +560,26 @@ enum Sent {
 }
 
 fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
-    let request = daemon_proto::WorkspaceRequest { base_rev: None, ask: Some(owed.ask()) };
-    let pending = {
+    let (pending, base_rev) = {
         let session = poison::lock(&SESSION, "session");
         if !current(&session, queue) {
             return Sent::Unanswered { connected: false };
         }
+        // What the windows share replaces what the daemon holds, a size set there included. It
+        // is sent against the workspace the sizes were merged with, and merged again when that
+        // one has moved on.
+        let (base_rev, ask) = match (owed, &session.workspace.confirmed) {
+            (Owed::Shared(shared), Some(confirmed)) => {
+                let font_sizes = session.workspace.merged_sizes(&session.font_sizes);
+                let shared = WorkspaceShared { font_sizes, ..shared.clone() };
+                (Some(confirmed.rev), wire::put_shared(&shared))
+            }
+            _ => (None, owed.ask()),
+        };
+        let request = daemon_proto::WorkspaceRequest { base_rev, ask: Some(ask) };
         let backend =
             session.workspace.daemon.as_ref().and_then(|daemon| session.backends.get(daemon));
-        backend.and_then(|backend| backend.follower.workspace(request))
+        (backend.and_then(|backend| backend.follower.workspace(request)), base_rev)
     };
     let answer = pending.and_then(|pending| pending.wait(patience(ANSWER_WITHIN)).ok());
     let mut session = poison::lock(&SESSION, "session");
@@ -577,8 +606,14 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         // one to ask. Dropping the request would undo the change at the next settle.
         return Sent::Unanswered { connected: true };
     }
+    let said = match answer.detail {
+        Some(daemon_proto::answer::Detail::Workspace(snapshot)) => Some(wire::read(snapshot)),
+        _ => None,
+    };
+    let moved_on =
+        !taken && base_rev.is_some_and(|base| said.as_ref().is_some_and(|said| said.rev != base));
     let mut refused_event = None;
-    if !taken {
+    if !taken && !moved_on {
         log::warn(
             "workspace.refused",
             fields! {
@@ -607,8 +642,7 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         }
         session.workspace.queue.settle_later();
     }
-    if let Some(daemon_proto::answer::Detail::Workspace(snapshot)) = answer.detail {
-        let workspace = wire::read(snapshot);
+    if let Some(workspace) = said {
         let sync = &mut session.workspace;
         // An event later than this answer may have been taken first, on the reader's thread.
         if sync.confirmed.as_ref().is_none_or(|confirmed| workspace.rev >= confirmed.rev) {
@@ -616,6 +650,9 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         }
     }
     drop(session);
+    if moved_on {
+        return Sent::Unanswered { connected: true };
+    }
     if let Some(event) = refused_event {
         ffi::emit(&event);
     }
@@ -638,6 +675,7 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
     // A Zeno with no record of holders lets its windows share every tab. The workspace puts
     // each tab in one window, so following it would take tabs out of windows that show them.
     let exclusive = session.holding.keeps_record();
+    let session = &mut *session;
     let sync = &mut session.workspace;
     if sync.daemon.is_none() && local && exclusive && said.is_some() {
         sync.daemon = Some(daemon.clone());
@@ -660,6 +698,12 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
     if first || connected || sync.confirmed.as_ref().is_some_and(|held| said.rev >= held.rev) {
         if first {
             sync.mirrored.clone_from(&said.windows);
+            if !said.windows.is_empty() {
+                sync.sizes_agreed.clone_from(&session.font_sizes);
+            }
+        } else if sync.confirmed.as_ref().is_some_and(|held| said.rev < held.rev) {
+            // A daemon that lost its latest state is told every size again.
+            sync.sizes_agreed = FontSizes::default();
         }
         sync.confirmed = Some(said);
     }
@@ -864,7 +908,7 @@ fn owe_differences(session: &mut Session, settling: bool) {
 }
 
 /// What the open windows share, each part once.
-fn shared(sync: &Sync, font_sizes: &zeno_core::composition::FontSizes) -> WorkspaceShared {
+fn shared(sync: &Sync, font_sizes: &FontSizes) -> WorkspaceShared {
     let mut shared =
         WorkspaceShared { font_sizes: font_sizes.clone(), ..WorkspaceShared::default() };
     let configured = poison::lock(&APPLIED_DAEMONS, "applied-daemons");
@@ -1028,9 +1072,10 @@ fn settle(queue: &Arc<Queue>) {
         let (changed, events) = arrange(&mut session);
         session.workspace.refusal_notified.clear();
         take_account(&mut session);
+        let sized = take_font_sizes(&mut session);
         owe_differences(&mut session, true);
         let asks = window_floats::settle(&mut session);
-        (changed, events, asks)
+        (changed || sized, events, asks)
     };
     window_floats::ask(asks);
     changed |= moved;
@@ -1041,6 +1086,21 @@ fn settle(queue: &Arc<Queue>) {
     for event in &events {
         ffi::emit(event);
     }
+}
+
+/// Gives each pane the text size the daemon holds for it, unless it was sized here since, and
+/// says whether any changed.
+fn take_font_sizes(session: &mut Session) -> bool {
+    let sync = &mut session.workspace;
+    let merged = sync.merged_sizes(&session.font_sizes);
+    let Some(confirmed) = &sync.confirmed else { return false };
+    sync.sizes_agreed.clone_from(&confirmed.shared.font_sizes);
+    if let Some(sent) = &mut sync.shared_sent {
+        sent.font_sizes.clone_from(&confirmed.shared.font_sizes);
+    }
+    let changed = merged != session.font_sizes;
+    session.font_sizes = merged;
+    changed
 }
 
 /// Owes the daemon whatever the windows hold that has not been saved yet, and says whether
@@ -1464,7 +1524,7 @@ pub(super) fn flush() {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use zeno_core::composition::{Daemon, FontSizes};
+    use zeno_core::composition::Daemon;
 
     use super::*;
 

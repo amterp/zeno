@@ -1003,7 +1003,7 @@ which link or workstation is missing.
 | Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`, `tab.hide` | Create, select, place, name, color, close or hide a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
-| Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, or resize a floating pane |
+| Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect`, `pane.set_font_size` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, resize a floating pane, or size a pane's text |
 | Batch | `workspace.batch` | Apply several of the verbs above as one try |
 
 These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the pane the request
@@ -1031,6 +1031,10 @@ workstation finds every machine holding part of the tab before it hides any, and
 is out of reach or too old to hide its part. A tab already hidden ends `done` with `already`.
 `pane.show` brings back the part on that pane's machine. In a batch, a later change naming the
 hidden tab or a pane in it refuses the batch.
+`pane.set_font_size`, since Lua API 0.10, takes whole points from the configured size, held to 64
+either way, or `larger`, `smaller` or `reset`. The workstation keeps each pane's size and an open
+window takes it. The app and a plugin can size different panes at once and both sizes stand; when
+both size one pane, the app's stands.
 `window.set_sidebar` shows or hides a window's sidebar, and with `width_points` sets its width,
 held to 140 to 480 points. The window record reads both back as `sidebar` and
 `sidebar_width_points`.

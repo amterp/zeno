@@ -501,6 +501,8 @@ message WorkspaceRequest {
       // Since 0.15. Hides every machine's part of the tab and takes it out of its window, its
       // panes still running. Showing one of its panes brings the tab back.
       TabTarget tab_hide = 30;
+      // Since 0.15. Sizes one pane's text, which WorkspaceSnapshot.font_sizes reads back.
+      PaneSetFontSize pane_set_font_size = 31;
     }
   }
 
@@ -589,6 +591,15 @@ message WorkspaceRequest {
     optional string equalize = 4;
   }
 
+  message PaneSetFontSize {
+    string pane = 1;
+    oneof size {
+      // Whole points from the configured size, held to 64 either way.
+      sint32 offset_points = 2;
+      // "larger", "smaller" or "reset".
+      string step = 3;
+    }
+  }
   message WindowNew {
     optional string tab = 1;
     optional string machine = 2;

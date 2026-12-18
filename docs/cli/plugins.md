@@ -448,6 +448,7 @@ pane as a record, an id or a callsign:
 | `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, onto another pane, or into a tab of its own, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `onto`, `new_tab`, `name`, `floating`, `scope`, `rect`, `minimized` |
 | `zeno.pane.resize(pane, {...})` | Moves a tiled pane's divider, or evens out its tab, row or column, as `zeno pane resize` does. | `direction`, `by`, `equalize` |
 | `zeno.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |
+| `zeno.pane.set_font_size(pane, size, {...})` | Sizes a pane's text: whole points from the configured size, or `"larger"`, `"smaller"` or `"reset"`. `zeno.pane.font_size(pane)` reads it back. | |
 | `zeno.pane.focus(pane, {...})` | Focuses a pane, its tab, and its window, restoring and raising it when floating. | |
 | `zeno.pane.rename(pane, name, {...})` | Names the pane, or takes its name away with nil. | |
 | `zeno.pane.color(pane, color, {...})` | Colors it with a terminal hue or `#rrggbb`, or takes its color away with nil. | |

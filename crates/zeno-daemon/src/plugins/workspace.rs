@@ -46,6 +46,13 @@ pub(crate) fn project(
         focused_window: focused_window(snapshot).map(|window| window.window_id.clone()),
         focused_pane: focused_pane(snapshot).map(|focus| focus.pane.to_string()),
         displays: snapshot.displays.iter().map(display).collect(),
+        font_size_offsets: Some(
+            snapshot
+                .font_sizes
+                .iter()
+                .map(|size| (size.pane.clone(), size.offset_points))
+                .collect(),
+        ),
     }
 }
 

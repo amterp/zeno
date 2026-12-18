@@ -202,6 +202,14 @@ end
 
 local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
 
+-- The id of a pane given as a record, an id or a callsign.
+local function pane_id(reference, what)
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return named and named.pane or id
+end
+
 -- A verb on a pane given as a record, an id or a callsign. `set` puts the verb's own arguments
 -- among its options.
 local function on_pane(name, reference, opts, set)
@@ -234,6 +242,10 @@ local pane_verbs = setmetatable_({
   resize = function(reference, opts) return on_pane("pane.resize", reference, opts) end,
   set_rect = function(reference, rect, opts)
     return on_pane("pane.set_rect", reference, opts, function(given) given.rect = rect end)
+  end,
+  font_size = function(reference) return raw.pane_font_size(pane_id(reference, "zeno.pane.font_size")) end,
+  set_font_size = function(reference, size, opts)
+    return on_pane("pane.set_font_size", reference, opts, function(given) given.size = size end)
   end,
   rename = function(reference, name, opts)
     return on_pane("rename", reference, opts, function(given) given.name = name end)

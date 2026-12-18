@@ -195,7 +195,9 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                     floating(state, pane, &target).map_err(failed)?;
                 }
             }
-            Change::PaneFocus { pane } | Change::PaneMove { pane, .. } => {
+            Change::PaneFocus { pane }
+            | Change::PaneMove { pane, .. }
+            | Change::PaneSetFontSize { pane, .. } => {
                 pane_target(shared, state, pane).map_err(failed)?;
                 if let Change::PaneMove { onto: Some(onto), .. } = change {
                     let anchor = pane_target(shared, state, onto).map_err(failed)?;
@@ -255,7 +257,8 @@ impl Hidden {
             }
             Change::PaneFocus { pane }
             | Change::PaneSetRect { pane, .. }
-            | Change::PaneResize { pane, .. } => (Vec::new(), std::slice::from_ref(pane)),
+            | Change::PaneResize { pane, .. }
+            | Change::PaneSetFontSize { pane, .. } => (Vec::new(), std::slice::from_ref(pane)),
             _ => return Ok(()),
         };
         if let Some(tab) = tabs.into_iter().find(|tab| self.tabs.contains(*tab)) {

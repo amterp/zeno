@@ -1888,6 +1888,7 @@ fn workspace_change(
             rect: serde_json::from_value(opts.take("rect").unwrap_or(Json::Null))
                 .map_err(|error| wrong(format!("{what}: invalid rect ({error})")))?,
         },
+        "pane.set_font_size" => Change::PaneSetFontSize { pane: target()?, size: font_size(opts)? },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     })
 }
@@ -1940,6 +1941,30 @@ fn pane_resize(pane: String, opts: &mut Opts) -> mlua::Result<crate::workspace::
     Ok(crate::workspace::Change::PaneResize { pane, direction, by_fraction, equalize })
 }
 
+fn font_size(opts: &mut Opts) -> mlua::Result<crate::workspace::FontSize> {
+    use crate::workspace::FontSize;
+    use zeno_core::composition::{FontSizeChange, FontSizes};
+    let size = opts.take("size").unwrap_or(Json::Null);
+    match &size {
+        Json::String(step) if FontSizeChange::parse(step).is_some() => {
+            return Ok(FontSize::Step(step.clone()));
+        }
+        _ => {}
+    }
+    let offset = size
+        .as_i64()
+        .map(|offset| offset.clamp(i64::from(-FontSizes::LIMIT), i64::from(FontSizes::LIMIT)));
+    offset.and_then(|offset| i32::try_from(offset).ok()).map(FontSize::OffsetPoints).ok_or_else(
+        || {
+            wrong(format!(
+                "{}: the size is a whole number of points from the configured size, or {}, and is \
+                 {size}",
+                opts.what,
+                FontSizeChange::READABLE.join(", ")
+            ))
+        },
+    )
+}
 fn sidebar_width(opts: &mut Opts) -> mlua::Result<Option<f64>> {
     let Some(width) = opts.take("width_points") else { return Ok(None) };
     width.as_f64().filter(|width| width.is_finite() && *width > 0.0).map(Some).ok_or_else(|| {
@@ -1968,6 +1993,7 @@ const BATCHABLE: &[&str] = &[
     "pane.move",
     "pane.resize",
     "pane.set_rect",
+    "pane.set_font_size",
 ];
 
 fn workspace_batch(opts: &mut Opts) -> mlua::Result<crate::workspace::Change> {

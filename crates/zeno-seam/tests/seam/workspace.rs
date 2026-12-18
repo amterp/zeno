@@ -4,15 +4,17 @@
 //! side over a second connection of its own, which is also how a change is made at the daemon
 //! by something that is not this window.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use prost::Message;
 use zeno::proto::{
-    CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadWindow,
-    ReportDisplays, Request, Response, RunAction, SetWindowFrame, SplitPane, Startup, WindowFrame,
-    WindowFrameChanged, WindowRect, event, report_displays, request, response,
+    AdjustFontSize, CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow,
+    Quitting, ReadWindow, ReportDisplays, Request, Response, RunAction, SetWindowFrame, SplitPane,
+    Startup, WindowFrame, WindowFrameChanged, WindowRect, event, report_displays, request,
+    response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::workspace_request::{self as ask, Ask};
@@ -1453,6 +1455,99 @@ fn a_window_whose_only_tab_the_daemon_hides_opens_a_fresh_one() {
     );
     let settled = quiet(&mut control);
     assert_eq!(tabs_of(&settled, "window-1"), listed("window-1"));
+}
+
+fn size_at_the_daemon(daemon: &Daemon, pane: &str, offset_points: i32) {
+    use zeno_api::{self as api, workspace_request as wire};
+
+    let size = Some(wire::pane_set_font_size::Size::OffsetPoints(offset_points));
+    let asked = wire::PaneSetFontSize { pane: pane.into(), size };
+    let sized = daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(wire::Request::Change(wire::Change {
+            guards: None,
+            request: Some(wire::change::Request::PaneSetFontSize(asked)),
+        })),
+    }));
+    assert_eq!(sized.outcome(), api::Outcome::Done, "{:?}", sized.answer);
+}
+
+/// The size of each pane in the window's published view, and of each sized pane at the daemon.
+fn sizes(window: &str, control: &mut Control) -> (BTreeMap<String, i32>, BTreeMap<String, i32>) {
+    let view = last_view(window);
+    let shown = view.iter().flat_map(|view| crate::view::panes(view));
+    let shown = shown.map(|pane| (pane.pane_id.clone(), pane.font_size_offset)).collect();
+    let held = get(control).font_sizes;
+    (shown, held.into_iter().map(|size| (size.pane, size.offset_points)).collect())
+}
+
+fn press_larger(window: &str) {
+    let larger = AdjustFontSize { change: "larger".into() };
+    assert_ok(&answer(&in_window(window, request::Payload::AdjustFontSize(larger))));
+}
+
+#[test]
+fn a_size_set_at_the_daemon_shows_and_outlives_a_chord_pressed_at_the_same_moment() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        use daemon_proto::{Request, request::Service, session_request::Request as Session};
+        matches!(request, Request { service: Some(Service::Session(session)), .. }
+            if matches!(&session.request, Some(Session::Workspace(asked))
+                if matches!(&asked.ask, Some(Ask::PutShared(shared))
+                    if shared.font_sizes.iter().any(|size| size.offset_points == 1))))
+    });
+    let tab = one_window(&daemon, &relay.zeno_config());
+    let mut control = daemon.connect();
+    until_open_window(&mut control, "window-1", &tab);
+    let first = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    let split = SplitPane { side: "right".into(), take_focus: true, ..SplitPane::default() };
+    assert_ok(&answer(&in_window("window-1", request::Payload::SplitPane(split))));
+    let second = until_some("the split's pane to have the keyboard", || {
+        keyboard_in("window-1").filter(|pane| pane != &first)
+    });
+    quiet(&mut control);
+
+    size_at_the_daemon(&daemon, &first, 4);
+    let expected = BTreeMap::from([(first.clone(), 4), (second.clone(), 0)]);
+    until("the window to show it", || sizes("window-1", &mut control).0 == expected, String::new);
+
+    // The app's request to record the chord is on its way when the daemon sizes the other pane.
+    press_larger("window-1");
+    until("the chord's size to be sent", || gate.held() > 0, String::new);
+    size_at_the_daemon(&daemon, &first, 7);
+    gate.release_all();
+    let expected = BTreeMap::from([(first, 7), (second, 1)]);
+    until(
+        "both sizes to hold in the window and at the daemon",
+        || sizes("window-1", &mut control) == (expected.clone(), expected.clone()),
+        || format!("{expected:?}"),
+    );
+}
+
+#[test]
+fn a_size_set_while_zeno_was_not_running_beats_the_one_in_the_windows_file() {
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config();
+    let tab = one_window(&daemon, &config);
+    let mut control = daemon.connect();
+    until_open_window(&mut control, "window-1", &tab);
+    let pane = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    press_larger("window-1");
+    until("the daemon to hold it", || get(&mut control).font_sizes.len() == 1, String::new);
+    quiet(&mut control);
+    zeno::testing::flush_arrangements();
+    drop(turn);
+
+    let _turn = quiet_session();
+    size_at_the_daemon(&daemon, &pane, 6);
+    one_window(&daemon, &config);
+    let expected = BTreeMap::from([(pane, 6)]);
+    until(
+        "the relaunched window to show the daemon's size",
+        || sizes("window-1", &mut control) == (expected.clone(), expected.clone()),
+        || format!("{expected:?}"),
+    );
 }
 
 #[test]

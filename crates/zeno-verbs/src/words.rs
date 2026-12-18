@@ -81,6 +81,7 @@ words! {
         PaneMove => "pane.move",
         PaneSetRect => "pane.set_rect",
         PaneResize => "pane.resize",
+        PaneSetFontSize => "pane.set_font_size",
         WindowNew => "window.new",
         WindowClose => "window.close",
         WindowFocus => "window.focus",

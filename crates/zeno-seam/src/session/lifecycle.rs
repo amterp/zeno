@@ -523,6 +523,7 @@ pub(super) fn restore_font_sizes(window: WindowId) {
     for (pane, offset) in saved.font_sizes.entries() {
         if !session.font_sizes.entries().any(|(sized, _)| sized == pane) {
             session.font_sizes.set(pane, offset);
+            session.workspace.size_restored(pane, offset);
         }
     }
 }

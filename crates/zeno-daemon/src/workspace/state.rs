@@ -11,10 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use zeno_core::composition::{
-    Daemon, DaemonId, Endpoint, FontSizes, Frame, Presentation, SavedTab, WindowName,
+    Daemon, DaemonId, Endpoint, FontSizeChange, FontSizes, Frame, PaneKey, Presentation, SavedTab,
+    WindowName,
 };
 use zeno_core::floating::StackPosition;
 use zeno_core::mirror::backend::{PaneId, TabId};
+use zeno_lua::workspace::FontSize;
 
 /// What a daemon calls itself until the windows say what they call it.
 const UNNAMED: &str = "local";
@@ -301,6 +303,7 @@ impl Parts {
     /// or tab both have: of two floats the newer, and of two regions the one under `now`, on
     /// the pane whichever of them has the keyboard is on.
     fn rename_daemon(&mut self, was: &DaemonId, now: &DaemonId) {
+        self.font_sizes.rename_daemon(was, now);
         for tab in self.windows.iter_mut().flat_map(|record| &mut record.tabs) {
             let Some(old) = tab.regions.iter().position(|region| &region.daemon == was) else {
                 continue;
@@ -1245,6 +1248,23 @@ impl WorkspaceState {
         })
     }
 
+    /// Sizes one pane's text.
+    pub(crate) fn size_pane(&mut self, pane: &PaneKey, size: &FontSize) -> Result<bool, Refused> {
+        self.change(|parts| {
+            match size {
+                FontSize::OffsetPoints(offset) => {
+                    parts.font_sizes.set(pane, *offset);
+                }
+                FontSize::Step(step) => {
+                    if let Some(change) = FontSizeChange::parse(step) {
+                        parts.font_sizes.adjust(pane, change);
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Replaces the screens the shell last reported.
     pub(crate) fn set_displays(&mut self, displays: Vec<DisplayInfo>) -> Result<bool, Refused> {
         self.change(|parts| {
@@ -1354,7 +1374,7 @@ fn check_displays(displays: &[DisplayInfo]) -> Result<(), Refused> {
 
 #[cfg(test)]
 mod tests {
-    use zeno_core::composition::{PaneKey, SavedRegion};
+    use zeno_core::composition::SavedRegion;
 
     use super::*;
 

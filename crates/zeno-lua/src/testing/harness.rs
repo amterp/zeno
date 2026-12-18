@@ -1273,10 +1273,11 @@ impl Harness {
 
     pub fn workspace(&mut self, given: &JsonMap) -> Result<(), String> {
         for key in given.keys() {
-            if !["windows", "focused_window", "focused_pane"].contains(&key.as_str()) {
+            if !["windows", "focused_window", "focused_pane", "font_sizes"].contains(&key.as_str())
+            {
                 return Err(format!(
-                    "t.workspace: `{key}` is not a field. The fields are windows, focused_window \
-                     and focused_pane"
+                    "t.workspace: `{key}` is not a field. The fields are windows, focused_window, \
+                     focused_pane and font_sizes"
                 ));
             }
         }
@@ -1297,7 +1298,24 @@ impl Harness {
             }
             Some(_) => return Err("t.workspace: `focused_pane` must be a pane or t.null".into()),
         };
+        let font_sizes_update = match given.get("font_sizes") {
+            None => None,
+            Some(Json::Object(sizes)) => {
+                let mut offsets = std::collections::BTreeMap::new();
+                for (reference, offset) in sizes {
+                    let pane = self.pane_id(reference).map_err(|e| format!("t.workspace: {e}"))?;
+                    let offset = offset.as_i64().and_then(|offset| i32::try_from(offset).ok());
+                    let offset = offset.ok_or("t.workspace: a font size is a whole number")?;
+                    offsets.insert(pane, offset);
+                }
+                Some(offsets)
+            }
+            Some(_) => return Err("t.workspace: `font_sizes` must be a table by pane".into()),
+        };
         let mut recorded = self.host.recorded();
+        if let Some(offsets) = font_sizes_update {
+            recorded.world.workspace.font_size_offsets = Some(offsets);
+        }
         if let Some(windows) = windows_update {
             recorded.world.workspace.windows = windows;
         }
