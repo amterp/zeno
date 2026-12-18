@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "let-t-finish-end-an",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797605779267,
+  "creator": "Alexander Terp",
+  "description": "In crates/zeno-lua/src/testing, t.finish currently cannot end a verb intent with already = true, which prevents offline plugin tests from exercising already-at-limit branches such as Tour Step 7 resize.",
+  "id": "a_3JbDEtPvb",
+  "position": "b6s",
+  "provenance": "ai-proposed",
+  "title": "Let t.finish end an intent as already in Lua plugin tests",
+  "type": "enhancement",
+  "updated_at_millis": 1797605779267,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797605779267}
+  ]
+}
