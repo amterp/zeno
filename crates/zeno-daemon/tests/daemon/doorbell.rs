@@ -3515,7 +3515,7 @@ while IFS= read -r line; do :; done
     assert!(helper.turn.is_none(), "startup counted as a turn: {helper:?}");
 
     std::fs::write(home.join("codex-ready"), "").unwrap();
-    until_text(&mut agent.control, "p2", "Ask Codex to do anything");
+    until_text(&mut agent.control, "p2", "← for agents · ? for shortcuts");
     let settled = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 0, "startup counted as work");
     assert_eq!(agent.rings(settled), 1, "the queued wake never rang");
