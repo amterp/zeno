@@ -898,9 +898,18 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
                 document: Some(document_out(document)),
             })
         }
-        Intent::Workspace { change, .. } => verb_try::Verb::Workspace(proto::WorkspaceVerb {
-            change: Some(super::workspace::wire::to_peer(change)),
-        }),
+        Intent::Workspace { change, .. } => {
+            let change = change.clone().naming_group(|group| {
+                let asked = Asked::Pause(proto::msg_request::Pause { group: group.to_string() });
+                match (naming.group)(asked) {
+                    Asked::Pause(pause) => pause.group,
+                    _ => group.to_string(),
+                }
+            });
+            verb_try::Verb::Workspace(proto::WorkspaceVerb {
+                change: Some(super::workspace::wire::to_peer(&change)),
+            })
+        }
     }
 }
 
@@ -1501,6 +1510,26 @@ mod tests {
             let verb = Some(verb_of(&peer(), &naming, &intent));
             assert_eq!(minor_needed(&proto::VerbTry { verb, ..tried(1) }), 28, "{intent:?}");
         }
+    }
+
+    #[test]
+    fn a_conversation_is_asked_for_by_the_receivers_name_for_its_group() {
+        let there = |asked| match asked {
+            Asked::Pause(pause) => {
+                let group = format!("{}@lap", pause.group);
+                Asked::Pause(proto::msg_request::Pause { group })
+            }
+            other => other,
+        };
+        let naming = Naming { is_pane: &|_| false, group: &there };
+        let close = |group: &str| Intent::Workspace {
+            change: zeno_lua::workspace::Change::MsgClose { group: Some(group.into()), pane: None },
+            guards: Guards::default(),
+        };
+        let verb = Some(verb_of(&peer(), &naming, &close("g")));
+        let sent = proto::VerbTry { verb, ..tried(1) };
+        assert_eq!(minor_needed(&sent), 28);
+        assert_eq!(intent_in(sent), Some(close("g@lap")));
     }
 
     fn tried(try_number: u32) -> proto::VerbTry {

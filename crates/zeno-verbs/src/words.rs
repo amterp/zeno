@@ -104,6 +104,8 @@ words! {
         GroupDelete => "msg.group_delete",
         GroupPause => "msg.pause",
         GroupResume => "msg.resume",
+        MsgOpen => "msg.open",
+        MsgClose => "msg.close",
     }
 }
 
@@ -225,7 +227,8 @@ pub enum Detail {
         killed: bool,
         typed: String,
     },
-    /// The pane a `new` made or a `reopen` brought back, by its id and its callsign.
+    /// The pane a `new` made, a `reopen` brought back, or a `msg.open` shows, by its id and its
+    /// callsign.
     Made {
         pane: String,
         callsign: String,
@@ -307,7 +310,7 @@ impl Detail {
                 killed: flag("killed"),
                 typed: text("typed")?,
             }),
-            Verb::New | Verb::Reopen => {
+            Verb::New | Verb::Reopen | Verb::MsgOpen => {
                 Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? })
             }
             Verb::Adopt => match field("helpers") {

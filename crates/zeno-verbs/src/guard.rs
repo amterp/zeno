@@ -346,7 +346,9 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::GroupRemove
         | Verb::GroupDelete
         | Verb::GroupPause
-        | Verb::GroupResume => (false, false, &[]),
+        | Verb::GroupResume
+        | Verb::MsgOpen
+        | Verb::MsgClose => (false, false, &[]),
     };
     if let (false, Some(word)) = (pane, expect.pane_words().first()) {
         return Err(*word);

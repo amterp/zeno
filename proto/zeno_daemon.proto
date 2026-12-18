@@ -5620,6 +5620,10 @@ message WorkspaceVerb {
     TabTarget tab_hide = 30;
     // Since 1.28. Sizes one pane's text.
     PaneSetFontSize pane_set_font_size = 31;
+    // Since 1.28. Ends with the pane showing the conversation, whether made or found.
+    MsgOpen msg_open = 35;
+    // Since 1.28.
+    MsgClose msg_close = 36;
   }
 
   message TabNew {
@@ -5706,6 +5710,28 @@ message WorkspaceVerb {
       string step = 3;
     }
   }
+
+  // Since 1.28. With no placement, beside the pane the keyboard is in.
+  message MsgOpen {
+    // As the receiver names it.
+    string group = 1;
+    // Makes the pane hidden, which takes no placement and leaves the keyboard where it is.
+    bool hidden = 2;
+    optional string tab = 3;
+    optional string window = 4;
+    optional string split = 5;
+    optional bool floating = 6;
+    optional string scope = 7;
+    FloatingBounds rect = 8;
+    optional bool minimized = 9;
+  }
+
+  // Since 1.28. Names one of the two.
+  message MsgClose {
+    optional string group = 1;
+    optional string pane = 2;
+  }
+
   message WindowNew {
     optional string tab = 1;
     optional string machine = 2;
@@ -5732,8 +5758,8 @@ message WorkspaceVerb {
     optional double width_points = 3;
   }
 
-  // Since 1.26. A batch holds no batch, and none of `window_new`, `window_close`, `tab_new` or
-  // `tab_close`.
+  // Since 1.26. A batch holds no batch, and none of `window_new`, `window_close`, `tab_new`,
+  // `tab_close`, `msg_open` or `msg_close`.
   message WorkspaceBatch {
     repeated WorkspaceVerb changes = 1;
   }

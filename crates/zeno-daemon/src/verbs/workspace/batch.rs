@@ -51,9 +51,9 @@ pub(super) fn validate(changes: &[Change]) -> Result<(), Ending> {
     Ok(())
 }
 
-/// Making and closing windows and tabs stay single verbs: each makes or ends something a later
-/// change would have to name before it exists, and a batch of batches says nothing one batch
-/// cannot. A `pane.move` into a tab of its own makes one too.
+/// Making and closing windows, tabs and conversation panes stay single verbs: each makes or ends
+/// something a later change would have to name before it exists, and a batch of batches says
+/// nothing one batch cannot. A `pane.move` into a tab of its own makes one too.
 fn batchable(change: &Change) -> bool {
     !matches!(
         change,
@@ -62,6 +62,8 @@ fn batchable(change: &Change) -> bool {
             | Change::TabNew { .. }
             | Change::TabClose { .. }
             | Change::PaneMove { new_tab: true, .. }
+            | Change::MsgOpen { .. }
+            | Change::MsgClose { .. }
             | Change::Batch { .. }
     )
 }
@@ -505,6 +507,7 @@ mod tests {
                 new_tab: true,
                 name: None,
             },
+            Change::MsgClose { group: Some("g".into()), pane: None },
             Change::Batch { changes: vec![frame("window-1")] },
         ] {
             let ending = validate(&[frame("window-1"), change]).unwrap_err();

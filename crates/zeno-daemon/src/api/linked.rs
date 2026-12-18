@@ -960,6 +960,15 @@ impl Linked {
         stale.map(|held| held.peer.name.clone()).collect()
     }
 
+    /// The pane on a linked machine showing the conversation the daemon `daemon` keeps as `group`.
+    pub(crate) fn conversation_pane(&self, daemon: &str, group: &str) -> Option<String> {
+        let shows = |pane: &&api::Pane| {
+            pane.conversation().is_some_and(|shown| shown.daemon == daemon && shown.group == group)
+        };
+        let view = self.view();
+        let found = view.machines.values().find_map(|held| held.panes.values().find(shows));
+        found.map(|pane| pane.pane.clone())
+    }
     pub(crate) fn connected_pane(&self, pane: &str) -> Option<(api::Pane, Peer)> {
         self.view()
             .machines

@@ -228,6 +228,19 @@ pub enum Change {
         pane: String,
         size: FontSize,
     },
+    /// Shows the person a group's conversation, in the pane that has it or a new one.
+    MsgOpen {
+        group: String,
+        hidden: bool,
+        #[serde(flatten)]
+        placement: crate::host::NewPlacement,
+    },
+    /// Closes a conversation's pane, named by its group or by itself. The person stays in the
+    /// group.
+    MsgClose {
+        group: Option<String>,
+        pane: Option<String>,
+    },
     /// Several changes the workstation applies as one: checked whole before any takes effect,
     /// with the workspace's own state (frames, sidebars, focus, tab order) written once.
     Batch {
@@ -266,6 +279,8 @@ impl Change {
             Self::PaneSetRect { .. } => Verb::PaneSetRect,
             Self::PaneResize { .. } => Verb::PaneResize,
             Self::PaneSetFontSize { .. } => Verb::PaneSetFontSize,
+            Self::MsgOpen { .. } => Verb::MsgOpen,
+            Self::MsgClose { .. } => Verb::MsgClose,
             Self::Batch { .. } => Verb::WorkspaceBatch,
         }
     }
@@ -279,6 +294,15 @@ impl Change {
             | Self::PaneSetFontSize { pane, .. } => Some(pane),
             _ => None,
         }
+    }
+
+    /// The change with the group it names, if it names one, as `named` gives it.
+    #[must_use]
+    pub fn naming_group(mut self, named: impl FnOnce(&str) -> String) -> Change {
+        if let Self::MsgOpen { group, .. } | Self::MsgClose { group: Some(group), .. } = &mut self {
+            *group = named(group);
+        }
+        self
     }
 
     pub fn target(&self) -> String {
@@ -310,6 +334,10 @@ impl Change {
             | Self::PaneResize { pane, .. }
             | Self::PaneSetRect { pane, .. }
             | Self::PaneSetFontSize { pane, .. } => pane.clone(),
+            Self::MsgOpen { group, .. } => group.clone(),
+            Self::MsgClose { group, pane } => {
+                group.as_ref().or(pane.as_ref()).cloned().unwrap_or_default()
+            }
             // Each change's verb with its target, so that one operation name used for two
             // different batches is two different works.
             Self::Batch { changes } => changes

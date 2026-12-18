@@ -23,6 +23,8 @@ use crate::workspace::{self, NotChanged, Refused, WorkspaceState};
 pub(crate) const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has given it its SSH \
                           configuration, which is what makes a daemon the workstation's";
 
+const RESTORING: &str = "the daemon is still restoring its panes";
+
 impl Session {
     pub(crate) fn follow_tabs(&mut self, link: &Arc<crate::messages::peer::Link>) {
         for tab in &self.tabs {
@@ -381,7 +383,7 @@ impl Session {
             return tab_part_reply(Reply::refused(why));
         }
         if self.restoring {
-            return tab_part_reply(Reply::refused("the daemon is still restoring its panes"));
+            return tab_part_reply(Reply::refused(RESTORING));
         }
         let read = match &request {
             Request::Tab(tab) => Some((tab, "tab", self.tab_record(tab), None)),
@@ -414,13 +416,8 @@ impl Session {
                 None => tab_part_reply(Reply::not_there(format!("no {kind} {id} on this daemon"))),
             };
         }
-        if let Some(expected) = asked.expected
-            && self.tab_record(&expected.tab).as_ref() != Some(&expected)
-        {
-            return tab_part_reply(Reply::refused(format!(
-                "tab {} changed during the request",
-                expected.tab
-            )));
+        if let Some(refused) = self.changed_since(asked.expected.as_ref()) {
+            return tab_part_reply(refused);
         }
         let reply = match request {
             Request::TabWrite(write) => match write.request {
@@ -441,6 +438,40 @@ impl Session {
         };
         self.state_changed();
         tab_part_reply(reply)
+    }
+
+    /// The refusal of a write worked out from `expected`, when the tab is no longer as it was.
+    fn changed_since(&self, expected: Option<&proto::Tab>) -> Option<Reply> {
+        let expected = expected?;
+        (self.tab_record(&expected.tab).as_ref() != Some(expected))
+            .then(|| Reply::refused(format!("tab {} changed during the request", expected.tab)))
+    }
+
+    /// Makes a conversation pane placed by a layout worked out from `expected`.
+    pub(crate) fn create_conversation_against(
+        &mut self,
+        expected: Option<&proto::Tab>,
+        create: proto::pane_request::CreateConversation,
+    ) -> Reply {
+        if self.restoring {
+            return Reply::refused(RESTORING);
+        }
+        if let Some(refused) = self.changed_since(expected) {
+            return refused;
+        }
+        let reply = self.create_conversation(create);
+        self.state_changed();
+        reply
+    }
+
+    pub(crate) fn pane_record(&self, pane: &str) -> Option<&proto::Pane> {
+        Some(&self.panes[self.pane_index(pane)?].record)
+    }
+
+    /// The open pane showing `target`.
+    pub(crate) fn conversation_pane(&self, target: &proto::ConversationTarget) -> Option<String> {
+        let shown = self.panes.iter().find(|pane| pane.record.conversation() == Some(target))?;
+        Some(shown.record.pane.clone())
     }
 }
 

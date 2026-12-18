@@ -564,6 +564,18 @@ group's `membership` holds a plugin, so one can change a group that only its dir
 has changed nothing, and its `message` says why. A change the group already shows, such as pausing a
 paused group, ends `done` with `already`.
 
+`zeno.msg.open(group, opts)` shows the person a group's conversation and moves the keyboard to it, as
+`zeno msg open` does. A group has one conversation pane: if it is open on any machine, that pane is
+brought forward, and otherwise one is made on the person's machine. It goes to the right of the pane
+the keyboard is in, or where `tab`, `window`, `split`, `floating`, `scope`, `rect` and `minimized`
+say, which mean what they do for `zeno.pane.new`. `hidden = true` makes the pane without showing it.
+The person has to be in the group. `zeno.msg.close` closes the pane, named by the group or by the
+pane, and leaves the person in the group:
+
+    local shown = zeno.msg.open("review", { split = "down", await = true })
+    if shown.reason == "not_member" then zeno.msg.group_add("review", "@human") end
+    zeno.msg.close("review")
+
 `zeno.msg.history(group, opts)` returns a page of a group's log, on this machine or a linked one. It
 is a read too. With no options it is the newest 100 entries. `limit` asks for another number, up to
 1000, and `after` and `before` take entry numbers and leave those two entries out. This reads a

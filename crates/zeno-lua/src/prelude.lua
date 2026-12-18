@@ -397,6 +397,22 @@ local msg = setmetatable_({
   group_delete = change_group("group_delete"),
   pause = change_group("pause"),
   resume = change_group("resume"),
+  open = change_group("open"),
+  -- A name that is a conversation pane's id or callsign is that pane, and any other is a group's.
+  close = function(reference, opts)
+    local what = "zeno.msg.close"
+    opts = copied(opts, what)
+    local id = id_of(reference)
+    local named = type_(id) == "string" and raw.pane(id) or nil
+    if named ~= nil and named.kind == "conversation" then
+      opts.pane = named.pane
+    elseif type_(reference) == "table" and id ~= nil then
+      opts.pane = id
+    else
+      opts.group = group_name(reference, what)
+    end
+    return call("msg.close", nil, opts)
+  end,
   history = function(reference, opts)
     local page, reason = raw.history(group_name(reference, "zeno.msg.history"), opts)
     if page == nil then return nil, reason end

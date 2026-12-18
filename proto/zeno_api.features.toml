@@ -231,7 +231,6 @@ entry = "pane.screenshot_canvas"
 field = "zeno.api.SendToPane.force"
 minor = 15
 entry = "pane.send.force"
-
 [[options]]
 field = "zeno.api.WorkspaceRequest.Change.pane_resize"
 minor = 15
@@ -271,6 +270,16 @@ entry = "workspace.change.tab_hide"
 field = "zeno.api.WorkspaceRequest.Change.pane_set_font_size"
 minor = 15
 entry = "workspace.change.pane_set_font_size"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.msg_open"
+minor = 15
+entry = "workspace.change.msg_open"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.msg_close"
+minor = 15
+entry = "workspace.change.msg_close"
 
 [[fields]]
 field = "zeno.api.ReopenablePane.callsign"

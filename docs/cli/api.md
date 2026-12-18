@@ -412,6 +412,11 @@ A name already taken is `REFUSED` with the sentence in `reason`, and `api.operat
 ending the reason `exists`. A change whose answer was lost on its way back is `UNKNOWN`: read the
 group before making it again under another operation.
 
+Showing a group's conversation in a window is a change to the workspace: `workspace.change` takes
+`msg_open` and `msg_close` since 0.15, from a daemon whose `features.options` holds
+`workspace.change.msg_open` and `workspace.change.msg_close`. Opening is answered with the pane in
+`Answer.made`, and `ALREADY_SO` when it was open with the keyboard in it.
+
 ### api.operation
 
 Since 0.8. How one of the program's operations stands, which submits nothing: an

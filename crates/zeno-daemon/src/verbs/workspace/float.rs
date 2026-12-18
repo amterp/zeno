@@ -1153,6 +1153,48 @@ pub(super) fn new_pane(
     new_tiled_pane(shared, state, &owner, work)
 }
 
+/// Makes the pane `work` describes on `owner` and returns its callsign. `expected` is the tab as
+/// the placement was worked out from.
+fn create(
+    shared: &Shared,
+    owner: &Owner,
+    work: &NewPaneWork,
+    pane: &PaneId,
+    placement: proto::Placement,
+    expected: Option<proto::Tab>,
+) -> Result<String, Ending> {
+    if let Some(target) = &work.conversation {
+        return super::conversation::create(
+            shared,
+            pane.as_str(),
+            placement,
+            target.clone(),
+            expected.as_ref(),
+        );
+    }
+    let create = pane_request::Create {
+        pane: pane.to_string(),
+        placement: Some(placement),
+        command: work.run.clone(),
+        directory: work.directory.clone(),
+        name: work.name.clone(),
+        quiet: work.quiet.unwrap_or(false),
+        show_in_sidebar: work.show_in_sidebar,
+        env: work.env.clone().into_iter().collect(),
+        ..Default::default()
+    };
+    let made = owner.send(
+        shared,
+        TabPartRequest {
+            request: Some(Request::Create(Box::new(create))),
+            expected,
+            create_from_pane: None,
+        },
+        true,
+    )?;
+    Ok(made.created.map_or_else(String::new, |created| created.callsign))
+}
+
 fn new_window_float(
     shared: &Shared,
     state: &WorkspaceState,
@@ -1179,27 +1221,8 @@ fn new_window_float(
 
     let mut mint = Minter::new(Mint::Drawn);
     let (tab, pane) = (mint.tab(), mint.pane());
-    let create = pane_request::Create {
-        pane: pane.to_string(),
-        placement: Some(proto::Placement { r#where: Some(making::new_tab(tab.to_string(), true)) }),
-        command: work.run.clone(),
-        directory: work.directory.clone(),
-        name: work.name.clone(),
-        quiet: work.quiet.unwrap_or(false),
-        show_in_sidebar: work.show_in_sidebar,
-        env: work.env.clone().into_iter().collect(),
-        ..Default::default()
-    };
-    let made = owner.send(
-        shared,
-        TabPartRequest {
-            request: Some(Request::Create(Box::new(create))),
-            expected: None,
-            create_from_pane: None,
-        },
-        true,
-    )?;
-    let callsign = made.created.map_or_else(String::new, |created| created.callsign);
+    let at = proto::Placement { r#where: Some(making::new_tab(tab.to_string(), true)) };
+    let callsign = create(shared, owner, work, &pane, at, None)?;
 
     let mut rev = 0u64;
     session_workspace::change(shared, |_, state| {
@@ -1455,29 +1478,10 @@ fn create_in_spanning_tab(
             refused(Reason::Cannot, format!("could not place pane in tab {target}"))
         })?;
     let into = move_tree(target, copies, write);
-    let create = pane_request::Create {
-        pane: pane.to_string(),
-        placement: Some(proto::Placement { r#where: Some(placement::Where::InTree(into)) }),
-        command: work.run.clone(),
-        directory: work.directory.clone(),
-        name: work.name.clone(),
-        quiet: work.quiet.unwrap_or(false),
-        show_in_sidebar: work.show_in_sidebar,
-        env: work.env.clone().into_iter().collect(),
-        ..Default::default()
-    };
+    let at = proto::Placement { r#where: Some(placement::Where::InTree(into)) };
     let expected =
         copies.iter().find(|copy| copy.owner.id == owner.id).map(|copy| copy.tab.clone());
-    let made = owner.send(
-        shared,
-        TabPartRequest {
-            request: Some(Request::Create(Box::new(create))),
-            expected,
-            create_from_pane: None,
-        },
-        true,
-    )?;
-    let callsign = made.created.map_or_else(String::new, |created| created.callsign);
+    let callsign = create(shared, owner, work, pane, at, expected)?;
     let after_create = |ending: Ending| {
         uncertain(format!(
             "created pane {pane} on {}, then tab {target} could not be updated: {}",

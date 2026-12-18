@@ -2,6 +2,7 @@ use zeno_api::workspace_request as api;
 use zeno_api::workspace_snapshot as api_ws;
 use zeno_daemon_proto::FloatingBounds;
 use zeno_daemon_proto::workspace_verb as peer;
+use zeno_lua::host::NewPlacement;
 use zeno_lua::workspace::{Change, FontSize, Rect};
 
 fn rect_from_api(bounds: api_ws::Bounds) -> Rect {
@@ -123,6 +124,32 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
             });
             Change::PaneSetFontSize { pane, size }
         }
+        Request::MsgOpen(api::MsgOpen {
+            group,
+            hidden,
+            tab,
+            window,
+            split,
+            floating,
+            scope,
+            rect,
+            minimized,
+        }) => Change::MsgOpen {
+            group,
+            hidden,
+            placement: NewPlacement {
+                tab,
+                window,
+                split,
+                floating,
+                scope,
+                rect: rect.map(rect_from_api),
+                minimized,
+                beside: None,
+                ratio_percent: None,
+            },
+        },
+        Request::MsgClose(api::MsgClose { group, pane }) => Change::MsgClose { group, pane },
     }
 }
 
@@ -203,6 +230,32 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
             });
             Change::PaneSetFontSize { pane, size }
         }
+        Request::MsgOpen(peer::MsgOpen {
+            group,
+            hidden,
+            tab,
+            window,
+            split,
+            floating,
+            scope,
+            rect,
+            minimized,
+        }) => Change::MsgOpen {
+            group,
+            hidden,
+            placement: NewPlacement {
+                tab,
+                window,
+                split,
+                floating,
+                scope,
+                rect: rect.map(rect_from_wire),
+                minimized,
+                beside: None,
+                ratio_percent: None,
+            },
+        },
+        Request::MsgClose(peer::MsgClose { group, pane }) => Change::MsgClose { group, pane },
         Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points }) => {
             Change::WindowSetSidebar { window, shown, width_points }
         }
@@ -295,6 +348,18 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
             };
             Request::PaneSetFontSize(peer::PaneSetFontSize { pane, size: Some(size) })
         }
+        Change::MsgOpen { group, hidden, placement } => Request::MsgOpen(peer::MsgOpen {
+            group,
+            hidden,
+            tab: placement.tab,
+            window: placement.window,
+            split: placement.split,
+            floating: placement.floating,
+            scope: placement.scope,
+            rect: placement.rect.map(rect_to_wire),
+            minimized: placement.minimized,
+        }),
+        Change::MsgClose { group, pane } => Request::MsgClose(peer::MsgClose { group, pane }),
         Change::WindowSetSidebar { window, shown, width_points } => {
             Request::WindowSetSidebar(peer::WindowSetSidebar { window, shown, width_points })
         }
@@ -377,6 +442,33 @@ mod tests {
             },
         ];
         for change in changes {
+            assert_eq!(from_peer(to_peer(&change)), change);
+        }
+    }
+
+    #[test]
+    fn a_conversation_crosses_a_link_unchanged() {
+        let placement = NewPlacement {
+            tab: Some("t1".into()),
+            window: Some("window-1".into()),
+            split: Some("down".into()),
+            floating: Some(true),
+            scope: Some("tab".into()),
+            rect: Some(Rect {
+                x_fraction: 0.25,
+                y_fraction: 0.25,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+            minimized: Some(false),
+            beside: None,
+            ratio_percent: None,
+        };
+        for change in [
+            Change::MsgOpen { group: "g".into(), hidden: true, placement },
+            Change::MsgClose { group: Some("g".into()), pane: None },
+            Change::MsgClose { group: None, pane: Some("p1".into()) },
+        ] {
             assert_eq!(from_peer(to_peer(&change)), change);
         }
     }

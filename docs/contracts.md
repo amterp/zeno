@@ -402,6 +402,8 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | msg.group_add, msg.group_remove | `zeno.msg.group_add(group, members, {...})` and the like | the same names | `zeno msg group add`, `remove` | every member named was added or removed. `already` when all were there to begin with |
 | msg.group_delete | `zeno.msg.group_delete(group, {...})` | `msg.group_delete` | `zeno msg group delete` | the group and its log are gone |
 | msg.pause, msg.resume | `zeno.msg.pause(group, {...})`, `zeno.msg.resume(group, {...})` | the same names | `zeno msg pause`, `resume` | the group is paused or resumed. `already` when it was |
+| msg.open | `zeno.msg.open(group, {...})` | `workspace.change` with `msg_open` | `zeno msg open` | the group's conversation is in a pane, with the keyboard there unless it was asked for `hidden` or `minimized`. Ends with `pane` and `callsign` |
+| msg.close | `zeno.msg.close(group or pane, {...})` | `workspace.change` with `msg_close` | `zeno msg close` | the conversation's pane closed. The person is still in the group |
 | new | `zeno.pane.new{...}` | `pane.new` | `zeno pane new` | the pane was made and its command started |
 | rename | `zeno.pane.rename(pane, name, {...})` | `pane.rename` | `zeno pane rename` | the pane has that name, or none |
 | color | `zeno.pane.color(pane, color, {...})` | `pane.color` | `zeno pane color` | the pane has that color, or none |
@@ -1044,14 +1046,15 @@ which link or workstation is missing.
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect`, `pane.set_font_size` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, resize a floating pane, or size a pane's text |
 | Batch | `workspace.batch` | Apply several of the verbs above as one try |
+| Conversation | `msg.open`, `msg.close` | Show the person a group's conversation in a pane, or close that pane (5) |
 
 These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the pane the request
 names, or the selected pane of the tab it names. A request that names neither, a creation included,
 is checked against the pane with the keyboard in the addressed window, or in the focused window when
 it addresses none. That is the window's floating pane when the keyboard is on one. A guard that needs
-a pane is refused when there is none. For `pane.new` with `split`, the guard checks the pane it
-splits: the one `beside` names, else the selected pane of the tab even when a floating pane has
-the keyboard.
+a pane is refused when there is none, and by `msg.open` and `msg.close` always. For `pane.new` with
+`split`, the guard checks the pane it splits: the one `beside` names, else the selected pane of the
+tab even when a floating pane has the keyboard.
 
 `tab.new` takes its machine and directory from the pane its guard would check. With a `machine` and
 no `pane`, it takes the directory only from a pane on that machine: the one with the keyboard, else
@@ -1433,6 +1436,12 @@ other verb is done by the daemon that keeps the group. `group_new` takes its mem
 because Zeno joins no group and one with nobody in it would have no reader. `group_set` changes
 only the fields it is given, merged where the group is kept, so it cannot undo a change another
 machine made to the others. A refusal has changed nothing, and `message` says why in a sentence.
+
+`zeno.msg.open` and `zeno.msg.close` are workspace verbs (4.7), so the workstation carries them out
+whichever daemon is asked, and a group named on another machine is the same group there. They take no
+guards and cannot be batched. Opening needs no operation, since a group has one conversation pane and
+a second call finds the first one's. A pane is made on the workstation itself, where the person's
+groups are read. One that is already open on a linked machine is brought forward or closed there.
 
 `zeno.retry` is gone, and with it the re-delivery of an ending that was already heard.
 

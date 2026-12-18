@@ -30,6 +30,7 @@ mod claude_code_wake_socket;
 mod codex_live;
 mod compactions;
 mod context_changes;
+mod conversations;
 mod core_actions;
 mod crashes;
 mod delegation;

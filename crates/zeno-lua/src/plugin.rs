@@ -1528,17 +1528,9 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
             opts.what
         )));
     }
-    let placement = crate::host::NewPlacement {
-        tab: opts.string("tab")?,
-        window: opts.string("window")?,
-        split: opts.string("split")?,
-        floating: opts.said("floating")?,
-        scope: opts.string("scope")?,
-        rect: optional_rect(opts)?,
-        minimized: opts.said("minimized")?,
-        beside: opts.string("beside")?,
-        ratio_percent: opts.ratio_percent()?,
-    };
+    let mut placement = new_placement(opts)?;
+    placement.beside = opts.string("beside")?;
+    placement.ratio_percent = opts.ratio_percent()?;
     if placement.beside.is_some() && placement.split.is_none() {
         return Err(wrong(format!(
             "{}: `beside` names the pane to split, so say which side with `split`",
@@ -1563,6 +1555,20 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         show_in_sidebar: opts.said("show_in_sidebar")?,
         placement: (!placement.is_empty()).then_some(placement),
         guards: opts.guards(now_ms)?,
+    })
+}
+
+fn new_placement(opts: &mut Opts) -> mlua::Result<crate::host::NewPlacement> {
+    Ok(crate::host::NewPlacement {
+        tab: opts.string("tab")?,
+        window: opts.string("window")?,
+        split: opts.string("split")?,
+        floating: opts.said("floating")?,
+        scope: opts.string("scope")?,
+        rect: optional_rect(opts)?,
+        minimized: opts.said("minimized")?,
+        beside: None,
+        ratio_percent: None,
     })
 }
 
@@ -1785,7 +1791,7 @@ fn intent_from(
             group: opts.required("group")?,
             guards: opts.guards(now_ms)?,
         },
-        name if name.starts_with("msg.") => group_intent(name, opts, now_ms)?,
+        name if name.starts_with("msg.") => msg_intent(name, opts, now_ms)?,
         "rename" => Intent::Rename {
             pane: needs_pane(pane)?,
             name: opts.string("name")?,
@@ -1843,7 +1849,22 @@ fn intent_from(
     Ok(intent)
 }
 
-fn group_intent(name: &str, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+fn msg_intent(name: &str, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    use crate::workspace::Change;
+    let conversation = match name {
+        "msg.open" => Some(Change::MsgOpen {
+            group: opts.required("group")?,
+            hidden: opts.flag("hidden")?,
+            placement: new_placement(opts)?,
+        }),
+        "msg.close" => {
+            Some(Change::MsgClose { group: opts.string("group")?, pane: opts.string("pane")? })
+        }
+        _ => None,
+    };
+    if let Some(change) = conversation {
+        return Ok(Intent::Workspace { change, guards: opts.guards(now_ms)? });
+    }
     Ok(Intent::Group {
         group: opts.required("group")?,
         change: group_change(name, opts)?,

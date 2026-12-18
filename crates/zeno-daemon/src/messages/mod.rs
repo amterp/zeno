@@ -440,6 +440,16 @@ impl Messages {
         }
     }
 
+    /// The conversation of the group `name` means here.
+    pub(crate) fn conversation(&self, name: &str) -> Result<Conversation, NoConversation> {
+        let group = self.service.locate(name).map_err(|refusal| match refusal {
+            Refusal::WhichGroup { candidates } => NoConversation::Several(candidates),
+            _ => NoConversation::NoGroup,
+        })?;
+        let target = self.conversation_target(&group).ok_or(NoConversation::HomeUnknown)?;
+        Ok(Conversation { target, has_person: self.service.human_is_in(&group) })
+    }
+
     fn conversation_target(&self, group: &str) -> Option<proto::ConversationTarget> {
         if self.service.home_of(group).is_some() {
             let (home, group) = self.api.linked.group(group)?;
@@ -1028,6 +1038,22 @@ pub(crate) fn change_as_zeno(shared: &Arc<Shared>, asked: Asked) -> Reply {
     shared.messages().service.called(&panes);
     let reply = respond(shared, &caller, asked, &|| false, &panes, RequestContext::default());
     naming_the_panes(shared, reply, &panes)
+}
+
+/// A group's log as a pane shows it.
+pub(crate) struct Conversation {
+    pub(crate) target: proto::ConversationTarget,
+    /// Whether the person is in the group, so that they may read it and post to it.
+    pub(crate) has_person: bool,
+}
+
+/// Why a name gives no conversation.
+pub(crate) enum NoConversation {
+    NoGroup,
+    /// Groups on several machines go by the name: each as this daemon names it.
+    Several(Vec<String>),
+    /// The daemon keeping the group has not said which daemon it is.
+    HomeUnknown,
 }
 
 /// The machine `group` is kept on, or none when it is kept here or nothing here knows it.

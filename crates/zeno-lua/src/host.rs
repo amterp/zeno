@@ -1627,6 +1627,8 @@ impl Bound {
                 | Verb::GroupDelete
                 | Verb::GroupPause
                 | Verb::GroupResume
+                | Verb::MsgOpen
+                | Verb::MsgClose
                 | Verb::New
                 | Verb::CanvasOpen
                 | Verb::WindowNew

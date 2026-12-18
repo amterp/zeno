@@ -1,5 +1,6 @@
 mod adopt;
 mod batch;
+mod conversation;
 mod float;
 mod layout;
 mod reopen;
@@ -39,6 +40,7 @@ pub(super) struct Worker {
     jobs: OnceLock<Option<mpsc::SyncSender<Job>>>,
 }
 
+#[derive(Default)]
 struct NewPaneWork {
     machine: Option<String>,
     run: Option<String>,
@@ -50,6 +52,8 @@ struct NewPaneWork {
     quiet: Option<bool>,
     show_in_sidebar: Option<bool>,
     placement: NewPlacement,
+    /// Makes a conversation pane, which runs nothing, in place of a terminal.
+    conversation: Option<proto::ConversationTarget>,
 }
 
 enum Work {
@@ -111,6 +115,11 @@ impl Job {
         }
         verbs.begin(&self.use_id)?;
         match &self.work {
+            Work::Change(change @ Change::MsgClose { group, pane }) => {
+                validate(change)?;
+                let (group, pane) = (group.as_deref(), pane.as_deref());
+                conversation::close(verbs, shared, &self.use_id, group, pane, self.deadline)
+            }
             Work::Change(change) => perform(shared, change, &self.guards, self.deadline),
             Work::New(work) => {
                 let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
@@ -194,6 +203,7 @@ pub(super) fn carry_new(
             quiet: *quiet,
             show_in_sidebar: *show_in_sidebar,
             placement: placement.clone(),
+            conversation: None,
         })),
         guards: guards.clone(),
         deadline: crate::clock::machine_now() + Duration::from_millis(left_ms),
@@ -261,6 +271,9 @@ fn perform(
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
             float::focus_pane(shared, &state, id, &pane)
         }
+        Change::MsgOpen { group, hidden, placement } => {
+            conversation::open(shared, &state, group, *hidden, placement)
+        }
         Change::TabReorder { tab, window, before: anchor, after, index } => {
             update(shared, |_, state| {
                 revalidate_guard(state, change, machine, before.as_deref(), guarded)?;
@@ -311,6 +324,12 @@ fn validate(change: &Change) -> Result<(), Ending> {
             }
         }
         Change::Batch { changes } => batch::validate(changes)?,
+        Change::MsgOpen { group, hidden, placement } => {
+            conversation::validate_open(group, *hidden, placement)?;
+        }
+        Change::MsgClose { group, pane } => {
+            conversation::validate_close(group.as_ref(), pane.as_ref())?;
+        }
         Change::TabNew { window, machine, directory, pane, .. } => {
             optional("window", window.as_ref())?;
             optional("machine", machine.as_ref())?;
