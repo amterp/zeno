@@ -96,6 +96,24 @@ struct PaneDragTests {
     #expect(chrome.hitTest(NSPoint(x: 200, y: 200)) === chrome.content.view)
   }
 
+  @Test("a floating pane's header buttons win a press over its top resize strip")
+  func floatingButtonsBeatTheResizeStrip() {
+    let chrome = chrome(width: 400, height: 300)
+    chrome.isFloating = true
+    chrome.header.zoomed = true
+    chrome.apply(header: testHeaderRow(neighbor.pane))
+    chrome.layoutSubtreeIfNeeded()
+    let header = chrome.header
+    header.hover(at: NSPoint(x: 100, y: 12))
+    for button in [header.zoomButton, header.menuButton] {
+      #expect(!button.isHidden)
+      let top = chrome.convert(
+        NSPoint(x: button.frame.midX, y: button.frame.maxY - 1), from: header)
+      #expect(!chrome.resizeEdges(at: top).isEmpty, "the point is in the resize strip")
+      #expect(chrome.hitTest(top) === button)
+    }
+  }
+
   /// What the pane's right-click menu splits on: the side nearest the click, judged as a drop
   /// is, and the first split when nothing was clicked.
   @Test("a right-click names the side of the pane nearest it")

@@ -396,7 +396,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
-      pluginStatus.alignment = progress != nil ? .right : .left
+      pluginStatus.alignment = status.hasProgressPercent ? .right : .left
       pluginStatus.textColor = status.legibleColor(
         palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
@@ -558,7 +558,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       right -= width + 8
     }
     let hasProgress = progressBar.superview != nil
-    if hasProgress, pluginStatus.superview == nil {
+    // A plugin status carrying the percentage shares one budget with its bar, so its text stays put
+    // as the number moves. A bar from anywhere else takes its own room first, and leaves a plugin's
+    // status sized as text alone.
+    let statusCarriesProgress =
+      pluginStatus.superview != nil && shown?.agent?.pluginStatus?.hasProgressPercent == true
+    if hasProgress, !statusCarriesProgress {
       progressBar.isHidden = max(0, (right - left) * 0.35) < 44
       if !progressBar.isHidden {
         progressBar.frame = CGRect(x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
@@ -567,17 +572,19 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if pluginStatus.superview != nil {
       let available = max(0, (right - left) * 0.35)
-      let showProgress = hasProgress && available >= 90
-      progressBar.isHidden = !showProgress
+      let showProgress = statusCarriesProgress && available >= 90
+      if statusCarriesProgress {
+        progressBar.isHidden = !showProgress
+      }
       if showProgress {
         progressBar.frame = CGRect(
           x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
         right -= 44
       }
       let textBudget = available - (showProgress ? 44 : 0)
-      let wanted = hasProgress ? textBudget : ceil(pluginStatus.fittingSize.width)
+      let wanted = statusCarriesProgress ? textBudget : ceil(pluginStatus.fittingSize.width)
       let width = min(wanted, textBudget)
-      let minimumWidth: CGFloat = hasProgress ? 24 : min(wanted, 24)
+      let minimumWidth: CGFloat = statusCarriesProgress ? 24 : min(wanted, 24)
       pluginStatus.isHidden = width == 0 || width < minimumWidth
       if !pluginStatus.isHidden {
         place(pluginStatus, x: right - width, width: width)
@@ -744,22 +751,31 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   /// moves the window. Laid side by side rather than overlapping, since AppKit leaves the cursor of
   /// overlapping rects undefined.
   override func resetCursorRects() {
+    for (rect, cursor) in cursorRegions() { addCursorRect(rect, cursor: cursor) }
+  }
+
+  func cursorRegions() -> [(CGRect, NSCursor)] {
     let rest: NSCursor = movesWindow ? .arrow : .openHand
+    var regions: [(CGRect, NSCursor)] = []
     var x: CGFloat = 0
     func add(to end: CGFloat, _ cursor: NSCursor) {
       let end = min(max(end, x), bounds.maxX)
       if end > x {
-        addCursorRect(CGRect(x: x, y: 0, width: end - x, height: bounds.height), cursor: cursor)
+        regions.append((CGRect(x: x, y: 0, width: end - x, height: bounds.height), cursor))
       }
       x = end
     }
-    if movesWindow { add(to: identityMaxX + Self.pillInset, .openHand) }
     let buttons = [zoomIcon.isHidden ? nil : zoomIcon.frame, grip.frame].compactMap { $0 }
+    // A narrow header's identity can run under its buttons, which win the press there, so they
+    // win the cursor too.
+    let buttonsMinX = buttons.map(\.minX).min() ?? bounds.maxX
+    if movesWindow { add(to: min(identityMaxX + Self.pillInset, buttonsMinX), .openHand) }
     for frame in buttons.sorted(by: { $0.minX < $1.minX }) where frame.maxX > x {
       add(to: frame.minX, rest)
       add(to: frame.maxX, .arrow)
     }
     add(to: bounds.maxX, rest)
+    return regions
   }
 
   override func updateTrackingAreas() {
@@ -878,6 +894,9 @@ final class PaneHeaderButton: NSView {
     pressing = true
     paint()
   }
+
+  /// Kept from the header, which would otherwise take a drag that began here as one of its own.
+  override func mouseDragged(with event: NSEvent) {}
 
   /// A click is a press and a release over the button, so sliding off it takes the click back.
   override func mouseUp(with event: NSEvent) {

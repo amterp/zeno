@@ -803,3 +803,60 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
   #expect(header.redrawCount == drawn + 1)
   #expect(header.shownProgress == 11)
 }
+
+@Test("a drag that begins on a header button stays the button's")
+@MainActor func aDragFromAButtonIsNotAPaneDrag() throws {
+  let (header, window) = headerInWindow(topRow: true, zoomed: true)
+  var headerDrags = 0
+  var unzoomed = 0
+  header.onFloatingDrag = { _, _ in headerDrags += 1 }
+  header.onZoomPressed = { unzoomed += 1 }
+  let button = header.zoomButton
+  let point = center(button)
+  button.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window))
+  button.mouseDragged(with: try mouse(.leftMouseDragged, at: NSPoint(x: 20, y: 12), in: window))
+  button.mouseUp(with: try mouse(.leftMouseUp, at: NSPoint(x: 20, y: 12), in: window))
+  #expect(headerDrags == 0)
+  #expect(unzoomed == 0)
+}
+
+@Test("the cursor over a header's buttons is the arrow, however narrow the header")
+@MainActor func buttonsWinTheCursor() throws {
+  for width: CGFloat in [82, 120, 480] {
+    let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: width, height: 24))
+    header.zoomed = true
+    header.isTopRow = true
+    header.show(testHeaderRow("p1", tabPress: 1, press: 2, givenName: "release"))
+    header.layout()
+    let regions = header.cursorRegions()
+    for button in [header.zoomButton, header.menuButton] {
+      let point = center(button)
+      let cursor = regions.first { $0.0.contains(point) }?.1
+      #expect(cursor === NSCursor.arrow, "width \(width)")
+    }
+    for (index, region) in regions.enumerated() {
+      for other in regions[(index + 1)...] { #expect(!region.0.intersects(other.0)) }
+    }
+  }
+}
+
+@Test("a percentage from OSC 7501 never hides a plugin's text-only status")
+@MainActor func anOSCBarLeavesTextStatusAlone() {
+  let words = Zeno_PaneDecoration.with {
+    $0.kind = .status
+    $0.text = "3"
+  }
+  for width: CGFloat in [160, 200, 240, 280, 320, 520] {
+    func statusShown(withReport: Bool) -> String? {
+      let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+      header.show(
+        testHeaderRow(
+          "p1", since: 60, press: 1, givenName: "Release build", context: 0.4,
+          decorations: [words], programStatus: withReport ? [program("", percent: 40)] : [],
+          displayedProgram: withReport ? "" : nil))
+      header.layout()
+      return header.shownPluginStatus
+    }
+    #expect(statusShown(withReport: true) == statusShown(withReport: false), "width \(width)")
+  }
+}

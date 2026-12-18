@@ -349,8 +349,11 @@ public final class PaneChrome: NSView {
   }
 
   public override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    // A floating pane's top resize strip overlaps its header's buttons, which win the press.
+    if hit is PaneHeaderButton { return hit }
     if !resizeEdges(at: convert(point, from: superview)).isEmpty { return self }
-    return super.hitTest(point)
+    return hit
   }
 
   func resizeEdges(at point: NSPoint) -> FloatEdges {
