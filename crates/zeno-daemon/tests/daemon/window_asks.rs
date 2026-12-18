@@ -172,9 +172,10 @@ fn a_client_opens_a_url_and_hears_what_the_app_said() {
 }
 
 #[test]
-fn an_app_too_old_to_answer_is_not_asked() {
+fn an_app_too_old_to_answer_is_passed_over_for_one_that_can() {
     let daemon = daemon();
     let web = opened(&daemon, api::CanvasKind::Url, DOCS);
+    let mut current = app(&daemon);
     let mut old = std::os::unix::net::UnixStream::connect(daemon.socket_path()).unwrap();
     let hello = proto::Hello {
         protocol: Some(proto::Version { major: 1, minor: 27 }),
@@ -189,8 +190,23 @@ fn an_app_too_old_to_answer_is_not_asked() {
     connection::send(&mut old, &proto::Request { id: 1, service }).unwrap();
     connection::receive::<proto::ControlMessage>(&mut old).unwrap().unwrap();
 
+    // The old app subscribed last, so it is the one a `core.` action would go to.
+    let waiting = asking(&daemon, navigate(&web, Step::Reload));
+    let asked = navigation(&mut current);
+    current.ask(done(asked.asked));
+    assert_eq!(waiting.join().unwrap().outcome(), Outcome::Done);
+    let waiting = asking(&daemon, open_url(DOCS));
+    let asked = url(&mut current);
+    current.ask(done(asked.asked));
+    assert_eq!(waiting.join().unwrap().outcome(), Outcome::Done);
+
+    drop(current);
     let mut client = daemon.api();
-    assert_refused(&client.ask(navigate(&web, Step::Reload)).answer, Refusal::NeedsWindow);
+    until(
+        "the current app is gone",
+        || client.ask(navigate(&web, Step::Reload)).answer.refusal() == Refusal::NeedsWindow,
+        (),
+    );
     assert_refused(&client.ask(open_url(DOCS)).answer, Refusal::NeedsWindow);
 }
 

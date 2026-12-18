@@ -690,8 +690,10 @@ if not opened then zeno.log.warn("report_not_opened", { reason = reason }) end
 ```
 
 All four return `true` once the window has been told, without waiting for the page to load, or
-`nil, reason`. Each waits up to 10 seconds for the window, so call them from a handler that can
-wait.
+`nil, reason`. Each waits up to 10 seconds for the window, or 12 for a canvas on a linked machine. A
+daemon runs its plugins one at a time, so while a call waits, none of their handlers or timers run.
+An action that makes several such calls to a silent window can outlast the 30 seconds its caller
+waits.
 
 | Reason | From a canvas step | From `zeno.open_url` |
 |---|---|---|

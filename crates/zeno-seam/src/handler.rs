@@ -4308,6 +4308,22 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
     }
 }
 
+fn require_open_urls(asker: &str) -> Result<(), (ProgramRefusal, String)> {
+    if session::open_urls_allowed() {
+        return Ok(());
+    }
+    let reason = "open_urls is set to deny in config.toml";
+    log::warn(
+        "open_url.refused",
+        fields! {
+            "asker" => asker,
+            "reason" => reason,
+            "impact" => "no browser was opened",
+        },
+    );
+    Err((ProgramRefusal::Policy, reason.to_string()))
+}
+
 /// Opens `url` in the browser through the window `context` finds, which is asked only once the
 /// URL may be opened at all. `asker` is who wants it, for the log.
 fn open_in_browser(
@@ -4316,18 +4332,7 @@ fn open_in_browser(
     machine: UrlMachine,
     context: impl FnOnce() -> Result<session::OpenUrlContext, (ProgramRefusal, String)>,
 ) -> Result<(), (ProgramRefusal, String)> {
-    if !session::open_urls_allowed() {
-        let reason = "open_urls is set to deny in config.toml";
-        log::warn(
-            "open_url.refused",
-            fields! {
-                "asker" => asker,
-                "reason" => reason,
-                "impact" => "no browser was opened",
-            },
-        );
-        return Err((ProgramRefusal::Policy, reason.to_string()));
-    }
+    require_open_urls(asker)?;
     let mut valid = match zeno_core::open_url::validate(url) {
         Ok(valid) => valid,
         Err(reason) => {
@@ -4377,6 +4382,8 @@ fn open_in_browser(
         valid = forward_link(daemon, pane.as_ref(), &link, ForwardUse::Browser)
             .and_then(|url| zeno_core::open_url::validate(&url))
             .map_err(|reason| (ProgramRefusal::Unspecified, reason))?;
+        // Making the forward can take seconds, and the setting may have changed meanwhile.
+        require_open_urls(asker)?;
     }
     let origin = valid.origin();
     // Log scheme, host, and origin only: the URL path or query may carry OAuth or login tokens.
@@ -4711,7 +4718,7 @@ pub(crate) fn do_for_program(daemon: &DaemonId, asked: zeno_daemon_client::contr
         WindowAsk::NavigateCanvas(ask) => navigate_for_program(daemon, ask),
         WindowAsk::OpenUrl(ask) => {
             open_in_browser(&ask.url, &ask.asker, UrlMachine::Caller, || {
-                session::program_url_context(daemon, &ask.asker).ok_or_else(no_window)
+                session::program_url_context(daemon, &ask.asker)
             })
         }
     };

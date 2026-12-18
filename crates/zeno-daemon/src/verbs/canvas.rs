@@ -17,9 +17,10 @@ use super::carry::Carried;
 use crate::canvas::{self, Failure, FailureKind};
 use crate::session::Shared;
 
-/// Whether `open_urls` keeps this daemon from loading `document`, as the public API refuses one.
-fn denied(shared: &Shared, verb: &str, document: &CanvasDocument) -> Option<Ending> {
-    if document.kind != CanvasDocumentKind::Url || shared.lock().open_urls_allowed() {
+/// The refusal of a URL document that `open_urls` denies, as the public API refuses one. Asked
+/// when the verb's turn comes, since the setting can change while it waits for one.
+fn denied(shared: &Shared, verb: &str, url: bool) -> Option<Ending> {
+    if !url || shared.lock().open_urls_allowed() {
         return None;
     }
     log::info(
@@ -53,9 +54,6 @@ pub(super) fn open(
     beside: Option<&Beside>,
     show_in_sidebar: Option<bool>,
 ) -> Carried {
-    if let Some(refused) = denied(shared, "canvas_open", content) {
-        return Carried::Ended(refused);
-    }
     let mut drawn = Minter::new(Mint::Drawn);
     let pane = drawn.pane().to_string();
     let placement = match beside {
@@ -82,8 +80,12 @@ pub(super) fn open(
         ..Default::default()
     };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
+    let url = content.kind == CanvasDocumentKind::Url;
     in_turn("canvas_open", move || {
         let _canvas = shared.canvases.operation();
+        if let Some(refused) = denied(&shared, "canvas_open", url) {
+            return verbs.ended(use_id, refused);
+        }
         let ending = canvas::create(&shared, create, None, |session, answer| {
             let ending = match answer {
                 Ok(reply) => {
@@ -140,16 +142,17 @@ pub(super) fn write(
         );
         return Carried::Ended(Ending::refused(reason));
     }
-    if let Some(refused) = denied(shared, "canvas_write", content) {
-        return Carried::Ended(refused);
-    }
     let write = pane_request::WriteCanvas {
         pane: pane.to_string(),
         document: Some(proto::canvas::encode(content.clone())),
     };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
     let pane = pane.to_string();
+    let url = content.kind == CanvasDocumentKind::Url;
     in_turn("canvas_write", move || {
+        if let Some(refused) = denied(&shared, "canvas_write", url) {
+            return verbs.ended(use_id, refused);
+        }
         let mut ending = Ending::unknown(Reason::Interrupted);
         canvas::serve(&shared, pane_request::Request::WriteCanvas(write), None, |answer| {
             ending = match answer {

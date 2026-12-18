@@ -18,6 +18,7 @@ use zeno_core::plugin_action::{
     ActionMenu, ActionMenuContext, ActionRunOn, ActionTab, ActionWindow,
 };
 use zeno_daemon_client::follow::Connection;
+use zeno_daemon_proto::window_answered::Refusal as ProgramRefusal;
 
 use crate::ffi;
 use crate::proto::{
@@ -190,14 +191,26 @@ fn open_window_name(session: &Session, window: WindowId) -> Option<String> {
     Some(session.windows[target].name.to_string())
 }
 
-/// The context of a URL `asker`, a plugin or an API client of `daemon`, wants opened, or `None`
-/// with no window open.
-pub(crate) fn program_url_context(daemon: &DaemonId, asker: &str) -> Option<OpenUrlContext> {
+/// The context of a URL `asker`, a plugin or an API client of `daemon`, wants opened.
+///
+/// Refused once the daemon has detached: nothing says then which machine a `localhost` URL is
+/// about, and opening it here could hand it to a server on this one.
+pub(crate) fn program_url_context(
+    daemon: &DaemonId,
+    asker: &str,
+) -> Result<OpenUrlContext, (ProgramRefusal, String)> {
     let session = poison::lock(&SESSION, "session");
-    let window = open_window_name(&session, session.front)?;
+    if !session.backends.contains_key(daemon) {
+        let reason = format!("{daemon} detached before the URL was opened; nothing was done");
+        return Err((ProgramRefusal::Unspecified, reason));
+    }
+    let window = open_window_name(&session, session.front).ok_or_else(|| {
+        let reason = "this Zeno has no window open; nothing was done".to_string();
+        (ProgramRefusal::NeedsWindow, reason)
+    })?;
     let remote = session.remote(daemon);
     let label = zeno_core::open_url::asker_label(asker);
-    Some(OpenUrlContext {
+    Ok(OpenUrlContext {
         window,
         daemon_id: daemon.to_string(),
         pane_id: String::new(),
@@ -1355,7 +1368,7 @@ fn no_pane_to_size() -> String {
 mod tests {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 
-    use super::{answered_here, kept_while_open, localhost_target};
+    use super::{answered_here, kept_while_open, localhost_target, program_url_context};
     use crate::session::machine_links::PanePortForward;
 
     fn made() -> PanePortForward {
@@ -1401,5 +1414,12 @@ mod tests {
         assert!(answered_here(port));
         drop(listener);
         assert!(!answered_here(port));
+    }
+
+    #[test]
+    fn a_program_whose_daemon_detached_opens_nothing_here() {
+        let gone = super::DaemonId::new("detached-machine");
+        let (_, why) = program_url_context(&gone, "browser").expect_err("its daemon is gone");
+        assert!(why.contains("detached"), "{why}");
     }
 }

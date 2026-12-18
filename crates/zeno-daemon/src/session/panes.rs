@@ -1340,9 +1340,7 @@ impl Session {
                 format!("pane {pane} is not a canvas; only a canvas's page can be pictured"),
             ));
         }
-        let runner = self
-            .core_action_runner()
-            .filter(|runner| runner.protocol_minor >= proto::version::CANVAS_SCREENSHOTS);
+        let runner = self.core_action_runner_speaking(proto::version::CANVAS_SCREENSHOTS);
         let Some(runner) = runner else {
             return Err((
                 Reason::NeedsWindow,
@@ -1408,15 +1406,12 @@ impl Session {
     }
 
     fn navigation_runner(&self) -> Result<Outbox, (zeno_verbs::Reason, String)> {
-        self.core_action_runner()
-            .filter(|runner| runner.protocol_minor >= proto::version::PROGRAM_NAVIGATION)
-            .ok_or_else(|| {
-                (
-                    zeno_verbs::Reason::NeedsWindow,
-                    "no Zeno window attached to this daemon can do this; nothing was done"
-                        .to_string(),
-                )
-            })
+        self.core_action_runner_speaking(proto::version::PROGRAM_NAVIGATION).ok_or_else(|| {
+            (
+                zeno_verbs::Reason::NeedsWindow,
+                "no Zeno window attached to this daemon can do this; nothing was done".to_string(),
+            )
+        })
     }
 
     pub(crate) fn canvas_target(&self, name: &str) -> Result<(u64, Arc<Canvas>), CanvasFailure> {

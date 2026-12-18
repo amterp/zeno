@@ -1303,15 +1303,25 @@ impl Session {
     /// The app to run a program's `core.` action: one on this machine, which attends, before
     /// one over ssh, and the latest to subscribe of either.
     pub(crate) fn core_action_runner(&self) -> Option<Outbox> {
-        self.core_action_runner_on(false)
+        self.core_action_runner_on(false, 0)
+    }
+
+    /// The same choice among the apps that speak at least `minor` of the protocol, so that an
+    /// older app attached beside a newer one does not hide it.
+    pub(crate) fn core_action_runner_speaking(&self, minor: u32) -> Option<Outbox> {
+        self.core_action_runner_on(false, minor)
     }
 
     pub(crate) fn workstation_runner(&self) -> Option<Outbox> {
-        self.core_action_runner_on(true)
+        self.core_action_runner_on(true, 0)
     }
 
-    fn core_action_runner_on(&self, local_only: bool) -> Option<Outbox> {
-        let runner = |id: &u64| self.subscribers.iter().find(|subscriber| subscriber.id == *id);
+    fn core_action_runner_on(&self, local_only: bool, minor: u32) -> Option<Outbox> {
+        let runner = |id: &u64| {
+            self.subscribers
+                .iter()
+                .find(|subscriber| subscriber.id == *id && subscriber.protocol_minor >= minor)
+        };
         let latest = |attending: bool| {
             self.runs_core_actions
                 .iter()
