@@ -115,12 +115,14 @@ impl Job {
         }
         verbs.begin(&self.use_id)?;
         match &self.work {
-            Work::Change(change @ Change::MsgClose { group, pane }) => {
-                validate(change)?;
-                let (group, pane) = (group.as_deref(), pane.as_deref());
-                conversation::close(verbs, shared, &self.use_id, group, pane, self.deadline)
-            }
-            Work::Change(change) => perform(shared, change, &self.guards, self.deadline),
+            Work::Change(change) => match change.as_ref() {
+                Change::MsgClose { group, pane } => {
+                    validate(change)?;
+                    let (group, pane) = (group.as_deref(), pane.as_deref());
+                    conversation::close(verbs, shared, &self.use_id, group, pane, self.deadline)
+                }
+                _ => perform(shared, change, &self.guards, self.deadline),
+            },
             Work::New(work) => {
                 let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
                 if !self.guards.expect.is_empty() || !self.guards.unless.is_empty() {
