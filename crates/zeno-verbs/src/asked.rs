@@ -356,16 +356,18 @@ impl Bindings {
         }
     }
 
-    /// A link to `acting` returned: everything in flight for that daemon is sent again.
+    /// A link to `acting` returned: everything in flight for that daemon is sent again, in the
+    /// order it was submitted, since one line or key typed into a pane can depend on the last.
     pub fn link_returned(&mut self, acting: &str) -> Change {
-        let bound: Vec<UseId> = self
+        let mut bound: Vec<(u64, UseId)> = self
             .uses
             .values()
             .filter(|binding| binding.acting == acting && binding.in_flight())
-            .map(|binding| binding.use_id.clone())
+            .map(|binding| (binding.submission, binding.use_id.clone()))
             .collect();
+        bound.sort_unstable();
         let mut change = Change::default();
-        for use_id in bound {
+        for (_, use_id) in bound {
             let sent = self.send(&use_id);
             change.touched.extend(sent.touched);
             change.effects.extend(sent.effects);

@@ -165,6 +165,17 @@ fn a_returning_link_sends_a_try_that_was_never_sent() {
 }
 
 #[test]
+fn a_returning_link_sends_tries_in_the_order_they_were_submitted() {
+    let mut bindings = Bindings::new(Rules::DESIGN);
+    for (operation, use_id) in [("first", "u9"), ("second", "u1"), ("third", "u5")] {
+        bindings.call(Call { operation: operation.into(), ..a_call(use_id) }, NOW_MS);
+    }
+    let change = bindings.link_returned("far");
+    let expected = ["u9", "u1", "u5"].map(|use_id| try_sent(use_id, 1, DEADLINE_AT_MS));
+    assert_eq!(change.effects, expected);
+}
+
+#[test]
 fn once_cancelled_only_the_cancel_is_resent() {
     let mut bindings = sent();
     bindings.cancel(&plugin(), "threshold", NOW_MS);

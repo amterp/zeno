@@ -393,7 +393,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | compact | `pane:compact{...}` | `pane.compact` | `zeno pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
 | type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
-| send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the pane's terminal has the input, or with `confirm` the pane shows it |
+| send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
@@ -423,7 +423,10 @@ agent is idle at an empty prompt, and refuses a pane with no agent. `send` types
 terminal pane, so it reaches a plain shell, a dialog or a menu, and takes keys as well as text. It
 refuses text `not_ready` while an agent's prompt holds a draft, unless `append` is set. A send that
 was typed and could not be confirmed ends `unknown` with `interrupted`, never `refused`: a refused
-operation may be tried again, which would type the text twice. For a program, `pane.send` is the
+operation may be tried again, which would type the text twice. Once a send is handed to the
+terminal a cancel cannot take it back, even while the program there is not reading. Like the text of
+every other verb, what it types is written to the daemon's private journal of intents, where it can
+stay for a while after the send ends. For a program, `pane.send` is the
 request it was before a plugin could call it, as for `new` above.
 
 What replaces today's nine intents:
@@ -535,6 +538,7 @@ Which guards a verb takes, what they read, and who checks them:
 | Verb | `expect` reads | `unless` takes | Checked by |
 |---|---|---|---|
 | compact, clear, type | the verb's pane | `pending`, `holding` | the daemon that runs the pane: `expect` and `unless = pending` under the lock it queues and types with, `unless = holding` before that lock |
+| send | the verb's pane | `pending`, `holding` | the daemon that runs the pane, as it takes the verb up, and `expect` again just before it hands the input to the pane's terminal |
 | close | the verb's pane | `holding` | the daemon that runs the pane: `expect` under the lock it closes with, `unless = holding` before that lock |
 | rename, color, quiet, mark_unread, mark_seen, hide, show, restart, canvas_write | the verb's pane | `holding` | the daemon that runs the pane, as it takes the verb up |
 | new, canvas_open | the `helper_of` pane, or the `beside` pane | `holding` | the daemon that makes the pane, as it takes the verb up. With no such pane, a guard on a pane is an error |
@@ -548,7 +552,8 @@ When a guard is checked:
 
 - `expect` is checked when the daemon takes the verb up and again before each write to the pane, a
   Return pressed again for a line left in the prompt included. For a queued compaction that can be
-  minutes later.
+  minutes later. A `send` is handed to the pane's terminal whole, and is not checked again between
+  its keys.
 - `unless` is checked only when the verb is taken up. What the verb itself then queues never counts
   against it.
 - A `then_prompt` is not checked against `expect`: the compaction it follows has changed the session
@@ -906,6 +911,8 @@ Reasons a verb can end with:
 | `no_pane` | `refused` | pane verbs, post with `about` | no such pane |
 | `no_agent` | `refused` | compact, clear, type, mark_unread | the pane runs no agent |
 | `cannot` | `refused` | compact, clear, type | the harness has no such line, or its prompt cannot be read (`Pane.can`) |
+| `cannot` | `refused` | send | the pane's agent is restarting, or its program has stopped reading and more input waits than the daemon holds |
+| `not_ready` | `refused` | send | the agent's prompt holds a draft, and `append` is not set |
 | `cannot` | `refused` | new, rename, quiet, mark_seen, hide, show, restart, canvas_open, canvas_write | the daemon could not do it as things stand: a restart of an agent that reported no session, a hide of a pane in a tab two machines hold, a write to a pane that holds no canvas. Its log says which |
 | `pending` | `refused` | compact, clear, type | something of that kind is already queued (4.3) |
 | `no_group` | `refused` | post, ring | no such group |
@@ -921,6 +928,7 @@ Reasons a verb can end with:
 | `needs_window` | `refused` | actions | 5.11 |
 | `rate_limited`, `queue_full` | `refused` | all, from a plugin | 5.13 |
 | `not_ready` | `gave_up` | compact, clear, type | the prompt never became ready |
+| `not_ready` | `gave_up` | send | the deadline passed before it was typed |
 | `unreachable` | `gave_up` | all | the machine could not be reached, and nothing was sent |
 | `restarted` | `gave_up` | compact, clear, type | the daemon restarted or handed off while the verb was queued |
 | `late` | `gave_up` | all | the try would have started work more than 12 hours after its deadline, by the clock of the daemon that acts (4.4) |

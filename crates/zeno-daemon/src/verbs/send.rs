@@ -11,6 +11,7 @@ use zeno_verbs::{Detail, Ending, Expect, Reason, UseId};
 
 use super::carry::Carried;
 use super::{Verbs, pane_is};
+use crate::clock::{self, Moment};
 use crate::sending::{self, Typed, Unsent};
 use crate::session::Shared;
 
@@ -22,8 +23,15 @@ pub(super) fn carry(
     use_id: &UseId,
     asked: &api::SendToPane,
     expect: &Expect,
+    give_up_at: Moment,
 ) -> Carried {
-    let typed = match sending::begin(shared, asked, || pane_is(shared, &asked.pane, expect)) {
+    let still_allowed = || {
+        if clock::now() >= give_up_at {
+            return Err(Unsent::Late);
+        }
+        pane_is(shared, &asked.pane, expect).map_err(Unsent::Guard)
+    };
+    let typed = match sending::begin(shared, asked, still_allowed) {
         Ok(typed) => typed,
         Err(unsent) => return Carried::Ended(refused(&asked.pane, unsent)),
     };
@@ -71,12 +79,19 @@ fn unknown(why: String) -> Ending {
 fn refused(pane: &str, unsent: Unsent) -> Ending {
     let (reason, why) = match unsent {
         Unsent::Guard(word) => return Ending::guard(word),
+        Unsent::Late => return Ending::gave_up(Reason::NotReady),
         Unsent::NoPane(why) => (Reason::NoPane, why),
         Unsent::Invalid(why) | Unsent::LineTooLong(why) => (Reason::Invalid, why),
-        Unsent::PromptHeld(why) => (Reason::NotReady, why),
+        // An ending is kept on disk, so it does not quote the draft as the API's answer does.
+        Unsent::PromptHeld(_) => (
+            Reason::NotReady,
+            format!(
+                "the prompt in pane {pane} holds a draft, and the text would be added to it; \
+                 nothing was sent. Set `append` to add to it."
+            ),
+        ),
         Unsent::Cannot(why) => (Reason::Cannot, why),
     };
-    // The sentence is left out, since it can quote what a person typed.
     log::info(
         "verb.refused",
         fields! { "verb" => "send", "pane" => pane, "reason" => reason.as_str() },

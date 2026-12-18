@@ -24,16 +24,25 @@ end)
 zeno.action("read_in_handler", { title = "Read in a handler", pane = "required" }, function(ctx)
   local id = ctx.pane.pane
   zeno.after("0s", function()
+    -- The budget is checked every 10,000 instructions, so a handler that only read could pass
+    -- it unseen.
+    local function spend() local steps = 0 for _ = 1, 50000 do steps = steps + 1 end end
     local page = zeno.pane.read(id)
-    -- The budget is checked every 10,000 instructions, so a handler that stopped here could
-    -- pass it unseen.
+    spend()
+    zeno.store:set("bytes", #page.text)
+  end)
+  zeno.after("0s", function()
+    local found = zeno.pane.read(id, { find = "printed" })
     local steps = 0
     for _ = 1, 50000 do steps = steps + 1 end
-    zeno.store:set("bytes", #page.text)
+    zeno.store:set("found", #found.rows)
   end)
 end)
 zeno.action("bytes", { title = "Bytes read" }, function()
   return tostring(zeno.store:get("bytes") or "")
+end)
+zeno.action("found", { title = "Rows found" }, function()
+  return tostring(zeno.store:get("found") or "")
 end)
 zeno.action("burst", { title = "Burst", pane = "required" }, function(ctx)
   for index = 1, 8 do
@@ -159,7 +168,10 @@ fn text_for_an_agent_whose_prompt_holds_a_draft_is_refused_unless_appended() {
         (held[0] == "refused").then_some(held)
     });
     assert_eq!(held[1], "not_ready");
-    assert!(held[3].contains("half typed"), "{held:?}");
+    assert!(held[3].contains("holds a draft"), "{held:?}");
+    assert!(!held[3].contains("half typed"), "an ending is kept on disk: {held:?}");
+    let late = serde_json::json!({ "text": "late", "append": true, "give_up_after": "0s" });
+    assert_eq!(send(&daemon, "p1", &late)[..2], ["gave_up", "not_ready"]);
     let added = serde_json::json!({ "text": " and added", "append": true });
     assert_eq!(send(&daemon, "p1", &added)[0], "done");
 }
@@ -279,16 +291,16 @@ fn a_pane_that_cannot_be_read_gives_the_plugin_a_reason() {
     }
 }
 
-/// The largest page a read gives, formatted on the plugin's own thread, has to leave a handler
-/// within its CPU budget.
+/// The largest page a read gives and a search of a full default scrollback both run on the
+/// plugin's own thread, and have to leave a handler within its CPU budget.
 #[test]
-fn a_handler_can_read_the_largest_page() {
+fn a_handler_can_read_the_largest_page_and_search_a_full_scrollback() {
     const LARGEST_PAGE_BYTES: usize = 4 << 20;
     let daemon = daemon();
     let mut control = daemon.connect();
     let line = "x".repeat(79);
     let printing = proto::pane_request::Create {
-        command: Some(format!("yes {line} | head -60000; echo printed; exec sleep 600")),
+        command: Some(format!("yes {line} | head -100000; echo printed; exec sleep 600")),
         ..create("p1", in_new_tab("t1"))
     };
     make(&mut control, printing);
@@ -301,4 +313,8 @@ fn a_handler_can_read_the_largest_page() {
         run_with(&daemon, "bytes", None, &serde_json::json!({})).trim().parse().ok()
     });
     assert!((LARGEST_PAGE_BYTES - 100..=LARGEST_PAGE_BYTES).contains(&read), "{read} bytes");
+    let found = until_some("the handler to finish its search", || {
+        run_with(&daemon, "found", None, &serde_json::json!({})).trim().parse::<usize>().ok()
+    });
+    assert_eq!(found, 1);
 }

@@ -24,6 +24,8 @@ pub(crate) enum Unsent {
     PromptHeld(String),
     /// The caller's last check before typing failed.
     Guard(GuardWord),
+    /// The caller's deadline passed first.
+    Late,
     Cannot(String),
 }
 
@@ -42,7 +44,7 @@ pub(crate) struct Typed {
 pub(crate) fn begin(
     shared: &Shared,
     asked: &api::SendToPane,
-    still_allowed: impl FnOnce() -> Result<(), GuardWord>,
+    still_allowed: impl FnOnce() -> Result<(), Unsent>,
 ) -> Result<Typed, Unsent> {
     let pane = asked.pane.as_str();
     if asked.text.is_empty() && asked.keys.is_empty() && !asked.enter {
@@ -72,7 +74,11 @@ pub(crate) fn begin(
             Unsent::LineTooLong(format!("{why} Set `force` to send without checking."))
         })?;
     }
-    still_allowed().map_err(Unsent::Guard)?;
+    still_allowed()?;
+    // Reading the prompt takes a while, and the writer of a closed pane drops what it is given.
+    if io.is_closed() {
+        return Err(Unsent::NoPane(format!("pane {pane} closed; nothing was sent")));
+    }
     crate::input::typed_into(shared, pane, &io, input).map_err(Unsent::Cannot)?;
     Ok(Typed { pane: pane.to_string(), text: asked.text.clone(), readback, before })
 }

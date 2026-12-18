@@ -212,7 +212,7 @@ pub(super) fn carry(
         Intent::Close { pane, with_parent: true, .. } => {
             close_with_parent(verbs, shared, use_id, pane, intent)
         }
-        _ => act(verbs, shared, use_id, by, intent),
+        _ => act(verbs, shared, use_id, by, intent, give_up_at),
     }
 }
 
@@ -223,6 +223,7 @@ fn act(
     use_id: &UseId,
     by: &By,
     intent: &Intent,
+    give_up_at: clock::Moment,
 ) -> Carried {
     if let Err(ending) = verbs.begin(use_id) {
         return Carried::Ended(ending);
@@ -272,7 +273,7 @@ fn act(
                 confirm: *confirm,
                 force: *force,
             };
-            super::send::carry(verbs, shared, use_id, &asked, &guards.expect)
+            super::send::carry(verbs, shared, use_id, &asked, &guards.expect, give_up_at)
         }
         Intent::CanvasWrite { pane, document, .. } => {
             super::canvas::write(verbs, shared, use_id, pane, document)

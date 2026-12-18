@@ -778,6 +778,8 @@ fn a_test_sets_the_text_that_each_read_of_a_pane_finds() {
           t.eq(read('{"from":9,"count":2}').text, "one")
           local trimmed = read('{"from":2,"count":3}')
           t.eq({ trimmed.text, trimmed.rows, trimmed.first_row }, { "", 0, 10 })
+          local past = read('{"from":100}')
+          t.eq({ past.text, past.rows, past.first_row }, { "", 0, 100 })
           local turn = read('{"turn":true}')
           t.eq({ turn.text, turn.turn_row }, { "Two\ntwo two", 11 })
           t.eq(read('{"find":"TWO"}'), { rows = { 11, 12 }, alternate = false })

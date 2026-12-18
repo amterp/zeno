@@ -491,6 +491,9 @@ doing:
 alone, the pane changes. A send that was typed and could not be confirmed ends `unknown` with
 `interrupted`. Read the pane before sending again, because the first send may have worked.
 
+Do not send a secret. What a verb types is written to a file only your user can read, beside the
+daemon's socket, so that a restart does not lose it.
+
 `zeno.pane.read(pane, opts)` returns a terminal pane's text, on this machine or a linked one. It is
 a read, so it takes no operation and no guards. Give it at most one way of choosing rows:
 

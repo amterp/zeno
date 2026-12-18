@@ -90,6 +90,7 @@ fn unsent_answer(correlation: String, unsent: Unsent) -> api::Answer {
         Unsent::Guard(word) => {
             (api::Refusal::Unspecified, format!("the guard `{word}` failed; nothing was sent"))
         }
+        Unsent::Late => (api::Refusal::Unspecified, "the deadline passed; nothing was sent".into()),
     };
     refused(correlation, kind, why)
 }

@@ -62,7 +62,7 @@ impl PaneRows {
     /// The rows from `first` up to `end` that the pane still holds.
     fn page(&self, first: u64, end: u64) -> zeno_api::PaneText {
         let end_row = self.oldest_row + self.rows.len() as u64;
-        let first_row = first.clamp(self.oldest_row, end_row);
+        let first_row = first.max(self.oldest_row);
         let held: Vec<&str> = self
             .rows
             .iter()
