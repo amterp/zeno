@@ -1099,4 +1099,28 @@ struct TabFrameSourceTests {
     #expect(started.panes.count == 1)
     #expect(view.chrome(for: local("w1:p1")) === before)
   }
+
+  /// A top-row header sits where a titlebar would, so part of it moves the window; one below
+  /// another pane is a pane's header and nothing else.
+  @MainActor
+  @Test("only the headers on the tab's top edge are on its top row")
+  func topRowHeaders() throws {
+    let (view, _, store) = tabViewAndStore()
+    let tree = PaneTree.split(
+      axis: .rows, ratio: 0.5,
+      first: .split(axis: .columns, ratio: 0.5, first: leaf("a"), second: leaf("b")),
+      second: leaf("c"))
+    show(view, contents(tree), in: store)
+    view.layoutSubtreeIfNeeded()
+    #expect(try #require(view.chrome(for: local("a"))).header.isTopRow)
+    #expect(try #require(view.chrome(for: local("b"))).header.isTopRow)
+    #expect(try !#require(view.chrome(for: local("c"))).header.isTopRow)
+
+    show(
+      view, contents(.split(axis: .rows, ratio: 0.5, first: leaf("c"), second: leaf("a"))),
+      in: store)
+    view.layoutSubtreeIfNeeded()
+    #expect(try #require(view.chrome(for: local("c"))).header.isTopRow)
+    #expect(try !#require(view.chrome(for: local("a"))).header.isTopRow)
+  }
 }

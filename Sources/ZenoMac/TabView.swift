@@ -257,6 +257,7 @@ public final class TabView: NSView {
       }
       if moved || taken.chrome.isFloating != floating {
         taken.chrome.isFloating = floating
+        if floating { taken.chrome.header.isTopRow = false }
         if let layer {
           taken.chrome.header.onFloatingDrag = { [weak layer] event, phase in
             layer?.track(pane: leaf.key, event: event, phase: phase, edges: [])
@@ -353,6 +354,7 @@ public final class TabView: NSView {
     for (placement, key) in zip(frames.panes, tree.leaves.map(\.key)) {
       guard let chrome = chrome(for: key) else { continue }
       place(chrome, key: key, in: placement.frame)
+      chrome.header.isTopRow = placement.frame.minY <= bounds.minY + 0.5
       chrome.windowControlArea =
         windowControlArea.isEmpty
         ? .zero

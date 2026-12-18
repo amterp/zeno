@@ -481,14 +481,23 @@ A narrow pane gives up its directory and then its context bar, and a pane under 
 draws no header at all. Panes stay flush against one another; the only border a pane has is the
 ring around the one the keyboard feeds.
 
-**Grab a pane by its header and drop it on another pane's edge.** A small ellipsis shows at the
-header's end while the pointer is over it - Ghostty's handle, as a wider target. Drag the pane
-over another and the half nearest the pointer lights up: drop there and the pane goes to that
-side, the two sharing the space half each - which is how a side by side pair becomes one above the
-other. The header is the only way to start one, so a drag anywhere else in a pane is still a
-selection, or the program's when it uses the mouse. A pane too short for a header is dragged by
-its row in the agent list. A pane dropped on a row or a tab caption in the agent list does what a
-row does there, and a row dragged out of the list onto a pane's edge goes to that side too.
+**Grab a pane by its header and drop it on another pane's edge.** Drag the pane over another and
+the half nearest the pointer lights up: drop there and the pane goes to that side, the two sharing
+the space half each - which is how a side by side pair becomes one above the other. The header is
+the only way to start one, so a drag anywhere else in a pane is still a selection, or the program's
+when it uses the mouse. A pane too short for a header is dragged by its row in the agent list. A
+pane dropped on a row or a tab caption in the agent list does what a row does there, and a row
+dragged out of the list onto a pane's edge goes to that side too.
+
+**A header on the window's top row also moves the window.** It sits where a titlebar would, so
+there the pane is dragged by its identity at the left - the keycaps, the icon, the callsign and the
+name, which a pill marks while the pointer is over them - and the rest of the line moves the window
+as a titlebar does. A click anywhere on it still puts the keyboard in that pane. A header below
+another pane is the pane's from end to end, and a floating pane is dragged by its whole header.
+
+**The header's two buttons are at its right end.** The ellipsis, shown while the pointer is over
+the header, opens the pane's menu, the one a right-click opens. On a zoomed pane, the zoom mark
+beside it puts the tab back.
 
 **A group's conversation takes the terminal's colors, since it replaces the panes.** Its background
 and text are `[colors] background` and `foreground`, with the secondary text, the hairlines and the

@@ -495,3 +495,199 @@ struct PaneHeaderTests {
   sidebar.layout()
   #expect(sidebar.shownStatus == "Deploy 45%")
 }
+
+// The two buttons at the right of a header, and the split a top-row header makes between dragging
+// the pane by its identity and moving the window by the rest.
+
+/// A header in a window of its own, so that an event's location is a point in the header.
+@MainActor
+private func headerInWindow(
+  width: CGFloat = 480, topRow: Bool = false, zoomed: Bool = false
+) -> (PaneHeaderView, NSWindow) {
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: width, height: 24))
+  let window = NSWindow(
+    contentRect: header.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+  window.contentView = header
+  header.zoomed = zoomed
+  header.isTopRow = topRow
+  header.show(testHeaderRow("p1", givenName: "release"))
+  header.layout()
+  return (header, window)
+}
+
+@MainActor
+private func mouse(
+  _ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow,
+  modifiers: NSEvent.ModifierFlags = []
+) throws -> NSEvent {
+  try #require(
+    NSEvent.mouseEvent(
+      with: type, location: point, modifierFlags: modifiers, timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+}
+
+@MainActor
+private func center(_ view: NSView) -> NSPoint {
+  NSPoint(x: view.frame.midX, y: view.frame.midY)
+}
+
+@Test("clicking the zoom mark puts the tab back, and starts no drag")
+@MainActor func theZoomMarkUnzooms() throws {
+  for topRow in [false, true] {
+    let (header, window) = headerInWindow(topRow: topRow, zoomed: true)
+    var unzoomed = 0
+    var windowDrags = 0
+    header.onZoomPressed = { unzoomed += 1 }
+    header.performWindowDrag = { _, _ in windowDrags += 1 }
+    #expect(header.showsZoom)
+    let point = center(header.zoomButton)
+    #expect(header.pressTarget(at: point) == .zoomButton)
+    #expect(
+      header.hitTest(point) === header.zoomButton, "the press is the button's, not the header's")
+
+    let button = header.zoomButton
+    button.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window))
+    button.mouseUp(with: try mouse(.leftMouseUp, at: point, in: window))
+    #expect(unzoomed == 1)
+    #expect(windowDrags == 0)
+    #expect(!header.dragging)
+
+    // Let go somewhere else and the click is taken back.
+    button.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window))
+    button.mouseUp(with: try mouse(.leftMouseUp, at: NSPoint(x: 20, y: 12), in: window))
+    #expect(unzoomed == 1)
+
+    #expect(button.accessibilityRole() == .button)
+    #expect(button.accessibilityLabel() == "Unzoom pane")
+    #expect(button.accessibilityPerformPress())
+    #expect(unzoomed == 2)
+  }
+}
+
+@Test("clicking the ellipsis opens the pane's menu under it, and starts no drag")
+@MainActor func theEllipsisOpensTheMenu() throws {
+  for topRow in [false, true] {
+    let (header, window) = headerInWindow(topRow: topRow)
+    let built = NSMenu(title: "Pane")
+    var opened: [(NSMenu, NSView)] = []
+    var pressed = 0
+    var windowDrags = 0
+    header.onMenu = { built }
+    header.onPressed = { pressed += 1 }
+    header.popUpMenu = { opened.append(($0, $1)) }
+    header.performWindowDrag = { _, _ in windowDrags += 1 }
+    let point = center(header.menuButton)
+    #expect(header.hitTest(point) === header, "the ellipsis only shows while hovered")
+
+    header.hover(at: point)
+    #expect(!header.menuButton.isHidden)
+    #expect(header.pressTarget(at: point) == .menuButton)
+    #expect(header.hitTest(point) === header.menuButton)
+    header.menuButton.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window))
+    header.menuButton.mouseUp(with: try mouse(.leftMouseUp, at: point, in: window))
+    #expect(opened.count == 1)
+    #expect(opened.first?.0 === built)
+    #expect(opened.first?.1 === header.menuButton)
+    #expect(
+      pressed == 1, "the menu is about the pane it opened on, so that pane takes the keyboard")
+    #expect(windowDrags == 0)
+    #expect(!header.dragging)
+    #expect(header.menuButton.accessibilityRole() == .button)
+    #expect(header.menuButton.accessibilityLabel() == "Pane menu")
+  }
+}
+
+@Test("a top-row header drags the pane by its identity and the window by the rest")
+@MainActor func topRowPressTargets() throws {
+  let (header, _) = headerInWindow(topRow: true, zoomed: true)
+  header.hover(at: NSPoint(x: 200, y: 12))
+  let identityEnd = header.identityMaxX
+  #expect(identityEnd > PaneHeaderView.padding)
+  #expect(identityEnd <= header.bounds.width - PaneHeaderView.windowGrabWidth)
+  #expect(header.pressTarget(at: NSPoint(x: 12, y: 12)) == .pane)
+  #expect(header.pressTarget(at: NSPoint(x: identityEnd - 1, y: 4)) == .pane)
+  #expect(header.pressTarget(at: NSPoint(x: identityEnd + 30, y: 12)) == .window)
+  #expect(header.pressTarget(at: center(header.zoomButton)) == .zoomButton)
+  #expect(header.pressTarget(at: center(header.menuButton)) == .menuButton)
+
+  // The same header on a lower row is the pane's from end to end.
+  header.isTopRow = false
+  header.layout()
+  #expect(header.pressTarget(at: NSPoint(x: identityEnd + 30, y: 12)) == .pane)
+  #expect(header.pressTarget(at: center(header.zoomButton)) == .zoomButton)
+
+  // A floating pane is dragged as a whole, top row or not.
+  header.isTopRow = true
+  header.onFloatingDrag = { _, _ in }
+  header.layout()
+  #expect(header.pressTarget(at: NSPoint(x: identityEnd + 30, y: 12)) == .pane)
+}
+
+@Test("a press on a top-row header away from its identity moves the window and focuses the pane")
+@MainActor func pressingTheEmptyHeaderMovesTheWindow() throws {
+  let (header, window) = headerInWindow(topRow: true)
+  var windowDrags = 0
+  var pressed = 0
+  header.performWindowDrag = { view, _ in
+    #expect(view === header)
+    windowDrags += 1
+  }
+  header.onPressed = { pressed += 1 }
+  let empty = NSPoint(x: header.identityMaxX + 40, y: 12)
+  header.mouseDown(with: try mouse(.leftMouseDown, at: empty, in: window))
+  header.mouseDragged(with: try mouse(.leftMouseDragged, at: empty, in: window))
+  header.mouseUp(with: try mouse(.leftMouseUp, at: empty, in: window))
+  #expect(windowDrags == 1)
+  #expect(pressed == 1)
+  #expect(!header.dragging, "moving the window is not a pane drag")
+
+  header.mouseDown(with: try mouse(.leftMouseDown, at: NSPoint(x: 14, y: 12), in: window))
+  header.mouseUp(with: try mouse(.leftMouseUp, at: NSPoint(x: 14, y: 12), in: window))
+  #expect(windowDrags == 1, "the identity drags the pane, never the window")
+  #expect(pressed == 2)
+
+  // Cmd-click picks the pane for a zoom wherever it lands, as it does on any header.
+  header.mouseDown(with: try mouse(.leftMouseDown, at: empty, in: window, modifiers: .command))
+  header.mouseUp(with: try mouse(.leftMouseUp, at: empty, in: window, modifiers: .command))
+  #expect(windowDrags == 1)
+  #expect(pressed == 2)
+}
+
+@Test("a lower-row header never moves the window")
+@MainActor func aLowerHeaderDragsThePane() throws {
+  let (header, window) = headerInWindow(topRow: false)
+  var windowDrags = 0
+  header.performWindowDrag = { _, _ in windowDrags += 1 }
+  let point = NSPoint(x: 300, y: 12)
+  header.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window))
+  header.mouseUp(with: try mouse(.leftMouseUp, at: point, in: window))
+  #expect(windowDrags == 0)
+}
+
+@Test("hovering a top-row header's identity raises a pill in the header's own colors")
+@MainActor func theIdentityPill() throws {
+  let (header, _) = headerInWindow(topRow: true)
+  header.hover(at: NSPoint(x: 14, y: 12))
+  #expect(header.showsIdentityPill)
+  header.hover(at: NSPoint(x: header.identityMaxX + 40, y: 12))
+  #expect(!header.showsIdentityPill)
+  header.hover(at: NSPoint(x: 14, y: 12))
+  header.hover(at: nil)
+  #expect(!header.showsIdentityPill)
+
+  header.isTopRow = false
+  header.hover(at: NSPoint(x: 14, y: 12))
+  #expect(!header.showsIdentityPill, "a lower header is all pane, so there is nothing to set apart")
+}
+
+@Test("a top-row header keeps room to grab the window however long its name")
+@MainActor func aLongNameLeavesRoomForTheWindow() throws {
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 480, height: 24))
+  header.isTopRow = true
+  header.show(
+    testHeaderRow(
+      "p1", givenName: String(repeating: "a very long name for a pane ", count: 6)))
+  header.layout()
+  #expect(header.identityMaxX <= header.bounds.width - PaneHeaderView.windowGrabWidth)
+  #expect(header.pressTarget(at: NSPoint(x: header.bounds.width - 60, y: 12)) == .window)
+}

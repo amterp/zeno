@@ -96,6 +96,10 @@ public struct ChromePalette: Equatable, Sendable {
   static let keycapFillAmount = 0.08
   static let keycapEdgeAmount = 0.26
   static let keyboardHighlightOpacity = 0.22
+  /// How far a pane header's hover fill moves from the header's color toward its text, and how
+  /// far its hairline edge does.
+  static let headerHoverAmount = 0.10
+  static let headerHoverEdgeAmount = 0.22
 
   /// The terminal's colors, as the config file or libghostty's default has them.
   public struct Terminal: Equatable, Sendable {

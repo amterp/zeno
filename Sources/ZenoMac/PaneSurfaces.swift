@@ -192,6 +192,13 @@ public final class PaneSurfaces {
     }
     content.onMenu = menu
     chrome.header.onMenu = menu
+    chrome.header.onZoomPressed = { [weak chrome] in
+      Core.speaking(for: chrome?.shellWindowName ?? "") {
+        Core.zoom(daemonID: key.daemon, paneID: key.pane) { taken in
+          if !taken { NSSound.beep() }
+        }
+      }
+    }
     chrome.key = key
     chrome.onPaneDropped = { [weak self, weak chrome] dragged, side in
       let window = chrome?.shellWindowName ?? ""

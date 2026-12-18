@@ -56,6 +56,10 @@ public enum PaneHeaderModel {
 /// into a move would be one more key a program in the pane can no longer have. A press here never
 /// reaches the terminal underneath.
 ///
+/// A header on the window's top row also sits where a titlebar would, so there it is split: the
+/// pane's identity at the left drags the pane, and the rest of the line moves the window. The zoom
+/// mark and the ellipsis at the right are buttons on every header.
+///
 /// Built once and shown many times, as a row is. Its background follows the sidebar unless
 /// the theme supplies a header color.
 @MainActor
@@ -71,6 +75,30 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   /// Builds the pane's context menu, as a right-click on the terminal does.
   var onMenu: (@MainActor () -> NSMenu?)?
 
+  /// Called when the zoom mark is clicked, which puts the zoomed tab back.
+  var onZoomPressed: (@MainActor () -> Void)?
+
+  /// Shows the menu the ellipsis opens, under the ellipsis. Replaceable because a real pop-up
+  /// runs a modal loop a test cannot leave.
+  var popUpMenu: @MainActor (NSMenu, NSView) -> Void = { menu, button in
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -2), in: button)
+  }
+
+  /// Moves the window by a press on the header. Replaceable for the same reason as `popUpMenu`.
+  var performWindowDrag: @MainActor (NSView, NSEvent) -> Void = { view, event in
+    view.window?.performDrag(with: event)
+  }
+
+  /// Whether this header sits on the top edge of the tab's pane area, where the window's titlebar
+  /// would be. Floating panes are never on it: they are dragged as a whole.
+  var isTopRow = false {
+    didSet {
+      guard isTopRow != oldValue else { return }
+      needsLayout = true
+      showHover()
+    }
+  }
+
   private let tintLayer = CALayer()
   private let edgeBar = CALayer()
   private let icon = StateIcon()
@@ -81,8 +109,14 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let stateWord = NSTextField(labelWithString: "")
   private let pluginStatus = NSTextField(labelWithString: "")
   private let pluginProgress = NSProgressIndicator()
-  private let grip = NSImageView()
-  private let zoomIcon = NSImageView()
+  private let grip = PaneHeaderButton(symbol: "ellipsis", pointSize: 10, label: "Pane menu")
+  private let zoomIcon = PaneHeaderButton(
+    symbol: "arrow.up.left.and.arrow.down.right", pointSize: 11, label: "Unzoom pane")
+  /// Drawn behind the identity on a top-row header while the pointer is over it, saying that part
+  /// drags the pane where the rest moves the window.
+  private let identityPill = CALayer()
+  /// Where the identity ends: the chord, the icon, the callsign and the name.
+  private(set) var identityMaxX: CGFloat = 0
   private var keys: [KeycapView] = []
   private var contextBar: ContextBar?
   private var shown: SidebarModel.Row?
@@ -93,8 +127,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var canvasTitleIsFromPage = false
   private var documentKind = "Canvas"
   private var hovering = false
+  private var hoverTarget: PressTarget?
   private(set) var dragging = false
   private var handledZoomPress = false
+  private var movedWindow = false
 
   /// Whether the grip is drawn: while the pointer is over the header, and mid-drag.
   var gripShown: Bool { hovering || dragging }
@@ -108,6 +144,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownKeys: [Int] { keys.map(\.value) }
   var marksZoomSelection: Bool { (layer?.borderWidth ?? 0) > 0 }
   var showsZoom: Bool { !zoomIcon.isHidden }
+  var showsIdentityPill: Bool { !identityPill.isHidden }
+  var zoomButton: NSView { zoomIcon }
+  var menuButton: NSView { grip }
   var shownIcon: String? {
     if canvasIcon.superview != nil { return "canvas" }
     return icon.superlayer == nil ? nil : icon.state
@@ -135,6 +174,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     wantsLayer = true
     tintLayer.actions = ["position": NSNull(), "bounds": NSNull()]
     edgeBar.actions = ["position": NSNull(), "bounds": NSNull()]
+    identityPill.actions = [
+      "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull(),
+    ]
+    identityPill.cornerRadius = 5
+    identityPill.isHidden = true
+    layer?.addSublayer(identityPill)
     for label in [name, directory, stateWord, pluginStatus] {
       label.lineBreakMode = .byTruncatingTail
     }
@@ -147,12 +192,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     pluginProgress.minValue = 0
     pluginProgress.maxValue = 100
     directory.font = .systemFont(ofSize: 11, weight: .regular)
-    grip.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Move pane")?
-      .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
     grip.isHidden = true
-    zoomIcon.image = NSImage(
-      systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: "Zoomed")
+    grip.onPress = { [weak self] in self?.openMenu() }
     zoomIcon.isHidden = true
+    zoomIcon.onPress = { [weak self] in self?.onZoomPressed?() }
     canvasIcon.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: "Canvas")
     addSubview(name)
     addSubview(grip)
@@ -236,9 +279,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     let accent = overrides.accent == nil ? palette.dimText : palette.accentText
     fillColor = background.color
     layer?.backgroundColor = background.color.cgColor
-    grip.contentTintColor = accent.color
-    zoomIcon.contentTintColor = palette.accentText.color
+    grip.tint = accent.color
+    zoomIcon.tint = palette.accentText.color
     zoomIcon.isHidden = !zoomed
+    paintHover(on: background, text: palette.text)
     if let row = shown, case .pane(let first, let second) = row.kind {
       for press in [first, second] where SidebarRowView.pressable(press) {
         let key = KeycapView(digit: press)
@@ -305,6 +349,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       }
       fill = tint
       tintColor = tint.color
+      paintHover(on: fill, text: palette.text)
       tintLayer.backgroundColor = tint.color.cgColor
       layers.append(tintLayer)
     }
@@ -394,6 +439,16 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     setAccessibilityLabel(label)
   }
 
+  /// The hover fills of the pill and the buttons: the header's own color moved a little toward
+  /// its text, so they follow every theme and tint rather than bringing a color of their own.
+  private func paintHover(on surface: RGB, text: RGB) {
+    let fill = surface.mixed(toward: text, ChromePalette.headerHoverAmount)
+    let edge = surface.mixed(toward: text, ChromePalette.headerHoverEdgeAmount)
+    identityPill.backgroundColor = fill.color.cgColor
+    identityPill.borderColor = edge.color.cgColor
+    for button in [grip, zoomIcon] { button.hoverFill = fill.color }
+  }
+
   private func showChip(for row: SidebarModel.Row, on surface: RGB, chrome: ChromePalette) -> Bool {
     guard !row.callsign.isEmpty, let hue = chrome.personalHue(row.paneColor) else { return false }
     let colors = chrome.callsignChip(hue: hue, on: surface, text: chrome.header.text)
@@ -421,8 +476,16 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   // MARK: Layout
 
   static let padding: CGFloat = 8
-  static let gripWidth: CGFloat = 16
+  static let gripWidth: CGFloat = 18
+  static let buttonHeight: CGFloat = 18
   static let edgeWidth: CGFloat = 3
+  /// What a top-row header keeps free of its identity, when it has the width, so that there is
+  /// somewhere to grab the window by.
+  static let windowGrabWidth: CGFloat = 80
+  static let pillInset: CGFloat = 4
+
+  /// Whether a press on the line away from the identity moves the window.
+  private var movesWindow: Bool { isTopRow && onFloatingDrag == nil }
 
   override func layout() {
     super.layout()
@@ -431,6 +494,14 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     defer { CATransaction.commit() }
     tintLayer.frame = bounds
     edgeBar.frame = CGRect(x: 0, y: 0, width: Self.edgeWidth, height: bounds.height)
+    defer {
+      identityPill.frame = CGRect(
+        x: Self.padding - Self.pillInset, y: 3,
+        width: max(0, identityMaxX - Self.padding + 2 * Self.pillInset), height: bounds.height - 6)
+      identityPill.borderWidth = 1 / max(window?.backingScaleFactor ?? 2, 1)
+      window?.invalidateCursorRects(for: self)
+    }
+    identityMaxX = 0
     guard shown != nil || canvasTitle != nil else { return }
     let parts = shown.map { PaneHeaderModel.parts(width: bounds.width, for: $0) }
     var left = Self.padding
@@ -447,15 +518,18 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     canvasIcon.frame = icon.frame
     left += StateIcon.size + 7
 
-    var right = bounds.width - Self.padding
+    var right = bounds.width - Self.padding + 2
+    let buttonY = ((bounds.height - Self.buttonHeight) / 2).rounded()
     grip.frame = CGRect(
-      x: right - Self.gripWidth, y: (bounds.height - 12) / 2, width: Self.gripWidth, height: 12)
-    right -= Self.gripWidth + 4
+      x: right - Self.gripWidth, y: buttonY, width: Self.gripWidth, height: Self.buttonHeight)
+    right -= Self.gripWidth + 2
     if showsZoom {
       zoomIcon.frame = CGRect(
-        x: right - StateIcon.size, y: ((bounds.height - StateIcon.size) / 2).rounded(),
-        width: StateIcon.size, height: StateIcon.size)
-      right -= StateIcon.size + 4
+        x: right - Self.buttonHeight, y: buttonY, width: Self.buttonHeight,
+        height: Self.buttonHeight)
+      right -= Self.buttonHeight + 4
+    } else {
+      right -= 2
     }
     if let bar = contextBar {
       bar.isHidden = parts?.context != true
@@ -500,15 +574,26 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         right -= width + 8
       }
     }
+    // On the top row the identity stops at its own text, and short of the right side by enough to
+    // leave the window something to be grabbed by: that is the part of the line that moves it.
+    let identityRight =
+      movesWindow
+      ? max(left, min(right, max(right - Self.windowGrabWidth, (left + right) / 2))) : right
     if let chip = callsignChip, chip.superview != nil {
       let size = chip.fittingSize
-      let width = min(size.width, max(0, right - left))
+      let width = min(size.width, max(0, identityRight - left))
       chip.frame = CGRect(
         x: left, y: ((bounds.height - size.height) / 2).rounded(), width: width, height: size.height
       )
       left += width + 5
     }
-    place(name, x: left, width: max(0, right - left))
+    let available = max(0, identityRight - left)
+    let nameWidth = movesWindow ? min(ceil(name.fittingSize.width), available) : available
+    place(name, x: left, width: nameWidth)
+    identityMaxX =
+      movesWindow
+      ? (nameWidth > 0 ? left + nameWidth : left - 5)
+      : right
   }
 
   private func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
@@ -519,10 +604,38 @@ final class PaneHeaderView: NSView, NSDraggingSource {
 
   // MARK: The mouse
 
-  /// Every point of the header is the header's, so that a press on a label is a press on the
-  /// header and nothing under it.
+  /// What a press at a point of the header does.
+  enum PressTarget: Equatable {
+    case zoomButton, menuButton
+    /// Drags the pane, or a floating pane's window position.
+    case pane
+    /// Moves the window, on the top row away from the identity.
+    case window
+  }
+
+  func pressTarget(at point: NSPoint) -> PressTarget {
+    if !zoomIcon.isHidden, zoomIcon.frame.contains(point) { return .zoomButton }
+    if !grip.isHidden, grip.frame.contains(point) { return .menuButton }
+    guard movesWindow else { return .pane }
+    return point.x < identityMaxX + Self.pillInset ? .pane : .window
+  }
+
+  /// Every point of the header is the header's but its two buttons, so that a press on a label is
+  /// a press on the header and nothing under it.
   override func hitTest(_ point: NSPoint) -> NSView? {
-    bounds.contains(convert(point, from: superview)) ? self : nil
+    let local = convert(point, from: superview)
+    guard bounds.contains(local) else { return nil }
+    switch pressTarget(at: local) {
+    case .zoomButton: return zoomIcon
+    case .menuButton: return grip
+    case .pane, .window: return self
+    }
+  }
+
+  private func openMenu() {
+    onPressed?()
+    guard let menu = onMenu?() else { return }
+    popUpMenu(menu, grip)
   }
 
   /// A press into a window that is not key still grabs, as a click into one still picks a pane.
@@ -542,6 +655,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       Core.speaking(for: shellWindowName) { Core.selectZoom(.clear) }
     }
     onPressed?()
+    movedWindow = pressTarget(at: convert(event.locationInWindow, from: nil)) == .window
+    if movedWindow {
+      // Returns once the button is let go, having moved the window, or not if it never moved.
+      performWindowDrag(self, event)
+      return
+    }
     onFloatingDrag?(event, .start)
   }
 
@@ -551,7 +670,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard !handledZoomPress else { return }
+    guard !handledZoomPress, !movedWindow else { return }
     if let onFloatingDrag {
       onFloatingDrag(event, .move)
       return
@@ -568,18 +687,27 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         width: preview.size.width, height: preview.size.height),
       contents: preview)
     dragging = true
-    showGrip()
+    showHover()
     let session = beginDraggingSession(with: [dragged], event: event, source: self)
     // A drop nowhere ends there, as Ghostty's does, rather than sliding back to remind
     // somebody of a drag they already know they abandoned.
     session.animatesToStartingPositionsOnCancelOrFail = false
   }
 
-  var onFloatingDrag: ((NSEvent, FloatingDragPhase) -> Void)?
+  var onFloatingDrag: ((NSEvent, FloatingDragPhase) -> Void)? {
+    didSet {
+      needsLayout = true
+      showHover()
+    }
+  }
 
   override func mouseUp(with event: NSEvent) {
     if handledZoomPress {
       handledZoomPress = false
+      return
+    }
+    if movedWindow {
+      movedWindow = false
       return
     }
     onFloatingDrag?(event, .end)
@@ -599,34 +727,71 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
     dragging = false
-    showGrip()
+    showHover()
   }
 
+  /// An open hand where a press drags the pane, and the arrow on the buttons and where a press
+  /// moves the window. Laid side by side rather than overlapping, since AppKit leaves the cursor of
+  /// overlapping rects undefined.
   override func resetCursorRects() {
-    addCursorRect(bounds, cursor: .openHand)
+    let rest: NSCursor = movesWindow ? .arrow : .openHand
+    var x: CGFloat = 0
+    func add(to end: CGFloat, _ cursor: NSCursor) {
+      let end = min(max(end, x), bounds.maxX)
+      if end > x {
+        addCursorRect(CGRect(x: x, y: 0, width: end - x, height: bounds.height), cursor: cursor)
+      }
+      x = end
+    }
+    if movesWindow { add(to: identityMaxX + Self.pillInset, .openHand) }
+    let buttons = [zoomIcon.isHidden ? nil : zoomIcon.frame, grip.frame].compactMap { $0 }
+    for frame in buttons.sorted(by: { $0.minX < $1.minX }) where frame.maxX > x {
+      add(to: frame.minX, rest)
+      add(to: frame.maxX, .arrow)
+    }
+    add(to: bounds.maxX, rest)
   }
 
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea)
     addTrackingArea(
       NSTrackingArea(
-        rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        rect: bounds,
+        options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
         owner: self))
     super.updateTrackingAreas()
   }
 
   override func mouseEntered(with event: NSEvent) {
     hovering = true
-    showGrip()
+    hover(at: event)
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    hover(at: event)
   }
 
   override func mouseExited(with event: NSEvent) {
     hovering = false
-    showGrip()
+    hoverTarget = nil
+    showHover()
   }
 
-  private func showGrip() {
+  private func hover(at event: NSEvent) {
+    hoverTarget = pressTarget(at: convert(event.locationInWindow, from: nil))
+    showHover()
+  }
+
+  /// Hovers the header as a pointer at `point` would, for a test that has no pointer to move.
+  func hover(at point: NSPoint?) {
+    hovering = point != nil
+    hoverTarget = point.map(pressTarget(at:))
+    showHover()
+  }
+
+  private func showHover() {
     grip.isHidden = !gripShown
+    identityPill.isHidden = !(movesWindow && hovering && hoverTarget == .pane)
   }
 
   /// What follows the pointer: the pane's outline at a fifth of its size.
@@ -644,5 +809,108 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       outline.stroke()
       return true
     }
+  }
+}
+
+/// A small symbol on a pane's header that does one thing when clicked.
+///
+/// Its own view so that a press on it is never the header's, which would start a drag.
+@MainActor
+final class PaneHeaderButton: NSView {
+  var onPress: (() -> Void)?
+
+  var tint: NSColor? {
+    didSet { image.contentTintColor = tint }
+  }
+
+  /// What it is filled with while the pointer is over it.
+  var hoverFill: NSColor? {
+    didSet { paint() }
+  }
+
+  private let image = NSImageView()
+  private var hovering = false
+  private var pressing = false
+
+  var showsHover: Bool { hovering || pressing }
+
+  init(symbol: String, pointSize: CGFloat, label: String) {
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.cornerRadius = 4
+    layer?.actions = ["backgroundColor": NSNull()]
+    image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: pointSize, weight: .semibold))
+    image.imageScaling = .scaleNone
+    addSubview(image)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.button)
+    setAccessibilityLabel(label)
+    toolTip = label
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("zeno builds its views in code")
+  }
+
+  override func layout() {
+    super.layout()
+    image.frame = bounds
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    !isHidden && frame.contains(point) ? self : nil
+  }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func mouseDown(with event: NSEvent) {
+    pressing = true
+    paint()
+  }
+
+  /// A click is a press and a release over the button, so sliding off it takes the click back.
+  override func mouseUp(with event: NSEvent) {
+    pressing = false
+    paint()
+    if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+  }
+
+  override func accessibilityPerformPress() -> Bool {
+    onPress?()
+    return true
+  }
+
+  override func updateTrackingAreas() {
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(
+      NSTrackingArea(
+        rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        owner: self))
+    super.updateTrackingAreas()
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    hovering = true
+    paint()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    hovering = false
+    paint()
+  }
+
+  override var isHidden: Bool {
+    didSet {
+      if isHidden {
+        hovering = false
+        pressing = false
+        paint()
+      }
+    }
+  }
+
+  private func paint() {
+    layer?.backgroundColor = showsHover ? hoverFill?.cgColor : nil
   }
 }
