@@ -6,17 +6,26 @@
     "shell",
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3JLTL8r59",
+      "body": "Landed on main (2b38108ab, 3fbd7840f): opt-in ./dev --ui-sheet offscreen AppKit contact-sheet renderer (6 variants at 2x, zero Screen Recording permission, strictly skipped by default ./dev and CI, documented in docs/testing.md and AGENTS.md). Codex review (koala, gpt-6.2-sol high) caught 5 real findings, all fixed; verified via ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797568265541
+    }
+  ],
   "created_at_millis": 1797563939757,
   "creator": "Alexander Terp",
   "description": "Geometric assertions cannot catch visual craft and legibility bugs such as dashed emphasis rings blending into dense terminal text (`ffb1ca420`) or weak chrome contrast across light/dark themes and narrow widths. Agents editing macOS UI currently cannot see rendered pixels until a human opens the app, while golden-PNG diffs in CI would flake across macOS updates and slow down `./dev`.\n\nAdd a fast, on-demand offscreen AppKit scene renderer (kept strictly out of CI and the default `./dev` gate) that stands up composed `ZenoWindow` scenes with a stub `PaneSurface` painting a dense mock terminal grid, renders via AppKit's `bitmapImageRepForCachingDisplay(in:)` (requiring no Screen Recording permission and opening no visible windows), and stitches key variants (narrow/wide, dark/light, sidebar shown/hidden, overlay cards, animation keyframes) into one contact-sheet PNG in a scratch path an agent or reviewer can inspect directly.\n\nExpose it through a single simple invocation (for example an opt-in `./dev` flag or Swift test/CLI helper) and document in `docs/testing.md` when UI-touching work should use it.",
   "id": "a_3JJenjNCf",
-  "position": "b4B",
+  "position": "YvF",
   "provenance": "approved",
   "title": "shell: Add on-demand offscreen UI contact-sheet renderer for agent self-review",
   "type": "enhancement",
-  "updated_at_millis": 1797563939757,
+  "updated_at_millis": 1797568265874,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797563939757}
+    {"field":"column","value":"backlog-hi","at":1797563939757},
+    {"field":"column","value":"review","at":1797568265874}
   ]
 }
