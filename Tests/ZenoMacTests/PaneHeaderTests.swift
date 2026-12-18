@@ -828,11 +828,20 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
     header.isTopRow = true
     header.show(testHeaderRow("p1", tabPress: 1, press: 2, givenName: "release"))
     header.layout()
+    header.hover(at: NSPoint(x: 1, y: 12))
     let regions = header.cursorRegions()
-    for button in [header.zoomButton, header.menuButton] {
-      let point = center(button)
-      let cursor = regions.first { $0.0.contains(point) }?.1
-      #expect(cursor === NSCursor.arrow, "width \(width)")
+    // Every point's cursor says what a press there does.
+    for x in stride(from: CGFloat(0.5), to: width, by: 1) {
+      for y: CGFloat in [0.5, 1, 12, 23.5] {
+        let point = NSPoint(x: x, y: y)
+        let cursor = regions.first { $0.0.contains(point) }?.1
+        let expected: NSCursor =
+          switch header.pressTarget(at: point) {
+          case .pane: .openHand
+          case .window, .zoomButton, .menuButton: .arrow
+          }
+        #expect(cursor === expected, "width \(width) at \(x), \(y)")
+      }
     }
     for (index, region) in regions.enumerated() {
       for other in regions[(index + 1)...] { #expect(!region.0.intersects(other.0)) }
@@ -858,5 +867,31 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
       return header.shownPluginStatus
     }
     #expect(statusShown(withReport: true) == statusShown(withReport: false), "width \(width)")
+  }
+}
+
+@Test("a bar from OSC 7501 never narrows a plugin's text-only status")
+@MainActor func anOSCBarLeavesTextStatusWidth() {
+  let words = Zeno_PaneDecoration.with {
+    $0.kind = .status
+    $0.text = "Deploy queued"
+  }
+  for width: CGFloat in stride(from: 160, through: 640, by: 20) {
+    func statusFrame(withReport: Bool) -> NSRect? {
+      let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+      header.show(
+        testHeaderRow(
+          "p1", since: 60, press: 1, givenName: "Release build", context: 0.4,
+          decorations: [words], programStatus: withReport ? [program("build", percent: 40)] : []))
+      header.layout()
+      let field = header.subviews.compactMap { $0 as? NSTextField }.first {
+        $0.stringValue == "Deploy queued" && !$0.isHidden
+      }
+      return field?.frame
+    }
+    // An agent pane displays its agent's state, so the record adds a bar and nothing else.
+    #expect(
+      statusFrame(withReport: true)?.width == statusFrame(withReport: false)?.width,
+      "width \(width)")
   }
 }

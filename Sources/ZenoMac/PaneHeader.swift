@@ -557,35 +557,34 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       place(directory, x: right - width, width: width)
       right -= width + 8
     }
-    let hasProgress = progressBar.superview != nil
     // A plugin status carrying the percentage shares one budget with its bar, so its text stays put
-    // as the number moves. A bar from anywhere else takes its own room first, and leaves a plugin's
-    // status sized as text alone.
+    // as the number moves. A text-only status keeps the width it would have with no bar, and a bar
+    // from anywhere else shows only where there is room beside it.
+    let hasStatus = pluginStatus.superview != nil
     let statusCarriesProgress =
-      pluginStatus.superview != nil && shown?.agent?.pluginStatus?.hasProgressPercent == true
-    if hasProgress, !statusCarriesProgress {
-      progressBar.isHidden = max(0, (right - left) * 0.35) < 44
-      if !progressBar.isHidden {
-        progressBar.frame = CGRect(x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
-        right -= 44
-      }
+      hasStatus && shown?.agent?.pluginStatus?.hasProgressPercent == true
+    let statusBudget = max(0, (right - left) * 0.35)
+    let fitting = ceil(pluginStatus.fittingSize.width)
+    let textOnlyWidth = min(fitting, statusBudget)
+    let textOnlyShown =
+      hasStatus && !statusCarriesProgress && textOnlyWidth > 0
+      && textOnlyWidth >= min(fitting, 24)
+    let showProgress: Bool
+    if statusCarriesProgress {
+      showProgress = statusBudget >= 90
+    } else if progressBar.superview != nil {
+      showProgress = statusBudget - (textOnlyShown ? textOnlyWidth + 8 : 0) >= 44
+    } else {
+      showProgress = false
     }
-    if pluginStatus.superview != nil {
-      let available = max(0, (right - left) * 0.35)
-      let showProgress = statusCarriesProgress && available >= 90
-      if statusCarriesProgress {
-        progressBar.isHidden = !showProgress
-      }
-      if showProgress {
-        progressBar.frame = CGRect(
-          x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
-        right -= 44
-      }
-      let textBudget = available - (showProgress ? 44 : 0)
-      let wanted = statusCarriesProgress ? textBudget : ceil(pluginStatus.fittingSize.width)
-      let width = min(wanted, textBudget)
-      let minimumWidth: CGFloat = statusCarriesProgress ? 24 : min(wanted, 24)
-      pluginStatus.isHidden = width == 0 || width < minimumWidth
+    progressBar.isHidden = !showProgress
+    if showProgress {
+      progressBar.frame = CGRect(x: right - 38, y: (bounds.height - 8) / 2, width: 38, height: 8)
+      right -= 44
+    }
+    if hasStatus {
+      let width = statusCarriesProgress ? statusBudget - (showProgress ? 44 : 0) : textOnlyWidth
+      pluginStatus.isHidden = statusCarriesProgress ? width < 24 : !textOnlyShown
       if !pluginStatus.isHidden {
         place(pluginStatus, x: right - width, width: width)
         right -= width + 8
@@ -754,27 +753,40 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     for (rect, cursor) in cursorRegions() { addCursorRect(rect, cursor: cursor) }
   }
 
+  /// Cut where the identity ends and at each button's edges, so that every region's cursor is what
+  /// `pressTarget` does there: a button's own rectangle is the arrow, and the strips above and
+  /// below it are whatever the line under them is.
   func cursorRegions() -> [(CGRect, NSCursor)] {
-    let rest: NSCursor = movesWindow ? .arrow : .openHand
-    var regions: [(CGRect, NSCursor)] = []
-    var x: CGFloat = 0
-    func add(to end: CGFloat, _ cursor: NSCursor) {
-      let end = min(max(end, x), bounds.maxX)
-      if end > x {
-        regions.append((CGRect(x: x, y: 0, width: end - x, height: bounds.height), cursor))
-      }
-      x = end
+    let identityEnd = identityMaxX + Self.pillInset
+    let line = { (x: CGFloat) -> NSCursor in
+      self.movesWindow && x >= identityEnd ? .arrow : .openHand
     }
     let buttons = [zoomIcon.isHidden ? nil : zoomIcon.frame, grip.frame].compactMap { $0 }
-    // A narrow header's identity can run under its buttons, which win the press there, so they
-    // win the cursor too.
-    let buttonsMinX = buttons.map(\.minX).min() ?? bounds.maxX
-    if movesWindow { add(to: min(identityMaxX + Self.pillInset, buttonsMinX), .openHand) }
-    for frame in buttons.sorted(by: { $0.minX < $1.minX }) where frame.maxX > x {
-      add(to: frame.minX, rest)
-      add(to: frame.maxX, .arrow)
+    var edges = Set([bounds.minX, bounds.maxX])
+    if movesWindow { edges.insert(identityEnd) }
+    for frame in buttons { edges.formUnion([frame.minX, frame.maxX]) }
+    let xs = edges.map { min(max($0, bounds.minX), bounds.maxX) }.sorted()
+    var regions: [(CGRect, NSCursor)] = []
+    for (start, end) in zip(xs, xs.dropFirst()) where end > start {
+      let cursor = line(start)
+      guard let button = buttons.first(where: { $0.minX <= start && $0.maxX >= end }) else {
+        regions.append((CGRect(x: start, y: 0, width: end - start, height: bounds.height), cursor))
+        continue
+      }
+      let width = end - start
+      regions.append(
+        (CGRect(x: start, y: button.minY, width: width, height: button.height), .arrow))
+      if button.minY > 0 {
+        regions.append((CGRect(x: start, y: 0, width: width, height: button.minY), cursor))
+      }
+      if button.maxY < bounds.height {
+        regions.append(
+          (
+            CGRect(x: start, y: button.maxY, width: width, height: bounds.height - button.maxY),
+            cursor
+          ))
+      }
     }
-    add(to: bounds.maxX, rest)
     return regions
   }
 
