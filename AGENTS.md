@@ -108,7 +108,11 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
   already runs on Linux and Windows, and zeno-daemon on Linux; Windows is not yet a target for the daemon.
 - **AI-native surface.** Configuration is files. Every action runs through one shared path exposed to GUI, CLI, and
   API alike - parity by construction, not by discipline - so an agent can drive Zeno as readily as a person can,
-  through Zeno's own surface and in Zeno's own vocabulary.
+  through Zeno's own surface and in Zeno's own vocabulary. New user- and agent-facing verbs land on the daemon's
+  shared-verb layer (`crates/zeno-verbs` and `crates/zeno-daemon/src/verbs/`) first, never as a CLI-only path to the
+  app control socket, so the CLI, Daemon API (`proto/zeno_api.proto`), and Lua (`crates/zeno-lua`) stay in parity
+  together; `crates/zeno-cli/src/parity.rs` enforces that every CLI subcommand and `zeno.api.Request` either maps to a
+  verified Lua symbol in `crates/zeno-lua/src/reference.rs` or carries an explicit justification.
 - **Minimal composable primitives, built-ins as plugins.** Zeno provides a small, carefully designed set of
   primitives across the daemon API, Lua API, and CLI rather than hardcoding opinionated workflows in core. When a
   feature request describes a specific workflow (a toggleable scratchpad, custom link rules, an agent automation),

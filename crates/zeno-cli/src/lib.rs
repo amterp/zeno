@@ -37,6 +37,8 @@ mod lua;
 pub mod messaging;
 pub mod opening;
 mod package;
+#[cfg(test)]
+mod parity;
 mod plugins;
 mod redraw;
 mod relay;

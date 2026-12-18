@@ -782,6 +782,17 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
     }
 }
 
+/// Every live Lua function and pane method documented in the reference (pane methods prefixed
+/// with `pane:`). [`tests::runtime_registrations_and_reference_names_match`] pins this set 1:1
+/// against the live Lua runtime.
+pub fn runtime_symbols() -> BTreeSet<String> {
+    FUNCTIONS
+        .iter()
+        .map(|item| item.name.to_owned())
+        .chain(PANE_METHODS.iter().map(|item| format!("pane:{}", item.name)))
+        .collect()
+}
+
 /// Reference appended to the CLI's plugin guide and kept with each release.
 pub fn render() -> String {
     let mut out = format!(
