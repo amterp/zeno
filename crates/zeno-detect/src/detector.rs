@@ -210,6 +210,9 @@ pub struct Detector {
     last_screen_scan_content_seq: Option<u64>,
     startup_grace_until: Option<Moment>,
     pending_idle: PendingIdle,
+    idle_since: Option<Moment>,
+    turn_started_at: Option<Moment>,
+    pending_working_since: Option<Moment>,
     /// What the screen said the agent was waiting on when the published state was decided. Apart
     /// from [`PublishState`], since a wait coming or going is published without a change of
     /// state: the prompt box can be drawn a frame before the line saying what still runs.
@@ -281,6 +284,9 @@ impl Detector {
             last_screen_scan_content_seq: None,
             startup_grace_until: None,
             pending_idle: PendingIdle::default(),
+            idle_since: None,
+            turn_started_at: None,
+            pending_working_since: None,
             waiting: None,
             prompt_covered_by: None,
             wait_limit: Detector::SCREEN_WAIT,
@@ -324,6 +330,9 @@ impl Detector {
         self.last_screen_scan_content_seq = None;
         self.startup_grace_until = None;
         self.pending_idle.clear();
+        self.idle_since = None;
+        self.turn_started_at = None;
+        self.pending_working_since = None;
         self.waiting = None;
         self.prompt_covered_by = None;
         self.waiting_since = None;
@@ -381,6 +390,11 @@ impl Detector {
             value.prompt_covered_by = None;
             value
         });
+        detector.idle_since = detector
+            .last_emitted
+            .as_ref()
+            .is_some_and(|publication| publication.state == State::Idle)
+            .then_some(now);
         detector.startup_grace_until = carried.grace_left.map(|left| now + left);
         detector.pending_idle = PendingIdle {
             started_at: carried.idle_seen_ago.and_then(|ago| now.checked_sub(ago)),
@@ -572,7 +586,7 @@ impl Detector {
                 effective
             })
             .and_then(|effective| self.settled(effective, now))
-            .and_then(|effective| self.emit(effective));
+            .and_then(|effective| self.emit(effective, now));
         let unreadable_screen =
             if !was_unreadable && publication.as_ref().is_some_and(|p| p.unreadable) {
                 self.reporting.unreadable_screen(now)
@@ -687,6 +701,7 @@ impl Detector {
 
         let content_seq = agent.is_some().then(|| pane.content_seq());
         if self.image_paste.is_some()
+            && self.pending_working_since.is_none()
             && should_skip_screen_read(ScreenReadInput {
                 state: self.published.state,
                 identified: agent.is_some(),
@@ -734,6 +749,21 @@ impl Detector {
                 return self.covered_prompt(agent, &detection, manifests).or(emitted);
             }
             if let Some(agent) = agent.as_ref() {
+                // Codex can draw an empty composer and spin only its title during MCP startup.
+                // Wait for the title to clear or for the screen or a hook to show a turn.
+                if detection.state == State::Working
+                    && !title.is_empty()
+                    && self.published.state == State::Unknown
+                    && self
+                        .last_emitted
+                        .as_ref()
+                        .is_none_or(|publication| publication.state == State::Unknown)
+                    && manifests.defers_idle_while_working(agent)
+                    && manifests.detect(Some(agent), Input { title: "", ..input }).state
+                        == State::Idle
+                {
+                    return emitted;
+                }
                 let idle =
                     progress_cleared && detection.state == State::Idle && detection.rule.is_some();
                 let idle = idle.then_some((input, content_seq));
@@ -743,6 +773,9 @@ impl Detector {
         };
 
         let detection = self.startup_detection(detection, process_exited, manifests);
+        if self.holds_unprompted_working(detection.state, pane, manifests, now) {
+            return emitted;
+        }
 
         let covered = screen_cover(manifests, agent.as_ref(), &detection);
         let cover_changed = self.prompt_covered_by != covered;
@@ -809,6 +842,40 @@ impl Detector {
         detection
     }
 
+    fn holds_unprompted_working(
+        &mut self,
+        state: State,
+        pane: &impl Pane,
+        manifests: &Manifests,
+        now: Moment,
+    ) -> bool {
+        if state == State::Working
+            && let Some(idle_since) = self.idle_since
+            && self.agent().is_some_and(|agent| manifests.defers_idle_while_working(agent))
+            && !self.input_can_start_turn(pane, idle_since, now)
+            && !self
+                .reporting
+                .last()
+                .is_some_and(|(state, at)| state == State::Working && at >= idle_since)
+        {
+            // A spinner alone can be background activity. Give it the same time to disagree
+            // with idle as a screen contradicting a hook report.
+            let since = *self.pending_working_since.get_or_insert(now);
+            return now.saturating_duration_since(since) < reporting::DISAGREE;
+        }
+        self.pending_working_since = None;
+        false
+    }
+
+    fn input_can_start_turn(&self, pane: &impl Pane, idle_since: Moment, now: Moment) -> bool {
+        pane.input_at().is_some_and(|at| {
+            at >= idle_since
+                // Codex can submit a follow-up queued during the last turn as soon as it stops.
+                || (now.saturating_duration_since(idle_since) < reporting::DISAGREE
+                    && self.turn_started_at.is_some_and(|started| at > started))
+        })
+    }
+
     /// Lets go of a working report once `idle`, a screen the rules read idle with the pane's
     /// content count at it, has stayed at an empty prompt for long enough
     /// ([`Reporting::at_prompt`]): the turn ended and no hook said so.
@@ -857,6 +924,7 @@ impl Detector {
         self.prompt_covered_by = screen_cover(manifests, agent.as_ref(), detection);
         self.reporting.left_prompt();
         self.pending_idle.clear();
+        self.pending_working_since = None;
         self.conclude(agent, self.published.state, StateSource::Screen)
     }
 
@@ -928,6 +996,9 @@ impl Detector {
         if agent != previous || action == ForegroundShellAgentAction::ReportReplacementProcess {
             self.reporting.agent_changed();
             self.pending_idle.clear();
+            self.idle_since = None;
+            self.turn_started_at = None;
+            self.pending_working_since = None;
             self.last_screen_scan_content_seq = None;
             // A new agent must not inherit the last one's title or progress.
             pane.agent_changed();
@@ -1099,7 +1170,18 @@ impl Detector {
         Some(publication)
     }
 
-    fn emit(&mut self, publication: Publication) -> Option<Publication> {
+    fn emit(&mut self, publication: Publication, now: Moment) -> Option<Publication> {
+        let active = |state| matches!(state, State::Working | State::Blocked);
+        if active(publication.state)
+            && self.last_emitted.as_ref().is_none_or(|before| !active(before.state))
+        {
+            self.turn_started_at = Some(now);
+        }
+        if publication.state == State::Idle {
+            self.idle_since.get_or_insert(now);
+        } else {
+            self.idle_since = None;
+        }
         if self.last_emitted.as_ref() == Some(&publication) {
             return None;
         }

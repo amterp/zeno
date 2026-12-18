@@ -1559,6 +1559,8 @@ fn codex_ignores_brief_unprompted_working_signals_at_idle() {
             run.pane.input_at = Some(run.now);
             paint_busy(&mut run);
             assert_eq!(run.tick().unwrap().state, State::Working);
+            run.pass(Duration::from_secs(1));
+            run.pane.input_at = Some(run.now);
             if hooked {
                 run.detector.report(codex, State::Idle, run.now);
                 assert_eq!(run.tick(), None, "Codex is still finishing its Stop hooks");
@@ -1568,6 +1570,13 @@ fn codex_ignores_brief_unprompted_working_signals_at_idle() {
             let (wait, idle) = run.until_published(Duration::from_secs(1)).unwrap();
             assert_eq!(idle.state, State::Idle);
             assert!(wait < Duration::from_secs(1), "the real turn ended after {wait:?}");
+
+            paint_busy(&mut run);
+            assert_eq!(
+                run.tick().unwrap().state,
+                State::Working,
+                "a follow-up queued during the previous turn starts at once"
+            );
         }
     }
 }
