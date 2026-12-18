@@ -64,8 +64,14 @@ struct SheetVariant {
 
   /// Stages this variant in a fresh window, draws it, and tears the window down.
   func draw(renderer: Renderer) async throws -> SheetTile {
+    // A window takes process-wide settings: the theme, and the chord its banners send with.
+    let (chrome, pane) = (PaneAppearance.configured, PaneAppearance.configuredPane)
+    let sendChord = BannerBoard.shared.sendChord
+    defer {
+      PaneAppearance.adopt(chrome: chrome, pane: pane)
+      BannerBoard.shared.take(bindings: sendChord.map { [$0] } ?? [])
+    }
     PaneAppearance.adopt(chrome: .none, pane: theme.pane)
-    defer { PaneAppearance.adopt(chrome: .none) }
     let scene = SheetScene(variant: self)
     // Everything but an overlay layout is answered `ok`, which is all a window that only draws
     // needs. A layout is asked for on the main thread, as the window lays its cards out.
@@ -75,15 +81,9 @@ struct SheetVariant {
         return MainActor.assumeIsolated { .overlayLayout(SheetScene.overlayLayout(for: asked)) }
       })
     let shell = ZenoWindow(renderer: renderer, executable: "/unused")
-    defer {
-      // A pane animation holds a display link on the main run loop until it finishes, and
-      // closing the window does not take the tab out of it.
-      for tab in shell.window.contentView?.descendants(TabView.self) ?? [] {
-        tab.finishAnimation()
-      }
-      shell.window.delegate = nil
-      shell.window.close()
-    }
+    // Closed with its delegate in place, so that the window stops its minute ticker, finishes
+    // the pane animation and releases its surfaces as it does in the app.
+    defer { shell.window.close() }
     shell.window.setContentSize(sizePt)
     try await scene.stage(in: shell)
     #expect(!shell.window.isVisible, "the sheet draws windows that were never put on screen")
@@ -235,7 +235,7 @@ final class SheetScene {
       Roster.Pane(
         key: PaneKey(daemon: "devenv", pane: "p1"), place: 8, tabPress: 3, press: 1,
         label: "kestrel", onScreen: false, agent: "claude", callsign: "kestrel",
-        besideCallsign: "api · claude", directory: "/home/dev/api", home: "/home/dev")
+        besideCallsign: "api · claude", directory: "/home/me/api", home: "/home/me")
     ]
     return Roster(
       tabs: [

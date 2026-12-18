@@ -57,7 +57,10 @@ class Ran:
             stream = Path(directory, "events.jsonl")
             printed = Path(directory, "printed")
             # A file rather than a pipe, which a program the tests left behind could hold open.
-            with printed.open("wb") as output, test_environment(os.environ) as environment:
+            # Without the variable that turns on the UI contact sheet, which is `./dev --ui-sheet`'s
+            # alone: one exported in a shell would otherwise have every gate run draw it.
+            inherited = {name: value for name, value in os.environ.items() if name != "ZENO_UI_SHEET"}
+            with printed.open("wb") as output, test_environment(inherited) as environment:
                 process = subprocess.Popen(
                     ["swift", "test", *arguments, "--event-stream-output-path", stream, "--event-stream-version", "0"],
                     env=environment, stdout=output, stderr=subprocess.STDOUT)

@@ -143,21 +143,21 @@ final class MockTerminalView: NSView {
   private static func script(_ p: MockTerminalPalette) -> [Line] {
     [
       [
-        ("~/src/zeno", p.cyan, true), (" on ", p.dim, false), (" main4", p.magenta, true),
+        ("~/src/atlas", p.cyan, true), (" on ", p.dim, false), (" main4", p.magenta, true),
         (" [!+?] ", p.red, false), ("❯ ", p.green, true),
         ("cargo build --release", p.foreground, false),
       ],
       [
         ("   Compiling ", p.green, true),
-        ("zeno-core v0.37.0 (/Users/me/src/zeno/crates/zeno-core)", p.foreground, false),
+        ("atlas-core v0.37.0 (/Users/me/src/atlas/core)", p.foreground, false),
       ],
       [
         ("   Compiling ", p.green, true),
-        ("zeno-daemon v0.37.0 (/Users/me/src/zeno/crates/zeno-daemon)", p.foreground, false),
+        ("atlas-server v0.37.0 (/Users/me/src/atlas/server)", p.foreground, false),
       ],
       [("warning", p.yellow, true), (": unused variable: `revision`", p.foreground, true)],
       [
-        ("  --> ", p.blue, true), ("crates/zeno-daemon/src/overlays.rs:412:9", p.foreground, false),
+        ("  --> ", p.blue, true), ("server/src/overlays.rs:412:9", p.foreground, false),
       ],
       [
         ("    Finished ", p.green, true),
@@ -171,12 +171,12 @@ final class MockTerminalView: NSView {
       ],
       [
         ("  ⎿  ", p.dim, false), ("Read ", p.foreground, true),
-        ("Sources/ZenoMac/Overlays/OverlayHost.swift", p.cyan, false),
+        ("app/overlays/OverlayHost.swift", p.cyan, false),
         (" (612 lines)", p.dim, false),
       ],
       [
         ("⏺ ", p.green, false), ("Update", p.foreground, true),
-        ("(Sources/ZenoMac/Overlays/OverlayBackdrop.swift)", p.dim, false),
+        ("(app/overlays/OverlayBackdrop.swift)", p.dim, false),
       ],
       [
         ("  ⎿  ", p.dim, false), ("Updated with ", p.foreground, false),
@@ -229,8 +229,8 @@ final class MockTerminalView: NSView {
       ],
       [
         ("drwxr-xr-x  ", p.dim, false), ("amterp  staff  ", p.yellow, false),
-        ("Sources/", p.blue, true), ("   Tests/", p.blue, true), ("   crates/", p.blue, true),
-        ("   docs/", p.blue, true),
+        ("app/", p.blue, true), ("   core/", p.blue, true), ("   server/", p.blue, true),
+        ("   notes/", p.blue, true),
       ],
       [
         (
@@ -258,6 +258,7 @@ struct SheetTile {
 enum SheetCaptureError: Error {
   case noContentView
   case noBitmap
+  case notAPNGPath(String)
 }
 
 @MainActor
@@ -310,7 +311,11 @@ enum ContactSheet {
     let tiles: [URL]
   }
 
+  /// `sheet` ends in `.png`, and the tiles go to the directory of the same name without it.
   static func write(_ tiles: [SheetTile], to sheet: URL) throws -> Written {
+    guard sheet.pathExtension.lowercased() == "png" else {
+      throw SheetCaptureError.notAPNGPath(sheet.path)
+    }
     let directory = sheet.deletingPathExtension()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var tileURLs: [URL] = []

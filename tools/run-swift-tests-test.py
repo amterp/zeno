@@ -78,6 +78,8 @@ for number, test in enumerate(plan):
         (home / "written").touch()
         if saw_live_home or "ZENO_CONFIG" in os.environ or "ZENO_DAEMON_SOCKET" in os.environ:
             ended = "fail"
+    if ended == "probe sheet" and "ZENO_UI_SHEET" in os.environ:
+        ended = "fail"
     if ended == "fail":
         failed = True
         print(f"{{test}} said why", flush=True)
@@ -118,7 +120,8 @@ class Ran:
             env = {**os.environ, "PATH": f"{swift}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS),
                    "PYTHONDONTWRITEBYTECODE": "1", "ZENO_HOME": str(live_home),
                    "ZENO_CONFIG": str(live_home / "config.toml"),
-                   "ZENO_DAEMON_SOCKET": str(live_home / "live.sock")}
+                   "ZENO_DAEMON_SOCKET": str(live_home / "live.sock"),
+                   "ZENO_UI_SHEET": str(root / "contact-sheet.png")}
             env.pop("GITHUB_ACTIONS", None)
             ran = subprocess.run([*runner, "--failed-tests", record], cwd=root, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50)
@@ -149,6 +152,11 @@ def a_green_run_records_nothing(swift):
 def a_swift_run_cannot_reach_the_callers_zeno_home(swift):
     ran = Ran({PLAIN: ["probe home"]}, swift=swift)
     expect(ran.code == 0 and ran.runs == [["test"]] and not ran.live_home_touched, ran)
+
+
+def an_exported_contact_sheet_path_does_not_reach_the_tests(swift):
+    ran = Ran({PLAIN: ["probe sheet"]}, swift=swift)
+    expect(ran.code == 0 and ran.runs == [["test"]], ran)
 
 
 def a_core_panic_fails_an_otherwise_green_run(swift):
@@ -250,6 +258,7 @@ def what_the_rust_run_recorded_is_kept(swift):
 CHECKS = [
     a_green_run_records_nothing,
     a_swift_run_cannot_reach_the_callers_zeno_home,
+    an_exported_contact_sheet_path_does_not_reach_the_tests,
     a_core_panic_fails_an_otherwise_green_run,
     a_core_panic_on_retry_is_a_failure,
     a_test_that_passes_alone_twice_is_flaky,

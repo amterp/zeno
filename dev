@@ -1923,6 +1923,12 @@ if out != "" and not ui_sheet:
     print_err("Try: ./dev --ui-sheet --out {out}")
     exit(1)
 
+if out != "" and not out.lower().ends_with(".png"):
+    print_err(red("--out names the PNG to write, so it ends in .png."))
+    print_err("Each tile is written beside it, to a directory of the same name without the .png.")
+    print_err("Try: ./dev --ui-sheet --out {out}.png")
+    exit(1)
+
 if on != "" and not linux:
     print_err(red("--on only means something with --linux."))
     print_err("It says which machine to run the Linux suites on, and nothing else runs elsewhere.")
@@ -2156,7 +2162,7 @@ if ui_sheet:
         print_err(red("The contact sheet was not drawn."))
         exit(1)
     print(green("Contact sheet: {sheet}"))
-    print("Each tile at full resolution: {sheet.replace(".png", "")}/")
+    print("Each tile at full resolution: {replace(sheet, "(?i)\\.png$", "", regex=true)}/")
 
 // The live tests' agents and the tests themselves run `zeno`, which building the daemon's tests
 // does not build: without this they fail in a fresh worktree, and drive an old CLI in any other.
