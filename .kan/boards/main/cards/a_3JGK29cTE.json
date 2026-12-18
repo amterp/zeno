@@ -6,25 +6,32 @@
     "shell",
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3JGK2apQc",
       "body": "2026-12-17 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797555991681
+    },
+    {
+      "id": "c_3JHbgh9Kf",
+      "body": "Landed on main as f539780ee: seam now sends OverlayCardContent.shortcut as a structured Binding (field 10), macOS spells it via Shortcuts.spell (e.g. ⌥⇧⌘L) with Shortcuts.spoken for VoiceOver, and ChordCap stays single-line while long titles wrap beside it. Verified with fresh reviewer (camel), new Rust seam + Swift tests, and ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797559053311
     }
   ],
   "created_at_millis": 1797555991526,
   "creator": "Alexander Terp",
   "description": "Overlay cards (including Zeno Tour steps) render keyboard shortcuts using raw internal syntax like 'shift+alt+super+KeyL' and wrap awkwardly mid-token ('shift+alt+super+Key' / 'L') inside ChordCap.\n\nRoot cause: shortcut_label() in crates/zeno-seam/src/session/overlays.rs joins raw modifier and key names and sends a flat string over proto, bypassing the platform shortcut formatter (Shortcuts.spell on macOS, used by the menu bar, omni bar, and shortcuts panel).\n\nFix: format overlay shortcut badges using cross-platform adaptive iconography/labels (e.g. macOS glyphs via Shortcuts.spell, clean human-readable labels on Linux/Windows) and keep ChordCap single-line so chords never wrap mid-token.\n\nRaised from tooling feedback a_3J1pIrsXt (2026-12-17).",
   "id": "a_3JGK29cTE",
-  "position": "Zzx",
+  "position": "YvW",
   "provenance": "agent-approved",
   "title": "Overlay card shortcut badges render raw chord names and wrap mid-token",
   "type": "bug",
-  "updated_at_millis": 1797555991681,
+  "updated_at_millis": 1797559053649,
   "history": [
-    {"field":"column","value":"next","at":1797555991526}
+    {"field":"column","value":"next","at":1797555991526},
+    {"field":"column","value":"review","at":1797559053649}
   ]
 }
