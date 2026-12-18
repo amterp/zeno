@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3JaQ7srUz",
+      "body": "Landed on main (0ef6c93e9..086b1f18e): zeno.pane.read (newest/from/turn/find) + raw zeno.pane.send (text/keys/enter/append/confirm/force) + t.pane_text + docs. Two-pass Codex gpt-6.2-sol high review clean; ./dev --changed green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797603891201
+    }
+  ],
   "created_at_millis": 1797600043782,
   "creator": "Alexander Terp",
   "description": "Expose existing ReadPane and SendToPane daemon APIs in Lua: zeno.pane.read(pane, opts) supporting newest/rows, from/count, turn, and find; and zeno.pane.send(pane, opts) supporting text, keys, enter, append, confirm, and force on any pane (including plain shells and dialogs), distinct from the guarded agent-turn verb pane:type.",
   "id": "a_3JYo1zZS0",
-  "position": "a3",
+  "position": "YvA",
   "provenance": "approved",
   "title": "Lua parity for pane.read (screen/scrollback/turn/find) and raw pane.send (text + keys)",
   "type": "enhancement",
-  "updated_at_millis": 1797600043782,
+  "updated_at_millis": 1797603891201,
   "history": [
-    {"field":"column","value":"in-progress","at":1797600043782}
+    {"field":"column","value":"in-progress","at":1797600043782},
+    {"field":"column","value":"review","at":1797603890983}
   ]
 }
