@@ -1493,7 +1493,8 @@ impl Session {
     }
 
     /// A callsign no pane here holds or is named, nor `besides`, the name the pane is being given,
-    /// nor an agent here joined messaging by: a post to it would mean both.
+    /// nor an agent here joined messaging by: a post to it would mean both. Nor a pane's id, which
+    /// an address reaches before any callsign.
     ///
     /// Passed over while another is free: a word found in the pane's directory or its name, or
     /// in what any pane or tab here is called, runs in or shows, since `swan` would read as the
@@ -1518,8 +1519,10 @@ impl Session {
         around.extend(self.tabs.iter().filter_map(|tab| tab.label.text.clone()));
         let around = around.join("\n").to_lowercase();
         zeno_core::callsigns::draw(
+            &self.callsign_pool(),
             |word| {
                 besides == Some(word)
+                    || self.pane_index(word).is_some()
                     || self.callsign_holder(word, "").is_some()
                     || self.panes.iter().any(|pane| pane.record.name.as_deref() == Some(word))
                     || joined.contains_key(word)

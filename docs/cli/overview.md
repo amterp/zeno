@@ -31,9 +31,11 @@ such as `otter`, `maple` or `cobalt`, which the agent list draws in blue at the 
 pane's row and `zeno window` prints at the start of its line. Every command that takes a pane
 takes its callsign, and so does `msg post --to`. Renaming a pane does not change it.
 
-A callsign is unique among one machine's open panes, and no two begin with the same three
-letters, so three keystrokes say which one you mean. A daemon draws a callsign no open pane there
-holds, and while others are free it passes over:
+A callsign is unique among one machine's open panes, and no two of Zeno's built-in words begin
+with the same three letters, so three keystrokes say which one you mean. `[callsigns]` in the
+config file drops built-in words and adds your own, which may share a beginning with a built-in
+one (`docs/configuration.md`). A daemon draws a callsign no open pane there holds, and while
+others are free it passes over:
 
 - one a pane on another machine the window shows holds, so a callsign means one pane across them.
   The daemon keeps the last such list a window gave it, so this holds for a pane `zeno pane new`

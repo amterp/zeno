@@ -166,6 +166,10 @@ warn_above_ms = 500            # three answers in a row slower than this raise t
 clear_below_ms = 300           # two in a row within this clear it
 measure_every_seconds = 15     # 0 times nothing and warns of nothing
 
+[callsigns]                    # the words a new pane is called by
+add = ["milo", "pixel"]        # words of your own, drawn beside the built-in ones
+exclude = ["birch"]            # built-in words never to draw
+
 [telemetry]                    # a record of how Zeno is used, kept on your machines
 enabled = true                 # false records nothing from then on
 retain_days = 365              # older records are deleted, a month at a time
@@ -1263,6 +1267,22 @@ put in `--to`, and the address stays `@human`. Omit it and you are called by you
 It is one line of at most 64 bytes. The daemon answers the messaging commands, so it is handed
 the name as a setting too, every daemon this window attaches included, since the human a devenv
 shows is you.
+
+`[callsigns]` changes the words a daemon draws a new pane's callsign from (`zeno docs overview`,
+"Pane names"). Zeno ships 400 built-in words; `exclude` takes some out, such as one that is also
+your company's or a tool's name, and `add` puts words of your own in. Each word is 3 to 16
+lowercase letters, a to z, so that none reads as an address or a numbered repeat such as
+`otter-2`. Built-in words never share their first three letters, so three keystrokes pick one,
+but a word you add may: `otterly` beside `otter` is fine. `add` cannot hold a word Zeno uses for
+itself, such as an agent state (`idle`, `stuck`), `human` or `pane`, nor one shaped like a pane
+id, `p` and nine more letters, and a daemon never draws a word that is a live pane's id, since
+an address naming an id reaches that pane before any callsign. A word listed twice counts
+once. A file that lists a word in both `add` and `exclude`, or that excludes every built-in word
+and adds none, is refused. A word in `exclude` that is not built in is ignored, so a file keeps
+working when an upgrade drops a word it excluded. Saving the file reaches every daemon the window
+is attached to, SSH machines included, and changes only the panes made afterwards; an open pane
+keeps its callsign. A daemon from before Zeno 0.37 ignores the table and goes on drawing its
+built-in words, and the app logs `daemon.callsigns.not_pushed` for it.
 
 `[shell]` and `scrollback_bytes` are the two Zeno does not act on at all. What a pane runs
 and how much of it you can scroll back through belong to the daemon that makes the pane - so

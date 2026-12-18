@@ -289,3 +289,78 @@ fn a_renamed_pane_remembers_what_it_was_called() {
     assert_eq!(rename(&mut control, "p1", Some("ledger")).outcome(), proto::Outcome::Done);
     assert_eq!(former(&mut control), ["🤖 A"], "not the name it has now");
 }
+
+fn set_pool(add: &[&str], exclude: &[&str]) -> proto::request::Service {
+    let words = |list: &[&str]| list.iter().map(|word| (*word).to_string()).collect();
+    session(session_request::Request::SetCallsignPool(proto::SetCallsignPool {
+        add: words(add),
+        exclude: words(exclude),
+    }))
+}
+
+/// `[callsigns]` leaves only `otter` of the built-in words and adds `otterly`, which shares its
+/// first three letters: the two panes are drawn exactly those, and the third comes round again
+/// numbered. An added word is a callsign like any other, so no other pane may be named it.
+#[test]
+fn panes_are_drawn_from_the_configured_pool() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let excluded: Vec<&str> = CALLSIGNS.iter().copied().filter(|word| *word != "otter").collect();
+    expect(&mut control, set_pool(&["otterly"], &excluded), proto::Outcome::Done);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let mut drawn = [callsign_of(&mut control, "p1"), callsign_of(&mut control, "p2")];
+    drawn.sort();
+    assert_eq!(drawn, ["otter", "otterly"]);
+    make(&mut control, create("p3", in_new_tab("t3")));
+    let third = callsign_of(&mut control, "p3");
+    assert!(["otter-2", "otterly-2"].contains(&third.as_str()), "drawn {third}");
+
+    let holder = if drawn[1] == callsign_of(&mut control, "p1") { "p1" } else { "p2" };
+    let refused = rename(&mut control, "p3", Some("otterly"));
+    assert_eq!(refused.outcome(), proto::Outcome::Refused, "{}", refused.answer.reason);
+    assert!(refused.answer.reason.contains(holder), "names who has it: {}", refused.answer.reason);
+}
+
+/// A new pool reaches only the panes made after it: an open pane keeps its callsign. A pool the
+/// daemon refuses leaves the one before it in use.
+#[test]
+fn a_new_pool_draws_new_panes_and_renames_none() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    expect(&mut control, set_pool(&["milo"], CALLSIGNS), proto::Outcome::Done);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    assert_eq!(callsign_of(&mut control, "p1"), "milo");
+
+    expect(&mut control, set_pool(&["pixel"], CALLSIGNS), proto::Outcome::Done);
+    expect(&mut control, set_pool(&["pixel"], CALLSIGNS), proto::Outcome::AlreadySo);
+    assert_eq!(callsign_of(&mut control, "p1"), "milo", "an open pane was renamed");
+    make(&mut control, create("p2", in_new_tab("t2")));
+    assert_eq!(callsign_of(&mut control, "p2"), "pixel");
+
+    for (add, exclude) in [(&["Pixel"][..], &[][..]), (&[], CALLSIGNS), (&["milo"], &["milo"])] {
+        let refused = control.ask(set_pool(add, exclude));
+        assert_eq!(refused.outcome(), proto::Outcome::Refused, "{add:?} {exclude:?}");
+        assert!(refused.answer.reason.starts_with("[callsigns]"), "{}", refused.answer.reason);
+    }
+    make(&mut control, create("p3", in_new_tab("t3")));
+    assert_eq!(callsign_of(&mut control, "p3"), "pixel-2", "a refused pool was put in use");
+
+    expect(&mut control, set_pool(&[], &[]), proto::Outcome::Done);
+    assert_eq!(snapshot(&mut control).settings.unwrap_or_default().callsign_pool, None);
+    make(&mut control, create("p4", in_new_tab("t4")));
+    let word = callsign_of(&mut control, "p4");
+    assert!(CALLSIGNS.contains(&word.as_str()), "{word} is not built in");
+}
+
+/// A word that is a live pane's id is never drawn, since `--pane milo` would reach that pane
+/// before any callsign. A client may name a pane anything a name can hold.
+#[test]
+fn a_live_panes_id_is_never_drawn() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("milo", in_new_tab("t1")));
+    expect(&mut control, set_pool(&["milo"], CALLSIGNS), proto::Outcome::Done);
+    make(&mut control, create("p2", in_new_tab("t2")));
+    assert_eq!(callsign_of(&mut control, "p2"), "milo-2");
+}

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use zeno_core::callsigns::CallsignSettings;
 use zeno_core::daemon_settings::DaemonSettings;
 use zeno_core::diagnostics::{clock, log, monotonic_now};
 use zeno_core::fields;
@@ -1132,6 +1133,32 @@ pub(crate) fn takes_plugins(welcome: &zeno_daemon_proto::Welcome) -> bool {
     minor >= zeno_daemon_proto::version::PLUGINS && !older
 }
 
+/// Sends `callsigns` to a daemon that takes them. An older one would refuse the setting every
+/// time, so it is left drawing from its own built-in words, which is logged when the config asks
+/// for others.
+fn send_callsign_pool(
+    control: &Control,
+    callsigns: &CallsignSettings,
+    daemon: &str,
+) -> Option<Pending> {
+    let minor = control.welcome().protocol.unwrap_or_default().minor;
+    if minor >= proto::version::CALLSIGN_POOL {
+        return Some(control.set_callsign_pool(callsigns));
+    }
+    if *callsigns != CallsignSettings::default() {
+        log::warn(
+            "daemon.callsigns.not_pushed",
+            fields! {
+                "daemon" => daemon,
+                "impact" => "this daemon is too old for [callsigns] in config.toml, so its new \
+                             panes are drawn from its built-in words",
+                "check" => "update Zeno on this daemon's machine",
+            },
+        );
+    }
+    None
+}
+
 /// Sends each setting that differs from `previous`, or every one when there is none, and hands
 /// back the answers on their way. They are not waited for here: the next change reads them
 /// ([`Connection::settings_sent`]).
@@ -1178,6 +1205,9 @@ fn send_settings(
         && previous.is_none_or(|previous| previous.open_urls != settings.open_urls)
     {
         sent.push(control.set_open_urls(settings.open_urls.allowed()));
+    }
+    if previous.is_none_or(|previous| previous.callsigns != settings.callsigns) {
+        sent.extend(send_callsign_pool(control, &settings.callsigns, daemon));
     }
     if (reload_plugins
         || previous.is_none_or(|previous| {

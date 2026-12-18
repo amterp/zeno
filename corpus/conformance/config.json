@@ -1205,7 +1205,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, plugin_ui, message_banners, telemetry, packages."
+        "refused": "the config file has a key called \"divider_color\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, links, keymap, global_keymap, quick_terminal, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_policy, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, animation, plugin_ui, message_banners, telemetry, packages, callsigns."
       }
     },
     {
@@ -2028,6 +2028,73 @@
         "option_as_alt": "never",
         "text": [],
         "human_name": "Alex Terp"
+      }
+    },
+    {
+      "name": "the file adds callsigns and drops built-in ones",
+      "why": "A built-in callsign can collide with a company's, project's or tool's name, and a person may want names of their own. `exclude` takes built-in words out of the pool and `add` puts words in; each word counts once. An added word may share its first three letters with a built-in one (`otterly` beside `otter`): the prefix rule keeps the built-in list quick to type, and refusing somebody's chosen name over it would be wrong. A word in `exclude` that is not built in is ignored rather than refused, so a file keeps working when an upgrade drops a word it excluded.",
+      "given": {
+        "file": [
+          "[callsigns]",
+          "add = [\"milo\", \"otterly\", \"milo\"]",
+          "exclude = [\"birch\", \"birch\", \"nosuchword\"]"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "callsigns": {
+          "add": [
+            "milo",
+            "otterly"
+          ],
+          "exclude": [
+            "birch",
+            "nosuchword"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an added callsign must be lowercase letters",
+      "why": "A callsign is typed after `--pane` and read in a message's address, so it holds only a to z: a digit could read as a pane id (`p29te12q4t`), `@` as an address, `-` as a numbered repeat (`otter-2`) and `+` as a group. Refused rather than lowercased, so the file says exactly what is drawn.",
+      "given": {
+        "file": [
+          "[callsigns]",
+          "add = [\"Milo\"]"
+        ]
+      },
+      "expect": {
+        "refused": "[callsigns] in the config file: \"Milo\" in `add` is not a callsign: one has 3 to 16 lowercase letters, a to z, and nothing else. None of the file was applied."
+      }
+    },
+    {
+      "name": "an added callsign cannot be one of Zeno's own words",
+      "why": "A pane called `idle` would make `idle is idle` ambiguous, and one called `human` would read as the person at the window.",
+      "given": {
+        "file": [
+          "[callsigns]",
+          "add = [\"idle\"]"
+        ]
+      },
+      "expect": {
+        "refused": "[callsigns] in the config file: \"idle\" in `add` is one of Zeno's own words (idle, stuck, done, gone, blocked, working, waiting, crashed, unknown, unreachable, human, agent, pane, tab, window, shell, zeno, daemon, helper), which a callsign would make ambiguous. None of the file was applied."
+      }
+    },
+    {
+      "name": "a callsign both added and excluded is refused",
+      "why": "Either reading of the file would surprise somebody, so it says which word to settle rather than picking one.",
+      "given": {
+        "file": [
+          "[callsigns]",
+          "add = [\"milo\"]",
+          "exclude = [\"milo\"]"
+        ]
+      },
+      "expect": {
+        "refused": "[callsigns] in the config file: \"milo\" is in both `add` and `exclude`; keep it in the one you mean. None of the file was applied."
       }
     },
     {

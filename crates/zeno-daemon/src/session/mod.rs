@@ -911,16 +911,7 @@ impl Session {
         let reply = match service {
             Service::Session(proto::SessionRequest { request: Some(request) }) => match request {
                 S::ReopenAt(reopen) => return self.reopen_at(reopen),
-                S::Snapshot(_) => {
-                    let mut snapshot = self.snapshot();
-                    if let Some(actions) = &mut snapshot.plugin_actions {
-                        crate::overlays::filter_rules(actions, self.overlay_features(asker.id));
-                    }
-                    return Handled::Snapshot(Reply {
-                        detail: Some(Box::new(Detail::Snapshot(snapshot))),
-                        ..Reply::done()
-                    });
-                }
+                S::Snapshot(_) => return Handled::Snapshot(self.snapshot_for(asker)),
                 S::Subscribe(subscribe) => {
                     return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
@@ -944,6 +935,7 @@ impl Session {
                 S::SetReopenClosed(set) => self.set_reopen_closed(set.minutes),
                 S::SetPersistScrollback(set) => self.set_persist_scrollback(set.persist),
                 S::SetOpenUrls(set) => self.set_open_urls(set.allowed),
+                S::SetCallsignPool(set) => self.set_callsign_pool(set),
                 S::SetTelemetry(set) => self.set_telemetry(set),
                 S::SetHumanName(set) => self.set_human_name(set.name),
                 S::SetCallsignsElsewhere(set) => self.set_callsigns_elsewhere(set.callsigns),
@@ -999,6 +991,15 @@ impl Session {
             _ => Reply::unsupported(),
         };
         Handled::Reply(reply)
+    }
+
+    /// The daemon's state now, with only the plugin overlay rules `asker` can draw.
+    fn snapshot_for(&self, asker: &Outbox) -> Reply {
+        let mut snapshot = self.snapshot();
+        if let Some(actions) = &mut snapshot.plugin_actions {
+            crate::overlays::filter_rules(actions, self.overlay_features(asker.id));
+        }
+        Reply { detail: Some(Box::new(Detail::Snapshot(snapshot))), ..Reply::done() }
     }
 
     fn handle_tab(&mut self, request: tab_request::Request) -> Reply {

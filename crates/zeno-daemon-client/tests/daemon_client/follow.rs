@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use zeno_core::callsigns::CallsignSettings;
 use zeno_core::config::{ClipboardWrite, Cursor, CursorStyle, OpenUrls, Shell, ShellMode};
 use zeno_core::daemon_settings::DaemonSettings;
 use zeno_core::input::NotSent;
@@ -317,6 +318,10 @@ fn settings_reach_the_daemon() {
         persist_scrollback: false,
         telemetry: TelemetrySettings { enabled: false, retain_days: 30, max_disk_mb: 16 },
         human_name: Some("Alex".to_string()),
+        callsigns: CallsignSettings {
+            add: vec!["milo".to_string()],
+            exclude: vec!["otter".to_string()],
+        },
         shell: Shell {
             mode: ShellMode::Login,
             ssh_env: Some(false),
@@ -340,6 +345,7 @@ fn settings_reach_the_daemon() {
             && settings.human_name.is_some()
             && settings.persist_scrollback.is_some()
             && settings.telemetry.is_some()
+            && settings.callsign_pool.is_some()
             && settings.shell.is_some();
         arrived.then_some(settings)
     });
@@ -354,6 +360,14 @@ fn settings_reach_the_daemon() {
         held.telemetry,
         Some(proto::SetTelemetry { enabled: false, retain_days: 30, max_disk_mb: 16 }),
         "the daemon records nothing of how it is used"
+    );
+    assert_eq!(
+        held.callsign_pool,
+        Some(proto::SetCallsignPool {
+            add: vec!["milo".to_string()],
+            exclude: vec!["otter".to_string()]
+        }),
+        "new panes are drawn from the config's callsigns"
     );
     let shell = held.shell.expect("the shell was sent");
     assert_eq!(shell.mode(), proto::ShellMode::Login);
@@ -432,6 +446,46 @@ fn a_daemon_that_speaks_1_24_is_not_sent_open_urls() {
         (settings.human_name.as_deref() == Some("Alex")).then_some(settings)
     });
     assert_eq!(held.open_urls, None);
+}
+
+/// Saving `[callsigns]` again sends the daemon the new words, and taking the table out sends it
+/// back to the built-in ones.
+#[test]
+fn a_changed_callsign_pool_reaches_the_daemon() {
+    let daemon = Daemon::start_built();
+    let followed = follow(&daemon);
+    let pool = |add: &str| CallsignSettings { add: vec![add.to_string()], exclude: Vec::new() };
+    let mut control = daemon.connect();
+    let held = |control: &mut zeno_harness::Control| {
+        snapshot(control).settings.unwrap_or_default().callsign_pool
+    };
+    let added = |add: &str| proto::SetCallsignPool { add: vec![add.to_string()], exclude: vec![] };
+
+    followed.follower.configure(&DaemonSettings { callsigns: pool("milo"), ..Default::default() });
+    until_some("milo to arrive", || (held(&mut control) == Some(added("milo"))).then_some(()));
+    followed.follower.configure(&DaemonSettings { callsigns: pool("pixel"), ..Default::default() });
+    until_some("pixel to arrive", || (held(&mut control) == Some(added("pixel"))).then_some(()));
+    followed.follower.configure(&DaemonSettings::default());
+    until_some("the built-in words again", || held(&mut control).is_none().then_some(()));
+}
+
+#[test]
+fn a_daemon_that_speaks_1_26_is_not_sent_a_callsign_pool() {
+    let daemon = Daemon::start_built();
+    let before = SayingMinor(proto::version::CALLSIGN_POOL - 1);
+    let relay = Relay::start(daemon.root(), daemon.socket_path(), Arc::new(before));
+    let followed = follow_at(relay.socket_path(), false);
+    followed.follower.configure(&DaemonSettings {
+        callsigns: CallsignSettings { add: vec!["milo".to_string()], exclude: Vec::new() },
+        human_name: Some("Alex".to_string()),
+        ..DaemonSettings::default()
+    });
+    let mut control = daemon.connect();
+    let held = until_some("the other settings to arrive", || {
+        let settings = snapshot(&mut control).settings.unwrap_or_default();
+        (settings.human_name.as_deref() == Some("Alex")).then_some(settings)
+    });
+    assert_eq!(held.callsign_pool, None);
 }
 
 /// Stands in for a daemon that speaks an older minor of the protocol.

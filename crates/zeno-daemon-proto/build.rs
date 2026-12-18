@@ -19,6 +19,7 @@ const PERSISTED: &[&str] = &[
     ".zeno.daemon.Palette",
     ".zeno.daemon.Cursor",
     ".zeno.daemon.SetTelemetry",
+    ".zeno.daemon.SetCallsignPool",
     ".zeno.daemon.Label",
     ".zeno.daemon.TabColor",
     ".zeno.daemon.SshMachine",

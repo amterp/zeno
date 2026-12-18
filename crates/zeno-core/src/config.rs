@@ -37,6 +37,7 @@ use crate::link_latency::SshLatency;
 use crate::link_rules::ConfigLinkRule;
 use crate::telemetry::TelemetrySettings;
 
+mod callsigns;
 mod file;
 mod global_keymap;
 mod links;
@@ -88,6 +89,8 @@ pub struct Config {
     pub message_banners: MessageBanners,
     /// What a pane is, for the daemon that makes one.
     pub panes: Panes,
+    /// Which words a pane can be drawn as its callsign (`[callsigns]`).
+    pub callsigns: crate::callsigns::CallsignSettings,
     /// Which agent states are worth interrupting somebody for.
     pub notifications: Notifications,
     /// When the connection to an SSH machine is slow enough to say so.
@@ -720,7 +723,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 42] = [
+const ROOT_KEYS: [&str; 43] = [
     "theme",
     "chrome",
     "daemon",
@@ -763,6 +766,7 @@ const ROOT_KEYS: [&str; 42] = [
     "message_banners",
     "telemetry",
     "packages",
+    "callsigns",
 ];
 
 /// The keys a `[harness.<name>]` block may carry.
@@ -937,6 +941,7 @@ fn config_from_table(
             block(root, "message_banners", &MESSAGE_BANNER_KEYS)?.as_ref(),
         )?,
         panes: read_panes(root)?,
+        callsigns: callsigns::read(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
         telemetry: read_telemetry(block(root, "telemetry", &TELEMETRY_KEYS)?.as_ref())?,

@@ -8,6 +8,7 @@ mod asking;
 mod attach;
 mod background_tab;
 mod banners;
+mod callsign_pool;
 mod canvas;
 mod canvas_bridge;
 mod canvas_screenshot;

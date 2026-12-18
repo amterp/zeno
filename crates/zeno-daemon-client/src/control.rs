@@ -17,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use zeno_core::callsigns::CallsignSettings;
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::telemetry::TelemetrySettings;
@@ -540,6 +541,13 @@ impl Control {
 
     pub fn set_open_urls(&self, allowed: bool) -> Pending {
         self.ask(session(session_request::Request::SetOpenUrls(proto::SetOpenUrls { allowed })))
+    }
+
+    pub fn set_callsign_pool(&self, settings: &CallsignSettings) -> Pending {
+        self.ask(session(session_request::Request::SetCallsignPool(proto::SetCallsignPool {
+            add: settings.add.clone(),
+            exclude: settings.exclude.clone(),
+        })))
     }
 
     pub fn set_telemetry(&self, telemetry: TelemetrySettings) -> Pending {

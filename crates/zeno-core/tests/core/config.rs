@@ -8,6 +8,7 @@ use crate::support::backend::describe_daemon;
 use conformance::Conformance;
 use serde_json::{Value, json};
 use zeno_core::attention::Notifications;
+use zeno_core::callsigns::CallsignSettings;
 use zeno_core::canvas::CanvasPolicyMode;
 use zeno_core::config::{self, GivenUp, TakenBy};
 use zeno_core::input::{Action, Bindings, Chord, Modifiers};
@@ -724,6 +725,12 @@ fn config_conformance() {
                 ),
                 ("panes", Some(json!(panes(&parsed.panes))).filter(|set| set != &json!([]))),
                 ("human_name", parsed.human_name.as_ref().map(|name| json!(name))),
+                (
+                    "callsigns",
+                    (parsed.callsigns != CallsignSettings::default()).then(|| {
+                        json!({ "add": parsed.callsigns.add, "exclude": parsed.callsigns.exclude })
+                    }),
+                ),
                 ("sync_harnesses", parsed.sync_harnesses.then_some(json!(true))),
                 (
                     "refresh_adapters_at_launch",

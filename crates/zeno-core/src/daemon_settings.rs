@@ -55,6 +55,8 @@ pub struct DaemonSettings {
     /// What messages call the human, as the file names it; none for the login name, which
     /// only the side that sends this can look up.
     pub human_name: Option<String>,
+    /// Which words the daemon draws a new pane's callsign from.
+    pub callsigns: crate::callsigns::CallsignSettings,
     /// Every Lua plugin's settings, as [`crate::config::Panes::plugin_settings`] holds them.
     pub plugin_settings: String,
     /// The plugins beside the config file, which the side that reads the file reads too: a
@@ -124,6 +126,7 @@ impl DaemonSettings {
             persist_scrollback: config.panes.persist_scrollback,
             telemetry: config.telemetry,
             human_name: config.human_name.clone(),
+            callsigns: config.callsigns.clone(),
             plugin_settings: config.panes.plugin_settings.clone(),
             plugin_code: PluginCode::default(),
             link_rules_generation: String::new(),

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use proto::event::Event as Payload;
+use zeno_core::callsigns::{self, CallsignSettings};
 use zeno_daemon_proto as proto;
 use zeno_detect::Manifests;
 
@@ -187,6 +188,30 @@ impl Session {
 
     pub(crate) fn open_urls_allowed(&self) -> bool {
         self.settings.open_urls.unwrap_or(true)
+    }
+
+    /// Takes the words new panes are drawn from. Panes already open keep their callsigns.
+    pub(super) fn set_callsign_pool(&mut self, set: proto::SetCallsignPool) -> Reply {
+        let checked = match CallsignSettings::new(set.add, set.exclude) {
+            Ok(checked) => checked,
+            Err(why) => return Reply::refused(format!("[callsigns]: {why}")),
+        };
+        let pool = (checked != CallsignSettings::default())
+            .then_some(proto::SetCallsignPool { add: checked.add, exclude: checked.exclude });
+        if self.settings.callsign_pool == pool {
+            return Reply::already();
+        }
+        self.settings.callsign_pool = pool;
+        self.settings_changed()
+    }
+
+    /// The words a new pane's callsign is drawn from.
+    pub(super) fn callsign_pool(&self) -> Vec<String> {
+        let Some(pool) = &self.settings.callsign_pool else {
+            return callsigns::built_in_pool();
+        };
+        CallsignSettings::new(pool.add.clone(), pool.exclude.clone())
+            .map_or_else(|_| callsigns::built_in_pool(), |settings| settings.pool())
     }
 
     pub(super) fn set_telemetry(&mut self, set: proto::SetTelemetry) -> Reply {
