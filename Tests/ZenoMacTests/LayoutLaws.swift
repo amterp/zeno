@@ -54,16 +54,15 @@ enum LayoutLaws {
     for host in shown(OverlayHostView.self, in: root) {
       let window = root.convert(root.bounds, to: host)
       let backdrop = host.backdrop
-      if backdrop.rings.count != marks.count {
+      if backdrop.halos.count != marks.count {
         found.append(
           .init(
             law: "containment",
-            detail: "\(backdrop.rings.count) rings drawn for \(marks.count) marked views"))
+            detail: "\(backdrop.halos.count) rings drawn for \(marks.count) marked views"))
       }
-      for (index, (ring, mark)) in zip(backdrop.rings, marks).enumerated() {
+      for (index, (halo, mark)) in zip(backdrop.halos, marks).enumerated() {
         let target = host.convert(mark.bounds, from: mark)
-        let strokes =
-          [ring] + (backdrop.halos.indices.contains(index) ? [backdrop.halos[index]] : [])
+        let strokes = [halo.rim] + (halo.backing.isHidden ? [] : [halo.backing])
         for stroke in strokes {
           guard let path = stroke.path else {
             found.append(.init(law: "containment", detail: "ring \(index) has no path"))
