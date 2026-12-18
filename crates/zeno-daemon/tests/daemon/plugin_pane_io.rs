@@ -23,26 +23,30 @@ zeno.action("read", {
 end)
 zeno.action("read_in_handler", { title = "Read in a handler", pane = "required" }, function(ctx)
   local id = ctx.pane.pane
+  -- The budget is checked every 10,000 instructions, so a handler that only read could pass it
+  -- unseen.
+  local function spend() local steps = 0 for _ = 1, 50000 do steps = steps + 1 end end
   zeno.after("0s", function()
-    -- The budget is checked every 10,000 instructions, so a handler that only read could pass
-    -- it unseen.
-    local function spend() local steps = 0 for _ = 1, 50000 do steps = steps + 1 end end
     local page = zeno.pane.read(id)
     spend()
     zeno.store:set("bytes", #page.text)
   end)
-  zeno.after("0s", function()
-    local found = zeno.pane.read(id, { find = "printed" })
-    local steps = 0
-    for _ = 1, 50000 do steps = steps + 1 end
-    zeno.store:set("found", #found.rows)
-  end)
+  for key, text in pairs({ found = "printed", too_many = "x", every_row = ("x"):rep(79) }) do
+    zeno.after("0s", function()
+      local found, why = zeno.pane.read(id, { find = text })
+      spend()
+      zeno.store:set(key, why or #found.rows)
+    end)
+  end
 end)
 zeno.action("bytes", { title = "Bytes read" }, function()
   return tostring(zeno.store:get("bytes") or "")
 end)
 zeno.action("found", { title = "Rows found" }, function()
-  return tostring(zeno.store:get("found") or "")
+  local found, too_many = zeno.store:get("found"), zeno.store:get("too_many")
+  local every_row = zeno.store:get("every_row")
+  if not (found and too_many and every_row) then return "" end
+  return table.concat({ found, too_many, every_row }, "|")
 end)
 zeno.action("burst", { title = "Burst", pane = "required" }, function(ctx)
   for index = 1, 8 do
@@ -313,8 +317,9 @@ fn a_handler_can_read_the_largest_page_and_search_a_full_scrollback() {
         run_with(&daemon, "bytes", None, &serde_json::json!({})).trim().parse().ok()
     });
     assert!((LARGEST_PAGE_BYTES - 100..=LARGEST_PAGE_BYTES).contains(&read), "{read} bytes");
-    let found = until_some("the handler to finish its search", || {
-        run_with(&daemon, "found", None, &serde_json::json!({})).trim().parse::<usize>().ok()
+    let found = until_some("the handlers to finish their searches", || {
+        let found = run_with(&daemon, "found", None, &serde_json::json!({}));
+        (!found.trim().is_empty()).then_some(found)
     });
-    assert_eq!(found, 1);
+    assert_eq!(found.trim(), "1|cannot|cannot");
 }

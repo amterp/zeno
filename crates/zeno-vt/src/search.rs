@@ -9,6 +9,7 @@ const COMPLETE: ffi::GhosttySearchStatus = ffi::GhosttySearchStatus_GHOSTTY_SEAR
 const RUNNING: ffi::GhosttySearchStatus = ffi::GhosttySearchStatus_GHOSTTY_SEARCH_STATUS_RUNNING;
 // Bound the work of converting Ghostty's all-or-nothing match buffer under the lock.
 const MAX_MATCHES: usize = 65_536;
+const TOO_MANY: &str = "too many terminal search matches; use a longer search string";
 
 #[derive(Debug)]
 pub struct Matches {
@@ -81,6 +82,11 @@ pub unsafe fn find<G: Deref>(
             if unsafe { ffi::ghostty_search_feed(handle) } != SUCCESS {
                 return Err("could not read terminal data for the search");
             }
+            // Checked as the search goes, so that one letter in a long history is refused at once
+            // rather than after a scan of all of it.
+            if search.count()? > MAX_MATCHES {
+                return Err(TOO_MANY);
+            }
             let mut status = RUNNING;
             search.get(
                 ffi::GhosttySearchData_GHOSTTY_SEARCH_DATA_STATUS,
@@ -111,15 +117,18 @@ impl Search<'_> {
         }
     }
 
-    fn rows(&self, terminal: &Terminal, oldest: u64) -> Result<Matches, &'static str> {
+    /// Matches found so far.
+    fn count(&self) -> Result<usize, &'static str> {
         let mut count = 0usize;
         self.get(
             ffi::GhosttySearchData_GHOSTTY_SEARCH_DATA_TOTAL_MATCHES,
             from_mut(&mut count).cast(),
         )?;
-        if count > MAX_MATCHES {
-            return Err("too many terminal search matches; use a longer search string");
-        }
+        Ok(count)
+    }
+
+    fn rows(&self, terminal: &Terminal, oldest: u64) -> Result<Matches, &'static str> {
+        let count = self.count()?;
         let mut selections = Vec::<ffi::GhosttySelection>::with_capacity(count);
         let mut buffer =
             ffi::GhosttySelectionBuffer { ptr: selections.as_mut_ptr(), cap: count, len: 0 };

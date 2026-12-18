@@ -1884,7 +1884,8 @@ impl Verbs {
         if acting != HERE && !far::reaches(shared, &acting) {
             return;
         }
-        let effects = self.changed("sent", |state| self.readied(state.bindings.send(use_id)));
+        let effects =
+            self.changed("sent", |state| self.readied(state.bindings.send_in_order(use_id)));
         self.effects(shared, effects);
     }
 

@@ -343,6 +343,30 @@ impl Bindings {
         change
     }
 
+    /// [`Self::send`], after every earlier try for the same daemon that has not left yet: a call
+    /// made just as a link returns would otherwise pass the ones that waited for it.
+    pub fn send_in_order(&mut self, use_id: &UseId) -> Change {
+        let Some(this) = self.uses.get(use_id) else { return Change::default() };
+        let mut waiting: Vec<(u64, UseId)> = self
+            .uses
+            .values()
+            .filter(|earlier| {
+                earlier.acting == this.acting
+                    && earlier.submission < this.submission
+                    && earlier.standing == Standing::Unsent
+            })
+            .map(|earlier| (earlier.submission, earlier.use_id.clone()))
+            .collect();
+        waiting.sort_unstable();
+        let mut change = Change::default();
+        for earlier in waiting.iter().map(|(_, earlier)| earlier).chain([use_id]) {
+            let sent = self.send(earlier);
+            change.touched.extend(sent.touched);
+            change.effects.extend(sent.effects);
+        }
+        change
+    }
+
     /// A try marked sent never left this daemon, and never will. It stands unsent again, and the
     /// daemon that acts owes no answer unless an earlier try was sent.
     pub fn never_left(&mut self, use_id: &UseId, try_number: u32) {

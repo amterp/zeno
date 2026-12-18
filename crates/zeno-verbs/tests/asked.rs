@@ -170,9 +170,12 @@ fn a_returning_link_sends_tries_in_the_order_they_were_submitted() {
     for (operation, use_id) in [("first", "u9"), ("second", "u1"), ("third", "u5")] {
         bindings.call(Call { operation: operation.into(), ..a_call(use_id) }, NOW_MS);
     }
+    let mut passed = bindings.clone();
     let change = bindings.link_returned("far");
     let expected = ["u9", "u1", "u5"].map(|use_id| try_sent(use_id, 1, DEADLINE_AT_MS));
     assert_eq!(change.effects, expected);
+    assert_eq!(passed.send_in_order(&u("u1")).effects, expected[..2], "what waited goes first");
+    assert_eq!(passed.send_in_order(&u("u5")).effects, expected[2..], "and only once");
 }
 
 #[test]
