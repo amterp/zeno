@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3JYo0FeBC",
+      "body": "Owner approved for v0.38.0 Lua parity sprint, including updating Tour Step 7 canvas to add Widen otter / Widen birch buttons.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797600042473
+    }
+  ],
   "created_at_millis": 1797573354236,
   "creator": "Alexander Terp",
   "description": "Tiled splits can currently only be resized interactively via core.resize_* actions, which Lua plugins and HTML canvases (via window.zeno.action) cannot invoke. Adding a workspace/pane split-resize primitive would let plugins and canvases (including Tour Step 7's interactive canvas) adjust split ratios cleanly.",
   "id": "a_3JNbiVfm5",
-  "position": "b6r",
-  "provenance": "ai-proposed",
+  "position": "a0",
+  "provenance": "approved",
   "title": "Add a Lua/API primitive to resize tiled splits programmatically",
   "type": "enhancement",
-  "updated_at_millis": 1797573354236,
+  "updated_at_millis": 1797600042473,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797573354236}
+    {"field":"column","value":"backlog-lo","at":1797573354236},
+    {"field":"column","value":"in-progress","at":1797600042313}
   ]
 }

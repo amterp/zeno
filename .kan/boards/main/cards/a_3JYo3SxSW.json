@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "lua-parity-for",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1797600044583,
+  "creator": "Alexander Terp",
+  "description": "Expose remaining messaging and port-forward CLI verbs in Lua: zeno.msg.history (wiring existing MsgRequest.History), group management (new/set/add/remove/delete, pause/resume), opening and closing group conversation panes (msg open/close), and SSH port forwards (zeno.forward.add/list/remove/open matching zeno forward).",
+  "id": "a_3JYo3SxSW",
+  "position": "a1",
+  "provenance": "approved",
+  "title": "Lua parity for messaging group lifecycle, history read, conversation panes, and SSH port forwards",
+  "type": "enhancement",
+  "updated_at_millis": 1797600044583,
+  "history": [
+    {"field":"column","value":"next","at":1797600044583}
+  ]
+}
