@@ -960,7 +960,9 @@ not be put on it, or the document's file was replaced and not synced.
 goes to the daemon that remembers closing the pane, or to `machine`. With `focus` it goes to the
 workstation's daemon, which has that daemon reopen the pane and then focuses it.
 `zeno.pane.reopenable()` reads the panes it can bring back, here and on linked machines, the last
-to close first, as the API's `pane.reopenable` does. A record it returned names its own daemon.
+to close first, as the API's `pane.reopenable` does. A record it returned names its own daemon. A
+pane closed out of a tab that still holds panes on other machines reopens in a tab of its own, since
+only a window can put a pane back among them.
 
 `adopt`, since Lua API 0.10, goes to the workstation's daemon, which is linked to every machine. A
 daemon with no link to it acts on the panes it can see. The daemon that acts finds the helpers and

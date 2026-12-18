@@ -364,9 +364,12 @@ impl Known {
                         feed.settings_changed();
                     }
                 }
-                self.closed.push_back(close.reopenable_pane.clone().unwrap_or_else(|| {
-                    zeno_lua::host::reopenable(&gone, crate::clock::now_ms(), None)
-                }));
+                self.closed.push_back(
+                    close
+                        .reopenable_pane
+                        .clone()
+                        .unwrap_or_else(|| zeno_lua::host::reopenable(&gone, None, None)),
+                );
             }
             let source = gone.source.unwrap_or_else(|| self.source());
             hub.publish_from(&source, Feed::Linked, cause, || api::event::Event::PaneClosed(close));
@@ -1713,7 +1716,7 @@ mod tests {
         let rows = linked.reopenable();
         assert_eq!(rows[0], told);
         assert_eq!((rows[1].pane.as_str(), rows[1].directory.as_str()), ("untold", "/open"));
-        assert!(rows[1].closed_at_ms.is_some() && rows[1].reopen_until_ms.is_none());
+        assert!(rows[1].closed_at_ms.is_none() && rows[1].reopen_until_ms.is_none());
         let machine = peer().name;
         assert!(linked.remembers_closed(&machine, "otter"));
         assert!(linked.remembers_closed(&machine, "told"));

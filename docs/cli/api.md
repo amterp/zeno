@@ -301,8 +301,9 @@ on the daemon asked and on every machine linked to it. Answered with ReopenableP
 id, its callsign, name, harness and directory as it closed, the pane it was a helper of, when it
 closed and the latest it can be reopened, and its `source`, whose `daemon` `pane.reopen` takes as
 `machine`. Times are on the clock of the daemon the pane closed on. A machine whose link is down is
-listed as last known, and one on an older Zeno leaves out what it does not report. A PaneClosed
-event carries the same record as `reopenable_pane`, when the pane can be reopened.
+listed as last known, and one on an older Zeno leaves out what it does not report. Panes with no
+time of closing are listed last. A PaneClosed event carries the same record as `reopenable_pane`,
+when the pane can be reopened.
 
 ### pane.adopt
 

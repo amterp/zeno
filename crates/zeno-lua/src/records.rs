@@ -50,10 +50,10 @@ impl ClosedPane {
     }
 }
 
-/// What is known of `pane`, closed at `closed_at_ms`, from its record alone.
+/// What is known of a closed `pane` from its record alone.
 pub fn reopenable(
     pane: &api::Pane,
-    closed_at_ms: u64,
+    closed_at_ms: Option<u64>,
     reopen_until_ms: Option<u64>,
 ) -> api::ReopenablePane {
     api::ReopenablePane {
@@ -62,7 +62,7 @@ pub fn reopenable(
         directory: pane.directory.clone(),
         callsign: pane.callsign.clone(),
         name: pane.name.clone(),
-        closed_at_ms: Some(closed_at_ms),
+        closed_at_ms,
         reopen_until_ms,
         parent: pane.parent.clone(),
         closed_with_parent: false,

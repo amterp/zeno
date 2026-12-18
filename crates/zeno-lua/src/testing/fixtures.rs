@@ -324,7 +324,7 @@ impl FixtureWorld {
     pub fn close(&mut self, index: usize, at_ms: u64) -> Result<FixturePane, String> {
         let pane = self.panes.remove(index);
         let Pane { record, owned, .. } = pane.project()?;
-        let record = crate::host::reopenable(&record, at_ms, Some(at_ms + 3_600_000));
+        let record = crate::host::reopenable(&record, Some(at_ms), Some(at_ms + 3_600_000));
         self.closed.push(ClosedPane { record, owned });
         Ok(pane)
     }
