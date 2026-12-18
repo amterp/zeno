@@ -87,7 +87,7 @@ fn a_closed_panes_entries_wait_for_a_reopen_and_go_when_it_is_forgotten() {
     assert_eq!(stored["panes"], json!({}));
     assert_eq!(stored["closed_panes"]["id-otter"], json!({ "seen": { "n": 1 } }));
 
-    bench.host.recorded().world.closed.retain(|closed| closed != "id-otter");
+    bench.host.recorded().world.forget_closed("id-otter");
     bench.pane("otter");
     assert_eq!(bench.stored("subject")["panes"]["id-otter"], json!({ "seen": { "n": 1 } }));
 

@@ -328,7 +328,10 @@ impl Session {
             .closed
             .iter()
             .filter(|closed| closed.reopening || closed.until_ms > now_ms)
-            .map(|closed| closed.pane.name.clone())
+            .map(|closed| zeno_lua::host::ClosedPane {
+                record: closed.api_record(source.clone()),
+                owned: true,
+            })
             .collect();
         let workspace = self.workspace().map_or_else(Default::default, |workspace| {
             let socket = self.socket_path().to_string_lossy();

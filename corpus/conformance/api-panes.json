@@ -95,7 +95,7 @@
     },
     {
       "name": "a pane appearing and closing are an event each, and a close names only the pane",
-      "why": "A pane appears whole. Closing it sends its id and whether it can reopen. This case passes over changes its shell makes between those two events.",
+      "why": "A pane appears whole. Closing it sends its id, whether it can be reopened, and what a reopen would bring back. This case passes over changes its shell makes between those two events.",
       "given": {
         "daemon": {}
       },
@@ -198,7 +198,15 @@
                   "paneClosed": {
                     "pane": "p1",
                     "reopenable": true,
-                    "reason": "requested"
+                    "reason": "requested",
+                    "reopenablePane": {
+                      "pane": "p1",
+                      "callsign": "*",
+                      "directory": "*",
+                      "closedAtMs": "*",
+                      "reopenUntilMs": "*",
+                      "source": "*"
+                    }
                   }
                 }
               }
@@ -950,7 +958,7 @@
                   "number": "2",
                   "source": "$here",
                   "correlation": "3",
-                  "paneClosed": {"pane": "c1", "reopenable": true, "reason": "requested"}
+                  "paneClosed": {"pane": "c1", "reopenable": true, "reason": "requested", "reopenablePane": "*"}
                 }
               },
               {

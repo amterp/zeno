@@ -414,9 +414,7 @@ impl Harness {
         let recorded = self.host.recorded();
         match recorded.world.pane(reference) {
             Some(pane) => Ok(pane.id.clone()),
-            None if recorded.world.closed.iter().any(|closed| closed == reference) => {
-                Ok(reference.to_string())
-            }
+            None if recorded.world.closed(reference).is_some() => Ok(reference.to_string()),
             None => Err(format!("there is no pane `{reference}`")),
         }
     }
@@ -503,7 +501,7 @@ impl Harness {
                 return Err(format!("t.pane: `{}` is already open", pane.callsign));
             }
             pane.project().map_err(|error| format!("t.pane: {error}"))?;
-            recorded.world.closed.retain(|closed| *closed != pane.id);
+            recorded.world.forget_closed(&pane.id);
             recorded.world.panes.push(pane.clone());
         }
         let opened = pane.project()?;
@@ -577,6 +575,7 @@ impl Harness {
     }
 
     pub fn close(&mut self, reference: &str) -> Result<(), String> {
+        let at_ms = self.now_ms();
         let pane = {
             let mut recorded = self.host.recorded();
             let Some(at) = recorded
@@ -587,12 +586,9 @@ impl Harness {
             else {
                 return Err(format!("t.close: there is no open pane `{reference}`"));
             };
-            let pane = recorded.world.panes.remove(at);
-            recorded.world.closed.push(pane.id.clone());
-            pane
+            recorded.world.close(at, at_ms)?
         };
         let closed = pane.project()?;
-        let at_ms = self.now_ms();
         let event = if closed.owned {
             crate::pane_events::closed(
                 &closed.record,
@@ -615,7 +611,7 @@ impl Harness {
             let mut recorded = self.host.recorded();
             let open = recorded.world.panes.iter().position(|pane| pane.id == id);
             let owned = open.is_none_or(|at| recorded.world.panes.remove(at).owned);
-            recorded.world.closed.retain(|closed| *closed != id);
+            recorded.world.forget_closed(&id);
             owned
         };
         let mut forgotten = Observation::new(Kind::PaneForgotten, Subject::Pane(id), self.now_ms());

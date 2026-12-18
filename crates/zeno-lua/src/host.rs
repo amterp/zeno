@@ -346,15 +346,15 @@ pub trait PluginStore: Send {
     fn adopt(&self, heir: &PluginIdentity) -> Result<bool, StoreError>;
 }
 
-pub use crate::records::{Group, Pane};
+pub use crate::records::{ClosedPane, Group, Pane, reopenable};
 
 /// The panes, groups and machines as one handler sees them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
     pub panes: Vec<Pane>,
     pub workspace: crate::workspace::Workspace,
-    /// Panes that are closed and can still be reopened, by id.
-    pub closed: Vec<String>,
+    /// Panes that are closed and can still be reopened.
+    pub closed: Vec<ClosedPane>,
     pub groups: Vec<Group>,
     pub participants: BTreeMap<String, String>,
     pub machine: Machine,
@@ -416,8 +416,19 @@ impl World {
     }
 
     pub fn knows_pane(&self, id: &str) -> bool {
-        self.panes.iter().any(|pane| pane.record.pane == id)
-            || self.closed.iter().any(|closed| closed == id)
+        self.panes.iter().any(|pane| pane.record.pane == id) || self.closed(id).is_some()
+    }
+
+    /// A closed pane that can still be reopened, by its id.
+    pub fn closed(&self, id: &str) -> Option<&ClosedPane> {
+        self.closed.iter().find(|closed| closed.record.pane == id)
+    }
+
+    /// The closed panes, the last to close first.
+    pub(crate) fn reopenable(&self) -> Vec<&ClosedPane> {
+        let mut closed: Vec<_> = self.closed.iter().rev().collect();
+        closed.sort_by_key(|closed| std::cmp::Reverse(closed.record.closed_at_ms));
+        closed
     }
 }
 
@@ -1936,6 +1947,16 @@ pub struct PanePlacement {
 
 impl From<&zeno_api::Pane> for PanePlacement {
     fn from(pane: &zeno_api::Pane) -> Self {
+        Self {
+            pane: pane.pane.clone(),
+            harness: pane.harness.clone(),
+            directory: pane.directory.clone(),
+        }
+    }
+}
+
+impl From<&zeno_api::ReopenablePane> for PanePlacement {
+    fn from(pane: &zeno_api::ReopenablePane) -> Self {
         Self {
             pane: pane.pane.clone(),
             harness: pane.harness.clone(),

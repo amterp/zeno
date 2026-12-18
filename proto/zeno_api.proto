@@ -913,6 +913,8 @@ message PaneRequest {
     // "pane.screenshot_canvas", since 0.14: answered with CanvasScreenshot, or REFUSED
     // NEEDS_WINDOW when no Zeno window is attached to draw the canvas.
     ScreenshotCanvas screenshot_canvas = 80;
+    // "pane.reopenable", since 0.15: answered with ReopenablePanes.
+    ListReopenable reopenable = 21;
     // "pane.navigate_canvas", since 0.15: answered DONE once the window is told, REFUSED, or
     // UNKNOWN when the window did not say.
     NavigateCanvas navigate_canvas = 25;
@@ -1541,6 +1543,8 @@ message Answer {
     PaneMatches pane_matches = 68;
     // Since 0.14. "pane.screenshot_canvas".
     CanvasScreenshot canvas_screenshot = 80;
+    // Since 0.15. "pane.reopenable".
+    ReopenablePanes reopenable = 74;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
@@ -1650,6 +1654,10 @@ message PluginHolding {
   string author = 6;
 }
 
+// Since 0.15. The closed panes a "pane.reopen" can still bring back, on the daemon asked and on
+// every machine linked to it, newest first. A machine whose link is down is listed as last known.
+message ListReopenable {}
+
 // Since 1.23.
 message ReopenablePanes {
   repeated ReopenablePane panes = 1;
@@ -1660,6 +1668,20 @@ message ReopenablePane {
   string pane = 1;
   optional string harness = 2;
   string directory = 3;
+  // Since 0.15, as the rest are. Its callsign as it closed, which an open pane may have taken since.
+  optional string callsign = 4;
+  // What it was called, when it had a name.
+  optional string name = 5;
+  // When it closed, and the latest a reopen can bring it back, in milliseconds since 1970 on the
+  // clock of the daemon it closed on. That daemon not having said the latest leaves it absent.
+  optional uint64 closed_at_ms = 6;
+  optional uint64 reopen_until_ms = 7;
+  // The pane it was a helper of, by id.
+  optional string parent = 8;
+  // Its daemon closed it for its closed parent, so reopening the parent reopens it too.
+  bool closed_with_parent = 9;
+  // The daemon it closed on, which "pane.reopen" takes as `machine`.
+  Source source = 10;
 }
 
 message SourceStatus {
@@ -1861,6 +1883,8 @@ message PaneClosed {
   optional string reason = 3;
   // Since 0.14. The closing pane's id, when known.
   optional string by = 4;
+  // Since 0.15. What a reopen would bring back, when the pane can be reopened.
+  ReopenablePane reopenable_pane = 5;
 }
 
 // Since 1.23. The pane can no longer be reopened on its daemon.

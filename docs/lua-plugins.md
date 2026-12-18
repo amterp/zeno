@@ -402,6 +402,7 @@ linked panes. The feed also delivers this event if a refreshed snapshot shows th
 no longer holds a pane the feed remembered. Use `zeno.pane.lifecycle(id)` after a resync or
 handoff. It returns `open`, `closed` while the pane is reopenable, and `unknown` when the
 snapshot holds neither. A disconnected machine's panes reflect the last state its daemon sent.
+`zeno.pane.reopenable()` lists every closed pane that can still be reopened.
 
 **A full queue.** `try_send` fails when the worker is 4096 observations behind. `observe` then sets
 an atomic `gap` flag, drops the observation and logs `plugin.observations.dropped`, because the

@@ -107,7 +107,8 @@ const FUNCTIONS: &[Item] = items![
     V10 "zeno.pane.read" "(pane, [opts])" "Read a terminal pane's text, as `zeno pane read` does. With no options it is the newest page, up to 4 MiB. Or give one of: `rows` (also `newest`), the newest that many rows; `from`, a row number to start at, with an optional `count`; `turn = true`, what the pane's agent printed since it last went to work; or `find`, literal text to search for, ignoring ASCII case. Rows are numbered from the start of the pane's history and keep their numbers as older ones are trimmed. A page is `{ text, first_row, rows, oldest_row, end_row, turn_row, turn_moved }`, where `rows` counts the rows in `text`, `end_row` is the row after the last one held, and `turn_row` is nil unless `turn` was asked for. `find` returns `{ rows, alternate }`: the number of each row where a match starts, and whether they number the alternate screen. Returns nil and a reason on failure: `no_pane`, `invalid` for a pane with no terminal, `cannot` when no turn has started, a search matches too much or the result is more than the plugin's memory holds, `unreachable` when the link is down or does not answer within 2 seconds, or `peer_too_old`. Options that do not go together raise an error.";
     V05 "zeno.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` \"window\" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`.";
     V10 "zeno.pane.new" "{ ..., [beside], [ratio] }" "`beside` names the tiled pane to split, by record, ID or callsign, where `split` alone splits the selected pane of `tab`. It needs `split` and takes no `tab` or `window`. `ratio` is the share of the split the existing pane keeps, between 0 and 1, and half without it. It needs `split` too.";
-    V10 "zeno.pane.reopen" "(pane, [opts])" "Bring back a closed pane, as `zeno pane reopen` does: under its id and callsign, where it was in its tab, with its agent's session started again. `pane` is its id, or its callsign as it closed. It reopens on the daemon that remembers closing it, or on `machine`, a pane's `source.daemon`. The keyboard stays where it is unless `focus` is true, which also shows the pane's tab if it was hidden. Takes no guards, since they read a live pane. The answer can take a few seconds, while what ran in the pane ends. The intent that ended `done` has the `pane` and the `callsign` it came back with. Refused `no_pane` when no daemon remembers the pane: its time is up, or it is open already.";
+    V10 "zeno.pane.reopenable" "()" "Read the closed panes that can still be reopened, here and on linked machines, the last to close first. Each is a `ReopenablePane`, which `zeno.pane.reopen` takes. A field its machine did not say, as one on an older Zeno does not, is absent. While a link is down, its machine's panes are listed as last known.";
+    V10 "zeno.pane.reopen" "(pane, [opts])" "Bring back a closed pane, as `zeno pane reopen` does: under its id and callsign, where it was in its tab, with its agent's session started again. `pane` is its id, its callsign as it closed, or a record of it, such as one `zeno.pane.reopenable` returned. It reopens on the daemon a record names as its `source.daemon`, else on the one that remembers closing it; `machine` names another. The keyboard stays where it is unless `focus` is true, which also shows the pane's tab if it was hidden. Takes no guards, since they read a live pane. The answer can take a few seconds, while what ran in the pane ends. The intent that ended `done` has the `pane` and the `callsign` it came back with. Refused `no_pane` when no daemon remembers the pane: its time is up, or it is open already.";
     V05 "zeno.canvas.open" "{ operation, kind, body | url, [image_type], [title], [name], [beside], [side], [ratio], [show_in_sidebar] }" "Make a canvas pane holding a document, as `zeno canvas open` does. `operation` is required. `kind` is \"markdown\" or \"html\", and `body` its text. Since 0.10, `kind = \"url\"` shows the page at `url`, an `http://` or `https://` address, and takes no `body`; `kind = \"image\"` shows the bytes in `body`, with `image_type` \"image/png\", \"image/jpeg\", \"image/gif\", \"image/webp\" or \"image/svg+xml\". The options of a call hold at most 4 MiB, an image's bytes included, so a plugin writes a smaller document than the 12 MiB `zeno canvas write` takes. A URL ends the intent `policy` when `open_urls` is set to deny and `invalid` when a canvas does not load it, and either new kind ends `peer_too_old` on a linked daemon before 1.28. `beside` is the pane it splits, and the pane its guards are about; `side` is \"left\", \"right\" (when not said), \"up\" or \"down\", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. Since 0.6, `show_in_sidebar = false` leaves the canvas out of the sidebar. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`.";
     V05 "zeno.canvas.write" "(pane, { kind, body | url, [image_type], [title] })" "Replace a canvas's document whole, with a document of any kind `zeno.canvas.open` takes. The intent that ended `done` has the `revision` the write became.";
     V08 "zeno.canvas.emit" "(pane, event, [data])" "Send a transient event to an open HTML canvas by pane record, ID or callsign. The event name is 1 to 128 UTF-8 bytes. Pass a JSON value of at most 64 KiB after encoding (nil becomes null). Returns true when an attached app accepted the event, or nil and a reason: `invalid` for an oversized or empty name or oversized data, `no_pane` for a closed or unknown pane, `cannot` for a pane without an HTML canvas or no app accepting events, `unreachable` for a failed daemon link, or `peer_too_old` for a linked daemon before 1.26. Invalid Lua types raise an error. Only listeners registered through `window.zeno.on` for that HTML revision can receive it. Requires `canvas_policy = \"unrestricted\"` in the app for delivery. See `zeno docs canvas`.";
@@ -382,11 +383,21 @@ const DECORATION: &[Item] = items![
     V01 "progress_percent" "integer" "For a status, a bar from 0 to 100.";
 ];
 
-const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
+const API_RECORDS: &[&str] = &["Pane", "Group", "ReopenablePane", "Entry", "Post"];
 
 /// API fields newer than the Lua API that first shipped their record, as `Record.field`. A
 /// helper's parent was its `maker` before 0.3.
 const SCHEMA_SINCE: &[(&str, &str)] = &[
+    ("ReopenablePane.pane", V10),
+    ("ReopenablePane.harness", V10),
+    ("ReopenablePane.directory", V10),
+    ("ReopenablePane.callsign", V10),
+    ("ReopenablePane.name", V10),
+    ("ReopenablePane.closed_at_ms", V10),
+    ("ReopenablePane.reopen_until_ms", V10),
+    ("ReopenablePane.parent", V10),
+    ("ReopenablePane.closed_with_parent", V10),
+    ("ReopenablePane.source", V10),
     ("PaneDecoration.color", V03),
     ("Facts.context_window_tokens", V03),
     ("Pane.parent", V03),
@@ -742,7 +753,7 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
     for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
         writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
     }
-    if API_RECORDS[..2].contains(&record) {
+    if API_RECORDS[..3].contains(&record) {
         writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();
     }
     if record == "Pane" {
@@ -897,7 +908,7 @@ mod tests {
                         .filter(|oneof| !oneof.is_synthetic())
                         .map(|oneof| oneof.name().to_owned()),
                 )
-                .chain(API_RECORDS[..2].contains(name).then(|| "owned".to_owned()))
+                .chain(API_RECORDS[..3].contains(name).then(|| "owned".to_owned()))
                 .chain((*name == "Pane").then(|| "floating".to_owned()))
                 .collect();
             assert_eq!(table_fields(&reference, name), expected, "{name}");

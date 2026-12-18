@@ -770,7 +770,7 @@ impl Host for RecordingHost {
         self.recorded().records.retain_mut(|record| {
             let Some(pane) = &record.pane else { return true };
             record.visible = world.panes.iter().any(|open| open.record.pane == *pane);
-            record.visible || (record.durable && world.closed.contains(pane))
+            record.visible || (record.durable && world.closed(pane).is_some())
         });
     }
 }
@@ -821,7 +821,7 @@ impl RecordingHost {
                 );
                 caps::check_record_usage(own().count() + 1, held_bytes + size_bytes)?;
                 let visible =
-                    pane.as_ref().is_none_or(|pane| !recorded.world.closed.contains(pane));
+                    pane.as_ref().is_none_or(|pane| recorded.world.closed(pane).is_none());
                 recorded.records.retain(|record| !same(record));
                 recorded.records.push(Record {
                     plugin: plugin.clone(),

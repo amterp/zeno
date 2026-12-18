@@ -2,13 +2,14 @@
 //! the guards every verb takes.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use zeno_lua::host::{
     Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead, CanvasScreenshot,
-    Guards, Intent, Side,
+    Guards, Intent, Kind, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
-use zeno_lua::testing::PaneRows;
+use zeno_lua::testing::{FixturePane as Pane, PaneRows};
 use zeno_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
 use crate::bench::Bench;
@@ -227,6 +228,44 @@ fn a_reopen_names_the_closed_pane_as_it_was_given_and_takes_no_guard() {
     let printed = bench.printed();
     assert!(printed[0].contains("it takes no `holding` guard"), "{printed:?}");
     assert_eq!(printed[1], "reopen\tdone\tid-heron\theron");
+}
+
+#[test]
+fn closed_panes_read_newest_first_and_a_reopen_goes_to_the_daemon_one_names() {
+    let mut bench = Bench::running(
+        "zeno.on('resync', function()
+           for _, row in ipairs(zeno.pane.reopenable()) do
+             print(row.pane, row.callsign, row.owned, row.parent, pcall(function() row.pane = 1 end))
+           end
+           local last = zeno.pane.reopenable()[1]
+           zeno.pane.reopen(last, { operation = 'there' })
+           zeno.pane.reopen(last, { operation = 'elsewhere', machine = 'devenv' })
+         end)",
+    );
+    let first = bench.pane("first");
+    let linked = bench.pane_like(Pane {
+        callsign: "linked".into(),
+        owned: false,
+        parent: Some("id-first".into()),
+        ..Pane::default()
+    });
+    bench.close(&first);
+    bench.advance(Duration::from_secs(1));
+    bench.close(&linked);
+    let daemon = linked.project().unwrap().record.source.unwrap().daemon;
+    bench.tell(Kind::Resync);
+
+    let printed = bench.printed();
+    assert!(printed[0].starts_with("id-linked\tlinked\tfalse\tid-first\tfalse"), "{printed:?}");
+    assert!(printed[1].starts_with("id-first\tfirst\ttrue\tnil\tfalse"), "{printed:?}");
+    let machines: Vec<_> = asked(&bench)
+        .into_iter()
+        .map(|intent| match intent {
+            Intent::Reopen { pane, machine, .. } => (pane, machine.unwrap()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(machines, [("id-linked".into(), daemon), ("id-linked".into(), "devenv".into())]);
 }
 
 const MAKES: &str = "

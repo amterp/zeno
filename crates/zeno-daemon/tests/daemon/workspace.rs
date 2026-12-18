@@ -3070,6 +3070,68 @@ fn a_pane_reopens_on_the_machine_it_closed_on_and_takes_the_keyboard_when_asked(
 }
 
 #[test]
+fn closed_panes_are_listed_newest_first_across_machines_and_reopen_as_listed() {
+    use api::pane_request::Request as OnPane;
+
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(None);
+    make(&mut control, create("near", beside("pane-of-one", proto::Side::Right)));
+    make(&mut far, create("before", beside("pane-of-two", proto::Side::Right)));
+    make(&mut far, create("live", beside("pane-of-two", proto::Side::Right)));
+    let far_callsign = callsign_of(&mut far, "live");
+    crate::reopen::close(&mut far, "before");
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "live");
+    crate::reopen::close(&mut control, "near");
+    crate::reopen::close(&mut far, "live");
+    hear_of_closing(&mut events, "live");
+
+    let listed = eval(
+        &mut control,
+        "local rows = {}
+         for at, row in ipairs(zeno.pane.reopenable()) do
+           rows[at] = { row.pane, row.owned, row.callsign ~= nil,
+             row.reopen_until_ms > row.closed_at_ms, zeno.pane.lifecycle(row.pane) }
+         end
+         return rows",
+    );
+    let row = |pane: &str, owned: bool| serde_json::json!([pane, owned, true, true, "closed"]);
+    assert_eq!(
+        listed,
+        serde_json::json!([row("live", false), row("near", true), row("before", false)])
+    );
+
+    let list = || {
+        api::request::Request::Pane(api::PaneRequest {
+            request: Some(OnPane::Reopenable(api::ListReopenable {})),
+        })
+    };
+    let answered = local.api().ask(list());
+    let Some(api::answer::Detail::Reopenable(rows)) = answered.answer.detail else {
+        panic!("{:?}", answered.answer)
+    };
+    let panes: Vec<_> = rows.panes.iter().map(|row| row.pane.as_str()).collect();
+    assert_eq!(panes, ["live", "near", "before"]);
+    assert_eq!(rows.panes[0].callsign.as_deref(), Some(far_callsign.as_str()));
+    assert_ne!(rows.panes[0].source, rows.panes[1].source);
+
+    let back = reopening(&mut control, &far_callsign, "operation = 'by-callsign'");
+    assert_eq!(back, serde_json::json!(["done", "", "live", far_callsign]));
+    let as_listed = eval(
+        &mut control,
+        "for _, row in ipairs(zeno.pane.reopenable()) do
+           if row.pane == 'before' then
+             local r = zeno.pane.reopen(row, { operation = 'as-listed', await = true })
+             return { r.outcome, r.pane }
+           end
+         end",
+    );
+    assert_eq!(as_listed, serde_json::json!(["done", "before"]));
+    assert_eq!(snapshot(&mut far).panes.len(), 3);
+}
+
+#[test]
 fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
     let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
     let _link = link_to_workstation(&local, &remote, &mut following(&local));

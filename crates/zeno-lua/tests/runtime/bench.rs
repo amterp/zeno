@@ -128,7 +128,7 @@ impl Bench {
 
     /// Has the daemon forget a closed pane, as it does once the pane can no longer be reopened.
     pub(crate) fn forget(&mut self, pane: &Pane) {
-        self.host.recorded().world.closed.retain(|closed| closed != &pane.id);
+        self.host.recorded().world.forget_closed(&pane.id);
         self.runtime.deliver(Observation::new(
             Kind::PaneForgotten,
             Subject::Pane(pane.id.clone()),
@@ -171,9 +171,7 @@ impl Bench {
         let closed = {
             let mut recorded = self.host.recorded();
             let index = recorded.world.panes.iter().position(|open| open.id == pane.id).unwrap();
-            let closed = recorded.world.panes.remove(index).project().unwrap();
-            recorded.world.closed.push(pane.id.clone());
-            closed
+            recorded.world.close(index, self.clock.now_ms()).unwrap().project().unwrap()
         };
         let event = if closed.owned {
             zeno_lua::pane_events::closed(&closed.record, true, self.now_ms(), None, None)

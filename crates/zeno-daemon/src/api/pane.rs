@@ -19,6 +19,7 @@ use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, making};
 
+use super::hub::Reach;
 use super::{Caller, refused};
 use crate::api::Cause;
 use crate::clock;
@@ -35,7 +36,7 @@ const UNCERTAIN_STARTED_PANE: &str = "a request with this operation id started i
 
 pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: &api::NewPane) {
     if has_placement(asked) {
-        if caller.reach != super::hub::Reach::Linked {
+        if caller.reach != Reach::Linked {
             shared.api.answer(
                 caller.connection,
                 refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
@@ -232,6 +233,27 @@ pub(super) fn reopen(
     };
     let answer = reopened(shared, caller, &operation, asked).unwrap_or_else(|answer| *answer);
     let _session = shared.lock();
+    shared.api.answer(caller.connection, answer);
+}
+
+/// `pane.reopenable`: what a reopen can bring back. Another machine's daemon is told only of this
+/// one's, as it is of open panes.
+pub(super) fn reopenable(shared: &Shared, caller: &Caller, correlation: String) {
+    let mut panes = {
+        let mut session = shared.lock();
+        session.forget_expired_closed();
+        session.api_reopenable_panes().panes
+    };
+    if caller.reach == Reach::Linked {
+        panes.extend(shared.api.linked.reopenable());
+    }
+    panes.sort_by_key(|closed| std::cmp::Reverse(closed.closed_at_ms));
+    let answer = api::Answer {
+        correlation,
+        outcome: api::Outcome::Done.into(),
+        detail: Some(api::answer::Detail::Reopenable(api::ReopenablePanes { panes })),
+        ..api::Answer::default()
+    };
     shared.api.answer(caller.connection, answer);
 }
 

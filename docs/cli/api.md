@@ -294,6 +294,16 @@ on, for as long as it remembers, which is the 64 most recent closes there in thi
 daemon; naming it reaches that machine's record of the operation however long ago the pane closed.
 Welcome lists the option `pane.reopen.machine`.
 
+### pane.reopenable
+
+Since 0.15, lists the closed panes a `pane.reopen` can still bring back, the last to close first,
+on the daemon asked and on every machine linked to it. Answered with ReopenablePanes: each pane's
+id, its callsign, name, harness and directory as it closed, the pane it was a helper of, when it
+closed and the latest it can be reopened, and its `source`, whose `daemon` `pane.reopen` takes as
+`machine`. Times are on the clock of the daemon the pane closed on. A machine whose link is down is
+listed as last known, and one on an older Zeno leaves out what it does not report. A PaneClosed
+event carries the same record as `reopenable_pane`, when the pane can be reopened.
+
 ### pane.compact
 
 Compacts the context of the agent in a pane, as `zeno pane compact` does, with an optional focus

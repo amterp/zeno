@@ -35,6 +35,41 @@ impl Pane {
     }
 }
 
+/// A closed pane that can still be reopened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClosedPane {
+    pub record: api::ReopenablePane,
+    pub owned: bool,
+}
+
+impl ClosedPane {
+    pub(crate) fn json(&self) -> Json {
+        let mut value = api::json::message_json("zeno.api.ReopenablePane", &self.record);
+        value["owned"] = self.owned.into();
+        value
+    }
+}
+
+/// What is known of `pane`, closed at `closed_at_ms`, from its record alone.
+pub fn reopenable(
+    pane: &api::Pane,
+    closed_at_ms: u64,
+    reopen_until_ms: Option<u64>,
+) -> api::ReopenablePane {
+    api::ReopenablePane {
+        pane: pane.pane.clone(),
+        harness: pane.harness.clone(),
+        directory: pane.directory.clone(),
+        callsign: pane.callsign.clone(),
+        name: pane.name.clone(),
+        closed_at_ms: Some(closed_at_ms),
+        reopen_until_ms,
+        parent: pane.parent.clone(),
+        closed_with_parent: false,
+        source: pane.source.clone(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub record: api::Group,

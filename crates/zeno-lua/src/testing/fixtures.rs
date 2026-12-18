@@ -3,8 +3,8 @@ use zeno_api as api;
 use zeno_core::mirror::ProgramStatuses;
 
 use crate::host::{
-    Activity, Busy, Can, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState,
-    Pending, Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
+    Activity, Busy, Can, ClosedPane, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane,
+    PaneState, Pending, Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
 };
 use crate::workspace::{PaneFloat, Workspace};
 
@@ -291,7 +291,7 @@ impl FixtureGroup {
 #[derive(Debug, Default)]
 pub struct FixtureWorld {
     pub panes: Vec<FixturePane>,
-    pub closed: Vec<String>,
+    pub closed: Vec<ClosedPane>,
     pub groups: Vec<FixtureGroup>,
     pub machine: Machine,
     pub person: Person,
@@ -314,6 +314,23 @@ impl FixtureWorld {
                 .filter(|member| member.name == reference)
                 .find_map(|member| named(member.pane.as_deref()?))
         })
+    }
+
+    pub(super) fn closed(&self, id: &str) -> Option<&ClosedPane> {
+        self.closed.iter().find(|closed| closed.record.pane == id)
+    }
+
+    /// Moves the open pane at `index` among the closed ones, reopenable for an hour.
+    pub fn close(&mut self, index: usize, at_ms: u64) -> Result<FixturePane, String> {
+        let pane = self.panes.remove(index);
+        let Pane { record, owned, .. } = pane.project()?;
+        let record = crate::host::reopenable(&record, at_ms, Some(at_ms + 3_600_000));
+        self.closed.push(ClosedPane { record, owned });
+        Ok(pane)
+    }
+
+    pub fn forget_closed(&mut self, id: &str) {
+        self.closed.retain(|closed| closed.record.pane != id);
     }
 
     pub(super) fn project(&self) -> World {

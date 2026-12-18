@@ -111,7 +111,8 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::Color(_)
             | Pane::SetQuiet(_)
             | Pane::SetSeen(_)
-            | Pane::SetHidden(_) => None,
+            | Pane::SetHidden(_)
+            | Pane::Reopenable(_) => None,
         },
         _ => None,
     }

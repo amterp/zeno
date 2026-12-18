@@ -698,13 +698,15 @@ impl Session {
             .closed
             .iter()
             .filter(|closed| closed.reopening || closed.until_ms > now_ms)
-            .map(|closed| zeno_api::ReopenablePane {
-                pane: closed.pane.name.clone(),
-                harness: closed.agent.clone(),
-                directory: closed.pane.cwd.display().to_string(),
-            })
+            .map(|closed| closed.api_record(self.api.source()))
             .collect();
         zeno_api::ReopenablePanes { panes }
+    }
+
+    pub(super) fn api_reopenable(&self, pane: &str) -> Option<zeno_api::ReopenablePane> {
+        self.remembered(clock::now_ms())
+            .find(|closed| closed.pane.name == pane)
+            .map(|closed| closed.api_record(self.api.source()))
     }
 
     /// Whether a pane closed here can be reopened by `pane`, its id or its callsign as it closed.

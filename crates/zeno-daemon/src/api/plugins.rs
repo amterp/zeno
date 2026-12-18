@@ -141,7 +141,7 @@ impl Api {
         self.update_plugin_panes(at_ms, |pane| {
             Some(if world.panes.iter().any(|open| open.record.pane == pane && open.owned) {
                 RecordPane::Open
-            } else if world.closed.iter().any(|closed| closed == pane) {
+            } else if world.closed.iter().any(|closed| closed.record.pane == pane) {
                 RecordPane::Closed
             } else {
                 RecordPane::Forgotten

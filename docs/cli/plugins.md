@@ -458,7 +458,7 @@ pane as a record, an id or a callsign:
 | `zeno.pane.hide(pane, {...})`, `zeno.pane.show(pane, {...})` | Hides it in a tab of its own with its agent running, and shows that tab again. | |
 | `zeno.pane.restart(pane, {...})` | Ends its agent and starts it again in its session. | `env` |
 | `zeno.pane.send(pane, {...})` | Types text, then keys, then Return, into any terminal pane at once. | `text`, `keys`, `enter`, `append`, `confirm`, `force` |
-| `zeno.pane.reopen(pane, {...})` | Brings back a closed pane by its id or its callsign as it closed, on this machine or a linked one. Takes no guards. | `machine`, `focus` |
+| `zeno.pane.reopen(pane, {...})` | Brings back a closed pane by its id, its callsign as it closed, or a record from `zeno.pane.reopenable()`, on this machine or a linked one. Takes no guards. | `machine`, `focus` |
 | `zeno.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `url`, `image_type`, `title`, `name`, `beside`, `side`, `ratio` |
 | `zeno.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `url`, `image_type`, `title` |
 

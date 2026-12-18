@@ -955,6 +955,8 @@ not be put on it, or the document's file was replaced and not synced.
 `reopen`, since Lua API 0.10, takes no guards, since a closed pane has no live state to check. It
 goes to the daemon that remembers closing the pane, or to `machine`. With `focus` it goes to the
 workstation's daemon, which has that daemon reopen the pane and then focuses it.
+`zeno.pane.reopenable()` reads the panes it can bring back, here and on linked machines, the last
+to close first, as the API's `pane.reopenable` does. A record it returned names its own daemon.
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
 `holding_changed`, `first_changed`, `block_changed`, `already_told`, `parent_busy`,
@@ -1783,6 +1785,7 @@ terminal text out of shell strings.
 | `api.operation` | new | takes `operation` and reads how it stands without submitting anything: `none`, `queued`, `started`, `done`, `unknown`, or the ending it is remembered with (4.4). It is asked of the daemon the verb was sent to, and its answer has two parts. `ending` is what the caller was told of the last try, from the binding, and is absent while that try is in flight. `record` is what the daemon that acts holds for the use, with its try number, and is absent when that daemon cannot be asked. A caller that missed an ending, or was told `unknown` with `no_answer`, reads how the work really stands from `record`. The read begins no try. When it finds the ending of the try in flight, the daemon that was asked takes that ending as rule 4 of 4.4 takes any, so `ending` and a later repeat cannot disagree |
 | `api.cancel` | new | takes `operation`, and is asked of the same daemon (4.4) |
 | `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | `pane.new` takes `env` and workspace placement (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`) |
+| `pane.reopenable` | new | takes nothing and lists the closed panes a reopen can still bring back, here and on linked machines |
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |

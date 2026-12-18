@@ -322,6 +322,22 @@ impl ClosedPane {
             former_float_index,
         }
     }
+
+    /// The pane as an API client and a plugin are told of it; `source` is this daemon.
+    pub(crate) fn api_record(&self, source: zeno_api::Source) -> zeno_api::ReopenablePane {
+        zeno_api::ReopenablePane {
+            pane: self.pane.name.clone(),
+            harness: self.agent.clone(),
+            directory: self.pane.cwd.display().to_string(),
+            callsign: self.pane.callsign.clone(),
+            name: self.pane.label.clone(),
+            closed_at_ms: Some(self.closed_at_ms),
+            reopen_until_ms: Some(self.until_ms),
+            parent: self.pane.parent.clone(),
+            closed_with_parent: self.with_parent,
+            source: Some(source),
+        }
+    }
 }
 
 /// The tab a closed pane was in, as it closed.

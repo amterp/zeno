@@ -2910,11 +2910,23 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let world = this.world();
             if world.panes.iter().any(|pane| pane.record.pane == id) {
                 Ok("open")
-            } else if world.closed.contains(&id) {
+            } else if world.closed(&id).is_some() {
                 Ok("closed")
             } else {
                 Ok("unknown")
             }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "reopenable",
+        located(lua, move |lua, ()| {
+            let rows = lua.create_table()?;
+            for closed in this.world().reopenable() {
+                rows.raw_push(json_to_lua(lua, &closed.json())?)?;
+            }
+            Ok(rows)
         })?,
     )?;
 

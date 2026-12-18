@@ -157,6 +157,7 @@ fn recorded_close() -> api::PaneClosed {
     api::PaneClosed {
         pane: "p1".into(),
         reopenable: Some(true),
+        reopenable_pane: None,
         reason: Some("requested".into()),
         by: Some("p2".into()),
     }

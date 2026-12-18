@@ -431,6 +431,10 @@ impl Session {
                         reopenable: closed.at_ms.map(|_| closed.remembered.is_some()),
                         reason: Some(reason.to_string()),
                         by: closed_by.map(str::to_string),
+                        reopenable_pane: closed
+                            .remembered
+                            .as_ref()
+                            .and_then(|_| self.api_reopenable(&closed.pane)),
                     };
                     if closed.at_ms.is_some() {
                         if self.api_pane_closes.len() == API_PANE_CLOSES_KEPT {

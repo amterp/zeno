@@ -99,8 +99,8 @@ struct Known {
     state: api::SourceState,
     unreachable_since_ms: Option<u64>,
     panes: BTreeMap<String, api::Pane>,
-    /// Reopenable panes, newest last, with the placement their plugin settings used.
-    closed: VecDeque<PanePlacement>,
+    /// Reopenable panes, newest last.
+    closed: VecDeque<api::ReopenablePane>,
     /// Whether the far daemon reports pane lifecycle (`reopenable_panes` / `pane_forgotten`, API
     /// 0.11+). When false, plugins cannot learn when a closed pane is forgotten later.
     reports_lifecycle: bool,
@@ -364,7 +364,9 @@ impl Known {
                         feed.settings_changed();
                     }
                 }
-                self.closed.push_back(PanePlacement::from(&gone));
+                self.closed.push_back(close.reopenable_pane.clone().unwrap_or_else(|| {
+                    zeno_lua::host::reopenable(&gone, crate::clock::now_ms(), None)
+                }));
             }
             let source = gone.source.unwrap_or_else(|| self.source());
             hub.publish_from(&source, Feed::Linked, cause, || api::event::Event::PaneClosed(close));
@@ -548,10 +550,9 @@ impl Linked {
                 .into_iter()
                 .skip(excess)
                 .filter(|closed| !panes.contains_key(&closed.pane))
-                .map(|closed| PanePlacement {
-                    pane: closed.pane,
-                    harness: closed.harness,
-                    directory: closed.directory,
+                .map(|closed| api::ReopenablePane {
+                    source: closed.source.or_else(|| Some(held.source())),
+                    ..closed
                 })
                 .collect::<VecDeque<_>>()
         });
@@ -562,9 +563,8 @@ impl Linked {
             .map(|close| (close.pane.clone(), close))
             .collect();
         for pane in &gone {
-            let can_reopen = reopenable
-                .as_ref()
-                .map(|closed| closed.iter().any(|placement| placement.pane == *pane));
+            let can_reopen =
+                reopenable.as_ref().map(|closed| closed.iter().any(|closed| closed.pane == *pane));
             let mut close = closes.remove(pane).unwrap_or_else(|| api::PaneClosed {
                 pane: pane.clone(),
                 ..api::PaneClosed::default()
@@ -850,13 +850,31 @@ impl Linked {
             .map(Reaching::of)
     }
 
-    /// Whether the machine a link calls `name` is known to have closed `pane`, by its id.
+    /// The machine, by its link's name, that a pane whose callsign was `callsign` closed on last.
+    pub(crate) fn closed_as(&self, callsign: &str) -> Option<String> {
+        let view = self.view();
+        view.machines
+            .values()
+            .flat_map(|held| held.closed.iter().map(move |closed| (closed, held)))
+            .filter(|(closed, _)| closed.callsign.as_deref() == Some(callsign))
+            .max_by_key(|(closed, _)| closed.closed_at_ms)
+            .map(|(_, held)| held.peer.name.clone())
+    }
+
+    /// Every closed pane a linked machine can still reopen, as last heard.
+    pub(crate) fn reopenable(&self) -> Vec<api::ReopenablePane> {
+        self.view().machines.values().flat_map(|held| held.closed.iter().cloned()).collect()
+    }
+
+    /// Whether the machine a link calls `name` is known to have closed `pane`, its id or its
+    /// callsign as it closed.
     pub(crate) fn remembers_closed(&self, name: &str, pane: &str) -> bool {
         self.view()
             .machines
             .values()
             .filter(|held| held.peer.name == name)
-            .any(|held| held.closed.iter().any(|closed| closed.pane == pane))
+            .flat_map(|held| &held.closed)
+            .any(|closed| closed.pane == pane || closed.callsign.as_deref() == Some(pane))
     }
 
     pub(crate) fn extend_plugin_world(&self, world: &mut zeno_lua::host::World) {
@@ -869,7 +887,12 @@ impl Linked {
                     .values()
                     .map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name)),
             );
-            world.closed.extend(held.closed.iter().map(|closed| closed.pane.clone()));
+            world.closed.extend(
+                held.closed.iter().map(|closed| zeno_lua::host::ClosedPane {
+                    record: closed.clone(),
+                    owned: false,
+                }),
+            );
             for (group, rows) in &held.plugin_holdings {
                 let group = held.peer.inward(group);
                 for row in rows {
@@ -905,7 +928,8 @@ impl Linked {
             .machines
             .values()
             .flat_map(|known| {
-                known.panes.values().map(PanePlacement::from).chain(known.closed.iter().cloned())
+                let closed = known.closed.iter().map(PanePlacement::from);
+                known.panes.values().map(PanePlacement::from).chain(closed)
             })
             .collect()
     }
@@ -1483,6 +1507,7 @@ mod tests {
             reason: Some("exited".into()),
             by: None,
             reopenable: Some(false),
+            reopenable_pane: None,
         };
         linked.caught_up(
             &hub,
@@ -1650,6 +1675,54 @@ mod tests {
     }
 
     #[test]
+    fn a_live_close_is_remembered_as_its_daemon_says_or_from_the_pane_when_it_says_nothing() {
+        use api::event::Event;
+
+        let (hub, linked) = (hub(), Linked::default());
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
+        let called = |id: &str| api::Pane {
+            callsign: Some("otter".into()),
+            directory: "/open".into(),
+            ..pane(id, api::PaneState::Idle)
+        };
+        let panes = vec![called("told"), called("untold")];
+        caught_up(&linked, &hub, &feeding, panes, None, api::SourceState::Current, 6);
+        let told = api::ReopenablePane {
+            pane: "told".into(),
+            callsign: Some("otter".into()),
+            closed_at_ms: Some(1),
+            reopen_until_ms: Some(9),
+            source: Some(far_source(1)),
+            ..api::ReopenablePane::default()
+        };
+        for (id, row) in [("told", Some(told.clone())), ("untold", None)] {
+            let closed = api::PaneClosed {
+                pane: id.into(),
+                reopenable: Some(true),
+                reopenable_pane: row,
+                ..api::PaneClosed::default()
+            };
+            let event = api::Event {
+                source: Some(far_source(1)),
+                event: Some(Event::PaneClosed(closed)),
+                ..api::Event::default()
+            };
+            linked.heard(&hub, &feeding, event, None, 7);
+        }
+
+        let rows = linked.reopenable();
+        assert_eq!(rows[0], told);
+        assert_eq!((rows[1].pane.as_str(), rows[1].directory.as_str()), ("untold", "/open"));
+        assert!(rows[1].closed_at_ms.is_some() && rows[1].reopen_until_ms.is_none());
+        let machine = peer().name;
+        assert!(linked.remembers_closed(&machine, "otter"));
+        assert!(linked.remembers_closed(&machine, "told"));
+        assert_eq!(linked.closed_as("otter"), Some(machine));
+        assert!(linked.closed_as("told").is_none());
+        assert!(linked.owner("otter").is_none(), "a carried reopen names its pane by id");
+    }
+
+    #[test]
     fn removing_a_link_and_reconnecting_under_a_new_name_does_not_forget_its_panes() {
         use api::event::Event;
 
@@ -1714,7 +1787,7 @@ mod tests {
         let mut world = zeno_lua::host::World::default();
         linked.extend_plugin_world(&mut world);
         assert!(
-            world.closed.iter().any(|pane| pane == "p1"),
+            world.closed.iter().any(|closed| closed.record.pane == "p1"),
             "p1 is still reopenable after reconnect under new name"
         );
 
@@ -1807,6 +1880,7 @@ mod tests {
                     reopenable: None,
                     reason: Some("requested".into()),
                     by: Some("closer".into()),
+                    reopenable_pane: None,
                 })),
                 ..api::Event::default()
             },

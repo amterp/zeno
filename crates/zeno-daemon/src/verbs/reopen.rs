@@ -48,7 +48,8 @@ pub(super) fn closed_on(
     if here {
         return ClosedOn::Here;
     }
-    let owner = linked.owner(pane).map(|reaching| reaching.peer.name);
+    let owner =
+        linked.owner(pane).map(|reaching| reaching.peer.name).or_else(|| linked.closed_as(pane));
     owner.or_else(|| asked_by.map(str::to_string)).map_or(ClosedOn::Here, ClosedOn::Linked)
 }
 

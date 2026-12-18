@@ -271,3 +271,48 @@ entry = "workspace.change.tab_hide"
 field = "zeno.api.WorkspaceRequest.Change.pane_set_font_size"
 minor = 15
 entry = "workspace.change.pane_set_font_size"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.callsign"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.name"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.closed_at_ms"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.reopen_until_ms"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.parent"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.closed_with_parent"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.ReopenablePane.source"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.PaneClosed.reopenable_pane"
+minor = 15
+entry = "pane.reopenable"
+
+[[fields]]
+field = "zeno.api.Answer.reopenable"
+minor = 15
+entry = "pane.reopenable"

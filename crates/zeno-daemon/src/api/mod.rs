@@ -71,6 +71,7 @@ const REQUESTS: &[&str] = &[
     "pane.read_canvas",
     "pane.rename",
     "pane.reopen",
+    "pane.reopenable",
     "pane.restart",
     "pane.screenshot_canvas",
     "pane.send",
@@ -559,6 +560,7 @@ fn pane_request(
         }
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
+        Pane::Reopenable(api::ListReopenable {}) => pane::reopenable(shared, caller, correlation),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),
         Pane::WriteCanvas(asked) => pane::canvas::write(shared, caller, correlation, asked),
         Pane::ReadCanvas(asked) => pane::canvas::read(shared, caller, correlation, asked),
