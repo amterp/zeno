@@ -3351,7 +3351,7 @@ fn a_helper_given_to_a_parent_that_closes_meanwhile_is_an_orphan_on_its_own_mach
     let mut asker = local.connect();
     let ended = std::thread::scope(|scope| {
         let all = "{ helpers_of = 'pane-of-one' }";
-        let asked = scope.spawn(move || adopting(&mut asker, all, "other", ""));
+        let adoption = scope.spawn(move || adopting(&mut asker, all, "other", ""));
         events.event_matching("the near helper's new parent", |event| {
             matches!(&event.event, Some(api::event::Event::PaneChanged(changed))
             if changed.pane.as_ref().is_some_and(|held| {
@@ -3360,7 +3360,7 @@ fn a_helper_given_to_a_parent_that_closes_meanwhile_is_an_orphan_on_its_own_mach
         });
         crate::reopen::close(&mut control, "other");
         signal(remote.pid(), "CONT");
-        asked.join().unwrap()
+        adoption.join().unwrap()
     });
     assert_eq!(ended[0], "unknown", "{ended}");
     for (control, helper) in [(&mut control, "near-helper"), (&mut far, "far-helper")] {
