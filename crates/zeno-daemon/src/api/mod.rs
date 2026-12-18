@@ -16,7 +16,7 @@ mod pane;
 pub(crate) mod panes;
 mod plugins;
 mod posting;
-mod reading;
+pub(crate) mod reading;
 mod topics;
 mod ui;
 mod workspace;

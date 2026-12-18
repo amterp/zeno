@@ -10,6 +10,7 @@ mod host;
 mod io;
 mod library;
 mod overlays;
+mod pane_text;
 mod project;
 
 use mlua::chunk::ChunkMode;
@@ -18,6 +19,7 @@ pub use fixtures::{FixtureGroup, FixturePane, FixtureWorld, GroupHome, Member};
 pub use harness::Harness;
 pub use host::{Drawn, Record, Recorded, RecordingHost, Submission};
 pub use io::SpawnFixtureEvent;
+pub use pane_text::PaneRows;
 
 use crate::host::Json;
 use crate::loader::PluginSource;

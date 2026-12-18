@@ -559,6 +559,23 @@ impl Harness {
             .ok_or_else(|| format!("there is no group `{reference}`. Make it with t.group"))
     }
 
+    /// Sets every row `zeno.pane.read` finds in a pane, in place of what it held.
+    pub fn pane_text(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
+        let mut given = given.clone();
+        // An empty Lua list arrives as an empty object.
+        given.retain(|key, value| {
+            key != "rows" || value.as_object().is_none_or(|it| !it.is_empty())
+        });
+        let rows = overlay("t.pane_text", &given)?;
+        let mut recorded = self.host.recorded();
+        let named = |pane: &&Pane| pane.id == reference || pane.callsign == reference;
+        let Some(pane) = recorded.world.panes.iter().find(named).map(|pane| pane.id.clone()) else {
+            return Err(format!("t.pane_text: there is no open pane `{reference}`"));
+        };
+        recorded.pane_rows.insert(pane, rows);
+        Ok(())
+    }
+
     pub fn close(&mut self, reference: &str) -> Result<(), String> {
         let pane = {
             let mut recorded = self.host.recorded();

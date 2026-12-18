@@ -14,8 +14,8 @@ use super::FixtureWorld;
 use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
-    PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, World, caps,
-    intent_ended,
+    PanePlacement, PaneRead, PluginId, PluginIdentity, Publication, RecordPane, Refused, World,
+    caps, intent_ended,
 };
 use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
@@ -119,6 +119,8 @@ pub struct Recorded {
     pub refuse_with: Option<Reason>,
     /// The canvas documents a read finds, by pane id.
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
+    pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
     /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
@@ -141,6 +143,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            pane_rows: BTreeMap::new(),
             canvas_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
@@ -550,6 +553,21 @@ impl Host for RecordingHost {
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {
         let key = (placement.harness.clone(), placement.directory.clone());
         self.recorded().linked_settings.get(&key).cloned()
+    }
+
+    fn read_pane(&self, asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
+        let recorded = self.recorded();
+        let fixture = recorded.world.panes.iter().find(|fixture| fixture.id == asked.pane);
+        let fixture = fixture.ok_or(Reason::NoPane)?;
+        if recorded.down.contains(&fixture.machine) {
+            return Err(Reason::Unreachable);
+        }
+        let projected = fixture.project().map_err(|_| Reason::Cannot)?;
+        if matches!(projected.record.kind, Some(zeno_api::pane::Kind::Canvas(_))) {
+            return Err(Reason::Invalid);
+        }
+        let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();
+        rows.read(asked.rows.as_ref())
     }
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {

@@ -214,6 +214,14 @@ local function on_pane(name, reference, opts, set)
   return call(name, named and named.pane or id, opts)
 end
 
+-- The id of a pane given as a record, an id or a callsign.
+local function pane_id(reference, what)
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return named and named.pane or id
+end
+
 local pane_verbs = setmetatable_({
   lifecycle = raw.pane_lifecycle,
   focused = function() return pane_from(raw.focused_pane()) end,
@@ -237,6 +245,11 @@ local pane_verbs = setmetatable_({
   show = function(reference, opts) return on_pane("show", reference, opts) end,
   restart = function(reference, opts) return on_pane("restart", reference, opts) end,
   send = function(reference, opts) return on_pane("send", reference, opts) end,
+  read = function(reference, opts)
+    local read, reason = raw.read_pane(pane_id(reference, "zeno.pane.read"), opts)
+    if read == nil then return nil, reason end
+    return readonly(read, "a pane read")
+  end,
   new = function(opts)
     opts = copied(opts, "zeno.pane.new")
     local parent = id_of(opts.helper_of)
@@ -252,14 +265,6 @@ local pane_verbs = setmetatable_({
   __newindex = function() error_("zeno.pane is read-only", 2) end,
   __metatable = false,
 })
-
--- The id of a pane given as a record, an id or a callsign.
-local function pane_id(reference, what)
-  local id = id_of(reference)
-  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
-  local named = raw.pane(id)
-  return named and named.pane or id
-end
 
 local canvas = setmetatable_({
   open = function(opts)

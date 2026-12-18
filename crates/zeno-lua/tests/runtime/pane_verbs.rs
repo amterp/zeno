@@ -5,6 +5,7 @@ use zeno_lua::host::{
     Beside, CanvasDocument, CanvasRead, CanvasScreenshot, CanvasText, Guards, Intent, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
+use zeno_lua::testing::PaneRows;
 use zeno_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
 use crate::bench::Bench;
@@ -1124,4 +1125,21 @@ fn a_malformed_batch_raises_without_submitting_anything() {
     assert!(said[7].contains("expected a list of changes"), "{said:?}");
     assert!(said[8].contains("no gaps"), "{said:?}");
     assert!(asked(&bench).is_empty());
+}
+
+#[test]
+fn a_pane_read_past_the_plugins_memory_gives_a_reason_and_leaves_it_running() {
+    let mut bench = Bench::running(
+        "zeno.action('read', { title = 'Read' }, function()
+           local page, why = zeno.pane.read('otter')
+           local last = zeno.pane.read('otter', { rows = 1 })
+           return tostring(page) .. '|' .. why .. '|' .. last.text
+         end)",
+    );
+    let otter = bench.pane("otter");
+    let rows = vec!["x".repeat(bench.runtime.limits().memory_bytes), "last".to_string()];
+    let text = PaneRows { rows, ..PaneRows::default() };
+    bench.host.recorded().pane_rows.insert(otter.id, text);
+    let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
+    assert_eq!(outcome.stdout.trim(), "nil|cannot|last", "{outcome:?}");
 }

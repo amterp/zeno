@@ -151,6 +151,12 @@ zeno.on("msg.posted", function(ev)
       reads[#reads + 1] = "err:" .. why
     end
     zeno.store:set("read", reads)
+  elseif verb == "read-text" or verb == "find-text" then
+    local opts = verb == "find-text" and { find = words[4] } or { rows = 50 }
+    local page, why = zeno.pane.read(pane, opts)
+    local reads = zeno.store:get("text") or {}
+    reads[#reads + 1] = why or page.text or ("rows:" .. #page.rows)
+    zeno.store:set("text", reads)
   end
 end)
 zeno.on("msg.holding", function()
@@ -1671,4 +1677,36 @@ fn an_answer_is_told_to_the_plugin_that_raised_the_banner_and_not_to_one_that_re
     let mut heard = answers_heard(&near, 3);
     heard.sort();
     assert_eq!(heard, ["guarded:Yes:3:g", "here:Yes:3:g", "there:Yes:3:h@far"]);
+}
+
+/// The text and the matches of a pane on the linked machine are read across the link, and a cut
+/// link says so rather than answering from what this machine last saw.
+#[test]
+fn a_plugin_reads_a_pane_on_the_linked_machine() {
+    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
+    let shown = far.api().ask(read_pane("f1", None)).pane_text().text.trim().to_string();
+    let word = shown.split_whitespace().next().expect("the far pane shows something");
+
+    let reads = |count| written(&near, "text", "a read", |reads| reads.len() == count);
+    tell(&mut near_control, "read-text f1 r1");
+    assert_eq!(reads(1)[0].trim(), shown);
+    tell(&mut near_control, &format!("find-text f1 r2 {}", word.to_ascii_uppercase()));
+    let found = reads(2)[1].clone();
+    assert!(found.starts_with("rows:") && found != "rows:0", "{found}");
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    tell(&mut near_control, "read-text f1 r3");
+    assert_eq!(reads(3)[2], "unreachable");
+}
+
+#[test]
+fn reading_a_pane_on_a_linked_daemon_that_predates_it_returns_peer_too_old() {
+    let Linked { near, far: _far, mut near_control, holding: _holding, .. } =
+        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
+    tell(&mut near_control, "read-text f1 r1");
+    tell(&mut near_control, "find-text f1 r2 anything");
+    assert_eq!(
+        written(&near, "text", "both reads", |reads| reads.len() == 2),
+        ["peer_too_old", "peer_too_old"]
+    );
 }

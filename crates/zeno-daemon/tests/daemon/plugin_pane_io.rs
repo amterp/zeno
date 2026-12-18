@@ -1,6 +1,7 @@
-//! A plugin typing raw text and keys into the panes of its own daemon.
+//! A plugin typing raw text and keys into the panes of its own daemon, and reading them.
 
 use crate::support::*;
+use crate::turn::say;
 
 const MANIFEST: &str = "name = \"typist\"\nversion = \"1.0.0\"\napi = \"0.10\"\n";
 
@@ -13,6 +14,26 @@ zeno.action("send", {
   opts.await = true
   local sent = zeno.pane.send(ctx.pane, opts)
   return table.concat({ sent.outcome, sent.reason or "", sent.guard or "", sent.message or "" }, "|")
+end)
+zeno.action("read", {
+  title = "Read", args = { pane = { type = "string" }, opts = { type = "string" } },
+}, function(ctx)
+  local read, why = zeno.pane.read(ctx.args.pane, zeno.json.decode(ctx.args.opts))
+  return zeno.json.encode(read or { refused = why })
+end)
+zeno.action("read_in_handler", { title = "Read in a handler", pane = "required" }, function(ctx)
+  local id = ctx.pane.pane
+  zeno.after("0s", function()
+    local page = zeno.pane.read(id)
+    -- The budget is checked every 10,000 instructions, so a handler that stopped here could
+    -- pass it unseen.
+    local steps = 0
+    for _ = 1, 50000 do steps = steps + 1 end
+    zeno.store:set("bytes", #page.text)
+  end)
+end)
+zeno.action("bytes", { title = "Bytes read" }, function()
+  return tostring(zeno.store:get("bytes") or "")
 end)
 zeno.action("burst", { title = "Burst", pane = "required" }, function(ctx)
   for index = 1, 8 do
@@ -28,10 +49,19 @@ fn daemon() -> Daemon {
 }
 
 fn run(daemon: &Daemon, action: &str, pane: &str, args: &serde_json::Value) -> String {
+    run_with(daemon, action, Some(pane.to_string()), args)
+}
+
+fn run_with(
+    daemon: &Daemon,
+    action: &str,
+    pane: Option<String>,
+    args: &serde_json::Value,
+) -> String {
     let run = api::RunPluginAction {
         action: format!("typist.{action}"),
         args_json: args.to_string(),
-        pane: Some(pane.to_string()),
+        pane,
         caller_pane: None,
     };
     let request = api::plugin_request::Request::RunAction(run);
@@ -168,4 +198,107 @@ fn sends_made_in_a_row_are_typed_in_that_order() {
     let order = std::fs::read_to_string(directory.join("burst")).unwrap();
     let expected: Vec<String> = (1..=8).map(|index| format!("n{index}")).collect();
     assert_eq!(order.lines().collect::<Vec<_>>(), expected);
+}
+
+/// What `zeno.pane.read` gave the plugin, or `{ refused = reason }`.
+fn read(daemon: &Daemon, pane: &str, opts: &serde_json::Value) -> serde_json::Value {
+    let args = serde_json::json!({ "pane": pane, "opts": opts.to_string() });
+    serde_json::from_str(&run_with(daemon, "read", None, &args)).expect("the read as JSON")
+}
+
+#[test]
+fn a_plugin_reads_the_pages_and_matches_the_api_reads() {
+    use api::read_pane::Rows;
+
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let counting = proto::pane_request::Create {
+        command: Some("seq 1 40; exec sleep 600".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, counting);
+    until_text(&mut control, "p1", "40");
+
+    let from = Rows::From(api::RowsFrom { row: 3, count: 2 });
+    for (opts, rows) in [
+        (serde_json::json!({}), None),
+        (serde_json::json!({ "rows": 5 }), Some(Rows::Newest(5))),
+        (serde_json::json!({ "from": 3, "count": 2 }), Some(from)),
+    ] {
+        let asked = daemon.api().ask(read_pane("p1", rows));
+        let page = asked.pane_text();
+        let expected = serde_json::json!({
+            "text": page.text, "first_row": page.first_row, "rows": page.rows,
+            "oldest_row": page.oldest_row, "end_row": page.end_row, "turn_moved": false,
+        });
+        assert_eq!(read(&daemon, "p1", &opts), expected, "{opts}");
+    }
+    let found = read(&daemon, "p1", &serde_json::json!({ "find": "40" }));
+    let row = found["rows"][0].clone();
+    assert_eq!(found, serde_json::json!({ "rows": [row], "alternate": false }));
+    let page = read(&daemon, "p1", &serde_json::json!({ "from": row, "count": 1 }));
+    assert_eq!(page["text"], "40");
+}
+
+#[test]
+fn a_plugin_reads_the_last_turn_once_one_has_started() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let turn = serde_json::json!({ "turn": true });
+    assert_eq!(read(&daemon, "p1", &turn), serde_json::json!({ "refused": "cannot" }));
+
+    daemon.unblock_agent_unasked();
+    daemon.until_agent("p1", proto::AgentState::Working);
+    say(&daemon, &mut control, "the turn's report");
+    let page = read(&daemon, "p1", &turn);
+    assert!(page["text"].as_str().unwrap().starts_with("the turn's report"), "{page}");
+    assert_eq!(page["turn_row"], page["first_row"]);
+}
+
+#[test]
+fn a_pane_that_cannot_be_read_gives_the_plugin_a_reason() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let canvas = proto::pane_request::CreateCanvas {
+        pane: "c1".into(),
+        placement: Some(in_new_tab("t1")),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Markdown.into(),
+            body: b"text".to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let canvas = pane(proto::pane_request::Request::CreateCanvas(canvas));
+    expect(&mut control, canvas, proto::Outcome::Done);
+    for opts in [serde_json::json!({}), serde_json::json!({ "find": "text" })] {
+        assert_eq!(read(&daemon, "c1", &opts), serde_json::json!({ "refused": "invalid" }));
+        assert_eq!(read(&daemon, "p9", &opts), serde_json::json!({ "refused": "no_pane" }));
+    }
+}
+
+/// The largest page a read gives, formatted on the plugin's own thread, has to leave a handler
+/// within its CPU budget.
+#[test]
+fn a_handler_can_read_the_largest_page() {
+    const LARGEST_PAGE_BYTES: usize = 4 << 20;
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let line = "x".repeat(79);
+    let printing = proto::pane_request::Create {
+        command: Some(format!("yes {line} | head -60000; echo printed; exec sleep 600")),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, printing);
+    until_some("the last line", || {
+        let newest = daemon.api().ask(read_pane("p1", Some(api::read_pane::Rows::Newest(1))));
+        (newest.pane_text().text.trim_end() == "printed").then_some(())
+    });
+    run(&daemon, "read_in_handler", "p1", &serde_json::json!({}));
+    let read: usize = until_some("the handler to finish its read", || {
+        run_with(&daemon, "bytes", None, &serde_json::json!({})).trim().parse().ok()
+    });
+    assert!((LARGEST_PAGE_BYTES - 100..=LARGEST_PAGE_BYTES).contains(&read), "{read} bytes");
 }

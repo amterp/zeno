@@ -750,3 +750,66 @@ fn overlays_follow_the_publisher_lifetime_and_deliver_feedback() {
     );
     assert!(report.passed(), "{}", report.render());
 }
+
+const READER: &str = r#"
+  zeno.action("read", { title = "Read", args = { opts = { type = "string" } } }, function(ctx)
+    local ok, read, why = pcall(zeno.pane.read, "otter", zeno.json.decode(ctx.args.opts))
+    if not ok then return { json = { raised = tostring(read) } } end
+    return { json = read or { refused = why } }
+  end)
+"#;
+
+#[test]
+fn a_test_sets_the_text_that_each_read_of_a_pane_finds() {
+    let cases = r#"
+        local function read(opts)
+          return t.run_action("read", { opts = opts }).json
+        end
+        t.case("every way of choosing rows", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.pane_text(otter, {
+            rows = { "one", "Two", "two two", "", "" }, oldest_row = 10, turn_row = 11,
+          })
+          t.eq(read("{}"), { text = "one\nTwo\ntwo two", first_row = 10, rows = 3,
+            oldest_row = 10, end_row = 15, turn_moved = false })
+          t.eq(read('{"rows":1}').text, "two two")
+          t.eq(read('{"newest":2}').first_row, 11)
+          t.eq(read('{"from":0}').rows, 5)
+          t.eq(read('{"from":9,"count":2}').text, "one")
+          local trimmed = read('{"from":2,"count":3}')
+          t.eq({ trimmed.text, trimmed.rows, trimmed.first_row }, { "", 0, 10 })
+          local turn = read('{"turn":true}')
+          t.eq({ turn.text, turn.turn_row }, { "Two\ntwo two", 11 })
+          t.eq(read('{"find":"TWO"}'), { rows = { 11, 12 }, alternate = false })
+        end)
+        t.case("reads that fail", function()
+          t.eq(read("{}").refused, "no_pane")
+          local otter = t.pane{ callsign = "otter", machine = "devenv", owned = false }
+          t.eq(read("{}").text, "")
+          t.eq(read('{"turn":true}').refused, "cannot")
+          t.link("devenv", false)
+          t.eq(read("{}").refused, "unreachable")
+        end)
+        t.case("a canvas has no terminal", function()
+          t.pane{ callsign = "otter", canvas = { kind = "html" } }
+          t.eq(read("{}").refused, "invalid")
+        end)
+        t.case("options that do not go together raise", function()
+          t.pane{ callsign = "otter" }
+          for opts, why in pairs{
+            ['{"rows":1,"turn":true}'] = "give one of",
+            ['{"rows":1,"newest":1}'] = "give one of",
+            ['{"count":1}'] = "`count` needs `from`",
+            ['{"find":""}'] = "`find` must not be empty",
+            ['{"rows":0}'] = "`rows` must be a whole number above 0",
+            ['{"from":-1}'] = "`from` must be a row number",
+            ['{"last":1}'] = "last",
+          } do
+            local raised = read(opts).raised
+            assert(raised and raised:find(why, 1, true), opts .. ": " .. tostring(raised))
+          end
+        end)
+    "#;
+    let report = run("0.10", READER, cases);
+    assert!(report.passed(), "{}", report.render());
+}

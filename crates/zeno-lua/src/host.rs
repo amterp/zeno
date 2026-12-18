@@ -54,6 +54,13 @@ pub trait Host: Send {
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.
     fn forget(&self, plugin: &PluginIdentity, operation: &str);
+    /// A page of a terminal pane's text, or the rows where a search matches. The reason is
+    /// `no_pane` for a pane nobody knows, `invalid` for one with no terminal, `cannot` for a turn
+    /// when none has started or a search with too many matches, and `unreachable` or
+    /// `peer_too_old` for a pane on another machine.
+    fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
+        Err(Reason::NoPane)
+    }
     /// A canvas's document as it was last written, for a pane this host runs. The reason is
     /// `no_pane` for a pane nobody knows, `cannot` for one that holds no canvas or whose
     /// document could not be read, and `unreachable` for a canvas on another machine.
@@ -1216,6 +1223,13 @@ pub struct CanvasScreenshot {
     pub png: Vec<u8>,
     pub width_px: u32,
     pub height_px: u32,
+}
+
+/// What a read of a pane found: `Matches` when it asked for a search, and `Text` otherwise.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaneRead {
+    Text(zeno_api::PaneText),
+    Matches(zeno_api::PaneMatches),
 }
 
 /// A canvas's document as a plugin reads it. `body` is bytes, since a canvas may hold an image.

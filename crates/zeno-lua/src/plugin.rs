@@ -25,7 +25,7 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Beside, CanvasDocument, CanvasText, Clock, Decoration, DecorationKind, Delivery, ExecId,
-    Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement, PluginId,
+    Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement, PaneRead, PluginId,
     PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World,
     caps, pane_facts,
 };
@@ -1158,6 +1158,15 @@ impl Opts {
         }
     }
 
+    /// How many rows, which is at least one.
+    fn row_count(&mut self, key: &str) -> mlua::Result<Option<u32>> {
+        let Some(given) = self.take(key) else { return Ok(None) };
+        let count = given.as_u64().and_then(|count| u32::try_from(count).ok());
+        count.filter(|&count| count > 0).map(Some).ok_or_else(|| {
+            wrong(format!("{}: `{key}` must be a whole number above 0, and is {given}", self.what))
+        })
+    }
+
     /// The `kind`, `body` and `title` of a canvas document, which a plugin writes as text.
     fn canvas_document(&mut self) -> mlua::Result<CanvasDocument> {
         let kind = self.required("kind")?;
@@ -1504,6 +1513,70 @@ fn canvas_open(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         show_in_sidebar: opts.said("show_in_sidebar")?,
         guards: opts.guards(now_ms)?,
     })
+}
+
+/// The read `zeno.pane.read` asks for. Its options name at most one way of choosing rows.
+fn pane_read(pane: String, opts: &Value) -> mlua::Result<zeno_api::ReadPane> {
+    use zeno_api::read_pane::Rows;
+
+    let mut opts = Opts::new("zeno.pane.read", opts)?;
+    let count = opts.row_count("count")?;
+    let mut chosen = Vec::new();
+    for key in ["rows", "newest"] {
+        if let Some(rows) = opts.row_count(key)? {
+            chosen.push(Rows::Newest(rows));
+        }
+    }
+    match opts.take("from") {
+        None if count.is_some() => {
+            return Err(wrong(format!("{}: `count` needs `from`", opts.what)));
+        }
+        None => {}
+        Some(from) => {
+            let row = from.as_u64().ok_or_else(|| {
+                wrong(format!("{}: `from` must be a row number, and is {from}", opts.what))
+            })?;
+            let count = count.unwrap_or_default();
+            chosen.push(Rows::From(zeno_api::RowsFrom { row, count }));
+        }
+    }
+    if opts.flag("turn")? {
+        chosen.push(Rows::Turn(zeno_api::LastTurn {}));
+    }
+    if let Some(text) = opts.string("find")? {
+        if text.is_empty() {
+            return Err(wrong(format!("{}: `find` must not be empty", opts.what)));
+        }
+        chosen.push(Rows::Find(text));
+    }
+    if chosen.len() > 1 {
+        return Err(wrong(format!(
+            "{}: give one of `rows`, `newest`, `from`, `turn` and `find`",
+            opts.what
+        )));
+    }
+    opts.done()?;
+    Ok(zeno_api::ReadPane { pane, rows: chosen.pop() })
+}
+
+fn pane_read_table(lua: &Lua, read: &PaneRead) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    match read {
+        PaneRead::Text(text) => {
+            table.set("text", text.text.as_str())?;
+            table.set("first_row", text.first_row)?;
+            table.set("rows", text.rows)?;
+            table.set("oldest_row", text.oldest_row)?;
+            table.set("end_row", text.end_row)?;
+            table.set("turn_row", text.turn_row)?;
+            table.set("turn_moved", text.turn_moved)?;
+        }
+        PaneRead::Matches(matches) => {
+            table.set("rows", lua.create_sequence_from(matches.rows.iter().copied())?)?;
+            table.set("alternate", matches.alternate)?;
+        }
+    }
+    Ok(table)
 }
 
 fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
@@ -2943,6 +3016,31 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Ok((Value::Table(table), Value::Nil))
             }
             Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "read_pane",
+        located(lua, move |lua, (pane, opts): (String, Value)| {
+            let read = this.env.host().read_pane(&pane_read(pane, &opts)?).and_then(|read| {
+                // A Lua array may have grown to twice what it holds, at 16 bytes a value.
+                let bytes = match &read {
+                    PaneRead::Text(text) => text.text.len(),
+                    PaneRead::Matches(matches) => matches.rows.len() * 32,
+                };
+                // Text past this plugin's memory would stop the plugin, where a reason lets it
+                // ask for fewer rows.
+                if fits_in_memory(lua, this.env.limits().memory_bytes, bytes) {
+                    Ok(read)
+                } else {
+                    Err(zeno_verbs::Reason::Cannot)
+                }
+            });
+            match read {
+                Ok(read) => Ok((Value::Table(pane_read_table(lua, &read)?), Value::Nil)),
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
         })?,
     )?;
 

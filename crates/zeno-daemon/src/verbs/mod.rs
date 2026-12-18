@@ -21,6 +21,7 @@
 pub(crate) mod canvas;
 mod carry;
 mod far;
+pub(crate) mod pane_text;
 mod program;
 mod reading;
 mod send;

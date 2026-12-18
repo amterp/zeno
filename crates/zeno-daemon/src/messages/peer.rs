@@ -38,9 +38,8 @@ use crate::clock::{self, now_ms};
 use crate::session::{Reply, Shared};
 use crate::settle;
 
-/// How long a peer call to read a far canvas may wait in total (write + reply), since it runs on
-/// the plugin thread.
-const CANVAS_CALL: Duration = Duration::from_secs(2);
+/// How long a peer call made on the plugin thread may wait in total (write + reply).
+const PLUGIN_CALL: Duration = Duration::from_secs(2);
 
 /// How long a call waits for its reply before the link counts as down for it.
 const CALLING: Duration = Duration::from_secs(5);
@@ -1383,7 +1382,7 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
-    use crate::verbs::canvas;
+    use crate::verbs::{canvas, pane_text};
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
     let proto::PeerCall { id, called: said, call } = call;
@@ -1413,6 +1412,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         }
         Called::EmitCanvas(asked) => return (canvas::emit_for(shared, asked), Callsigns::new()),
         Called::ReadCanvas(asked) => return (canvas::read_for(shared, &asked), Callsigns::new()),
+        Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1514,7 +1514,7 @@ pub(crate) fn emit_canvas(
     if link.speaks.minor < proto::version::CANVAS_EVENTS {
         return Err(Reason::PeerTooOld);
     }
-    match link.call_within(Called::EmitCanvas(asked), CANVAS_CALL) {
+    match link.call_within(Called::EmitCanvas(asked), PLUGIN_CALL) {
         Ok((Replied::CanvasEmitted(true), _)) => Ok(()),
         Ok((Replied::Refused(refused), _)) if refused.code == "no_pane" => Err(Reason::NoPane),
         Ok(_) => Err(Reason::Cannot),
@@ -1536,13 +1536,36 @@ pub(crate) fn read_canvas(
         return Err(Reason::PeerTooOld);
     }
     let asked = proto::peer_call::ReadCanvas { pane: pane.to_string() };
-    match link.call_within(Called::ReadCanvas(asked), CANVAS_CALL) {
+    match link.call_within(Called::ReadCanvas(asked), PLUGIN_CALL) {
         Ok((Replied::CanvasRead(read), _)) => Ok(*read),
         Ok((Replied::Refused(refused), _)) => Err(match refused.code.as_str() {
             "no_pane" => Reason::NoPane,
             _ => Reason::Cannot,
         }),
         Ok(_) => Err(Reason::Cannot),
+        Err(_) => Err(Reason::Unreachable),
+    }
+}
+
+/// The reply to a read of a pane `machine` runs: its text or its matches.
+pub(crate) fn read_pane(
+    shared: &Shared,
+    machine: &str,
+    asked: proto::peer_call::ReadPane,
+) -> Result<Replied, zeno_verbs::Reason> {
+    use zeno_verbs::Reason;
+
+    let link = shared.peers.to(machine).ok_or(Reason::Unreachable)?;
+    if link.speaks.minor < proto::version::PEER_PANE_READ {
+        return Err(Reason::PeerTooOld);
+    }
+    match link.call_within(Called::ReadPane(asked), PLUGIN_CALL) {
+        Ok((Replied::Refused(refused), _)) => Err(match refused.code.as_str() {
+            "no_pane" => Reason::NoPane,
+            "invalid" => Reason::Invalid,
+            _ => Reason::Cannot,
+        }),
+        Ok((replied, _)) => Ok(replied),
         Err(_) => Err(Reason::Unreachable),
     }
 }
