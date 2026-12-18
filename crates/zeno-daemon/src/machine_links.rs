@@ -310,7 +310,7 @@ impl MachineLinks {
                 let state = poison::lock(&self.state, "machine links");
                 forwards::listed(state.forwards.list(list.machine.as_deref()))
             }
-            Some(Action::Add(spec)) => self.add_forward(spec),
+            Some(Action::Add(spec)) => self.add_forward(spec, || Ok(())),
             Some(Action::Remove(id)) => {
                 let removed = {
                     let mut state = poison::lock(&self.state, "machine links");
@@ -330,7 +330,14 @@ impl MachineLinks {
         }
     }
 
-    fn add_forward(&self, mut spec: proto::ForwardSpec) -> Reply {
+    /// Makes the forward for `spec`, or answers with the one there already. `still_wanted` is asked
+    /// once a new one is set up and before anything else can list it, share it or hand it to
+    /// another daemon. An error from it drops the forward, and is the answer.
+    pub(crate) fn add_forward(
+        &self,
+        mut spec: proto::ForwardSpec,
+        still_wanted: impl FnOnce() -> Result<(), String>,
+    ) -> Reply {
         let pending = {
             let mut state = poison::lock(&self.state, "machine links");
             if state.paused {
@@ -380,16 +387,21 @@ impl MachineLinks {
             state.adding_forwards.push(Arc::clone(&pending));
             pending
         };
-        let result = self.setup_forward(&pending);
+        let result = self.setup_forward(&pending, still_wanted);
         *poison::lock(&pending.result, "pending SSH forward") = Some(result.clone());
         pending.finished.notify_all();
         forward_reply(result)
     }
 
-    fn setup_forward(&self, pending: &Arc<PendingForward>) -> ForwardResult {
+    fn setup_forward(
+        &self,
+        pending: &Arc<PendingForward>,
+        still_wanted: impl FnOnce() -> Result<(), String>,
+    ) -> ForwardResult {
         let PendingForward { worker, spec, .. } = pending.as_ref();
         let prepared =
-            forwards::Forward::prepare(worker.machine.clone(), spec.clone(), worker.forward_link());
+            forwards::Forward::prepare(worker.machine.clone(), spec.clone(), worker.forward_link())
+                .and_then(|forward| still_wanted().map(|()| forward));
         let mut state = poison::lock(&self.state, "machine links");
         state.adding_forwards.retain(|entry| !Arc::ptr_eq(entry, pending));
         if state.paused

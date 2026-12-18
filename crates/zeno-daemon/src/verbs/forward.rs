@@ -121,7 +121,7 @@ fn add(
         target: Some(endpoint(to)?),
         ..proto::ForwardSpec::default()
     };
-    let (entry, ending) = made(shared, spec)?;
+    let (entry, ending) = made(shared, machine, asked(shared, Action::Add(spec)))?;
     let row = described(entry);
     Ok(ending.with(Detail::Forwarded { id: row.id, listen: row.listen, url: None }))
 }
@@ -149,16 +149,21 @@ fn open(shared: &Shared, pane: &str, port: Option<u16>) -> Result<Ending, Ending
         expected_daemon_socket: Some(daemon_socket),
         opened_for_pane: Some(pane.to_string()),
     };
-    let (entry, ending) = made(shared, spec)?;
     // A window removes a pane's forwards as it closes, and one still being made then was not
     // among them. The pane's own daemon is asked, since what is known of its panes here may be
     // behind it, and a forward it cannot vouch for is not kept.
-    if !ending.already
-        && let Err(refused) = ports_there(shared, &machine, pane)
-    {
-        asked(shared, Action::Remove(entry.id));
+    let mut lost = None;
+    let reply = shared.machine_links.add_forward(spec, || {
+        ports_there(shared, &machine, pane).map(drop).map_err(|refused| {
+            lost = Some(refused);
+            "the pane closed, or its machine stopped answering, while its port was being forwarded"
+                .to_string()
+        })
+    });
+    if let Some(refused) = lost {
         return Err(refused);
     }
+    let (entry, ending) = made(shared, &machine, reply)?;
     let url = Some(reached(&entry)?);
     let row = described(entry);
     Ok(ending.with(Detail::Forwarded { id: row.id, listen: row.listen, url }))
@@ -176,14 +181,14 @@ fn reached(entry: &proto::ForwardEntry) -> Result<String, Ending> {
         .ok_or_else(|| explained(Reason::Cannot, "the forward has no port on this machine"))
 }
 
-/// The forward for `spec` with an ending that says whether it was there already.
+/// The forward an add on `machine` was answered with, and an ending that says whether it was
+/// there already.
 fn made(
     shared: &Shared,
-    spec: proto::ForwardSpec,
+    machine: &str,
+    reply: Reply,
 ) -> Result<(proto::ForwardEntry, Ending), Ending> {
-    let machine = spec.machine.clone();
-    let reply = asked(shared, Action::Add(spec));
-    if let Some(refused) = refusal(shared, Some(&machine), &reply) {
+    if let Some(refused) = refusal(shared, Some(machine), &reply) {
         return Err(refused);
     }
     let ending = Ending::done();

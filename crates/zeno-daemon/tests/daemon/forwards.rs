@@ -176,14 +176,19 @@ fn a_pane_that_closes_while_its_port_is_being_forwarded_leaves_no_forward() {
     until_seen(&ssh.near, "server");
     let (hold, holding) = (ssh.log.with_extension("hold"), ssh.log.with_extension("holding"));
     std::fs::write(&hold, "").unwrap();
-    let opened = std::thread::scope(|scope| {
+    let (opened, shared) = std::thread::scope(|scope| {
         let opening = scope.spawn(|| open(&mut ssh.near.connect(), "server", ""));
         until("the forward to be under way", || holding.exists(), ());
+        let sharing = scope.spawn(|| open(&mut ssh.near.connect(), "server", ""));
+        // Usually long enough to find the first one's forward under way. One that is later finds
+        // the pane gone, and is refused too.
+        std::thread::sleep(std::time::Duration::from_millis(500));
         expect(&mut ssh.far.connect(), close_request("server"), proto::Outcome::Done);
         std::fs::remove_file(&hold).unwrap();
-        opening.join().unwrap()
+        (opening.join().unwrap(), sharing.join().unwrap())
     });
     assert_eq!(how(&opened), ("refused", "no_pane"), "{opened}");
+    assert_eq!(shared["outcome"], json!("refused"), "{shared}");
     assert!(listed(&mut control).is_empty());
 }
 
