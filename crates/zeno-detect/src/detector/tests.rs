@@ -1519,6 +1519,60 @@ fn an_idle_report_yields_to_a_screen_that_keeps_moving() {
 }
 
 #[test]
+fn codex_ignores_brief_unprompted_working_signals_at_idle() {
+    for hooked in [false, true] {
+        for title_only in [false, true] {
+            let mut run = Run::new();
+            run.manifests = crate::manifests::shipped_in_checkout();
+            run.processes.agent = "codex";
+            run.tick();
+            run.pane.group = Some(AGENT_GROUP);
+            run.tick();
+            run.settle();
+            let codex = Agent::new("codex");
+            run.paint("›\n\n  example");
+            assert_eq!(run.until_published(Duration::from_secs(1)).unwrap().1.state, State::Idle);
+            if hooked {
+                run.detector.report(codex.clone(), State::Idle, run.now);
+                assert!(run.tick().unwrap().reported);
+            }
+            run.pass(Duration::from_hours(16));
+
+            let paint_busy = |run: &mut Run| {
+                if title_only {
+                    run.pane.set_title("⠹ example");
+                    run.paint("›\n\n  footer updated");
+                } else {
+                    run.paint("◦ Working (0s • esc to interrupt)\n›\n\n  example");
+                }
+            };
+            paint_busy(&mut run);
+            let blip = run.run_for(Duration::from_millis(1505), None);
+            run.pane.set_title("example");
+            run.paint("›\n\n  example");
+            let after = run.run_for(Duration::from_secs(2), None);
+            assert!(
+                blip.is_empty() && after.is_empty(),
+                "hooked={hooked} title_only={title_only} {blip:?} {after:?}"
+            );
+
+            run.pane.input_at = Some(run.now);
+            paint_busy(&mut run);
+            assert_eq!(run.tick().unwrap().state, State::Working);
+            if hooked {
+                run.detector.report(codex, State::Idle, run.now);
+                assert_eq!(run.tick(), None, "Codex is still finishing its Stop hooks");
+            }
+            run.pane.set_title("example");
+            run.paint("›\n\n  example");
+            let (wait, idle) = run.until_published(Duration::from_secs(1)).unwrap();
+            assert_eq!(idle.state, State::Idle);
+            assert!(wait < Duration::from_secs(1), "the real turn ended after {wait:?}");
+        }
+    }
+}
+
+#[test]
 fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
     for resume in [false, true] {
         let mut run = Run::new();

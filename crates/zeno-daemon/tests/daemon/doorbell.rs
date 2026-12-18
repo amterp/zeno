@@ -3433,6 +3433,58 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
 }
 
 #[test]
+fn a_fresh_codex_helper_takes_its_queued_wake_after_mcp_startup() {
+    let mut agent = Agent::in_a_pane();
+    let home = agent.daemon.root().join("home");
+    let codex = home.join("codex");
+    let launch = home.join("launch-codex");
+    zeno_harness::write_script(
+        &codex,
+        r#"printf '  >_ OpenAI Codex (v0.178.0)\n\n'
+while [ ! -f "$HOME/codex-starting" ]; do sleep 0.02; done
+printf '\033]0;⠹ example\007'
+printf '› \033[2mAsk Codex to do anything\033[0m\n\n  MCP starting\n'
+while [ ! -f "$HOME/codex-ready" ]; do sleep 0.02; done
+printf '\033[2J\033[H\033]0;example\007› \033[2mAsk Codex to do anything\033[0m\n\n'
+printf '  [17:11:29] ~/src/project on example\n\n'
+printf '   | codex-model-with-a-very-long-model-name-to-force-…\n'
+printf '  ← for agents · ? for shortcuts\n'
+IFS= read -r wake || exit 1
+printf '%s\n' "$wake" > "$HOME/codex-heard"
+while IFS= read -r line; do :; done
+"#,
+    );
+    let create = proto::pane_request::Create {
+        command: Some(format!(
+            "while [ ! -f '{}' ]; do sleep 0.02; done; exec '{}'",
+            launch.display(),
+            codex.display()
+        )),
+        ..helper("p2", "p1", among_helpers("t2", "helpers"))
+    };
+    make(&mut agent.control, create);
+    post_from_pane(&mut agent.control, "p1", "p2", "review the changes");
+    std::fs::write(launch, "").unwrap();
+    until_detected(&mut agent.control, "p2", Some("codex"), proto::AgentState::Unknown);
+    std::fs::write(home.join("codex-starting"), "").unwrap();
+    until_text(&mut agent.control, "p2", "MCP starting");
+    agent.daemon.advance(STARTUP_GRACE);
+    let booting = agent.daemon.advance(Duration::from_secs(12));
+    assert_eq!(agent.rings(booting), 0, "the wake ran during startup");
+    let current = snapshot(&mut agent.control);
+    let helper = crate::persistence::record(&current, "p2");
+    assert!(helper.turn.is_none(), "startup counted as a turn: {helper:?}");
+
+    std::fs::write(home.join("codex-ready"), "").unwrap();
+    until_text(&mut agent.control, "p2", "Ask Codex to do anything");
+    let settled = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 0, "startup counted as work");
+    assert_eq!(agent.rings(settled), 1, "the queued wake never rang");
+    let wake = written(&home.join("codex-heard"));
+    assert!(wake.starts_with("[zeno] ") && wake.contains("zeno msg read"), "{wake:?}");
+}
+
+#[test]
 fn a_helper_whose_launch_fails_tells_its_waiting_parent() {
     let mut agent = Agent::in_a_pane();
     let release = agent.daemon.root().join("release-helper");

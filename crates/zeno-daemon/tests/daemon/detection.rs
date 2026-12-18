@@ -959,6 +959,69 @@ fn state_reported(control: &mut Control) -> bool {
 }
 
 #[test]
+fn codex_does_not_finish_a_turn_after_a_brief_idle_spinner() {
+    use proto::AgentState::{Idle, Unknown, Working};
+
+    for hooked in [false, true] {
+        let daemon = Daemon::start_held();
+        let home = daemon.root().join("home");
+        let codex = home.join("codex");
+        zeno_harness::write_script(
+            &codex,
+            r#"printf '\033]0;example\007›\n\n  example idle\n'
+while [ ! -f "$HOME/spinner" ]; do sleep 0.02; done
+printf '\033[H\033[2J\033]0;⠹ example\007›\n\n  footer changed\n'
+while [ ! -f "$HOME/clear-spinner" ]; do sleep 0.02; done
+printf '\033[H\033[2J\033]0;example\007›\n\n  example ready\n'
+IFS= read -r prompt || exit 1
+printf '\033[H\033[2J\033]0;⠹ example\007◦ Working (0s • esc to interrupt)\n›\n'
+while [ ! -f "$HOME/finish-turn" ]; do sleep 0.02; done
+printf '\033[H\033[2J\033]0;example\007• Finished.\n\n›\n'
+while IFS= read -r line; do :; done
+"#,
+        );
+        let mut control = daemon.connect();
+        let mut input = Input::connect(daemon.socket_path());
+        run_agent(&mut control, &mut input, "p1", &codex);
+        until_detected(&mut control, "p1", Some("codex"), Unknown);
+        daemon.advance(Duration::from_secs(3));
+        until_detected(&mut control, "p1", Some("codex"), Idle);
+        if hooked {
+            assert_eq!(report_state(&mut control, "codex", Idle).outcome(), proto::Outcome::Done);
+            daemon.settle();
+            assert!(state_reported(&mut control));
+        }
+
+        daemon.advance(Duration::from_hours(16));
+        std::fs::write(home.join("spinner"), "").unwrap();
+        until_text(&mut control, "p1", "footer changed");
+        daemon.settle();
+        daemon.advance(Duration::from_millis(1505));
+        let during = record(&mut control, "p1");
+        std::fs::write(home.join("clear-spinner"), "").unwrap();
+        until_text(&mut control, "p1", "example ready");
+        daemon.advance(Duration::from_secs(1));
+        until_detected(&mut control, "p1", Some("codex"), Idle);
+        let after = record(&mut control, "p1");
+        assert!(!after.finished_unseen && after.turn.is_none(), "hooked={hooked} {after:?}");
+        assert_eq!(during.agent_state(), Idle, "hooked={hooked} {during:?}");
+
+        type_line(&mut input, "p1", "the actual request");
+        until_text(&mut control, "p1", "Working (0s");
+        daemon.settle();
+        assert_eq!(record(&mut control, "p1").agent_state(), Working);
+        if hooked {
+            assert_eq!(report_state(&mut control, "codex", Idle).outcome(), proto::Outcome::Done);
+        }
+        std::fs::write(home.join("finish-turn"), "").unwrap();
+        until_text(&mut control, "p1", "Finished.");
+        daemon.advance(Duration::from_secs(1));
+        until_detected(&mut control, "p1", Some("codex"), Idle);
+        assert!(record(&mut control, "p1").finished_unseen);
+    }
+}
+
+#[test]
 fn codex_stays_working_while_its_homebrew_update_runs_in_its_foreground_group() {
     agent_waiting_for_a_child(
         "brew",
