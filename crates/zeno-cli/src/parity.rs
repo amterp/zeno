@@ -2,87 +2,88 @@
 //!
 //! Every user- and agent-facing verb belongs on the daemon's shared-verb layer so the CLI,
 //! `zeno_api.proto`, and Lua stay in parity by construction (`AGENTS.md`, AI-native surface).
-//! These tests fail as soon as a new CLI subcommand or `zeno.api.Request` arm is added without
-//! either a live Lua counterpart verified in `zeno_lua::reference::runtime_symbols()` or an
-//! explicit one-line justification below.
+//! These tests fail as soon as a new CLI subcommand, `zeno.api.Request` arm, or distinct
+//! enum/flag-selected operation is added without either live Lua counterparts verified in
+//! `zeno_lua::reference::runtime_symbols()` or an explicit one-line justification below.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost_reflect::{DescriptorPool, Kind, MessageDescriptor};
 
-/// CLI subcommands that map to a live Lua symbol documented in `crates/zeno-lua/src/reference.rs`.
-const CLI_TO_LUA: &[(&str, &str)] = &[
-    ("canvas back", "zeno.canvas.back"),
-    ("canvas emit", "zeno.canvas.emit"),
-    ("canvas forward", "zeno.canvas.forward"),
-    ("canvas open", "zeno.canvas.open"),
-    ("canvas read", "zeno.canvas.read"),
-    ("canvas reload", "zeno.canvas.reload"),
-    ("canvas screenshot", "zeno.canvas.screenshot"),
-    ("canvas write", "zeno.canvas.write"),
-    ("focus", "zeno.pane.focus"),
-    ("font", "zeno.pane.set_font_size"),
-    ("forward add", "zeno.forward.add"),
-    ("forward list", "zeno.forward.list"),
-    ("forward open", "zeno.forward.open"),
-    ("forward remove", "zeno.forward.remove"),
-    ("msg close", "zeno.msg.close"),
-    ("msg group add", "zeno.msg.group_add"),
-    ("msg group delete", "zeno.msg.group_delete"),
-    ("msg group new", "zeno.msg.group_new"),
-    ("msg group remove", "zeno.msg.group_remove"),
-    ("msg group set", "zeno.msg.group_set"),
-    ("msg groups", "zeno.groups"),
-    ("msg join", "zeno.msg.group_add"),
-    ("msg leave", "zeno.msg.group_remove"),
-    ("msg log", "zeno.msg.history"),
-    ("msg open", "zeno.msg.open"),
-    ("msg pause", "zeno.msg.pause"),
-    ("msg post", "zeno.post"),
-    ("msg read", "zeno.msg.history"),
-    ("msg resume", "zeno.msg.resume"),
-    ("msg who", "zeno.group"),
-    ("open", "zeno.open_url"),
-    ("pane adopt", "zeno.pane.adopt"),
-    ("pane clear", "pane:clear"),
-    ("pane close", "pane:close"),
-    ("pane color", "zeno.pane.color"),
-    ("pane compact", "pane:compact"),
-    ("pane float", "zeno.pane.move"),
-    ("pane hide", "zeno.pane.hide"),
-    ("pane move", "zeno.pane.move"),
-    ("pane new", "zeno.pane.new"),
-    ("pane quiet", "zeno.pane.quiet"),
-    ("pane read", "zeno.pane.read"),
-    ("pane rename", "zeno.pane.rename"),
-    ("pane reopen", "zeno.pane.reopen"),
-    ("pane resize", "zeno.pane.resize"),
-    ("pane restart", "zeno.pane.restart"),
-    ("pane seen", "zeno.pane.mark_seen"),
-    ("pane send", "zeno.pane.send"),
-    ("pane set-rect", "zeno.pane.set_rect"),
-    ("pane show", "zeno.pane.show"),
-    ("pane tile", "zeno.pane.move"),
-    ("pane unread", "zeno.pane.mark_unread"),
-    ("sidebar", "zeno.window.set_sidebar"),
-    ("tab close", "zeno.tab.close"),
-    ("tab color", "zeno.tab.color"),
-    ("tab focus", "zeno.tab.focus"),
-    ("tab hide", "zeno.tab.hide"),
-    ("tab move", "zeno.tab.reorder"),
-    ("tab new", "zeno.tab.new"),
-    ("tab rename", "zeno.tab.rename"),
-    ("tab reorder", "zeno.tab.reorder"),
-    ("ui overlay", "ui.overlay"),
-    ("ui respond", "ui.respond"),
-    ("window", "zeno.windows"),
-    ("window close", "zeno.window.close"),
-    ("window focus", "zeno.window.focus"),
-    ("window list", "zeno.windows"),
-    ("window new", "zeno.window.new"),
-    ("window reopen", "zeno.window.focus"),
-    ("window set-frame", "zeno.window.set_frame"),
-    ("zoom", "zeno.tab.zoom"),
+/// CLI subcommands that map to live Lua symbol(s) in `crates/zeno-lua/src/reference.rs`.
+///
+/// Intentional placement differences: `zeno msg open --daemon`/`--pane` can create a conversation
+/// on a named daemon or split a named pane, whereas Lua `zeno.msg.open` creates on the workstation
+/// with standard `NewPlacement` options.
+const CLI_TO_LUA: &[(&str, &[&str])] = &[
+    ("canvas back", &["zeno.canvas.back"]),
+    ("canvas emit", &["zeno.canvas.emit"]),
+    ("canvas forward", &["zeno.canvas.forward"]),
+    ("canvas open", &["zeno.canvas.open"]),
+    ("canvas read", &["zeno.canvas.read"]),
+    ("canvas reload", &["zeno.canvas.reload"]),
+    ("canvas screenshot", &["zeno.canvas.screenshot"]),
+    ("canvas write", &["zeno.canvas.write"]),
+    ("focus", &["zeno.pane.focus"]),
+    ("font", &["zeno.pane.set_font_size"]),
+    ("forward add", &["zeno.forward.add"]),
+    ("forward list", &["zeno.forward.list"]),
+    ("forward open", &["zeno.forward.open"]),
+    ("forward remove", &["zeno.forward.remove"]),
+    ("msg close", &["zeno.msg.close"]),
+    ("msg group add", &["zeno.msg.group_add"]),
+    ("msg group delete", &["zeno.msg.group_delete"]),
+    ("msg group new", &["zeno.msg.group_new"]),
+    ("msg group remove", &["zeno.msg.group_remove"]),
+    ("msg group set", &["zeno.msg.group_set"]),
+    ("msg groups", &["zeno.groups"]),
+    ("msg log", &["zeno.msg.history"]),
+    ("msg open", &["zeno.msg.open"]),
+    ("msg pause", &["zeno.msg.pause"]),
+    ("msg post", &["zeno.post"]),
+    ("msg resume", &["zeno.msg.resume"]),
+    ("msg who", &["zeno.group"]),
+    ("open", &["zeno.open_url"]),
+    ("pane adopt", &["zeno.pane.adopt"]),
+    ("pane clear", &["pane:clear"]),
+    ("pane close", &["pane:close"]),
+    ("pane color", &["zeno.pane.color"]),
+    ("pane compact", &["pane:compact"]),
+    ("pane float", &["zeno.pane.move"]),
+    ("pane hide", &["zeno.pane.hide"]),
+    ("pane move", &["zeno.pane.move"]),
+    ("pane new", &["zeno.pane.new"]),
+    ("pane quiet", &["zeno.pane.quiet"]),
+    ("pane read", &["zeno.pane.read"]),
+    ("pane rename", &["zeno.pane.rename"]),
+    ("pane reopen", &["zeno.pane.reopen", "zeno.pane.reopenable"]),
+    ("pane resize", &["zeno.pane.resize"]),
+    ("pane restart", &["zeno.pane.restart"]),
+    ("pane seen", &["zeno.pane.mark_seen"]),
+    ("pane send", &["zeno.pane.send"]),
+    ("pane set-rect", &["zeno.pane.set_rect"]),
+    ("pane show", &["zeno.pane.show"]),
+    ("pane tile", &["zeno.pane.move"]),
+    ("pane unread", &["zeno.pane.mark_unread"]),
+    ("sidebar", &["zeno.window.set_sidebar"]),
+    ("tab close", &["zeno.tab.close"]),
+    ("tab color", &["zeno.tab.color"]),
+    ("tab focus", &["zeno.tab.focus"]),
+    ("tab hide", &["zeno.tab.hide"]),
+    ("tab move", &["zeno.tab.reorder"]),
+    ("tab new", &["zeno.tab.new"]),
+    ("tab rename", &["zeno.tab.rename"]),
+    ("tab reorder", &["zeno.tab.reorder"]),
+    ("ui overlay", &["ui.overlay"]),
+    ("ui respond", &["ui.respond"]),
+    ("window", &["zeno.windows", "zeno.panes", "zeno.tabs", "zeno.displays"]),
+    ("window close", &["zeno.window.close"]),
+    ("window focus", &["zeno.window.focus"]),
+    ("window list", &["zeno.windows"]),
+    ("window new", &["zeno.window.new"]),
+    ("window reopen", &["zeno.window.focus"]),
+    ("window set-frame", &["zeno.window.set_frame"]),
+    ("zoom", &["zeno.tab.zoom", "zeno.tab.unzoom"]),
 ];
 
 /// CLI subcommands that intentionally have no Lua counterpart, with a one-line justification.
@@ -123,6 +124,18 @@ const CLI_ONLY: &[(&str, &str)] = &[
     (
         "msg ack",
         "Advances a participant's own (or @human's) read cursor; Lua plugins are not group participants.",
+    ),
+    (
+        "msg join",
+        "Joins a group as the calling participant (and can bind a pane name); Lua plugins manage membership as Zeno via zeno.msg.group_add.",
+    ),
+    (
+        "msg leave",
+        "Leaves a group as the calling participant; Lua plugins manage membership as Zeno via zeno.msg.group_remove.",
+    ),
+    (
+        "msg read",
+        "Consumes unread entries and advances the calling participant's read cursor; Lua plugins are not participants and read logs via zeno.msg.history and zeno.holding.",
     ),
     (
         "msg wait",
@@ -189,70 +202,70 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("upgrade", "Upgrades the installed Zeno app bundle from a GitHub release."),
 ];
 
-/// `zeno.api.Request` arms that map to a live Lua symbol in `crates/zeno-lua/src/reference.rs`.
-const API_TO_LUA: &[(&str, &str)] = &[
-    ("api.cancel", "zeno.cancel"),
-    ("api.open_url", "zeno.open_url"),
-    ("api.operation", "zeno.intent"),
-    ("api.read_pane", "zeno.pane.read"),
-    ("forward.add", "zeno.forward.add"),
-    ("forward.list", "zeno.forward.list"),
-    ("forward.open", "zeno.forward.open"),
-    ("forward.remove", "zeno.forward.remove"),
-    ("msg.group_add", "zeno.msg.group_add"),
-    ("msg.group_delete", "zeno.msg.group_delete"),
-    ("msg.group_new", "zeno.msg.group_new"),
-    ("msg.group_remove", "zeno.msg.group_remove"),
-    ("msg.group_set", "zeno.msg.group_set"),
-    ("msg.history", "zeno.msg.history"),
-    ("msg.pause", "zeno.msg.pause"),
-    ("msg.post", "zeno.post"),
-    ("msg.resume", "zeno.msg.resume"),
-    ("msg.ring", "zeno.ring"),
-    ("pane.adopt", "zeno.pane.adopt"),
-    ("pane.clear", "pane:clear"),
-    ("pane.close", "pane:close"),
-    ("pane.color", "zeno.pane.color"),
-    ("pane.compact", "pane:compact"),
-    ("pane.navigate_canvas", "zeno.canvas.reload"),
-    ("pane.new", "zeno.pane.new"),
-    ("pane.new_canvas", "zeno.canvas.open"),
-    ("pane.read_canvas", "zeno.canvas.read"),
-    ("pane.rename", "zeno.pane.rename"),
-    ("pane.reopen", "zeno.pane.reopen"),
-    ("pane.reopenable", "zeno.pane.reopenable"),
-    ("pane.restart", "zeno.pane.restart"),
-    ("pane.screenshot_canvas", "zeno.canvas.screenshot"),
-    ("pane.send", "zeno.pane.send"),
-    ("pane.set_hidden", "zeno.pane.hide"),
-    ("pane.set_quiet", "zeno.pane.quiet"),
-    ("pane.set_seen", "zeno.pane.mark_seen"),
-    ("pane.type", "pane:type"),
-    ("pane.write_canvas", "zeno.canvas.write"),
-    ("ui.put_overlay", "ui.overlay"),
-    ("ui.remove_overlay", "ui.remove_overlay"),
-    ("ui.respond", "ui.respond"),
-    ("workspace.change.msg_close", "zeno.msg.close"),
-    ("workspace.change.msg_open", "zeno.msg.open"),
-    ("workspace.change.pane_focus", "zeno.pane.focus"),
-    ("workspace.change.pane_move", "zeno.pane.move"),
-    ("workspace.change.pane_resize", "zeno.pane.resize"),
-    ("workspace.change.pane_set_font_size", "zeno.pane.set_font_size"),
-    ("workspace.change.pane_set_rect", "zeno.pane.set_rect"),
-    ("workspace.change.tab_close", "zeno.tab.close"),
-    ("workspace.change.tab_color", "zeno.tab.color"),
-    ("workspace.change.tab_focus", "zeno.tab.focus"),
-    ("workspace.change.tab_hide", "zeno.tab.hide"),
-    ("workspace.change.tab_new", "zeno.tab.new"),
-    ("workspace.change.tab_rename", "zeno.tab.rename"),
-    ("workspace.change.tab_reorder", "zeno.tab.reorder"),
-    ("workspace.change.tab_unzoom", "zeno.tab.unzoom"),
-    ("workspace.change.tab_zoom", "zeno.tab.zoom"),
-    ("workspace.change.window_close", "zeno.window.close"),
-    ("workspace.change.window_focus", "zeno.window.focus"),
-    ("workspace.change.window_new", "zeno.window.new"),
-    ("workspace.change.window_set_frame", "zeno.window.set_frame"),
-    ("workspace.get", "zeno.windows"),
+/// `zeno.api.Request` arms that map to live Lua symbol(s) in `crates/zeno-lua/src/reference.rs`.
+const API_TO_LUA: &[(&str, &[&str])] = &[
+    ("api.cancel", &["zeno.cancel"]),
+    ("api.open_url", &["zeno.open_url"]),
+    ("api.operation", &["zeno.intent"]),
+    ("api.read_pane", &["zeno.pane.read"]),
+    ("forward.add", &["zeno.forward.add"]),
+    ("forward.list", &["zeno.forward.list"]),
+    ("forward.open", &["zeno.forward.open"]),
+    ("forward.remove", &["zeno.forward.remove"]),
+    ("msg.group_add", &["zeno.msg.group_add"]),
+    ("msg.group_delete", &["zeno.msg.group_delete"]),
+    ("msg.group_new", &["zeno.msg.group_new"]),
+    ("msg.group_remove", &["zeno.msg.group_remove"]),
+    ("msg.group_set", &["zeno.msg.group_set"]),
+    ("msg.history", &["zeno.msg.history"]),
+    ("msg.pause", &["zeno.msg.pause"]),
+    ("msg.post", &["zeno.post"]),
+    ("msg.resume", &["zeno.msg.resume"]),
+    ("msg.ring", &["zeno.ring"]),
+    ("pane.adopt", &["zeno.pane.adopt"]),
+    ("pane.clear", &["pane:clear"]),
+    ("pane.close", &["pane:close"]),
+    ("pane.color", &["zeno.pane.color"]),
+    ("pane.compact", &["pane:compact"]),
+    ("pane.navigate_canvas", &["zeno.canvas.reload", "zeno.canvas.back", "zeno.canvas.forward"]),
+    ("pane.new", &["zeno.pane.new"]),
+    ("pane.new_canvas", &["zeno.canvas.open"]),
+    ("pane.read_canvas", &["zeno.canvas.read"]),
+    ("pane.rename", &["zeno.pane.rename"]),
+    ("pane.reopen", &["zeno.pane.reopen"]),
+    ("pane.reopenable", &["zeno.pane.reopenable"]),
+    ("pane.restart", &["zeno.pane.restart"]),
+    ("pane.screenshot_canvas", &["zeno.canvas.screenshot"]),
+    ("pane.send", &["zeno.pane.send"]),
+    ("pane.set_hidden", &["zeno.pane.hide", "zeno.pane.show"]),
+    ("pane.set_quiet", &["zeno.pane.quiet"]),
+    ("pane.set_seen", &["zeno.pane.mark_seen", "zeno.pane.mark_unread"]),
+    ("pane.type", &["pane:type"]),
+    ("pane.write_canvas", &["zeno.canvas.write"]),
+    ("ui.put_overlay", &["ui.overlay"]),
+    ("ui.remove_overlay", &["ui.remove_overlay"]),
+    ("ui.respond", &["ui.respond"]),
+    ("workspace.change.msg_close", &["zeno.msg.close"]),
+    ("workspace.change.msg_open", &["zeno.msg.open"]),
+    ("workspace.change.pane_focus", &["zeno.pane.focus"]),
+    ("workspace.change.pane_move", &["zeno.pane.move"]),
+    ("workspace.change.pane_resize", &["zeno.pane.resize"]),
+    ("workspace.change.pane_set_font_size", &["zeno.pane.set_font_size"]),
+    ("workspace.change.pane_set_rect", &["zeno.pane.set_rect"]),
+    ("workspace.change.tab_close", &["zeno.tab.close"]),
+    ("workspace.change.tab_color", &["zeno.tab.color"]),
+    ("workspace.change.tab_focus", &["zeno.tab.focus"]),
+    ("workspace.change.tab_hide", &["zeno.tab.hide"]),
+    ("workspace.change.tab_new", &["zeno.tab.new"]),
+    ("workspace.change.tab_rename", &["zeno.tab.rename"]),
+    ("workspace.change.tab_reorder", &["zeno.tab.reorder"]),
+    ("workspace.change.tab_unzoom", &["zeno.tab.unzoom"]),
+    ("workspace.change.tab_zoom", &["zeno.tab.zoom"]),
+    ("workspace.change.window_close", &["zeno.window.close"]),
+    ("workspace.change.window_focus", &["zeno.window.focus"]),
+    ("workspace.change.window_new", &["zeno.window.new"]),
+    ("workspace.change.window_set_frame", &["zeno.window.set_frame"]),
+    ("workspace.get", &["zeno.windows"]),
 ];
 
 /// `zeno.api.Request` arms that intentionally have no Lua counterpart, with a one-line reason.
@@ -283,6 +296,22 @@ const API_ONLY: &[(&str, &str)] = &[
     ),
 ];
 
+/// Flag-selected distinct CLI operations that share a parent subcommand, pinned to their Lua
+/// counterpart(s).
+const CLI_FLAG_OPERATIONS: &[(&[&str], &str, &[&str])] = &[
+    (&["pane", "reopen"], "list", &["zeno.pane.reopenable"]),
+    (&["pane", "hide"], "helpers-of", &["zeno.pane.hide", "zeno.panes"]),
+    (&["pane", "show"], "helpers-of", &["zeno.pane.show", "zeno.panes"]),
+    (&["zoom"], "off", &["zeno.tab.unzoom"]),
+];
+
+/// `zeno.api.NavigateCanvas.Step` values mapped 1:1 to their Lua functions.
+const NAVIGATE_CANVAS_STEPS: &[(&str, &str)] = &[
+    ("STEP_RELOAD", "zeno.canvas.reload"),
+    ("STEP_BACK", "zeno.canvas.back"),
+    ("STEP_FORWARD", "zeno.canvas.forward"),
+];
+
 fn collect_cli_commands(
     command: &clap::Command,
     path: &mut Vec<String>,
@@ -297,6 +326,14 @@ fn collect_cli_commands(
         collect_cli_commands(sub, path, out);
         path.pop();
     }
+}
+
+fn find_cli_command<'a>(root: &'a clap::Command, path: &[&str]) -> Option<&'a clap::Command> {
+    let mut current = root;
+    for &part in path {
+        current = current.get_subcommands().find(|sub| sub.get_name() == part)?;
+    }
+    Some(current)
 }
 
 fn collect_api_requests(message: &MessageDescriptor, prefix: &str, out: &mut BTreeSet<String>) {
@@ -325,21 +362,24 @@ fn collect_api_requests(message: &MessageDescriptor, prefix: &str, out: &mut BTr
 fn verify_surface(
     surface_name: &str,
     actual: &BTreeSet<String>,
-    mapped: &[(&str, &str)],
+    mapped: &[(&str, &[&str])],
     excluded: &[(&str, &str)],
 ) {
     let lua_symbols = zeno_lua::reference::runtime_symbols();
     let mut mapped_by_item = BTreeMap::new();
-    for &(item, lua) in mapped {
+    for &(item, symbols) in mapped {
+        assert!(!symbols.is_empty(), "{surface_name}: `{item}` must name at least one Lua symbol");
         assert!(
-            mapped_by_item.insert(item, lua).is_none(),
+            mapped_by_item.insert(item, symbols).is_none(),
             "{surface_name}: duplicate mapped entry `{item}`"
         );
-        assert!(
-            lua_symbols.contains(lua),
-            "{surface_name}: `{item}` maps to `{lua}`, which is not in \
-             zeno_lua::reference::runtime_symbols()"
-        );
+        for &lua in symbols {
+            assert!(
+                lua_symbols.contains(lua),
+                "{surface_name}: `{item}` maps to `{lua}`, which is not in \
+                 zeno_lua::reference::runtime_symbols()"
+            );
+        }
     }
 
     let mut excluded_by_item = BTreeMap::new();
@@ -400,4 +440,39 @@ fn every_api_request_has_a_lua_counterpart_or_reason() {
     collect_api_requests(&request, "", &mut api);
     assert!(api.len() > 50, "unexpectedly few API requests: {}", api.len());
     verify_surface("zeno.api.Request", &api, API_TO_LUA, API_ONLY);
+}
+
+#[test]
+fn distinct_flag_and_enum_operations_stay_accounted_for() {
+    let lua_symbols = zeno_lua::reference::runtime_symbols();
+    let grammar = crate::args::grammar();
+    for &(path, flag, symbols) in CLI_FLAG_OPERATIONS {
+        let cmd = find_cli_command(&grammar, path)
+            .unwrap_or_else(|| panic!("CLI command `{}` disappeared", path.join(" ")));
+        let has_flag = cmd.get_arguments().any(|arg| arg.get_long() == Some(flag));
+        assert!(has_flag, "CLI command `{}` no longer has `--{flag}`", path.join(" "));
+        for &lua in symbols {
+            assert!(
+                lua_symbols.contains(lua),
+                "CLI `{} --{flag}` maps to `{lua}`, which is not in runtime_symbols()",
+                path.join(" ")
+            );
+        }
+    }
+
+    let pool = DescriptorPool::decode(zeno_api::DESCRIPTOR_SET).expect("api descriptors");
+    let step_enum = pool
+        .get_enum_by_name("zeno.api.NavigateCanvas.Step")
+        .expect("zeno.api.NavigateCanvas.Step");
+    let actual: BTreeSet<String> = step_enum
+        .values()
+        .filter(|value| value.number() != 0)
+        .map(|value| value.name().to_owned())
+        .collect();
+    let expected: BTreeSet<String> =
+        NAVIGATE_CANVAS_STEPS.iter().map(|&(step, _)| step.to_owned()).collect();
+    assert_eq!(actual, expected, "NavigateCanvas.Step values changed; update Lua parity mapping");
+    for &(_, lua) in NAVIGATE_CANVAS_STEPS {
+        assert!(lua_symbols.contains(lua), "missing Lua symbol `{lua}`");
+    }
 }

@@ -99,12 +99,17 @@ Use Skip on the tour card to go on.</p></noscript>
   });
   for (const widen of ["first", "agent"]) {
     $("widen-" + widen).addEventListener("click", async () => {
-      if (!bridge) return;
+      if (!bridge || $("widen-" + widen).disabled) return;
+      $("widen-first").disabled = true;
+      $("widen-agent").disabled = true;
       try {
         await bridge.action("tour.canvas_resize", { pane: agent, args: { widen } });
         $("resize-note").textContent = "";
       } catch (error) {
         $("resize-note").textContent = (error && error.message) || String(error);
+      } finally {
+        $("widen-first").disabled = false;
+        $("widen-agent").disabled = false;
       }
     });
   }

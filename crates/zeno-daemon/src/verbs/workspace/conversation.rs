@@ -205,10 +205,10 @@ fn found(
 ) -> Result<Ending, Ending> {
     let ending = if undisturbed {
         Ending::done().again()
+    } else if show_and_focus(shared, state, pane)? {
+        Ending::done()
     } else {
-        let shown = show(shared, state, pane)?;
-        let focused = focus(shared, pane)?;
-        if shown { Ending::done() } else { focused }
+        focus(shared, pane)?
     };
     Ok(ending.with(Detail::Made { pane: pane.to_string(), callsign: callsign(shared, pane) }))
 }
@@ -218,33 +218,55 @@ fn focus(shared: &Shared, pane: &str) -> Result<Ending, Ending> {
     float::focus_pane(shared, &state, pane, &pane_target(shared, &state, pane)?)
 }
 
-/// Shows the hidden tab holding `pane`, in the focused window when none holds that tab. False for
-/// a pane that was not hidden, and for one on a linked machine, whose tab this daemon cannot show.
-fn show(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<bool, Ending> {
+/// Shows the hidden tab holding `pane` (local or linked), places it in the focused window when no
+/// window holds that tab, and focuses `pane`. Returns false when `pane` was not in a hidden tab.
+fn show_and_focus(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<bool, Ending> {
     let held = pane_target(shared, state, pane)?;
     let id = PaneId::new(pane);
     let floats = state
         .float(Some(&held.owner.id), &id)
         .is_some_and(|(_, entry)| entry.rev >= held.window_float_rev);
-    if !held.part.hidden || floats || held.owner.link.is_some() {
+    if !held.part.hidden || floats {
         return Ok(false);
     }
     let window = layout::window_id(state, None)?;
-    let shown = {
-        let mut session = shared.lock();
-        let shown = session.show_pane(pane);
-        session.state_changed();
-        shown
-    };
-    if !matches!(shown.outcome, proto::Outcome::Done | proto::Outcome::AlreadySo) {
-        return Err(refused(Reason::Cannot, shown.reason));
-    }
-    let tab = TabId::new(&pane_target(shared, state, pane)?.part.tab);
-    update(shared, |_, state| {
-        if state.holder(&tab).is_some() {
-            return state.add_region(&tab, &held.owner.id, &id);
+    if let Some(link) = held.owner.link.as_ref() {
+        if link.speaks.minor < proto::version::TAB_PART_HIDES {
+            return Err(refused(
+                Reason::PeerTooOld,
+                format!("{} is too old to show its hidden tab {}", held.owner.id, held.part.tab),
+            ));
         }
-        state.add_tab(&window, tab_of(&held.owner.id, &tab, &id), false, now_ms())
+        let write = proto::tab_request::Request::SetHidden(proto::tab_request::SetHidden {
+            tab: held.part.tab.clone(),
+            hidden: false,
+            label: None,
+        });
+        let request =
+            proto::tab_part_request::Request::TabWrite(proto::TabRequest { request: Some(write) });
+        held.owner.ask(shared, request, Some(held.part.clone()))?;
+    } else {
+        let shown = {
+            let mut session = shared.lock();
+            let shown = session.show_pane(pane);
+            session.state_changed();
+            shown
+        };
+        if !matches!(shown.outcome, proto::Outcome::Done | proto::Outcome::AlreadySo) {
+            return Err(refused(Reason::Cannot, shown.reason));
+        }
+    }
+    let fresh = pane_target(shared, state, pane)?;
+    let tab = TabId::new(&fresh.part.tab);
+    float::raise_in_tab(shared, state, pane, &fresh)?;
+    update(shared, |_, state| {
+        let added = if state.holder(&tab).is_some() {
+            state.add_region(&tab, &held.owner.id, &id)?
+        } else {
+            state.add_tab(&window, tab_of(&held.owner.id, &tab, &id), true, now_ms())?
+        };
+        let focused = state.focus_tab(&tab, Some((&held.owner.id, &id)), now_ms())?;
+        Ok(added || focused)
     })?;
     Ok(true)
 }

@@ -3205,6 +3205,42 @@ fn a_batch_follows_a_pane_it_tiles_out_of_its_window() {
     assert!(refused["message"].as_str().unwrap().starts_with("change 5 ("), "{refused}");
 }
 
+#[test]
+fn a_batch_follows_a_pane_moved_onto_an_earlier_moved_pane() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    make(&mut control, create("pane-of-three", in_new_tab("three")));
+    put(&mut control, "window-1", &["one", "two", "three"]);
+
+    // Move `other-in-one` into tab `two`, then move `pane-of-three` onto `other-in-one`, hide
+    // `two`, and focus `pane-of-three`. Preflight must resolve the anchor through the first move
+    // and refuse the whole batch up front without applying anything.
+    let hide_dest = "{ { 'pane.move', 'other-in-one', tab = 'two' },
+                       { 'pane.move', 'pane-of-three', onto = 'other-in-one', split = 'right' },
+                       { 'tab.hide', 'two' },
+                       { 'pane.focus', 'pane-of-three' } }";
+    let refused = batch(&mut control, "hide-dest", hide_dest);
+    assert_eq!(refused["outcome"], "refused", "{refused}");
+    assert!(refused["message"].as_str().unwrap().starts_with("change 4 ("), "{refused}");
+    assert!(hidden_tabs(&mut control).is_empty());
+    let held = snapshot(&mut control);
+    assert_eq!(tiled_tab_of(&held, "other-in-one"), Some("one"));
+    assert_eq!(tiled_tab_of(&held, "pane-of-three"), Some("three"));
+
+    // Hiding `other-in-one`'s old tab (`one`) instead is valid because both moved panes sit in
+    // `two` by the time `tab.hide` runs.
+    let hide_origin = "{ { 'pane.move', 'other-in-one', tab = 'two' },
+                         { 'pane.move', 'pane-of-three', onto = 'other-in-one', split = 'right' },
+                         { 'tab.hide', 'one' },
+                         { 'pane.focus', 'pane-of-three' } }";
+    let done = batch(&mut control, "hide-origin", hide_origin);
+    assert_eq!(done["outcome"], "done", "{done}");
+    assert_eq!(hidden_tabs(&mut control), ["one"]);
+    let held = snapshot(&mut control);
+    assert_eq!(tiled_tab_of(&held, "other-in-one"), Some("two"));
+    assert_eq!(tiled_tab_of(&held, "pane-of-three"), Some("two"));
+}
+
 /// How an adoption ended: its outcome, its reason, whether it was so already, and the helpers it
 /// moved.
 fn adopting(control: &mut Control, target: &str, parent: &str, opts: &str) -> serde_json::Value {

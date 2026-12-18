@@ -291,6 +291,39 @@ fn a_conversation_pane_on_a_linked_machine_is_closed_there() {
 }
 
 #[test]
+fn a_hidden_conversation_on_a_linked_machine_is_shown_and_focused() {
+    let (local, remote) = (workstation(), daemon());
+    let mut control = with_a_window(&local);
+    let mut far = remote.connect();
+    let mut near_log = following(&local);
+    let _link = link_to_workstation(&local, &remote, &mut near_log);
+    let daemon = identity(&local);
+    let hidden_tab = proto::Placement {
+        r#where: Some(proto::making::new_tab("tab-hidden-far".to_string(), true)),
+    };
+    let create = proto::pane_request::CreateConversation {
+        pane: "far-hidden".into(),
+        placement: Some(hidden_tab),
+        conversation: Some(proto::ConversationTarget { daemon, group: "talk".into() }),
+        ..Default::default()
+    };
+    let create = proto::pane_request::Request::CreateConversation(create);
+    expect(&mut far, crate::support::pane(create), proto::Outcome::Done);
+    until_some("the workstation to know the hidden remote conversation", || {
+        (eval(&mut control, "return zeno.pane('far-hidden') ~= nil") == json!(true)).then_some(())
+    });
+    assert!(tab_holding(&mut far, "far-hidden").hidden);
+
+    let opened = open(&mut control, "talk", "");
+    assert_eq!(how(&opened), ("done", ""), "{opened}");
+    assert_eq!(pane(&opened), "far-hidden");
+    assert!(!tab_holding(&mut far, "far-hidden").hidden);
+    let window = get(&mut control).windows.remove(0);
+    assert!(window.tabs.iter().any(|held| held.id == "tab-hidden-far"), "{window:?}");
+    assert_eq!(focused(&mut control), json!("far-hidden"));
+}
+
+#[test]
 fn a_workstation_that_predates_conversations_is_sent_nothing() {
     let local = workstation();
     let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);

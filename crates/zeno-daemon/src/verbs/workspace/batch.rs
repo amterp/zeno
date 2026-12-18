@@ -207,13 +207,16 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                             layout::tiled_tab(state, &PaneId::new(onto), &anchor)
                                 .map_err(failed)?;
                         }
-                        Some(anchor.part.tab.clone())
+                        match hidden.moved.get(onto) {
+                            Some(moved_tab) => Some(moved_tab.clone()),
+                            None => Some(Some(anchor.part.tab.clone())),
+                        }
                     } else {
                         None
                     };
                     moved = true;
                     if let Some(tab) = onto_tab {
-                        hidden.moved.insert(pane.clone(), Some(tab));
+                        hidden.moved.insert(pane.clone(), tab);
                     } else {
                         match destination(&rehearsal, change, over) {
                             Destination::Tab(tab) => hidden.moved.insert(pane.clone(), Some(tab)),

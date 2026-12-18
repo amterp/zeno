@@ -1019,6 +1019,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                         failed(lua, "t.finish: `helpers` must be a list of pane ids")
                     })?)
                 }
+                Some(Json::Object(map)) if map.is_empty() => Some(Vec::new()),
                 Some(_) => {
                     return Err(failed(lua, "t.finish: `helpers` must be a list of pane ids"));
                 }

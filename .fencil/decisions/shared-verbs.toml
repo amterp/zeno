@@ -88,3 +88,21 @@ change = "Extend the shared verb vocabulary for full CLI-to-Lua parity (pane.res
   date = 2026-12-18
   quote = "Yes"
   note = "Approving adding the exhaustive CLI/API-to-Lua parity test and the AGENTS.md rule requiring new verbs to land on the daemon shared-verb layer first."
+
+[[revisions]]
+id = "8kqs76xh"
+base = "27jj9zbu"
+date = 2026-12-18
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "One shared verb vocabulary spans Lua, `proto/zeno_api.proto`, and the CLI (`docs/contracts.md`, section 4): the original orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`, plus `cancel`), daemon-owned pane, canvas, message-group, and SSH-forward verbs (`pane.new` with `beside`/`ratio`, `pane.rename`, `pane.color`, `pane.quiet`, `pane.mark_unread`, `pane.mark_seen`, `pane.hide`, `pane.show`, `pane.restart`, `pane.send`, `pane.reopen`, `pane.adopt`, `canvas.open`/`canvas.write` with markdown/html/url/image, `msg.group_new`, `msg.group_set`, `msg.group_add`, `msg.group_remove`, `msg.group_delete`, `msg.pause`, `msg.resume`, `forward.add`, `forward.remove`, `forward.open`), workstation workspace verbs (`pane.focus`, `pane.move` with `onto`/`new_tab`, `pane.resize`, `pane.set_rect`, `pane.set_font_size`, `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar`, `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`, `tab.hide`, `tab.zoom`, `tab.unzoom`, `msg.open`, `msg.close`, `workspace.batch`), and matching non-verb reads/window actions (`pane.read`, `pane.reopenable`, `pane.font_size`, `msg.history`, `forward.list`, `canvas.read`, `canvas.screenshot`, `canvas.reload`/`back`/`forward`, `open_url`). Verbs share fields and outcome words across Lua, API, and CLI, with `operation` idempotency keys and optional `expect`/`unless` guards where that verb and entry point support them (for example, `reopen`, `group.*`, `msg.open`/`close`, and `forward.*` take no pane guards, and public API `SendToPane` takes neither an operation id nor guards). In Lua listeners and timers, calls remain non-blocking and complete via `intent.ended`; in yieldable contexts (actions, CLI commands, one-shot `zeno lua`), calls may yield the coroutine and return the ended intent directly. Every verb targeting a pane or group on another machine carries to its owning daemon or refuses `peer_too_old`. New user- and agent-facing verbs land on this shared-verb layer first; `crates/zeno-cli/src/parity.rs` fails if a CLI subcommand or `zeno.api.Request` lacks a verified Lua counterpart or an explicit justification."
+why = "Using one idempotent verb model across orchestration, workspace mutations, messaging, and forwards prevents duplicate side effects on reload/handoff, keeps the single daemon plugin thread non-blocking across SSH links, and preserves CLI/API/Lua parity by construction rather than by discipline."
+change = "Qualify the shared-verbs guarantee by verb and entry point: pane guards apply only where a verb takes a live pane target, and public API SendToPane carries neither an operation id nor guards."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-18
+  quote = "Yes, go ahead and card them and then let's do some parallel work to implement all of this, um, as well. And then release a new. Let's call it a minor, another minor version of Zeno."
+  note = "Tightening r4's wording after integrated review to match the exact per-verb guard table and public API SendToPane contract."

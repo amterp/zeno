@@ -929,3 +929,37 @@ fn a_test_sets_the_log_that_a_read_of_a_group_finds() {
     let report = run("0.10", CLERK, cases);
     assert!(report.passed(), "{}", report.render());
 }
+
+#[test]
+fn t_finish_accepts_empty_helpers_and_rejects_named_or_mixed_detail() {
+    let plugin = r#"
+        zeno.on("pane.opened", function(ev)
+          zeno.pane.adopt(ev.pane, "parent", { operation = "adopt-op" })
+        end)
+        zeno.on("intent.ended", function(ev)
+          zeno.emit("adopt", "done", { count = ev.helpers and #ev.helpers or -1 })
+        end)
+    "#;
+    let cases = r#"
+        t.case("empty helpers table finishes adopt done", function()
+          t.pane{ id = "h1", callsign = "otter" }
+          local asked = t.expect_intent{ intent = "adopt", operation = "adopt-op" }
+          t.finish(asked, "done", { helpers = {} })
+          local emitted = t.emitted()
+          t.eq(emitted[#emitted].value.count, 0)
+        end)
+        t.case("named keys in helpers and mixed detail are refused", function()
+          t.pane{ id = "h2", callsign = "birch" }
+          local asked = t.expect_intent{ intent = "adopt", operation = "adopt-op" }
+          local ok_named = pcall(t.finish, asked, "done", { helpers = { a = "h2" } })
+          t.eq(ok_named, false)
+          local ok_mixed = pcall(t.finish, asked, "done", { helpers = {}, message = "nope" })
+          t.eq(ok_mixed, false)
+          t.finish(asked, "done", { helpers = { "h2" } })
+          local emitted = t.emitted()
+          t.eq(emitted[#emitted].value.count, 1)
+        end)
+    "#;
+    let report = run("0.10", plugin, cases);
+    assert!(report.passed(), "{}", report.render());
+}
