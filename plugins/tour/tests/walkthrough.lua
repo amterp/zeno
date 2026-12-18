@@ -307,6 +307,15 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local refused = t.resumed()
   t.eq(refused.exit, 1)
   has(refused.stderr, "Could not resize")
+
+  -- A canvas divider dragged past where a resize reaches cannot be put back where it was.
+  laid_out {
+    axis = "columns", ratio = 0.5, first = leaf(otter),
+    second = { axis = "columns", ratio = 0.95, first = leaf(maple), second = leaf(cedar) },
+  }
+  local dragged = t.run_action("canvas_resize", { widen = "first" })
+  t.eq(dragged.exit, 1)
+  has(dragged.stderr, "as wide as it goes")
   local out_of_range = t.run_action("canvas_reply", { ttl_hours = 3 })
   t.eq(out_of_range.exit, 1)
   local replied = t.run_action("canvas_reply", { ttl_hours = 12 })

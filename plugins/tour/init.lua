@@ -1025,7 +1025,12 @@ local function widening(layout, s, wide, narrow)
     return nil, "That pane is as wide as it goes here."
   end
   local changes = { resize(wide, wide_first and "right" or "left", math.abs(by)) }
-  local back = (1 - canvas_share / (1 - moved)) - inner.ratio
+  local agent_share = 1 - canvas_share / (1 - moved)
+  -- A divider dragged with the mouse can sit nearer an edge than a resize puts one.
+  if agent_share < EDGE or agent_share > 1 - EDGE then
+    return nil, "That pane is as wide as it goes here."
+  end
+  local back = agent_share - inner.ratio
   if math.abs(back) >= 0.001 then
     changes[2] = resize(s.canvas, back > 0 and "right" or "left", math.abs(back))
   end
@@ -1053,6 +1058,7 @@ zeno.action("canvas_resize", {
   if ended.outcome ~= "done" then
     return failure("Could not resize (" .. (ended.message or ended.reason or ended.outcome) .. ").")
   end
+  if ended.already then return failure("That pane is as wide as it goes here.") end
   return { text = "Widened " .. callsign(wide, "the pane") .. ".\n" }
 end)
 
