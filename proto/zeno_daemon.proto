@@ -283,6 +283,9 @@ message SessionRequest {
     // Since 1.26. What came of a `TakeCanvasScreenshot` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScreenshotTaken canvas_screenshot_taken = 300;
+    // Since 1.28. What came of a `NavigateCanvas` or an `OpenUrl` this connection was sent.
+    // Answered as `core_action_ran` is.
+    WindowAnswered window_answered = 307;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2338,6 +2341,65 @@ message ControlMessage {
     // Since 1.26. Sent to one subscriber that `runs_core_actions`, as `run_core_action` is: a
     // program asked for a picture of a canvas, which only the window drawing it can take.
     TakeCanvasScreenshot take_canvas_screenshot = 140;
+    // Since 1.28. Sent to one subscriber that `runs_core_actions`: a program asked for a URL
+    // canvas's page to move.
+    NavigateCanvas navigate_canvas = 305;
+    // Since 1.28. Sent to one subscriber that `runs_core_actions`: a program asked for a page to
+    // be opened in the browser of the machine the app runs on.
+    OpenUrl open_url = 306;
+  }
+}
+
+enum CanvasMove {
+  CANVAS_MOVE_UNSPECIFIED = 0;
+  CANVAS_MOVE_RELOAD = 1;
+  CANVAS_MOVE_BACK = 2;
+  CANVAS_MOVE_FORWARD = 3;
+}
+
+// Asks the app to move the page of a URL canvas this daemon runs. The app answers with
+// `WindowAnswered` carrying the same `asked`, once it has told the window drawing the canvas.
+// Since 1.28.
+message NavigateCanvas {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  // The canvas's pane ID here.
+  string pane = 2;
+  CanvasMove move = 3;
+}
+
+// Asks the app to open an http or https URL in the browser. A loopback host means the machine
+// this daemon runs on. The app answers with `WindowAnswered` carrying the same `asked`.
+// Since 1.28.
+message OpenUrl {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  string url = 2;
+  // The plugin or API client that asked, for the notice the app shows and its rate limit.
+  string asker = 3;
+}
+
+// What came of a `NavigateCanvas` or an `OpenUrl`. Since 1.28.
+message WindowAnswered {
+  uint64 asked = 1;
+  // Whether the app did it. When false, `refusal` and `reason` say why not.
+  bool done = 2;
+  Refusal refusal = 3;
+  // Written for the program that asked. Never repeats a URL it was given, which can carry a
+  // token.
+  string reason = 4;
+
+  enum Refusal {
+    // The app could not do it, or the daemon does not know its reason.
+    REFUSAL_UNSPECIFIED = 0;
+    // The URL is not one a program may open.
+    REFUSAL_INVALID = 1;
+    // `open_urls` is set to deny.
+    REFUSAL_POLICY = 2;
+    // The app has no window open.
+    REFUSAL_NEEDS_WINDOW = 3;
+    // Too many URLs were opened recently.
+    REFUSAL_RATE_LIMITED = 4;
   }
 }
 
@@ -6215,6 +6277,9 @@ message PeerCall {
     // matches. Answered with `pane_text`, `pane_matches`, or `refused` with `code` set to
     // `no_pane`, `invalid` for a pane with no terminal, or `cannot`.
     ReadPane read_pane = 125;
+    // Since 1.28. Moves the page of a URL canvas this machine runs, once the app attached here
+    // has answered. Answered with `canvas_navigated` or `refused`, whose `code` is the reason.
+    NavigateCanvas navigate_canvas = 130;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
     PeerCanvasPost canvas_post = 61;
   }
@@ -6398,6 +6463,8 @@ message PeerReply {
     PaneText pane_text = 84;
     // Since 1.28.
     PaneMatches pane_matches = 85;
+    // Since 1.28. True once the app was told to move the canvas's page.
+    bool canvas_navigated = 89;
     // Since 1.23. Where the canvas's post was kept on its opener's machine.
     CanvasPosted canvas_posted = 61;
   }

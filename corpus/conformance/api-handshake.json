@@ -24,6 +24,7 @@
                     "features": {
                       "requests": [
                         "api.cancel",
+                        "api.open_url",
                         "api.operation",
                         "api.read_pane",
                         "api.subscribe",
@@ -35,6 +36,7 @@
                         "pane.close",
                         "pane.color",
                         "pane.compact",
+                        "pane.navigate_canvas",
                         "pane.new",
                         "pane.new_canvas",
                         "pane.read_canvas",

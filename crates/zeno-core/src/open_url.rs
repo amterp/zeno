@@ -101,6 +101,18 @@ pub enum Opener {
     Unnamed,
 }
 
+/// The longest name of a program the notice about a page it opened shows.
+const MAX_ASKER_CHARS: usize = 64;
+
+/// What a program that names itself, such as an API client, is called in the notice about a page
+/// it opened: its own name with nothing in it that could reorder or break the line.
+pub fn asker_label(name: &str) -> String {
+    let shown: String =
+        name.chars().filter(|c| *c == ' ' || !is_unsafe_char(*c)).take(MAX_ASKER_CHARS).collect();
+    let shown = shown.trim();
+    if shown.is_empty() { "a program".to_string() } else { shown.to_string() }
+}
+
 /// Validates a URL for `zeno open`. Never echoes the raw URL in error messages so a URL
 /// carrying a secret token is not leaked into logs or stderr.
 pub fn validate(raw: &str) -> Result<ValidUrl, String> {

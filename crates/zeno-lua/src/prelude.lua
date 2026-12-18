@@ -289,6 +289,9 @@ local canvas = setmetatable_({
     if shot == nil then return nil, reason end
     return readonly(shot, "a canvas screenshot")
   end,
+  reload = function(reference) return raw.canvas_reload(pane_id(reference, "zeno.canvas.reload")) end,
+  back = function(reference) return raw.canvas_back(pane_id(reference, "zeno.canvas.back")) end,
+  forward = function(reference) return raw.canvas_forward(pane_id(reference, "zeno.canvas.forward")) end,
 }, {
   __newindex = function() error_("zeno.canvas is read-only", 2) end,
   __metatable = false,
@@ -501,6 +504,7 @@ zeno = setmetatable_({
   },
   displays = function() return readonly(raw.displays(), "workspace displays") end,
   canvas = canvas,
+  open_url = raw.open_url,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
     for _, group in ipairs_(raw.groups()) do

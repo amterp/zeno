@@ -1,7 +1,7 @@
 //! A program's `core.` actions, which only a window can run: the daemon hands each to one app
 //! that subscribed as running them, and waits for what the window did (`docs/contracts.md`,
-//! section 5.11). A program's ask for a picture of a canvas is handed and waited on the same
-//! way, from the same numbers.
+//! section 5.11). A program's ask for a picture of a canvas, to move a URL canvas's page or to
+//! open a URL is handed and waited on the same way, from the same numbers.
 //!
 //! The wait is the API connection's own, on its own thread and with no lock held, as a plugin
 //! action's wait on the plugin worker is. Each ask carries a number of its own, so two asks at
@@ -38,11 +38,19 @@ struct State {
 struct Pending {
     /// The connection the ask was sent on, the only one that may end it.
     runner: u64,
-    /// Whether it asked for a picture rather than an action, which only that answer ends.
-    screenshot: bool,
+    /// What it asked for, which only an answer of the same kind ends.
+    wants: Wants,
     reply: Sender<Heard>,
     #[cfg(debug_assertions)]
     deadline: crate::clock::Moment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wants {
+    Action,
+    Screenshot,
+    /// A canvas's page moved, or a URL opened.
+    Window,
 }
 
 /// What an ask came to, as far as this daemon heard.
@@ -50,6 +58,7 @@ struct Pending {
 pub(crate) enum Heard {
     Ran(proto::CoreActionRan),
     Screenshot(proto::CanvasScreenshotTaken),
+    Window(proto::WindowAnswered),
     /// The app's connection closed before it said, so the action may have run.
     RunnerLeft,
     /// Nothing came within [`CORE_ACTION_WAIT`], so the action may have run.
@@ -83,7 +92,7 @@ impl CoreActions {
         runner: &Outbox,
         mut ask: proto::RunCoreAction,
     ) -> Option<Handed> {
-        Self::send(hub, runner, false, |asked| {
+        Self::send(hub, runner, Wants::Action, |asked| {
             ask.asked = asked;
             proto::control_message::Message::RunCoreAction(ask)
         })
@@ -96,16 +105,40 @@ impl CoreActions {
         runner: &Outbox,
         mut ask: proto::TakeCanvasScreenshot,
     ) -> Option<Handed> {
-        Self::send(hub, runner, true, |asked| {
+        Self::send(hub, runner, Wants::Screenshot, |asked| {
             ask.asked = asked;
             proto::control_message::Message::TakeCanvasScreenshot(ask)
+        })
+    }
+
+    /// Sends `ask` to move a canvas's page to `runner`, as [`CoreActions::hand`] sends an action.
+    pub(crate) fn hand_navigation(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::NavigateCanvas,
+    ) -> Option<Handed> {
+        Self::send(hub, runner, Wants::Window, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::NavigateCanvas(ask)
+        })
+    }
+
+    /// Sends `ask` to open a URL to `runner`, as [`CoreActions::hand`] sends an action.
+    pub(crate) fn hand_url(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::OpenUrl,
+    ) -> Option<Handed> {
+        Self::send(hub, runner, Wants::Window, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::OpenUrl(ask)
         })
     }
 
     fn send(
         hub: &Arc<CoreActions>,
         runner: &Outbox,
-        screenshot: bool,
+        wants: Wants,
         numbered: impl FnOnce(u64) -> proto::control_message::Message,
     ) -> Option<Handed> {
         let (reply, heard) = mpsc::channel();
@@ -117,7 +150,7 @@ impl CoreActions {
                 asked,
                 Pending {
                     runner: runner.id,
-                    screenshot,
+                    wants,
                     reply,
                     #[cfg(debug_assertions)]
                     deadline: crate::clock::now() + CORE_ACTION_WAIT,
@@ -162,12 +195,32 @@ impl CoreActions {
         })
     }
 
+    /// Takes what `connection` says came of a navigation or a URL, on the terms
+    /// [`CoreActions::ran`] takes an action's ending.
+    pub(crate) fn window_answered(
+        &self,
+        connection: u64,
+        answered: proto::WindowAnswered,
+    ) -> Result<(), String> {
+        let asked = answered.asked;
+        self.end(connection, asked, Heard::Window(answered)).map_err(|()| {
+            format!(
+                "window request {asked} was not asked of this connection, so this one cannot \
+                 answer it; nothing was taken"
+            )
+        })
+    }
+
     fn end(&self, connection: u64, asked: u64, heard: Heard) -> Result<(), ()> {
         let mut state = self.lock();
         let Some(pending) = state.pending.get(&asked) else { return Ok(()) };
-        if pending.runner != connection
-            || pending.screenshot != matches!(heard, Heard::Screenshot(_))
-        {
+        let answers = match &heard {
+            Heard::Ran(_) => Some(Wants::Action),
+            Heard::Screenshot(_) => Some(Wants::Screenshot),
+            Heard::Window(_) => Some(Wants::Window),
+            Heard::RunnerLeft | Heard::TimedOut => None,
+        };
+        if pending.runner != connection || answers != Some(pending.wants) {
             return Err(());
         }
         let pending = state.pending.remove(&asked).expect("found above");

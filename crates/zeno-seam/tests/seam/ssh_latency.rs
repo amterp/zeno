@@ -143,6 +143,11 @@ impl Machines {
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
+    /// The daemon on the SSH machine.
+    pub(crate) fn far(&self) -> &Daemon {
+        &self.far
+    }
+
     fn signal_far(&self, signal: libc::c_int) {
         // SAFETY: the pid is of a daemon this test holds and has not reaped.
         let sent = unsafe { libc::kill(self.far.pid().cast_signed(), signal) };

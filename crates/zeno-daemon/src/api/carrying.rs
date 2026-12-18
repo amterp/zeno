@@ -94,6 +94,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::ScreenshotCanvas(asked) => {
                 Some(("pane.screenshot_canvas", About::Pane(&asked.pane)))
             }
+            Pane::NavigateCanvas(asked) => Some(("pane.navigate_canvas", About::Pane(&asked.pane))),
             Pane::NewCanvas(api::NewCanvas {
                 placement: Some(api::new_canvas::Placement::Beside(beside)),
                 ..

@@ -544,6 +544,54 @@ fn canvas_events_are_captured_offline_and_refuse_missing_or_non_html_panes() {
 }
 
 #[test]
+fn canvas_steps_and_opened_urls_are_captured_offline_and_refused_as_a_daemon_refuses_them() {
+    let plugin = r#"
+      zeno.action("step", { title = "Step", args = { pane = { type = "string" } } }, function(ctx)
+        local pane = ctx.args.pane
+        local moved, why = zeno.canvas.reload(pane)
+        if not moved then return why end
+        assert(zeno.canvas.back(zeno.pane(pane)) == true)
+        assert(zeno.canvas.forward(pane) == true)
+        return "moved"
+      end)
+      zeno.action("open", { title = "Open", args = { url = { type = "string" } } }, function(ctx)
+        local opened, why = zeno.open_url(ctx.args.url)
+        return opened and "opened" or why
+      end)
+      zeno.action("wrong", { title = "Wrong" }, function()
+        local ok, why = pcall(zeno.open_url, 5)
+        assert(not ok)
+        return (tostring(why):match("zeno.open_url: [%w ]+"))
+      end)
+    "#;
+    passes(
+        plugin,
+        r#"
+        t.case("steps", function()
+          local web = t.pane{ id = "c1", callsign = "heron", canvas = { kind = "url" } }
+          t.pane{ callsign = "paper", canvas = { kind = "html" } }
+          t.eq(t.run_action("step", { pane = "paper" }).stdout, "cannot")
+          t.eq(t.run_action("step", { pane = "heron" }).stdout, "moved")
+          t.close(web)
+          t.eq(t.run_action("step", { pane = "c1" }).stdout, "no_pane")
+          t.eq(t.canvas_steps(), {
+            { pane = "c1", step = "reload" },
+            { pane = "c1", step = "back" },
+            { pane = "c1", step = "forward" },
+          })
+        end)
+        t.case("URLs", function()
+          t.eq(t.run_action("open", { url = "HTTPS://example.com/a" }).stdout, "opened")
+          t.eq(t.run_action("open", { url = "file:///etc/passwd" }).stdout, "invalid")
+          t.eq(t.opened_urls(), { "https://example.com/a" })
+          t.eq(t.run_action("wrong").stdout, "zeno.open_url: expected a URL string")
+          t.expect_no_intent()
+        end)
+        "#,
+    );
+}
+
+#[test]
 fn t_finish_carries_pane_callsign_and_revision_details_and_validates_them() {
     let plugin = r#"
         zeno.action("spawn_and_write", { title = "Spawn", pane = "required" }, function(ctx)

@@ -3,7 +3,7 @@ use zeno_api as api;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto as proto;
 
-use super::super::{Caller, refused};
+use super::super::{Caller, done_by_a_window, refused};
 use super::{Operation, begun, made_answer, unknown};
 use crate::api::Cause;
 use crate::canvas::{self, Failure, FailureKind};
@@ -188,6 +188,37 @@ pub(in crate::api) fn screenshot(
         }
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// Moves the page of a URL canvas this daemon runs.
+pub(in crate::api) fn navigate(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: api::NavigateCanvas,
+) {
+    use api::navigate_canvas::Step;
+
+    let r#move = match asked.step() {
+        Step::Reload => proto::CanvasMove::Reload,
+        Step::Back => proto::CanvasMove::Back,
+        Step::Forward => proto::CanvasMove::Forward,
+        Step::Unspecified => {
+            let reason = "a canvas's page moves by STEP_RELOAD, STEP_BACK or STEP_FORWARD";
+            let answer = refused(correlation, api::Refusal::Invalid, reason);
+            return shared.api.answer(caller.connection, answer);
+        }
+    };
+    let moved = {
+        let url = shared.lock().is_url_canvas(&asked.pane);
+        if url == Some(false) {
+            Err((zeno_verbs::Reason::Invalid, format!("pane {} is not a URL canvas", asked.pane)))
+        } else {
+            let asked = proto::NavigateCanvas { asked: 0, pane: asked.pane, r#move: r#move.into() };
+            crate::verbs::canvas::navigate_local(shared, asked)
+        }
+    };
+    shared.api.answer(caller.connection, done_by_a_window(correlation, moved));
 }
 
 fn access(

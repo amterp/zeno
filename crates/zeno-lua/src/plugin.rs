@@ -26,10 +26,10 @@ use crate::convert::{
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
-    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, Clock, Decoration, DecorationKind,
-    Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement,
-    PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject,
-    Tone, TurnBy, World, caps, pane_facts,
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock, Decoration,
+    DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind, Observation,
+    PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId, Publication, Raise, Refused,
+    Side, Subject, Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -2144,6 +2144,14 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
 }
 
 #[allow(clippy::too_many_lines)]
+/// `true`, or nil and the reason it was not done.
+fn done_or_reason(lua: &Lua, done: Result<(), zeno_verbs::Reason>) -> mlua::Result<(Value, Value)> {
+    match done {
+        Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
+        Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+    }
+}
+
 fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let raw = lua.create_table()?;
     raw.set("api_version", PLUGIN_API.to_string())?;
@@ -3051,10 +3059,32 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             } else {
                 this.env.host().emit_canvas(&pane, name, data_json)
             };
-            match sent {
-                Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+            done_or_reason(lua, sent)
+        })?,
+    )?;
+
+    for step in [CanvasMove::Reload, CanvasMove::Back, CanvasMove::Forward] {
+        let this = Arc::clone(shared);
+        raw.set(
+            format!("canvas_{}", step.as_str()),
+            located(lua, move |lua, pane: String| {
+                done_or_reason(lua, this.env.host().navigate_canvas(&pane, step))
+            })?,
+        )?;
+    }
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "open_url",
+        located(lua, move |lua, url: Value| {
+            let Value::String(url) = url else {
+                return Err(wrong("zeno.open_url: expected a URL string"));
+            };
+            let opened = match url.to_str() {
+                Ok(url) => this.env.host().open_url(this.identity(), &url),
+                Err(_) => Err(zeno_verbs::Reason::Invalid),
+            };
+            done_or_reason(lua, opened)
         })?,
     )?;
 

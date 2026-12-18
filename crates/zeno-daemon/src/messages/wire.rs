@@ -146,6 +146,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         | Called::ReadCanvas(_)
         | Called::ReadPane(_)
         | Called::EmitCanvas(_)
+        | Called::NavigateCanvas(_)
         | Called::BannerAnswers(_) => {
             return None;
         }
@@ -387,6 +388,7 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
         | Replied::PaneText(_)
         | Replied::PaneMatches(_)
         | Replied::CanvasEmitted(_)
+        | Replied::CanvasNavigated(_)
         | Replied::BannerAnswers(_) => return None,
     })
 }

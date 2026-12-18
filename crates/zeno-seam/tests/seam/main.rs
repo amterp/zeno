@@ -51,6 +51,7 @@ mod perform_on_pane;
 mod plugin_actions;
 mod presence;
 mod presentation;
+mod program_asks;
 mod publish_order;
 mod quick_terminal;
 mod quitting;

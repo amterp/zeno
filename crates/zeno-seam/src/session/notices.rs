@@ -100,6 +100,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
         Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
         Notice::TakeCanvasScreenshot(asked) => return take_canvas_screenshot(daemon, asked),
+        Notice::WindowAsked(asked) => return do_for_program(daemon, asked),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {
@@ -234,6 +235,28 @@ fn take_canvas_screenshot(
                 "error" => error.to_string(),
                 "impact" => "a program's canvas screenshot was not taken, and the program is \
                              told so once the daemon's wait runs out",
+                "check" => "how many threads this process has; the system refused one",
+            },
+        );
+    }
+}
+
+/// Moves a canvas's page or opens a URL a program asked `daemon` for, off the daemon's reader
+/// thread: a URL on that machine's loopback is forwarded here first, over SSH.
+fn do_for_program(daemon: &DaemonId, asked: zeno_daemon_client::control::WindowAsked) {
+    let doing = daemon.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("zeno-window-ask-{daemon}"))
+        .spawn(move || crate::handler::do_for_program(&doing, asked));
+    if let Err(error) = spawned {
+        log::warn(
+            "window_ask.unstarted",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "error" => error.to_string(),
+                "impact" => "a program's ask to move a canvas's page or open a URL was not done, \
+                             and the program is told it may have been once the daemon's wait \
+                             runs out",
                 "check" => "how many threads this process has; the system refused one",
             },
         );

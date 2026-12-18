@@ -860,6 +860,24 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "canvas_steps",
+        lua.create_function(move |lua, ()| {
+            let steps = with(lua, &this, |harness| Ok(harness.canvas_steps()))?;
+            list(lua, steps)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "opened_urls",
+        lua.create_function(move |lua, ()| {
+            let opened = with(lua, &this, |harness| Ok(harness.opened_urls()))?;
+            lua.create_sequence_from(opened)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "canvas_events",
         lua.create_function(move |lua, ()| {
             let events = with(lua, &this, |harness| Ok(harness.canvas_events()))?;

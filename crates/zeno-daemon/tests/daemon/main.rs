@@ -87,5 +87,6 @@ mod verbs;
 mod verbs_cases;
 mod waits;
 mod watch;
+mod window_asks;
 mod window_float;
 mod workspace;

@@ -17,6 +17,11 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 28 };
 /// The first minor whose daemon takes a verb's canvas document as a URL or an image.
 pub const CANVAS_VERB_KINDS: u32 = 28;
 
+/// An app subscribed as running `core.` actions moves URL canvases and opens URLs for programs
+/// (`ControlMessage.NavigateCanvas`, `OpenUrl`), and a linked daemon moves its own canvases
+/// (`PeerCall.navigate_canvas`). An older one would never answer, so it is not asked.
+pub const PROGRAM_NAVIGATION: u32 = 28;
+
 /// The first minor that takes the words to draw callsigns from (`SetCallsignPool`).
 pub const CALLSIGN_POOL: u32 = 27;
 

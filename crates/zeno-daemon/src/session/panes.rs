@@ -19,6 +19,7 @@ use zeno_verbs::{Expect, GuardWord};
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
 use crate::clock;
+use crate::control::Outbox;
 use crate::pane::{Pane, PaneBody, Process, Turns, Watching};
 use crate::persist;
 use crate::program_resume;
@@ -1364,6 +1365,60 @@ impl Session {
             })
     }
 
+    /// Whether `pane` is a URL canvas, or `None` when this daemon does not run it.
+    pub(crate) fn is_url_canvas(&self, pane: &str) -> Option<bool> {
+        let record = &self.panes[self.pane_index(pane)?].record;
+        Some(record.canvas().is_some_and(|canvas| canvas.kind() == proto::CanvasKind::Url))
+    }
+
+    /// Hands the app an ask to move the page of the URL canvas `asked` names, or says why there
+    /// is nobody to ask.
+    pub(crate) fn hand_canvas_navigation(
+        &self,
+        mut asked: proto::NavigateCanvas,
+    ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        use zeno_verbs::Reason;
+
+        if let Some(why) = self.unavailable() {
+            return Err((Reason::Cannot, why.to_string()));
+        }
+        let Some(index) = self.pane_index(&asked.pane) else {
+            return Err((Reason::NoPane, format!("no pane {} on this daemon", asked.pane)));
+        };
+        if self.is_url_canvas(&asked.pane) == Some(false) {
+            return Err((Reason::Cannot, format!("pane {} is not a URL canvas", asked.pane)));
+        }
+        asked.pane.clone_from(&self.panes[index].record.pane);
+        let runner = self.navigation_runner()?;
+        crate::core_actions::CoreActions::hand_navigation(&self.core_actions, &runner, asked)
+            .ok_or_else(window_not_sent)
+    }
+
+    /// Hands the app an ask to open a URL in the browser, or says why there is nobody to ask.
+    pub(crate) fn hand_open_url(
+        &self,
+        asked: proto::OpenUrl,
+    ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        if let Some(why) = self.unavailable() {
+            return Err((zeno_verbs::Reason::Cannot, why.to_string()));
+        }
+        let runner = self.navigation_runner()?;
+        crate::core_actions::CoreActions::hand_url(&self.core_actions, &runner, asked)
+            .ok_or_else(window_not_sent)
+    }
+
+    fn navigation_runner(&self) -> Result<Outbox, (zeno_verbs::Reason, String)> {
+        self.core_action_runner()
+            .filter(|runner| runner.protocol_minor >= proto::version::PROGRAM_NAVIGATION)
+            .ok_or_else(|| {
+                (
+                    zeno_verbs::Reason::NeedsWindow,
+                    "no Zeno window attached to this daemon can do this; nothing was done"
+                        .to_string(),
+                )
+            })
+    }
+
     pub(crate) fn canvas_target(&self, name: &str) -> Result<(u64, Arc<Canvas>), CanvasFailure> {
         if let Some(why) = self.unavailable() {
             return Err(CanvasFailure::unavailable(why));
@@ -1539,6 +1594,15 @@ impl Session {
             },
         )
     }
+}
+
+fn window_not_sent() -> (zeno_verbs::Reason, String) {
+    (
+        zeno_verbs::Reason::Unreachable,
+        "the Zeno window attached to this daemon could not be sent the ask, as its connection had \
+         closed or fallen behind; nothing was done, and asking again is safe"
+            .to_string(),
+    )
 }
 
 fn quick_terminal_answer(pane: String) -> Reply {

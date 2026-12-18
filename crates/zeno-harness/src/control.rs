@@ -96,6 +96,10 @@ impl Control {
                     panic!("a canvas event arrived while waiting for request {id}")
                 }
                 Some(
+                    control_message::Message::NavigateCanvas(_)
+                    | control_message::Message::OpenUrl(_),
+                ) => panic!("a window ask arrived while waiting for request {id}"),
+                Some(
                     control_message::Message::Overlays(_)
                     | control_message::Message::OverlayFeedback(_),
                 ) => panic!("an overlay message arrived while waiting for request {id}"),
@@ -131,6 +135,9 @@ impl Control {
                 panic!("expected a numbered event and got a canvas event")
             }
             Some(
+                control_message::Message::NavigateCanvas(_) | control_message::Message::OpenUrl(_),
+            ) => panic!("expected an event and got a window ask"),
+            Some(
                 control_message::Message::Overlays(_)
                 | control_message::Message::OverlayFeedback(_),
             ) => panic!("expected a numbered event and got an overlay message"),
@@ -156,8 +163,30 @@ impl Control {
                 | control_message::Message::LogLine(_)
                 | control_message::Message::CanvasEvent(_)
                 | control_message::Message::TakeCanvasScreenshot(_)
+                | control_message::Message::NavigateCanvas(_)
+                | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
                 | control_message::Message::OverlayFeedback(_) => {}
+            }
+        }
+    }
+
+    /// The next ask to move a canvas's page or open a URL handed to this connection, passing over
+    /// the events before it, or `None` if none arrives within `within`.
+    pub fn next_window_ask(&mut self, within: Duration) -> Option<control_message::Message> {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.next_message(left)? {
+                asked @ (control_message::Message::NavigateCanvas(_)
+                | control_message::Message::OpenUrl(_)) => return Some(asked),
+                control_message::Message::Answer(answer) => {
+                    panic!(
+                        "an answer to request {} arrived while waiting for a window ask",
+                        answer.id
+                    )
+                }
+                _ => {}
             }
         }
     }
@@ -183,6 +212,8 @@ impl Control {
                 | control_message::Message::LogLine(_)
                 | control_message::Message::CanvasEvent(_)
                 | control_message::Message::RunCoreAction(_)
+                | control_message::Message::NavigateCanvas(_)
+                | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
                 | control_message::Message::OverlayFeedback(_) => {}
             }

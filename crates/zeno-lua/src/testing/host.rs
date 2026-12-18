@@ -125,6 +125,8 @@ pub struct Recorded {
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
     pub canvas_events: Vec<Json>,
+    pub canvas_steps: Vec<Json>,
+    pub opened_urls: Vec<String>,
     /// The operations a plugin forgot, in order.
     pub forgotten: Vec<String>,
     /// `intent.ended` observations that are ready and not yet delivered.
@@ -139,6 +141,23 @@ pub struct Recorded {
     pub now_ms: u64,
 }
 
+impl Recorded {
+    /// Why a canvas of `kind` in `pane` could not be reached, if it could not.
+    fn require_canvas(&self, pane: &str, kind: zeno_api::CanvasKind) -> Result<(), Reason> {
+        let fixture =
+            self.world.panes.iter().find(|fixture| fixture.id == pane).ok_or(Reason::NoPane)?;
+        let projected = fixture.project().map_err(|_| Reason::Cannot)?;
+        let holds = matches!(
+            projected.record.kind,
+            Some(zeno_api::pane::Kind::Canvas(canvas)) if canvas.kind() == kind
+        );
+        if !holds {
+            return Err(Reason::Cannot);
+        }
+        if self.down.contains(&fixture.machine) { Err(Reason::Unreachable) } else { Ok(()) }
+    }
+}
+
 impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
@@ -147,6 +166,8 @@ impl Default for Recorded {
             canvas_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
+            canvas_steps: Vec::new(),
+            opened_urls: Vec::new(),
             world: FixtureWorld::default(),
             linked_settings: BTreeMap::new(),
             holdings: Vec::new(),
@@ -582,23 +603,23 @@ impl Host for RecordingHost {
         let data =
             zeno_core::canvas::validate_event(&name, &data_json).map_err(|_| Reason::Invalid)?;
         let mut recorded = self.recorded();
-        let Some(fixture) = recorded.world.panes.iter().find(|fixture| fixture.id == pane) else {
-            return Err(Reason::NoPane);
-        };
-        let projected = fixture.project().map_err(|_| Reason::Cannot)?;
-        let html = matches!(
-            projected.record.kind,
-            Some(zeno_api::pane::Kind::Canvas(canvas)) if canvas.kind() == zeno_api::CanvasKind::Html
-        );
-        if !html {
-            return Err(Reason::Cannot);
-        }
-        if recorded.down.contains(&fixture.machine) {
-            return Err(Reason::Unreachable);
-        }
+        recorded.require_canvas(pane, zeno_api::CanvasKind::Html)?;
         recorded
             .canvas_events
             .push(serde_json::json!({ "pane": pane, "name": name, "data": data }));
+        Ok(())
+    }
+
+    fn navigate_canvas(&self, pane: &str, step: crate::host::CanvasMove) -> Result<(), Reason> {
+        let mut recorded = self.recorded();
+        recorded.require_canvas(pane, zeno_api::CanvasKind::Url)?;
+        recorded.canvas_steps.push(serde_json::json!({ "pane": pane, "step": step.as_str() }));
+        Ok(())
+    }
+
+    fn open_url(&self, _plugin: &PluginIdentity, url: &str) -> Result<(), Reason> {
+        let url = zeno_core::open_url::validate(url).map_err(|_| Reason::Invalid)?.url;
+        self.recorded().opened_urls.push(url);
         Ok(())
     }
 

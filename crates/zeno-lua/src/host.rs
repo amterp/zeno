@@ -74,6 +74,14 @@ pub trait Host: Send {
     fn screenshot_canvas(&self, _pane: &str) -> Result<CanvasScreenshot, Reason> {
         Err(Reason::NeedsWindow)
     }
+    /// Moves the page of a URL canvas, once an attached window has been told to.
+    fn navigate_canvas(&self, _pane: &str, _step: CanvasMove) -> Result<(), Reason> {
+        Err(Reason::NeedsWindow)
+    }
+    /// Opens a URL in the person's browser, for `plugin`.
+    fn open_url(&self, _plugin: &PluginIdentity, _url: &str) -> Result<(), Reason> {
+        Err(Reason::NeedsWindow)
+    }
     /// Queues an ephemeral event for an HTML canvas, without binding an operation.
     fn emit_canvas(&self, _pane: &str, _name: String, _data_json: String) -> Result<(), Reason> {
         Err(Reason::NoPane)
@@ -1182,6 +1190,24 @@ impl Side {
             "up" => Some(Side::Up),
             "down" => Some(Side::Down),
             _ => None,
+        }
+    }
+}
+
+/// A step of a URL canvas's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasMove {
+    Reload,
+    Back,
+    Forward,
+}
+
+impl CanvasMove {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasMove::Reload => "reload",
+            CanvasMove::Back => "back",
+            CanvasMove::Forward => "forward",
         }
     }
 }

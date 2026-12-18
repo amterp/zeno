@@ -36,6 +36,7 @@ use zeno_core::spanning;
 use zeno_core::telemetry::event as usage;
 use zeno_core::{PaneKey, Until};
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
+use zeno_daemon_proto::window_answered::Refusal as ProgramRefusal;
 
 use crate::proto::{self, Request, Response, event, request, response};
 use crate::session::machine_links::ForwardUse;
@@ -1106,7 +1107,7 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
             .for_window(&window_name),
         );
     };
-    let forwarding = move || match forward_link(&daemon, &pane, &link, ForwardUse::Browser) {
+    let forwarding = move || match forward_link(&daemon, Some(&pane), &link, ForwardUse::Browser) {
         Ok(url) => opened(url, String::new()),
         Err(why) => opened(String::new(), why),
     };
@@ -1124,7 +1125,7 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
 
 fn forward_link(
     daemon: &DaemonId,
-    pane: &PaneId,
+    pane: Option<&PaneId>,
     link: &zeno_core::open_url::LoopbackLink,
     used_by: ForwardUse,
 ) -> Result<String, String> {
@@ -1135,7 +1136,7 @@ fn forward_link(
                 "pane_link.forward_failed",
                 fields! {
                     "daemon" => daemon.to_string(),
-                    "pane" => pane.to_string(),
+                    "pane" => pane.map(ToString::to_string).unwrap_or_default(),
                     "port" => link.port,
                     "why" => why.as_str(),
                     "impact" => "a link to a port on the pane's machine did not open here",
@@ -4297,17 +4298,35 @@ enum UrlMachine {
 }
 
 fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -> Response {
+    let context = || {
+        session::open_url_context(window, from_pane)
+            .map_err(|reason| (ProgramRefusal::NeedsWindow, reason))
+    };
+    match open_in_browser(url, from_pane, machine, context) {
+        Ok(()) => Response::ok(),
+        Err((_, reason)) => Response::failure(reason),
+    }
+}
+
+/// Opens `url` in the browser through the window `context` finds, which is asked only once the
+/// URL may be opened at all. `asker` is who wants it, for the log.
+fn open_in_browser(
+    url: &str,
+    asker: &str,
+    machine: UrlMachine,
+    context: impl FnOnce() -> Result<session::OpenUrlContext, (ProgramRefusal, String)>,
+) -> Result<(), (ProgramRefusal, String)> {
     if !session::open_urls_allowed() {
         let reason = "open_urls is set to deny in config.toml";
         log::warn(
             "open_url.refused",
             fields! {
-                "pane" => from_pane,
+                "asker" => asker,
                 "reason" => reason,
                 "impact" => "no browser was opened",
             },
         );
-        return Response::failure(reason);
+        return Err((ProgramRefusal::Policy, reason.to_string()));
     }
     let mut valid = match zeno_core::open_url::validate(url) {
         Ok(valid) => valid,
@@ -4315,31 +4334,23 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
             log::warn(
                 "open_url.refused",
                 fields! {
-                    "pane" => from_pane,
+                    "asker" => asker,
                     "reason" => reason.as_str(),
                     "impact" => "no browser was opened",
                 },
             );
-            return Response::failure(reason);
+            return Err((ProgramRefusal::Invalid, reason));
         }
     };
-    let context = match session::open_url_context(window, from_pane) {
-        Ok(context) => context,
-        Err(reason) => return Response::failure(reason),
-    };
+    let context = context()?;
     let origin = valid.origin();
-    let bucket_key = if context.pane_id.is_empty() {
-        "unattributed".to_string()
-    } else {
-        format!("{}:{}", context.daemon_id, context.pane_id)
-    };
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     let limited = OPEN_URL_LIMITER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .check(&bucket_key, now_ms);
+        .check(&context.rate_key, now_ms);
     if let Err(limit) = limited {
         let scope = match limit {
             zeno_core::open_url::RateLimit::PerSource => "pane",
@@ -4356,20 +4367,16 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
                 "impact" => "browser open refused due to rate limit",
             },
         );
-        return Response::failure(
-            "too many URLs opened recently; wait a few seconds before opening another",
-        );
+        let reason = "too many URLs opened recently; wait a few seconds before opening another";
+        return Err((ProgramRefusal::RateLimited, reason.to_string()));
     }
     if matches!(machine, UrlMachine::Caller)
-        && let Some(source) = &context.remote_pane
+        && let Some((daemon, pane)) = &context.remote
         && let Some(link) = zeno_core::open_url::loopback_link(&valid.url)
     {
-        valid = match forward_link(&source.daemon, &source.pane, &link, ForwardUse::Browser)
+        valid = forward_link(daemon, pane.as_ref(), &link, ForwardUse::Browser)
             .and_then(|url| zeno_core::open_url::validate(&url))
-        {
-            Ok(forwarded) => forwarded,
-            Err(reason) => return Response::failure(reason),
-        };
+            .map_err(|reason| (ProgramRefusal::Unspecified, reason))?;
     }
     let origin = valid.origin();
     // Log scheme, host, and origin only: the URL path or query may carry OAuth or login tokens.
@@ -4394,7 +4401,7 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
         }))
         .for_window(context.window),
     );
-    Response::ok()
+    Ok(())
 }
 
 fn open_canvas(window: WindowId, mut open: proto::OpenCanvas, from: &str) -> Response {
@@ -4679,16 +4686,65 @@ fn canvas_navigate(window: WindowId, navigate: &proto::CanvasNavigate, from: &st
              go to the canvas first with `zeno focus`",
         );
     }
-    // For no window by name: the shell hands it to whichever window draws the canvas, which is
-    // not the asking pane's window when the canvas was moved to another.
+    request_canvas_step(&found.daemon, pane, navigate.step());
+    Response::ok()
+}
+
+/// Tells the shell to move a URL canvas's page. For no window by name: the shell hands it to
+/// whichever window draws the canvas, which is not the asking pane's window when the canvas was
+/// moved to another.
+fn request_canvas_step(daemon: &DaemonId, pane: &PaneId, step: proto::CanvasStep) {
     crate::ffi::emit(&proto::Event::new(event::Payload::CanvasStepRequested(
         proto::CanvasStepRequested {
-            daemon_id: found.daemon.to_string(),
+            daemon_id: daemon.to_string(),
             pane_id: pane.to_string(),
-            step: navigate.step,
+            step: step.into(),
         },
     )));
-    Response::ok()
+}
+
+/// Does what a plugin or an API client of `daemon` asked of this app's windows, and answers it.
+pub(crate) fn do_for_program(daemon: &DaemonId, asked: zeno_daemon_client::control::WindowAsked) {
+    use zeno_daemon_client::control::WindowAsk;
+
+    let done = match &asked.ask {
+        WindowAsk::NavigateCanvas(ask) => navigate_for_program(daemon, ask),
+        WindowAsk::OpenUrl(ask) => {
+            open_in_browser(&ask.url, &ask.asker, UrlMachine::Caller, || {
+                session::program_url_context(daemon, &ask.asker).ok_or_else(no_window)
+            })
+        }
+    };
+    asked.answer(done);
+}
+
+fn no_window() -> (ProgramRefusal, String) {
+    (ProgramRefusal::NeedsWindow, "this Zeno has no window open; nothing was done".to_string())
+}
+
+fn navigate_for_program(
+    daemon: &DaemonId,
+    asked: &zeno_daemon_proto::NavigateCanvas,
+) -> Result<(), (ProgramRefusal, String)> {
+    use zeno_daemon_proto::CanvasMove;
+
+    let step = match asked.r#move() {
+        CanvasMove::Reload => proto::CanvasStep::Reload,
+        CanvasMove::Back => proto::CanvasStep::Back,
+        CanvasMove::Forward => proto::CanvasStep::Forward,
+        CanvasMove::Unspecified => {
+            let reason = "a canvas's page moves by reload, back or forward".to_string();
+            return Err((ProgramRefusal::Unspecified, reason));
+        }
+    };
+    if !session::has_open_window() {
+        return Err(no_window());
+    }
+    let pane = PaneId::new(&asked.pane);
+    session::canvas_navigation::require_url_canvas(daemon, &pane)
+        .map_err(|reason| (ProgramRefusal::Unspecified, reason))?;
+    request_canvas_step(daemon, &pane, step);
+    Ok(())
 }
 
 /// Asks the window showing a terminal pane to enter or leave keyboard copy mode on it.
@@ -4757,7 +4813,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
             },
         )));
     };
-    let forwarding = move || match forward_link(&daemon, &pane, &link, ForwardUse::Page) {
+    let forwarding = move || match forward_link(&daemon, Some(&pane), &link, ForwardUse::Page) {
         Ok(url) => forwarded(url, String::new()),
         Err(why) => forwarded(String::new(), why),
     };

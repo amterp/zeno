@@ -459,10 +459,10 @@ pub(super) struct PanePortForward {
 }
 
 /// Forwards `target` on `daemon`'s machine to `listen_port` on this one, or to a port the system
-/// picks when that is 0.
+/// picks when that is 0. With a `pane` it goes when the pane closes, and without one it stays.
 pub(super) fn prepare_forward(
     daemon: &DaemonId,
-    pane: &PaneId,
+    pane: Option<&PaneId>,
     daemon_socket: String,
     target: std::net::SocketAddr,
     listen_port: u16,
@@ -489,7 +489,7 @@ pub(super) fn prepare_forward(
             Address::Port(target.port().into())
         }),
         expected_daemon_socket: Some(daemon_socket),
-        opened_for_pane: Some(pane.to_string()),
+        opened_for_pane: pane.map(ToString::to_string),
     });
     let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(action) }))?;
     let outcome = answer.outcome();

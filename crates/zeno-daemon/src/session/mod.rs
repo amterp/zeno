@@ -920,6 +920,9 @@ impl Session {
                 S::CanvasScreenshotTaken(taken) => {
                     Reply::ended(self.core_actions.screenshot_taken(asker.id, taken))
                 }
+                S::WindowAnswered(answered) => {
+                    Reply::ended(self.core_actions.window_answered(asker.id, answered))
+                }
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::WindowFloat(float) => self.window_float(float),

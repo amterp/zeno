@@ -53,6 +53,7 @@ use crate::session::Shared;
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
 const REQUESTS: &[&str] = &[
     "api.cancel",
+    "api.open_url",
     "api.operation",
     "api.read_pane",
     "api.subscribe",
@@ -64,6 +65,7 @@ const REQUESTS: &[&str] = &[
     "pane.close",
     "pane.color",
     "pane.compact",
+    "pane.navigate_canvas",
     "pane.new",
     "pane.new_canvas",
     "pane.read_canvas",
@@ -151,7 +153,7 @@ const BUDGET: Budget = Budget { messages: 4096, bytes: 2 * connection::LARGEST_M
 /// told why. The schema's header promises it.
 const FAREWELL_PATIENCE: Duration = Duration::from_secs(5);
 
-/// Plugin calls and canvas screenshots that can wait independently on a daemon's shared link
+/// Plugin calls, canvas screenshots and canvas steps that can wait independently on a daemon's shared link
 /// channel.
 const MAX_CARRIED_WAITING_CALLS: usize = 64;
 
@@ -354,7 +356,10 @@ fn waits_on_another_party(request: &api::Request) -> bool {
         || matches!(
             request.request,
             Some(api::request::Request::Pane(api::PaneRequest {
-                request: Some(api::pane_request::Request::ScreenshotCanvas(_)),
+                request: Some(
+                    api::pane_request::Request::ScreenshotCanvas(_)
+                        | api::pane_request::Request::NavigateCanvas(_)
+                ),
             }))
         )
 }
@@ -370,7 +375,7 @@ fn run_carried_apart(
     calls.retain(|call| !call.is_finished());
     let correlation = request.correlation.clone();
     let failed = if calls.len() == MAX_CARRIED_WAITING_CALLS {
-        "too many plugin calls and screenshots are waiting on this link".to_string()
+        "too many plugin calls and canvas requests are waiting on this link".to_string()
     } else {
         let started = std::thread::Builder::new().name("carried-waiting".to_string()).spawn({
             let (shared, caller) = (Arc::clone(shared), caller.clone());
@@ -488,6 +493,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Api(api::ApiRequest {
             request: Some(api::api_request::Request::Cancel(asked)),
         })) => intents::cancel(shared, caller, correlation, &asked),
+        Some(Namespace::Api(api::ApiRequest {
+            request: Some(api::api_request::Request::OpenUrl(asked)),
+        })) => open_url(shared, caller, correlation, &asked),
         _ => shared.api.answer(
             caller.connection,
             refused(correlation, api::Refusal::Unsupported, NO_SUCH_REQUEST),
@@ -557,6 +565,9 @@ fn pane_request(
         Pane::ScreenshotCanvas(asked) => {
             pane::canvas::screenshot(shared, caller, correlation, &asked);
         }
+        Pane::NavigateCanvas(asked) => {
+            pane::canvas::navigate(shared, caller, correlation, asked);
+        }
     }
 }
 
@@ -618,6 +629,56 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
     }
     shared.api.linked.join(&shared.api, &joining, reach, &topics, &mut snapshot);
     shared.api.go_live(&joining, correlation, snapshot);
+}
+
+fn open_url(shared: &Shared, caller: &Caller, correlation: String, asked: &api::OpenUrl) {
+    let answer = if caller.reach == hub::Reach::OwnOnly {
+        // It would reach this machine's browser, where each daemon opens pages only for programs
+        // connected to it.
+        let reason = "a connection from another machine's daemon opens no URL here";
+        refused(correlation, api::Refusal::Unsupported, reason)
+    } else {
+        let opened = crate::verbs::open_url::open(shared, &asked.url, &caller.client);
+        done_by_a_window(correlation, opened)
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+/// The answer to a request a window carried out, which may have happened when it never said.
+fn done_by_a_window(
+    correlation: String,
+    done: Result<(), (zeno_verbs::Reason, String)>,
+) -> api::Answer {
+    use zeno_verbs::Reason;
+
+    let (reason, why) = match done {
+        Ok(()) => {
+            return api::Answer {
+                correlation,
+                outcome: api::Outcome::Done.into(),
+                ..api::Answer::default()
+            };
+        }
+        Err(refused) => refused,
+    };
+    let refusal = match reason {
+        Reason::NoAnswer => {
+            return api::Answer {
+                correlation,
+                outcome: api::Outcome::Unknown.into(),
+                reason: why,
+                ..api::Answer::default()
+            };
+        }
+        Reason::NoPane => api::Refusal::NotFound,
+        Reason::Invalid => api::Refusal::Invalid,
+        Reason::Policy => api::Refusal::Policy,
+        Reason::NeedsWindow => api::Refusal::NeedsWindow,
+        Reason::RateLimited => api::Refusal::Limit,
+        Reason::Unreachable => api::Refusal::Unavailable,
+        _ => api::Refusal::Unspecified,
+    };
+    refused(correlation, refusal, why)
 }
 
 /// Reads the page outside the session's lock, as the control connection's `pane.read` does: a

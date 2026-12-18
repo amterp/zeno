@@ -40,6 +40,9 @@ use crate::settle;
 
 /// How long a peer call made on the plugin thread may wait in total (write + reply).
 const PLUGIN_CALL: Duration = Duration::from_secs(2);
+/// The other daemon waits on its window for up to [`crate::core_actions::CORE_ACTION_WAIT`], and
+/// its answer, that the window said nothing included, then has to cross the link.
+const NAVIGATION_CALL: Duration = crate::core_actions::CORE_ACTION_WAIT.saturating_add(PLUGIN_CALL);
 
 /// How long a call waits for its reply before the link counts as down for it.
 const CALLING: Duration = Duration::from_secs(5);
@@ -1411,6 +1414,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             );
         }
         Called::EmitCanvas(asked) => return (canvas::emit_for(shared, asked), Callsigns::new()),
+        Called::NavigateCanvas(ask) => return (canvas::step_for(shared, ask), Callsigns::new()),
         Called::ReadCanvas(asked) => return (canvas::read_for(shared, &asked), Callsigns::new()),
         Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
         Called::BannerAnswers(ask) => {
@@ -1519,6 +1523,33 @@ pub(crate) fn emit_canvas(
         Ok((Replied::Refused(refused), _)) if refused.code == "no_pane" => Err(Reason::NoPane),
         Ok(_) => Err(Reason::Cannot),
         Err(_) => Err(Reason::Unreachable),
+    }
+}
+
+pub(crate) fn navigate_canvas(
+    shared: &Shared,
+    machine: &str,
+    asked: proto::NavigateCanvas,
+) -> Result<(), (zeno_verbs::Reason, String)> {
+    use zeno_verbs::Reason;
+
+    let Some(link) = shared.peers.to(machine) else {
+        return Err((Reason::Unreachable, format!("{machine} is unreachable")));
+    };
+    if link.speaks.minor < proto::version::PROGRAM_NAVIGATION {
+        let why = format!("{machine} needs a newer Zeno to move a canvas's page for a program");
+        return Err((Reason::PeerTooOld, why));
+    }
+    match link.call_within(Called::NavigateCanvas(asked), NAVIGATION_CALL) {
+        Ok((Replied::CanvasNavigated(true), _)) => Ok(()),
+        Ok((Replied::Refused(refused), _)) => {
+            Err((Reason::parse(&refused.code).unwrap_or(Reason::Cannot), refused.words))
+        }
+        Ok(_) => Err((Reason::Cannot, format!("{machine} did not move the page"))),
+        Err(Failed::Unsent(why)) => Err((Reason::Unreachable, why)),
+        Err(Failed::Unanswered(why)) => {
+            Err((Reason::NoAnswer, format!("{why}, so the page may have moved")))
+        }
     }
 }
 

@@ -30,7 +30,7 @@ use zeno_daemon_proto::version::PANE_KINDS;
 use zeno_daemon_proto::{self as proto, answer};
 
 use crate::control::{
-    CanvasScreenshotAsked, Control, CoreActionAsked, Delivered, Pending, Requests,
+    CanvasScreenshotAsked, Control, CoreActionAsked, Delivered, Pending, Requests, WindowAsked,
 };
 use crate::convert;
 use crate::input::Input;
@@ -88,6 +88,9 @@ pub enum Notice {
     /// A program asked the daemon for a picture of a canvas, delivered as
     /// [`Notice::RunCoreAction`] is.
     TakeCanvasScreenshot(CanvasScreenshotAsked),
+    /// A program asked the daemon to move a canvas's page or open a URL, delivered as
+    /// [`Notice::RunCoreAction`] is.
+    WindowAsked(WindowAsked),
     CanvasEvent {
         pane: PaneId,
         revision: u64,
@@ -950,6 +953,7 @@ fn delivery(
         }
         Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
         Delivered::TakeCanvasScreenshot(asked) => notify(Notice::TakeCanvasScreenshot(asked)),
+        Delivered::WindowAsked(asked) => notify(Notice::WindowAsked(asked)),
         Delivered::Overlays(stream) => {
             if let Some(overlays) = &overlays {
                 overlays(overlay_instance, *stream);

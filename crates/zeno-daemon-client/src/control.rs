@@ -52,6 +52,9 @@ pub enum Delivered {
     /// A program asked for a picture of a canvas, on a connection that subscribed as running
     /// `core.` actions.
     TakeCanvasScreenshot(CanvasScreenshotAsked),
+    /// A program asked for a URL canvas's page to move, or for a URL to be opened, on a
+    /// connection that subscribed as running `core.` actions.
+    WindowAsked(WindowAsked),
     CanvasEvent(proto::CanvasEvent),
     Overlays(Box<proto::OverlayStream>),
     OverlayFeedback(zeno_core::overlay::Notice),
@@ -107,6 +110,50 @@ impl CanvasScreenshotAsked {
         drop(self.answer_on.send(request, false));
     }
 }
+
+/// What a program asked of the window besides a `core.` action or a picture.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WindowAsk {
+    NavigateCanvas(proto::NavigateCanvas),
+    OpenUrl(proto::OpenUrl),
+}
+
+/// A [`WindowAsk`], which the window does and answers on the connection it came in on, as a
+/// [`CoreActionAsked`] is answered.
+#[derive(Debug, Clone)]
+pub struct WindowAsked {
+    pub ask: WindowAsk,
+    answer_on: Requests,
+}
+
+impl WindowAsked {
+    pub fn answer(self, done: Result<(), (proto::window_answered::Refusal, String)>) {
+        let asked = match &self.ask {
+            WindowAsk::NavigateCanvas(ask) => ask.asked,
+            WindowAsk::OpenUrl(ask) => ask.asked,
+        };
+        let answer = match done {
+            Ok(()) => proto::WindowAnswered { asked, done: true, ..Default::default() },
+            Err((refusal, reason)) => {
+                proto::WindowAnswered { asked, done: false, refusal: refusal.into(), reason }
+            }
+        };
+        let request = session(session_request::Request::WindowAnswered(answer));
+        drop(self.answer_on.send(request, false));
+    }
+}
+
+fn window_asked(ask: WindowAsk, answer_on: &Requests) -> Delivered {
+    Delivered::WindowAsked(WindowAsked { ask, answer_on: answer_on.clone() })
+}
+
+impl PartialEq for WindowAsked {
+    fn eq(&self, other: &WindowAsked) -> bool {
+        self.ask == other.ask
+    }
+}
+
+impl Eq for WindowAsked {}
 
 impl PartialEq for CanvasScreenshotAsked {
     fn eq(&self, other: &CanvasScreenshotAsked) -> bool {
@@ -845,6 +892,12 @@ fn read_messages(
             Some(control_message::Message::TakeCanvasScreenshot(ask)) => {
                 let asked = CanvasScreenshotAsked { ask, answer_on: requests.clone() };
                 deliver(Delivered::TakeCanvasScreenshot(asked), requests);
+            }
+            Some(control_message::Message::NavigateCanvas(ask)) => {
+                deliver(window_asked(WindowAsk::NavigateCanvas(ask), requests), requests);
+            }
+            Some(control_message::Message::OpenUrl(ask)) => {
+                deliver(window_asked(WindowAsk::OpenUrl(ask), requests), requests);
             }
             Some(control_message::Message::Overlays(stream)) => {
                 deliver(Delivered::Overlays(Box::new(stream)), requests);

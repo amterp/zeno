@@ -1337,6 +1337,14 @@ impl Harness {
         self.settle();
     }
 
+    pub fn canvas_steps(&self) -> Vec<Json> {
+        self.host.recorded().canvas_steps.clone()
+    }
+
+    pub fn opened_urls(&self) -> Vec<String> {
+        self.host.recorded().opened_urls.clone()
+    }
+
     pub fn canvas_events(&self) -> Vec<Json> {
         self.host.recorded().canvas_events.clone()
     }

@@ -166,14 +166,45 @@ pub(super) fn clipboard_writes_allowed() -> bool {
         .is_none_or(|settings| settings.clipboard_write.allowed())
 }
 
-/// Target window and optional calling pane metadata for `zeno open`.
+/// The window that opens a URL for a program, and who asked: a pane, or with no pane a plugin or
+/// an API client of a daemon.
 #[derive(Debug, Clone)]
 pub(crate) struct OpenUrlContext {
     pub window: String,
     pub daemon_id: String,
     pub pane_id: String,
     pub source: String,
-    pub remote_pane: Option<PaneKey>,
+    /// Whose opens count together toward the rate limit.
+    pub rate_key: String,
+    /// The SSH machine a loopback URL is on, and the pane a forward to it closes with.
+    pub remote: Option<(DaemonId, Option<PaneId>)>,
+}
+
+/// The name of `window`, or of another open one when it has closed.
+fn open_window_name(session: &Session, window: WindowId) -> Option<String> {
+    let open = |id: WindowId| !session.windows[id].is_closed();
+    let target = [window, session.front]
+        .into_iter()
+        .find(|id| open(*id))
+        .or_else(|| session.windows.iter().map(|(id, _)| id).find(|id| open(*id)))?;
+    Some(session.windows[target].name.to_string())
+}
+
+/// The context of a URL `asker`, a plugin or an API client of `daemon`, wants opened, or `None`
+/// with no window open.
+pub(crate) fn program_url_context(daemon: &DaemonId, asker: &str) -> Option<OpenUrlContext> {
+    let session = poison::lock(&SESSION, "session");
+    let window = open_window_name(&session, session.front)?;
+    let remote = session.remote(daemon);
+    let label = zeno_core::open_url::asker_label(asker);
+    Some(OpenUrlContext {
+        window,
+        daemon_id: daemon.to_string(),
+        pane_id: String::new(),
+        rate_key: format!("{daemon}/{asker}"),
+        source: if remote { format!("{label}@{daemon}") } else { label },
+        remote: remote.then(|| (daemon.clone(), None)),
+    })
 }
 
 /// Resolves an open window and the calling pane's human-readable label for `zeno open`.
@@ -182,26 +213,15 @@ pub(crate) fn open_url_context(
     from_pane: &str,
 ) -> Result<OpenUrlContext, String> {
     let session = poison::lock(&SESSION, "session");
-    let target = if !session.windows[window].is_closed() {
-        window
-    } else if !session.windows[session.front].is_closed() {
-        session.front
-    } else {
-        let Some(open) =
-            session.windows.iter().find_map(|(id, state)| (!state.is_closed()).then_some(id))
-        else {
-            return Err("no Zeno window is open to handle `zeno open`".to_string());
-        };
-        open
-    };
-    let window_name = session.windows[target].name.to_string();
-    let (daemon_id, pane_id, source, remote_pane) = if from_pane.is_empty() {
+    let window_name =
+        open_window_name(&session, window).ok_or("no Zeno window is open to handle `zeno open`")?;
+    let (daemon_id, pane_id, source, remote) = if from_pane.is_empty() {
         (String::new(), String::new(), String::new(), None)
     } else {
         let pane_key = PaneId::new(from_pane);
         match session.locate(&pane_key) {
             Some((daemon, _)) => {
-                let remote = session.remote(&daemon);
+                let is_remote = session.remote(&daemon);
                 let label = session
                     .backends
                     .get(&daemon)
@@ -217,15 +237,20 @@ pub(crate) fn open_url_context(
                         })
                     })
                     .unwrap_or_else(|| from_pane.to_string());
-                let source = if remote { format!("{label}@{daemon}") } else { label };
-                let remote_pane = remote.then(|| PaneKey::new(&daemon, &pane_key));
-                (daemon.to_string(), from_pane.to_string(), source, remote_pane)
+                let source = if is_remote { format!("{label}@{daemon}") } else { label };
+                let remote = is_remote.then(|| (daemon.clone(), Some(pane_key)));
+                (daemon.to_string(), from_pane.to_string(), source, remote)
             }
             // Never echo an unrecognized caller-supplied `ZENO_PANE` string into the UI notice.
             None => (String::new(), String::new(), String::new(), None),
         }
     };
-    Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source, remote_pane })
+    let rate_key = if pane_id.is_empty() {
+        "unattributed".to_string()
+    } else {
+        format!("{daemon_id}:{pane_id}")
+    };
+    Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source, rate_key, remote })
 }
 
 fn workstation_actions(session: &Session) -> Option<(&DaemonId, Vec<PluginAction>)> {
@@ -1061,7 +1086,7 @@ pub(crate) fn forward_pane_port(
     let Some(socket) = remote_socket else {
         return Ok(PanePort { address: port, made: None, reachable_from_asker: !asker_remote });
     };
-    let forward = machine_links::prepare_forward(daemon, pane, socket, port, 0)?;
+    let forward = machine_links::prepare_forward(daemon, Some(pane), socket, port, 0)?;
     let forward = kept_while_pane_open(daemon, pane, forward)?;
     Ok(PanePort {
         address: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, forward.local_port)),
@@ -1073,12 +1098,14 @@ pub(crate) fn forward_pane_port(
 /// Forwards a link's port on the SSH pane's machine and returns the port that reaches it here.
 ///
 /// The forward is the one `forward_pane_port` makes, named for the pane, so a second click
-/// shares it and it goes when the pane does. It listens on the same port here when nothing
+/// shares it and it goes when the pane does. With no pane, for a plugin or an API client, it is
+/// shared by every such ask for the port, and stays until the machine detaches or somebody
+/// removes it. It listens on the same port here when nothing
 /// answers there on either loopback, since a server's origin checks often name its port, and on
 /// one the system picks otherwise.
 pub(crate) fn forward_link_port(
     daemon: &DaemonId,
-    pane: &PaneId,
+    pane: Option<&PaneId>,
     host: LoopbackHost,
     port: u16,
     used_by: ForwardUse,
@@ -1086,9 +1113,9 @@ pub(crate) fn forward_link_port(
     let socket = {
         let state = poison::lock(&SESSION, "session");
         if !state.remote(daemon) {
-            return Err("the pane's SSH link is no longer attached".into());
+            return Err("the machine's SSH link is no longer attached".into());
         }
-        state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?
+        state.daemon_socket(daemon).ok_or("the machine's SSH link is no longer attached")?
     };
     let target = link_target(daemon, pane, host, port);
     let prepare = || {
@@ -1099,6 +1126,7 @@ pub(crate) fn forward_link_port(
             .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))
     };
     let forward = machine_links::for_a_link(used_by, prepare)?;
+    let Some(pane) = pane else { return Ok(forward.local_port) };
     let forward = kept_while_pane_open(daemon, pane, forward)?;
     if used_by == ForwardUse::Page {
         // `canvas_policy` can turn URL canvases off while the forward is made, and the release
@@ -1150,7 +1178,7 @@ fn pane_closed(daemon: &DaemonId, pane: &PaneId) -> bool {
 /// listens on the port over IPv6 alone, which a Linux server binding `localhost` can.
 fn link_target(
     daemon: &DaemonId,
-    pane: &PaneId,
+    pane: Option<&PaneId>,
     host: LoopbackHost,
     port: u16,
 ) -> std::net::SocketAddr {
@@ -1161,9 +1189,8 @@ fn link_target(
         LoopbackHost::Ipv4 => ipv4,
         LoopbackHost::Ipv6 => ipv6,
         LoopbackHost::Localhost => {
-            let listening = channel(daemon)
-                .ok()
-                .and_then(|channel| channel.listen_ports(pane).ok())
+            let listening = pane
+                .and_then(|pane| channel(daemon).ok()?.listen_ports(pane).ok())
                 .unwrap_or_default();
             localhost_target(&listening, port)
         }

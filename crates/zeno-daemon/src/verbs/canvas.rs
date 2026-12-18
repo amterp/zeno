@@ -186,7 +186,7 @@ pub(crate) fn screenshot(
             })
         }
         Heard::Screenshot(taken) => Err((Reason::Cannot, taken.refusal)),
-        Heard::Ran(_) | Heard::RunnerLeft => Err((
+        Heard::Ran(_) | Heard::Window(_) | Heard::RunnerLeft => Err((
             Reason::NoAnswer,
             "the Zeno window taking the picture closed its connection before sending it; \
              nothing was taken"
@@ -201,6 +201,41 @@ pub(crate) fn screenshot(
             ),
         )),
     }
+}
+
+/// Moves the page of a URL canvas, through the app attached to the daemon that runs the canvas.
+pub(crate) fn navigate(
+    shared: &Shared,
+    asked: proto::NavigateCanvas,
+) -> Result<(), (Reason, String)> {
+    if shared.lock().runs(&asked.pane) {
+        return navigate_local(shared, asked);
+    }
+    let Some(reaching) = shared.api.linked.holding(&asked.pane) else {
+        return Err((Reason::NoPane, format!("no pane {} on this daemon", asked.pane)));
+    };
+    crate::messages::peer::navigate_canvas(shared, &reaching.peer.name, asked)
+}
+
+/// Answers a linked daemon's `PeerCall.navigate_canvas` for canvases this daemon runs. Never
+/// forwards across links.
+pub(crate) fn step_for(shared: &Shared, asked: proto::NavigateCanvas) -> proto::peer_reply::Reply {
+    match navigate_local(shared, asked) {
+        Ok(()) => proto::peer_reply::Reply::CanvasNavigated(true),
+        Err((reason, words)) => proto::peer_reply::Reply::Refused(proto::peer_reply::Refused {
+            code: reason.as_str().to_string(),
+            words,
+            ..Default::default()
+        }),
+    }
+}
+
+pub(crate) fn navigate_local(
+    shared: &Shared,
+    asked: proto::NavigateCanvas,
+) -> Result<(), (Reason, String)> {
+    let handed = shared.lock().hand_canvas_navigation(asked)?;
+    super::open_url::answered(handed, "moving the canvas's page")
 }
 
 /// Sends to the daemon that owns the canvas, with no operation or retry.

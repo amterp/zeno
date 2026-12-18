@@ -423,7 +423,20 @@ message ApiRequest {
     ReadOperation operation = 42;
     // "api.cancel", since 0.8: answered DONE.
     CancelOperation cancel = 43;
+    // "api.open_url", since 0.15: answered DONE, REFUSED, or UNKNOWN when the window did not say.
+    OpenUrl open_url = 44;
   }
+}
+
+// Since 0.15. Opens a page in the person's browser, through the Zeno window attached to this
+// daemon, which shows a notice naming the client. REFUSED is INVALID for a URL that is not
+// `http://` or `https://`, POLICY with `open_urls` set to deny, NEEDS_WINDOW with no window
+// attached, and LIMIT when too many were opened in the last few seconds. A reason never repeats
+// the URL.
+message OpenUrl {
+  // A loopback host means the machine this daemon runs on. Over SSH, the port is forwarded to
+  // the machine the window is on, and stays so until that link ends or the forward is removed.
+  string url = 1;
 }
 
 message Subscribe {
@@ -859,6 +872,9 @@ message PaneRequest {
     // "pane.screenshot_canvas", since 0.14: answered with CanvasScreenshot, or REFUSED
     // NEEDS_WINDOW when no Zeno window is attached to draw the canvas.
     ScreenshotCanvas screenshot_canvas = 80;
+    // "pane.navigate_canvas", since 0.15: answered DONE once the window is told, REFUSED, or
+    // UNKNOWN when the window did not say.
+    NavigateCanvas navigate_canvas = 25;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1009,6 +1025,19 @@ message ReadCanvas {
 // the display's scale. Only a canvas this daemon runs.
 message ScreenshotCanvas {
   string pane = 1;
+}
+
+// Since 0.15. Moves the page of a URL canvas. Any other pane is refused INVALID, and a canvas
+// with no Zeno window attached to its daemon NEEDS_WINDOW.
+message NavigateCanvas {
+  enum Step {
+    STEP_UNSPECIFIED = 0;
+    STEP_RELOAD = 1;
+    STEP_BACK = 2;
+    STEP_FORWARD = 3;
+  }
+  string pane = 1;
+  Step step = 2;
 }
 
 // Since 0.14.
@@ -1513,7 +1542,7 @@ enum Refusal {
   // Since 0.14. The overlay's key holds a card that is taking an answer until it ends.
   REFUSAL_BUSY = 49;
   // Since 0.14. Past a limit on overlays: their size, how many one connection holds, or how
-  // often it publishes.
+  // often it publishes. Since 0.15, also too many URLs opened in a few seconds.
   REFUSAL_LIMIT = 50;
   // Since 0.14. The overlay names a target this connection may not attach to.
   REFUSAL_WRONG_SCOPE = 51;

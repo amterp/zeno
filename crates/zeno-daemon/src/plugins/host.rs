@@ -280,6 +280,46 @@ impl Host for DaemonHost {
         })
     }
 
+    fn navigate_canvas(
+        &self,
+        pane: &str,
+        step: zeno_lua::host::CanvasMove,
+    ) -> Result<(), zeno_verbs::Reason> {
+        use zeno_daemon_proto::CanvasMove;
+        use zeno_lua::host::CanvasMove as Step;
+
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        let r#move = match step {
+            Step::Reload => CanvasMove::Reload,
+            Step::Back => CanvasMove::Back,
+            Step::Forward => CanvasMove::Forward,
+        };
+        let asked = zeno_daemon_proto::NavigateCanvas {
+            asked: 0,
+            pane: pane.to_string(),
+            r#move: r#move.into(),
+        };
+        crate::verbs::canvas::navigate(&shared, asked).map_err(|(reason, why)| {
+            log::info(
+                "plugin.canvas_navigation_refused",
+                fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
+    }
+
+    fn open_url(&self, plugin: &PluginIdentity, url: &str) -> Result<(), zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        let name = plugin.name.as_str();
+        crate::verbs::open_url::open(&shared, url, name).map_err(|(reason, why)| {
+            log::info(
+                "plugin.open_url_refused",
+                fields! { "plugin" => name, "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
+    }
+
     fn emit_canvas(
         &self,
         pane: &str,
