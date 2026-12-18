@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3JGKF4ivy",
@@ -18,19 +18,26 @@
       "body": "Owner approved on 2026-12-17 triage: accept both flat keys and a 3rd-element options table in zeno.workspace.batch, clarify docs with an example, and name the expected shape in runtime errors.",
       "author": "Alexander Terp",
       "created_at_millis": 1797559890045
+    },
+    {
+      "id": "c_3JLDAp8AX",
+      "body": "Landed on main (c8ffe922d, eadd8f703): zeno.workspace.batch accepts options flat or as 3rd-element table with clearer docs and errors. Verified via ./dev --changed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797567644111
     }
   ],
   "created_at_millis": 1797555999269,
   "creator": "Alexander Terp",
   "description": "zeno docs plugins describes each batch change as { verb, target, options }, which reads like a 3-element tuple with a nested options table. Passing { \"pane.move\", id, opts } passes zeno plugin check and fails at runtime with an opaque error ('the options hold a table key that is a integer, not a string').\n\nOptions: (a) clarify docs and error message only, or (b) also accept a nested 3rd-element options table (or flag the shape in zeno plugin check).\n\nRaised from tooling feedback a_3J14oeLd3 (2026-12-17).",
   "id": "a_3JGKEdzfD",
-  "position": "Zzzzl",
+  "position": "YvI",
   "provenance": "approved",
   "title": "zeno.workspace.batch docs phrasing and error message fight { verb, target, opts } usage",
   "type": "enhancement",
-  "updated_at_millis": 1797559890403,
+  "updated_at_millis": 1797567644424,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797555999269},
-    {"field":"column","value":"next","at":1797559890403}
+    {"field":"column","value":"next","at":1797559890403},
+    {"field":"column","value":"review","at":1797567644424}
   ]
 }

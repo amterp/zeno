@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "explore-lua",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797567659702,
+  "creator": "Alexander Terp",
+  "description": "Allow live N-way (A/B/C/...) evaluation of compiled visual or behavioral variants without adding public config toggles or baking A/B logic into features. A workstation Lua plugin publishes assignments via zeno.set_record (sliced freely by pane, tab, window, daemon, harness, or time period), Rust core reads TOPIC_PLUGINS once per app behind an opt-in build flag, and a hotkey captures the rendered variant at keypress to rate first via ui.pick before revealing which variant won. Needs further discussion on whether the added complexity is justified.",
+  "id": "a_3JLDZljkd",
+  "position": "b18",
+  "provenance": "human-raised",
+  "title": "Explore Lua-published N-way UI/behavior trial runner with blind rating",
+  "type": "feature",
+  "updated_at_millis": 1797567659702,
+  "history": [
+    {"field":"column","value":"ideas","at":1797567659702}
+  ]
+}

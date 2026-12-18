@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "explore-optional",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797567660138,
+  "creator": "Alexander Terp",
+  "description": "In addition to the rounded callsign chip (Fencil pane-color-look), explore a subtle colored border or outline tint on colored panes so pane color reads cleanly at a glance across splits. Needs visual mocks across dark and light themes and an explicit owner ruling revisiting pane-color-look.",
+  "id": "a_3JLDaTc9m",
+  "position": "b19",
+  "provenance": "human-raised",
+  "title": "Explore optional subtle border tint for colored panes alongside callsign chip",
+  "type": "enhancement",
+  "updated_at_millis": 1797567660138,
+  "history": [
+    {"field":"column","value":"ideas","at":1797567660138}
+  ]
+}

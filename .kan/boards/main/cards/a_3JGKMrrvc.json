@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3JGKNMOEM",
@@ -19,15 +19,16 @@
   "creator": "Alexander Terp",
   "description": "zeno.link_rule currently only supports static strings or static overlay templates ($0/$1 substitution) registered upfront. Explore an async/debounced plugin hook on hover so plugins can fetch and display live preview details (e.g. issue title, status, assignee) with caching and loading state.\n\nRaised from tooling feedback a_3J1z5V0qV (2026-12-17).",
   "id": "a_3JGKMrrvc",
-  "position": "b1A",
-  "provenance": "ai-proposed",
+  "position": "YzU",
+  "provenance": "approved",
   "related": [
     "a_3I9rSqojl"
   ],
   "title": "Allow link_rule hover previews to load dynamic content from plugins",
   "type": "feature",
-  "updated_at_millis": 1797556004833,
+  "updated_at_millis": 1797567646615,
   "history": [
-    {"field":"column","value":"ideas","at":1797556004375}
+    {"field":"column","value":"ideas","at":1797556004375},
+    {"field":"column","value":"backlog-hi","at":1797567646614}
   ]
 }

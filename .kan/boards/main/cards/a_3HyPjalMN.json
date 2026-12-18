@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3I3QdASiE",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "Saving a new `theme` in `config.toml` changes the titlebar, sidebar and pane headers and the terminal surfaces at visibly different moments, across panes and windows. In `Sources/ZenoMac/Core.swift`, `applyTerminalAppearance` calls `ghostty_app_update_config` asynchronously while `window.apply(appearance:)` repaints each window's chrome on the main thread. The change should land in one step.\n\nRaised from tooling feedback a_3HwmJQzbY (2026-12-15).",
   "id": "a_3HyPjalMN",
-  "position": "b6k",
-  "provenance": "agent-approved",
+  "position": "YzT",
+  "provenance": "approved",
   "title": "A live theme change repaints window chrome and terminals out of step",
   "type": "bug",
-  "updated_at_millis": 1797377499008,
+  "updated_at_millis": 1797567646939,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797365548249}
+    {"field":"column","value":"backlog-lo","at":1797365548249},
+    {"field":"column","value":"backlog-hi","at":1797567646938}
   ]
 }
