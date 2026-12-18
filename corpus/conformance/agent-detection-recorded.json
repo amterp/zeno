@@ -1655,10 +1655,10 @@
       "why": "Codex 0.178.0 at its first prompt in a 55-column PTY with a row gap in the MCP provider. Codex clips the model and context meter after wrapping the footer. The capture is cropped above the composer, and the clock and path have been replaced.",
       "given": {
         "agent": "codex",
-        "screen": "› Ask Codex to do anything\n\n  [17:11:29] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts\n",
+        "screen": "› Ask Codex to do anything\n\n  [12:34:56] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts\n",
         "title": "project",
         "progress": "",
-        "typed": "›\n\n  [17:11:29] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts"
+        "typed": "›\n\n  [12:34:56] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts"
       },
       "expect": {
         "state": "idle",
@@ -1670,7 +1670,7 @@
       "why": "Keep the draft's blank line and drop the footer below it.",
       "given": {
         "agent": "codex",
-        "screen": "› first line\n\n  second line\n\n  [17:11:29] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts"
+        "screen": "› first line\n\n  second line\n\n  [12:34:56] ~/src/project on example*\n\n   | codex-model-with-a-very-long-model-name-to-force-…\n  ← for agents · ? for shortcuts"
       },
       "expect": {
         "state": "idle",

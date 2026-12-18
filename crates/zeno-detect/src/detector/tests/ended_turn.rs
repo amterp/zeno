@@ -190,8 +190,9 @@ fn turn_has_ended(case: &Value) -> bool {
     let screen = Screen::of(case);
     let expect = &case["expect"];
     let carets = screen.drawn.lines().filter(|row| row.starts_with(['❯', '›', '>'])).count();
-    let only_the_prompt_box =
-        carets == 1 && screen.drawn.lines().next().is_some_and(|row| row.ends_with('─'));
+    let only_the_prompt_box = carets == 1
+        && (screen.drawn.starts_with('›')
+            || screen.drawn.lines().next().is_some_and(|row| row.ends_with('─')));
     let at_empty_prompt = if let Some(at_prompt) = expect.get("atPrompt") {
         at_prompt == true && expect.get("holds").is_none() && expect["whileWorking"] != true
     } else if let Some(held) = expect.get("prompt") {
