@@ -12,6 +12,12 @@
       "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797706992285
+    },
+    {
+      "id": "c_3KImNwZZK",
+      "body": "Reproduced in 0.38.0 after the split step stalled. The status suggested Continue or Skip, but the visible actions were Back, Continue, Replay and Pause. The body said “An offline demo agent is running in the demo agent.” Return to Splits in ⌘P followed by Replay recovered the demo. Also align step 4 with docs/configuration.md. Only Float Pane in Window persists across tab switches.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709611161
     }
   ],
   "created_at_millis": 1797706992041,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "Tour step 5 fails to start demo agent when step 4 floated the tour pane",
   "type": "bug",
-  "updated_at_millis": 1797706992285,
+  "updated_at_millis": 1797709611161,
   "history": [
     {"field":"column","value":"next","at":1797706992041}
   ]

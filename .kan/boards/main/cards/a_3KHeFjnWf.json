@@ -13,6 +13,12 @@
       "body": "2026-12-19 re-triage: approved - reported directly by the owner via screenshot and confirmed for next.",
       "author": "Alexander Terp",
       "created_at_millis": 1797706915606
+    },
+    {
+      "id": "c_3KIaQi20B",
+      "body": "The 0.38.0 tour reproduced a second refusal on the Mac with a fresh HOME and ZENO_HOME. I launched the bundle directly as a descendant of an agent with env -i and a short allowlist, without any harness markers. I clicked Keep 24h in step 8, then pressed Cmd+Return. The banner kept the choice and said “Not sent: this post comes from under an agent the daemon finds in no pane right now, so it would read as the person's own.” Cover the ancestor check as well as the environment check. Verify the trusted native reply succeeds and the caller checks on agent processes still hold. A launch from Finder is a separate case.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709151604
     }
   ],
   "created_at_millis": 1797706915412,
@@ -23,7 +29,7 @@
   "provenance": "approved",
   "title": "Replying in Zeno's banner UI fails as not_the_human when Zeno.app inherits an agent marker env var",
   "type": "bug",
-  "updated_at_millis": 1797706915606,
+  "updated_at_millis": 1797709151604,
   "history": [
     {"field":"column","value":"next","at":1797706915412}
   ]

@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "align-canvas-find",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3KInvBskK",
+      "body": "Agent-approved as a defect fix. The two arrow directions currently contradict the movement on a canvas. Verify the behavior with a real page first.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709670210
+    }
+  ],
+  "created_at_millis": 1797709669914,
+  "creator": "Alexander Terp",
+  "description": "FindBar.swift passes true for the up arrow and false for down. CanvasView.stepFind passes that flag through. WKCanvasBrowser.find sets backwards to its inverse, so the up arrow searches forward on a page.\n\nUse a long HTML document with three hits and start in the middle. Check that the upper arrow selects the earlier hit and the lower arrow the later hit. Keep Return and ⌘G as Next, and verify terminal scrollback separately because its search order differs. Give the icon controls clear help and accessibility labels.",
+  "id": "a_3KInuSNPa",
+  "position": "b75",
+  "provenance": "agent-approved",
+  "tags": [
+    "first-use-audit"
+  ],
+  "title": "Align canvas Find arrows with the direction they move through the page",
+  "type": "bug",
+  "updated_at_millis": 1797709670210,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797709669914}
+  ]
+}

@@ -13,6 +13,12 @@
       "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797706993826
+    },
+    {
+      "id": "c_3KImNeBHe",
+      "body": "0.38.0 live in a fresh 960 × 600 practice window. ⌘D made the second pane. After Skip the card called it “the second pane” instead of its callsign. In this single-tab window ⌘1 did focus the first pane. Zoom and unzoom both worked too. The cards stayed put for all three steps until Skip. Check actual focus and captured pane identities alongside step progression.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709610982
     }
   ],
   "created_at_millis": 1797706993613,
@@ -26,7 +32,7 @@
   ],
   "title": "Tour observe-based steps (split, zoom) do not advance on real user actions",
   "type": "bug",
-  "updated_at_millis": 1797706994159,
+  "updated_at_millis": 1797709610983,
   "history": [
     {"field":"column","value":"next","at":1797706993613}
   ]

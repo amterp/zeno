@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "check-why-a-fresh",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3KInthRIj",
+      "body": "Agent-approved as a defect fix. Literal paste markers changed the command. Do not change timing or paste policy on this single observation alone.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709669291
+    }
+  ],
+  "created_at_millis": 1797709668972,
+  "creator": "Alexander Terp",
+  "description": "One occurrence during the 0.38.0 first-use audit on macOS in a fresh home with /bin/zsh. After closing the practice tabs, an attempt to send a printf command to a shell pane with zeno pane send failed in zsh with “bad pattern: [200~printf”. Pane read showed the bracketed-paste markers as command text. Later attempts worked. No repeatable cause established.\n\nReproduce with harmless text near prompt initialization and again at a settled prompt. Check the input mode and what zsh received. Protect ordinary paste handling. Distinguish this from a_32zuXGTez where the text is intact but unsent. Limit the work to reproducing and fixing a confirmed send defect.",
+  "id": "a_3KInswCNv",
+  "position": "b74",
+  "provenance": "agent-approved",
+  "tags": [
+    "first-use-audit"
+  ],
+  "title": "Check why a fresh zsh pane saw literal paste markers from pane send",
+  "type": "bug",
+  "updated_at_millis": 1797709669291,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797709668972}
+  ]
+}

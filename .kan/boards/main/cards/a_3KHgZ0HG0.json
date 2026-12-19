@@ -12,6 +12,12 @@
       "body": "2026-12-19 re-triage: promoted to agent-approved (test/verification upkeep that changes nothing a user sees; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797707004500
+    },
+    {
+      "id": "c_3KImOEJxS",
+      "body": "For the live check, start with no config.toml and take the defaults. Check the menu enables before changing a setting. Test the split, focus, zoom and float from the keyboard, then repeat with Skip and Replay in a 960 × 600 window. Exercise the 24h value, a real reply from the app, and the count of windows and outstanding practice questions after cleanup.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797709611343
     }
   ],
   "created_at_millis": 1797707004264,
@@ -27,7 +33,7 @@
   ],
   "title": "Verify animation keyframes in --ui-sheet and add live end-to-end tour smoke coverage",
   "type": "chore",
-  "updated_at_millis": 1797707042414,
+  "updated_at_millis": 1797709611343,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797707004264}
   ]
