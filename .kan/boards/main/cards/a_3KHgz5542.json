@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "add-syntax",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3KHgzkLvE",
+      "body": "2026-12-19 re-triage: kept ai-proposed (blocked) - fails test 1 (new visual enhancement idea, not a defect fix or owner ask) and may add a highlighting dependency (test 3). Recommend keeping in ideas and using lightweight theme-aware tokenization without external dependencies if approved later.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707020682
+    }
+  ],
+  "created_at_millis": 1797707020433,
+  "creator": "Alexander Terp",
+  "description": "Fenced code blocks in Markdown overlay cards (such as the ```lua snippet in Tour step 9/10) render as plain monochrome text with no syntax highlighting.\n\nProposal: add lightweight theme-aware syntax highlighting (at least for `lua` and common shell/toml snippets) to Markdown fenced code blocks in `Sources/ZenoMac/Overlays/OverlayCard.swift` and the Markdown renderer.\n\nRaised from tooling feedback a_3JbJmFBUu (2026-12-19).",
+  "id": "a_3KHgz5542",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b1A",
+  "provenance": "ai-proposed",
+  "title": "Add syntax highlighting for fenced code blocks in overlay cards and banners",
+  "type": "enhancement",
+  "updated_at_millis": 1797707020683,
+  "history": [
+    {"field":"column","value":"ideas","at":1797707020433}
+  ]
+}

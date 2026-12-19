@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "mention-high",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3KHggojbN",
+      "body": "2026-12-19 re-triage: promoted to agent-approved (follows from owner-approved a_3JGKGxP8M session-start hook; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707008947
+    }
+  ],
+  "created_at_millis": 1797707008712,
+  "creator": "Alexander Terp",
+  "description": "`crates/zeno-daemon/src/session_start.md` points agents at `zeno docs \u003ctopic\u003e` but omits several high-value capabilities that agents will not think to look up unless named upfront:\n- `zeno canvas screenshot` (PNG capture without Screen Recording permission)\n- HTML canvas reply/action bridge (`window.zeno.post` / `window.zeno.action`)\n- `zeno canvas read --json` (`script_errors` / `url`)\n- `--no-sidebar` for utility canvases and panes\n- Overlay anchor types, composer, and rings\n- `zeno watch` streaming line match (`--cmd ... --on-line --match`)\n- Pane-scoped `zeno lua --watch --until-pane-closed`\n\nBriefly name these high-leverage primitives in `crates/zeno-daemon/src/session_start.md` without bloating the prompt.\n\nRaised from tooling feedback a_3JaEiUman (2026-12-19).",
+  "id": "a_3KHggA3ZW",
+  "position": "b6v",
+  "provenance": "agent-approved",
+  "title": "Mention high-leverage canvas, --no-sidebar, watch, and lua capabilities in session-start text",
+  "type": "enhancement",
+  "updated_at_millis": 1797707008947,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797707008712}
+  ]
+}

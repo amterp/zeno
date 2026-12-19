@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "tour-observe-based",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3KHgIQaRz",
+      "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797706993826
+    }
+  ],
+  "created_at_millis": 1797706993613,
+  "creator": "Alexander Terp",
+  "description": "In the built-in Zeno Tour (`Help \u003e Start Zeno Tour`), observe-based steps do not advance when the user performs the real action:\n- Step 1/10 (`Split your workspace`, `observe = \"pane.split_right\"`, `shortcut = \"core.split_right\"`): splitting creates the second pane beside the tour pane, but the tour card stays on 1/10 and `zeno plugin logs tour` shows no progression event.\n- Step 3/10 (`Zoom one pane`, `observe = \"tab.zoomed\"`): zooming the pane also fails to advance the tour.\n\nThis points to a general `observe` / `ui.feedback` delivery failure across tour steps (e.g. subject pane mismatch, non-default keybinding, or observer registration timing on the new tour window) in `plugins/tour/init.lua` and `crates/zeno-core/src/overlay/observe.rs`.\n\nRaised from tooling feedback a_3JaLmCDoP (2026-12-19).",
+  "id": "a_3KHgHrziq",
+  "position": "Zzz",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3KHgFJxSG"
+  ],
+  "title": "Tour observe-based steps (split, zoom) do not advance on real user actions",
+  "type": "bug",
+  "updated_at_millis": 1797706994159,
+  "history": [
+    {"field":"column","value":"next","at":1797706993613}
+  ]
+}

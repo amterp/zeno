@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "replying-in-zeno-s",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3KHeGGxxQ",
+      "body": "2026-12-19 re-triage: approved - reported directly by the owner via screenshot and confirmed for next.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797706915606
+    }
+  ],
+  "created_at_millis": 1797706915412,
+  "creator": "Alexander Terp",
+  "description": "Replying to an agent message from Zeno's own native banner UI (selecting an option and/or typing a reply and pressing Cmd+Return) fails with:\n\n`Not sent: this seems to come from something an agent left running: ANTIGRAVITY_CONVERSATION_ID is set, and Zeno cannot find the session it is from. It names nobody, so it would be taken as the person's. Say who with --as NAME, or --as @human if you are the person`\n\nRoot cause: `Control::as_human` (`crates/zeno-daemon-client/src/control.rs:711-717`) sends `Caller::default()` with `as_name: None`. When `Zeno.app` itself inherits an agent process-marker environment variable (`ANTIGRAVITY_CONVERSATION_ID`, `CODEX_THREAD_ID`, or `OPENCODE_PID` - for example after being launched or upgraded from an agent pane), the daemon's `left_running()` check in `crates/zeno-daemon/src/control.rs` inspects the peer PID's environment, finds the marker on `Zeno.app`, sees `!names_itself`, and refuses the human's own banner reply with `not_the_human`.\n\nExpected: Requests made via `Control::as_human` (banner replies, conversation posts, and other human UI actions in Zeno.app) should always be accepted as `@human` (e.g. explicitly setting `as_name: Some(\"@human\".into())` and/or scrubbing agent marker env vars on app/relaunch), never refused as an agent process left running.\n\nReported directly by the owner via screenshot on 2026-12-19.",
+  "id": "a_3KHeFjnWf",
+  "position": "Zz",
+  "provenance": "approved",
+  "title": "Replying in Zeno's banner UI fails as not_the_human when Zeno.app inherits an agent marker env var",
+  "type": "bug",
+  "updated_at_millis": 1797706915606,
+  "history": [
+    {"field":"column","value":"next","at":1797706915412}
+  ]
+}

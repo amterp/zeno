@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "verify-animation",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3KHgZec9r",
+      "body": "2026-12-19 re-triage: promoted to agent-approved (test/verification upkeep that changes nothing a user sees; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707004500
+    }
+  ],
+  "created_at_millis": 1797707004264,
+  "creator": "Alexander Terp",
+  "description": "Dogfooding Zeno 0.37.0 caught multiple immediate user-visible bugs despite passing tests and `./dev --ui-sheet`:\n1. `OverlayHostTests` only checked CALayer properties (`isBreathing`, `shadowColor`, `beginTime`) and `--ui-sheet` renders one static frame, so an animation whose min and max keyframes produced nearly identical pixels (`0.45/8` vs `0.85/15`) passed cleanly.\n2. `plugins/tour/tests/walkthrough.lua` feeds synthetic `ui.feedback` events in the Lua test host instead of exercising real keybindings/splits through `zeno-core`'s observer into the live daemon plugin, missing broken observe progression, step 4 omni bar overlap, and step 5 floating-pane spawn refusal.\n\nFix: (1) render at least two keyframes (min and max of a cycle) in `--ui-sheet` for animated UI effects and assert a meaningful pixel/luminance delta; (2) add an end-to-end test or scripted smoke check driving real actions/keybindings through the app/core observer into the live tour plugin.\n\nWhere: `Tests/ZenoMacTests/UIContactSheet*.swift`, `plugins/tour/tests/`.\nRaised from tooling feedback a_3JaMdVqwI (2026-12-19).",
+  "id": "a_3KHgZ0HG0",
+  "position": "YzSV",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3KHgNVJIU",
+    "a_3KHgHrziq",
+    "a_3KHgFJxSG"
+  ],
+  "title": "Verify animation keyframes in --ui-sheet and add live end-to-end tour smoke coverage",
+  "type": "chore",
+  "updated_at_millis": 1797707042414,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797707004264}
+  ]
+}

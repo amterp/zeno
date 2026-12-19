@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "investigate-banner",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3KHgx1nGJ",
+      "body": "2026-12-19 re-triage: promoted to agent-approved (defect investigation and internal run-log diagnostics; passes all four AGENTS.md tests - keep public API/CLI schemas unchanged).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707018990
+    }
+  ],
+  "created_at_millis": 1797707018727,
+  "creator": "Alexander Terp",
+  "description": "On Zeno 0.38.0, a remote pane posted three options to `@human`. The group log recorded the second option as the answer 6.3 seconds later, and the user expected an immediate response, but the agent saw the answer alongside a later user prompt with no separate turn apparent.\n\nInvestigate whether an option answer from the banner can miss or delay its wake on a remote pane, and record enqueue, wake, and consumption timestamps in internal daemon logs so delayed/missed wakes can be told apart from answers bundled with other input. Keep diagnostics in internal logs (do not change public API/CLI schemas without escalating).\n\nRaised from tooling feedback a_3Jl9BA041 (2026-12-19).",
+  "id": "a_3KHgwK87K",
+  "position": "b71",
+  "provenance": "agent-approved",
+  "title": "Investigate banner option answer arriving with a later user prompt and log wake timestamps",
+  "type": "bug",
+  "updated_at_millis": 1797707018990,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797707018727}
+  ]
+}

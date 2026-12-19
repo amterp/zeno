@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "overlay-card-has",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3KHguO4zn",
+      "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707017368
+    }
+  ],
+  "created_at_millis": 1797707017141,
+  "creator": "Alexander Terp",
+  "description": "On the final card (`You are ready to go`) of the built-in Zeno Tour, the card shows large empty vertical padding above the title and below the footer (as if carrying height from the previous card or overestimating wrapped-button height), and the three action buttons (`Close practice window`, `Keep practice panes`, `Restart`) stack one-per-row right-aligned with wide dead space on the left.\n\nFix: tighten card height measurement in `Sources/ZenoMac/Overlays/OverlayCard.swift` and `OverlayHost.swift` when content changes or buttons wrap so there is no dead top/bottom padding, and lay out multi-button rows more cleanly.\n\nRaised from tooling feedback a_3JbQ5VS0H (2026-12-19).",
+  "id": "a_3KHgtm0Nk",
+  "position": "b70",
+  "provenance": "agent-approved",
+  "title": "Overlay card has excess vertical padding and awkward right-aligned stacked buttons on tour final card",
+  "type": "bug",
+  "updated_at_millis": 1797707017368,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797707017141}
+  ]
+}

@@ -6,15 +6,26 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3KHeGYQuK",
+      "body": "2026-12-19 re-triage: second instance from tooling feedback a_3JK1FBIJu (Zeno 0.36.0): a background child of a Claude Code pane cleared ZENO_PANE, ZENO_PANE_TOKEN, and CLAUDE_CODE_MESSAGING_SOCKET and ran `zeno msg post --as gallery-adapter --to \u003cpane\u003e`; the daemon found the session via process ancestry, silently moved the pane's session to gallery-adapter, and refused the post as self-addressed (and later schedule posts too). Kept ai-proposed (blocked) - fails test 2 because changing documented --as session-rebind behavior needs an owner call on whether --as should be one-shot, treat cleared-env children as scripts, or warn on move. Recommend making --as one-shot per invocation (or never rebinding a pane session without explicit join).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797706915787
+    }
+  ],
   "created_at_millis": 1797573353822,
   "creator": "Alexander Terp",
   "description": "Running 'zeno msg post --as NAME' once from an agent pane rebinds that session to NAME for subsequent plain 'zeno msg post' commands (causing refusals like 'NAME is not in group') and routes messages addressed to NAME to that pane. Expected: --as should apply only to that single invocation. Workaround: pass --as \"$ZENO_PANE\". Discovered during Wave 3 Slot 4 tour work.",
   "id": "a_3JNbhqCGv",
+  "labels": [
+    "blocked"
+  ],
   "position": "b49",
   "provenance": "ai-proposed",
   "title": "zeno msg post --as NAME permanently rebinds a pane session's message identity",
   "type": "bug",
-  "updated_at_millis": 1797573353822,
+  "updated_at_millis": 1797706915968,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797573353822}
   ]

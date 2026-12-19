@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "jumping-to-a-split",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3KHgeCRkg",
+      "body": "2026-12-19 re-triage: kept ai-proposed (blocked) - fails tests 1/2 because Attention::seen intentionally clears all visible panes in a focused tab, so changing it to clear only the keyboard-focused pane is a product UX change. Recommend approving: clearing only the focused pane makes Cmd+Shift+A reliably step through every finished split in a grid.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797707007323
+    }
+  ],
+  "created_at_millis": 1797707007054,
+  "creator": "Alexander Terp",
+  "description": "When multiple finished (`done`) panes live in the same unzoomed split tab (e.g. a 2x2 grid), pressing `Cmd+Shift+A` (`focus_asking`) jumps to that tab and puts keyboard focus on one pane, but clears `done` and withdraws notifications for every visible pane in the tab at once.\n\nRoot cause: `Attention::seen` in `crates/zeno-core/src/attention.rs` checks `self.focused \u0026\u0026 self.visible.contains(pane) \u0026\u0026 !self.marked.contains(pane)`, so switching to a multi-pane tab immediately marks all visible finished panes as seen rather than only the pane that received keyboard focus.\n\nProposal: clear `done` only on the pane that actually receives keyboard focus (or preserve sibling finished splits in the attention queue), so `Cmd+Shift+A` can step through each finished split in the same tab one by one instead of wiping all of them on the first jump.\n\nRaised from tooling feedback a_3JiAnmt9G (2026-12-19).",
+  "id": "a_3KHgdSI1v",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4B",
+  "provenance": "ai-proposed",
+  "title": "Jumping to a split tab with Cmd+Shift+A clears done notifications for all visible panes at once",
+  "type": "enhancement",
+  "updated_at_millis": 1797707007324,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797707007054}
+  ]
+}
