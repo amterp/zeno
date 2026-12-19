@@ -1,17 +1,24 @@
 {
   "_v": 4,
-  "alias": "add-syntax",
+  "alias": "highlight-fenced",
   "alias_explicit": false,
   "area": [
+    "backend",
     "shell"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3KHgzkLvE",
       "body": "2026-12-19 re-triage: kept ai-proposed (blocked) - fails test 1 (new visual enhancement idea, not a defect fix or owner ask) and may add a highlighting dependency (test 3). Recommend keeping in ideas and using lightweight theme-aware tokenization without external dependencies if approved later.",
       "author": "Alexander Terp",
       "created_at_millis": 1797707020682
+    },
+    {
+      "id": "c_3KID70Kd6",
+      "body": "2026-12-19: owner endorsed - wants colored Lua in the tour and broader multi-language highlighting in the portable Rust core (crates/zeno-core/src/markdown.rs already parses fenced Code { language, text } blocks into a platform-neutral tree crossing the protobuf seam, per core-builds-conversation-models-and-markdown). Emit semantic token runs from Rust core and map them to the active theme palette in the shell. Kept endorsed (blocked) pending a quick dependency decision (e.g. pure-Rust syntect/default-fancy vs a smaller crate or lightweight tokenizer) before adding a Cargo dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797708255269
     }
   ],
   "created_at_millis": 1797707020433,
@@ -21,12 +28,13 @@
   "labels": [
     "blocked"
   ],
-  "position": "b1A",
-  "provenance": "ai-proposed",
-  "title": "Add syntax highlighting for fenced code blocks in overlay cards and banners",
+  "position": "YzQ",
+  "provenance": "endorsed",
+  "title": "Highlight fenced code blocks in Rust core Markdown across overlays, banners, and conversations",
   "type": "enhancement",
-  "updated_at_millis": 1797707020683,
+  "updated_at_millis": 1797708255269,
   "history": [
-    {"field":"column","value":"ideas","at":1797707020433}
+    {"field":"column","value":"ideas","at":1797707020433},
+    {"field":"column","value":"backlog-hi","at":1797708255076}
   ]
 }
