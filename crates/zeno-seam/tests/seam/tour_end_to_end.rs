@@ -12,14 +12,16 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 use zeno::proto::{
-    CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays, OpenWindow, OverlayCardView,
-    OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect,
-    OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged, Request, Response,
-    RunAction, SearchOmniBar, Startup, WindowFocus, event, omni_bar_item, overlay_response,
-    request, response,
+    CenteredFloat, CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays, OpenWindow,
+    OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented,
+    OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged,
+    PickBannerAnswer, PressNumberedChord, ReplyToBanner, Request, Response, RunAction,
+    SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus, event, markdown_block,
+    omni_bar_item, overlay_response, program_status, request, response, set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
+use zeno_harness::requests::until_text;
 use zeno_harness::{Daemon, PATIENCE, until};
 
 use crate::workspace::{answer, in_window, quiet_session, until_open_window, until_workspace};
@@ -81,7 +83,7 @@ impl Drop for SocketLink {
 }
 
 #[test]
-fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
+fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
     open_first_window(&daemon);
@@ -109,8 +111,54 @@ fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
     assert_eq!(target.pane_id, pane, "{target:?}");
     show(&practice, &split);
 
-    assert_made(&gesture(&practice, "i1", &pane));
-    until_cards(&practice, |cards| has(cards, "2/10  Find panes in the sidebar"));
+    let made = gesture(
+        &practice,
+        "i1",
+        request::Payload::SplitPane(SplitPane {
+            side: "right".into(),
+            take_focus: true,
+            ..Default::default()
+        }),
+    );
+    let Some(response::Payload::Made(second)) = made.payload else {
+        panic!("the split answered {made:?}");
+    };
+    assert_ne!(second.pane_id, pane);
+    assert!(!second.callsign.is_empty());
+    let find = until_cards(&practice, |cards| has(cards, "2/10  Find panes in the sidebar"));
+    let body = &card(&find, "2/10  Find panes in the sidebar").content.as_ref().unwrap().body;
+    assert!(
+        body.iter().any(|block| matches!(&block.kind,
+            Some(markdown_block::Kind::Paragraph(p))
+                if p.runs.iter().any(|run| run.code && run.text == second.callsign))),
+        "the card did not name the new pane: {body:?}"
+    );
+    show(&practice, &find);
+    assert_ok(&gesture(
+        &practice,
+        "i2",
+        request::Payload::PressNumberedChord(PressNumberedChord { press: 1 }),
+    ));
+    let zoom = until_cards(&practice, |cards| has(cards, "3/10  Zoom one pane"));
+    assert_eq!(keyboard_in(&practice).as_deref(), Some(pane.as_str()));
+    show(&practice, &zoom);
+
+    let toggle = || {
+        request::Payload::RunAction(RunAction {
+            action: "core.zoom".into(),
+            ..RunAction::default()
+        })
+    };
+    assert_ok(&gesture(&practice, "i3", toggle()));
+    let generation = card(&zoom, "3/10  Zoom one pane").generation;
+    let unzoom = until_cards(&practice, |cards| {
+        cards
+            .iter()
+            .any(|card| title(card) == "3/10  Zoom one pane" && card.generation != generation)
+    });
+    show(&practice, &unzoom);
+    assert_ok(&gesture(&practice, "i4", toggle()));
+    until_cards(&practice, |cards| has(cards, "4/10  Omni bar and floating panes"));
 
     // Closing the practice window pauses the tour, which lets its card go: Toggle Tour Spotlight
     // has a card to change only while the tour shows one.
@@ -139,17 +187,23 @@ fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
         last_changed(&practice)
     );
 
-    // The pause kept the tour's progress: resuming picks up at the step the split reached.
+    // The pause kept the tour's progress.
     let resumed = run_in(&practice, "tour.resume");
     assert!(matches!(resumed.payload, Some(response::Payload::Ok(_))), "{resumed:?}");
-    until_cards(&practice, |cards| has(cards, "2/10  Find panes in the sidebar"));
+    until_cards(&practice, |cards| has(cards, "4/10  Omni bar and floating panes"));
 }
 
 #[test]
-fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_cleanly() {
+fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let _turn = quiet_session();
-    let daemon = Daemon::start_built();
-    open_first_window(&daemon);
+    let daemon = Daemon::start_with_home(&|home| {
+        std::fs::write(
+            home.join(".zshrc"),
+            "echo 'profile startup marker'\nPS1='demo shell prompt> '\n",
+        )
+        .unwrap();
+    });
+    open_first_window_with_config(&daemon, "[shell]\ncommand = \"/bin/zsh\"\n");
 
     let started = run_in("window-1", "tour.start");
     assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
@@ -158,7 +212,7 @@ fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_clea
         state_path: arrangement(&daemon, &practice),
         ..OpenWindow::default()
     }))));
-    until_some("the practice window to show a pane", || keyboard_in(&practice));
+    let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
     bring_forward(&practice);
 
     let mut shown = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
@@ -169,7 +223,6 @@ fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_clea
         "2/10  Find panes in the sidebar",
         "3/10  Zoom one pane",
         "4/10  Omni bar and floating panes",
-        "5/10  Watch agents at a glance",
     ] {
         show(&practice, &shown);
         assert_ok(&press(&practice, &shown, card(&shown, &pressing), button));
@@ -177,6 +230,17 @@ fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_clea
         pressing = next.to_string();
         button = "skip";
     }
+    show(&practice, &shown);
+    assert_ok(&gesture(
+        &practice,
+        "float",
+        request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: pane,
+            daemon_id: "local".into(),
+            change: Some(set_floating_pane::Change::Float(CenteredFloat {})),
+            ..Default::default()
+        }),
+    ));
 
     // The demo agent's pane is made by the daemon, which ends the intent with its callsign, and
     // the card stops saying it is starting.
@@ -186,19 +250,102 @@ fn the_tours_second_act_starts_its_demo_agent_on_the_real_daemon_and_pauses_clea
                 && card.content.as_ref().is_some_and(|content| content.status.is_empty())
         })
     });
-    let status = card(&ready, "5/10  Watch agents at a glance");
-    assert!(
-        status.content.as_ref().is_some_and(|content| content.actions.len() == 4),
-        "{status:?}"
-    );
-    assert!(
-        daemon.root().join("home/.zeno/tour/agent.sh").exists(),
-        "the demo agent's script was not written under the daemon's home"
-    );
-
+    let agent = ready.targets.first().expect("the card is on the demo agent's row").pane_id.clone();
+    let mut control = daemon.connect();
+    let screen = until_text(&mut control, &agent, "demo-agent (offline");
+    assert!(!screen.contains("profile startup marker"), "{screen}");
+    assert!(!screen.contains("demo shell prompt>"), "{screen}");
+    wait_for_demo_state(&agent, program_status::State::Idle);
+    wait_for_demo_state(&agent, program_status::State::Working);
+    wait_for_demo_state(&agent, program_status::State::Done);
     show(&practice, &ready);
-    assert_ok(&press(&practice, &ready, status, "pause"));
+    assert_ok(&press(
+        &practice,
+        &ready,
+        card(&ready, "5/10  Watch agents at a glance"),
+        "continue",
+    ));
+    let helper = until_cards(&practice, |cards| has(cards, "6/10  Helpers and agent messaging"));
+    show(&practice, &helper);
+    assert_ok(&press(
+        &practice,
+        &helper,
+        card(&helper, "6/10  Helpers and agent messaging"),
+        "continue",
+    ));
+    let canvas = until_cards(&practice, |cards| has(cards, "7/10  Interactive canvases"));
+    let canvas = canvas.targets.first().expect("the card is on the canvas header").pane_id.clone();
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::RunAction(RunAction {
+            action: "tour.canvas_reply".into(),
+            args_json: r#"{ "ttl_hours": 10 }"#.into(),
+            pane: canvas,
+            daemon_id: "local".into(),
+            ..Default::default()
+        }),
+    )));
+    until_cards(&practice, |cards| has(cards, "8/10  Answer from anywhere"));
+    until_text(&mut control, &agent, "Asked @human");
+    wait_for_demo_state(&agent, program_status::State::Blocked);
+
+    let banner = until_some("the tour's banner with three answers", || {
+        events().into_iter().rev().find_map(|event| {
+            let Some(event::Payload::BannersChanged(changed)) = event.payload else { return None };
+            changed
+                .shown
+                .into_iter()
+                .find(|banner| banner.answers == ["Approve", "Keep 24h", "Ask later"])
+        })
+    });
+    assert!(banner.replyable, "{banner:?}");
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::PickBannerAnswer(PickBannerAnswer {
+            daemon_id: banner.daemon_id.clone(),
+            group: banner.group.clone(),
+            seq: banner.seq,
+            answer: Some(0),
+        }),
+    )));
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::ReplyToBanner(ReplyToBanner {
+            daemon_id: banner.daemon_id,
+            group: banner.group,
+            seq: banner.seq,
+            body: String::new(),
+        }),
+    )));
+    until_text(&mut control, &agent, "TTL set to 10h");
+    let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
+    show(&practice, &programmable);
+    assert_ok(&press(
+        &practice,
+        &programmable,
+        card(&programmable, "9/10  Built to be programmable"),
+        "pause",
+    ));
     until_cards(&practice, <[OverlayCardView]>::is_empty);
+}
+
+fn wait_for_demo_state(agent: &str, expected: program_status::State) {
+    until(
+        &format!("the demo agent to display {}", expected.as_str_name()),
+        || {
+            events().iter().any(|event| {
+                matches!(&event.payload, Some(event::Payload::PaneStateChanged(state))
+                if state.pane_id == agent
+                    && state.program_status.as_ref().is_some_and(|status| {
+                        status.display_id.as_deref() == Some("tour/demo")
+                            && status.records.iter().any(|record| {
+                                record.id == "tour/demo" && record.state() == expected
+                            })
+                    }))
+            })
+        },
+        String::new,
+    );
 }
 
 // --- the window and its daemon --------------------------------------------------------------
@@ -224,6 +371,10 @@ fn arrangement(daemon: &Daemon, window: &str) -> String {
 /// `window-1` on the daemon's first tab, once the daemon holds it, has taken the app's plugin
 /// push and serves the app the overlay stream it will keep.
 fn open_first_window(daemon: &Daemon) {
+    open_first_window_with_config(daemon, "");
+}
+
+fn open_first_window_with_config(daemon: &Daemon, extra: &str) {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     zeno::ffi::zeno_set_event_callback(Some(note));
     let mut log = daemon.connect();
@@ -235,7 +386,7 @@ fn open_first_window(daemon: &Daemon) {
     }));
     assert_eq!(followed.outcome(), daemon_proto::Outcome::Done);
     assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
-        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        config_path: daemon.zeno_config_with(extra).to_string_lossy().into_owned(),
         state_path: arrangement(daemon, "window-1"),
         tab_holders_path: daemon.root().join("holding/tabs.toml").to_string_lossy().into_owned(),
         ..Startup::default()
@@ -423,25 +574,9 @@ fn press(
     respond(window, changed, card, overlay_response::Response::Button(button.into()))
 }
 
-/// Split Right on `pane`, as a person's keystroke sends it.
-fn gesture(window: &str, invocation: &str, pane: &str) -> Response {
-    let mut asked = in_window(
-        window,
-        request::Payload::RunAction(RunAction {
-            action: "core.split_right".into(),
-            pane: pane.into(),
-            daemon_id: "local".into(),
-            ..RunAction::default()
-        }),
-    );
+fn gesture(window: &str, invocation: &str, payload: request::Payload) -> Response {
+    let mut asked = in_window(window, payload);
     asked.invocation =
         Some(HumanInvocation { id: invocation.into(), input: HumanInput::Keyboard.into() });
     answer(&asked)
-}
-
-fn assert_made(response: &Response) {
-    assert!(
-        matches!(response.payload, Some(response::Payload::Made(_) | response::Payload::Ok(_))),
-        "the split answered {response:?}"
-    );
 }
