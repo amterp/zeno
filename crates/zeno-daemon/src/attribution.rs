@@ -146,7 +146,7 @@ pub(crate) fn peer_is_native_window(stream: &UnixStream) -> bool {
     let Some(window) = window else { return false };
 
     let mut token = [0; 8];
-    let token_bytes = size_of_val(&token) as libc::socklen_t;
+    let Ok(token_bytes) = libc::socklen_t::try_from(size_of_val(&token)) else { return false };
     let mut size_bytes = token_bytes;
     // SAFETY: the token and length are writable and the socket remains open while borrowed.
     let read = unsafe {
@@ -162,10 +162,10 @@ pub(crate) fn peer_is_native_window(stream: &UnixStream) -> bool {
         return false;
     }
     let mut path = [0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let Ok(path_bytes) = u32::try_from(path.len()) else { return false };
     // SAFETY: the token has the audit_token_t layout, and the path is writable for its length.
-    let read = unsafe {
-        proc_pidpath_audittoken(&raw mut token, path.as_mut_ptr().cast(), path.len() as u32)
-    };
+    let read =
+        unsafe { proc_pidpath_audittoken(&raw mut token, path.as_mut_ptr().cast(), path_bytes) };
     read > 0
         && CStr::from_bytes_until_nul(&path)
             .is_ok_and(|path| Path::new(OsStr::from_bytes(path.to_bytes())) == window)
