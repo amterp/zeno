@@ -1991,7 +1991,7 @@ end)
 
 Use `at.role = "window"` or `"pane"` with `at.position` to put a card inside its container.
 Use a pane, sidebar, tab or window control role with `at.side` to attach a card beside it. With
-`at.side = "auto"`, a card attached to a pane header uses space outside the pane's body when
+`at.side = "auto"`, a card attached to a pane or its header uses space outside the pane's body when
 there is room. A pane target takes its daemon and pane ID or callsign. A remote daemon accepts
 only its own pane and row targets. `ttl_ms` sets an expiry. Card bodies take either `text` or
 `markdown` and can carry up to two immediate `actions`. A card can also ask: `choices` offers up to six answers,

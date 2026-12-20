@@ -147,6 +147,18 @@ fn a_header_card_can_cover_content_when_the_target_fills_the_window() {
 }
 
 #[test]
+fn an_automatic_body_card_can_stay_outside_a_partly_covered_pane() {
+    let body = Rect::new(600.0, 0.0, 400.0, 800.0);
+    let mut pane = target("pane.body:local/pane", Rect::new(600.0, 0.0, 400.0, 80.0));
+    pane.visibility = Visibility::Clipped;
+    pane.pane_body_rect = Some(body);
+    let measured = geometry(vec![pane], &[("tour", 300.0, 170.0)]);
+    let layout = place(&measured, &[beside("tour", "pane.body:local/pane", Side::Auto)]);
+    assert!(!rect(&layout, "tour").overlaps(&body));
+    assert_eq!(placement(&layout, "tour").side, Some(Side::Left));
+}
+
+#[test]
 fn a_tie_goes_to_the_side_the_card_took_last() {
     let middle = Rect::new(450.0, 390.0, 100.0, 20.0);
     let mut placer = Placer::default();

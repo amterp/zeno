@@ -48,10 +48,14 @@ enum OverlayGeometry {
       clipped =
         root.convert(local.intersection(view.visibleRect), from: view).standardized
         .intersection(root.bounds).nonEmpty
-      if let paneBody, !paneBody.isHiddenOrHasHiddenAncestor {
-        paneBodyRect =
-          root.convert(paneBody.visibleRect, from: paneBody).standardized
-          .intersection(root.bounds).nonEmpty
+      if let paneBody {
+        if paneBody === view && part == nil {
+          paneBodyRect = clipped
+        } else if !paneBody.isHiddenOrHasHiddenAncestor {
+          paneBodyRect =
+            root.convert(paneBody.visibleRect, from: paneBody).standardized
+            .intersection(root.bounds).nonEmpty
+        }
       }
     }
     guard let clipped else {
