@@ -347,7 +347,40 @@ t.case("Restart from the finish removes the badge and starts again in the same w
   t.eq(t.overlays()[1].spec.window, "window-2")
 end)
 
-t.case("Close practice window closes the practice tab and leaves tabs moved into the window", function()
+t.case("Close practice window waits before closing the practice tabs", function()
+  at_act_two()
+  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+    t.overlay_action("guide", button)
+  end
+  t.intents()
+  local finish = t.overlays()[1].spec.card
+  t.eq(finish.actions[1].label, "Close practice window")
+  has(finish.body.markdown, "Needs You")
+  t.overlay_action("guide", "close_window")
+  local closing = t.expect_intent { intent = "window.close", window = "window-2" }
+  t.expect_no_intent()
+  t.window_closed("window-2")
+  t.finish(closing, "done")
+  t.eq(t.expect_intent { intent = "tab.close" }.tab, "tab-practice")
+  t.eq(#t.overlays(), 0)
+end)
+
+t.case("a refused window close offers to close only the practice tabs", function()
+  at_act_two()
+  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+    t.overlay_action("guide", button)
+  end
+  t.intents()
+  t.overlay_action("guide", "close_window")
+  local closing = t.expect_intent { intent = "window.close", window = "window-2" }
+  t.finish(closing, "refused", { reason = "cannot" })
+  local finish = t.overlays()[1].spec.card
+  t.eq(finish.actions[1].label, "Close practice tabs")
+  has(finish.status, "Could not close the practice window")
+  t.expect_no_intent()
+end)
+
+t.case("Close practice tabs leaves tabs moved into the window", function()
   at_act_two()
   -- Two tabs moved into the practice window from elsewhere, which hold the person's own work.
   t.workspace {
@@ -361,7 +394,8 @@ t.case("Close practice window closes the practice tab and leaves tabs moved into
     t.overlay_action("guide", button)
   end
   t.intents()
-  t.overlay_action("guide", "close_window")
+  t.eq(t.overlays()[1].spec.card.actions[1].label, "Close practice tabs")
+  t.overlay_action("guide", "close_tabs")
   t.eq(#t.overlays(), 0)
   local closed = {}
   for _, intent in ipairs(t.intents()) do
