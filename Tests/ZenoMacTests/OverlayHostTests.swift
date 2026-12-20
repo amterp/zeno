@@ -131,7 +131,7 @@ struct OverlayHostTests {
   }
 
   @Test("only live chrome cards with automatic placement need room beside the picker")
-  func chromeCardFootprint() throws {
+  func chromeCardFootprint() async throws {
     let fixture = Fixture()
     var auto = card("auto", target: "chrome")
     auto.beside.side = .auto
@@ -147,8 +147,17 @@ struct OverlayHostTests {
       fixture.host.windowChromeCardFootprint
         == CGSize(
           width: size.width + 8, height: size.height + 8))
+    func drainLayoutRequests() async {
+      await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        RunLoop.main.perform(inModes: [.common]) { done.resume() }
+      }
+    }
+    await drainLayoutRequests()
+    let beforeDismiss = fixture.host.passes
     fixture.host.pressDismiss("auto")
     #expect(fixture.host.windowChromeCardFootprint == .zero)
+    await drainLayoutRequests()
+    #expect(fixture.host.passes == beforeDismiss + 1)
   }
 
   /// The core's answer to `request`, placing every card it lists the same way.
