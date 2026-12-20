@@ -190,7 +190,7 @@ impl Pane {
         );
     }
 
-    fn clears_context(&mut self) -> zeno_harness::Asked {
+    fn clears_context(&mut self) -> Asked {
         let mut report = proto::pane_request::Report {
             pane: "p1".to_string(),
             harness: "claude".to_string(),

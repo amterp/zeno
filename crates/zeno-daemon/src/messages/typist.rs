@@ -221,9 +221,8 @@ fn second_looks<L: Line>(
     let mut over: HashSet<String> = typing.keys().cloned().collect();
     let mut ended = Vec::new();
     typing.retain(|pane, typed| {
-        // Gone with its agent, or seen through some other way. A line wanted again meanwhile
-        // still has this one seen through first, since it may sit unsent in the prompt, where the
-        // next would wait on it for good.
+        // An earlier line can still sit unsent in the prompt. Finish it before typing another
+        // unless its kind has withdrawn it, as a rename does when its context ends.
         let Some(seen) = panes.get(pane) else { return false };
         if !L::still_wanted(seen, &typed.what) {
             return false;
