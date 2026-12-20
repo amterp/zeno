@@ -432,14 +432,20 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
-        let SentFrom { sender, left_by } = match attribute(peer, request.service.as_mut(), shared) {
-            Ok(from) => from,
-            Err(reply) => {
-                let session = locked();
-                answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
-                continue;
-            }
-        };
+        let SentFrom { sender, left_by } =
+            match attribute(&stream, peer, request.service.as_mut(), shared) {
+                Ok(from) => from,
+                Err(reply) => {
+                    let session = locked();
+                    answer(
+                        &session,
+                        &outbox,
+                        reply,
+                        Answered::after(request.id, name, received, lock),
+                    );
+                    continue;
+                }
+            };
         let peer_ancestors = if has_token(request.service.as_ref()) {
             peer.map(attribution::ancestors).unwrap_or_default()
         } else {
@@ -968,6 +974,7 @@ struct SentFrom {
 /// Both the walk and the caller's wake socket need the manifests, so it waits briefly for a starting
 /// daemon's: a hook can report the moment a restarted daemon listens.
 fn attribute(
+    stream: &UnixStream,
     peer: Option<u32>,
     service: Option<&mut Service>,
     shared: &Shared,
@@ -993,6 +1000,11 @@ fn attribute(
             }
         };
     };
+    if matches!(service, Service::Msg(message) if message.caller.is_none())
+        && attribution::peer_is_native_window(stream)
+    {
+        return Ok(SentFrom::default());
+    }
     let unfound = match service {
         Service::Msg(message) => messages::choose_wake_socket(shared, &manifests, message),
         _ => None,

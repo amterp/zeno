@@ -164,6 +164,16 @@ fn shell_only(request: &Request) -> Option<&'static str> {
             "overlay reports come from the window that draws them. A program answers an \
              overlay with `zeno ui respond`",
         ),
+        request::Payload::ReplyToBanner(_)
+        | request::Payload::PickBannerAnswer(_)
+        | request::Payload::PostFromConversation(_)
+        | request::Payload::PickConversationAnswer(_)
+        | request::Payload::SaveDraft(_)
+        | request::Payload::LeaveGroup(_)
+        | request::Payload::DeleteGroup(_)
+        | request::Payload::PauseGroup(_) => Some(
+            "only the window acts as the person in a conversation. Use `zeno msg` from a program",
+        ),
         _ => None,
     }
 }

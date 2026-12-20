@@ -111,6 +111,71 @@ impl Server {
     }
 }
 
+/// Whether the socket was opened by the native window from this daemon's install.
+#[cfg(target_os = "macos")]
+pub(crate) fn peer_is_native_window(stream: &UnixStream) -> bool {
+    use std::ffi::{CStr, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    // libproc uses the PID and its version in the audit token together, so a recycled PID
+    // or a process that exec'd after connecting cannot authenticate as the new executable.
+    unsafe extern "C" {
+        fn proc_pidpath_audittoken(
+            token: *mut [libc::c_uint; 8],
+            buffer: *mut libc::c_void,
+            size_bytes: u32,
+        ) -> libc::c_int;
+    }
+
+    let Ok(daemon) = std::env::current_exe().and_then(|path| path.canonicalize()) else {
+        return false;
+    };
+    let Some(directory) = daemon.parent() else { return false };
+    let bundled = Path::new("Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon");
+    let window = if daemon.ends_with(bundled) {
+        directory.ancestors().nth(4).map(|contents| contents.join("MacOS/zeno"))
+    } else {
+        let swift_pm = directory
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(OsStr::to_str)
+            .is_some_and(|target| target.ends_with("-apple-macosx"));
+        swift_pm.then(|| directory.join("zeno"))
+    };
+    let Some(window) = window else { return false };
+
+    let mut token = [0; 8];
+    let token_bytes = size_of_val(&token) as libc::socklen_t;
+    let mut size_bytes = token_bytes;
+    // SAFETY: the token and length are writable and the socket remains open while borrowed.
+    let read = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERTOKEN,
+            (&raw mut token).cast(),
+            &raw mut size_bytes,
+        )
+    };
+    if read != 0 || size_bytes != token_bytes {
+        return false;
+    }
+    let mut path = [0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the token has the audit_token_t layout, and the path is writable for its length.
+    let read = unsafe {
+        proc_pidpath_audittoken(&raw mut token, path.as_mut_ptr().cast(), path.len() as u32)
+    };
+    read > 0
+        && CStr::from_bytes_until_nul(&path)
+            .is_ok_and(|path| Path::new(OsStr::from_bytes(path.to_bytes())) == window)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn peer_is_native_window(_: &UnixStream) -> bool {
+    false
+}
+
 /// The process on the other end of a connection, when the OS will say.
 pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     let fd = stream.as_raw_fd();

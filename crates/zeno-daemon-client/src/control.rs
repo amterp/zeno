@@ -707,13 +707,9 @@ impl Control {
         }))
     }
 
-    /// Asks the daemon's messaging something as the human, as their own shell would.
+    /// Sends a messaging request from the native window as the human.
     pub fn as_human(&self, request: proto::msg_request::Request) -> Pending {
-        self.ask(Service::Msg(proto::MsgRequest {
-            // Carrying nothing that names an agent, which is who the human is.
-            caller: Some(proto::msg_request::Caller::default()),
-            request: Some(request),
-        }))
+        self.ask(Service::Msg(proto::MsgRequest { caller: None, request: Some(request) }))
     }
 
     pub fn send_manifests(&self, engine: u32, manifests: Vec<proto::Manifest>) -> Pending {
