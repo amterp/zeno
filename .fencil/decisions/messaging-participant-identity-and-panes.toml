@@ -22,3 +22,35 @@ Letting callers auto-register and allowing posts to unjoined terminal panes lets
   date = 2026-09-28
   source = "docs/mip/0004-agent-messaging.md"
   note = "MIP-4 sections 3 and 14 define auto-registration, live-name protection, resuming gone participants, and addressing unjoined terminal panes."
+
+[[revisions]]
+id = "4jpewa3k"
+base = "3sx09yk8"
+date = 2026-12-20
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Verbs that act as a participant register an unnamed caller automatically. Attribution follows
+agent-requests-naming-nobody and human-posts-from-agent-panes. `--as NAME` selects the participant
+for one command and never gives it the caller's pane or wake socket. `join --name NAME` gives a
+live session a name or changes the name it already holds. A caller with a session address cannot
+take over a live participant's name. An explicit join under a gone participant's name takes over
+its group memberships and cursors. Agents can address an open terminal pane before it joins.
+Canvas panes cannot receive messages. `zeno msg post` delivers messages and `zeno pane send` types
+into a terminal.
+'''
+why = '''
+Automatic registration lets an agent message a newly opened pane without a setup exchange.
+Protecting live names keeps another session from directing their wakes elsewhere. Keeping `--as`
+to one command lets a script post under a name while its agent keeps receiving its own messages.
+An explicit join can take over the old cursors so a resumed session can pick up where it left off.
+'''
+change = "Make --as one-shot and leave session binding to join --name."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-12-19
+  source = ".kan/boards/main/cards/a_3JNbhqCGv.json"
+  note = "The card records the approval of Option A, which makes --as one-shot and keeps join --name as the binding operation."

@@ -1234,9 +1234,8 @@ pub(crate) fn from_nested(pane: &str, own: &str, nearest: &crate::attribution::N
 /// acts as the pane speaks for the pane's agent and carries the pane alone: the nested session's
 /// own wake socket would replace the pane's participant's, and a wake sent there ends with the nested
 /// session. One that names another participant, with `--as` or `join --name`, is the nested
-/// session's own and carries its wake socket without the pane, which would otherwise move to that name;
-/// and so is any request once that wake socket is `its_own` participant's, a session that joined under a
-/// name of its own.
+/// session's own and carries its wake socket without claiming the pane. The same holds once
+/// that wake socket is `its_own` participant's, a session that joined under a name of its own.
 pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto::MsgRequest {
     let joins_as = matches!(&request.request, Some(Asked::Join(join)) if join.name.is_some());
     if let Some(caller) = request.caller.as_mut() {
@@ -2112,7 +2111,11 @@ fn joined_by(
     match route {
         Err(refusal) => Err(refused("", &refusal)),
         Ok(Route::Away(away)) => {
-            let (settle, holding) = peer::call_away_as(shared, &away, caller);
+            let (settle, holding) = if name.is_some() {
+                peer::call_away_as(shared, &away, caller)
+            } else {
+                peer::call_away(shared, &away)
+            };
             ring(shared, holding);
             match settle.result {
                 Ok(Settled::Joined(joined)) => Ok(joined),

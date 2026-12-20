@@ -1188,7 +1188,7 @@ fn attend(window: &mut Control) -> proto::Snapshot {
 }
 
 #[test]
-fn a_named_read_that_moves_a_human_groups_member_invalidates_who_once() {
+fn a_join_that_moves_a_human_groups_member_invalidates_who_once() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -1221,7 +1221,8 @@ fn a_named_read_that_moves_a_human_groups_member_invalidates_who_once() {
             .filter(|event| matches!(event.event, Some(proto::event::Event::MessagingChanged(_))))
             .count()
     };
-    let moved = expect(&mut control, read(&caller("p2")), DONE);
+    let rejoin = Asked::Join(msg_request::Join { name: Some("partner".into()), group: None });
+    let moved = expect(&mut control, msg(&caller("p2"), rejoin), DONE);
     assert_eq!(changed(&moved), 1);
     let unchanged = expect(&mut control, read(&caller("p2")), DONE);
     assert_eq!(changed(&unchanged), 0);
@@ -1294,7 +1295,7 @@ fn membership_changes_in_a_read_group_each_invalidate_once() {
 }
 
 #[test]
-fn a_wait_that_moves_a_member_invalidates_before_it_is_answered() {
+fn a_wait_as_a_named_member_does_not_move_it() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -1319,19 +1320,16 @@ fn a_wait_that_moves_a_member_invalidates_before_it_is_answered() {
         },
         || "the first agent is still running".to_string(),
     );
-    let mut window = daemon.connect();
-    attend(&mut window);
-    let mut waiter = daemon.connect();
-    waiter.send(msg(
-        &caller("p2"),
-        Asked::Wait(msg_request::Wait { group: Some("g".into()), timeout_ms: None }),
-    ));
-    loop {
-        if matches!(window.next_event().event, Some(proto::event::Event::MessagingChanged(_))) {
-            break;
-        }
-    }
-    assert!(waiter.next_message(std::time::Duration::from_millis(100)).is_none());
+    attend(&mut control);
+    let wait = Asked::Wait(msg_request::Wait { group: Some("g".into()), timeout_ms: Some(1) });
+    let asked = expect(&mut control, msg(&caller("p2"), wait), proto::Outcome::Refused);
+    assert_eq!(msg_answer(&asked).refusal, "timed_out");
+    assert!(
+        !asked
+            .events
+            .iter()
+            .any(|event| matches!(event.event, Some(proto::event::Event::MessagingChanged(_))))
+    );
 }
 
 /// A window attending the daemon hears of each message that wakes the human, once, and of

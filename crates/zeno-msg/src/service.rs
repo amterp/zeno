@@ -3517,8 +3517,7 @@ impl<S: Store> Messaging<S> {
 
     /// The name the caller asks to act as, unless that names its own pane by id or callsign and
     /// no participant is called it: the agent in a pane is already that pane's participant,
-    /// whatever it joined under, so acting as the pane is acting as itself. Made a participant of
-    /// its own, the name would take the pane's addresses off the agent that holds them.
+    /// whatever it joined under, so acting as the pane is acting as itself.
     pub fn as_name_of(&self, caller: &Caller, presence: &dyn Presence) -> Option<String> {
         let name = caller.as_name.as_ref()?;
         let own = caller
@@ -3528,11 +3527,9 @@ impl<S: Store> Messaging<S> {
         (!own || self.participants.contains_key(name)).then(|| name.clone())
     }
 
-    /// Refuses to make the caller `name` while `name` is a live participant in another
-    /// session: `join --name` and `--as` alike (MIP-4, section 3; Fencil:
-    /// messaging-participant-identity-and-panes). The caller's addresses would
-    /// replace the live one's, and it would never be woken again. A caller carrying no address,
-    /// such as a script, moves nothing, so it may act as anyone.
+    /// Protects a live participant's name from another session, for `join --name` and `--as`
+    /// alike (Fencil: messaging-participant-identity-and-panes). Joining could replace the live
+    /// session's addresses. A script carrying no address may act as an existing participant.
     ///
     /// In the participant's own pane, its pane's agent is the caller, which says nothing about
     /// whether the session that joined from there still runs: a session restarted in a pane
@@ -3671,20 +3668,28 @@ impl<S: Store> Messaging<S> {
         if let Some(name) = &caller.elsewhere {
             return Err(Refusal::NotAParticipant { name: Some(name.clone()) });
         }
+        let explicitly_named = caller.as_name.is_some();
         let caller = &self.addressed(caller, presence);
         let check_joining = |service: &Self, name: &str| match joining {
             Some(group) => service.may_join_new(group, name),
             None => Ok(()),
         };
-        if let Some(name) = &caller.as_name {
-            check_participant(name)?;
-            if name == HUMAN {
-                self.human_here(presence)?;
-            }
-            self.may_become(name, caller, presence)?;
-            check_joining(self, name)?;
-            self.adopt(name, caller);
-            return Ok((name.clone(), false));
+        if explicitly_named {
+            let name = if let Some(name) = &caller.as_name {
+                check_participant(name)?;
+                if name == HUMAN {
+                    self.human_here(presence)?;
+                }
+                self.may_become(name, caller, presence)?;
+                name.clone()
+            } else {
+                self.lookup(caller)
+                    .or_else(|| caller.pane.clone())
+                    .expect("an explicit name resolves to no override only for its own pane")
+            };
+            check_joining(self, &name)?;
+            self.participants.entry(name.clone()).or_insert_with(|| Participant::named(&name));
+            return Ok((name, false));
         }
         if let Some(name) = self.lookup(caller) {
             check_joining(self, &name)?;

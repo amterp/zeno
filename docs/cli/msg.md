@@ -33,7 +33,8 @@ pane and share groups, even with the app closed.
 
 Every verb works out who is asking, in this order:
 
-- `--as NAME`, on any verb.
+- `--as NAME` acts as that participant for this command. The caller keeps its pane and wake
+  socket under its own identity. Use `join --name NAME` to bind or rename a live session.
 - The session it runs in, from the variable its harness's adapter declares its wake socket in, which
   the harness sets in every command a session runs: `$CLAUDE_CODE_MESSAGING_SOCKET` for Claude
   Code (`zeno docs harnesses`). A session started inside another's can have both sessions'
@@ -64,8 +65,7 @@ been taken as yours is refused: a script that outlives its pane does not post as
 request that says who it is from still goes through: `--as NAME`, `join --name NAME`, or a session
 with a wake socket of its own.
 
-`--as @human` acts as the human for that command. The agent keeps its pane and wake socket, so later
-commands without `--as` still act as the agent. A post made this way by an agent, in its pane or
+`--as @human` acts as the human for that command. A post made this way by an agent, in its pane or
 in a session with a wake socket of its own, is marked with it: `zeno msg read` shows its author
 as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Zeno never
 types it into another agent's prompt as the person's answer. A post as `@human` from under an
@@ -96,9 +96,9 @@ names those groups so you can leave the ones you are done with:
     taking part as director, taken over from a session that had gone, with its place in
     alpha+director, demo-council; `zeno msg leave --group <group>` leaves one you are done with
 
-A join that leaves you in groups besides the one it joined says so too, `; also in review`. A
-session may not become one that is still running, with `join --name` or with `--as`; a shell or a
-script, which has no session of its own to move, may act `--as` anyone. A session restarted in a
+A join that leaves you in groups besides the one it joined says so too, `; also in review`.
+Both `join --name` and `--as` protect the name of a session still running elsewhere. A shell or
+script with no session address may act `--as` an existing participant. A session restarted in a
 pane takes back the name the session before it held there. The pane's agent is the new session
 now, so the old one keeps the name only while its own wake socket still answers, as when one agent is
 started inside another in the same pane. Nor may a session take a new name that is
