@@ -157,6 +157,35 @@ struct DisplaysTests {
     #expect(Displays.current == [laptop, desk])
   }
 
+  @Test("a geometry burst reports only the final set of displays")
+  func changingGeometryReportsAfterItSettles() async {
+    let recorder = recorder()
+    Displays.take([laptop], at: nil)
+    defer { Displays.take([], at: nil) }
+    let mark = recorder.requests.count
+    let tall = Display(
+      id: "tall", name: "Tall", frame: NSRect(x: 1512, y: 0, width: 1080, height: 1920),
+      visibleFrame: NSRect(x: 1512, y: 0, width: 1080, height: 1895), scale: 1, primary: false)
+    let wide = Display(
+      id: "wide", name: "Wide", frame: NSRect(x: 2592, y: 0, width: 1920, height: 1080),
+      visibleFrame: NSRect(x: 2592, y: 0, width: 1920, height: 1055), scale: 1, primary: false)
+    let docked = [laptop, desk, tall, wide]
+    func reports() -> [Zeno_ReportDisplays] {
+      recorder.sent(since: mark) {
+        if case .reportDisplays = $0.payload { true } else { false }
+      }.map(\.reportDisplays)
+    }
+
+    for count in 2...docked.count {
+      let connected = Array(docked.prefix(count))
+      Displays.take(connected, at: Date())
+      #expect(Displays.current == connected)
+    }
+    #expect(reports().isEmpty)
+    await until("the docked displays to be reported") { !reports().isEmpty }
+    #expect(reports() == [Core.reportDisplaysRequest(docked).reportDisplays])
+  }
+
   @Test("a 120 Hz work-area burst does not report every tick or mark moves as system moves")
   func aWorkAreaBurstDoesNotRearrangeWindows() async {
     let recorder = recorder()

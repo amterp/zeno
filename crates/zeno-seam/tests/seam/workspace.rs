@@ -917,17 +917,16 @@ fn a_tab_moved_between_windows_is_never_out_of_both_at_the_daemon() {
     assert_eq!(dropped, 0, "the daemon held the tab in no window while it moved");
 }
 
-/// A window whose display is unplugged is brought onto one that is left, and goes back when
-/// the display does. The frame the daemon records for it is not touched by either move.
 #[test]
-fn a_window_follows_its_display_away_and_back_and_its_recorded_frame_stays() {
+fn unplugged_resize_keeps_the_saved_frame_and_leaves_restoration_to_the_shell() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
     one_window(&daemon, &daemon.zeno_config());
     let laptop = display("laptop", rect(0.0, 0.0, 1512.0, 982.0), true);
     let desk = display("desk", rect(1512.0, 0.0, 2560.0, 1440.0), false);
     report_displays(&[laptop.clone(), desk.clone()]);
-    let on_the_desk = rect(2000.0, 200.0, 1200.0, 800.0);
+    let on_the_desk = rect(2000.0, 100.0, 1200.0, 1200.0);
+    let recorded_frame = frame(2000.0, 100.0, 1200.0, 1200.0);
     report_frame("window-1", on_the_desk, Some("desk"));
     let mut control = daemon.connect();
     until_workspace(&mut control, "the daemon to hold the frame and both displays", |workspace| {
@@ -936,7 +935,7 @@ fn a_window_follows_its_display_away_and_back_and_its_recorded_frame_stays() {
                 .presentation
                 .as_ref()
                 .and_then(|presentation| presentation.frame)
-                == Some(frame(2000.0, 200.0, 1200.0, 800.0))
+                == Some(recorded_frame)
     });
     quiet(&mut control);
     forget_events();
@@ -948,22 +947,34 @@ fn a_window_follows_its_display_away_and_back_and_its_recorded_frame_stays() {
         fitted.x >= 0.0 && fitted.x + fitted.width <= 1512.0,
         "the window was not brought onto the display that is left: {fitted:?}"
     );
-    let settled = until_workspace(&mut control, "the daemon to hold one display", |workspace| {
+    until_workspace(&mut control, "the daemon to hold one display", |workspace| {
         workspace.displays.len() == 1
     });
-    quiet(&mut control);
-    let recorded = window(&settled, "window-1")
-        .presentation
-        .as_ref()
-        .and_then(|presentation| presentation.frame);
-    assert_eq!(recorded, Some(frame(2000.0, 200.0, 1200.0, 800.0)), "the fit was recorded");
 
+    report_frame("window-1", rect(90.0, 40.0, 1150.0, 900.0), Some("laptop"));
+    quiet(&mut control);
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(on_the_desk), full_screen: false }),
+            top_left: Some(on_the_desk),
+            display_id: Some("desk".to_string()),
+            by_system: true,
+        }),
+    )));
+    forget_events();
     report_displays(&[laptop, desk]);
+    let settled = until_workspace(&mut control, "the daemon to hold both displays", |workspace| {
+        workspace.displays.len() == 2
+    });
+    let saved = window(&settled, "window-1");
     assert_eq!(
-        frames_sent("window-1").last().and_then(|moved| moved.frame),
-        Some(on_the_desk),
-        "the window did not go back to where it was recorded"
+        saved.presentation.as_ref().and_then(|presentation| presentation.frame),
+        Some(recorded_frame),
+        "resizing on the laptop replaced the desk frame"
     );
+    assert_eq!(saved.display_id.as_deref(), Some("desk"));
+    assert!(frames_sent("window-1").is_empty(), "Zeno moved a frame the shell already restored");
 }
 
 // The session.
