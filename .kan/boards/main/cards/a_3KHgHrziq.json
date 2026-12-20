@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgIQaRz",
@@ -19,21 +19,29 @@
       "body": "0.38.0 live in a fresh 960 × 600 practice window. ⌘D made the second pane. After Skip the card called it “the second pane” instead of its callsign. In this single-tab window ⌘1 did focus the first pane. Zoom and unzoom both worked too. The cards stayed put for all three steps until Skip. Check actual focus and captured pane identities alongside step progression.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709610982
+    },
+    {
+      "id": "c_3KwEdDnrM",
+      "body": "Landed on main (5ec48a733). AppMenu now attaches keyboard invocations to native AppKit menu key equivalents so Cmd+D, Cmd+1, and zoom advance observe-based tour steps; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803644876
     }
   ],
   "created_at_millis": 1797706993613,
   "creator": "Alexander Terp",
   "description": "In the built-in Zeno Tour (`Help \u003e Start Zeno Tour`), observe-based steps do not advance when the user performs the real action:\n- Step 1/10 (`Split your workspace`, `observe = \"pane.split_right\"`, `shortcut = \"core.split_right\"`): splitting creates the second pane beside the tour pane, but the tour card stays on 1/10 and `zeno plugin logs tour` shows no progression event.\n- Step 3/10 (`Zoom one pane`, `observe = \"tab.zoomed\"`): zooming the pane also fails to advance the tour.\n\nThis points to a general `observe` / `ui.feedback` delivery failure across tour steps (e.g. subject pane mismatch, non-default keybinding, or observer registration timing on the new tour window) in `plugins/tour/init.lua` and `crates/zeno-core/src/overlay/observe.rs`.\n\nRaised from tooling feedback a_3JaLmCDoP (2026-12-19).",
   "id": "a_3KHgHrziq",
-  "position": "Zzz",
+  "position": "Yuv",
   "provenance": "agent-approved",
   "related": [
     "a_3KHgFJxSG"
   ],
   "title": "Tour observe-based steps (split, zoom) do not advance on real user actions",
   "type": "bug",
-  "updated_at_millis": 1797709610983,
+  "updated_at_millis": 1797803648127,
   "history": [
-    {"field":"column","value":"next","at":1797706993613}
+    {"field":"column","value":"next","at":1797706993613},
+    {"field":"column","value":"in-progress","at":1797797799062},
+    {"field":"column","value":"review","at":1797803648127}
   ]
 }

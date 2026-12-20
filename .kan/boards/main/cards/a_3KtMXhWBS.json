@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KtMYDcEk",
@@ -18,13 +18,19 @@
       "body": "Scope decision: keep --until-message-from ending on message delivery rather than clearing waiting while a wake is held; fixing prompt detection (a_3KVci8MEh) addresses the underlying bobcat stall.",
       "author": "Alexander Terp",
       "created_at_millis": 1797797391587
+    },
+    {
+      "id": "c_3KwEbNxWe",
+      "body": "Landed on main (5ec48a733). Doorbell keeps checking later redraws on waiting panes and retries Return under input/foreground/cap guards, reporting unsent wakes in stall notices and msg who; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803643732
     }
   ],
   "created_at_millis": 1797796799271,
   "creator": "Alexander Terp",
   "description": "On Mac Mini (Zeno 0.36.0, 2026-12-19 19:57-19:59 CST), posting `anvil+bobcat #11` to waiting Claude Code pane `bobcat` (`p2wzwy3f8j`) reported `woke: bobcat (p2wzwy3f8j, waiting)`. Two minutes later `#12` reported \"it was rung, and has neither read it nor gone to work\" (`crates/zeno-daemon/src/messages/stalls.rs:153`), while `bobcat`'s prompt held exactly the unsent `#11` wake line. A single `zeno pane send --pane bobcat --key Enter` submitted it and cleared `#11` from `zeno msg who`.\n\n`a_33UlB0ewk` (in review) added a 30 s follow-up window in `settle_left` (`doorbell.rs`), so this either fell outside that window or hit a path where `settle_left` stopped before pressing Return. Investigate why an unsent wake on a waiting Claude Code pane was not retried, and check whether stall-time inspection should detect when the prompt still holds only Zeno's own wake (with no intervening user input) and retry Return - leaving user drafts and dialogs alone.\n\nFrom tooling feedback `a_3KSAoVo8g` (its second comment's 47-minute held-wake sightings on `bobcat` are also cross-referenced on `a_3KVci8MEh`).",
   "id": "a_3KtMXhWBS",
-  "position": "Zzh",
+  "position": "Yv1",
   "provenance": "agent-approved",
   "related": [
     "a_33UlB0ewk",
@@ -33,8 +39,10 @@
   ],
   "title": "Waiting Claude Code pane keeps an unsent wake in its prompt after stall notice",
   "type": "bug",
-  "updated_at_millis": 1797797391587,
+  "updated_at_millis": 1797803646263,
   "history": [
-    {"field":"column","value":"next","at":1797796799271}
+    {"field":"column","value":"next","at":1797796799271},
+    {"field":"column","value":"in-progress","at":1797797759458},
+    {"field":"column","value":"review","at":1797803646263}
   ]
 }

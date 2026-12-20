@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3KIlsQbFX",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "After skipping past the unanswered question and finishing the 0.38.0 tour, choose Close practice window. In the isolated run, zeno window list still showed window-2 with a new shell, and the practice question remained in Needs You through relaunch. plugins/tour/init.lua closes tracked tabs. Closing the last one can leave a replacement shell.\n\nMatch the action label and result using existing operations. If the window must stay open, say which tabs will close before acting and what stays open. Preserve tabs moved in from elsewhere. Test a window containing only practice tabs and one with outside work. For an outstanding question explain where to clear it. Never mark other messages read or remove user work.",
   "id": "a_3KIlrgtNT",
-  "position": "YzSx",
+  "position": "Ze",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Make Close practice window match what the tour leaves open",
   "type": "bug",
-  "updated_at_millis": 1797796817759,
+  "updated_at_millis": 1797803361258,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797709591304}
+    {"field":"column","value":"backlog-hi","at":1797709591304},
+    {"field":"column","value":"in-progress","at":1797803361258}
   ]
 }

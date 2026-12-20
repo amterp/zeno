@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3KHgCozDP",
@@ -19,15 +19,16 @@
   "creator": "Alexander Terp",
   "description": "Unplugging a laptop from external monitors, slightly resizing one Zeno window on the built-in display, and plugging back into the external monitors (including a vertical display) brings the untouched window back to its external-monitor frame, but clamps the resized window on the vertical display to the laptop height (`1692x1060`).\n\nRoot cause: `Placed` in `crates/zeno-seam/src/session/workspace_sync.rs` stores only a single `(frame, display_id)` per window. Any manual move/resize while unplugged sends `by_system = false` and overwrites that sole saved frame, so on replug Zeno overrides macOS's native window-placement recovery with the laptop-sized frame. Separately, staggered multi-monitor dock bring-up (`count = 1 -\u003e 2 -\u003e 3 -\u003e 4` over ~5.8s) triggers `window.frame.applied` on each intermediate display count.\n\nOwner direction (and Fencil `local-daemon-workspace-state@r1`): prefer letting the native OS handle monitor plug/unplug window placement recovery rather than Zeno reimplementing or fighting it; avoid overwriting external-monitor placement from unplugged resizes, and debounce or defer frame application while a dock is still bringing displays up.\n\nWhere: `Sources/ZenoMac/Displays.swift`, `crates/zeno-seam/src/session/publish.rs`, `crates/zeno-seam/src/session/workspace_sync.rs`.\nRaised from tooling feedback a_3Jc05eYFd (2026-12-19).",
   "id": "a_3KHgCDp13",
-  "position": "Zzt",
+  "position": "Zk",
   "provenance": "approved",
   "related": [
     "a_3IfWmLWKv"
   ],
   "title": "Resizing a window while unplugged overwrites its external-monitor frame on replug",
   "type": "bug",
-  "updated_at_millis": 1797706990746,
+  "updated_at_millis": 1797802493324,
   "history": [
-    {"field":"column","value":"next","at":1797706990111}
+    {"field":"column","value":"next","at":1797706990111},
+    {"field":"column","value":"in-progress","at":1797802493324}
   ]
 }

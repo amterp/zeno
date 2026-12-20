@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3KIlpOQgN",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "In step 7 of the 0.38.0 tour, choose 24h and reply to the demo agent. It shows “Apply 24h TTL” before step 8 asks to change 24h to 12h. plugins/tour/init.lua in ask() substitutes 12 when the target is 24. The two controls disagree about what the person chose.\n\nHandle the unchanged value explicitly, for example by asking whether to keep 24h. Test 24, a changed value and no reply. The canvas, agent and question should agree and the answer options should make sense for each.",
   "id": "a_3KIlodNsh",
-  "position": "YzSl",
+  "position": "Zg",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Keep the chosen token lifetime in the tour’s follow-up question",
   "type": "bug",
-  "updated_at_millis": 1797796817088,
+  "updated_at_millis": 1797803360349,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797709589425}
+    {"field":"column","value":"backlog-hi","at":1797709589425},
+    {"field":"column","value":"in-progress","at":1797803360349}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3KHgO76Be",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "On macOS with Reduce Motion off, the Luminous Halo ring around highlighted pane headers looks completely static instead of breathing.\n\nRoot cause: in `Sources/ZenoMac/Overlays/OverlayHost.swift` (`OverlayHaloLayer`), the 1.5pt rim itself is static and only its `shadowPath` animates from `(shadowRadius: 8, shadowOpacity: 0.45)` to `(shadowRadius: 15, shadowOpacity: 0.85)`. Blurring a fixed 1.5pt stroke spreads its energy as `1 / radius`, so peak intensity is `0.45 / 8 = 0.0563` at dimmest vs `0.85 / 15 = 0.0567` at brightest (~3-4% alpha throughout), and `masksToBounds = true` clips the outer half of the shadow off a 24pt header.\n\nFix: make the breath visibly modulate intensity (e.g. widen the opacity swing without scaling `shadowRadius` in lockstep, thicken the glow stroke, and/or gently pulse the rim's opacity/brightness) while respecting Reduce Motion and Increase Contrast per Fencil `overlay-ring-luminous-halo@r1`.\n\nRaised from tooling feedback a_3JaLlzPW3 (2026-12-19).",
   "id": "a_3KHgNVJIU",
-  "position": "Zzzl",
+  "position": "Zp",
   "provenance": "agent-approved",
   "title": "Luminous Halo breathing animation cancels itself out and looks static",
   "type": "bug",
-  "updated_at_millis": 1797706997354,
+  "updated_at_millis": 1797800893182,
   "history": [
-    {"field":"column","value":"next","at":1797706997122}
+    {"field":"column","value":"next","at":1797706997122},
+    {"field":"column","value":"in-progress","at":1797800893182}
   ]
 }

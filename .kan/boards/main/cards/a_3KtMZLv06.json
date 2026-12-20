@@ -5,28 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KtMZyIhE",
       "body": "2026-12-20 re-triage: agent-approved - fixes a misleading stall-notice defect when a queued compaction holds a wake (test 1); overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797796800543
+    },
+    {
+      "id": "c_3KwEbeR2a",
+      "body": "Landed on main (5ec48a733). Stall notices and zeno msg who now report when a queued compaction or its follow-up holds a wake along with the prompt diagnosis; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803643909
     }
   ],
   "created_at_millis": 1797796800304,
   "creator": "Alexander Terp",
   "description": "When a queued compaction is waiting for an empty prompt and holds message wakes behind it, the stall notice and `zeno msg who` say only \"a wake for it is waiting to be rung\" (`crates/zeno-daemon/src/messages/stalls.rs:217` falls through to `(None, _)`), even though `zeno window` shows \"compaction queued, waiting for an empty prompt\" and `zeno pane detect` cannot find the prompt.\n\nObserved on Mac Mini (2026-12-20 09:44 CST, Zeno 0.36.0) on pane `bobcat` for `bobcat+ferret #5`: a queued compaction blocked the wake while prompt detection failed on a borderless prompt below a Heads up banner, and waiting senders received no indication that compaction or prompt detection was holding the wake.\n\nInclude the queued compaction and any prompt-detection hold reason in both the stall notice and `zeno msg who`.\n\nFrom tooling feedback `a_3KVmiv0YM` (comment 5).",
   "id": "a_3KtMZLv06",
-  "position": "YzP",
+  "position": "Yv0",
   "provenance": "agent-approved",
   "related": [
     "a_3KVci8MEh"
   ],
   "title": "Stall notice and msg who say only 'waiting to be rung' when a queued compaction holds a wake",
   "type": "bug",
-  "updated_at_millis": 1797796800931,
+  "updated_at_millis": 1797803646570,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797796800304}
+    {"field":"column","value":"backlog-hi","at":1797796800304},
+    {"field":"column","value":"in-progress","at":1797797759773},
+    {"field":"column","value":"review","at":1797803646570}
   ]
 }

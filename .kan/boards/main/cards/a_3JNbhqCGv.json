@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHeGYQuK",
@@ -18,19 +18,27 @@
       "body": "2026-12-19: owner approved Option A - make --as NAME strictly one-shot (never adopt/rebind the caller's pane or wake socket); keep 'zeno msg join --name NAME' as the only way to bind or rename a live session. Keep @human spoofing/via_pane attribution intact.",
       "author": "Alexander Terp",
       "created_at_millis": 1797708235368
+    },
+    {
+      "id": "c_3KwEcGurR",
+      "body": "Landed on main (5ec48a733). zeno msg post --as NAME is now strictly one-shot and never adopts or rebinds the caller's pane or wake socket (explicit join --name remains the rebind path); Fencil messaging-participant-identity-and-panes and docs/cli/msg.md updated; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803644284
     }
   ],
   "created_at_millis": 1797573353822,
   "creator": "Alexander Terp",
   "description": "Running 'zeno msg post --as NAME' once from an agent pane rebinds that session to NAME for subsequent plain 'zeno msg post' commands (causing refusals like 'NAME is not in group') and routes messages addressed to NAME to that pane. Expected: --as should apply only to that single invocation. Workaround: pass --as \"$ZENO_PANE\". Discovered during Wave 3 Slot 4 tour work.",
   "id": "a_3JNbhqCGv",
-  "position": "Zzzz",
+  "position": "Yuy",
   "provenance": "approved",
   "title": "zeno msg post --as NAME permanently rebinds a pane session's message identity",
   "type": "bug",
-  "updated_at_millis": 1797708235891,
+  "updated_at_millis": 1797803647187,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797573353822},
-    {"field":"column","value":"next","at":1797708235891}
+    {"field":"column","value":"next","at":1797708235891},
+    {"field":"column","value":"in-progress","at":1797797779892},
+    {"field":"column","value":"review","at":1797803647187}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KmcVDWoN",
@@ -24,19 +24,27 @@
       "body": "2026-12-20 re-triage: agent-approved - fixes a defect in Claude Code prompt detection breaking wakes and compaction (test 1); overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.\n\nAdditional sightings from tooling feedback a_3KVmiv0YM and a_3KSAoVo8g (all on Mac Mini, Zeno 0.36.0, 225x86 pane bobcat):\n- 2026-12-19 22:23 (anvil+bobcat #15) and 2026-12-20 09:44 (bobcat+ferret #5): the borderless empty `❯` prompt also appeared below a Claude Code `Heads up` banner (`Learn more / Knew this already / Dismiss`, two empty lines, empty `❯` + NBSP, single status line). Detection should match this layout too and allow waking when the prompt below the banner is empty, without choosing a banner option.\n- 2026-12-19 22:39 (bobcat+nebula #16), 22:51 (bobcat+ribbon #20), 23:01 (bobcat+moth #19), 23:09-23:56 (aspen 47-min stall while waiting on `--until-message-from`), 2026-12-20 00:58 (bobcat+cello #5): plain borderless empty `❯` + NBSP, blank row, single status line.",
       "author": "Alexander Terp",
       "created_at_millis": 1797796801379
+    },
+    {
+      "id": "c_3KwEao6lX",
+      "body": "Landed on main (5ec48a733). Claude manifest now reads borderless fullscreen composers with recognized one-line footers and unselected Heads up banners while blocking selected Heads up choices; verified in full ./dev gate. Check live fullscreen Claude Code waking and Heads up behavior.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803643380
     }
   ],
   "created_at_millis": 1797740222174,
   "creator": "Alexander Terp",
   "description": "Claude Code 2.1.353 running with `\"tui\": \"fullscreen\"` in `~/.claude/settings.json` renders its prompt (`❯`) without horizontal `─` border rules above or below it. Because `extras/harnesses/claude/manifest.toml` defines `[regions.composer]` between `box_top` and `box_bottom` (`^─+\\s*$`), the `composer` region is empty and `prompt::look` returns `AtPrompt::Not(Unseen::NoPrompt)`.\n\nObserved on Mac Mini on pane `bobcat` (`claude 2.1.353`, `--dangerously-skip-permissions --model fable --effort high`):\n- `zeno pane detect --pane bobcat` while idle reports `screen: idle, by rule osc_progress_idle`, `composer: (empty)`, and `prompt: not read: no rule finds it on this screen`.\n- `live_prompt_box` fails to match, and the doorbell cannot read or type into the prompt once idle.\n\nThe manifest needs to detect Claude Code's borderless fullscreen composer. A captured idle screen is saved at `/Users/amterp/.gemini/antigravity-cli/brain/e9a2a055-7fe6-499a-926a-c90f72952503/scratch/bobcat-screen.txt`.",
   "id": "a_3KVci8MEh",
-  "position": "ZzZ",
+  "position": "Yv3",
   "provenance": "agent-approved",
   "title": "Claude Code fullscreen TUI omits composer borders, breaking prompt detection",
   "type": "bug",
-  "updated_at_millis": 1797796815948,
+  "updated_at_millis": 1797803645648,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797740222174},
-    {"field":"column","value":"next","at":1797796815948}
+    {"field":"column","value":"next","at":1797796815948},
+    {"field":"column","value":"in-progress","at":1797797758789},
+    {"field":"column","value":"review","at":1797803645648}
   ]
 }

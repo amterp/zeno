@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHeGGxxQ",
@@ -19,18 +19,26 @@
       "body": "The 0.38.0 tour reproduced a second refusal on the Mac with a fresh HOME and ZENO_HOME. I launched the bundle directly as a descendant of an agent with env -i and a short allowlist, without any harness markers. I clicked Keep 24h in step 8, then pressed Cmd+Return. The banner kept the choice and said “Not sent: this post comes from under an agent the daemon finds in no pane right now, so it would read as the person's own.” Cover the ancestor check as well as the environment check. Verify the trusted native reply succeeds and the caller checks on agent processes still hold. A launch from Finder is a separate case.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709151604
+    },
+    {
+      "id": "c_3KwEbxEXL",
+      "body": "Landed on main (5ec48a733). Native banner and conversation replies verify the macOS socket peer executable against the app's own bundle or SwiftPM build so inherited markers and agent ancestry no longer refuse @human, while window command sockets refuse human messaging actions; verified in full ./dev gate. Check native banner reply when Zeno.app is launched from an agent.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803644092
     }
   ],
   "created_at_millis": 1797706915412,
   "creator": "Alexander Terp",
   "description": "Replying to an agent message from Zeno's own native banner UI (selecting an option and/or typing a reply and pressing Cmd+Return) fails with:\n\n`Not sent: this seems to come from something an agent left running: ANTIGRAVITY_CONVERSATION_ID is set, and Zeno cannot find the session it is from. It names nobody, so it would be taken as the person's. Say who with --as NAME, or --as @human if you are the person`\n\nRoot cause: `Control::as_human` (`crates/zeno-daemon-client/src/control.rs:711-717`) sends `Caller::default()` with `as_name: None`. When `Zeno.app` itself inherits an agent process-marker environment variable (`ANTIGRAVITY_CONVERSATION_ID`, `CODEX_THREAD_ID`, or `OPENCODE_PID` - for example after being launched or upgraded from an agent pane), the daemon's `left_running()` check in `crates/zeno-daemon/src/control.rs` inspects the peer PID's environment, finds the marker on `Zeno.app`, sees `!names_itself`, and refuses the human's own banner reply with `not_the_human`.\n\nExpected: Requests made via `Control::as_human` (banner replies, conversation posts, and other human UI actions in Zeno.app) should always be accepted as `@human` (e.g. explicitly setting `as_name: Some(\"@human\".into())` and/or scrubbing agent marker env vars on app/relaunch), never refused as an agent process left running.\n\nReported directly by the owner via screenshot on 2026-12-19.",
   "id": "a_3KHeFjnWf",
-  "position": "Zz",
+  "position": "Yuz",
   "provenance": "approved",
   "title": "Replying in Zeno's banner UI fails as not_the_human when Zeno.app inherits an agent marker env var",
   "type": "bug",
-  "updated_at_millis": 1797709151604,
+  "updated_at_millis": 1797803646880,
   "history": [
-    {"field":"column","value":"next","at":1797706915412}
+    {"field":"column","value":"next","at":1797706915412},
+    {"field":"column","value":"in-progress","at":1797797779440},
+    {"field":"column","value":"review","at":1797803646880}
   ]
 }

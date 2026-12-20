@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3KHgWtxEJ",
@@ -19,12 +19,13 @@
   "creator": "Alexander Terp",
   "description": "When an Antigravity session in a remote Zeno pane has a follow-up prompt queued while finishing a turn, `agy` fires its Stop hook (`pane.report` idle) and ~55 ms later dequeues the prompt and fires PreInvocation (`pane.report` working). Zeno's Mac app immediately fires `agent.state working -\u003e idle`, `attention.changed done`, and plays the completion notification sound, then withdraws `done` ~300 ms later - cutting the notification sound off mid-play and producing a jarring high-pitched glitch sound.\n\nFix: debounce `done` notifications/sounds by ~300-500 ms after `working -\u003e idle`, canceling the alert if the pane returns to `working` within that settle window.\n\nWhere: `Sources/ZenoMac/Notifications.swift` (or attention/sound dispatch).\nRaised from tooling feedback a_3JdW6dqXx (2026-12-19).",
   "id": "a_3KHgWIvNX",
-  "position": "YzR",
+  "position": "Zi",
   "provenance": "agent-approved",
   "title": "Queued follow-up prompt triggers brief cut-off done notification sound on ~55ms idle blip",
   "type": "bug",
-  "updated_at_millis": 1797707002795,
+  "updated_at_millis": 1797802493955,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797707002573}
+    {"field":"column","value":"backlog-hi","at":1797707002573},
+    {"field":"column","value":"in-progress","at":1797802493955}
   ]
 }

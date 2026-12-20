@@ -5,25 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgANZ3m",
       "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797706988834
+    },
+    {
+      "id": "c_3KwEcYs0J",
+      "body": "Landed on main (5ec48a733). Clearing context now drops inherited session labels (name_from_session) instead of re-typing /rename, while preserving manually given pane names and tracking context generations on pending renames; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797803644469
     }
   ],
   "created_at_millis": 1797706988607,
   "creator": "Alexander Terp",
   "description": "When a pane's label came from the previous agent session (`name_from_session` / `label_from_session = true`, not manually named by the user) and the user runs `/clear` to start an unrelated conversation, Zeno keeps the old session's title on the pane and automatically types `/rename \u003cold title\u003e` into the new session once its first turn ends, overwriting the new session's title in the harness.\n\nRoot cause: in `crates/zeno-daemon/src/session/resume.rs:607-611`, `session_named` calls `terminal.session_name.cleared(\u0026pane.record.pane, label.as_deref())` without checking `pane.record.name_from_session`. `SessionName::cleared` (`crates/zeno-daemon/src/session_name.rs:81-85`) clears `heard`/`typed` and calls `self.want(pane, label)`, queuing `/rename \u003cold title\u003e` even though the label only belonged to the prior session.\n\nExpected: on `CONTEXT_CHANGE_KIND_CLEARED`, when `pane.record.name_from_session` is true, drop the inherited session label (clearing `pane.record.name` / `name_from_session`) instead of carrying it over and typing `/rename` into the new session. Only manually given pane names (`name_from_session == false`) should carry across `/clear`.\n\nRaised from tooling feedback a_3JiULvpFY (2026-12-19).",
   "id": "a_3KHg9m52w",
-  "position": "Zzl",
+  "position": "Yux",
   "provenance": "agent-approved",
   "title": "/clear keeps an auto-generated session title and auto-types /rename onto the new session",
   "type": "bug",
-  "updated_at_millis": 1797706988834,
+  "updated_at_millis": 1797803647497,
   "history": [
-    {"field":"column","value":"next","at":1797706988607}
+    {"field":"column","value":"next","at":1797706988607},
+    {"field":"column","value":"in-progress","at":1797797780207},
+    {"field":"column","value":"review","at":1797803647497}
   ]
 }
