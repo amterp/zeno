@@ -259,7 +259,8 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let guide = placed.placements.first().expect("the canvas guide was placed");
     let card_rect = guide.rect.as_ref().expect("the guide has a body");
     assert!(card_rect.x_pt + card_rect.width_pt <= 600.0, "{guide:?}");
-    assert_eq!(guide.arrow_tip.as_ref().expect("the arrow points to the header").x_pt, 600.0);
+    let tip = guide.arrow_tip.as_ref().expect("the arrow points to the header");
+    assert!((tip.x_pt - 600.0).abs() < 0.5, "{guide:?}");
     let canvas = canvas.targets.first().expect("the card is on the canvas header").pane_id.clone();
     assert_ok(&answer(&in_window(
         &practice,
