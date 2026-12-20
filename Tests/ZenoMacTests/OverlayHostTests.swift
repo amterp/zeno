@@ -611,6 +611,56 @@ struct OverlayHostTests {
     #expect(after.beginTime == breath.beginTime, "the breath was not restarted")
   }
 
+  @Test("the halo visibly changes brightness inside a pane header")
+  func haloBreathChangesPixels() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 160, height: 24)
+    let look = PaneLook.standard
+    let halo = OverlayHaloLayer()
+    halo.draw(
+      OverlayRing(rect: bounds, outside: false), within: bounds, look: look,
+      increasedContrast: false, breathing: true)
+    let breath = try #require(
+      halo.rim.animation(forKey: OverlayHaloLayer.breathKey)
+        as? CAAnimationGroup)
+    let animations = try #require(breath.animations as? [CABasicAnimation])
+    halo.rim.removeAnimation(forKey: OverlayHaloLayer.breathKey)
+
+    func luminance(at endpoint: KeyPath<CABasicAnimation, Any?>) throws -> Double {
+      for animation in animations {
+        let property = try #require(animation.keyPath)
+        halo.rim.setValue(animation[keyPath: endpoint], forKeyPath: property)
+      }
+      return try haloLuminance(halo, on: look.surface.background.color.cgColor)
+    }
+
+    let dim = try luminance(at: \.fromValue)
+    let bright = try luminance(at: \.toValue)
+    #expect(abs(bright - dim) > 0.035, "dim \(dim) and bright \(bright) look alike")
+  }
+
+  private func haloLuminance(_ halo: OverlayHaloLayer, on background: CGColor) throws -> Double {
+    let widthPx = Int(halo.bounds.width)
+    let heightPx = Int(halo.bounds.height)
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+      CGContext(
+        data: nil, width: widthPx, height: heightPx, bitsPerComponent: 8, bytesPerRow: widthPx * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(background)
+    context.fill(halo.bounds)
+    halo.render(in: context)
+    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    // Sample the glow just beyond the solid rim and clear of the rounded corners.
+    var sum = 0.0
+    for y in 2..<5 {
+      for x in 32..<128 {
+        let pixel = bytes + (y * widthPx + x) * 4
+        sum += 0.2126 * Double(pixel[0]) + 0.7152 * Double(pixel[1]) + 0.0722 * Double(pixel[2])
+      }
+    }
+    return sum / (3 * 96 * 255)
+  }
+
   @Test("with Reduce Motion a halo's glow holds still, and stops breathing when it is turned on")
   func haloHoldsStill() {
     let (_, still) = drawnHalo(reduceMotion: true)
