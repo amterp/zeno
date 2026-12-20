@@ -46,6 +46,18 @@ final class OmniBar {
     picker.maximumHeightPoints = points
   }
 
+  static func heightLimitPoints(
+    leavingRoomFor card: CGSize, beside picker: CGRect, within safe: CGRect
+  ) -> CGFloat? {
+    let sideRoomPoints = max(picker.minX - safe.minX, safe.maxX - picker.maxX)
+    let heightPoints = safe.maxY - picker.minY - card.height
+    // Keep at least one result visible if the card needs the space below the picker.
+    guard card.height > 0, sideRoomPoints < card.width,
+      heightPoints >= PickerPanel.minimumResultsHeightPoints
+    else { return nil }
+    return heightPoints
+  }
+
   func refresh() {
     let selected = picker.selection.index.flatMap { items.indices.contains($0) ? items[$0] : nil }
     picker.refresh {

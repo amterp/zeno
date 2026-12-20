@@ -2676,15 +2676,10 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
 
   func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] {
     guard let picker = omniBarRect(in: root) else { return [] }
-    let safe = overlaySafeRect(in: root)
-    let guide = overlays.windowChromeCardFootprint
-    let sideRoomPoints = max(picker.minX - safe.minX, safe.maxX - picker.maxX)
-    let heightPoints = safe.maxY - picker.minY - guide.height
-    // If the card cannot fit beside the picker, keep enough results visible to use it while
-    // leaving room below for the card.
     omniBar.limitHeight(
-      to: guide.height > 0 && sideRoomPoints < guide.width
-        && heightPoints >= PickerPanel.minimumResultsHeightPoints ? heightPoints : nil)
+      to: OmniBar.heightLimitPoints(
+        leavingRoomFor: overlays.windowChromeCardFootprint, beside: picker,
+        within: overlaySafeRect(in: root)))
     var reserved = Zeno_OverlayReserved()
     reserved.rect = OverlayGeometry.wire(omniBarRect(in: root) ?? picker)
     reserved.layer = .sheet

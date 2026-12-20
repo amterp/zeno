@@ -614,6 +614,7 @@ final class OverlayHost {
     guard let card = cards.first(where: { $0.id == id }) else { return }
     dismissed.insert(id)
     drawn[id]?.chrome.isHidden = true
+    setNeedsLayout()
     if let target = wanted.first(where: { $0.id == card.target }), target.role == .terminalMatch {
       onDismissLink(target.matchHandle)
       return

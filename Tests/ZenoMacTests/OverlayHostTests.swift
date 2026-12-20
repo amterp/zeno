@@ -130,6 +130,27 @@ struct OverlayHostTests {
     return point
   }
 
+  @Test("only live chrome cards with automatic placement need room beside the picker")
+  func chromeCardFootprint() throws {
+    let fixture = Fixture()
+    var auto = card("auto", target: "chrome")
+    auto.beside.side = .auto
+    auto.beside.gapPt = 8
+    var explicit = card("explicit", target: "chrome")
+    explicit.beside.side = .below
+    explicit.beside.gapPt = 24
+    fixture.host.apply(
+      changed(targets: [target("chrome", role: .windowChrome)], cards: [auto, explicit]))
+
+    let size = try #require(fixture.host.hosting(for: "auto")).fittingSize
+    #expect(
+      fixture.host.windowChromeCardFootprint
+        == CGSize(
+          width: size.width + 8, height: size.height + 8))
+    fixture.host.pressDismiss("auto")
+    #expect(fixture.host.windowChromeCardFootprint == .zero)
+  }
+
   /// The core's answer to `request`, placing every card it lists the same way.
   private func shown(
     _ request: Zeno_LayoutOverlays, ids: [String] = ["c1"], at card: Zeno_OverlayRect? = nil,

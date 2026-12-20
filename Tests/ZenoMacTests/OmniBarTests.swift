@@ -90,10 +90,22 @@ struct OmniBarTests {
     #expect(geometryChanges > 0)
 
     geometryChanges = 0
-    picker.maximumHeightPoints = 249
+    let pickerInWindow = CGRect(x: 180, y: 72, width: original.width, height: original.height)
+    let card = CGSize(width: 308, height: 164)
+    let narrow = CGRect(x: 190, y: 28, width: 770, height: 457)
+    let wide = CGRect(x: 190, y: 28, width: 1000, height: 457)
+    let tooShort = CGRect(x: 190, y: 28, width: 770, height: 260)
+    #expect(
+      OmniBar.heightLimitPoints(leavingRoomFor: card, beside: pickerInWindow, within: wide) == nil)
+    #expect(
+      OmniBar.heightLimitPoints(leavingRoomFor: card, beside: pickerInWindow, within: tooShort)
+        == nil)
+    picker.maximumHeightPoints = OmniBar.heightLimitPoints(
+      leavingRoomFor: card, beside: pickerInWindow, within: narrow)
     #expect(shown.frame.height == 212)
     #expect(shown.frame.maxY == original.maxY)
     #expect(picker.rows.count == 10)
+    #expect(pickerInWindow.minY + shown.frame.height + card.height <= narrow.maxY)
     #expect(geometryChanges == 1)
 
     count = 2
