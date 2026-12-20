@@ -2037,8 +2037,8 @@ fn went_to_work(shared: &Shared, rung: Rung) {
 
 /// Takes back a ring nobody needs any more: Backspace once for each character it typed, only at
 /// a prompt holding that ring and nothing else, so nothing else is erased. A prompt already
-/// empty was sent or cleared, one holding more is left as it is, and one that cannot be read is
-/// looked at again.
+/// empty was sent or cleared, and one holding more is left as it is. A returned ring with a
+/// hidden prompt moves to the leftover check so a later wake can check the pane for itself.
 fn take_back(
     shared: &Shared,
     mut rung: Rung,
@@ -2073,6 +2073,12 @@ fn take_back(
         AtPrompt::Empty { .. } if !rung.returned => retry_unread(shared, &rung.wake),
         AtPrompt::Empty { .. } => {}
         AtPrompt::Holds(_) => ending.push((rung, "its prompt holds more than the ring".into())),
+        AtPrompt::Not(..) if rung.returned => {
+            shared
+                .messages()
+                .left
+                .insert(pane_of(&rung.wake).to_string(), Left::ring(&rung, false));
+        }
         AtPrompt::Not(unseen, judged) => pressed.push(covered(rung, &unseen, &judged)),
     }
 }
