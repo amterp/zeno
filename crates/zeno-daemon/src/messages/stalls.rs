@@ -148,6 +148,7 @@ fn why(member: &Member, called: &BTreeMap<String, String>) -> String {
              next reads"
                 .to_string()
         }
+        _ if member.unsent => unsent(member, called),
         _ if member.waking => held(member, called),
         _ if member.holding.woken => {
             "it was rung, and has neither read it nor gone to work".to_string()
@@ -171,7 +172,7 @@ pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> 
         }
         Some(Activity::Working) if rings => "it was rung, and is at work".to_string(),
         Some(Activity::Idle | Activity::Waiting)
-            if rings && !member.waking && !member.holding.woken =>
+            if rings && !member.unsent && !member.waking && !member.holding.woken =>
         {
             "no wake for it is on its way; the next post rings it".to_string()
         }
@@ -179,7 +180,7 @@ pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> 
     }
 }
 
-/// That the wake for a member at work sits unsent in its prompt, as a clause, with the command
+/// That the wake for a member sits unsent in its prompt, as a clause, with the command
 /// that sends it: Zeno cannot see what swallowed its Returns, and whoever is told can press one.
 fn unsent(member: &Member, called: &BTreeMap<String, String>) -> String {
     let pane = called.get(&member.holding.pane).unwrap_or(&member.holding.pane);

@@ -448,6 +448,10 @@ The watch gives new agents time to start and starts its clock at the daemon's st
 earliest. If the last wake never landed, it tries the wake once more. Otherwise, or if the
 member still does not read, `@zeno` tells the posters why in the group.
 
+While an agent is waiting, Zeno checks later redraws for a wake that may have remained in its
+composer. It retries Return if the prompt still holds just that wake and nobody has typed into
+the pane since. The stall notice says when Zeno has found the wake unsent.
+
     @zeno: otter (p2w3r07bsd) has not read #4, from director, 2 minutes after it was posted: its program, codex, has stopped reading its input and left 2817 bytes unread, so nothing reaches it until somebody interrupts it; `zeno pane restart --pane otter` ends it and resumes its session. Zeno says this once; `zeno window` shows its pane.
 
 Once means once per message. An agent that works a turn and is free again with #4 still unread is

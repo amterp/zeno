@@ -78,6 +78,7 @@ local function why(held, work_ms, short)
   if not held.can_ring then
     return "its agent's prompt cannot be read, so it is never rung; it sees the message when it next reads"
   end
+  if held.wake == "unsent" then return unsent(at) end
   if held.wake == "rung" then return "a wake for it is typed into its prompt and not yet taken" end
   if held.wake == "held" or held.wake == "pending" then
     local says = not short and held.held_reason and ("a wake for it is held because " .. held.held_reason)

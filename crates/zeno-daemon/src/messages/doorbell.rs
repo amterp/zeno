@@ -713,7 +713,18 @@ fn settle_left(
         // and as a ring is rung, once nobody has typed into the pane for a while and its screen
         // has settled.
         let at_work = seen.activity == Some(Activity::Working) && left.looks_at_work();
-        let paint_expired = left.check_paint_until.is_some_and(|until| now >= until);
+        // A waiting harness can redraw its composer long after the usual window. Keep the
+        // wake eligible during that wait, and read the screen again only after it changes.
+        let watch_redraw =
+            seen.activity == Some(Activity::Waiting) && left.check_paint_until.is_some();
+        if watch_redraw
+            && left.looked.is_some_and(|looked| seen.drawn_at().is_none_or(|drawn| drawn <= looked))
+        {
+            kept = true;
+            continue;
+        }
+        let paint_expired =
+            !watch_redraw && left.check_paint_until.is_some_and(|until| now >= until);
         if !at_work && waits_for(seen.activity, false).is_some() {
             if paint_expired {
                 settled.push((pane, left.typed, None));
@@ -759,7 +770,9 @@ fn settle_left(
                 }
                 settled.push((pane, typed, left));
             }
-            AtPrompt::Empty { .. } if left.check_paint_until.is_some() && !paint_expired => {
+            AtPrompt::Empty { .. } | AtPrompt::Not(..)
+                if left.check_paint_until.is_some() && !paint_expired =>
+            {
                 left.known_unsent = false;
                 left.looked = Some(now);
                 sooner(next, now + ANSWER);
@@ -2131,7 +2144,7 @@ fn covered(mut rung: Rung, unseen: &Unseen, judged: &Judged) -> Rung {
 fn ended(messages: &mut Messages, rung: &Rung, why: &str, unsent: bool) {
     if let Via::Pane(pane) = &rung.wake.via {
         // Pressed again only once its prompt was found holding it alone after its Return.
-        messages.left.insert(pane.clone(), Left::ring(rung, rung.presses > 0));
+        messages.left.insert(pane.clone(), Left::ring(rung, unsent));
     }
     end_wake(messages, rung, why, unsent);
 }

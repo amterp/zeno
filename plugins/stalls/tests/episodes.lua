@@ -343,6 +343,14 @@ t.case("continuous work is reported once and explains an unsent wake", function(
   t.expect_no_intent()
 end)
 
+t.case("a waiting member's stall explains its unsent wake", function()
+  local pane, group = setup()
+  held(pane, group, { wake = "unsent" }, { activity = "waiting" })
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find("typed into its prompt but has not been sent", 1, true), said.body)
+end)
+
 t.case("a break in work restarts the long-work clock", function()
   local pane, group = setup()
   held(pane, group, nil, { activity = "working" })
