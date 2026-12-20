@@ -346,6 +346,49 @@ fn a_name_taken_from_the_session_is_marked_until_somebody_renames_the_pane() {
     assert!(!p1.name_is_from_session(), "no name is no mark");
 }
 
+#[test]
+fn clearing_a_session_drops_its_title_and_keeps_a_given_pane_name() {
+    let mut p1 = Pane::held();
+    p1.reports("old session");
+    assert!(p1.name_is_from_session());
+    expect(&mut p1.control, subscribe_request(), proto::Outcome::Done);
+
+    let clear = || {
+        let mut report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            harness: "claude".to_string(),
+            ..Default::default()
+        };
+        report.set_context_change(proto::ContextChangeKind::Cleared);
+        pane(proto::pane_request::Request::Report(report))
+    };
+    let cleared = expect(&mut p1.control, clear(), proto::Outcome::Done);
+    assert_eq!(p1.label(), None);
+    assert!(!p1.name_is_from_session());
+    assert!(cleared.events.iter().any(|event| matches!(
+        &event.event,
+        Some(proto::event::Event::PaneChanged(change))
+            if change.pane.as_ref().is_some_and(|pane| pane.pane == "p1" && pane.name.is_none())
+    )));
+    p1.daemon.advance(QUIET);
+    p1.until_line_typed();
+    assert!(p1.renames_heard().is_empty());
+    p1.reports("new session");
+    assert_eq!(p1.label().as_deref(), Some("new session"));
+    assert!(p1.name_is_from_session());
+
+    p1.renamed("my pane");
+    p1.daemon.advance(QUIET);
+    p1.until_painted("/rename my pane");
+    expect(&mut p1.control, clear(), proto::Outcome::Done);
+    assert_eq!(p1.label().as_deref(), Some("my pane"));
+    assert!(!p1.name_is_from_session());
+    p1.daemon.advance(QUIET);
+    until_some("the given pane name to be typed again", || {
+        (p1.renames_heard() == ["/rename my pane", "/rename my pane"]).then_some(())
+    });
+}
+
 /// A name given to the pane is handed to the session, which then says it back or says something
 /// else first, and neither makes it the session's.
 #[test]
