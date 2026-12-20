@@ -34,12 +34,17 @@ final class OmniBar {
     self.owner = owner
     picker.onQuery = { [weak self] query in self?.search(query) ?? [] }
     picker.onPick = { [weak self] index in self?.pick(index) }
+    picker.onGeometryChanged = { [weak owner] in owner?.overlays.setNeedsLayout() }
   }
 
   var isShown: Bool { picker.isShown }
 
   /// Where the open bar is on screen, or nil while it is closed.
   var frameOnScreen: CGRect? { picker.frameOnScreen }
+
+  func limitHeight(to points: CGFloat?) {
+    picker.maximumHeightPoints = points
+  }
 
   func refresh() {
     let selected = picker.selection.index.flatMap { items.indices.contains($0) ? items[$0] : nil }
@@ -56,6 +61,7 @@ final class OmniBar {
       return
     }
     guard let owner else { return }
+    limitHeight(to: nil)
     loadOffers(bindings: Core.bindings(), hasPane: hasPane, owner: owner)
     picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action", text: query)
   }

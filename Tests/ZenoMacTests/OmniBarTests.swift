@@ -68,6 +68,43 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("the picker keeps all results when it makes room below the panel")
+  func pickerMakesRoomForOverlay() throws {
+    let picker = PickerPanel()
+    var panel: NSPanel?
+    picker.present = { shown, _ in panel = shown }
+    picker.giveKeyboard = { _, _ in }
+    picker.retire = { _, _, _ in }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    var count = 10
+    var geometryChanges = 0
+    picker.onQuery = { _ in (0..<count).map { PickerRow(title: "Result \($0)") } }
+    picker.onGeometryChanged = { geometryChanges += 1 }
+
+    picker.show(over: window, placeholder: "")
+    let shown = try #require(panel)
+    let original = shown.frame
+    #expect(original.height == 452)
+    #expect(geometryChanges > 0)
+
+    geometryChanges = 0
+    picker.maximumHeightPoints = 249
+    #expect(shown.frame.height == 212)
+    #expect(shown.frame.maxY == original.maxY)
+    #expect(picker.rows.count == 10)
+    #expect(geometryChanges == 1)
+
+    count = 2
+    picker.refresh { nil }
+    #expect(shown.frame.height == 132)
+    #expect(geometryChanges == 2)
+    picker.dismiss()
+    #expect(geometryChanges == 3)
+  }
+
+  @MainActor
   @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
   func offersWhatTheMenuEnables() {
     let bindings = [

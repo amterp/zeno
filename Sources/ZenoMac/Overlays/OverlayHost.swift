@@ -148,6 +148,21 @@ final class OverlayHost {
 
   var isEmpty: Bool { cards.isEmpty && messageOrder.isEmpty }
 
+  var windowChromeCardFootprint: CGSize {
+    guard let target = wanted.first(where: { $0.role == .windowChrome }) else { return .zero }
+    var footprint = CGSize.zero
+    for card in cards where card.target == target.id && !dismissed.contains(card.id) {
+      guard card.hasBeside, card.beside.side == .auto, let cardView = drawn[card.id] else {
+        continue
+      }
+      let size = cardView.hosting.fittingSize
+      let gapPoints = CGFloat(card.beside.gapPt)
+      footprint.width = max(footprint.width, size.width + gapPoints)
+      footprint.height = max(footprint.height, size.height + gapPoints)
+    }
+    return footprint
+  }
+
   /// Takes a window's overlays and lays them out on the next pass.
   func apply(_ changed: Zeno_OverlaysChanged) {
     revision = changed.revision
@@ -277,11 +292,11 @@ final class OverlayHost {
     request.revision = revision
     request.layoutEpoch = epoch
     request.safeRect = OverlayGeometry.wire(targets.overlaySafeRect(in: view))
+    request.reserved = targets.overlayReserved(in: view)
     request.targets = wanted.map { target in
       let (place, covers) = targets.overlayPlace(of: target, in: view)
       return OverlayGeometry.geometry(id: target.id, of: place, in: view, covers: covers)
     }
-    request.reserved = targets.overlayReserved(in: view)
     let hostings =
       cards.compactMap { card in drawn[card.id].map { (card.id, $0.hosting) } }
       + messageOrder.compactMap { id in drawnMessages[id].map { (id, $0.hosting) } }

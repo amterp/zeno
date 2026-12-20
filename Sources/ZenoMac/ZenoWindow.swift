@@ -2004,7 +2004,6 @@ extension ZenoWindow {
     if let invocation, omniBar.isShown {
       speaking { Core.confirmShellEffect(.omniBarOpened, invocation: invocation) }
     }
-    overlays.setNeedsLayout()
   }
 
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord
@@ -2637,6 +2636,7 @@ extension ZenoWindow {
 extension ZenoWindow: OverlayWindow, OverlayTargets {
   func apply(overlays changed: Zeno_OverlaysChanged) {
     overlays.apply(changed)
+    if changed.cards.isEmpty, omniBar.isShown { omniBar.limitHeight(to: nil) }
   }
 
   func apply(submission changed: Zeno_OverlaySubmissionChanged) {
@@ -2674,8 +2674,26 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     return rect
   }
 
-  /// Nothing yet: the message stack is placed with the cards rather than reserved around them.
-  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { [] }
+  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] {
+    guard let picker = omniBarRect(in: root) else { return [] }
+    let safe = overlaySafeRect(in: root)
+    let guide = overlays.windowChromeCardFootprint
+    let sideRoomPoints = max(picker.minX - safe.minX, safe.maxX - picker.maxX)
+    let heightPoints = safe.maxY - picker.minY - guide.height
+    // If the card cannot fit beside the picker, keep enough results visible to use it while
+    // leaving room below for the card.
+    omniBar.limitHeight(
+      to: guide.height > 0 && sideRoomPoints < guide.width
+        && heightPoints >= PickerPanel.minimumResultsHeightPoints ? heightPoints : nil)
+    var reserved = Zeno_OverlayReserved()
+    reserved.rect = OverlayGeometry.wire(omniBarRect(in: root) ?? picker)
+    reserved.layer = .sheet
+    return [reserved]
+  }
+
+  private func omniBarRect(in root: NSView) -> CGRect? {
+    omniBar.frameOnScreen.map { root.convert(window.convertFromScreen($0), from: nil) }
+  }
 
   func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
     -> (place: OverlayGeometry.Place, covers: [CGRect])
@@ -2706,8 +2724,8 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
       let height = max(split.chromeBandHeightPoints, PaneHeaderModel.height)
       return (.rect(CGRect(x: 0, y: 0, width: root.bounds.width, height: height)), [])
     case .windowOmniBar:
-      guard let frame = omniBar.frameOnScreen else { return (.absent(.hidden), []) }
-      return (.rect(root.convert(window.convertFromScreen(frame), from: nil)), [])
+      guard let rect = omniBarRect(in: root) else { return (.absent(.hidden), []) }
+      return (.rect(rect), [])
     case .terminalMatch:
       guard let anchor = LinkMatchTracker.holding(target.matchHandle)?.owner?.linkMatchAnchor,
         anchor.view.window === window

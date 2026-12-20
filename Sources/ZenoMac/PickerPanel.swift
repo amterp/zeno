@@ -63,6 +63,12 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   var onText: (String) -> Void = { _ in }
   /// Left with nothing picked or typed. The panel has closed by then.
   var onDismiss: () -> Void = {}
+  var onGeometryChanged: () -> Void = {}
+  var maximumHeightPoints: CGFloat? {
+    didSet {
+      if isShown && maximumHeightPoints != oldValue { resize() }
+    }
+  }
   /// Whether it closes when the keyboard goes elsewhere, as a menu does.
   var closesOnLosingTheKeyboard = true
 
@@ -114,6 +120,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   static let fieldHeight: CGFloat = 44
   static let visibleRows = 10
   static let headingLines = 4
+  static let listInsetPoints: CGFloat = 8
+  static var minimumResultsHeightPoints: CGFloat { fieldHeight + rowHeight + listInsetPoints }
   /// How far below the top of the window it opens.
   static let topInset: CGFloat = 72
 
@@ -148,6 +156,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       // Taking the keyboard selects what the field holds, so the first key typed would replace it.
       field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
+    onGeometryChanged()
   }
 
   /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.
@@ -161,6 +170,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     guard isShown, let panel else { return false }
     isShown = false
     retire(panel, parent, returningKeyboard)
+    onGeometryChanged()
     return true
   }
 
@@ -209,8 +219,6 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   /// As tall as its rows, up to `visibleRows`, keeping its top edge where it opened.
   private func resize() {
     guard let panel, let parent else { return }
-    let shown = CGFloat(min(rows.count, Self.visibleRows))
-    let listHeight = shown * Self.rowHeight + (rows.isEmpty ? 0 : 8)
     let width = min(Self.width, parent.frame.width - 40)
     let inset: CGFloat = 14
     let sourceWidth =
@@ -218,11 +226,19 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     let titleWidth = width - 2 * inset - sourceWidth - 10
     let titleHeight = headingTitle.isHidden ? 0 : headingHeight(width: titleWidth)
     let headingHeight = headingTitle.isHidden ? 0 : titleHeight + 10
+    let rowLimit =
+      maximumHeightPoints.map {
+        max(
+          1, floor(($0 - headingHeight - Self.fieldHeight - Self.listInsetPoints) / Self.rowHeight))
+      } ?? CGFloat(Self.visibleRows)
+    let shown = min(CGFloat(min(rows.count, Self.visibleRows)), rowLimit)
+    let listHeight = shown * Self.rowHeight + (rows.isEmpty ? 0 : Self.listInsetPoints)
     let height = headingHeight + Self.fieldHeight + listHeight
     let frame = NSRect(
       x: parent.frame.midX - width / 2,
       y: parent.frame.maxY - Self.topInset - height,
       width: width, height: height)
+    let oldFrame = panel.frame
     panel.setFrame(frame, display: true)
     headingTitle.frame = NSRect(
       x: inset, y: height - titleHeight - 10, width: titleWidth, height: titleHeight)
@@ -232,6 +248,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       x: inset, y: height - headingHeight - Self.fieldHeight + 10, width: width - 2 * inset,
       height: 24)
     scroll.frame = NSRect(x: 0, y: 4, width: width, height: listHeight)
+    if panel.frame != oldFrame { onGeometryChanged() }
   }
 
   private func headingHeight(width: CGFloat) -> CGFloat {

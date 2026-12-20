@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::spec::{Emphasis, Placement, Position, Side};
+use super::spec::{Emphasis, Placement, Position, Role, Side};
 use super::validate::Limits;
 
 /// The target id the window's own interior goes by. When the shell reports no geometry for it,
@@ -208,6 +208,14 @@ pub struct Reserved {
 pub struct Size {
     pub width_pt: f64,
     pub height_pt: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Attachment {
+    side: Side,
+    rect: Rect,
+    clamped: bool,
+    free_area_pt2: f64,
 }
 
 /// What one layout pass measured.
@@ -673,30 +681,36 @@ impl<'a> Pass<'a> {
             return CardPlacement::suspended(&card.id, Visibility::Hidden);
         };
         let safe = self.geometry.safe_rect;
-        let mut candidates: Vec<(Side, Rect, bool, f64)> = Vec::new();
-        for side in [Side::Below, Side::Above, Side::Right, Side::Left] {
-            if let Some((rect, clamped)) = self.beside(&target, size, side, gap_pt, layer) {
-                candidates.push((
-                    side,
-                    rect,
-                    clamped,
-                    self.free_area(&target, side, gap_pt, layer),
-                ));
-            }
-        }
+        let candidates = self.attachments(&target, size, gap_pt, layer);
         let chosen = if asked == Side::Auto {
             best(&candidates, last)
-        } else if let Some(found) = candidates.iter().find(|candidate| candidate.0 == asked) {
+        } else if let Some(found) = candidates.iter().find(|candidate| candidate.side == asked) {
             Some(*found)
         } else {
             let opposite = opposite(asked);
             candidates
                 .iter()
-                .find(|candidate| candidate.0 == opposite)
+                .find(|candidate| candidate.side == opposite)
                 .copied()
                 .or_else(|| best(&candidates, last))
         };
-        let Some((taken_side, rect, clamped, _)) = chosen else {
+        let detached = if chosen.is_none()
+            && asked == Side::Auto
+            && card.target == Role::WindowChrome.name()
+        {
+            let around_sheets: Vec<_> = self
+                .geometry
+                .reserved
+                .iter()
+                .filter(|reserved| reserved.layer == Layer::Sheet)
+                .flat_map(|reserved| self.attachments(&reserved.rect, size, gap_pt, layer))
+                .filter(|candidate| !candidate.rect.overlaps(&target))
+                .collect();
+            best(&around_sheets, None)
+        } else {
+            None
+        };
+        let Some(Attachment { side: taken_side, rect, clamped, .. }) = chosen.or(detached) else {
             let mut placement = CardPlacement::suspended(&card.id, Visibility::Covered);
             placement.ring = None;
             return placement;
@@ -713,7 +727,7 @@ impl<'a> Pass<'a> {
         self.take(rect, layer);
         let fallback = if asked != Side::Auto && taken_side != asked {
             Fallback::Flipped
-        } else if clamped {
+        } else if clamped || detached.is_some() {
             Fallback::Clamped
         } else {
             Fallback::None
@@ -722,12 +736,26 @@ impl<'a> Pass<'a> {
             id: card.id.clone(),
             presentation: Presentation::Shown,
             rect: Some(rect),
-            arrow_tip: Some(arrow_tip(&target, &rect, taken_side)),
-            side: Some(taken_side),
+            arrow_tip: chosen.map(|_| arrow_tip(&target, &rect, taken_side)),
+            side: chosen.map(|_| taken_side),
             fallback,
             ring,
             suspended_because: None,
         }
+    }
+
+    fn attachments(&self, target: &Rect, size: Size, gap_pt: f64, layer: Layer) -> Vec<Attachment> {
+        [Side::Below, Side::Above, Side::Right, Side::Left]
+            .into_iter()
+            .filter_map(|side| {
+                self.beside(target, size, side, gap_pt, layer).map(|(rect, clamped)| Attachment {
+                    side,
+                    rect,
+                    clamped,
+                    free_area_pt2: self.free_area(target, side, gap_pt, layer),
+                })
+            })
+            .collect()
     }
 
     /// The card's rect on `side` of `target`, and whether it had to shrink to fit the safe
@@ -1323,16 +1351,16 @@ fn opposite(side: Side) -> Side {
 
 /// The candidate with the most free room. A tie goes to the side the card took last, then to
 /// the first in the candidates' order.
-fn best(
-    candidates: &[(Side, Rect, bool, f64)],
-    last: Option<Side>,
-) -> Option<(Side, Rect, bool, f64)> {
-    let most = candidates.iter().map(|candidate| candidate.3).fold(f64::NEG_INFINITY, f64::max);
-    let tied = |candidate: &&(Side, Rect, bool, f64)| (most - candidate.3).abs() <= TIE_PT2;
+fn best(candidates: &[Attachment], last: Option<Side>) -> Option<Attachment> {
+    let most = candidates
+        .iter()
+        .map(|candidate| candidate.free_area_pt2)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let tied = |candidate: &&Attachment| (most - candidate.free_area_pt2).abs() <= TIE_PT2;
     candidates
         .iter()
         .filter(tied)
-        .find(|candidate| Some(candidate.0) == last)
+        .find(|candidate| Some(candidate.side) == last)
         .or_else(|| candidates.iter().find(tied))
         .copied()
 }
