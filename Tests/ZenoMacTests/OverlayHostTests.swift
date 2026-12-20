@@ -627,7 +627,7 @@ struct OverlayHostTests {
     #expect(breath.duration * 2 == 2.6, "one breath, dim to bright and back, takes 2.6s")
     #expect(breath.animations?.allSatisfy { $0.duration == breath.duration } == true)
     let paths = (breath.animations ?? []).compactMap { ($0 as? CABasicAnimation)?.keyPath }
-    #expect(Set(paths) == ["shadowRadius", "shadowOpacity"])
+    #expect(Set(paths) == ["shadowRadius", "opacity"])
     #expect(halo.glow.shadowRadius == OverlayHaloLayer.breathingRadius.lowerBound)
 
     for _ in 0..<3 {
@@ -670,8 +670,8 @@ struct OverlayHostTests {
 
     let dim = try luminance(at: \.fromValue)
     let bright = try luminance(at: \.toValue)
-    let changeTowardAccent = lightTheme ? dim - bright : bright - dim
-    #expect(changeTowardAccent > 0.02, "dim \(dim) and bright \(bright) look alike")
+    let contrast = lightTheme ? (dim + 0.05) / (bright + 0.05) : (bright + 0.05) / (dim + 0.05)
+    #expect(contrast > 1.12, "dim \(dim) and bright \(bright) look alike")
   }
 
   private func haloLuminance(_ halo: OverlayHaloLayer, on background: CGColor) throws -> Double {
@@ -706,7 +706,7 @@ struct OverlayHostTests {
     let (_, still) = drawnHalo(reduceMotion: true)
     #expect(still.glow.animationKeys() == nil)
     #expect(still.glow.shadowRadius == OverlayHaloLayer.stillRadius)
-    #expect(still.glow.shadowOpacity == OverlayHaloLayer.stillOpacity)
+    #expect(still.glow.opacity == OverlayHaloLayer.stillOpacity)
 
     let (backdrop, halo) = drawnHalo()
     #expect(halo.isBreathing)

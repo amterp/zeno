@@ -1095,7 +1095,7 @@ final class OverlayBackdropView: NSView {
 /// clipped only to the window.
 final class OverlayHaloLayer: CALayer {
   let rim = CAShapeLayer()
-  let glow = CALayer()
+  let glow = CAShapeLayer()
   /// The background-colored stroke under the rim, drawn only with Increase Contrast, which keeps
   /// the rim readable over a terminal's text.
   let backing = CAShapeLayer()
@@ -1104,6 +1104,7 @@ final class OverlayHaloLayer: CALayer {
   static let contrastRimWidth: CGFloat = 2.5
   static let contrastBackingWidth: CGFloat = 5.5
   static let glowStrokeWidthPoints: CGFloat = 7
+  static let glowStrokeAlpha: CGFloat = 0.30
   static let breathingRadius: ClosedRange<CGFloat> = 6...10
   static let breathingOpacity: ClosedRange<Float> = 0.10...0.90
   static let stillRadius: CGFloat = 8
@@ -1117,7 +1118,10 @@ final class OverlayHaloLayer: CALayer {
     masksToBounds = true
     actions = Self.still
     glow.actions = Self.still
+    glow.fillColor = nil
+    glow.lineJoin = .round
     glow.shadowOffset = .zero
+    glow.shadowOpacity = 0.8
     addSublayer(glow)
     for stroke in [backing, rim] {
       stroke.actions = Self.still
@@ -1135,7 +1139,7 @@ final class OverlayHaloLayer: CALayer {
     [
       "bounds": NSNull(), "position": NSNull(), "path": NSNull(), "strokeColor": NSNull(),
       "shadowPath": NSNull(), "shadowColor": NSNull(), "shadowRadius": NSNull(),
-      "shadowOpacity": NSNull(), "lineWidth": NSNull(), "hidden": NSNull(),
+      "opacity": NSNull(), "lineWidth": NSNull(), "hidden": NSNull(),
     ]
   }
 
@@ -1166,6 +1170,9 @@ final class OverlayHaloLayer: CALayer {
       roundedRect: centered, cornerWidth: corner, cornerHeight: corner, transform: nil)
     let accent = look.surface.accentText.color.cgColor
     glow.frame = bounds
+    glow.path = path
+    glow.strokeColor = accent.copy(alpha: Self.glowStrokeAlpha)
+    glow.lineWidth = Self.glowStrokeWidthPoints
     for stroke in [backing, rim] {
       stroke.frame = bounds
       stroke.path = path
@@ -1182,12 +1189,12 @@ final class OverlayHaloLayer: CALayer {
     glow.shadowColor = accent
     if breathing {
       glow.shadowRadius = Self.breathingRadius.lowerBound
-      glow.shadowOpacity = Self.breathingOpacity.lowerBound
+      glow.opacity = Self.breathingOpacity.lowerBound
       if !isBreathing { glow.add(Self.breath(), forKey: Self.breathKey) }
     } else {
       glow.removeAnimation(forKey: Self.breathKey)
       glow.shadowRadius = Self.stillRadius
-      glow.shadowOpacity = Self.stillOpacity
+      glow.opacity = Self.stillOpacity
     }
   }
 
@@ -1197,7 +1204,7 @@ final class OverlayHaloLayer: CALayer {
     radius.fromValue = breathingRadius.lowerBound
     radius.toValue = breathingRadius.upperBound
     radius.duration = breathSeconds
-    let opacity = CABasicAnimation(keyPath: "shadowOpacity")
+    let opacity = CABasicAnimation(keyPath: "opacity")
     opacity.fromValue = breathingOpacity.lowerBound
     opacity.toValue = breathingOpacity.upperBound
     opacity.duration = breathSeconds
