@@ -29,7 +29,7 @@ use crate::workspace::{answer, in_window, quiet_session, until_open_window, unti
 
 #[test]
 fn the_tour_is_available_when_the_default_config_file_is_absent() {
-    let _turn = quiet_session();
+    let turn = quiet_session();
     let daemon = Daemon::start_built();
     let home = PathBuf::from(std::env::var_os("ZENO_HOME").expect("the test has a scratch home"));
     let config = home.join("config.toml");
@@ -38,6 +38,9 @@ fn the_tour_is_available_when_the_default_config_file_is_absent() {
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(daemon.socket_path(), &socket).expect("the socket can be linked");
     let _linked = SocketLink(socket);
+    // Detach the seam before `_linked` and `daemon` drop, or the reconnect loop sees the
+    // socket disappear and auto-spawns a detached daemon into the scratch `ZENO_HOME`.
+    let _detach = DetachSession(&turn);
 
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     zeno::ffi::zeno_set_event_callback(Some(note));
@@ -73,6 +76,14 @@ fn the_tour_is_available_when_the_default_config_file_is_absent() {
     assert_ok(&run_in("window-1", "tour.start"));
     until_some("the shell to be asked for the practice window", asked_to_open);
     assert!(!config.exists());
+}
+
+struct DetachSession<'a>(&'a zeno::testing::Turn);
+
+impl Drop for DetachSession<'_> {
+    fn drop(&mut self) {
+        self.0.relaunch();
+    }
 }
 
 struct SocketLink(PathBuf);
