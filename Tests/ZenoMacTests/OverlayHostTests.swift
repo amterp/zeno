@@ -671,7 +671,9 @@ struct OverlayHostTests {
     let dim = try luminance(at: \.fromValue)
     let bright = try luminance(at: \.toValue)
     let contrast = lightTheme ? (dim + 0.05) / (bright + 0.05) : (bright + 0.05) / (dim + 0.05)
-    #expect(contrast > 1.12, "dim \(dim) and bright \(bright) look alike")
+    #expect(
+      abs(bright - dim) > 0.02 && contrast > 1.12,
+      "dim \(dim) and bright \(bright) look alike")
   }
 
   private func haloLuminance(_ halo: OverlayHaloLayer, on background: CGColor) throws -> Double {
