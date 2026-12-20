@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "remove-the-gray",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797713053294,
+  "creator": "Alexander Terp",
+  "description": "A wide gray strip shows above the sender row in Zeno’s in-window message banner. The\nreported example is the idle-compaction prompt with “Skip” and “Compact now” buttons.\nThe strip sits behind the rounded message card and looks like an empty header.\n\nOpen the idle-compaction prompt and check that the banner draws without the extra strip\nabove the sender row.",
+  "id": "a_3KKDvYCQf",
+  "position": "b76",
+  "provenance": "approved",
+  "title": "Remove the gray strip above Zeno’s message banner",
+  "type": "bug",
+  "updated_at_millis": 1797713053294,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797713053294}
+  ]
+}

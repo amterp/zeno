@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "accept-pane-drops-on",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797713053842,
+  "creator": "Alexander Terp",
+  "description": "Dragging a terminal pane by its header to the left or right edge of a canvas does not\nplace it beside the canvas.\n\nOpen a tab with a terminal pane and a canvas. Drag the terminal pane’s header over each\nside of the canvas. Zeno should show the usual split preview and place the terminal pane\non that side when dropped, with the canvas still open beside it.",
+  "id": "a_3KKDwSPwE",
+  "position": "b77",
+  "provenance": "approved",
+  "title": "Accept pane drops on the left and right edges of a canvas",
+  "type": "bug",
+  "updated_at_millis": 1797713053842,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797713053842}
+  ]
+}
