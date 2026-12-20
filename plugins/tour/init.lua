@@ -611,7 +611,7 @@ local function agent_made(e)
   local first_pane = zeno.pane(s.pane)
   if first_pane and first_pane.floating then
     zeno.pane.move(s.pane, {
-      operation = operation_id("tile"), tab = s.tab, floating = false, split = "left",
+      operation = operation_id("tile"), floating = false,
     })
   end
   s.status = nil
@@ -1152,6 +1152,9 @@ local function widening(layout, s, wide, narrow)
 
   local canvas_first = holds(split.first, s.canvas)
   local inner = canvas_first and split.first or split.second
+  if inner.axis == "rows" then
+    return nil, "The canvas shares a column with a terminal. Widening either terminal would also resize the canvas."
+  end
   local edge_pane = canvas_first and inner.first or inner.second
   if inner.axis ~= "columns" or not edge_pane or edge_pane.pane ~= s.canvas then
     return nil, "The panes cannot be resized here while keeping the canvas width."

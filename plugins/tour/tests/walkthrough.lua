@@ -177,8 +177,10 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(card().status, "Starting an offline demo agent...")
   t.eq(button_ids(), { "back", "continue", "replay", "pause" })
   local maple = agent_started(birch)
-  local tiled = t.expect_intent { intent = "pane.move" }
+  local tiled = t.expect_intent { intent = "pane.move", floating = false }
   t.eq(tiled.pane, otter.id)
+  t.eq(tiled.tab, nil)
+  t.eq(tiled.split, nil)
   t.eq(card().status, t.null)
   has(markdown(), "running in `maple`")
   t.eq(t.overlays()[1].spec.at.role, "sidebar.row")
@@ -299,6 +301,19 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local alone = widened("first")
   t.eq(#alone, 1)
   t.eq({ alone[1].pane, alone[1].direction }, { otter.id, "left" })
+
+  -- When the canvas shares one terminal's column, either horizontal resize changes its width.
+  laid_out {
+    axis = "columns", ratio = 0.4,
+    first = { axis = "rows", ratio = 0.4, first = leaf(otter), second = leaf(cedar) },
+    second = leaf(maple),
+  }
+  for _, pane in ipairs({ "first", "agent" }) do
+    local stacked = t.run_action("canvas_resize", { widen = pane })
+    t.eq(stacked.exit, 1)
+    has(stacked.stderr, "Widening either terminal would also resize the canvas")
+  end
+  t.expect_no_intent()
 
   -- An agent pane with no room left to give is not narrowed further.
   laid_out {
