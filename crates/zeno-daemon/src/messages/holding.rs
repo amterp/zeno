@@ -30,10 +30,10 @@ use zeno_lua::host::{
 use zeno_msg::{Peer, Presence, Ringable};
 use zeno_verbs::{Holding as HoldingGuard, HoldingRevision};
 
-use super::doorbell::Held;
+use super::doorbell::{self, Held};
 use super::parents::{self, Parents};
 use super::peer::Link;
-use super::presence::Panes;
+use super::presence::{Panes, Seen};
 use super::prompt::Unseen;
 use super::{Messages, words};
 use crate::session::Shared;
@@ -57,11 +57,16 @@ pub(super) struct Waking {
     /// A ring for it the doorbell gave up on sits in its prompt, typed and not sent.
     pub(super) unsent: bool,
     /// What held the doorbell's last look to ring its pane, if anything did.
-    pub(super) held: Option<Held>,
+    held: Option<Held>,
+    pub(super) compaction: Option<&'static str>,
 }
 
 impl Waking {
-    pub(super) fn of(messages: &Messages, holding: &zeno_msg::Holding) -> Waking {
+    pub(super) fn of(
+        messages: &Messages,
+        holding: &zeno_msg::Holding,
+        seen: Option<&Seen>,
+    ) -> Waking {
         let (name, group) = (&holding.name, &holding.group);
         Waking {
             pending: messages.wakes_for(name, group),
@@ -71,6 +76,7 @@ impl Waking {
                 .get(&holding.pane)
                 .is_some_and(|left| left.is_unsent_ring_for(name, group)),
             held: messages.held.get(&holding.pane).cloned(),
+            compaction: seen.and_then(doorbell::compaction_before_wake),
         }
     }
 
@@ -79,12 +85,34 @@ impl Waking {
             WakeState::Unsent
         } else if self.rung {
             WakeState::Rung
-        } else if self.pending && self.held.is_some() {
+        } else if self.pending && (self.held.is_some() || self.compaction.is_some()) {
             WakeState::Held
         } else if self.pending {
             WakeState::Pending
         } else {
             WakeState::None
+        }
+    }
+
+    pub(super) fn held_reason(&self, seen: Option<&Seen>) -> Option<String> {
+        if self.state() != WakeState::Held {
+            return None;
+        }
+        let prompt = self.held.as_ref().map(|held| {
+            super::stalls::held_reason(
+                held,
+                seen.map(|seen| {
+                    let grid = seen.io.grid();
+                    (grid.cols, grid.rows)
+                }),
+            )
+        });
+        match (self.compaction, prompt) {
+            (Some(queued), Some(prompt)) => {
+                Some(format!("{queued}. The agent cannot take it while {prompt}"))
+            }
+            (Some(queued), None) => Some(queued.to_string()),
+            (None, prompt) => prompt,
         }
     }
 }
@@ -649,7 +677,8 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
     super::stalls::holding_members(messages, panes)
         .into_iter()
         .map(|holding| {
-            let waking = Waking::of(messages, &holding);
+            let seen = panes.get(&holding.pane);
+            let waking = Waking::of(messages, &holding, seen);
             let wake = waking.state();
             let doorbell = panes.doorbell(&holding.pane);
             let prompt = match (&waking.held, doorbell) {
@@ -665,7 +694,6 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                 .filter(|_| !panes.exists(&holding.pane))
                 .map(|closed| Closed { by: closed.by.clone(), at_ms: closed.at_ms });
             let parents = parents::tells(&messages.service, panes, parents, &holding.pane);
-            let seen = panes.get(&holding.pane);
             let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
             let delivery = HoldingDelivery {
                 activity: seen.and_then(|seen| seen.activity).map(|activity| match activity {
@@ -691,26 +719,23 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                     }),
                     _ => None,
                 },
-                held_kind: waking.held.as_ref().map(|held| held.word().to_string()),
+                held_kind: if wake == WakeState::Held && waking.compaction.is_some() {
+                    Some("compaction".to_string())
+                } else {
+                    waking.held.as_ref().map(|held| held.word().to_string())
+                },
                 parents,
                 ..HoldingDelivery::default()
             };
             Holding {
-                held_reason: match (&waking.held, wake) {
-                    _ if seen
-                        .is_some_and(|seen| seen.activity == Some(zeno_msg::Activity::Blocked)) =>
-                    {
-                        seen.and_then(|seen| seen.covered_by.as_deref())
-                            .map(|covered_by| super::stalls::at_a_dialog(Some(covered_by)))
-                    }
-                    (Some(held), WakeState::Held) => Some(super::stalls::held_reason(
-                        held,
-                        seen.map(|seen| {
-                            let grid = seen.io.grid();
-                            (grid.cols, grid.rows)
-                        }),
-                    )),
-                    _ => None,
+                held_reason: if let Some(seen) = seen
+                    && seen.activity == Some(zeno_msg::Activity::Blocked)
+                {
+                    seen.covered_by
+                        .as_deref()
+                        .map(|covered_by| super::stalls::at_a_dialog(Some(covered_by)))
+                } else {
+                    waking.held_reason(seen)
                 },
                 can_ring: matches!(doorbell, Ringable::Rings | Ringable::AgentToCome),
                 member: holding.name,
@@ -854,7 +879,8 @@ mod tests {
 
     #[test]
     fn a_wake_reads_as_the_furthest_it_got() {
-        let waking = |pending, rung, unsent, held| Waking { pending, rung, unsent, held };
+        let waking =
+            |pending, rung, unsent, held| Waking { pending, rung, unsent, held, compaction: None };
         assert_eq!(waking(false, false, false, None).state(), WakeState::None);
         assert_eq!(waking(true, false, false, None).state(), WakeState::Pending);
         assert_eq!(waking(true, false, false, Some(Held::Draft)).state(), WakeState::Held);

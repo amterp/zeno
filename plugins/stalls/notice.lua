@@ -61,6 +61,8 @@ local function why(held, work_ms, short)
   if held.stale then return "its machine cannot be reached, and this was the last message it held unread" end
   if work_ms then
     local after = held.wake == "unsent" and unsent(at)
+      or held.held_kind == "compaction" and not short and held.held_reason
+        and ("a wake for it is held because " .. held.held_reason)
       or "what waits for it to be idle is rung only once it stops; a post with --now reaches it at work"
     return "it has read as working for " .. notice.span(work_ms) .. " without a break, and " .. after
   end

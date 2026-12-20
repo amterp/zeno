@@ -1464,7 +1464,7 @@ fn look(shared: &Arc<Shared>, lines: &mut Lines, moving: &mut Moving) -> Duratio
     for wait in taken {
         wait.finish(shared);
     }
-    rearm_behind_a_compaction(shared, behind);
+    check_compaction_holds(shared, behind);
     deliver(shared, &panes, moving, with_a_line, due, &mut next);
     tell_held(shared);
     until(next, unfound)
@@ -1510,7 +1510,7 @@ fn ready_wakes(
             continue;
         }
         let dropped = match (panes.get(pane), panes.doorbell(pane)) {
-            (Some(seen), Ringable::Rings) if behind_a_compaction(seen) => {
+            (Some(seen), Ringable::Rings) if compaction_before_wake(seen).is_some() => {
                 behind.push((wake.clone(), seen.clone()));
                 waits(&wake, "a compaction, or the prompt it is to be followed by, goes first");
                 sooner(next, now + LOOK_AGAIN);
@@ -1547,29 +1547,41 @@ fn ready_wakes(
     (ringing, behind, unfound)
 }
 
-/// Whether a wake for the pane `seen` waits for the compaction queued there, or for the prompt
-/// it is to be followed by, to be typed first.
+/// The queued compaction step that must be typed before a wake, as a clause for the notice.
 ///
 /// The typist types those only at an idle agent's empty prompt, while an urgent wake may be
 /// typed as soon as the agent reads idle and its screen still shows work, and a harness that
 /// queues what is typed at work sends it as the turn ends: either way the message would reach the
 /// agent before the prompt it was told to carry on with after compacting. A compaction not yet
 /// typed into an agent at work holds nothing, since an urgent wake is for the turn running now.
-fn behind_a_compaction(seen: &Seen) -> bool {
-    seen.compact
-        .as_ref()
-        .is_some_and(|step| step.follow_up || seen.activity != Some(Activity::Working))
+pub(super) fn compaction_before_wake(seen: &Seen) -> Option<&'static str> {
+    let step = seen.compact.as_ref()?;
+    if step.follow_up {
+        Some("the prompt after compaction is queued ahead of it")
+    } else if seen.activity != Some(Activity::Working) {
+        Some("a compaction is queued ahead of it")
+    } else {
+        None
+    }
 }
 
-/// Re-arms a line left in the prompt of each pane a wake is held in behind a compaction: the
-/// compaction is typed only at an empty prompt, and a line whose Returns ran out gets them again
-/// from a new wake held there as from one let through to ring. Called with no lock held.
-fn rearm_behind_a_compaction(shared: &Shared, behind: Vec<(Wake, Seen)>) {
+/// Records what holds a compaction's prompt and lets a waiting wake re-arm a line left there.
+fn check_compaction_holds(shared: &Shared, behind: Vec<(Wake, Seen)>) {
     for (wake, seen) in behind {
-        if let AtPrompt::Holds(draft) =
-            prompt::look(&seen.io, &seen.agent, &shared.detecting, false)
-        {
-            rearm_left(shared, &wake, &seen, &draft);
+        let pane = pane_of(&wake);
+        let held = match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
+            AtPrompt::Empty { .. } => None,
+            AtPrompt::Holds(draft) => {
+                rearm_left(shared, &wake, &seen, &draft);
+                Some(Held::Draft)
+            }
+            AtPrompt::Not(unseen, judged) => Some(Held::Unseen(unseen, judged)),
+        };
+        let mut messages = shared.messages();
+        if let Some(held) = held {
+            messages.held.insert(pane.to_string(), held);
+        } else {
+            messages.held.remove(pane);
         }
     }
 }
@@ -1728,7 +1740,7 @@ fn deliver(
                 let pane = pane_of(&wake);
                 if let Some(seen) = panes.get(pane)
                     && !typed_into.contains(pane)
-                    && !behind_a_compaction(seen)
+                    && compaction_before_wake(seen).is_none()
                     && may_ring(seen, clock::now(), is_urgent(&wake), None) == Now::Ring
                 {
                     return ring_due(shared, wake, seen);

@@ -19,8 +19,8 @@ pub(super) struct Member {
     waking: bool,
     rung: bool,
     unsent: bool,
-    held: Option<Held>,
-    size: Option<(u16, u16)>,
+    held_reason: Option<String>,
+    compaction: bool,
     zoomed_on: Option<String>,
     zoomed_more: u32,
     stopped: Option<(String, u32)>,
@@ -39,21 +39,18 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
         .into_iter()
         .map(|holding| {
             let seen = panes.get(&holding.pane);
-            let Waking { pending, rung, unsent, held } = Waking::of(messages, &holding);
+            let waking = Waking::of(messages, &holding, seen);
             let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
             Member {
                 activity: seen.and_then(|seen| seen.activity),
                 covered_by: seen.and_then(|seen| seen.covered_by.clone()),
                 doorbell: panes.doorbell(&holding.pane),
                 stopped: seen.and_then(|seen| seen.stopped.clone()),
-                waking: pending,
-                rung,
-                unsent,
-                held,
-                size: seen.map(|seen| {
-                    let grid = seen.io.grid();
-                    (grid.cols, grid.rows)
-                }),
+                waking: waking.pending,
+                rung: waking.rung,
+                unsent: waking.unsent,
+                held_reason: waking.held_reason(seen),
+                compaction: waking.compaction.is_some(),
                 zoomed_on: zoomed_on.map(str::to_string),
                 zoomed_more,
                 holding,
@@ -166,6 +163,9 @@ pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> 
         Some(Activity::Working) if rings && member.unsent => {
             format!("it is at work, and {}", unsent(member, called))
         }
+        Some(Activity::Working) if rings && member.compaction && member.held_reason.is_some() => {
+            format!("it is at work, and {}", held(member, called))
+        }
         Some(Activity::Working) if rings && member.waking => {
             "it is at work, and the post waits for it to be idle; one with --now reaches it at work"
                 .to_string()
@@ -210,12 +210,12 @@ pub(super) fn held_reason(held: &Held, size: Option<(u16, u16)>) -> String {
 
 /// What holds a wake for a member, by what the doorbell last found in its pane.
 fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
-    let mut said = match (&member.held, member.size) {
-        (Some(held), size) => format!("a wake for it is held because {}", held_reason(held, size)),
-        (None, _) if member.rung => {
+    let mut said = match &member.held_reason {
+        Some(reason) => format!("a wake for it is held because {reason}"),
+        None if member.rung => {
             "a wake for it is typed into its prompt and not yet taken".to_string()
         }
-        (None, _) => "a wake for it is waiting to be rung".to_string(),
+        None => "a wake for it is waiting to be rung".to_string(),
     };
     if let Some(zoomed) = &member.zoomed_on {
         let _ = write!(said, "; its tab is zoomed on {}", shown(called, zoomed));

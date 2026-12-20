@@ -466,6 +466,9 @@ who` adds the size of a pane of 20 rows or fewer, since one too short to show it
 wakes for as long as it stays that short. It says too when the pane's tab is zoomed on another pane. A pane hidden by a zoom or behind
 another tab keeps the size it last had on screen, and nothing resizes it until it is shown again.
 
+When a queued compaction holds a wake, the stall notice and `zeno msg who` name the compaction
+and say what Zeno saw when it checked for an empty prompt.
+
 An agent that is working is not held up, however long its turn. But once a message has waited 30
 minutes on one that has read as working at every look, whoever posted it is told that too, once,
 since an agent whose screen is misread as working would otherwise never be rung, and a post
