@@ -6,11 +6,8 @@ import ZenoRenderer
 
 // A contact sheet of the window, drawn offscreen for an agent or a reviewer to look at.
 //
-// Not a test of anything: it asserts no pixels, because pixels move with every macOS point release,
-// font smoothing and display scale (docs/testing.md, never pixels). What it gives is the one thing
-// geometric assertions cannot, which is a look at the result. A dashed ring that vanished into dense
-// terminal text, or a header whose text lost its contrast in the light theme, passed every check
-// here and was caught only once somebody opened the app.
+// Each keyframe pair comes from the same run. Comparing them keeps the check independent of the
+// reference image differences that macOS updates, font smoothing and display scale can cause.
 //
 // Each tile is a real `ZenoWindow` composed from a roster and a view as the core would send them,
 // with a stand-in surface and a busy terminal grid in place of libghostty. Its window is never put
@@ -38,10 +35,31 @@ struct UIContactSheetTests {
     for variant in SheetVariant.all {
       tiles.append(try await variant.draw(renderer: renderer))
     }
-    let slugs = Set(tiles.map(\.slug))
-    #expect(slugs.isSuperset(of: ["halo-dim", "halo-bright", "split-start", "split-end"]))
     let written = try ContactSheet.write(tiles, to: out)
     print("ui contact sheet: \(written.sheet.path)")
     for tile in written.tiles { print("  tile: \(tile.path)") }
+
+    let dim = try #require(tiles.first { $0.slug == "halo-dim" })
+    let bright = try #require(tiles.first { $0.slug == "halo-bright" })
+    let samplePt = try #require(dim.haloSamplePt)
+    try #require(bright.haloSamplePt == samplePt)
+    let dimPixels = try dim.luminances(in: samplePt)
+    let brightPixels = try bright.luminances(in: samplePt)
+    let haloDelta =
+      zip(brightPixels, dimPixels).map { $0 - $1 }.reduce(0, +) / Double(dimPixels.count)
+    #expect(haloDelta > 0.02, "halo luminance increased by \(haloDelta)")
+
+    let start = try #require(tiles.first { $0.slug == "split-start" })
+    let end = try #require(tiles.first { $0.slug == "split-end" })
+    let splitPt = CGRect(
+      x: start.sizePt.width * 0.76, y: start.sizePt.height * 0.55,
+      width: start.sizePt.width * 0.24, height: start.sizePt.height * 0.45)
+    let firstPixels = try start.luminances(in: splitPt)
+    let lastPixels = try end.luminances(in: splitPt)
+    let splitDelta =
+      zip(firstPixels, lastPixels).map { abs($0 - $1) }.reduce(0, +)
+      / Double(firstPixels.count)
+    #expect(splitDelta > 0.008, "mean absolute split luminance change was \(splitDelta)")
+    print("  luminance deltas: halo \(haloDelta), split \(splitDelta)")
   }
 }

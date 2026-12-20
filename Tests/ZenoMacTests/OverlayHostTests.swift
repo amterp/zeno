@@ -7,6 +7,30 @@ import Testing
 // draws of the core's answer. The core decides placement, so each test hands the host a layout
 // as the core would and checks what the person would see, hear and be able to press.
 
+@MainActor
+struct HaloKeyframes {
+  enum Phase {
+    case dim, bright
+  }
+
+  private let animations: [CABasicAnimation]
+
+  init(_ halo: OverlayHaloLayer) throws {
+    let breath = try #require(
+      halo.glow.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
+    animations = try #require(breath.animations as? [CABasicAnimation])
+  }
+
+  func draw(_ phase: Phase, on halo: OverlayHaloLayer) throws {
+    halo.glow.removeAnimation(forKey: OverlayHaloLayer.breathKey)
+    for animation in animations {
+      let property = try #require(animation.keyPath)
+      halo.glow.setValue(
+        phase == .dim ? animation.fromValue : animation.toValue, forKeyPath: property)
+    }
+  }
+}
+
 @Suite("overlay cards", .ownsTheSeam)
 @MainActor
 struct OverlayHostTests {
@@ -654,22 +678,11 @@ struct OverlayHostTests {
     halo.draw(
       OverlayRing(rect: bounds, outside: false), within: bounds, look: look,
       increasedContrast: false, breathing: true)
-    let breath = try #require(
-      halo.glow.animation(forKey: OverlayHaloLayer.breathKey)
-        as? CAAnimationGroup)
-    let animations = try #require(breath.animations as? [CABasicAnimation])
-    halo.glow.removeAnimation(forKey: OverlayHaloLayer.breathKey)
-
-    func luminance(at endpoint: KeyPath<CABasicAnimation, Any?>) throws -> Double {
-      for animation in animations {
-        let property = try #require(animation.keyPath)
-        halo.glow.setValue(animation[keyPath: endpoint], forKeyPath: property)
-      }
-      return try haloLuminance(halo, on: look.surface.background.color.cgColor)
-    }
-
-    let dim = try luminance(at: \.fromValue)
-    let bright = try luminance(at: \.toValue)
+    let keyframes = try HaloKeyframes(halo)
+    try keyframes.draw(.dim, on: halo)
+    let dim = try haloLuminance(halo, on: look.surface.background.color.cgColor)
+    try keyframes.draw(.bright, on: halo)
+    let bright = try haloLuminance(halo, on: look.surface.background.color.cgColor)
     let contrast = lightTheme ? (dim + 0.05) / (bright + 0.05) : (bright + 0.05) / (dim + 0.05)
     #expect(
       abs(bright - dim) > 0.02 && contrast > 1.12,

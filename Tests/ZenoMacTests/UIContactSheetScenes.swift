@@ -30,7 +30,7 @@ struct SheetVariant {
   let theme: Theme
   let sizePt: CGSize
   var sidebar = true
-  var overlay = false
+  var haloPhase: HaloKeyframes.Phase?
   /// How far into a push animation's duration to draw it, from 0 to 1, or nil for no animation.
   /// The push eases out steeply, so 0.15 of its time is about half of its motion.
   var animationTimeFraction: Double? = nil
@@ -53,13 +53,20 @@ struct SheetVariant {
       slug: "sidebar-hidden", caption: "Sidebar hidden: traffic lights in the top-left header",
       theme: .dark, sizePt: standard, sidebar: false),
     SheetVariant(
-      slug: "overlay-ring-spotlight",
-      caption: "Overlay card, emphasis ring and spotlight over a busy grid",
-      theme: .dark, sizePt: standard, overlay: true),
+      slug: "halo-dim", caption: "Luminous Halo at its dimmest, with a card and spotlight",
+      theme: .dark, sizePt: standard, haloPhase: .dim),
     SheetVariant(
-      slug: "animation-split",
-      caption: "Push animation about half way through a split to the right",
+      slug: "halo-bright", caption: "Luminous Halo at its brightest, with a card and spotlight",
+      theme: .dark, sizePt: standard, haloPhase: .bright),
+    SheetVariant(
+      slug: "split-start", caption: "Push animation at the start of a split to the right",
+      theme: .dark, sizePt: standard, animationTimeFraction: 0),
+    SheetVariant(
+      slug: "split-midway", caption: "Push animation midway through a split to the right",
       theme: .dark, sizePt: standard, animationTimeFraction: 0.15),
+    SheetVariant(
+      slug: "split-end", caption: "Push animation at the end of a split to the right",
+      theme: .dark, sizePt: standard, animationTimeFraction: 1),
   ]
 
   /// Stages this variant in a fresh window, draws it, and tears the window down.
@@ -87,8 +94,29 @@ struct SheetVariant {
     shell.window.setContentSize(sizePt)
     try await scene.stage(in: shell)
     #expect(!shell.window.isVisible, "the sheet draws windows that were never put on screen")
+    let haloSamplePt = try haloPhase.map { try freezeHalo($0, in: shell) }
     let image = try SheetCapture.draw(shell.window)
-    return SheetTile(slug: slug, caption: caption, sizePt: sizePt, image: image)
+    return SheetTile(
+      slug: slug, caption: caption, sizePt: sizePt, image: image, haloSamplePt: haloSamplePt)
+  }
+
+  private func freezeHalo(_ phase: HaloKeyframes.Phase, in shell: ZenoWindow) throws -> CGRect {
+    let backdrop = shell.overlays.view.backdrop
+    let halo = try #require(backdrop.halos.first)
+    try HaloKeyframes(halo).draw(phase, on: halo)
+
+    // Sample just inside the left edge, away from the rim, corners and card arrow.
+    let frame = halo.frame
+    let sample = CGRect(
+      x: frame.minX + 2, y: frame.minY + frame.height / 5,
+      width: 3, height: frame.height / 5)
+    let content = try #require(shell.window.contentView)
+    let inContent = backdrop.convert(sample, to: content)
+    return CGRect(
+      x: inContent.minX - content.bounds.minX,
+      y: content.isFlipped
+        ? inContent.minY - content.bounds.minY : content.bounds.maxY - inContent.maxY,
+      width: inContent.width, height: inContent.height)
   }
 }
 
@@ -127,7 +155,11 @@ final class SheetScene {
       shell.apply(contents(tree: splitTree))
       settle(shell.window)
       MockTerminal.paint(shell.window, palette: palette)
-      tab.animate(at: started + fraction * timingSeconds)
+      if fraction == 1 {
+        tab.finishAnimation()
+      } else {
+        tab.animate(at: started + fraction * timingSeconds)
+      }
     }
 
     // The top-left header's drag pill and menu button show while the pointer is over its name.
@@ -135,7 +167,8 @@ final class SheetScene {
       header.hover(at: NSPoint(x: 24, y: header.bounds.midY))
     }
 
-    if variant.overlay {
+    if variant.haloPhase != nil {
+      shell.overlays.reduceMotion = { false }
       shell.overlays.apply(overlays)
       shell.overlays.layoutNow()
     }
@@ -308,13 +341,11 @@ final class SheetScene {
     card.answerable = true
     card.provenance = "lynx on laptop"
     var content = Zeno_OverlayCardContent()
-    content.title = "Review the emphasis ring"
+    content.title = "Review the Luminous Halo"
     content.tone = .warning
     var paragraph = Zeno_MarkdownBlock()
     var run = Zeno_MarkdownRun()
-    run.text =
-      "Is the luminous halo around this pane still legible over dense terminal text? "
-      + "Check the halo under the dashes."
+    run.text = "Is the luminous halo around this pane legible over dense terminal text?"
     paragraph.paragraph.runs = [run]
     content.body = [paragraph]
     var looks = Zeno_OverlayCardButton()

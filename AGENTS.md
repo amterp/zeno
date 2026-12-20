@@ -419,9 +419,9 @@ which keeps it to a Mac's efficiency cores, beside busy loops, two to each of th
 with the tests that failed, each with the rounds it failed in, and the waits that came closest to timing out. That list
 is work to do, so the tier passes whatever failed. It is worth running before a release.
 
-`./dev --ui-sheet` draws six variants of the window offscreen into one PNG, `target/ui-sheet/contact-sheet.png`,
-for an agent or a reviewer to look at after changing what the window draws. It asserts nothing and is out of the
-gate and CI, since pixels move with every macOS release (`docs/testing.md`, the UI contact sheet).
+`./dev --ui-sheet` draws nine window states offscreen into `target/ui-sheet/contact-sheet.png`.
+It compares the dim and bright Luminous Halo frames and the start and end of a split for a visible
+change in luminance. It runs on request, outside the gate and CI (`docs/testing.md`, the UI contact sheet).
 
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
 socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's

@@ -1,4 +1,5 @@
 import AppKit
+import Testing
 import ZenoRenderer
 
 @testable import ZenoMac
@@ -253,6 +254,37 @@ struct SheetTile {
   let caption: String
   let sizePt: CGSize
   let image: NSBitmapImageRep
+  var haloSamplePt: CGRect?
+
+  func luminances(in regionPt: CGRect? = nil) throws -> [Double] {
+    let image = try #require(self.image.cgImage)
+    let crop: CGImage
+    if let regionPt {
+      let scale = CGFloat(image.width) / sizePt.width
+      crop = try #require(
+        image.cropping(to: regionPt.applying(.init(scaleX: scale, y: scale)).integral))
+    } else {
+      crop = image
+    }
+
+    let widthPx = min(crop.width, 128)
+    let heightPx = min(crop.height, 80)
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+      CGContext(
+        data: nil, width: widthPx, height: heightPx, bitsPerComponent: 8,
+        bytesPerRow: widthPx * 4, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.interpolationQuality = .low
+    context.draw(crop, in: CGRect(x: 0, y: 0, width: widthPx, height: heightPx))
+    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    return (0..<(widthPx * heightPx)).map { index in
+      let pixel = bytes + index * 4
+      return RGB(
+        red: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255
+      ).luminance
+    }
+  }
 }
 
 enum SheetCaptureError: Error {

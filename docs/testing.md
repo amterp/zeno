@@ -454,11 +454,10 @@ The seams these tests inject at, and the oracles they read, are defined in `arch
 
 ## The UI contact sheet
 
-The suite asserts no pixels, so nothing in it can see a dashed ring vanish into dense terminal text or a header lose
-its contrast in a light theme. `./dev --ui-sheet` draws the window for someone to look at instead: six variants in
-one PNG, each under a caption bar. It asserts nothing and never runs in the gate or in CI, because pixels move with
-macOS releases, font smoothing and display scale, and a golden image compared against them fails for reasons no
-code change caused.
+`./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that the
+Luminous Halo grows brighter between the dim and bright keyframes and that pixels around the split
+change from the start to the end of the push. Each comparison uses two captures from the same run.
+The sheet runs on request, outside the gate and CI.
 
 Run it after changing anything drawn in the window - the sidebar, pane headers, borders, overlay cards, colors,
 pane animations - and open what it wrote. `./dev --changed` reminds you when a change touches `Sources/ZenoMac/`.
@@ -473,8 +472,8 @@ text. The tiles are:
 | Dark, narrow width | 760×560 | how headers truncate and what the sidebar gives up |
 | Light, standard width | 1280×800 | chrome contrast on a light terminal |
 | Sidebar hidden | 1280×800 | the traffic lights over the top-left header |
-| Overlay | 1280×800 | a card, a dashed emphasis ring and the spotlight over a busy grid |
-| Animation | 1280×800 | a push about half way through a split |
+| Halo dim and bright | 1280×800 | the two ends of a Luminous Halo breath, with a card and a spotlight over a busy grid |
+| Split start, midway and end | 1280×800 | the first, middle and final frames of a push |
 
 Each tile is a real `ZenoWindow` handed a roster, agent states and a pane tree as the core would send them, with a
 recording seam answering its requests (`Tests/ZenoMacTests/UIContactSheetScenes.swift`). In place of libghostty,
