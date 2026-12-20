@@ -138,6 +138,28 @@ t.case("a canvas the person closes is opened again rather than ending the tour",
   t.eq(t.expect_intent { intent = "canvas_open" }.beside.pane, maple.id)
 end)
 
+t.case("the canvas takes room from the wider practice pane after Replay", function()
+  local first, maple = at_act_two()
+  t.overlay_action("guide", "replay")
+  local helper = to_helper(maple)
+  local other = t.pane { callsign = "other" }
+  local function leaf(pane) return { pane = pane.id, daemon = "local" } end
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice", layout = {
+        axis = "columns", ratio = 0.5, first = leaf(first),
+        second = { axis = "columns", ratio = 0.5, first = leaf(other), second = leaf(maple) },
+      } } } },
+    },
+  }
+  t.overlay_action("guide", "continue")
+  t.eq(t.expect_intent { intent = "close" }.pane, helper.id)
+  local canvas = t.expect_intent { intent = "canvas_open" }
+  t.eq(canvas.beside, { pane = first.id, side = "left", ratio_percent = 40 })
+  t.expect_no_intent()
+end)
+
 t.case("a question skipped stays the one question, and only ending the tour forgets it", function()
   local _, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
