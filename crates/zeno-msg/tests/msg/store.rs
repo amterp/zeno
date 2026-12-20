@@ -483,6 +483,33 @@ fn a_wake_socket_kept_without_its_harness_is_the_same_address() {
     assert_ne!(kept, WakeSocket { inode: 8, ..named });
 }
 
+#[test]
+fn an_explicit_post_name_leaves_the_sessions_wake_socket_with_its_joined_name() {
+    struct WakeSockets;
+    impl Presence for WakeSockets {
+        fn alive(&self, participant: &Participant) -> bool {
+            participant.wake_socket.is_some()
+        }
+    }
+    let mut service = Messaging::new(Memory::default());
+    let caller = session("builder");
+    service.join(&caller, Some("builder"), Some("review"), &WakeSockets, 1).unwrap();
+    service.join(&Caller::default(), Some("lead"), Some("review"), &WakeSockets, 2).unwrap();
+    service.join(&Caller::default(), Some("temporary"), Some("review"), &WakeSockets, 3).unwrap();
+
+    let named = Caller { as_name: Some("temporary".to_string()), ..caller.clone() };
+    service
+        .post(&named, Some("review"), &["lead".to_string()], "from temporary", &WakeSockets, 4)
+        .unwrap();
+    let builder = service.participant("builder").unwrap();
+    let temporary = service.participant("temporary").unwrap();
+    assert_eq!(builder.wake_socket, caller.wake_socket);
+    assert_eq!(temporary.wake_socket, None);
+
+    service.join(&caller, Some("temporary"), Some("review"), &WakeSockets, 5).unwrap();
+    assert_eq!(service.participant("temporary").unwrap().wake_socket, caller.wake_socket);
+}
+
 /// A session is woken the way it was first known to speak for as long as its address holds: a
 /// later command that says nothing, or says otherwise because its harness's adapter has since
 /// changed, leaves the harness and wake known, under whatever name the session takes.

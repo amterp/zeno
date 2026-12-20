@@ -69,6 +69,42 @@ fn unheard(output: &Output) -> String {
 }
 
 #[test]
+fn posting_as_another_name_does_not_rebind_the_callers_pane() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    for participant in ["lead", "temporary"] {
+        ok(&zeno(&daemon, &["msg", "join", "--name", participant, "--group", "review"]));
+    }
+    let cli = daemon.root().join("zeno");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_zeno"), &cli).unwrap();
+    let path = cli.display();
+    daemon.type_into("p1", &format!("hook-run {path} msg join --group review"));
+    let reported = daemon.root().join("home/fake-agent-reported");
+    let hook = |index| {
+        until_some("the agent's messaging command to finish", || {
+            std::fs::read_to_string(&reported).ok()?.lines().nth(index).map(str::to_string)
+        })
+    };
+    assert_eq!(hook(0), "hook-run 0");
+
+    daemon.type_into(
+        "p1",
+        &format!("hook-run /usr/bin/env -u ZENO_PANE -u ZENO_PANE_TOKEN -u CLAUDE_CODE_MESSAGING_SOCKET {path} msg post --as temporary --to lead alias-post"),
+    );
+    assert_eq!(hook(1), "hook-run 6");
+    assert!(ok(&zeno(&daemon, &["msg", "read", "--as", "lead"])).contains("alias-post"));
+    daemon.type_into("p1", &format!("hook-run {path} msg post --to lead pane-post"));
+    assert_eq!(hook(2), "hook-run 6");
+    let read = ok(&zeno(&daemon, &["msg", "read", "--as", "lead", "--json"]));
+    let read: Value = serde_json::from_str(&read).unwrap();
+    let post = &read["groups"][0]["entries"][0];
+    assert_eq!(post["body"], "pane-post");
+    assert_eq!(post["author"], "p1");
+}
+
+#[test]
 fn two_agents_post_read_and_are_held_to_the_guard() {
     let daemon = Daemon::start_built();
     assert_eq!(

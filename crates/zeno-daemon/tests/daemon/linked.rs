@@ -566,6 +566,26 @@ pub(crate) fn wait_for_links(logging: &mut Control, times: usize) {
 }
 
 #[test]
+fn joining_a_remote_group_with_as_leaves_the_callers_pane_bound() {
+    let (near, far) = (Daemon::start_detecting(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut near_control, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    join(&mut near_control, &in_pane("p1"), "builder", "desk");
+    join(&mut far_control, &named("lead"), "lead", "review");
+    let _holding = link(&near, &far, &mut following(&near), 1);
+
+    let named = msg_request::Caller { as_name: Some("temporary".into()), ..in_pane("p1") };
+    let request = Asked::Join(msg_request::Join { group: Some("review@far".into()), name: None });
+    let joined = expect(&mut near_control, msg(&named, request), proto::Outcome::Done);
+    assert_eq!(msg_answer(&joined).caller, "temporary");
+
+    let read = Asked::Read(msg_request::Read::default());
+    let read = expect(&mut near_control, msg(&in_pane("p1"), read), proto::Outcome::Done);
+    assert_eq!(msg_answer(&read).caller, "builder");
+}
+
+#[test]
 fn post_outcomes_distinguish_a_new_peer_an_old_peer_and_a_cut_link() {
     let (near, far) = (daemon(), daemon());
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
