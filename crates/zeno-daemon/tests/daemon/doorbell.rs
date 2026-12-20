@@ -2520,6 +2520,45 @@ fn a_ring_whose_return_was_swallowed_is_taken_back_once_its_messages_are_read() 
     taken_back_before_the_next_line(&mut agent, &mut logging);
 }
 
+#[test]
+fn a_read_returned_ring_lets_the_next_wake_check_an_unreadable_prompt() {
+    let prompt = claude_prompt_frame(concat!(
+        "\x1b]9;4;0;\x07",
+        "────────────────────\n",
+        "❯\u{a0}\n",
+        "────────────────────\n",
+    ));
+    let mut agent = claude_with_screen(
+        &[("composer", &prompt)],
+        r#"stty icanon icrnl -igncr -inlcr -echo
+cat "$HOME/composer"
+IFS= read -r first || exit 1
+printf '\033[2J\033[HComposer hidden\n'
+while [ ! -f "$HOME/show-composer" ]; do sleep 0.05; done
+cat "$HOME/composer"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
+done
+"#,
+        proto::AgentState::Idle,
+    );
+    agent.post("p1", "First message.");
+    agent.daemon.advance(QUIET);
+    agent.until_shows("Composer hidden");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: First message."]);
+
+    let second = agent.posting_as("reviewer", "p1", "Second message.", false);
+    agent.pass(ANSWER, 2);
+    let unread = agent.unread();
+    assert!(unread.iter().any(|why| why.contains("its prompt is not on its screen")), "{unread:?}");
+
+    std::fs::write(agent.daemon.root().join("home/show-composer"), "").unwrap();
+    agent.until_shows("❯");
+    agent.daemon.advance(LOOK_AGAIN);
+    let heard = agent.until_rung(1);
+    assert!(heard[0].contains(&second.group), "{heard:?}");
+}
+
 /// A ring returned and then a turn that did not take it, as Claude Code started one from a hook
 /// with the ring still in its prompt: once the turn ends, Return is pressed for the ring again,
 /// without its text typed again.
