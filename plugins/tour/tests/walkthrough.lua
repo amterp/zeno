@@ -140,6 +140,21 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
   t.eq(card().title, "5/10  Watch agents at a glance")
 end)
 
+t.case("Step 5 opens a tiled demo when the only practice pane is floating", function()
+  local otter, _, tab = start_practice_window()
+  t.overlay_action("guide", "begin")
+  for _ = 1, 3 do t.overlay_action("guide", "skip") end
+  t.update_pane(otter, { floating = { scope = "tab", tab = tab } })
+  t.overlay_applied("guide")
+
+  local made = t.expect_intent { intent = "new" }
+  t.eq(made.placement, { tab = tab })
+  t.finish(made, "refused", { reason = "cannot" })
+  has(card().status, "Continue")
+  assert(not card().status:find("Skip", 1, true), card().status)
+  assert(not markdown():find("is running", 1, true), markdown())
+end)
+
 t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", function()
   local otter = start_practice_window()
   t.overlay_action("guide", "begin")
