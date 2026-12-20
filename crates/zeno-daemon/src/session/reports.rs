@@ -586,8 +586,16 @@ impl Session {
         } else {
             super::panes::LabelFrom::Session
         };
-        let renamed =
-            self.session_named(index, cleared, &agent, session_name.as_deref(), label_from);
+        let context_cleared = change.kind == proto::ContextChangeKind::Cleared
+            && !change.already_heard(&self.panes[index].record);
+        let renamed = self.session_named(
+            index,
+            cleared,
+            context_cleared,
+            &agent,
+            session_name.as_deref(),
+            label_from,
+        );
         // Before any recheck of what is queued, which would otherwise see one clear as two changes of context:
         // the new generation, and then the new session.
         if cleared && let Some(terminal) = self.panes[index].body.terminal_mut() {

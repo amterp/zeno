@@ -597,19 +597,25 @@ impl Session {
     pub(super) fn session_named(
         &mut self,
         index: usize,
-        cleared: bool,
+        facts_cleared: bool,
+        context_cleared: bool,
         agent: &str,
         said: Option<&str>,
         from: LabelFrom,
     ) -> bool {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return false };
+        let ours = pane.record.harness.as_deref().is_none_or(|found| found == agent);
+        let dropped_label = context_cleared && ours && pane.record.name_from_session;
+        if dropped_label {
+            relabel(&mut pane.record, None, LabelFrom::Session);
+        }
         let label = pane.record.name.clone();
         let wanted = terminal.session_name.wanted().map(str::to_string);
-        if cleared {
-            terminal.session_name.cleared(&pane.record.pane, label.as_deref());
+        if facts_cleared || (context_cleared && ours) {
+            let given = label.as_deref().filter(|_| !pane.record.name_from_session);
+            terminal.session_name.cleared(&pane.record.pane, given);
         }
-        let ours = pane.record.harness.as_deref().is_none_or(|found| found == agent);
         let taken = said.filter(|_| ours).and_then(|said| {
             terminal.session_name.heard(&pane.record.pane, said, label.as_deref())
         });
@@ -620,14 +626,14 @@ impl Session {
                 && said == label.as_deref();
             confirmed.then_some(label).flatten()
         });
-        let Some(taken) = taken else {
-            return terminal.session_name.wanted() != wanted.as_deref();
-        };
         let changed = terminal.session_name.wanted() != wanted.as_deref();
-        let name = pane.record.pane.clone();
-        if let Some(holder) =
-            given_name(Some(&taken)).and_then(|taken| self.callsign_holder(taken, &name))
-        {
+        let taken = taken.filter(|taken| {
+            let name = &self.panes[index].record.pane;
+            let Some(holder) =
+                given_name(Some(taken)).and_then(|taken| self.callsign_holder(taken, name))
+            else {
+                return true;
+            };
             log::info(
                 "session.name.held",
                 fields! {
@@ -638,11 +644,19 @@ impl Session {
                                  what another pane here has as its callsign",
                 },
             );
+            false
+        });
+        if !dropped_label && taken.is_none() {
             return changed;
         }
         let pane = &mut self.panes[index];
-        log::info("session.name.taken", fields! { "pane" => pane.record.pane, "agent" => agent });
-        relabel(&mut pane.record, Some(taken), from);
+        if let Some(taken) = taken {
+            log::info(
+                "session.name.taken",
+                fields! { "pane" => pane.record.pane, "agent" => agent },
+            );
+            relabel(&mut pane.record, Some(taken), from);
+        }
         let record = pane.record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         true
