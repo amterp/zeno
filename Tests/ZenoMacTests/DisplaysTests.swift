@@ -36,8 +36,12 @@ struct DisplaysTests {
 
   @Test("displays are reported from the primary display's top left")
   func displaysAreReportedFromTheTopLeft() {
-    let request = Core.reportDisplaysRequest([laptop, desk])
-    let sent = request.reportDisplays.displays
+    let window = NSRect(x: -2000, y: 1200, width: 1000, height: 700)
+    let report = Core.reportDisplaysRequest([laptop, desk], frames: [("window-1", window)])
+      .reportDisplays
+    let sent = report.displays
+    #expect(report.windows.map(\.name) == ["window-1"])
+    #expect(read(report.windows[0].frame) == ScreenSpace(primaryHeight: 982).topLeft(window))
 
     #expect(sent.map(\.id) == ["laptop", "desk"])
     #expect(sent.map(\.primary) == [true, false])
@@ -218,8 +222,8 @@ struct DisplaysTests {
   }
 
   @Test("Quartz marks unplug and replug moves before AppKit reports the new displays")
-  func aMoveBeforeTheScreenNotificationUsesTheLiveCoordinateSpace() {
-    _ = recorder()
+  func aMoveBeforeTheScreenNotificationUsesTheLiveCoordinateSpace() async {
+    let recorder = recorder()
     Displays.take([laptop, desk], at: nil)
     defer {
       Displays.configurationBegan(at: nil)
@@ -255,7 +259,19 @@ struct DisplaysTests {
     #expect(replugged.displayID == laptop.id)
     #expect(read(replugged.topLeft) == NSRect(x: 100, y: 182, width: 800, height: 600))
 
+    let mark = recorder.requests.count
     Displays.take([laptop, desk], at: repluggedAt.addingTimeInterval(0.014))
+    let awaitingDisplays = Displays.frameReport(
+      rect: moved, fullScreen: false, placed: nil,
+      at: repluggedAt.addingTimeInterval(Displays.rearrangingFor + 1)
+    ).setWindowFrame
+    #expect(awaitingDisplays.bySystem)
+    await until("the core to have the replugged displays") {
+      recorder.sent(since: mark) {
+        if case .reportDisplays = $0.payload { true } else { false }
+      }.count == 1
+    }
+
     let dragged = Displays.frameReport(
       rect: moved, fullScreen: false, placed: nil,
       at: repluggedAt.addingTimeInterval(Displays.rearrangingFor + 1)

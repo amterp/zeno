@@ -375,6 +375,9 @@ message SetWindowFrame {
 // rectangle is in logical points from the primary display's top left corner. Answered with Ok.
 message ReportDisplays {
   repeated Display displays = 1;
+  // Frames the shell read in this display coordinate space after the displays settled.
+  // Only these windows are considered for an off-screen fallback.
+  repeated Window windows = 2;
 
   message Display {
     // Stable across launches and replugs, as far as the platform can say.
@@ -386,6 +389,11 @@ message ReportDisplays {
     // Pixels per logical point.
     double scale = 5;
     bool primary = 6;
+  }
+
+  message Window {
+    string name = 1;
+    WindowRect frame = 2;
   }
 }
 

@@ -1626,6 +1626,11 @@ extension ZenoWindow: WorkspaceRefusalWindow {
 }
 
 extension ZenoWindow: PlacedWindow {
+  var frameForDisplayReport: (name: String, frame: NSRect)? {
+    guard !name.isEmpty, !fullScreen, window.isVisible else { return nil }
+    return (name, window.frame)
+  }
+
   /// Puts the window where the workstation's daemon has it, already fitted to the displays.
   ///
   /// One report follows, marked as nobody's doing because the window is where `placed` says, so

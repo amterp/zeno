@@ -656,9 +656,9 @@ pub(crate) fn saved_presentation(window: WindowId) -> Presentation {
 /// goes to the workstation's daemon.
 ///
 /// `by_system` is a move nobody made: the shell applying a frame it was sent, or the platform
-/// rearranging windows around a display. The file takes it and the daemon is not told the
-/// frame, so the one recorded there is still where the window goes back to. Whether the window
-/// is full-screen is a fact either way, and is taken.
+/// rearranging windows around a display. The daemon's frame survives system moves and
+/// temporary adjustments while its display is disconnected. The arrangement file still
+/// gets the observed frame and full-screen state.
 pub(crate) fn set_window_frame(
     window: WindowId,
     frame: Option<Frame>,
@@ -668,14 +668,11 @@ pub(crate) fn set_window_frame(
     by_system: bool,
 ) {
     let mut session = poison::lock(&SESSION, "session");
+    let session = &mut *session;
     let moved = &mut session.windows[window];
     moved.presentation = moved.presentation.clone().with_frame(frame, full_screen);
-    if by_system {
-        moved.placed.sits_at(top_left, display_id);
-    } else {
-        moved.placed = workspace_sync::Placed::reported(top_left, display_id);
-    }
-    save(&mut session, window);
+    moved.placed.observe(top_left, display_id, by_system, &session.workspace.displays);
+    save(session, window);
 }
 
 fn settle_folds(session: &mut Session) {

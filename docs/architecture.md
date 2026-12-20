@@ -2079,12 +2079,11 @@ which remembered nothing and whose process is gone, is forgotten at the daemon; 
 remember nothing has nowhere to keep an arrangement, so it leaves the daemon's window as it is.
 
 Frames at the daemon are in logical points from the primary display's top left, which a shell on any platform can
-report; the arrangement file keeps the platform's own rectangle. The shell reports its displays, and the core fits
-a recorded frame onto the ones present before sending it to the shell (`placement`). The fit is never recorded, so
-a window pushed onto the laptop's screen while its monitor is unplugged goes back when the monitor does. For the
-same reason the shell marks a frame report nobody caused: a window opening, its own applying of a frame, or macOS
-rearranging windows within two seconds of a change of displays. The core leaves the daemon's frame alone for
-those, unless the daemon records none.
+report. The arrangement file keeps the platform's own rectangle. Zeno lets macOS move and restore open windows
+when displays disconnect and reconnect. Once the display geometry settles, the shell reports the displays and
+the current frames together. The core fits windows whose title bars are still off-screen, and fits saved frames
+when it applies them on attach or after a workspace request. The daemon keeps the saved frame across system
+moves and across manual adjustments while its recorded display is disconnected.
 
 Not everything has moved. Launch still reads the arrangement files and `tabs.toml`, before any daemon is attached,
 and those files are still written. The attached daemons, text sizes and removed panes are written to the daemon

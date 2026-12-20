@@ -83,7 +83,8 @@ public enum Displays {
   public private(set) static var current: [Display] = []
   private static var changedAt: Date?
   private static var watching: NSObjectProtocol?
-  private static var workAreaTimer: Timer?
+  private static var reportTimer: Timer?
+  private static var geometryAwaitingReport = false
   private static var reported: [Display] = []
   private nonisolated static let configurationBeganAt = Mutex<Date?>(nil)
 
@@ -111,17 +112,21 @@ public enum Displays {
 
   /// Takes a new set of displays: kept for the frame reports that follow, and sent to the core.
   static func take(_ displays: [Display], at changed: Date?) {
-    if changed != nil && sameGeometry(current, displays) {
-      guard current != displays else { return }
+    guard let changed else {
       current = displays
-      reportWorkAreaAfterQuiet()
+      changedAt = nil
+      reportTimer?.invalidate()
+      reportTimer = nil
+      reportCurrent()
       return
     }
+    guard current != displays else { return }
+    if !sameGeometry(current, displays) {
+      changedAt = changed
+      geometryAwaitingReport = true
+    }
     current = displays
-    changedAt = changed
-    workAreaTimer?.invalidate()
-    workAreaTimer = nil
-    reportCurrent()
+    reportAfterQuiet()
   }
 
   private static func sameGeometry(_ before: [Display], _ after: [Display]) -> Bool {
@@ -134,25 +139,26 @@ public enum Displays {
       }
   }
 
-  // Dock animations can change visibleFrame every refresh. Send the final work area for
-  // fitting windows, and reserve the rearrangement interval for a change of display geometry.
-  private static func reportWorkAreaAfterQuiet() {
-    let deadline = Date().addingTimeInterval(workAreaQuietSeconds)
-    if let workAreaTimer {
-      workAreaTimer.fireDate = deadline
+  private static func reportAfterQuiet() {
+    let workAreaSettles = Date().addingTimeInterval(workAreaQuietSeconds)
+    let geometrySettles = changedAt?.addingTimeInterval(rearrangingFor) ?? .distantPast
+    let deadline = max(workAreaSettles, geometrySettles)
+    if let reportTimer {
+      reportTimer.fireDate = deadline
     } else {
       let timer = Timer(fire: deadline, interval: 0, repeats: false) { _ in
         MainActor.assumeIsolated {
-          workAreaTimer = nil
-          if current != reported { reportCurrent() }
+          reportTimer = nil
+          if geometryAwaitingReport || current != reported { reportCurrent() }
         }
       }
-      workAreaTimer = timer
+      reportTimer = timer
       RunLoop.main.add(timer, forMode: .common)
     }
   }
 
   private static func reportCurrent() {
+    geometryAwaitingReport = false
     reported = current
     Core.info(
       "displays.reported",
@@ -186,7 +192,8 @@ public enum Displays {
       if sameGeometry(current, displays) { displays = [] }
     }
     let bySystem = frameMovedByNobody(
-      rect: rect, placed: placed, rearranging: beforeNotice || rearranging(at: now))
+      rect: rect, placed: placed,
+      rearranging: beforeNotice || geometryAwaitingReport || rearranging(at: now))
     return Core.setWindowFrame(
       rect: rect, fullScreen: fullScreen, displays: displays, bySystem: bySystem)
   }

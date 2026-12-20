@@ -621,7 +621,12 @@ fn route(
         }
         request::Payload::ReadWindowFrame(read) => read_window_frame(window, &read.screens),
         request::Payload::ReportDisplays(report) => {
-            session::report_displays(report.displays.into_iter().map(read_display).collect());
+            let displays = report.displays.into_iter().map(read_display).collect();
+            let frames = report
+                .windows
+                .into_iter()
+                .filter_map(|window| Some((window.name, read_rect(window.frame?))));
+            session::report_displays(displays, frames);
             Response::ok()
         }
         request::Payload::ReportFontFamily(report) => report_font_family(&report),

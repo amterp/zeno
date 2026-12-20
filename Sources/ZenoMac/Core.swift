@@ -2155,10 +2155,13 @@ public enum Core {
   /// Tells the core which displays this machine has, each measured from the primary display's
   /// top left.
   @MainActor static func reportDisplays(_ displays: [Display]) {
-    send(reportDisplaysRequest(displays))
+    let frames = Windows.all.compactMap { ($0 as? ZenoWindow)?.frameForDisplayReport }
+    send(reportDisplaysRequest(displays, frames: frames))
   }
 
-  static func reportDisplaysRequest(_ displays: [Display]) -> Zeno_Request {
+  static func reportDisplaysRequest(
+    _ displays: [Display], frames: [(name: String, frame: NSRect)] = []
+  ) -> Zeno_Request {
     let space = Displays.space(of: displays)
     var report = Zeno_ReportDisplays()
     report.displays = displays.map { display in
@@ -2172,6 +2175,12 @@ public enum Core {
       return wire
     }
     var request = Zeno_Request()
+    report.windows = frames.map { name, frame in
+      var window = Zeno_ReportDisplays.Window()
+      window.name = name
+      window.frame = rect(space.topLeft(frame))
+      return window
+    }
     request.reportDisplays = report
     return request
   }

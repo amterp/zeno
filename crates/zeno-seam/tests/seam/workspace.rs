@@ -940,7 +940,7 @@ fn unplugged_resize_keeps_the_saved_frame_and_leaves_restoration_to_the_shell() 
     quiet(&mut control);
     forget_events();
 
-    report_displays(std::slice::from_ref(&laptop));
+    report_displays_and_frames(std::slice::from_ref(&laptop), &[("window-1", on_the_desk)]);
     let fitted = frames_sent("window-1").last().copied().expect("the window was left off screen");
     let fitted = fitted.frame.expect("a frame to move to");
     assert!(
@@ -953,17 +953,18 @@ fn unplugged_resize_keeps_the_saved_frame_and_leaves_restoration_to_the_shell() 
 
     report_frame("window-1", rect(90.0, 40.0, 1150.0, 900.0), Some("laptop"));
     quiet(&mut control);
+    let restored = rect(1970.0, 50.0, 1250.0, 1280.0);
     assert_ok(&answer(&in_window(
         "window-1",
         request::Payload::SetWindowFrame(SetWindowFrame {
-            frame: Some(WindowFrame { rect: Some(on_the_desk), full_screen: false }),
-            top_left: Some(on_the_desk),
+            frame: Some(WindowFrame { rect: Some(restored), full_screen: false }),
+            top_left: Some(restored),
             display_id: Some("desk".to_string()),
             by_system: true,
         }),
     )));
     forget_events();
-    report_displays(&[laptop, desk]);
+    report_displays_and_frames(&[laptop, desk], &[("window-1", restored)]);
     let settled = until_workspace(&mut control, "the daemon to hold both displays", |workspace| {
         workspace.displays.len() == 2
     });
@@ -975,6 +976,12 @@ fn unplugged_resize_keeps_the_saved_frame_and_leaves_restoration_to_the_shell() 
     );
     assert_eq!(saved.display_id.as_deref(), Some("desk"));
     assert!(frames_sent("window-1").is_empty(), "Zeno moved a frame the shell already restored");
+
+    report_frame("window-1", restored, Some("desk"));
+    until_workspace(&mut control, "a manual move after the desk display returns", |workspace| {
+        window(workspace, "window-1").presentation.as_ref().and_then(|p| p.frame)
+            == Some(frame(restored.x, restored.y, restored.width, restored.height))
+    });
 }
 
 // The session.
@@ -1084,8 +1091,22 @@ fn display(id: &str, frame: WindowRect, primary: bool) -> report_displays::Displ
 }
 
 fn report_displays(displays: &[report_displays::Display]) {
+    report_displays_and_frames(displays, &[]);
+}
+
+fn report_displays_and_frames(
+    displays: &[report_displays::Display],
+    frames: &[(&str, WindowRect)],
+) {
     assert_ok(&answer(&Request::new(request::Payload::ReportDisplays(ReportDisplays {
         displays: displays.to_vec(),
+        windows: frames
+            .iter()
+            .map(|(name, frame)| report_displays::Window {
+                name: (*name).to_string(),
+                frame: Some(*frame),
+            })
+            .collect(),
     }))));
 }
 

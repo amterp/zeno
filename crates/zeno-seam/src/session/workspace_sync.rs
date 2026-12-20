@@ -93,24 +93,25 @@ pub(super) struct Placed {
     /// daemon said when something else set it.
     frame: Option<Frame>,
     display_id: Option<String>,
-    /// Where the shell has the window, which differs from `frame` while the display the
-    /// recorded frame is on is away.
-    shown_at: Option<Frame>,
 }
 
 impl Placed {
-    /// A frame a shell reported for its window.
-    pub(super) fn reported(frame: Option<Frame>, display_id: Option<String>) -> Placed {
-        Placed { frame, display_id, shown_at: frame }
-    }
-
-    /// Where a shell says its window is after a move nobody made. A recorded frame stays; a
-    /// window with none recorded takes this one, since somewhere is better than nowhere.
-    pub(super) fn sits_at(&mut self, shown_at: Option<Frame>, display_id: Option<String>) {
-        if self.frame.is_none() {
-            *self = Placed::reported(shown_at, display_id);
-        } else {
-            self.shown_at = shown_at;
+    pub(super) fn observe(
+        &mut self,
+        frame: Option<Frame>,
+        display_id: Option<String>,
+        by_system: bool,
+        displays: &[Display],
+    ) {
+        let Some(frame) = frame else { return };
+        let display_away = self.display_id.as_ref().is_some_and(|id| {
+            Some(id) != display_id.as_ref()
+                && !displays.is_empty()
+                && !displays.iter().any(|display| &display.id == id)
+        });
+        if self.frame.is_none() || (!by_system && !display_away) {
+            self.frame = Some(frame);
+            self.display_id = display_id;
         }
     }
 }
@@ -157,7 +158,7 @@ pub(super) struct Sync {
     applied_focus: Option<WindowName>,
     raising: Option<WindowName>,
     raise_sent: Option<WindowName>,
-    displays: Vec<Display>,
+    pub(super) displays: Vec<Display>,
     /// What was last done about each floating pane whose two daemons disagreed
     /// ([`window_floats::settle`]).
     floats_asked: BTreeMap<PaneKey, zeno_core::window_float::Verdict>,
@@ -1270,7 +1271,6 @@ fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
             window.placed.frame = recorded;
             if let Some(frame) = recorded {
                 let fitted = placement(frame, &displays);
-                window.placed.shown_at = Some(fitted);
                 events.push(frame_event(&name, fitted, said.presentation.full_screen));
             }
         }
@@ -1481,22 +1481,24 @@ fn frame_event(window: &WindowName, frame: Frame, full_screen: bool) -> Event {
     .for_window(window.as_str())
 }
 
-/// Takes the displays a shell reported: the daemon is told, and each window whose recorded
-/// frame no longer fits them, or fits them again, is moved.
-///
-/// The recorded frame is left as it is, so a window pushed onto another display while its own
-/// is unplugged goes back when the display does.
-pub(crate) fn report_displays(displays: Vec<Display>) {
+/// Fits windows the OS left off-screen after the display change. Fit the live frame so a
+/// saved frame cannot override where the OS already put a window.
+pub(crate) fn report_displays(
+    displays: Vec<Display>,
+    frames: impl Iterator<Item = (String, Frame)>,
+) {
     let events = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
         let mut events = Vec::new();
-        for window in session.windows.values_mut().filter(|window| window.is_open()) {
-            let Some(recorded) = window.placed.frame else { continue };
-            let fitted = placement(recorded, &displays);
-            if window.placed.shown_at != Some(fitted) {
-                window.placed.shown_at = Some(fitted);
-                events.push(frame_event(&window.name, fitted, window.presentation.full_screen));
+        for (name, frame) in frames {
+            let Some(id) = session.windows.named(&name) else { continue };
+            let window = &session.windows[id];
+            if window.is_open() && !window.presentation.full_screen {
+                let fitted = placement(frame, &displays);
+                if fitted != frame {
+                    events.push(frame_event(&window.name, fitted, false));
+                }
             }
         }
         if session.workspace.active() {
