@@ -3344,6 +3344,47 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
 }
 
 #[test]
+fn a_wake_behind_a_compaction_names_what_the_compaction_is_waiting_for() {
+    let mut agent = Agent::in_a_pane();
+    agent.type_in("promptless", true);
+    agent.until_shows("PROBE-OUTPUT");
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+
+    let compact = proto::pane_request::Compact { pane: "p1".to_string(), ..Default::default() };
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Compact(compact)),
+        proto::Outcome::Done,
+    );
+    agent.post("p1", "Read this after compaction.");
+    agent.daemon.advance(QUIET);
+
+    let says_why = |lines: &[String]| {
+        assert!(
+            lines.iter().any(|line| {
+                line.contains("a compaction is queued")
+                    && line.contains("its prompt is not on its screen")
+            }),
+            "{lines:?}"
+        );
+    };
+    says_why(&agent.unread());
+    agent.pass(STALLED, 2);
+    says_why(&agent.read_as("integrator"));
+    assert!(agent.rung().is_empty());
+
+    agent.type_in("idle", true);
+    agent.until_heard("idle");
+    agent.pass(LOOK_AGAIN, 3);
+    agent.until_rung(1);
+    let heard = agent.heard();
+    assert_eq!(heard[2], "/compact", "{heard:?}");
+    assert!(heard[3].starts_with("[zeno] "), "{heard:?}");
+    assert!(agent.unread().iter().all(|line| !line.contains("a compaction is queued")));
+}
+
+#[test]
 fn a_stall_notice_counts_the_other_tiles_hiding_an_agent() {
     let mut agent = Agent::in_a_pane();
     for pane in ["p2", "p3"] {
