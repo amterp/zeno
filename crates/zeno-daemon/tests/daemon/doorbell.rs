@@ -2231,6 +2231,32 @@ fn claude_with_screen(
     agent
 }
 
+#[test]
+fn a_claude_fullscreen_heads_up_leaves_its_empty_prompt_available_for_a_wake() {
+    let screen = claude_prompt_frame(concat!(
+        "\x1b]9;4;0;\x07",
+        "✦ Heads up · Review the assumptions.\n",
+        "  1: Learn more   2: Knew this already   0: Dismiss\n\n\n",
+        "❯\u{a0}\n\n",
+        "   12:34:56 | Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n",
+    ));
+    let mut agent = claude_with_screen(
+        &[("fullscreen", &screen)],
+        r#"stty icanon icrnl -igncr -inlcr -echo
+cat "$HOME/fullscreen"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
+done
+"#,
+        proto::AgentState::Idle,
+    );
+    let posted = agent.post("p1", "Read this message below the banner.");
+    agent.daemon.advance(QUIET);
+    let heard = agent.until_rung(1);
+    assert!(heard[0].contains(&posted.group), "{heard:?}");
+    assert_eq!(agent.heard(), heard);
+}
+
 /// Shows the ring after a dismissal, a lost Return and an intervening blank frame. Holds the
 /// daemon's clock where it first sees the ring again.
 fn late_ring_after_claude_overlay(
