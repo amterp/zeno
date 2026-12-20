@@ -1,5 +1,16 @@
 local t = require("zeno.test")
 
+local function place_second(pane)
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = {
+        { id = "tab-practice", layout = { pane = pane.id, daemon = "local" } },
+      } },
+    },
+  }
+end
+
 -- A tour bound to otter in window-2, with birch as the second pane and the keyboard back on
 -- otter, standing at step 5 with its demo agent maple running.
 local function at_act_two()
@@ -21,11 +32,13 @@ local function at_act_two()
   t.workspace { focused_window = "window-2", focused_pane = birch }
   t.overlay_applied("guide")
   t.workspace { focused_window = "window-2", focused_pane = otter }
+  place_second(birch)
   for _ = 1, 3 do t.overlay_action("guide", "skip") end
   local made = t.expect_intent { intent = "new" }
   local maple = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = maple.id, callsign = "maple" })
   t.eq(t.expect_intent { intent = "close" }.pane, birch.id)
+  place_second(maple)
   t.expect_no_intent()
   return otter, maple
 end
@@ -108,7 +121,7 @@ t.case("Pause takes down the canvas and the demo agent, and Resume starts both a
   resume_ok()
   t.eq(title(), "7/10  Interactive canvases")
   local agent = t.expect_intent { intent = "new" }
-  t.eq(agent.placement, { tab = maple.id, split = "right" })
+  t.eq(agent.placement, { beside = maple.id, split = "right" })
   local rowan = t.pane { callsign = "rowan" }
   t.finish(agent, "done", { pane = rowan.id, callsign = "rowan" })
   t.eq(t.expect_intent { intent = "close" }.pane, maple.id)
@@ -186,7 +199,7 @@ t.case("a demo agent refused at once says why instead of starting forever", func
   t.overlay_action("guide", "skip")
   t.eq(title(), "5/10  Watch agents at a glance")
   t.eq(t.overlays()[1].spec.card.status,
-    "Could not start the demo agent (rate_limited). Continue or Skip to go on.")
+    "Could not start the demo agent (rate_limited). Choose Continue to go on.")
 end)
 
 t.case("a demo agent that starts after Back closes only its own pane", function()

@@ -222,6 +222,18 @@ local function tab_in_window(window_id, tab_id)
   return false
 end
 
+local function practice_layout(s)
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if tab.id == s.tab then return tab.layout end
+  end
+end
+
+local function holds(node, pane_id)
+  if not node then return false end
+  if node.pane then return node.pane == pane_id end
+  return holds(node.first, pane_id) or holds(node.second, pane_id)
+end
+
 local function tab_owner_window(tab_id)
   if not tab_id then return nil end
   for _, window in ipairs(zeno.windows()) do
@@ -281,7 +293,7 @@ local steps = {
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
       return "Open the omni bar to find any pane or command. Pick Float Pane on " .. first(s)
-        .. " - floating panes stay on screen even when you switch tabs."
+        .. " to float it over this tab. Float Pane in Window keeps it on screen when you switch tabs."
     end,
   },
   {
@@ -289,6 +301,9 @@ local steps = {
     at = function(s) return "sidebar.row", s.agent or s.pane end,
     actions = { BACK, CONTINUE, REPLAY, PAUSE },
     body = function(s)
+      if not agent_ready(s) then
+        return "The header and sidebar show each agent's status."
+      end
       return "An offline demo agent is running in " .. agent(s) .. ". Watch its status move "
         .. "from idle to working to done in the header and sidebar."
     end,
@@ -509,13 +524,18 @@ end
 
 -- The demo agent ---------------------------------------------------------------------------
 
+local function agent_start_failed(s, detail)
+  local action = s.step <= 6 and "Continue" or "Skip"
+  s.status = detail .. " Choose " .. action .. " to go on."
+end
+
 local function agent_made(e)
   local job = agent_job
   agent_job = nil
   local s = zeno.store:get("tour")
   if e.outcome ~= "done" or not e.pane then
     if s and generation and not s.recover then
-      s.status = "Could not start the demo agent. Continue or Skip to go on."
+      agent_start_failed(s, "Could not start the demo agent.")
       present_logged(s)
     end
     return
@@ -528,7 +548,9 @@ local function agent_made(e)
   s.agent, s.agent_cs, s.agent_live = e.pane, e.callsign, true
   -- The demo agent takes the place of the plain shell beside the first pane, and the first
   -- pane goes back into the split if it was left floating.
-  if job.replace and job.replace ~= e.pane then close_pane(job.replace) end
+  if job.replace and job.replace ~= e.pane and holds(practice_layout(s), job.replace) then
+    close_pane(job.replace)
+  end
   s.pane2 = e.pane
   local first_pane = zeno.pane(s.pane)
   if first_pane and first_pane.floating then
@@ -552,26 +574,29 @@ local function with_agent(s, step, fn)
   end
   local wrote, why = write_scripts()
   if not wrote then
-    s.status = "Could not write the demo agent (" .. why .. "). Continue or Skip to go on."
+    agent_start_failed(s, "Could not write the demo agent (" .. why .. ").")
     return
   end
   cue("idle")
   local dir = demo_dir()
-  local beside = s.pane
-  if s.pane2 and s.pane2 ~= s.pane and is_open(s.pane2) then beside = s.pane2 end
+  local replace = s.pane2
+  if replace == s.pane or not is_open(replace) or not holds(practice_layout(s), replace) then
+    replace = nil
+  end
   local op = operation_id("agent")
-  agent_job = { step = step, fn = fn, replace = beside ~= s.pane and beside or nil }
+  agent_job = { step = step, fn = fn, replace = replace }
   s.status = "Starting an offline demo agent..."
   local asked = zeno.pane.new {
     operation = op,
-    tab = beside,
-    split = "right",
+    tab = not replace and s.tab or nil,
+    beside = replace,
+    split = replace and "right" or nil,
     run = "sh " .. quoted(dir .. "/agent.sh") .. " " .. quoted(dir) .. " &",
   }
   local began, reason = when_ended(asked, op, agent_made)
   if not began then
     agent_job = nil
-    s.status = "Could not start the demo agent (" .. reason .. "). Continue or Skip to go on."
+    agent_start_failed(s, "Could not start the demo agent (" .. reason .. ").")
   end
 end
 
@@ -954,12 +979,6 @@ local WIDEN_STEP = 0.1
 -- The least share of a split the tour leaves either side of a divider it moves.
 local NARROWEST = 0.15
 
-local function holds(node, pane_id)
-  if not node then return false end
-  if node.pane then return node.pane == pane_id end
-  return holds(node.first, pane_id) or holds(node.second, pane_id)
-end
-
 -- The split that parts panes `a` and `b`, and whether `a` is on its first side.
 local function parting(node, a, b)
   if not node or node.pane then return nil end
@@ -1048,11 +1067,7 @@ zeno.action("canvas_resize", {
   local widen = ctx.args and ctx.args.widen
   local wide, narrow = s.pane, s.agent
   if widen == "agent" then wide, narrow = s.agent, s.pane end
-  local layout
-  for _, tab in ipairs(zeno.tabs(s.window)) do
-    if tab.id == s.tab then layout = tab.layout end
-  end
-  local changes, why = widening(layout, s, wide, narrow)
+  local changes, why = widening(practice_layout(s), s, wide, narrow)
   if not changes then return failure(why) end
   local ended = zeno.workspace.batch(changes, { operation = operation_id("widen"), await = true })
   if ended.outcome ~= "done" then

@@ -56,6 +56,14 @@ local function through_act_one(pane)
   t.overlay_applied("guide") -- 2 -> 3
   t.overlay_applied("guide") -- zoomed
   t.overlay_applied("guide") -- unzoomed, 3 -> 4
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = {
+        { id = "tab-practice", layout = { pane = birch.id, daemon = "local" } },
+      } },
+    },
+  }
   t.overlay_applied("guide") -- floated, 4 -> 5
   return birch
 end
@@ -65,7 +73,7 @@ local function agent_started(birch)
   local made = t.expect_intent { intent = "new" }
   assert(made.run:find("agent.sh", 1, true), made.run)
   assert(made.run:find("&$"), made.run)
-  t.eq(made.placement, { tab = birch.id, split = "right" })
+  t.eq(made.placement, { beside = birch.id, split = "right" })
   local maple = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = maple.id, callsign = "maple" })
   local closed = t.expect_intent { intent = "close" }
