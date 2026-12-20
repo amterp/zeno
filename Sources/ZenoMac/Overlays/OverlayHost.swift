@@ -1077,6 +1077,7 @@ final class OverlayBackdropView: NSView {
 /// clipped only to the window.
 final class OverlayHaloLayer: CALayer {
   let rim = CAShapeLayer()
+  let glow = CALayer()
   /// The background-colored stroke under the rim, drawn only with Increase Contrast, which keeps
   /// the rim readable over a terminal's text.
   let backing = CAShapeLayer()
@@ -1084,11 +1085,11 @@ final class OverlayHaloLayer: CALayer {
   static let rimWidth: CGFloat = 1.5
   static let contrastRimWidth: CGFloat = 2.5
   static let contrastBackingWidth: CGFloat = 5.5
-  /// The glow's radius and opacity, from its dimmest to its brightest, and where it holds still.
-  static let breathingRadius: ClosedRange<CGFloat> = 8...15
-  static let breathingOpacity: ClosedRange<Float> = 0.45...0.85
-  static let stillRadius: CGFloat = 11
-  static let stillOpacity: Float = 0.65
+  static let glowStrokeWidthPoints: CGFloat = 7
+  static let breathingRadius: ClosedRange<CGFloat> = 6...10
+  static let breathingOpacity: ClosedRange<Float> = 0.10...0.90
+  static let stillRadius: CGFloat = 8
+  static let stillOpacity: Float = 0.50
   /// One way, dim to bright; it reverses, so a whole breath takes twice this.
   static let breathSeconds: CFTimeInterval = 1.3
   static let breathKey = "zeno.halo.breath"
@@ -1097,13 +1098,15 @@ final class OverlayHaloLayer: CALayer {
     super.init()
     masksToBounds = true
     actions = Self.still
+    glow.actions = Self.still
+    glow.shadowOffset = .zero
+    addSublayer(glow)
     for stroke in [backing, rim] {
       stroke.actions = Self.still
       stroke.fillColor = nil
       stroke.lineJoin = .round
       addSublayer(stroke)
     }
-    rim.shadowOffset = .zero
   }
 
   override init(layer: Any) { super.init(layer: layer) }
@@ -1118,7 +1121,7 @@ final class OverlayHaloLayer: CALayer {
     ]
   }
 
-  var isBreathing: Bool { rim.animation(forKey: Self.breathKey) != nil }
+  var isBreathing: Bool { glow.animation(forKey: Self.breathKey) != nil }
 
   /// Draws `ring` in a window of `bounds`. Drawing it again with nothing changed leaves a breath
   /// already under way alone rather than restarting it.
@@ -1137,13 +1140,14 @@ final class OverlayHaloLayer: CALayer {
     self.bounds = clip.isNull ? .zero : clip
     isHidden = centered.isNull || clip.isNull
     guard !isHidden else {
-      rim.removeAnimation(forKey: Self.breathKey)
+      glow.removeAnimation(forKey: Self.breathKey)
       return
     }
     let corner = OverlayRing.corner(of: centered)
     let path = CGPath(
       roundedRect: centered, cornerWidth: corner, cornerHeight: corner, transform: nil)
     let accent = look.surface.accentText.color.cgColor
+    glow.frame = bounds
     for stroke in [backing, rim] {
       stroke.frame = bounds
       stroke.path = path
@@ -1153,19 +1157,19 @@ final class OverlayHaloLayer: CALayer {
     backing.isHidden = !increasedContrast
     backing.strokeColor = look.surface.background.color.cgColor
     backing.lineWidth = Self.contrastBackingWidth
-    // The glow is cast by the rim's outline rather than by its pixels, so Core Animation draws
-    // it without reading the stroke back first.
-    rim.shadowPath = path.copy(
-      strokingWithWidth: rimWidth, lineCap: .butt, lineJoin: .round, miterLimit: 10)
-    rim.shadowColor = accent
+    // A broader source keeps the glow visible after the target clips its outer half.
+    glow.shadowPath = path.copy(
+      strokingWithWidth: Self.glowStrokeWidthPoints, lineCap: .butt, lineJoin: .round,
+      miterLimit: 10)
+    glow.shadowColor = accent
     if breathing {
-      rim.shadowRadius = Self.breathingRadius.lowerBound
-      rim.shadowOpacity = Self.breathingOpacity.lowerBound
-      if !isBreathing { rim.add(Self.breath(), forKey: Self.breathKey) }
+      glow.shadowRadius = Self.breathingRadius.lowerBound
+      glow.shadowOpacity = Self.breathingOpacity.lowerBound
+      if !isBreathing { glow.add(Self.breath(), forKey: Self.breathKey) }
     } else {
-      rim.removeAnimation(forKey: Self.breathKey)
-      rim.shadowRadius = Self.stillRadius
-      rim.shadowOpacity = Self.stillOpacity
+      glow.removeAnimation(forKey: Self.breathKey)
+      glow.shadowRadius = Self.stillRadius
+      glow.shadowOpacity = Self.stillOpacity
     }
   }
 
@@ -1174,9 +1178,11 @@ final class OverlayHaloLayer: CALayer {
     let radius = CABasicAnimation(keyPath: "shadowRadius")
     radius.fromValue = breathingRadius.lowerBound
     radius.toValue = breathingRadius.upperBound
+    radius.duration = breathSeconds
     let opacity = CABasicAnimation(keyPath: "shadowOpacity")
     opacity.fromValue = breathingOpacity.lowerBound
     opacity.toValue = breathingOpacity.upperBound
+    opacity.duration = breathSeconds
     let breath = CAAnimationGroup()
     breath.animations = [radius, opacity]
     breath.duration = breathSeconds

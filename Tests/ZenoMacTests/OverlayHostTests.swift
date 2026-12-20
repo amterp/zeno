@@ -554,9 +554,9 @@ struct OverlayHostTests {
     #expect(halo.rim.lineDashPattern == nil, "the rim is solid")
     #expect(halo.rim.lineWidth == OverlayHaloLayer.rimWidth)
     #expect(halo.backing.isHidden, "only Increase Contrast draws a backing stroke")
-    #expect(halo.rim.shadowColor == halo.rim.strokeColor, "the glow is the rim's own accent")
-    #expect(halo.rim.shadowOffset == .zero)
-    #expect(halo.rim.shadowPath != nil)
+    #expect(halo.glow.shadowColor == halo.rim.strokeColor, "the glow is the rim's own accent")
+    #expect(halo.glow.shadowOffset == .zero)
+    #expect(halo.glow.shadowPath != nil)
     let target = CGRect(x: 10, y: 310, width: 380, height: 280)
     let rim = try #require(halo.rim.path).boundingBoxOfPath
     let half = halo.rim.lineWidth / 2
@@ -589,15 +589,16 @@ struct OverlayHostTests {
   @Test("a halo's glow breathes, and drawing it again keeps the same breath")
   func haloBreathes() throws {
     let (backdrop, halo) = drawnHalo()
-    #expect(halo.rim.animationKeys() == [OverlayHaloLayer.breathKey])
+    #expect(halo.glow.animationKeys() == [OverlayHaloLayer.breathKey])
     let breath = try #require(
-      halo.rim.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
+      halo.glow.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
     #expect(breath.autoreverses)
     #expect(breath.repeatCount == .infinity)
     #expect(breath.duration * 2 == 2.6, "one breath, dim to bright and back, takes 2.6s")
+    #expect(breath.animations?.allSatisfy { $0.duration == breath.duration } == true)
     let paths = (breath.animations ?? []).compactMap { ($0 as? CABasicAnimation)?.keyPath }
     #expect(Set(paths) == ["shadowRadius", "shadowOpacity"])
-    #expect(halo.rim.shadowRadius == OverlayHaloLayer.breathingRadius.lowerBound)
+    #expect(halo.glow.shadowRadius == OverlayHaloLayer.breathingRadius.lowerBound)
 
     for _ in 0..<3 {
       backdrop.draw(
@@ -606,36 +607,41 @@ struct OverlayHostTests {
     }
     #expect(backdrop.halos.count == 1)
     #expect(backdrop.halos[0] === halo, "the same ring keeps its layer")
-    #expect(halo.rim.animationKeys() == [OverlayHaloLayer.breathKey], "one breath, not three")
-    let after = try #require(halo.rim.animation(forKey: OverlayHaloLayer.breathKey))
+    #expect(halo.glow.animationKeys() == [OverlayHaloLayer.breathKey], "one breath, not three")
+    let after = try #require(halo.glow.animation(forKey: OverlayHaloLayer.breathKey))
     #expect(after.beginTime == breath.beginTime, "the breath was not restarted")
   }
 
-  @Test("the halo visibly changes brightness inside a pane header")
-  func haloBreathChangesPixels() throws {
+  @Test("the halo visibly changes brightness inside a pane header", arguments: [false, true])
+  func haloBreathChangesPixels(lightTheme: Bool) throws {
     let bounds = CGRect(x: 0, y: 0, width: 160, height: 24)
-    let look = PaneLook.standard
+    let terminal =
+      lightTheme
+      ? ChromePalette.Terminal(background: .white, foreground: .black)
+      : PaneAppearance.defaultTerminal
+    let look = PaneLook(surface: ChromePalette.make(terminal: terminal, agents: [:]).pane)
     let halo = OverlayHaloLayer()
     halo.draw(
       OverlayRing(rect: bounds, outside: false), within: bounds, look: look,
       increasedContrast: false, breathing: true)
     let breath = try #require(
-      halo.rim.animation(forKey: OverlayHaloLayer.breathKey)
+      halo.glow.animation(forKey: OverlayHaloLayer.breathKey)
         as? CAAnimationGroup)
     let animations = try #require(breath.animations as? [CABasicAnimation])
-    halo.rim.removeAnimation(forKey: OverlayHaloLayer.breathKey)
+    halo.glow.removeAnimation(forKey: OverlayHaloLayer.breathKey)
 
     func luminance(at endpoint: KeyPath<CABasicAnimation, Any?>) throws -> Double {
       for animation in animations {
         let property = try #require(animation.keyPath)
-        halo.rim.setValue(animation[keyPath: endpoint], forKeyPath: property)
+        halo.glow.setValue(animation[keyPath: endpoint], forKeyPath: property)
       }
       return try haloLuminance(halo, on: look.surface.background.color.cgColor)
     }
 
     let dim = try luminance(at: \.fromValue)
     let bright = try luminance(at: \.toValue)
-    #expect(abs(bright - dim) > 0.035, "dim \(dim) and bright \(bright) look alike")
+    let changeTowardAccent = lightTheme ? dim - bright : bright - dim
+    #expect(changeTowardAccent > 0.02, "dim \(dim) and bright \(bright) look alike")
   }
 
   private func haloLuminance(_ halo: OverlayHaloLayer, on background: CGColor) throws -> Double {
@@ -651,22 +657,26 @@ struct OverlayHostTests {
     halo.render(in: context)
     let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
     // Sample the glow just beyond the solid rim and clear of the rounded corners.
+    let rows = 2..<5
+    let columns = (widthPx / 4)..<(widthPx * 3 / 4)
     var sum = 0.0
-    for y in 2..<5 {
-      for x in 32..<128 {
+    for y in rows {
+      for x in columns {
         let pixel = bytes + (y * widthPx + x) * 4
-        sum += 0.2126 * Double(pixel[0]) + 0.7152 * Double(pixel[1]) + 0.0722 * Double(pixel[2])
+        let color = RGB(
+          red: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255)
+        sum += color.luminance
       }
     }
-    return sum / (3 * 96 * 255)
+    return sum / Double(rows.count * columns.count)
   }
 
   @Test("with Reduce Motion a halo's glow holds still, and stops breathing when it is turned on")
   func haloHoldsStill() {
     let (_, still) = drawnHalo(reduceMotion: true)
-    #expect(still.rim.animationKeys() == nil)
-    #expect(still.rim.shadowRadius == OverlayHaloLayer.stillRadius)
-    #expect(still.rim.shadowOpacity == OverlayHaloLayer.stillOpacity)
+    #expect(still.glow.animationKeys() == nil)
+    #expect(still.glow.shadowRadius == OverlayHaloLayer.stillRadius)
+    #expect(still.glow.shadowOpacity == OverlayHaloLayer.stillOpacity)
 
     let (backdrop, halo) = drawnHalo()
     #expect(halo.isBreathing)
@@ -674,7 +684,7 @@ struct OverlayHostTests {
       rings: [OverlayRing(rect: CGRect(x: 100, y: 100, width: 200, height: 40), outside: false)],
       spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: true)
     #expect(!halo.isBreathing)
-    #expect(halo.rim.shadowRadius == OverlayHaloLayer.stillRadius)
+    #expect(halo.glow.shadowRadius == OverlayHaloLayer.stillRadius)
   }
 
   @Test("a halo already showing follows Reduce Motion and Increase Contrast when they change")
