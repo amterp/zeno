@@ -506,6 +506,8 @@ fn human_who_comparison_matches_the_snapshot_across_changes() {
     wire.sessions.dead.borrow_mut().insert("/tmp/partner.sock".into());
     let caller = Caller { as_name: Some("partner".into()), ..in_pane("p2") };
     wire.read(Side::Laptop, &caller, Some("g"));
+    compare(&wire.laptop, &joined, true);
+    wire.join(Side::Laptop, &caller, Some("partner"), "g");
     compare(&wire.laptop, &joined, false);
     let moved = wire.laptop.human_who_state();
     wire.cut();

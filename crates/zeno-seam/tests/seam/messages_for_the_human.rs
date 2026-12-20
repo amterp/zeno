@@ -570,7 +570,8 @@ fn pair_changes(remote: bool, cut_link: bool) {
     quit_partner(partner_daemon);
     let before_move = zeno::testing::partner_refresh_progress("far").0;
     let control = if remote { &mut there } else { &mut here };
-    read_group(control, &partner("partner2"), "g");
+    let join = Asked::Join(msg_request::Join { name: Some("partner".into()), group: None });
+    expect(control, msg(&partner("partner2"), join), daemon_proto::Outcome::Done);
     if cut_link {
         until(
             "the far invalidation to be followed by a partner refresh while the link is down",
