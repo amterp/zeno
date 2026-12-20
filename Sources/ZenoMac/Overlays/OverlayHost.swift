@@ -152,11 +152,13 @@ final class OverlayHost {
     guard let target = wanted.first(where: { $0.role == .windowChrome }) else { return .zero }
     var footprint = CGSize.zero
     for card in cards where card.target == target.id && !dismissed.contains(card.id) {
-      guard card.hasBeside, card.beside.side == .auto, let cardView = drawn[card.id] else {
+      guard case .beside(let placement) = card.placement, placement.side == .auto,
+        let cardView = drawn[card.id]
+      else {
         continue
       }
       let size = cardView.hosting.fittingSize
-      let gapPoints = CGFloat(card.beside.gapPt)
+      let gapPoints = CGFloat(placement.gapPt)
       footprint.width = max(footprint.width, size.width + gapPoints)
       footprint.height = max(footprint.height, size.height + gapPoints)
     }
