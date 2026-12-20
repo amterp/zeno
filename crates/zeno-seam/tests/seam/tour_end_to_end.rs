@@ -205,11 +205,110 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     });
     open_first_window_with_config(&daemon, "[shell]\ncommand = \"/bin/zsh\"\n");
 
+    let (practice, ready) = demo_after_floating_the_practice_pane(&daemon);
+    let agent = ready.targets.first().expect("the card is on the demo agent's row").pane_id.clone();
+    let mut control = daemon.connect();
+    let screen = until_text(&mut control, &agent, "demo-agent (offline");
+    assert!(!screen.contains("profile startup marker"), "{screen}");
+    assert!(!screen.contains("demo shell prompt>"), "{screen}");
+    wait_for_demo_state(&agent, program_status::State::Idle);
+    wait_for_demo_state(&agent, program_status::State::Working);
+    wait_for_demo_state(&agent, program_status::State::Done);
+    show(&practice, &ready);
+    assert_ok(&press(
+        &practice,
+        &ready,
+        card(&ready, "5/10  Watch agents at a glance"),
+        "continue",
+    ));
+    let helper = until_cards(&practice, |cards| has(cards, "6/10  Helpers and agent messaging"));
+    show(&practice, &helper);
+    assert_ok(&press(
+        &practice,
+        &helper,
+        card(&helper, "6/10  Helpers and agent messaging"),
+        "continue",
+    ));
+    let canvas = until_cards(&practice, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "7/10  Interactive canvases"
+                && card.content.as_ref().is_some_and(|content| content.status.is_empty())
+        })
+    });
+    let canvas = canvas.targets.first().expect("the card is on the canvas header").pane_id.clone();
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::RunAction(RunAction {
+            action: "tour.canvas_reply".into(),
+            args_json: r#"{ "ttl_hours": 10 }"#.into(),
+            pane: canvas,
+            daemon_id: "local".into(),
+            ..Default::default()
+        }),
+    )));
+    until_text(&mut control, &agent, "Asked @human");
+    wait_for_demo_state(&agent, program_status::State::Blocked);
+
+    let banner = until_some("the tour's banner with three answers", || {
+        events().into_iter().rev().find_map(|event| {
+            let Some(event::Payload::BannersChanged(changed)) = event.payload else { return None };
+            changed
+                .shown
+                .into_iter()
+                .find(|banner| banner.answers == ["Approve", "Keep 24h", "Ask later"])
+        })
+    });
+    assert!(banner.replyable, "{banner:?}");
+    assert!(
+        banner.body.iter().any(|block| {
+            matches!(&block.kind, Some(markdown_block::Kind::Paragraph(p))
+            if p.runs.iter().any(|run| run.text.contains("from 24h to 10h?")))
+        }),
+        "{banner:?}"
+    );
+    let step = until_cards(&practice, |cards| has(cards, "8/10  Answer from anywhere"));
+    let message = format!("msg.{}/{}#{}", banner.daemon_id, banner.group, banner.seq);
+    let placed = lay_out(&practice, &step, Some(&message));
+    assert!(
+        shown(&placed) && placed.placements.iter().any(|item| item.id == message),
+        "{placed:?}"
+    );
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::PickBannerAnswer(PickBannerAnswer {
+            daemon_id: banner.daemon_id.clone(),
+            group: banner.group.clone(),
+            seq: banner.seq,
+            answer: Some(0),
+        }),
+    )));
+    assert_ok(&answer(&in_window(
+        &practice,
+        request::Payload::ReplyToBanner(ReplyToBanner {
+            daemon_id: banner.daemon_id,
+            group: banner.group,
+            seq: banner.seq,
+            body: String::new(),
+        }),
+    )));
+    until_text(&mut control, &agent, "TTL set to 10h");
+    let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
+    show(&practice, &programmable);
+    assert_ok(&press(
+        &practice,
+        &programmable,
+        card(&programmable, "9/10  Built to be programmable"),
+        "pause",
+    ));
+    until_cards(&practice, <[OverlayCardView]>::is_empty);
+}
+
+fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysChanged) {
     let started = run_in("window-1", "tour.start");
     assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
     let practice = until_some("the shell to be asked for the practice window", asked_to_open);
     assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
-        state_path: arrangement(&daemon, &practice),
+        state_path: arrangement(daemon, &practice),
         ..OpenWindow::default()
     }))));
     let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
@@ -242,91 +341,13 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         }),
     ));
 
-    // The demo agent's pane is made by the daemon, which ends the intent with its callsign, and
-    // the card stops saying it is starting.
     let ready = until_cards(&practice, |cards| {
         cards.iter().any(|card| {
             title(card) == "5/10  Watch agents at a glance"
                 && card.content.as_ref().is_some_and(|content| content.status.is_empty())
         })
     });
-    let agent = ready.targets.first().expect("the card is on the demo agent's row").pane_id.clone();
-    let mut control = daemon.connect();
-    let screen = until_text(&mut control, &agent, "demo-agent (offline");
-    assert!(!screen.contains("profile startup marker"), "{screen}");
-    assert!(!screen.contains("demo shell prompt>"), "{screen}");
-    wait_for_demo_state(&agent, program_status::State::Idle);
-    wait_for_demo_state(&agent, program_status::State::Working);
-    wait_for_demo_state(&agent, program_status::State::Done);
-    show(&practice, &ready);
-    assert_ok(&press(
-        &practice,
-        &ready,
-        card(&ready, "5/10  Watch agents at a glance"),
-        "continue",
-    ));
-    let helper = until_cards(&practice, |cards| has(cards, "6/10  Helpers and agent messaging"));
-    show(&practice, &helper);
-    assert_ok(&press(
-        &practice,
-        &helper,
-        card(&helper, "6/10  Helpers and agent messaging"),
-        "continue",
-    ));
-    let canvas = until_cards(&practice, |cards| has(cards, "7/10  Interactive canvases"));
-    let canvas = canvas.targets.first().expect("the card is on the canvas header").pane_id.clone();
-    assert_ok(&answer(&in_window(
-        &practice,
-        request::Payload::RunAction(RunAction {
-            action: "tour.canvas_reply".into(),
-            args_json: r#"{ "ttl_hours": 10 }"#.into(),
-            pane: canvas,
-            daemon_id: "local".into(),
-            ..Default::default()
-        }),
-    )));
-    until_cards(&practice, |cards| has(cards, "8/10  Answer from anywhere"));
-    until_text(&mut control, &agent, "Asked @human");
-    wait_for_demo_state(&agent, program_status::State::Blocked);
-
-    let banner = until_some("the tour's banner with three answers", || {
-        events().into_iter().rev().find_map(|event| {
-            let Some(event::Payload::BannersChanged(changed)) = event.payload else { return None };
-            changed
-                .shown
-                .into_iter()
-                .find(|banner| banner.answers == ["Approve", "Keep 24h", "Ask later"])
-        })
-    });
-    assert!(banner.replyable, "{banner:?}");
-    assert_ok(&answer(&in_window(
-        &practice,
-        request::Payload::PickBannerAnswer(PickBannerAnswer {
-            daemon_id: banner.daemon_id.clone(),
-            group: banner.group.clone(),
-            seq: banner.seq,
-            answer: Some(0),
-        }),
-    )));
-    assert_ok(&answer(&in_window(
-        &practice,
-        request::Payload::ReplyToBanner(ReplyToBanner {
-            daemon_id: banner.daemon_id,
-            group: banner.group,
-            seq: banner.seq,
-            body: String::new(),
-        }),
-    )));
-    until_text(&mut control, &agent, "TTL set to 10h");
-    let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
-    show(&practice, &programmable);
-    assert_ok(&press(
-        &practice,
-        &programmable,
-        card(&programmable, "9/10  Built to be programmable"),
-        "pause",
-    ));
-    until_cards(&practice, <[OverlayCardView]>::is_empty);
+    (practice, ready)
 }
 
 fn wait_for_demo_state(agent: &str, expected: program_status::State) {
@@ -496,7 +517,19 @@ fn card<'a>(changed: &'a OverlaysChanged, wanted: &str) -> &'a OverlayCardView {
 /// Lays the window's cards out with every target visible, and reports them drawn, as the shell
 /// does once it mounts them.
 fn show(window: &str, changed: &OverlaysChanged) {
-    let asked = LayoutOverlays {
+    let placed = lay_out(window, changed, None);
+    assert!(shown(&placed), "{placed:?}");
+    for card in &changed.cards {
+        let drawn = overlay_response::Response::Presented(OverlayPresented {
+            visible: true,
+            because: OverlayVisibility::Unspecified.into(),
+        });
+        assert_ok(&respond(window, changed, card, drawn));
+    }
+}
+
+fn lay_out(window: &str, changed: &OverlaysChanged, message: Option<&str>) -> OverlayLayout {
+    let mut asked = LayoutOverlays {
         revision: changed.revision,
         layout_epoch: 1,
         safe_rect: Some(OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 }),
@@ -526,17 +559,17 @@ fn show(window: &str, changed: &OverlaysChanged) {
         backing_scale: 2.0,
         ..LayoutOverlays::default()
     };
-    let placed = match answer(&in_window(window, request::Payload::LayoutOverlays(asked))).payload {
+    if let Some(id) = message {
+        asked.message_cards.push(id.to_string());
+        asked.measured.push(OverlayMeasuredCard {
+            id: id.to_string(),
+            width_pt: 300.0,
+            height_pt: 160.0,
+        });
+    }
+    match answer(&in_window(window, request::Payload::LayoutOverlays(asked))).payload {
         Some(response::Payload::OverlayLayout(layout)) => layout,
         other => panic!("a layout pass was answered {other:?}"),
-    };
-    assert!(shown(&placed), "{placed:?}");
-    for card in &changed.cards {
-        let drawn = overlay_response::Response::Presented(OverlayPresented {
-            visible: true,
-            because: OverlayVisibility::Unspecified.into(),
-        });
-        assert_ok(&respond(window, changed, card, drawn));
     }
 }
 

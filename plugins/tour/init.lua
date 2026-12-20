@@ -346,8 +346,11 @@ local steps = {
     at = function(s) return "window.chrome", s.pane end,
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
-      return agent(s) .. " needs a quick decision and moved to blocked. Pick an answer on "
-        .. "the banner above - no need to switch panes."
+      if not s.question then
+        return "Agents can ask for a decision in a message banner."
+      end
+      return agent(s) .. " is asking about the TTL. Pick an answer in the message banner "
+        .. "to reply from any pane."
     end,
   },
   {
@@ -591,7 +594,15 @@ local function with_agent(s, step, fn)
     tab = not replace and s.tab or nil,
     beside = replace,
     split = replace and "right" or nil,
-    run = "sh " .. quoted(dir .. "/agent.sh") .. " " .. quoted(dir) .. " &",
+    run = 'exec /bin/sh "$ZENO_TOUR_DIR/agent.sh" "$ZENO_TOUR_DIR"',
+    env = {
+      ZENO_TOUR_DIR = dir,
+      HOME = dir,
+      ZDOTDIR = dir,
+      XDG_CONFIG_HOME = dir,
+      ENV = "/dev/null",
+      BASH_ENV = "/dev/null",
+    },
   }
   local began, reason = when_ended(asked, op, agent_made)
   if not began then

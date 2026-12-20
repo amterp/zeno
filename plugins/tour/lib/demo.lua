@@ -5,11 +5,17 @@
 local M = {}
 
 -- Plays the scene the tour last wrote to `$1/cue`: a sequence number, a scene and up to three
--- arguments, one per line. It runs in the background of the pane's shell, so the shell stays at
--- its prompt and the pane shows the states this reports rather than a running command. It stops
--- when that shell exits, when the cue file is gone, or after two hours.
+-- arguments, one per line. The pane's shell waits for the background reporter. The OSC 133
+-- prompt mark tells Zeno to let the reporter's states drive the pane while the shell waits.
 M.agent = [=[
 dir=$1
+if [ "$#" -eq 1 ]; then
+  printf '\033[H\033[2J\033[3J\033]133;A\007'
+  /bin/sh "$0" "$dir" report &
+  wait "$!"
+  exit "$?"
+fi
+
 shell=$PPID
 seen=
 ticks=0

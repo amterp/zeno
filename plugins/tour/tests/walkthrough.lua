@@ -72,7 +72,8 @@ end
 local function agent_started(birch)
   local made = t.expect_intent { intent = "new" }
   assert(made.run:find("agent.sh", 1, true), made.run)
-  assert(made.run:find("&$"), made.run)
+  assert(made.run:find("exec /bin/sh", 1, true), made.run)
+  t.eq(made.env.ZDOTDIR, made.env.ZENO_TOUR_DIR)
   t.eq(made.placement, { beside = birch.id, split = "right" })
   local maple = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = maple.id, callsign = "maple" })
