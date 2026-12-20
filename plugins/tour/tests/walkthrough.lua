@@ -279,6 +279,17 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq({ agent[2].pane, agent[2].direction }, { cedar.id, "right" })
   near(agent[2].by_fraction, 2 / 3 - 0.6)
 
+  -- In a narrow tab the canvas can sit to the left of the first pane instead.
+  laid_out {
+    axis = "columns", ratio = 0.5,
+    first = { axis = "columns", ratio = 0.4, first = leaf(cedar), second = leaf(otter) },
+    second = leaf(maple),
+  }
+  local recovered = widened("first")
+  t.eq({ recovered[1].pane, recovered[1].direction }, { otter.id, "right" })
+  t.eq({ recovered[2].pane, recovered[2].direction }, { cedar.id, "left" })
+  near(recovered[2].by_fraction, 0.4 - 1 / 3)
+
   -- With the canvas moved under both panes, the divider between them is not the canvas's too.
   laid_out {
     axis = "rows", ratio = 0.7,

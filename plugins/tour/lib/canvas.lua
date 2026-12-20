@@ -8,33 +8,39 @@ local M = {}
 M.title = "Auth Refresh Audit"
 
 local template = [=[<!doctype html>
-<html><head><meta charset="utf-8"><title>Auth Refresh Audit</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auth Refresh Audit</title>
 <style>
 :root { color-scheme: light dark; --fg: #1d1f23; --dim: #646b78; --bg: #fff; --card: #f1f2f5;
   --accent: #4f46e5; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; }
 @media (prefers-color-scheme: dark) { :root { --fg: #e6e8ec; --dim: #9aa1ad; --bg: #17191e;
   --card: #23262d; --accent: #8b8ff8; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; } }
-body { margin: 0; padding: 16px; font: 13px/1.45 -apple-system, system-ui, sans-serif;
-  background: var(--bg); color: var(--fg); }
+body { margin: 0; padding: clamp(8px, 4vw, 16px); font: 13px/1.45 -apple-system, system-ui, sans-serif;
+  background: var(--bg); color: var(--fg); overflow-wrap: anywhere; }
 h1 { font-size: 16px; margin: 0 0 2px; }
 .sub { margin: 0 0 12px; color: var(--dim); }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
+  gap: 6px; margin-bottom: 12px; }
 .stat { background: var(--card); border-radius: 8px; padding: 8px; }
 .stat b { display: block; font-size: 18px; }
 .stat span { color: var(--dim); font-size: 11px; }
-label { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
-input[type=range] { width: 100%; accent-color: var(--accent); }
+label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px;
+  font-weight: 600; margin-bottom: 6px; }
+input[type=range] { box-sizing: border-box; display: block; width: 100%; margin: 0;
+  accent-color: var(--accent); }
 .meter { height: 8px; border-radius: 4px; background: var(--card); overflow: hidden;
   margin: 10px 0 4px; }
 .meter i { display: block; height: 100%; width: 25%; background: var(--ok);
   transition: width .2s, background .2s; }
 .dim { color: var(--dim); font-size: 12px; }
-button { margin-top: 14px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+button { box-sizing: border-box; margin-top: 10px; min-width: 0; width: 100%; padding: 8px 10px;
+  overflow-wrap: anywhere; border: 0; border-radius: 8px;
   background: var(--accent); color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 #note { margin-top: 8px; min-height: 1.4em; }
 h2 { font-size: 13px; margin: 18px 0 2px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
+  gap: 8px; }
 .pair button { margin-top: 8px; background: var(--card); color: var(--fg); }
 </style></head><body>
 <h1>Auth Refresh Audit</h1>
@@ -47,9 +53,9 @@ h2 { font-size: 13px; margin: 18px 0 2px; }
 <label for="ttl">Token TTL <span id="ttl-out">__TTL_HOURS__h</span></label>
 <input id="ttl" type="range" min="4" max="48" step="__TTL_STEP__" value="__TTL_HOURS__">
 <div class="meter"><i id="bar"></i></div>
-<div id="risk" class="dim"></div>
 <button id="reply" type="button">Reply __TTL_HOURS__h TTL to __AGENT__</button>
 <div id="note" class="dim"></div>
+<div id="risk" class="dim"></div>
 <h2>Resize the panes beside this one</h2>
 <div class="dim">A page can drive the workspace too. This canvas keeps its width.</div>
 <div class="pair">

@@ -237,6 +237,17 @@ local function holds(node, pane_id)
   return holds(node.first, pane_id) or holds(node.second, pane_id)
 end
 
+-- The nearest split with the two panes on opposite sides.
+local function parting(node, a, b)
+  if not node or node.pane then return nil end
+  for _, side in ipairs({ "first", "second" }) do
+    if holds(node[side], a) and holds(node[side], b) then return parting(node[side], a, b) end
+  end
+  if holds(node.first, a) and holds(node.second, b) then return node, true end
+  if holds(node.first, b) and holds(node.second, a) then return node, false end
+  return nil
+end
+
 local function tab_owner_window(tab_id)
   if not tab_id then return nil end
   for _, window in ipairs(zeno.windows()) do
@@ -689,6 +700,46 @@ end
 
 -- Step 7: an HTML canvas beside the demo agent ------------------------------------------------
 
+local CANVAS_MIN_WIDTH_POINTS = 224
+local TERMINAL_MIN_WIDTH_POINTS = 120
+local DEFAULT_WINDOW_WIDTH_POINTS = 960
+local DEFAULT_SIDEBAR_WIDTH_POINTS = 200
+local TERMINAL_SHARE = 0.4
+
+local function pane_width_points(node, pane, width_points)
+  if not node then return 0 end
+  if node.pane then return node.pane == pane and width_points or 0 end
+  if node.axis == "columns" then
+    return pane_width_points(node.first, pane, width_points * node.ratio)
+      + pane_width_points(node.second, pane, width_points * (1 - node.ratio))
+  end
+  return pane_width_points(node.first, pane, width_points)
+    + pane_width_points(node.second, pane, width_points)
+end
+
+local function canvas_placement(s)
+  local window = find_window(s.window)
+  local layout = practice_layout(s)
+  local width_points = (window and window.frame and window.frame.w) or DEFAULT_WINDOW_WIDTH_POINTS
+  if window and window.sidebar then
+    width_points = width_points - (window.sidebar_width_points or DEFAULT_SIDEBAR_WIDTH_POINTS)
+  end
+  local agent_points = pane_width_points(layout, s.agent, width_points)
+  if not holds(layout, s.agent) or agent_points * (1 - TERMINAL_SHARE) >= CANVAS_MIN_WIDTH_POINTS then
+    return s.agent, "right", TERMINAL_SHARE
+  end
+  local first_points = pane_width_points(layout, s.pane, width_points)
+  local anchor = first_points > agent_points and s.pane or s.agent
+  local anchor_points = math.max(first_points, agent_points)
+  if anchor_points < CANVAS_MIN_WIDTH_POINTS + TERMINAL_MIN_WIDTH_POINTS then
+    return anchor, "down", TERMINAL_SHARE
+  end
+  local other = anchor == s.agent and s.pane or s.agent
+  local split, anchor_first = parting(layout, anchor, other)
+  local side = split and split.axis == "columns" and anchor_first and "left" or "right"
+  return anchor, side, math.min(TERMINAL_SHARE, 1 - CANVAS_MIN_WIDTH_POINTS / anchor_points)
+end
+
 local function canvas_made(e)
   canvas_job = nil
   local s = showing(7)
@@ -717,6 +768,7 @@ local function open_canvas(s)
     return
   end
   local op = operation_id("canvas")
+  local anchor, side, ratio = canvas_placement(s)
   canvas_job = op
   s.canvas, s.canvas_cs = nil, nil
   s.status = "Opening a canvas beside " .. (s.agent_cs or "the demo agent") .. "..."
@@ -725,9 +777,9 @@ local function open_canvas(s)
     kind = "html",
     body = page,
     title = canvas_page.title,
-    beside = s.agent,
-    side = "right",
-    ratio = 0.4,
+    beside = anchor,
+    side = side,
+    ratio = ratio,
   }
   local began, reason = when_ended(asked, op, canvas_made)
   if not began then
@@ -997,17 +1049,6 @@ local WIDEN_STEP = 0.1
 -- The least share of a split the tour leaves either side of a divider it moves.
 local NARROWEST = 0.15
 
--- The split that parts panes `a` and `b`, and whether `a` is on its first side.
-local function parting(node, a, b)
-  if not node or node.pane then return nil end
-  for _, side in ipairs({ "first", "second" }) do
-    if holds(node[side], a) and holds(node[side], b) then return parting(node[side], a, b) end
-  end
-  if holds(node.first, a) and holds(node.second, b) then return node, true end
-  if holds(node.first, b) and holds(node.second, a) then return node, false end
-  return nil
-end
-
 local function resize(pane_id, direction, by)
   return { "pane.resize", pane_id, direction = direction, by = by }
 end
@@ -1028,46 +1069,42 @@ local function reaches(split, pane, first)
   return true
 end
 
--- The resizes that widen `wide` at the cost of `narrow`. Where the tab is still as the tour
--- laid it out, the first pane beside a split of the demo agent and the canvas, moving the
--- divider between the two panes alone would change the canvas's width, since the canvas has a
--- share of the agent's side. A second resize moves the canvas's divider to give back exactly
--- that, so the canvas stays as wide as it was.
+-- When a terminal shares its side of the split with the canvas, move both dividers to keep
+-- the canvas's width fixed.
 local function widening(layout, s, wide, narrow)
   local split, wide_first = parting(layout, wide, narrow)
   if not split then return nil, "The two panes are no longer in one tab." end
   local toward = split.axis == "columns" and { "right", "left" } or { "down", "up" }
-  local inner = layout.second
-  local as_laid_out = split == layout and layout.axis == "columns" and layout.first.pane == s.pane
-    and inner and inner.axis == "columns" and inner.first.pane == s.agent
-    and inner.second.pane == s.canvas
-  if not as_laid_out then
-    if not reaches(split, wide, wide_first) then
-      return nil, "Put the two panes side by side again to widen one from here."
-    end
+  if not reaches(split, wide, wide_first) then
+    return nil, "Put the two panes side by side again to widen one from here."
+  end
+  if split.axis == "rows" or not holds(split, s.canvas) then
     return { resize(wide, wide_first and toward[1] or toward[2], WIDEN_STEP) }
   end
 
-  local canvas_share = (1 - layout.ratio) * (1 - inner.ratio)
-  local moved
-  if wide_first then
-    -- The first pane takes room from the agent alone, so it stops while the agent has some.
-    moved = math.min(layout.ratio + WIDEN_STEP, 1 - EDGE, 1 - canvas_share / (1 - NARROWEST))
-  else
-    -- The agent's side grows around the canvas, until the canvas's divider reaches its edge.
-    moved = math.max(layout.ratio - WIDEN_STEP, NARROWEST, 1 - canvas_share / EDGE)
+  local canvas_first = holds(split.first, s.canvas)
+  local inner = canvas_first and split.first or split.second
+  local edge_pane = canvas_first and inner.first or inner.second
+  if inner.axis ~= "columns" or not edge_pane or edge_pane.pane ~= s.canvas then
+    return nil, "The panes cannot be resized here while keeping the canvas width."
   end
-  local by = moved - layout.ratio
-  if (wide_first and by or -by) < 0.01 then
+  local branch_share = canvas_first and split.ratio or (1 - split.ratio)
+  local canvas_share = branch_share * (canvas_first and inner.ratio or (1 - inner.ratio))
+  local growing = wide_first == canvas_first
+  local moved = growing
+    and math.min(branch_share + WIDEN_STEP, 1 - NARROWEST, canvas_share / EDGE)
+    or math.max(branch_share - WIDEN_STEP, EDGE, canvas_share / (1 - NARROWEST))
+  local by = growing and (moved - branch_share) or (branch_share - moved)
+  if by < 0.01 then
     return nil, "That pane is as wide as it goes here."
   end
-  local changes = { resize(wide, wide_first and "right" or "left", math.abs(by)) }
-  local agent_share = 1 - canvas_share / (1 - moved)
+  local changes = { resize(wide, wide_first and "right" or "left", by) }
+  local divider = canvas_first and (canvas_share / moved) or (1 - canvas_share / moved)
   -- A divider dragged with the mouse can sit nearer an edge than a resize puts one.
-  if agent_share < EDGE or agent_share > 1 - EDGE then
+  if divider < EDGE or divider > 1 - EDGE then
     return nil, "That pane is as wide as it goes here."
   end
-  local back = agent_share - inner.ratio
+  local back = divider - inner.ratio
   if math.abs(back) >= 0.001 then
     changes[2] = resize(s.canvas, back > 0 and "right" or "left", math.abs(back))
   end
