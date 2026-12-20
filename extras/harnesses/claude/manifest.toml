@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.12.16.1"
+version = "2026.12.20.1"
 min_engine_version = 21
-updated_at = "2026-12-16T00:00:00Z"
+updated_at = "2026-12-20T00:00:00Z"
 aliases = ["claude-code"]
 
 # The lower rule starts at the left edge. Draft continuations and status lines are indented.
@@ -39,9 +39,25 @@ id = "above_box"
 regex = '\S'
 end = { row = "box_top", if_missing = "bottom" }
 
+[[rows]]
+id = "fullscreen_marker"
+regex = '^(?:❯|!)(?:[ \t\x{a0}]|$)'
+
+[[rows]]
+id = "last_content"
+regex = '\S'
+
 [regions.composer]
 start = { row = "box_top", offset = 1 }
 end = { row = "box_bottom" }
+
+[regions.fullscreen_tail]
+start = { row = "fullscreen_marker" }
+end = { row = "last_content", offset = 1 }
+
+[regions.fullscreen_composer]
+start = { row = "fullscreen_marker" }
+end = { row = "last_content", offset = -1 }
 
 [regions.above_composer]
 end = { row = "box_top" }
@@ -399,6 +415,21 @@ not = [
   { contains = ["do you want to proceed?"] },
   { contains = ["enter to select"] },
 ]
+
+[[rules]]
+id = "fullscreen_prompt"
+state = "idle"
+priority = 890
+region = "fullscreen_tail"
+visible_idle = true
+# Fullscreen can omit both borders. A blank row separates the current composer from the status
+# line. Require that footer so an earlier caret in the transcript cannot stand in for the prompt.
+regex = [
+  '\A❯(?:[ \t\x{a0}][^\n]*)?(?:\n[ \t]{2,}\S[^\n]*)*\n[ \t]*\n[ \t]+(?:\[?\d{1,2}:\d{2}:\d{2}\b|[⏵⏸]+[ \t]+|\? for shortcuts\b)[^\n]*\n?\z',
+]
+prompt = '^❯[ \t\x{a0}]?'
+prompt_region = "fullscreen_composer"
+prompt_placeholder = '^Press up to edit queued messages$'
 
 [[rules]]
 id = "bash_permission_prompt"
