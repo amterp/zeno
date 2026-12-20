@@ -52,8 +52,9 @@ enum OverlayGeometry {
         if paneBody === view && part == nil {
           paneBodyRect = clipped
         } else if !paneBody.isHiddenOrHasHiddenAncestor {
+          let visible = paneBody.bounds.intersection(paneBody.visibleRect)
           paneBodyRect =
-            root.convert(paneBody.visibleRect, from: paneBody).standardized
+            root.convert(visible, from: paneBody).standardized
             .intersection(root.bounds).nonEmpty
         }
       }
