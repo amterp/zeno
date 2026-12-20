@@ -331,6 +331,10 @@ impl Left {
             && self.agent_pid.is_none_or(|pid| seen.io.matches_prompt_agent(pid))
     }
 
+    fn redrawn_since_look(&self, seen: &Seen) -> bool {
+        self.looked.is_none_or(|looked| seen.drawn_at().is_some_and(|drawn| drawn > looked))
+    }
+
     /// Whether the doorbell still has something to do with it: take it back, or press its Return.
     fn wants_look(&self, messages: &Messages) -> bool {
         self.read(messages) || self.presses <= PRESSES || self.looks_at_work()
@@ -674,17 +678,7 @@ fn settle_left(
     next: &mut Option<Moment>,
 ) -> HashSet<String> {
     let mut typed_into = HashSet::new();
-    let (due, deferred) = {
-        let mut messages = shared.messages();
-        let mut due = left_due(&messages);
-        let count = due.len();
-        due.retain(|(pane, _, _)| claim(&mut messages, pane));
-        let deferred = due.len() < count;
-        (due, deferred)
-    };
-    if deferred {
-        sooner(next, clock::now() + LOOK_AGAIN);
-    }
+    let due = claim_left_due(shared, next);
     if due.is_empty() {
         return typed_into;
     }
@@ -717,9 +711,7 @@ fn settle_left(
         // wake eligible during that wait, and read the screen again only after it changes.
         let watch_redraw =
             seen.activity == Some(Activity::Waiting) && left.check_paint_until.is_some();
-        if watch_redraw
-            && left.looked.is_some_and(|looked| seen.drawn_at().is_none_or(|drawn| drawn <= looked))
-        {
+        if watch_redraw && !left.redrawn_since_look(seen) {
             kept = true;
             continue;
         }
@@ -832,14 +824,21 @@ fn press_left(
     (Some(left), true)
 }
 
-/// The lines left in prompts to look at, each with its pane and whether it has been read.
-fn left_due(messages: &Messages) -> Vec<(String, Left, bool)> {
-    messages
+/// Claims panes with leftover lines due a check, with whether their messages were read.
+fn claim_left_due(shared: &Shared, next: &mut Option<Moment>) -> Vec<(String, Left, bool)> {
+    let mut messages = shared.messages();
+    let mut due: Vec<_> = messages
         .left
         .iter()
-        .filter(|(_, left)| left.wants_look(messages))
-        .map(|(pane, left)| (pane.clone(), left.clone(), left.read(messages)))
-        .collect()
+        .filter(|(_, left)| left.wants_look(&messages))
+        .map(|(pane, left)| (pane.clone(), left.clone(), left.read(&messages)))
+        .collect();
+    let count = due.len();
+    due.retain(|(pane, _, _)| claim(&mut messages, pane));
+    if due.len() < count {
+        sooner(next, clock::now() + LOOK_AGAIN);
+    }
+    due
 }
 
 /// Puts back each line left in a prompt as a look settled it, by its pane and when it was typed,
