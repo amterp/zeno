@@ -220,6 +220,11 @@ public enum AppMenu {
 /// through the submenu holding the item rather than through the menu bar.
 @MainActor
 class LoggedMenu: NSMenu {
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // AppKit can send a key equivalent directly to its target.
+    Core.invoked(by: .keyboard) { super.performKeyEquivalent(with: event) }
+  }
+
   override func performActionForItem(at index: Int) {
     // `NSApp` is implicitly unwrapped and is nil until an application exists, so it is read as
     // the optional it is: a log line must not be the thing that ends the process. No event and
