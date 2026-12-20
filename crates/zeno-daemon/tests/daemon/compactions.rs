@@ -1501,7 +1501,7 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
              head -c {} > \"$HOME/follow-up.received\"\n\
              printf '\\033[H\\033[2JPROBE-PROMPT> [Pasted text #1 +2 lines]'\n\
              head -c 1 > \"$HOME/return.received\"\n\
-             printf '\\033[H\\033[2JPROBE-PROMPT> '\n\
+             printf '\\033[H\\033[2Jfollow-up accepted\\r\\nPROBE-PROMPT> '\n\
              cat >/dev/null",
             zeno_harness::stty("raw -echo"),
             command.len(),
@@ -1516,6 +1516,7 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
         },
     );
     daemon.until_agent_started("p1", proto::AgentState::Idle);
+    daemon.advance(QUIET);
     let mut p1 = Pane { daemon, control };
     let asked = p1.compact_then(Some(&focus), Some(&follow_up));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
@@ -1529,7 +1530,7 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
         .zip(expected)
         .position(|(got, want)| got != want)
     };
-    p1.daemon.advance(QUIET);
+    p1.daemon.settle();
     assert_eq!(check("focus.received", &command), None, "compaction command bytes");
     until_text(&mut p1.control, "p1", "/compact [Pasted text #1]");
     p1.daemon.advance(SETTLE);
@@ -1547,6 +1548,10 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
     });
     p1.daemon.advance(SETTLE);
     assert_eq!(check("return.received", b"\r"), None, "only a second Return");
+    until_text(&mut p1.control, "p1", "follow-up accepted");
+    let settled = p1.daemon.advance(SETTLE);
+    p1.until_pending(&[]);
+    assert_eq!(p1.typed(settled), 2, "one compaction and one follow-up");
 }
 
 #[test]
