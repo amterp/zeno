@@ -5,10 +5,12 @@ import Testing
 @Suite("which closes ask first")
 @MainActor
 struct CloseQuestionTests {
-  private static func pane(_ id: String, agent: String = "", label: String = "") -> Roster.Pane {
+  private static func pane(
+    _ id: String, agent: String = "", label: String = "", resumesAs: String = ""
+  ) -> Roster.Pane {
     Roster.Pane(
       key: PaneKey(daemon: "laptop", pane: id), label: label.isEmpty ? id : label,
-      onScreen: true, agent: agent)
+      onScreen: true, agent: agent, resumesAs: resumesAs)
   }
 
   private static func tab(_ panes: [Roster.Pane]) -> Roster.Tab {
@@ -20,6 +22,19 @@ struct CloseQuestionTests {
     let question = CloseQuestion.pane(Self.pane("p1", agent: "claude", label: "zeno · claude"))
     #expect(question?.heading == "Close zeno · claude?")
     #expect(question?.confirm == "Close Pane")
+  }
+
+  @Test("the close question describes what Reopen Closed Pane can recover")
+  func reopeningDependsOnTheResumeCommand() throws {
+    let withoutSession = try #require(CloseQuestion.pane(Self.pane("p1", agent: "claude")))
+    let withSession = try #require(
+      CloseQuestion.pane(Self.pane("p1", agent: "claude", resumesAs: "claude --resume abc")))
+    let interruption = "Closing this pane ends the agent and interrupts its work."
+    #expect(
+      withoutSession.body == interruption
+        + " Reopen Closed Pane can bring back the pane as a shell."
+    )
+    #expect(withSession.body == interruption + " Reopen Closed Pane can resume the session.")
   }
 
   @Test("a plain shell closes at once")
