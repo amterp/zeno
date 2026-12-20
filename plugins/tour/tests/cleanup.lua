@@ -189,6 +189,9 @@ t.case("a question skipped stays the one question, and only ending the tour forg
   for _, button in ipairs({ "skip", "next", "skip_finish", "close_window" }) do
     t.overlay_action("guide", button)
   end
+  local closing = t.expect_intent { intent = "window.close", window = "window-2" }
+  t.window_closed("window-2")
+  t.finish(closing, "done")
   t.expect_cancel(again.operation)
 end)
 
@@ -377,6 +380,22 @@ t.case("a refused window close offers to close only the practice tabs", function
   local finish = t.overlays()[1].spec.card
   t.eq(finish.actions[1].label, "Close practice tabs")
   has(finish.status, "Could not close the practice window")
+  t.expect_no_intent()
+end)
+
+t.case("the last open window offers to close only the practice tabs", function()
+  at_act_two()
+  t.window_closed("window-1")
+  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+    t.overlay_action("guide", button)
+  end
+  t.intents()
+  local finish = t.overlays()[1].spec.card
+  t.eq(finish.actions[1].label, "Close practice tabs")
+  has(finish.body.markdown, "The window stays open.")
+  t.overlay_action("guide", "close_tabs")
+  t.eq(t.expect_intent { intent = "tab.close" }.tab, "tab-practice")
+  t.eq(#t.cancels(), 1)
   t.expect_no_intent()
 end)
 

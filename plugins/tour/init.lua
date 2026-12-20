@@ -16,6 +16,7 @@ local SKIP = { id = "skip", label = "Skip" }
 local CONTINUE = { id = "continue", label = "Continue" }
 local REPLAY = { id = "replay", label = "Replay" }
 local CLOSE_WINDOW = { id = "close_window", label = "Close practice window" }
+local CLOSE_TABS = { id = "close_tabs", label = "Close practice tabs" }
 
 local HELPER_REPLY = "All 3 integration tests cover the 12h TTL cleanly."
 local DEFAULT_TTL_HOURS = 12
@@ -40,6 +41,8 @@ local agent_job
 local helper_job
 local canvas_job
 local helper_fallback
+local closing_window
+local refused_window
 
 local function operation_id(kind)
   while true do
@@ -419,6 +422,43 @@ local function observed(s)
   return step.observe
 end
 
+local function cleanup_choice(s)
+  if refused_window == s.window then return CLOSE_TABS end
+  local open, other_open = false, false
+  for _, window in ipairs(zeno.windows()) do
+    if window.id == s.window then
+      open = window.open
+    elseif window.open then
+      other_open = true
+    end
+  end
+  if not open or not other_open or s.window_replaced then return CLOSE_TABS end
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if not list_contains(s.own_tabs, tab.id) then return CLOSE_TABS end
+  end
+  return CLOSE_WINDOW
+end
+
+local function cleanup_card(s, card, index)
+  if closing_window == s.window then
+    card.actions = nil
+    card.status = "Closing the practice window..."
+    return card
+  end
+  local choice = cleanup_choice(s)
+  table.insert(card.actions, index, choice)
+  if choice == CLOSE_TABS then
+    card.body.markdown = card.body.markdown
+      .. "\n\nThe window stays open. If its last tab closes, Zeno opens a new terminal."
+  end
+  if refused_window == s.window then card.status = "Could not close the practice window." end
+  if s.question then
+    card.body.markdown = card.body.markdown
+      .. "\n\nThe practice question stays in Needs You. Open its conversation there to answer it."
+  end
+  return card
+end
+
 local function build_spec(s)
   local spec = {
     window = s.window,
@@ -454,29 +494,29 @@ local function build_spec(s)
     return spec
   end
   if s.recover == "pane_missing" then
-    spec.card = {
+    spec.card = cleanup_card(s, {
       title = "Practice pane closed",
       body = {
         markdown = "The original practice pane is gone. Continue in another pane in this "
-          .. "window, or close the practice window.",
+          .. "window, or end the tour.",
       },
-      actions = { { id = "begin", label = "Continue here" }, CLOSE_WINDOW },
-    }
+      actions = { { id = "begin", label = "Continue here" } },
+    }, 2)
     return spec
   end
   if s.step == 0 then
-    spec.card = {
+    spec.card = cleanup_card(s, {
       title = "Welcome to Zeno",
       body = {
         markdown = "Zeno is a terminal workspace built for running coding agents side by side. "
           .. "This 2-minute tour uses a safe practice window - your own tabs stay untouched.",
       },
-      actions = { { id = "begin", label = "Start tour" }, CLOSE_WINDOW },
-    }
+      actions = { { id = "begin", label = "Start tour" } },
+    }, 2)
     return spec
   end
   if s.step == FINISH then
-    spec.card = {
+    spec.card = cleanup_card(s, {
       title = "You are ready to go",
       body = {
         markdown = "Run `zeno docs` in any terminal to explore commands, SSH machines side by "
@@ -485,11 +525,10 @@ local function build_spec(s)
           .. "installed, it already knows `zeno`.",
       },
       actions = {
-        CLOSE_WINDOW,
         { id = "keep", label = "Keep practice panes" },
         { id = "restart", label = "Restart" },
       },
-    }
+    }, 1)
     return spec
   end
   local step = steps[s.step]
@@ -866,15 +905,41 @@ local function replay(s)
   end
 end
 
--- Closes the tabs the tour opened in the practice window, or the person opened there, and
--- none moved in from elsewhere: those hold their own work.
-local function close_practice_window(s)
+local function close_practice_tabs(s)
+  pause(true)
   teardown(s, 0)
-  for _, tab in ipairs(zeno.tabs(s.window)) do
-    if list_contains(s.own_tabs, tab.id) then
-      zeno.tab.close(tab.id, { operation = operation_id("close_tab") })
+  if not s.window_replaced then
+    for _, tab in ipairs(zeno.tabs(s.window)) do
+      if list_contains(s.own_tabs, tab.id) then
+        zeno.tab.close(tab.id, { operation = operation_id("close_tab") })
+      end
     end
   end
+  discard()
+end
+
+local function close_practice_window(s)
+  if cleanup_choice(s) ~= CLOSE_WINDOW then return present_logged(s) end
+  local window = s.window
+  local op = operation_id("close_window")
+  local function ended(result)
+    closing_window = nil
+    local current = zeno.store:get("tour")
+    if not current or current.window ~= window then return end
+    if result.outcome == "done" then
+      close_practice_tabs(current)
+    else
+      refused_window = window
+      if generation then present_logged(current) end
+    end
+  end
+  local began = when_ended(zeno.window.close(window, { operation = op }), op, ended)
+  if began then
+    closing_window = window
+  else
+    refused_window = window
+  end
+  present_logged(s)
 end
 
 local function start_new_tour()
@@ -891,6 +956,7 @@ local function start_new_tour()
     return failure(made.reason or "Could not open the practice window.")
   end
   local s = { window = made.window, step = 0, spotlight = false }
+  refused_window = nil
   remember_window_tabs(s)
   s.own_tabs = {}
   for _, tab in ipairs(s.practice_tabs) do s.own_tabs[#s.own_tabs + 1] = tab end
@@ -926,6 +992,7 @@ zeno.action("start", {
   run_on = "workstation",
 }, function()
   if starting then return failure("A tour is already starting.") end
+  if closing_window then return failure("The practice window is closing.") end
   local existing = zeno.store:get("tour")
   if existing then
     if existing.step and existing.step >= FINISH then
@@ -954,6 +1021,7 @@ zeno.action("resume", {
   run_on = "workstation",
 }, function()
   if starting then return failure("A tour is already starting.") end
+  if closing_window then return failure("The practice window is closing.") end
   local s = zeno.store:get("tour")
   if not s then return failure("No tour is in progress. Run Start Zeno Tour to begin.") end
   if not is_practice_window(s) then
@@ -1224,6 +1292,7 @@ zeno.on("ui.feedback", function(e)
   if e.key ~= "guide" or not generation or e.generation ~= generation then return end
   local s = zeno.store:get("tour")
   if not s then return pause() end
+  if closing_window == s.window then return end
 
   if e.signal == "ended" and e.reason == "target_gone" and steps[s.step] and not s.recover then
     if is_open(s.pane) and is_practice_window(s) then
@@ -1252,10 +1321,9 @@ zeno.on("ui.feedback", function(e)
     discard()
     return
   elseif e.signal == "button" and e.button == "close_window" then
-    pause(true)
-    close_practice_window(s)
-    discard()
-    return
+    return close_practice_window(s)
+  elseif e.signal == "button" and e.button == "close_tabs" then
+    return close_practice_tabs(s)
   elseif e.signal == "button" and e.button == "keep" and s.step == FINISH then
     pause()
     discard()

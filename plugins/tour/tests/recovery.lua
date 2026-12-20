@@ -103,8 +103,10 @@ t.case("closing the practice pane offers recovery and rebinds on continue here",
   resume_ok()
   t.eq(t.overlays()[1].spec.card.title, "Practice pane closed")
 
-  -- Close practice window closes the practice tab with its panes and deletes saved state.
+  -- The tab closes after the window, so the empty window never opens a replacement terminal.
   t.overlay_action("guide", "close_window")
+  t.window_closed("window-2")
+  t.finish(t.expect_intent { intent = "window.close", window = "window-2" }, "done")
   t.eq(#t.overlays(), 0)
   local closed = t.expect_intent { intent = "tab.close" }
   t.eq(closed.tab, "tab-practice")
