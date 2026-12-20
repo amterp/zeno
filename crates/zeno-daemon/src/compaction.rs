@@ -160,6 +160,7 @@ pub(crate) enum NotQueued {
 pub(crate) struct Step {
     pub(crate) line: String,
     pub(crate) serial: u64,
+    pub(crate) clears: bool,
     pub(crate) follow_up: bool,
     pub(crate) compaction_pair: bool,
 }
@@ -200,12 +201,14 @@ impl Compaction {
             (Some(wanted), _) => Some(Step {
                 line: wanted.line.clone(),
                 serial: wanted.serial,
+                clears: wanted.clears,
                 follow_up: false,
                 compaction_pair: !wanted.clears && wanted.then.is_some(),
             }),
             (None, Some(then)) => Some(Step {
                 line: then.prompt.clone(),
                 serial: then.serial,
+                clears: false,
                 follow_up: true,
                 compaction_pair: then.compacted,
             }),

@@ -479,6 +479,11 @@ of two equal ones winning. A known agent that no rule matches is idle.
 | `clear` | 20 | Typed to empty the context |
 | `resume_files` | 20 | Flags whose value may name a file a resume drops once it has gone |
 
+Engine 25 also allows `{pasted_focus}` at the end of a `compact` template. When the terminal
+supports bracketed paste, Zeno types the command prefix literally, pastes just the focus, and
+presses Return. For example, `compact = "/compact {pasted_focus}"` keeps the slash command visible
+when the harness folds the focus into a paste placeholder.
+
 `zeno harness check` refuses a key the engine does not know, a key used below its engine, and a
 rule a matcher cannot compile, with the reason; so does the daemon, in `zeno harness list`.
 

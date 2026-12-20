@@ -910,6 +910,11 @@ impl Manifests {
         self.entry(agent)?.manifest.session_compact(focus)
     }
 
+    /// The literal command prefix for a compaction that pastes its focus.
+    pub fn compact_paste_prefix(&self, agent: &Agent) -> Option<&str> {
+        self.entry(agent)?.manifest.compact_paste_prefix()
+    }
+
     /// Whether the agent's compaction can be told what to keep. No for an agent with no manifest
     /// or none that compacts.
     pub fn compaction_takes_focus(&self, agent: &Agent) -> bool {

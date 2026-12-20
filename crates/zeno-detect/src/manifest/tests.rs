@@ -730,6 +730,33 @@ fn a_session_compact_takes_a_focus_only_where_it_says_and_needs_engine_eleven() 
     assert_eq!(without.session_compact(None), None);
 }
 
+#[test]
+fn a_compaction_can_paste_its_final_focus_after_a_literal_command() {
+    let with = |engine, template| {
+        format!(
+            "{}\n[session]\ncompact = '{template}'\n",
+            with_prompt(engine, "idle", "whole_recent")
+        )
+    };
+    let template = "  /prune  {pasted_focus}";
+    let manifest = Manifest::parse(&with(25, template)).unwrap();
+    assert_eq!(manifest.compact_paste_prefix(), Some("/prune  "));
+    assert_eq!(manifest.session_compact(None), Some(Ok("/prune".into())));
+    assert_eq!(
+        manifest.session_compact(Some("keep {focus}")),
+        Some(Ok("/prune  keep {focus}".into()))
+    );
+    assert!(Manifest::parse(&with(24, template)).unwrap_err().contains("min_engine_version 25"));
+    for invalid in [
+        "{pasted_focus}",
+        "/prune {pasted_focus} after",
+        "/prune {focus} {pasted_focus}",
+        "/prune {pasted_focus} {pasted_focus}",
+    ] {
+        assert!(Manifest::parse(&with(25, invalid)).is_err(), "{invalid}");
+    }
+}
+
 /// A harness its own finished jobs wake says so in `[session]`, from engine 17; one that says
 /// nothing is taken for one they do not.
 #[test]

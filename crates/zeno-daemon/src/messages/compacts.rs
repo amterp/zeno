@@ -24,23 +24,26 @@ use super::typist::{self, Dispatched, Line};
 use crate::clock::Moment;
 use crate::compaction::Step;
 use crate::session::Shared;
-use crate::writer::{COMPACT_PREFIX, Input};
+use crate::writer::Input;
 
 /// A compaction, or the prompt owed after it, typed and not yet seen taken, by pane.
 pub(crate) type Compacting = typist::Typing<Step>;
 
 struct Compaction;
 
-fn claude_focus<'a>(shared: &Shared, seen: &Seen, step: &Step, line: &'a str) -> Option<&'a str> {
-    let focus = line.strip_prefix(COMPACT_PREFIX).filter(|focus| !focus.is_empty())?;
-    if step.follow_up {
+fn pasted_focus<'a>(
+    shared: &Shared,
+    seen: &Seen,
+    step: &Step,
+    line: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    if step.clears || step.follow_up {
         return None;
     }
-    let claude = seen.agent == "claude"
-        || shared.detecting.manifests().is_some_and(|manifests| {
-            manifests.bases(&Agent::new(&seen.agent)).iter().any(|base| base.id() == "claude")
-        });
-    claude.then_some(focus)
+    let manifests = shared.detecting.manifests()?;
+    let prefix = manifests.compact_paste_prefix(&Agent::new(&seen.agent))?;
+    let focus = line.strip_prefix(prefix).filter(|focus| !focus.is_empty())?;
+    Some((&line[..prefix.len()], focus))
 }
 
 impl Line for Compaction {
@@ -73,9 +76,11 @@ impl Line for Compaction {
         text: String,
     ) -> Result<Input, String> {
         crate::input::check_canonical_send(pane, &seen.io, &text)?;
-        if let Some(focus) = claude_focus(shared, seen, step, &text) {
-            // Claude Code can fold a long paste into one token before parsing slash commands.
-            return Ok(Input::CompactFocus(focus.to_string()));
+        if let Some((prefix, focus)) = pasted_focus(shared, seen, step, &text) {
+            return Ok(Input::CompactFocus {
+                prefix: prefix.to_string(),
+                focus: focus.to_string(),
+            });
         }
         Ok(typist::input_for::<Self>(step, text))
     }
@@ -87,15 +92,14 @@ impl Line for Compaction {
         held: &str,
         line: &str,
     ) -> Result<bool, &'static str> {
-        let Some(focus) = claude_focus(shared, seen, step, line) else {
+        let Some((prefix, focus)) = pasted_focus(shared, seen, step, line) else {
             return Ok(prompt::is_folded(held, line));
         };
         if prompt::is_folded(held, line) {
-            return Err("Claude Code folded the whole compaction command into a paste placeholder");
+            return Err("the harness folded the whole compaction command into a paste placeholder");
         }
-        Ok(held.strip_prefix(COMPACT_PREFIX).is_some_and(|held| {
-            held.starts_with("[Pasted text #") && prompt::is_folded(held, focus)
-        }))
+        let command = prefix.split_whitespace().collect::<Vec<_>>().join(" ");
+        Ok(held.strip_prefix(&command).is_some_and(|held| prompt::is_folded(held, focus)))
     }
 
     fn wanted(seen: &Seen) -> Option<(Step, &str)> {

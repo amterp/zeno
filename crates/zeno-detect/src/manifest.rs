@@ -44,7 +44,9 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// flags whose value may name a file a resume drops once it has gone. Engine 21 lets manifests
 /// define their own screen regions. Engine 22 adds `trust_osc_7501`. Engine 23 adds `extends`, a
 /// manifest made of another harness's with some of it replaced, which only the loader can read.
-pub const ENGINE_VERSION: u32 = 24;
+/// Engine 24 adds `compaction_queue`. Engine 25 can paste only a compaction's focus.
+pub const ENGINE_VERSION: u32 = 25;
+const PASTED_FOCUS_ENGINE_VERSION: u32 = 25;
 const COMPACTION_QUEUE_ENGINE_VERSION: u32 = 24;
 
 /// The engine version that introduced `extends`.
@@ -103,6 +105,7 @@ const JOBS_WAKE_ENGINE_VERSION: u32 = 17;
 
 /// Where a `[session]` compact's template takes what to keep, when its harness takes one.
 const FOCUS_PLACEHOLDER: &str = "{focus}";
+const PASTED_FOCUS_PLACEHOLDER: &str = "{pasted_focus}";
 
 /// What a `[session]` rename's template is filled in with.
 const NAME_PLACEHOLDER: &str = "{name}";
@@ -414,15 +417,25 @@ impl Manifest {
     /// compact away what the caller asked to keep.
     pub fn session_compact(&self, focus: Option<&str>) -> Option<Result<String, String>> {
         let template = self.compact.as_ref()?;
+        let placeholder = if self.compact_paste_prefix().is_some() {
+            PASTED_FOCUS_PLACEHOLDER
+        } else {
+            FOCUS_PLACEHOLDER
+        };
         let focus = focus.map(str::trim).filter(|focus| !focus.is_empty());
-        if focus.is_some() && !template.contains(FOCUS_PLACEHOLDER) {
+        if focus.is_some() && !template.contains(placeholder) {
             return Some(Err(format!(
                 "{}'s compaction, `{template}`, takes nothing to keep, so it cannot be given a \
                  focus. Compact it without one.",
                 self.id
             )));
         }
-        Some(Ok(template.replace(FOCUS_PLACEHOLDER, focus.unwrap_or_default()).trim().to_string()))
+        Some(Ok(template.replace(placeholder, focus.unwrap_or_default()).trim().to_string()))
+    }
+
+    /// The command prefix typed outside the paste when the template ends in a pasted focus.
+    pub(crate) fn compact_paste_prefix(&self) -> Option<&str> {
+        self.compact.as_deref()?.trim().strip_suffix(PASTED_FOCUS_PLACEHOLDER)
     }
 
     /// The line that, typed at the agent's empty prompt with a Return, empties its context and
@@ -1174,6 +1187,24 @@ fn validate_compact(manifest: &RawManifest, compact: &str) -> Result<(), String>
     }
     if compact.chars().any(char::is_control) {
         return Err("[session] compact holds a control character".to_string());
+    }
+    if compact.contains(PASTED_FOCUS_PLACEHOLDER) {
+        if manifest.min_engine_version.unwrap_or(0) < PASTED_FOCUS_ENGINE_VERSION {
+            return Err(format!(
+                "[session] compact uses {PASTED_FOCUS_PLACEHOLDER}, which needs \
+                 min_engine_version {PASTED_FOCUS_ENGINE_VERSION} or later"
+            ));
+        }
+        let prefix = compact.trim().strip_suffix(PASTED_FOCUS_PLACEHOLDER);
+        if prefix.is_none_or(|prefix| {
+            prefix.trim().is_empty()
+                || prefix.contains(PASTED_FOCUS_PLACEHOLDER)
+                || prefix.contains(FOCUS_PLACEHOLDER)
+        }) {
+            return Err(format!(
+                "[session] compact must put one {PASTED_FOCUS_PLACEHOLDER} after a literal command"
+            ));
+        }
     }
     Ok(())
 }

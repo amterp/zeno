@@ -1,6 +1,6 @@
 id = "claude"
-version = "2026.12.20.2"
-min_engine_version = 21
+version = "2026.12.20.3"
+min_engine_version = 25
 updated_at = "2026-12-20T00:00:00Z"
 aliases = ["claude-code"]
 
@@ -79,7 +79,8 @@ image_paste = true
 rename = "/rename {name}"
 # Typed the same way, and what follows it is what the summary should keep
 # (docs/observations/claude-code-2.1.289.md, section 1).
-compact = "/compact {focus}"
+# A long paste can fold into a token before Claude Code recognizes the slash command.
+compact = "/compact {pasted_focus}"
 # Typed the same way, it empties the context and begins a new session, whose id the hooks report
 # as it starts (docs/observations/claude-code-2.1.290.md, section 2).
 clear = "/clear"

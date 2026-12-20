@@ -11,7 +11,7 @@
 
 id = "@AGENT@"
 version = "2026.10.21.1"
-min_engine_version = 20
+min_engine_version = 25
 
 # What renames a session, as Claude Code's own manifest says it: the fake writes down every line
 # it reads, so a test sees the rename typed.
@@ -24,7 +24,7 @@ remedy = "run the fake agent without its server"
 [session]
 rename = "/rename {name}"
 # What compacts a session, as Claude Code's own manifest says it, written down the same way.
-compact = "/compact {focus}"
+compact = "/compact {pasted_focus}"
 # What clears it, as Claude Code's own manifest says it, written down the same way.
 clear = "/clear"
 # Woken by its own finished jobs, as Claude Code's own manifest says it is.
