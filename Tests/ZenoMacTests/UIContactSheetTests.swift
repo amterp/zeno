@@ -38,6 +38,8 @@ struct UIContactSheetTests {
     for variant in SheetVariant.all {
       tiles.append(try await variant.draw(renderer: renderer))
     }
+    let slugs = Set(tiles.map(\.slug))
+    #expect(slugs.isSuperset(of: ["halo-dim", "halo-bright", "split-start", "split-end"]))
     let written = try ContactSheet.write(tiles, to: out)
     print("ui contact sheet: \(written.sheet.path)")
     for tile in written.tiles { print("  tile: \(tile.path)") }
