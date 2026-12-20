@@ -10,19 +10,19 @@
       "given": {
         "agent": "claude",
         "progress": "4;0;",
-        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n  ⏵⏵ bypass permissions on (shift+tab to cycle)  [12:34:56]\n"
       },
       "expect": {
         "atPrompt": true
       }
     },
     {
-      "name": "claude 2.1.353 fullscreen: the context bar can anchor a clockless status line",
-      "why": "The custom status line can show a context bar without displaying a clock.",
+      "name": "claude 2.1.353 fullscreen: the context bar anchors a status line with no leading clock",
+      "why": "The context bar anchors its status line even with the clock at the end.",
       "given": {
         "agent": "claude",
         "progress": "4;0;",
-        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n  Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n"
+        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n  Sonnet 5.5 | demo | ░░░░░░░░░░ 0%  [12:34:56]\n"
       },
       "expect": {
         "atPrompt": true
@@ -58,7 +58,7 @@
       "given": {
         "agent": "claude",
         "progress": "4;0;",
-        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n   12:34:56 | Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n"
+        "screen": "❯ Explain the result\n\n⏺ It passed.\n\n\n❯ \n\n   [12:34:56] | Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n"
       },
       "expect": {
         "atPrompt": true
@@ -70,7 +70,7 @@
       "given": {
         "agent": "claude",
         "progress": "4;0;",
-        "screen": "✦ Heads up · Review the assumptions.\n  1: Learn more   2: Knew this already   0: Dismiss\n\n\n❯ \n\n   12:34:56 | Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n"
+        "screen": "✦ Heads up · Review the assumptions.\n  1: Learn more   2: Knew this already   0: Dismiss\n\n\n❯ \n\n   [12:34:56] | Sonnet 5.5 | demo | ░░░░░░░░░░ 0%\n"
       },
       "expect": {
         "atPrompt": true
