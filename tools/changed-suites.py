@@ -52,8 +52,8 @@ CONTRACT = (
     "deps/ghostty.pin", "deps/ghostty-patches/", "packaging/Zeno.icns",
     "packaging/zeno-daemon-data/bin/", "packaging/zeno-release.entitlements",
 )
-# The window's chrome, which `./dev --ui-sheet` draws for a person or an agent to look at. A reminder only:
-# the sheet asserts nothing, so it is never chosen as a suite.
+# Remind the contributor to run `./dev --ui-sheet` when the window's chrome changes.
+# The sheet is opt-in, so the changed gate never selects it.
 UI_SHEET = (
     "Sources/ZenoMac/", "Tests/ZenoMacTests/UIContactSheetDrawing.swift",
     "Tests/ZenoMacTests/UIContactSheetScenes.swift", "Tests/ZenoMacTests/UIContactSheetTests.swift",

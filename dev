@@ -713,7 +713,7 @@ SKIPPED_SUITES = [
     { "language": "Swift", "suite": "SurfaceGUITests", "skipped": 41,
       "note": "need a logged-in session; ./dev --contract runs them" },
     { "language": "Swift", "suite": "UIContactSheetTests", "skipped": 1,
-      "note": "draws a PNG for a person or an agent to look at, and asserts nothing; ./dev --ui-sheet runs it" },
+      "note": "./dev --ui-sheet draws the contact sheet and compares animation keyframes" },
 ]
 
 // How many tests this language's entries in the manifest account for.
@@ -2147,11 +2147,9 @@ if ssh:
     announce("ssh")
     run_ssh_tier()
 
-// A picture rather than a check, so it is never in the gate or in CI: pixels move with every
-// macOS release, font smoothing and display scale, and a golden image compared against them is
-// a test people learn to re-run (docs/testing.md, the UI contact sheet). It draws real windows
-// offscreen with a stand-in terminal in each pane, so it asks for no Screen Recording permission,
-// and it is a Swift test only because the suite's fixtures already stand up a window.
+// Draw real windows offscreen with stand-in terminals. The sheet compares keyframes from the same
+// run, so it can check for visible changes without a reference image (docs/testing.md).
+// It runs on request and needs no Screen Recording permission.
 if ui_sheet:
     announce("ui-sheet")
     check_sources(proto)
