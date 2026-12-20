@@ -1054,6 +1054,10 @@ fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
 
     use crate::claude_code::Scratch;
 
+    if let Ok(socket) = std::env::var("NATIVE_MESSAGE_SOCKET") {
+        drive_native_message(&socket);
+        return;
+    }
     let install = Scratch::new("native-message-app");
     let app = install.0.join("Zeno.app");
     let helper = app.join("Contents/Library/ZenoDaemon.app");
@@ -1075,7 +1079,7 @@ fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
     let run = |binary: &std::path::Path, body: &str| {
         let output = Command::new(binary)
             .arg(NATIVE_MESSAGE_DRIVER)
-            .args(["--exact", "--ignored"])
+            .arg("--exact")
             .env_clear()
             .env("NATIVE_MESSAGE_SOCKET", daemon.socket_path())
             .env("NATIVE_MESSAGE_BODY", body)
@@ -1092,7 +1096,7 @@ fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
     daemon.type_into(
         "p1",
         &format!(
-            "hook-run /usr/bin/env -i NATIVE_MESSAGE_SOCKET={} NATIVE_MESSAGE_BODY=app-under-agent {} {} --exact --ignored",
+            "hook-run /usr/bin/env -i NATIVE_MESSAGE_SOCKET={} NATIVE_MESSAGE_BODY=app-under-agent {} {} --exact",
             daemon.socket_path().display(),
             installed.display(),
             NATIVE_MESSAGE_DRIVER,
@@ -1110,20 +1114,15 @@ fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
 }
 
 #[cfg(target_os = "macos")]
-const NATIVE_MESSAGE_DRIVER: &str = "messaging::drive_native_message";
+const NATIVE_MESSAGE_DRIVER: &str =
+    "messaging::the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor";
 
 #[cfg(target_os = "macos")]
-#[test]
-#[ignore = "run by the native messaging test with its socket and input"]
-fn drive_native_message() {
-    let Ok(socket) = std::env::var("NATIVE_MESSAGE_SOCKET") else { return };
+fn drive_native_message(socket: &str) {
     let body = std::env::var("NATIVE_MESSAGE_BODY").unwrap();
-    let control = zeno_daemon_client::control::Control::open(
-        std::path::Path::new(&socket),
-        "zeno",
-        |_, _| {},
-    )
-    .unwrap();
+    let control =
+        zeno_daemon_client::control::Control::open(std::path::Path::new(socket), "zeno", |_, _| {})
+            .unwrap();
     let reply = control
         .as_human(Asked::Read(msg_request::Read::default()))
         .wait(zeno_harness::PATIENCE)
@@ -1143,7 +1142,7 @@ fn drive_native_message() {
     assert_eq!(reply.outcome(), proto::Outcome::Done, "{reply:?}");
     let Some(proto::answer::Detail::Msg(answer)) = reply.detail else { panic!("{reply:?}") };
     assert_eq!(answer.caller, "@human");
-    let mut observer = Control::connect(std::path::Path::new(&socket));
+    let mut observer = Control::connect(std::path::Path::new(socket));
     let reply = observer.ask(log_of("@human+lead"));
     let Some(Answer::Entries(entries)) = &msg_answer(&reply).answer else { panic!("{reply:?}") };
     let post = entries
