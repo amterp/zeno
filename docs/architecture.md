@@ -389,17 +389,18 @@ finish; the window decides the look.** zeno-daemon reports four states and never
 it runs, so a window opened after an agent finished still paints it `done` - quitting and coming back is the ordinary
 case, and agents finish in between. A turn that is only a chore, such as Zeno compacting the agent's context, is not
 new work and leaves that finish standing, so a look during the compaction counts. Only a window can see its own focus,
-so the shell reports that focus across the seam, and a pane is seen when it is on screen in a window that has it. The
-window then tells the pane's daemon with `PaneRequest.Seen` (MIP-3, Fencil: `daemon-agent-detection-and-reports`), which
+so the shell reports that focus across the seam. A finished pane counts as seen when it has the keyboard in the
+focused window. The window then tells the pane's daemon with `PaneRequest.Seen`
+(MIP-3, Fencil: `daemon-agent-detection-and-reports`), which
 clears the fact for every window. herdr, the daemon Zeno ran before its own, derived `done` itself from whether the
 foreground client's window had focus, which its JSON API had no way to report (`observations/herdr-0.8.0.md` section 3);
 so it answered for a window it could not see.
 
-A finish on a seen pane is `idle` at once; anywhere else it is `done` until somebody looks, and gaining focus and
-bringing a pane on screen both settle it. The window paints a pane it has just reported as `idle` before the daemon
+A finish on a seen pane is `idle` at once. Elsewhere it stays `done` until the keyboard reaches it. The window
+paints a pane it has just reported as `idle` before the daemon
 answers, so its header never contradicts somebody reading the pane for a round trip. Looking away does not un-see what
 was already seen. A daemon that reconnects may never have heard a report, so the window takes its reports to that
-daemon back: what is on screen is reported again, and the rest read `done` until somebody looks. A report the daemon
+daemon back. It reports the pane with focus again. Other panes read `done` until they receive focus. A report the daemon
 refuses, as it refuses every change partway through a handoff, is taken back the same way, and the pane reads `done`
 until the next look reports it again. It is not sent again at once, since a daemon still handing over would refuse
 that too.
@@ -408,8 +409,8 @@ that too.
 is given the finish back, with `PaneRequest.Unseen`, and reads `done` everywhere until somebody sees it. The window
 takes the finish first, so the daemon's echo raises no banner, and the pane asks without one. What counts as seeing it
 again is the one rule that changes: a pane is marked from its row, which is usually the pane in front, so a pane marked
-while seen counts as unseen until it has been out of sight - off screen, or its window without the keyboard - and the
-next look after that settles it. A daemon that refuses the mark has it taken back.
+while seen stays unread until the keyboard leaves the pane or its window. Returning the keyboard to the pane clears
+the mark. A daemon that refuses the mark has it taken back.
 
 **One legend, and the window holds it.** working cyan, blocked orange, stuck purple, waiting indigo, done green, idle
 grey, and unknown a fainter grey rather than a hue of its own, which unreachable shares: neither is an answer the
@@ -788,7 +789,8 @@ Attention is computed in the core from control-plane events - agent-state transi
 notifications and progress all arrive there, so the data-plane bypass costs nothing here. The core owns the unread and urgency
 ordering; the shell only delivers notifications and renders indicators. `focus_asking` (⌘⇧A) is that ordering's head
 as an action: it goes where clicking the most urgent banner would, and its menu item is greyed out while nothing
-asks. The core tells the shell whether anything asks (`AskingChanged`) only when that answer flips, app-wide, rather
+asks. In a split tab, each press clears the finish on the pane it focuses. The core tells the shell whether anything
+asks (`AskingChanged`) only when that answer flips, app-wide, rather
 than having every publish carry it or the menu ask on every look: the check is two emptiness tests where attention
 changes, and a publish happens on every event. Activating a notification dispatches an
 ordinary focus intent through the one action path - which may change composition first, because the pane that asked
@@ -875,9 +877,8 @@ reading its input, or goes idle without having reported to it (MIP-7, Fencil: `h
 Once its parent's pane closes, the daemon makes it ask again and tells the person so once, since nobody is left to hear
 from it.
 
-**A pane the window is focused on and showing raises nothing.** That is what the border is for, and it costs no new
-rule: seen-ness is already computed for exactly that pane, and a finish there is reported seen rather than announced.
-So the notification set is the same fold the state is, with the file's answer laid over it.
+**A pane with the keyboard in the focused window raises nothing.** The window reports a finish there as seen.
+A blocked or stuck pane that is visible in the focused window already shows its state in its border.
 
 **Notifying and seen-ness are two sets, deliberately.** Seen-ness decides what a pane *is* and is not a person's to
 configure, beyond marking one unread; the unread set decides what Zeno does about it and is. A muted window still paints `done` on its

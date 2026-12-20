@@ -1100,8 +1100,9 @@ pub(crate) fn window_focused(window: WindowId, focused: bool, by_workspace: bool
             // before they hear it has focus, so what they notice is this window's panes.
             if session.front != window {
                 session.front = window;
-                let showing = session.view(window).showing().clone();
-                noticed = session.attention.showing(showing);
+                let view = session.view(window);
+                let showing = view.showing().clone();
+                noticed = session.attention.showing(showing, view.keyboard);
                 let keyboard = session.keyboard_key(window);
                 told = session.pane_focus.keyboard(keyboard);
             }

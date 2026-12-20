@@ -5,8 +5,8 @@
 //! have different owners. The daemon knows when an agent finished, and holds it on the pane's
 //! record as `finished_unseen` for as long as it runs, so a window opened after the finish still
 //! hears it. Only a window knows whether somebody looked, because only the shell can see its own
-//! focus. So a window that shows a finished pane while it has the keyboard tells the pane's
-//! daemon with `Seen`, the daemon clears the fact, and every window then paints the pane `idle`.
+//! focus. A focused window reports a finish when its keyboard is on that pane. Its daemon
+//! clears the fact with `Seen`, and every window then paints the pane `idle`.
 //!
 //! This module decides when a window has seen a pane, and paints it seen at once rather than
 //! after the daemon's answer: a pane somebody is looking at that stayed `done` for a round trip
@@ -269,6 +269,8 @@ pub struct Attention {
     /// because the published tree holds only the zoomed pane when a tab is zoomed.
     visible: BTreeSet<PaneKey>,
 
+    keyboard: Option<PaneKey>,
+
     /// Panes whose daemon says their agent finished and nobody has seen it since: the
     /// daemon's `finished_unseen`, as last heard.
     finished: BTreeSet<PaneKey>,
@@ -278,9 +280,8 @@ pub struct Attention {
     reported: BTreeSet<PaneKey>,
 
     /// Panes somebody marked unread while looking at them, which do not count as seen until
-    /// they have been out of sight: off screen, or in a window without the keyboard. Marking
-    /// is done on the pane in front as often as not, and a mark the next look cleared would
-    /// clear at once.
+    /// the keyboard has left the pane or its window. This keeps marking the current pane
+    /// unread from clearing the mark in the same publish.
     marked: BTreeSet<PaneKey>,
 
     /// The panes asking for somebody right now, and what each is asking - the unread set
@@ -481,7 +482,7 @@ impl Attention {
     /// `done` on the border and in the roster until a look finds it - and asking ahead of every
     /// pane that starts later, having waited since before this window was open.
     ///
-    /// Returns whether the window is already showing it to somebody, in which case it is
+    /// Returns whether the window's keyboard is already on the finished pane, in which case it is
     /// reported seen: a daemon's panes are published before they are met.
     pub fn met(&mut self, pane: &PaneKey, state: AgentState, finished: bool) -> bool {
         if finished {
@@ -504,9 +505,8 @@ impl Attention {
     /// back to work, and a finish another window saw and cleared, are no longer waiting on
     /// anybody.
     ///
-    /// A pane the window is focused on and showing raises nothing, in either state. That is
-    /// what the border is for, and a banner about a pane somebody is looking at is the fastest
-    /// way to teach them to turn banners off. A finish there is reported seen instead.
+    /// A finish on the pane with the keyboard is reported seen. Blocked and stuck panes
+    /// raise nothing while visible in the focused window.
     ///
     /// `since_ms` is when its daemon says the pane entered `state`. A blocked spell already
     /// announced asks again silently: the daemon keeps a dialog's date when a key typed at it
@@ -535,8 +535,10 @@ impl Attention {
             self.marked.remove(pane);
         }
         let finish_stands = finished || self.marked.contains(pane);
-        if self.seen(pane) {
-            let reported = finished && self.reported.insert(pane.clone());
+        let seen = self.seen(pane);
+        let alert = Alert::asked_by(state);
+        if seen || (alert.is_some() && self.in_view(pane)) {
+            let reported = seen && finished && self.reported.insert(pane.clone());
             return Observed { attend: self.withdraw(pane), reported };
         }
         let announced_already =
@@ -544,7 +546,7 @@ impl Attention {
         let attend = if state == AgentState::Blocked && announced_already {
             self.ask_silently(pane, Alert::Blocked);
             None
-        } else if let Some(alert) = Alert::asked_by(state) {
+        } else if let Some(alert) = alert {
             let attend = self.raise(pane, alert);
             if let (Alert::Blocked, Some(since)) = (alert, since_ms) {
                 self.blocked_since.insert(pane.clone(), since);
@@ -584,7 +586,7 @@ impl Attention {
         if quiet {
             return self.quiet.insert(pane.clone()).then(|| self.withdraw(pane)).flatten();
         }
-        if self.quiet.remove(pane) && !self.seen(pane) {
+        if self.quiet.remove(pane) {
             self.ask_silently_for(pane, state, finished);
         }
         None
@@ -592,10 +594,10 @@ impl Attention {
 
     /// Asks, without a banner, for whatever a pane that Zeno did not watch get there is in.
     fn ask_silently_for(&mut self, pane: &PaneKey, state: AgentState, finished: bool) {
-        if let Some(alert) = Alert::asked_by(state) {
+        if let Some(alert) = Alert::asked_by(state).or(finished.then_some(Alert::Done))
+            && !self.sees_alert(pane, alert)
+        {
             self.ask_silently(pane, alert);
-        } else if finished {
-            self.ask_silently(pane, Alert::Done);
         }
     }
 
@@ -603,7 +605,7 @@ impl Attention {
     /// unless somebody is looking at it or it is marked already. A quiet pane is marked too: the
     /// mark is seen only by looking, and the shell leaves a quiet pane's bell off the Dock.
     pub fn bell(&mut self, pane: &PaneKey) -> bool {
-        !self.seen(pane) && self.rang.insert(pane.clone())
+        !self.in_view(pane) && self.rang.insert(pane.clone())
     }
 
     /// Whether a bell in this pane has gone unseen.
@@ -632,7 +634,7 @@ impl Attention {
         now_ms: i64,
     ) -> Option<Attend> {
         if agent.is_some()
-            || self.seen(pane)
+            || self.in_view(pane)
             || self.quiet.contains(pane)
             || matches!(self.alert(pane), Some(Alert::Blocked | Alert::Stuck | Alert::Notified))
         {
@@ -704,13 +706,15 @@ impl Attention {
         if focused { self.noticed() } else { Noticed::default() }
     }
 
-    /// What the window is showing now.
+    /// What the window is showing now and which pane has its keyboard.
     ///
     /// Returns the panes whose presentation this changed, on the same terms as
     /// [`Attention::window_focused`].
-    pub fn showing(&mut self, visible: BTreeSet<PaneKey>) -> Noticed {
-        self.marked.retain(|pane| visible.contains(pane));
+    pub fn showing(&mut self, visible: BTreeSet<PaneKey>, keyboard: Option<PaneKey>) -> Noticed {
+        let keyboard = keyboard.filter(|pane| visible.contains(pane));
+        self.marked.retain(|pane| keyboard.as_ref() == Some(pane));
         self.visible = visible;
+        self.keyboard = keyboard;
         if self.focused { self.noticed() } else { Noticed::default() }
     }
 
@@ -740,7 +744,7 @@ impl Attention {
     /// it: a finish the daemon still holds may be one it never heard was seen, or a new one
     /// that arrived while the connection was down. Painting it `done` is the answer that can be
     /// wrong only by asking somebody to look. What is on screen in a focused window is reported
-    /// again at once.
+    /// again at once if it has the keyboard.
     pub fn reconnected(&mut self, daemon: &DaemonId) -> Noticed {
         let taken_back: Vec<PaneKey> =
             self.reported.iter().filter(|pane| &pane.daemon == daemon).cloned().collect();
@@ -768,18 +772,24 @@ impl Attention {
         taken_back
     }
 
-    /// Reports every finished pane now being looked at, and takes back what any on-screen
-    /// pane was asking.
+    /// Reports a finish on the pane with the keyboard and withdraws alerts already in view.
     fn noticed(&mut self) -> Noticed {
         let reported: Vec<PaneKey> = self
-            .finished
-            .intersection(&self.visible)
-            .filter(|pane| !self.reported.contains(*pane) && !self.marked.contains(*pane))
+            .keyboard
+            .as_ref()
+            .filter(|pane| {
+                self.finished.contains(*pane) && !self.reported.contains(*pane) && self.seen(pane)
+            })
             .cloned()
+            .into_iter()
             .collect();
         self.reported.extend(reported.iter().cloned());
-        let looked_at: Vec<PaneKey> =
-            self.raised.keys().filter(|pane| self.seen(pane)).cloned().collect();
+        let looked_at: Vec<PaneKey> = self
+            .raised
+            .iter()
+            .filter(|(pane, raised)| self.sees_alert(pane, raised.alert))
+            .map(|(pane, _)| pane.clone())
+            .collect();
         let withdrawn: Vec<PaneKey> =
             looked_at.into_iter().filter(|pane| self.withdraw(pane).is_some()).collect();
         let heard: Vec<PaneKey> = self.rang.intersection(&self.visible).cloned().collect();
@@ -853,10 +863,19 @@ impl Attention {
         self.raised.remove(pane).filter(|raised| raised.announced).map(|_| Attend::Withdrawn)
     }
 
-    /// Whether somebody is looking at the pane: the window is focused and showing it, and it is
-    /// not marked unread since it was last out of sight.
-    pub fn seen(&self, pane: &PaneKey) -> bool {
-        self.focused && self.visible.contains(pane) && !self.marked.contains(pane)
+    fn in_view(&self, pane: &PaneKey) -> bool {
+        self.focused && self.visible.contains(pane)
+    }
+
+    fn seen(&self, pane: &PaneKey) -> bool {
+        self.focused && self.keyboard.as_ref() == Some(pane) && !self.marked.contains(pane)
+    }
+
+    fn sees_alert(&self, pane: &PaneKey, alert: Alert) -> bool {
+        match alert {
+            Alert::Done => self.seen(pane),
+            _ => self.in_view(pane),
+        }
     }
 
     /// Somebody marked the pane unread, as an email is: it reads `done` and asks, without a

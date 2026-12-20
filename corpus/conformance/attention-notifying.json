@@ -284,8 +284,8 @@
       }
     },
     {
-      "name": "looking at a pane takes its request back, whatever it was asking",
-      "why": "Two different clearings and one rule. A `done` pane looked at stops being `done`, which the border already handles; a `blocked` pane looked at has exactly the state it had a moment ago and a notification that has stopped being true. Both are the person having answered the question the banner was asking.",
+      "name": "showing a blocked split withdraws its notification without focusing it",
+      "why": "The pane still needs an answer, but the person can now see its prompt in the split.",
       "given": {
         "focused": true,
         "visible": [
@@ -300,7 +300,8 @@
             "visible": [
               "local/w1:p1",
               "local/w1:p2"
-            ]
+            ],
+            "keyboard": "local/w1:p1"
           }
         ]
       },
@@ -314,7 +315,7 @@
     },
     {
       "name": "coming back to the window takes back what you can now see",
-      "why": "The other half of looking: the panes did not move, the person did. Anything on screen when a window regains focus has been seen, and a banner about it is a banner about something the person is looking at.",
+      "why": "The other half of looking: the panes did not move, the person did. The blocked pane is visible as soon as the window regains focus, so its banner can go.",
       "given": {
         "focused": false,
         "visible": [
@@ -1227,7 +1228,8 @@
             "visible": [
               "local/w1:p1",
               "local/w1:p2"
-            ]
+            ],
+            "keyboard": "local/w1:p1"
           },
           {
             "visible": [
@@ -1279,7 +1281,8 @@
             "visible": [
               "local/w1:p1",
               "local/w1:p2"
-            ]
+            ],
+            "keyboard": "local/w1:p2"
           }
         ]
       },

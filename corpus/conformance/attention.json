@@ -2,7 +2,7 @@
   "concept": "attention.seenness",
   "source": "authored",
   "citation": "docs/architecture.md, agent state and seen-ness; MIP-3 section 8, which gives the daemon the finish and the window the look",
-  "why": "`done` is the state attention routing is built on, and it is the only one of the five no daemon can decide alone: it is an agent that finished while nobody looked. zeno-daemon knows when an agent finished and holds it on the pane's record as `finished_unseen`; only a window knows whether somebody was looking, because only the shell sees its own focus. So a window paints a pane carrying the fact as `done`, and a window that shows it while it has the keyboard reports it seen, which clears it for every window.\n\nThese cases are the window's half. Each event is a pane's record as its daemon now has it, and `reported` is every pane the window told its daemon it had seen, in order. They are worth pinning as data rather than as tests because the rule is small, entirely about edges, and every edge is a way for the product's whole reason to exist to be quietly wrong: a `done` that never appears routes nobody, and a `done` that appears for a pane somebody watched finish trains the user to ignore it.\n\nThe events are a sequence on purpose. Whether a finish was seen depends on what the window was showing when it arrived, so a case that set up state and asked one question would be pinning a snapshot rather than the rule.",
+  "why": "`done` is the state attention routing is built on, and it is the only one of the five no daemon can decide alone: it is an agent that finished while nobody looked. zeno-daemon knows when an agent finished and holds it on the pane's record as `finished_unseen`; only a window knows whether somebody was looking, because only the shell sees its own focus. So a window paints a pane carrying the fact as `done`, and a window with the keyboard on that pane reports it seen, which clears it for every window.\n\nThese cases are the window's half. Each event is a pane's record as its daemon now has it, and `reported` is every pane the window told its daemon it had seen, in order. They are worth pinning as data rather than as tests because the rule is small, entirely about edges, and every edge is a way for the product's whole reason to exist to be quietly wrong: a `done` that never appears routes nobody, and a `done` that appears for a pane somebody watched finish trains the user to ignore it.\n\nThe events are a sequence on purpose. Whether a finish was seen depends on what the window was showing when it arrived, so a case that set up state and asked one question would be pinning a snapshot rather than the rule.",
   "cases": [
     {
       "name": "an agent that finishes in front of you is idle, and its daemon is told",
@@ -292,7 +292,8 @@
             "visible": [
               "local/w1:p1",
               "local/w1:p2"
-            ]
+            ],
+            "keyboard": "local/w1:p2"
           }
         ]
       },
@@ -457,7 +458,7 @@
     },
     {
       "name": "a pane that finished before the window opened, arriving in front of you, is reported",
-      "why": "A window coming up in front of somebody shows the panes it arrives with, and a finish on one of them is seen the moment it is drawn.",
+      "why": "A window coming up in front of somebody shows the panes it arrives with, and a finish on the pane with the keyboard is seen as the window opens.",
       "given": {
         "focused": true,
         "visible": [
@@ -636,6 +637,7 @@
           "local/w1:p1",
           "devenv/w1:p1"
         ],
+        "keyboard": "local/w1:p1",
         "events": [
           {
             "pane": "local/w1:p1",
@@ -646,6 +648,13 @@
             "pane": "devenv/w1:p1",
             "state": "idle",
             "finished": true
+          },
+          {
+            "visible": [
+              "local/w1:p1",
+              "devenv/w1:p1"
+            ],
+            "keyboard": "devenv/w1:p1"
           },
           {
             "visible": []

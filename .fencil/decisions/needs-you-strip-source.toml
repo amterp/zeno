@@ -26,3 +26,32 @@ strip while the person is looking at it, whose header already says it is blocked
   by = "other"
   date = 2026-11-08
   note = "The implementation plan for the redesign, reviewed by a Codex agent (gpt-6.1-sol, xhigh) over four rounds, which raised no finding against this choice."
+
+[[revisions]]
+id = "65nlvcx9"
+base = "ekbxd7ml"
+date = 2026-12-20
+recorded_by = "other"
+discussion = "ui-redesign-2026-11"
+level = "none"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+The strip uses Attention::asking() in its existing order: blocked, stuck, messages for the human,
+program notifications, then finished and unseen. Within each kind the oldest ask comes first.
+Quiet panes and panes on unreachable daemons leave the list. A focused window showing a pane clears
+its blocked, stuck, or program alert. A finish clears when the pane gets the keyboard in the focused
+window, so other finished splits stay in Needs you.
+'''
+why = '''
+The strip, the focus_asking chord and notification withdrawal use the same list. A blocked split
+already shows its prompt when it comes on screen. A finished split needs a separate visit, so
+focus_asking can step through the finishes in one tab.
+'''
+change = "Keep each finished split in Needs you until it receives keyboard focus."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-12-20
+  quote = "Clear done only on the keyboard-focused pane so Cmd+Shift+A steps through each finished split one by one."
+  note = "Approved behavior from card a_3KHgdSI1v, relayed in the implementation brief."

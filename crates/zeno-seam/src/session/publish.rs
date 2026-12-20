@@ -802,16 +802,14 @@ pub(super) fn publish(cause: &str) {
                 super::zoom::focus_changed(session, *window, view)
             })
             .collect();
-        // Seen means on screen in the window in front, and only one window is in front. Fed
-        // once, from that window: fed by each in turn, whichever published last would decide
-        // what had been seen.
+        // A background window publishing last must never acknowledge a finish.
         let front = session.front;
-        let in_front = built
+        let (in_front, attention_keyboard) = built
             .iter()
             .find(|(window, ..)| *window == front)
-            .map(|(_, view, ..)| view.showing().clone())
+            .map(|(_, view, ..)| (view.showing().clone(), view.keyboard.clone()))
             .unwrap_or_default();
-        let noticed = session.attention.showing(in_front);
+        let noticed = session.attention.showing(in_front, attention_keyboard);
         session.report_seen(&noticed.reported);
         // Here rather than in `focus`, because a split, a new tab, a tab step and a closed pane
         // all move the keyboard without going through it - and every one of them ends here.

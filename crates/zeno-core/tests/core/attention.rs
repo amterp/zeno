@@ -47,7 +47,7 @@ fn a_pane_marked_unread_is_done_until_seen_again_after_leaving_sight() {
     let pane = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
     let shown = BTreeSet::from([pane.clone()]);
     attention.window_focused(true);
-    attention.showing(shown.clone());
+    attention.showing(shown.clone(), Some(pane.clone()));
     assert_eq!(attention.presented(&pane, AgentState::Idle), AgentState::Idle);
 
     assert!(attention.marked_unread(&pane));
@@ -61,11 +61,11 @@ fn a_pane_marked_unread_is_done_until_seen_again_after_leaving_sight() {
     let echoed = attention.observed(&pane, AgentState::Idle, true, None);
     assert_eq!((echoed.attend, echoed.reported), (None, false), "no banner, not reported seen");
     assert_eq!(attention.asking(), asks, "the daemon's echo of the mark left it asking nothing");
-    let still = attention.showing(shown.clone());
+    let still = attention.showing(shown.clone(), Some(pane.clone()));
     assert!(still.reported.is_empty(), "still on screen, so still unread");
 
-    attention.showing(BTreeSet::new());
-    let looked = attention.showing(shown);
+    attention.showing(BTreeSet::new(), None);
+    let looked = attention.showing(shown, Some(pane.clone()));
     assert_eq!(looked.reported, vec![pane.clone()], "seen again once it came back");
     assert_eq!(attention.presented(&pane, AgentState::Idle), AgentState::Idle);
     assert!(attention.asking().is_empty());
@@ -78,7 +78,7 @@ fn new_work_in_a_pane_marked_unread_in_view_ends_the_mark() {
     let mut attention = Attention::new();
     let pane = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
     attention.window_focused(true);
-    attention.showing(BTreeSet::from([pane.clone()]));
+    attention.showing(BTreeSet::from([pane.clone()]), Some(pane.clone()));
     attention.marked_unread(&pane);
     attention.observed(&pane, AgentState::Idle, true, None);
 
@@ -106,7 +106,7 @@ fn a_pane_marked_unread_out_of_sight_is_seen_at_the_next_look_and_a_refusal_undo
 
     attention.marked_unread(&pane);
     attention.window_focused(true);
-    let looked = attention.showing(BTreeSet::from([pane.clone()]));
+    let looked = attention.showing(BTreeSet::from([pane.clone()]), Some(pane.clone()));
     assert_eq!(looked.reported, vec![pane]);
 }
 
@@ -200,7 +200,7 @@ fn fold(given: &Value) -> Result<Run, CaseError> {
     if let Some(focused) = given.get("focused").and_then(Value::as_bool) {
         run.attention.window_focused(focused);
     }
-    let noticed = run.attention.showing(read_panes(given, "visible")?);
+    let noticed = showing(&mut run.attention, given)?;
     record(&mut run, &noticed);
 
     for event in given.get("events").and_then(Value::as_array).into_iter().flatten() {
@@ -218,7 +218,7 @@ fn fold(given: &Value) -> Result<Run, CaseError> {
             continue;
         }
         if event.get("visible").is_some() {
-            let noticed = run.attention.showing(read_panes(event, "visible")?);
+            let noticed = showing(&mut run.attention, event)?;
             record(&mut run, &noticed);
             continue;
         }
@@ -424,6 +424,18 @@ fn read_group(event: &Value) -> Result<GroupKey, CaseError> {
         CaseError::new(format!("`{text}` names no daemon - a group is written `local/review`"))
     })?;
     Ok(GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() })
+}
+
+fn showing(attention: &mut Attention, step: &Value) -> Result<Noticed, CaseError> {
+    let visible = read_panes(step, "visible")?;
+    let keyboard = if step.get("keyboard").is_some() {
+        Some(read_pane(step, "keyboard")?)
+    } else if visible.len() == 1 {
+        visible.first().cloned()
+    } else {
+        None
+    };
+    Ok(attention.showing(visible, keyboard))
 }
 
 fn read_pane(given: &Value, key: &str) -> Result<PaneKey, CaseError> {
