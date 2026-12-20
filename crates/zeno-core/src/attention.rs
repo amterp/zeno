@@ -868,7 +868,7 @@ impl Attention {
     }
 
     fn seen(&self, pane: &PaneKey) -> bool {
-        self.focused && self.keyboard.as_ref() == Some(pane) && !self.marked.contains(pane)
+        self.in_view(pane) && self.keyboard.as_ref() == Some(pane) && !self.marked.contains(pane)
     }
 
     fn sees_alert(&self, pane: &PaneKey, alert: Alert) -> bool {
