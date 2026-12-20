@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.12.20.1"
+version = "2026.12.20.2"
 min_engine_version = 21
 updated_at = "2026-12-20T00:00:00Z"
 aliases = ["claude-code"]
@@ -370,6 +370,16 @@ not = [
 ]
 
 [[rules]]
+id = "heads_up_selection"
+state = "unknown"
+priority = 1160
+region = "bottom_non_empty_lines(12)"
+skip_state_update = true
+shows = "a selection in Claude Code's Heads up banner"
+contains = ["heads up", "learn more", "knew this already", "dismiss"]
+line_regex = ['(?i)^[ \t]*(?:[120][.:][^\n]*[ \t])?❯[ \t]*(?:[120][.:][ \t]*)?(?:learn more|knew this already|dismiss)\b']
+
+[[rules]]
 id = "live_prompt_box"
 state = "idle"
 priority = 950
@@ -425,7 +435,8 @@ visible_idle = true
 # Fullscreen can omit both borders. A blank row separates the current composer from the status
 # line. Require that footer so an earlier caret in the transcript cannot stand in for the prompt.
 regex = [
-  '\A❯(?:[ \t\x{a0}][^\n]*)?(?:\n[ \t]{2,}\S[^\n]*)*\n[ \t]*\n[ \t]+(?:\[?\d{1,2}:\d{2}:\d{2}\b|[⏵⏸]+[ \t]+|\? for shortcuts\b)[^\n]*\n?\z',
+  '\A❯(?:[ \t\x{a0}][^\n]*)?(?:\n[ \t]{2,}\S[^\n]*)*\n[ \t]*\n[ \t]+\S[^\n]*\n?\z',
+  '(?m)^[ \t]+(?:[⏵⏸]+[ \t]+[^\n]+|\? for shortcuts[^\n]*|[^\n|]*\|[^\n]*[▓░]{3,}[^\n]*|\[?\d{1,2}:\d{2}:\d{2}\]?[^\n|]*\|[^\n|]+\|[^\n]+)\n?\z',
 ]
 prompt = '^❯[ \t\x{a0}]?'
 prompt_region = "fullscreen_composer"
