@@ -921,20 +921,24 @@ fn a_tab_moved_between_windows_is_never_out_of_both_at_the_daemon() {
 fn unplugged_resize_keeps_the_saved_frame_and_leaves_restoration_to_the_shell() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
-    one_window(&daemon, &daemon.zeno_config());
+    let tab = one_window(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    until_open_window(&mut control, "window-1", &tab);
+
     let laptop = display("laptop", rect(0.0, 0.0, 1512.0, 982.0), true);
     let desk = display("desk", rect(1512.0, 0.0, 2560.0, 1440.0), false);
     report_displays(&[laptop.clone(), desk.clone()]);
+    until_workspace(&mut control, "the daemon to hold the initial displays", |workspace| {
+        workspace.displays.len() == 2
+    });
+
     let on_the_desk = rect(2000.0, 100.0, 1200.0, 1200.0);
     let recorded_frame = frame(2000.0, 100.0, 1200.0, 1200.0);
     report_frame("window-1", on_the_desk, Some("desk"));
-    let mut control = daemon.connect();
-    until_workspace(&mut control, "the daemon to hold the frame and both displays", |workspace| {
-        workspace.displays.len() == 2
-            && window(workspace, "window-1")
-                .presentation
-                .as_ref()
-                .and_then(|presentation| presentation.frame)
+    until_workspace(&mut control, "the daemon to hold the desk frame", |workspace| {
+        let saved = window(workspace, "window-1");
+        saved.display_id.as_deref() == Some("desk")
+            && saved.presentation.as_ref().and_then(|presentation| presentation.frame)
                 == Some(recorded_frame)
     });
     quiet(&mut control);
