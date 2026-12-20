@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "decouple-pane",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797809585284,
+  "creator": "Alexander Terp",
+  "description": "`pane:decorate` uses `text` for both the inline sidebar badge (`SidebarRow.swift`) and the sidebar row's hover tooltip (`Sidebar.swift:1268`). Plugins that want a compact sidebar indicator (such as an imminent idle-compaction timer, watcher, lock, or sync state) have to choose between burning sidebar width on prose like `compact \u003c1m` or using a 1-character glyph whose tooltip just repeats the glyph. Full-color emoji also ignore `tone` and `color` tinting.\n\nDesign direction:\nAdd general, composable fields to `pane:decorate` rather than bespoke indicators:\n- An optional `tooltip` string so any decoration (`badge`, `subtitle`, or `status`) can show compact text or a glyph inline while explaining itself on hover.\n- Optionally an `icon` field (SF Symbol or a small curated semantic symbol set) rendered as a vector mark tinted by `tone`/`color`, usable alone or beside `text`.",
+  "id": "a_3KyjA38AA",
+  "position": "b7A",
+  "provenance": "endorsed",
+  "tags": [
+    "plugins",
+    "sidebar"
+  ],
+  "title": "Decouple pane:decorate display from hover tooltip and support icons",
+  "type": "enhancement",
+  "updated_at_millis": 1797809585284,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797809585284}
+  ]
+}

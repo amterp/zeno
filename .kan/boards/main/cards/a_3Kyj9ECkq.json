@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "polish-native",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797809584636,
+  "creator": "Alexander Terp",
+  "description": "Temporary `ui.overlay` cards (those with `ttl_ms`) look boxy and static compared to the rest of Zeno's UI, and give no visual signal that they will dismiss themselves.\n\nCurrent issues in `Sources/ZenoMac/Overlays/OverlayCard.swift` and `OverlayCardView`:\n- `provenance` (e.g. `zeno 0.36.0 on local` or a plugin name) always renders on its own bottom row, creating dead vertical space on small local notifications.\n- Action buttons are right-aligned on a separate row and body text uses `.callout` in primary text color (same size as the bold title), leaving wasted space and weak hierarchy.\n- `Zeno_OverlayCardView` does not carry `ttl_ms` or `expires_at_ms` to the Mac app, so an expiring overlay cannot show how much time remains before auto-dismissal.\n\nDesign direction:\nKeep `ui.overlay` with `ttl_ms` as the single base primitive for ephemeral notifications rather than adding a separate toast API or per-card layout knobs. Improve the shared native card renderer once so every plugin, CLI overlay, and link preview benefits: tighten spacing and typography, tuck provenance into a tooltip or non-intrusive chrome (keeping it prominent only where trust requires it, such as remote publishers), add a subtle tone accent, and expose expiry metadata on `OverlayCardView` so cards with a TTL can render a subtle countdown bar.",
+  "id": "a_3Kyj9ECkq",
+  "position": "b79",
+  "provenance": "endorsed",
+  "tags": [
+    "overlays",
+    "plugins"
+  ],
+  "title": "Polish native overlay cards and show TTL countdown for ephemeral overlays",
+  "type": "enhancement",
+  "updated_at_millis": 1797809584636,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797809584636}
+  ]
+}
