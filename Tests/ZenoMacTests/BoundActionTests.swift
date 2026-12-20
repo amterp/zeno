@@ -151,6 +151,30 @@ struct BoundActionTests {
   }
 
   @MainActor
+  @Test("AppKit's key equivalent sends the split as a person's keyboard gesture")
+  func keyEquivalentCarriesAnInvocation() async throws {
+    _ = NSApplication.shared
+    let recorder = recorder()
+    let target = SplittingTarget()
+    let menu = AppMenu.build(
+      target: target,
+      bindings: [Core.Binding(action: "split_right", key: "KeyD", modifiers: ["super"])])
+    let before = recorder.requests.count
+
+    #expect(menu.performKeyEquivalent(with: try #require(key("d", keyCode: 0x02, flags: .command))))
+    await until("the key equivalent's split reaches the core") {
+      recorder.sent(since: before) { if case .splitPane = $0.payload { true } else { false } }.count
+        == 1
+    }
+
+    let split = try #require(
+      recorder.sent(since: before) { if case .splitPane = $0.payload { true } else { false } }
+        .first)
+    #expect(split.hasInvocation)
+    #expect(split.invocation.input == .keyboard)
+  }
+
+  @MainActor
   @Test("a pick is counted by how it was made, and a held chord once")
   func usesAreCounted() {
     let recorder = recorder()
