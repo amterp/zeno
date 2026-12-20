@@ -2396,6 +2396,47 @@ fn a_wake_drawn_after_the_prompt_check_deadline_is_left_alone() {
 }
 
 #[test]
+fn a_waiting_claude_pane_retries_its_own_late_wake() {
+    let waiting = "✻ Cooked for 11s · done 2:12 pm · 1 shell still running";
+    let border = "─".repeat(198);
+    let screen = claude_prompt_frame(&format!("{waiting}\n{border}\n❯\u{a0}\n{border}\n"));
+    let mut agent = claude_with_screen(
+        &[("waiting", &screen)],
+        r#"stty icanon icrnl -igncr -inlcr -echo
+cat "$HOME/waiting"
+IFS= read -r wake || exit 1
+printf '%s\n' "$wake" > "$HOME/pending-wake"
+while [ ! -f "$HOME/paint-wake" ]; do sleep 0.05; done
+printf '%s' "$wake"
+IFS= read -r line || exit 1
+printf '%s%s\n' "$wake" "$line" >> "$HOME/fake-agent-heard"
+cat "$HOME/waiting"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
+done
+"#,
+        proto::AgentState::Idle,
+    );
+    let waiting = snapshot(&mut agent.control).panes.remove(0).facts.unwrap().waiting;
+    assert_eq!(waiting.as_deref(), Some("its background shells"));
+
+    let posted = agent.post("p1", "Read this while waiting.");
+    agent.daemon.advance(QUIET);
+    let home = agent.daemon.root().join("home");
+    let wake = until_some("the initial wake to be read without submitting it", || {
+        std::fs::read_to_string(home.join("pending-wake")).ok().filter(|line| line.ends_with('\n'))
+    });
+    assert!(wake.contains(&posted.group), "{wake}");
+    agent.pass(ANSWER, PRESSES + 2);
+
+    std::fs::write(home.join("paint-wake"), "").unwrap();
+    agent.until_shows(wake.trim_end());
+    let after = agent.pass(ANSWER, 2);
+    assert_eq!(agent.logged(after, &[r#""event":"msg.ring.left_return_queued""#]), 1);
+    assert_eq!(agent.until_rung(1), [wake.trim_end()]);
+}
+
+#[test]
 fn a_wake_drawn_before_the_final_prompt_check_is_submitted_even_if_the_check_runs_late() {
     let (agent, ring) =
         late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, PRESSES);
