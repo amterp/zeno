@@ -12,12 +12,13 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 use zeno::proto::{
-    CenteredFloat, CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays, OpenWindow,
-    OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented,
-    OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged,
-    PickBannerAnswer, PressNumberedChord, ReplyToBanner, Request, Response, RunAction,
-    SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus, event, markdown_block,
-    omni_bar_item, overlay_response, program_status, request, response, set_floating_pane,
+    Banner, CenteredFloat, CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays,
+    OpenWindow, OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation,
+    OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayVisibility,
+    OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReplyToBanner, Request, Response,
+    RunAction, SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus, event,
+    markdown_block, omni_bar_item, overlay_response, program_status, request, response,
+    set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -280,24 +281,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         shown(&placed) && placed.placements.iter().any(|item| item.id == message),
         "{placed:?}"
     );
-    assert_ok(&answer(&in_window(
-        &practice,
-        request::Payload::PickBannerAnswer(PickBannerAnswer {
-            daemon_id: banner.daemon_id.clone(),
-            group: banner.group.clone(),
-            seq: banner.seq,
-            answer: Some(0),
-        }),
-    )));
-    assert_ok(&answer(&in_window(
-        &practice,
-        request::Payload::ReplyToBanner(ReplyToBanner {
-            daemon_id: banner.daemon_id,
-            group: banner.group,
-            seq: banner.seq,
-            body: String::new(),
-        }),
-    )));
+    approve_from_banner(&practice, banner);
     until_text(&mut control, &agent, "TTL set to 10h");
     let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
     show(&practice, &programmable);
@@ -308,6 +292,27 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         "pause",
     ));
     until_cards(&practice, <[OverlayCardView]>::is_empty);
+}
+
+fn approve_from_banner(window: &str, banner: Banner) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::PickBannerAnswer(PickBannerAnswer {
+            daemon_id: banner.daemon_id.clone(),
+            group: banner.group.clone(),
+            seq: banner.seq,
+            answer: Some(0),
+        }),
+    )));
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::ReplyToBanner(ReplyToBanner {
+            daemon_id: banner.daemon_id,
+            group: banner.group,
+            seq: banner.seq,
+            body: String::new(),
+        }),
+    )));
 }
 
 fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysChanged) {
