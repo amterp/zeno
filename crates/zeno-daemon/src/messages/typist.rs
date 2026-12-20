@@ -72,7 +72,7 @@ pub(crate) trait Line {
 
     /// Whether a line typed earlier still matters. One that no longer does is let go without a
     /// word: it was seen through some other way.
-    fn still_wanted(seen: &Seen) -> bool;
+    fn still_wanted(seen: &Seen, what: &Self::What) -> bool;
 
     /// Types the line with `type_it` if it is still wanted as the snapshot the typist read said,
     /// and marks it typed where its kind keeps that. A kind that keeps it checks and types under
@@ -225,7 +225,7 @@ fn second_looks<L: Line>(
         // still has this one seen through first, since it may sit unsent in the prompt, where the
         // next would wait on it for good.
         let Some(seen) = panes.get(pane) else { return false };
-        if !L::still_wanted(seen) {
+        if !L::still_wanted(seen, &typed.what) {
             return false;
         }
         let due = typed.at + doorbell::SETTLE;

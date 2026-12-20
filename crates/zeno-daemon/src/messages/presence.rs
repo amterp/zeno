@@ -56,6 +56,7 @@ pub(crate) struct Seen {
 pub(crate) struct Rename {
     pub(crate) name: String,
     pub(crate) line: String,
+    pub(crate) context_generation: u64,
 }
 
 impl Seen {
@@ -137,7 +138,11 @@ impl Panes {
                     let rename =
                         terminal.session_name.wanted().filter(|_| naming).and_then(|name| {
                             let line = manifests.as_ref()?.session_rename(&found, name)?;
-                            Some(Rename { name: name.to_string(), line })
+                            Some(Rename {
+                                name: name.to_string(),
+                                line,
+                                context_generation: record.context_generation,
+                            })
                         });
                     Seen {
                         activity: activity(record),

@@ -43,7 +43,7 @@ impl Line for ReadyLine {
         seen.ready.as_ref().map(|step| (step.clone(), step.text.as_str()))
     }
 
-    fn still_wanted(_: &Seen) -> bool {
+    fn still_wanted(_: &Seen, _: &Step) -> bool {
         true
     }
 

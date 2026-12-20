@@ -58,7 +58,7 @@ impl Line for Compaction {
         if step.follow_up { "follow_up" } else { "compaction" }
     }
 
-    fn still_wanted(_: &Seen) -> bool {
+    fn still_wanted(_: &Seen, _: &Step) -> bool {
         true
     }
 

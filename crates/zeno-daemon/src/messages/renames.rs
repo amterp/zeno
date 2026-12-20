@@ -11,39 +11,62 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 
 use super::doorbell::Moving;
-use super::presence::{Panes, Seen};
-use super::typist::{self, Line};
+use super::presence::{Panes, Rename as Requested, Seen};
+use super::typist::{self, Dispatched, Line};
 use crate::clock::Moment;
-use crate::session::Shared;
+use crate::session::{Session, Shared};
 
 /// A rename typed and not yet seen taken, by pane, with the name it gives.
-pub(crate) type Typing = typist::Typing<String>;
+pub(crate) type Typing = typist::Typing<Requested>;
 
 struct Rename;
 
 impl Line for Rename {
-    type What = String;
+    type What = Requested;
     const NOUN: &'static str = "rename";
     const TYPED: &'static str = "session.name.typed";
     const TAKEN_AT_WORK: bool = false;
     const SENT_LATE: bool = true;
 
-    fn wanted(seen: &Seen) -> Option<(String, &str)> {
-        seen.rename.as_ref().map(|rename| (rename.name.clone(), rename.line.as_str()))
+    fn wanted(seen: &Seen) -> Option<(Requested, &str)> {
+        seen.rename.as_ref().map(|rename| (rename.clone(), rename.line.as_str()))
     }
 
     /// Nothing more to type once the harness has said the name.
-    fn still_wanted(seen: &Seen) -> bool {
-        seen.rename.is_some()
+    fn still_wanted(seen: &Seen, typed: &Requested) -> bool {
+        seen.rename
+            .as_ref()
+            .is_some_and(|rename| rename.context_generation == typed.context_generation)
     }
 
-    fn taken(shared: &Shared, pane: &str, name: &String) {
-        log::info("session.name.taken_by_session", fields! { "pane" => pane });
-        shared.lock().session_name_typed(pane, name);
+    fn dispatch(
+        shared: &Shared,
+        pane: &str,
+        rename: &Requested,
+        type_it: &mut dyn FnMut() -> bool,
+    ) -> Dispatched {
+        let session = shared.lock();
+        if !same_context(&session, pane, rename) {
+            return Dispatched::NotWanted;
+        }
+        Dispatched::typed_if(type_it())
+    }
+
+    fn press(shared: &Shared, pane: &str, rename: &Requested) -> bool {
+        same_context(&shared.lock(), pane, rename)
+    }
+
+    fn taken(shared: &Shared, pane: &str, rename: &Requested) {
+        if record_typed(shared, pane, rename) {
+            log::info("session.name.taken_by_session", fields! { "pane" => pane });
+        }
     }
 
     /// Gives up typing a name, which is then not typed again until the pane is renamed.
-    fn given_up(shared: &Shared, pane: &str, name: &String, why: &str) {
+    fn given_up(shared: &Shared, pane: &str, rename: &Requested, why: &str) {
+        if !record_typed(shared, pane, rename) {
+            return;
+        }
         log::warn(
             "session.name.given_up",
             fields! {
@@ -55,8 +78,22 @@ impl Line for Rename {
                             something typed after it, or a dialog may have opened over it",
             },
         );
-        shared.lock().session_name_typed(pane, name);
     }
+}
+
+fn same_context(session: &Session, pane: &str, rename: &Requested) -> bool {
+    session
+        .pane_record(pane)
+        .is_some_and(|record| record.context_generation == rename.context_generation)
+}
+
+fn record_typed(shared: &Shared, pane: &str, rename: &Requested) -> bool {
+    let mut session = shared.lock();
+    if !same_context(&session, pane, rename) {
+        return false;
+    }
+    session.session_name_typed(pane, &rename.name);
+    true
 }
 
 /// Types each pane's name still wanted into its agent's prompt, and looks again at each typed
