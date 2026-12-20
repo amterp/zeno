@@ -142,9 +142,10 @@ One name per concept; docs and code use these terms. Alphabetical.
   tabs and would otherwise vanish - and, apart, the hidden tabs no window holds. What the view is to the screen,
   this is to the session.
 - **seam** - an injected boundary the core is tested and swapped at. Two exist: backend and renderer.
-- **seen-ness** - whether anybody has looked at a pane since its agent finished; distinguishes idle from done. A pane
-  is seen when it is on screen in a window holding the OS's focus. No daemon can see a window, so the window decides
-  it and reports it to the daemon, which clears the finish for every window.
+- **seen-ness** - whether anybody has looked at a pane since its agent finished; distinguishes idle from done. A finish
+  is seen when its pane holds the keyboard in a window holding the OS's focus, while a blocked or stuck pane is seen
+  once it is on screen there. No daemon can see a window, so the window decides it and reports it to the daemon, which
+  clears the finish for every window.
 - **session name** - what a harness calls an agent's session: what Claude Code's and Codex's `/rename` set and
   `/resume` lists. Kept in step with what the pane is called (its label, set by `pane rename` or `--name`), both
   ways, as far as the harness allows (MIP-5, Fencil: `pane-and-session-name-sync`).
