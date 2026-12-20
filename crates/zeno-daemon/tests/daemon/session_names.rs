@@ -190,6 +190,20 @@ impl Pane {
         );
     }
 
+    fn clears_context(&mut self) -> zeno_harness::Asked {
+        let mut report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            harness: "claude".to_string(),
+            ..Default::default()
+        };
+        report.set_context_change(proto::ContextChangeKind::Cleared);
+        expect(
+            &mut self.control,
+            pane(proto::pane_request::Request::Report(report)),
+            proto::Outcome::Done,
+        )
+    }
+
     fn label(&mut self) -> Option<String> {
         snapshot(&mut self.control)
             .panes
@@ -347,23 +361,14 @@ fn a_name_taken_from_the_session_is_marked_until_somebody_renames_the_pane() {
 }
 
 #[test]
-fn clearing_a_session_drops_its_title_and_keeps_a_given_pane_name() {
+fn clearing_a_session_drops_its_inherited_title() {
     let mut p1 = Pane::named(None);
     p1.daemon.run_agent("p1");
     p1.reports("old session");
     assert!(p1.name_is_from_session());
     expect(&mut p1.control, subscribe_request(), proto::Outcome::Done);
 
-    let clear = || {
-        let mut report = proto::pane_request::Report {
-            pane: "p1".to_string(),
-            harness: "claude".to_string(),
-            ..Default::default()
-        };
-        report.set_context_change(proto::ContextChangeKind::Cleared);
-        pane(proto::pane_request::Request::Report(report))
-    };
-    let cleared = expect(&mut p1.control, clear(), proto::Outcome::Done);
+    let cleared = p1.clears_context();
     assert_eq!(p1.label(), None);
     assert!(!p1.name_is_from_session());
     assert!(cleared.events.iter().any(|event| matches!(
@@ -376,12 +381,18 @@ fn clearing_a_session_drops_its_title_and_keeps_a_given_pane_name() {
     p1.reports("new session");
     assert_eq!(p1.label().as_deref(), Some("new session"));
     assert!(p1.name_is_from_session());
+}
 
+#[test]
+fn clearing_a_session_reapplies_a_given_name_even_with_confirmation_pending() {
+    let mut p1 = Pane::held();
     p1.renamed("my pane");
+    p1.daemon.advance(QUIET);
     p1.until_painted("/rename my pane");
-    expect(&mut p1.control, clear(), proto::Outcome::Done);
+    p1.clears_context();
     assert_eq!(p1.label().as_deref(), Some("my pane"));
     assert!(!p1.name_is_from_session());
+    p1.daemon.advance(QUIET);
     until_some("the given pane name to be typed again", || {
         (p1.renames_heard() == ["/rename my pane", "/rename my pane"]).then_some(())
     });
