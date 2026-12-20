@@ -167,6 +167,30 @@ fn a_folder_of_saved_screens_is_replayed_against_a_manifest_with_no_zeno_running
 }
 
 #[test]
+fn a_saved_screen_names_each_row_that_contributed_to_a_draft() {
+    let scratch = Scratch::new("draft-rows");
+    let manifest = scratch
+        .write("codex.toml", include_str!("../../../../extras/harnesses/codex/manifest.toml"));
+    let screen = scratch.write(
+        "draft.json",
+        r#"{"agent":"codex","screen":"• Work is done.\n\n› first line\n\n  second line\n\n  ← for agents · ? for shortcuts\n"}"#,
+    );
+    let said = ok(&scratch.zeno(
+        &[
+            "pane",
+            "detect",
+            "--screen",
+            screen.to_str().unwrap(),
+            "--manifest",
+            manifest.to_str().unwrap(),
+        ],
+        None,
+    ));
+    assert!(said.contains("holds \"first line second line\""), "{said}");
+    assert!(said.contains("  draft rows 3, 5"), "{said}");
+}
+
+#[test]
 fn a_manifest_that_cannot_be_used_says_why() {
     let scratch = Scratch::new("broken");
     let screen = scratch.write("screen.json", r#"{"screen": "tally\n"}"#);
