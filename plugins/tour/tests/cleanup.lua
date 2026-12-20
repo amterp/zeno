@@ -170,6 +170,34 @@ t.case("a question skipped stays the one question, and only ending the tour forg
   t.expect_cancel(again.operation)
 end)
 
+for _, example in ipairs({
+  { hours = 24, question = "Keep token TTL at 24h?", options = { "Keep 24h", "Ask later" } },
+  { hours = 12, question = "Rotate token TTL from 24h to 12h?", options = { "Approve", "Keep 24h", "Ask later" } },
+  { question = "Rotate token TTL from 24h to 12h?", options = { "Approve", "Keep 24h", "Ask later" } },
+}) do
+  t.case("the follow-up reflects the canvas reply " .. tostring(example.hours), function()
+    local _, maple = at_act_two()
+    local canvas = to_canvas(to_helper(maple))
+    if example.hours then
+      t.eq(t.run_action("canvas_reply", { ttl_hours = example.hours }).exit, 0)
+    else
+      t.overlay_action("guide", "skip")
+    end
+    t.eq(t.expect_intent { intent = "close" }.pane, canvas.id)
+    local ask = t.expect_intent { intent = "post" }
+    has(ask.body, example.question)
+    t.eq(ask.options, example.options)
+    if example.hours == 24 then
+      t.overlay_action("guide", "back")
+      local reopened = t.expect_intent { intent = "canvas_open" }
+      t.finish(reopened, "done", { pane = canvas.id, callsign = "cedar" })
+      t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
+      t.eq(title(), "7/10  Interactive canvases")
+      t.expect_no_intent()
+    end
+  end)
+end
+
 t.case("a question refused before it was posted says so on the card", function()
   local _, maple = at_act_two()
   to_canvas(to_helper(maple))
