@@ -4,12 +4,12 @@
 use prost::Message;
 use std::sync::Mutex;
 use zeno::proto::{
-    AskingListChanged, AttentionChanged, Event, FocusAsking, OpenWindow, ReadAsking, ReadWindow,
-    RenamePane, Request, Response, Startup, WindowFocus, event, request, response,
+    AskingListChanged, AttentionChanged, Event, FocusAsking, FocusTab, OpenWindow, ReadAsking,
+    ReadWindow, RenamePane, Request, Response, Startup, WindowFocus, event, request, response,
 };
 use zeno::testing::assert_ok;
-use zeno_daemon_proto::{AgentState, input_event};
-use zeno_harness::requests::{create, in_new_tab, make, until_text};
+use zeno_daemon_proto::{AgentState, Side, input_event};
+use zeno_harness::requests::{beside, create, in_new_tab, make, until_text};
 use zeno_harness::{Daemon, Input, until};
 
 /// A program asks from a tab nobody is showing. Going to the pane that asked shows that tab with
@@ -118,6 +118,57 @@ fn going_to_the_pane_that_asked_shows_it_and_then_nothing_is_left() {
     assert_eq!(nothing, zeno::proto::Asking::default(), "something still asks");
     assert_eq!(keyboard(), (hidden_tab.to_string(), hidden_pane.to_string()), "it moved");
     assert_eq!(told(), [false, true, false], "told only when the answer changed");
+}
+
+#[test]
+fn going_to_two_finished_splits_acknowledges_each_in_turn() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    ASKED.lock().expect("attention events").clear();
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("shell", in_new_tab("shell-tab")));
+    make(&mut control, create("p1", in_new_tab("split-tab")));
+    make(&mut control, create("p2", beside("p1", Side::Right)));
+    for pane in ["p1", "p2"] {
+        daemon.run_agent(pane);
+    }
+    for payload in [
+        request::Payload::Startup(Startup {
+            config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        request::Payload::OpenWindow(OpenWindow::default()),
+    ] {
+        assert_ok(&answer(payload));
+    }
+    until("the window to show a tab", || !keyboard().0.is_empty(), || format!("{:?}", keyboard()));
+    assert_ok(&answer(request::Payload::FocusTab(FocusTab {
+        tab_id: "shell-tab".to_string(),
+        ..FocusTab::default()
+    })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..WindowFocus::default()
+    })));
+    for pane in ["p1", "p2"] {
+        daemon.set_agent_state(pane, AgentState::Working);
+        daemon.set_agent_state(pane, AgentState::Idle);
+        until(
+            "a completion alert for the hidden split",
+            || asked().iter().any(|alert| alert.pane_id == pane && alert.state == "done"),
+            || format!("alerts: {:?}", asked()),
+        );
+    }
+
+    assert_eq!(focus_asking().pane_id, "p1");
+    assert_eq!(keyboard(), ("split-tab".to_string(), "p1".to_string()));
+    assert_eq!(state_of("p1"), "idle");
+    assert_eq!(state_of("p2"), "done", "the split that did not receive focus still asks");
+    assert_eq!(focus_asking().pane_id, "p2");
+    assert_eq!(keyboard().1, "p2");
+    assert_eq!(state_of("p2"), "idle");
+    assert_eq!(read_asking(), zeno::proto::Asking::default());
 }
 
 fn assert_rename_reaches_asking(hidden_pane: &str) {
