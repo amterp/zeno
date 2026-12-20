@@ -5314,10 +5314,11 @@ fn apply_config(path: &str, may_be_absent: bool) {
     if path.is_empty()
         || (may_be_absent && matches!(std::path::Path::new(path).try_exists(), Ok(false)))
     {
-        // No file reads as an empty one, which names the default theme's colors: without
-        // this, the daemons answer a program with libghostty's while the window draws those.
-        session::set_daemon_settings(daemon_settings(&config::Config::default(), ""), Vec::new());
-        session::telemetry::configured(&config::Config::default());
+        let config = config::Config::default();
+        session::set_daemon_settings(daemon_settings(&config, ""), Vec::new());
+        session::telemetry::configured(&config);
+        // An empty SSH configuration still makes the local daemon own the workspace.
+        session::attaching::follow_configured(&config);
         return;
     }
     let Some(config) = read_config(path, Reading::Launch) else {
