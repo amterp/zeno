@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "doorbell-take-back",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3KtMc4aIH",
+      "body": "2026-12-20 re-triage: agent-approved - fixes a doorbell defect where take_back loops forever on unreadable prompts and starves future wakes (test 1); overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797796801846
+    }
+  ],
+  "created_at_millis": 1797740221571,
+  "creator": "Alexander Terp",
+  "description": "When `take_back` in `crates/zeno-daemon/src/messages/doorbell.rs` checks a ring whose messages were already read (`unneeded = true`), an unreadable prompt (`AtPrompt::Not`) causes `covered(rung, ...)` to push the ring back onto `messages.rung` on every doorbell tick with no retry cap. Because `holds_a_ring()` stays true while that entry remains in `messages.rung`, every subsequent wake for that pane waits forever with `msg.ring.waits: \"a ring typed into its pane is not yet taken\"`.\n\nObserved on Mac Mini (zeno 0.36.0, same code on 0.38.0 HEAD) on pane `bobcat` (`p2wzwy3f8j`, Claude Code 2.1.353):\n- 20:12:07 CST: `bobcat+moth #11` rang `bobcat` (`msg.rang`).\n- 20:12:12.092 CST: `bobcat` read `#11` (`msg.ring.carried_accepted`, `read=true`).\n- 20:12:12.095 CST: `unanswered_rings` dispatched `take_back`, `prompt::look` returned `AtPrompt::Not(Unseen::AtWork)` (`msg.ring.covered`), and `bobcat+moth #11` stayed in `messages.rung`.\n- 20:13:24 CST: `bobcat` finished its turn and went idle, but `prompt::look` kept returning `AtPrompt::Not(Unseen::NoPrompt)` because Claude Code fullscreen drew no `─` composer borders.\n- 20:15 to 22:14 CST: four wakes (`bobcat+nebula #12`, `#14`, `bobcat+ribbon #16`, `@human+bobcat #14`) were blocked for two hours until `zeno pane send` updated `someone_typed_at` and triggered `msg.ring.ended`.\n\n`take_back` needs a bound or an exit condition when `rung.returned` is true and `prompt::look` returns `AtPrompt::Not` (especially `NoPrompt` once the agent is idle or after a bounded number of retries), so an already-read ring cannot permanently block future wakes.",
+  "id": "a_3KVchMBq0",
+  "position": "Zzb",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3KVci8MEh"
+  ],
+  "title": "Doorbell take_back loops forever on unreadable prompts, blocking all future wakes",
+  "type": "bug",
+  "updated_at_millis": 1797796816361,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797740221571},
+    {"field":"column","value":"next","at":1797796816361}
+  ]
+}

@@ -18,14 +18,14 @@
   "creator": "Alexander Terp",
   "description": "CloseQuestion.pane in Sources/ZenoMac/CloseQuestion.swift promises that Reopen Pane brings back the session for every detected agent. A harness can be detected without reporting a resumable session. ZenoWindow.confirmRestart already checks resumesAs and the CLI can list an agent reopening as a shell.\n\nDistinguish the cases the app knows. Explain that closing interrupts work, use the actual Reopen Closed Pane name and avoid promising session recovery when none is known. Fix “What it was typed” in the related restart prompt. Test a plain shell, a detected agent with no session and an agent with a resume command.",
   "id": "a_3KIltGXRf",
-  "position": "b4D",
+  "position": "YzSz",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Qualify the session recovery promise before closing an agent pane",
   "type": "bug",
-  "updated_at_millis": 1797709592633,
+  "updated_at_millis": 1797796818122,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797709592300}
   ]

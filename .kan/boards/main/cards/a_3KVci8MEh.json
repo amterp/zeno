@@ -1,0 +1,42 @@
+{
+  "_v": 4,
+  "alias": "claude-code-fullscreen",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3KmcVDWoN",
+      "body": "Second stall on bobcat (2026-12-20 01:04-09:32 CST, 7+ hours): bobcat queued `zeno pane compact ... --then ...` at 01:00 CST. Because `composer` is empty in fullscreen TUI, the queued compaction sat at `(compaction queued, waiting for an empty prompt)` for 7+ hours (blocking message wakes behind it too, including `@human+bobcat #18`), even after Claude Code's own idle compaction fired `CONTEXT_CHANGE_KIND_COMPACTED` at 02:00 CST.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797780729676
+    },
+    {
+      "id": "c_3KrrCLOvc",
+      "body": "Update: after bobcat hit a Bash permission dialog (which drew `─` rules) and returned to working, the `─` borders around `❯` reappeared and the statusline format also changed back to `[HH:MM:SS] ~/src/project on main | ...`. So the borderless state may be triggered specifically by Claude Code's `idleCompaction` or a fullscreen redraw mode rather than being permanent across all fullscreen turns.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797793210978
+    },
+    {
+      "id": "c_3KtMbJQCS",
+      "body": "2026-12-20 re-triage: agent-approved - fixes a defect in Claude Code prompt detection breaking wakes and compaction (test 1); overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.\n\nAdditional sightings from tooling feedback a_3KVmiv0YM and a_3KSAoVo8g (all on Mac Mini, Zeno 0.36.0, 225x86 pane bobcat):\n- 2026-12-19 22:23 (anvil+bobcat #15) and 2026-12-20 09:44 (bobcat+ferret #5): the borderless empty `❯` prompt also appeared below a Claude Code `Heads up` banner (`Learn more / Knew this already / Dismiss`, two empty lines, empty `❯` + NBSP, single status line). Detection should match this layout too and allow waking when the prompt below the banner is empty, without choosing a banner option.\n- 2026-12-19 22:39 (bobcat+nebula #16), 22:51 (bobcat+ribbon #20), 23:01 (bobcat+moth #19), 23:09-23:56 (aspen 47-min stall while waiting on `--until-message-from`), 2026-12-20 00:58 (bobcat+cello #5): plain borderless empty `❯` + NBSP, blank row, single status line.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797796801379
+    }
+  ],
+  "created_at_millis": 1797740222174,
+  "creator": "Alexander Terp",
+  "description": "Claude Code 2.1.353 running with `\"tui\": \"fullscreen\"` in `~/.claude/settings.json` renders its prompt (`❯`) without horizontal `─` border rules above or below it. Because `extras/harnesses/claude/manifest.toml` defines `[regions.composer]` between `box_top` and `box_bottom` (`^─+\\s*$`), the `composer` region is empty and `prompt::look` returns `AtPrompt::Not(Unseen::NoPrompt)`.\n\nObserved on Mac Mini on pane `bobcat` (`claude 2.1.353`, `--dangerously-skip-permissions --model fable --effort high`):\n- `zeno pane detect --pane bobcat` while idle reports `screen: idle, by rule osc_progress_idle`, `composer: (empty)`, and `prompt: not read: no rule finds it on this screen`.\n- `live_prompt_box` fails to match, and the doorbell cannot read or type into the prompt once idle.\n\nThe manifest needs to detect Claude Code's borderless fullscreen composer. A captured idle screen is saved at `/Users/amterp/.gemini/antigravity-cli/brain/e9a2a055-7fe6-499a-926a-c90f72952503/scratch/bobcat-screen.txt`.",
+  "id": "a_3KVci8MEh",
+  "position": "ZzZ",
+  "provenance": "agent-approved",
+  "title": "Claude Code fullscreen TUI omits composer borders, breaking prompt detection",
+  "type": "bug",
+  "updated_at_millis": 1797796815948,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797740222174},
+    {"field":"column","value":"next","at":1797796815948}
+  ]
+}

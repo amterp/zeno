@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "comments": [
     {
       "id": "c_3KIkxg0I8",
@@ -19,15 +19,16 @@
   "creator": "Alexander Terp",
   "description": "In 0.38.0, start the app with a fresh HOME and ZENO_HOME. Walk through Setup without changing defaults or writing a config. The tour was absent at the end, disabled in Help, and missing from ⌘P even though plugin status listed tour as running and the CLI knew tour.start. Reload with no file did not help. Writing a config and reloading made the actions appear.\n\nA second fresh profile logged plugins loading but no workspace.attached for 54 seconds. Reload without a file logged config.reload.none. Creating an empty config.toml and reloading yielded workspace.attached for local 17 ms after config.reload.read. That second check used logs, not the menu. Both launches ran the release bundle from a sanitized command environment. Check a Finder launch too.\n\nTrace default settings through workspace_sync and Core.hasPluginAction. Verify a clean start offers a working tour in Setup, Help and the omni bar with no config file or restart. Keep the disabled-plugin case distinct from a workspace that has not connected.",
   "id": "a_3KIkx32Yh",
-  "position": "b49",
+  "position": "Zzv",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Make Start Zeno Tour available on first launch without config.toml",
   "type": "bug",
-  "updated_at_millis": 1797709556441,
+  "updated_at_millis": 1797796816767,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797709556174}
+    {"field":"column","value":"backlog-hi","at":1797709556174},
+    {"field":"column","value":"next","at":1797796816767}
   ]
 }
