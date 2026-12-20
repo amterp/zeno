@@ -146,7 +146,7 @@ public enum MessageNotification {
 
 @MainActor
 final class NotificationDelivery {
-  typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> Timer
+  typealias Schedule = @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Timer
 
   private let schedule: Schedule
 
