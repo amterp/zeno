@@ -6,6 +6,7 @@
 //! (`plugins/tour/tests/`) runs it against a stand-in that already speaks the window's daemon
 //! alias; this is the path that translates between the two.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -14,13 +15,70 @@ use zeno::proto::{
     CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays, OpenWindow, OverlayCardView,
     OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect,
     OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged, Request, Response,
-    RunAction, Startup, WindowFocus, event, overlay_response, request, response,
+    RunAction, SearchOmniBar, Startup, WindowFocus, event, omni_bar_item, overlay_response,
+    request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
 use zeno_harness::{Daemon, PATIENCE, until};
 
 use crate::workspace::{answer, in_window, quiet_session, until_open_window, until_workspace};
+
+#[test]
+fn the_tour_is_available_when_the_default_config_file_is_absent() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let home = PathBuf::from(std::env::var_os("ZENO_HOME").expect("the test has a scratch home"));
+    let config = home.join("config.toml");
+    assert!(!config.exists());
+    let socket = zeno_daemon_proto::install::socket_path(&home);
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(daemon.socket_path(), &socket).expect("the socket can be linked");
+    let _linked = SocketLink(socket);
+
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        daemon_path: zeno_harness::built_daemon().to_string_lossy().into_owned(),
+        daemon_data_path: daemon.data().to_string_lossy().into_owned(),
+        state_path: arrangement(&daemon, "window-1"),
+        tab_holders_path: daemon.root().join("holding/tabs.toml").to_string_lossy().into_owned(),
+        ..Startup::default()
+    }))));
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    bring_forward("window-1");
+    let search = || {
+        answer(&in_window(
+            "window-1",
+            request::Payload::SearchOmniBar(SearchOmniBar {
+                query: ">".into(),
+                ..SearchOmniBar::default()
+            }),
+        ))
+    };
+    until(
+        "Start Zeno Tour to appear in the window's actions",
+        || {
+            matches!(search().payload, Some(response::Payload::OmniBarResults(items))
+            if items.items.iter().any(|item| matches!(&item.item,
+                Some(omni_bar_item::Item::PluginAction(action)) if action.id == "tour.start")))
+        },
+        || format!("{:?}", search()),
+    );
+    assert_ok(&run_in("window-1", "tour.start"));
+    until_some("the shell to be asked for the practice window", asked_to_open);
+    assert!(!config.exists());
+}
+
+struct SocketLink(PathBuf);
+
+impl Drop for SocketLink {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 #[test]
 fn the_tour_opens_its_window_credits_a_split_and_leaves_with_the_window() {
