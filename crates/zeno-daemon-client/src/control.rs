@@ -709,7 +709,10 @@ impl Control {
 
     /// Sends a messaging request from the native window as the human.
     pub fn as_human(&self, request: proto::msg_request::Request) -> Pending {
-        self.ask(Service::Msg(proto::MsgRequest { caller: None, request: Some(request) }))
+        self.ask(Service::Msg(proto::MsgRequest {
+            caller: Some(proto::msg_request::Caller::default()),
+            request: Some(request),
+        }))
     }
 
     pub fn send_manifests(&self, engine: u32, manifests: Vec<proto::Manifest>) -> Pending {

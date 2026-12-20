@@ -1000,7 +1000,7 @@ fn attribute(
             }
         };
     };
-    if matches!(service, Service::Msg(message) if message.caller.is_none())
+    if matches!(service, Service::Msg(message) if message.caller == Some(proto::msg_request::Caller::default()))
         && attribution::peer_is_native_window(stream)
     {
         return Ok(SentFrom::default());
