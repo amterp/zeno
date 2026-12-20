@@ -1031,6 +1031,7 @@ fn geometry_of(asked: &proto::LayoutOverlays) -> Geometry {
                 id: target.id.clone(),
                 visibility: visibility_of(target.visibility()),
                 visible_rect: target.visible_rect.as_ref().map(|rect| rect_of(Some(rect))),
+                pane_body_rect: target.pane_body_rect.as_ref().map(|rect| rect_of(Some(rect))),
             })
             .collect(),
         reserved: asked

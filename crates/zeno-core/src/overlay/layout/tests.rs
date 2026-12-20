@@ -6,7 +6,12 @@ use super::*;
 const SAFE: Rect = Rect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 };
 
 fn target(id: &str, rect: Rect) -> TargetGeometry {
-    TargetGeometry { id: id.into(), visibility: Visibility::Visible, visible_rect: Some(rect) }
+    TargetGeometry {
+        id: id.into(),
+        visibility: Visibility::Visible,
+        visible_rect: Some(rect),
+        pane_body_rect: None,
+    }
 }
 
 fn beside(id: &str, at: &str, side: Side) -> CardRequest {
@@ -101,6 +106,47 @@ fn auto_takes_the_side_with_the_most_free_room() {
 }
 
 #[test]
+fn an_automatic_header_card_uses_the_neighboring_pane() {
+    let header = Rect::new(600.0, 0.0, 400.0, 24.0);
+    let body = Rect::new(600.0, 24.0, 400.0, 776.0);
+    let mut pane = target("header", header);
+    pane.pane_body_rect = Some(body);
+    let measured = geometry(vec![pane], &[("tour", 300.0, 170.0)]);
+
+    let auto = place(&measured, &[beside("tour", "header", Side::Auto)]);
+    assert!(!rect(&auto, "tour").overlaps(&body));
+    let card = placement(&auto, "tour");
+    assert_eq!(card.side, Some(Side::Left));
+    assert_eq!(card.arrow_tip, Some(Point { x_pt: header.x_pt, y_pt: header.center_y() }));
+
+    let explicit = place(&measured, &[beside("tour", "header", Side::Below)]);
+    assert!(rect(&explicit, "tour").overlaps(&body));
+    assert_eq!(placement(&explicit, "tour").side, Some(Side::Below));
+}
+
+#[test]
+fn an_automatic_header_card_can_use_the_pane_below_its_target() {
+    let mut pane = target("header", Rect::new(0.0, 0.0, 1000.0, 24.0));
+    let body = Rect::new(0.0, 24.0, 1000.0, 376.0);
+    pane.pane_body_rect = Some(body);
+    let measured = geometry(vec![pane], &[("tour", 300.0, 170.0)]);
+    let layout = place(&measured, &[beside("tour", "header", Side::Auto)]);
+    assert!(rect(&layout, "tour").y_pt >= body.bottom());
+    assert!(placement(&layout, "tour").arrow_tip.is_none(), "the arrow would cross the pane");
+}
+
+#[test]
+fn a_header_card_can_cover_content_when_the_target_fills_the_window() {
+    let mut pane = target("header", Rect::new(0.0, 0.0, 1000.0, 24.0));
+    let body = Rect::new(0.0, 24.0, 1000.0, 776.0);
+    pane.pane_body_rect = Some(body);
+    let measured = geometry(vec![pane], &[("tour", 300.0, 170.0)]);
+    let layout = place(&measured, &[beside("tour", "header", Side::Auto)]);
+    assert!(rect(&layout, "tour").overlaps(&body));
+    assert_eq!(placement(&layout, "tour").side, Some(Side::Below));
+}
+
+#[test]
 fn a_tie_goes_to_the_side_the_card_took_last() {
     let middle = Rect::new(450.0, 390.0, 100.0, 20.0);
     let mut placer = Placer::default();
@@ -145,6 +191,49 @@ fn a_card_never_covers_the_message_stack() {
 }
 
 #[test]
+fn a_chrome_card_stays_readable_as_the_omni_bar_opens_resizes_and_closes() {
+    let chrome = Rect::new(0.0, 0.0, 760.0, 28.0);
+    let mut measured = geometry(vec![target("window.chrome", chrome)], &[("tour", 300.0, 156.0)]);
+    measured.safe_rect = Rect::new(190.0, 28.0, 570.0, 712.0);
+    let mut card = beside("tour", "window.chrome", Side::Auto);
+    card.emphasis = Emphasis::Ring;
+    let cards = [card];
+    let limits = Limits::default();
+    let mut placer = Placer::default();
+
+    let initial = placer.place(&measured, &cards, &limits);
+    let original = rect(&initial, "tour");
+    assert!(placement(&initial, "tour").arrow_tip.is_some());
+    for height_pt in [452.0, 132.0] {
+        let picker = Rect::new(80.0, 72.0, 600.0, height_pt);
+        assert!(original.overlaps(&picker), "the picker covers the usual position");
+        measured.reserved = vec![Reserved { rect: picker, layer: Layer::Sheet }];
+        let moved = placer.place(&measured, &cards, &limits);
+        let card = placement(&moved, "tour");
+        let shown = rect(&moved, "tour");
+        assert!(measured.safe_rect.contains(&shown));
+        assert!(shown.y_pt >= picker.bottom(), "the narrow window has room below the picker");
+        assert_eq!(card.ring, Some(chrome));
+        assert!(card.arrow_tip.is_none(), "an arrow back to chrome would cross the picker");
+    }
+
+    measured.reserved.clear();
+    let closed = placer.place(&measured, &cards, &limits);
+    assert_eq!(rect(&closed, "tour"), original);
+    assert!(placement(&closed, "tour").arrow_tip.is_some());
+}
+
+#[test]
+fn a_card_can_point_to_the_omni_bar_while_the_panel_reserves_its_space() {
+    let picker = Rect::new(200.0, 72.0, 600.0, 168.0);
+    let mut measured = geometry(vec![target("window.omni_bar", picker)], &[("tour", 300.0, 100.0)]);
+    measured.reserved = vec![Reserved { rect: picker, layer: Layer::Sheet }];
+    let shown = place(&measured, &[beside("tour", "window.omni_bar", Side::Auto)]);
+    assert!(!rect(&shown, "tour").overlaps(&picker));
+    assert_eq!(placement(&shown, "tour").arrow_tip.unwrap().y_pt, picker.bottom());
+}
+
+#[test]
 fn a_higher_layer_may_cover_room_a_lower_one_reserved() {
     let mut measured =
         geometry(vec![target("t", Rect::new(600.0, 50.0, 50.0, 20.0))], &[("c", 240.0, 80.0)]);
@@ -162,6 +251,7 @@ fn a_clipped_row_is_pointed_at_where_it_shows() {
             id: "row".into(),
             visibility: Visibility::Clipped,
             visible_rect: Some(Rect::new(0.0, 760.0, 200.0, 10.0)),
+            pane_body_rect: None,
         }],
         &[("c", 240.0, 80.0)],
     );
@@ -177,7 +267,12 @@ fn a_target_out_of_sight_suspends_its_card_without_a_last_known_rect() {
         [Visibility::Covered, Visibility::Folded, Visibility::Hidden, Visibility::Gone]
     {
         let measured = geometry(
-            vec![TargetGeometry { id: "t".into(), visibility, visible_rect: None }],
+            vec![TargetGeometry {
+                id: "t".into(),
+                visibility,
+                visible_rect: None,
+                pane_body_rect: None,
+            }],
             &[("c", 240.0, 80.0)],
         );
         let layout = place(&measured, &[beside("c", "t", Side::Right)]);
@@ -199,6 +294,7 @@ fn a_header_under_a_float_suspends_its_guide() {
         id: "header".into(),
         visibility: Visibility::Clipped,
         visible_rect: Some(Rect::new(100.0, 100.0, 400.0, 1.0)),
+        pane_body_rect: None,
     };
     let layout = place(
         &geometry(vec![sliver], &[("c", 240.0, 80.0)]),
@@ -483,8 +579,12 @@ fn a_card_inside_a_pane_stays_inside_it() {
 
 #[test]
 fn a_stack_in_a_hidden_pane_suspends() {
-    let hidden =
-        TargetGeometry { id: "pane".into(), visibility: Visibility::Hidden, visible_rect: None };
+    let hidden = TargetGeometry {
+        id: "pane".into(),
+        visibility: Visibility::Hidden,
+        visible_rect: None,
+        pane_body_rect: None,
+    };
     let layout = place(
         &geometry(vec![hidden], &[("a", 100.0, 20.0)]),
         &[inside("a", "pane", Position::TopLeft, 1)],

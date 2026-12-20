@@ -195,6 +195,7 @@ pub struct TargetGeometry {
     /// Set only when visible or clipped. A target out of sight never has a rect, last-known or
     /// not.
     pub visible_rect: Option<Rect>,
+    pub pane_body_rect: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

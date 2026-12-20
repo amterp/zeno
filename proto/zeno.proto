@@ -5870,6 +5870,8 @@ message OverlayTargetGeometry {
   // The visible part, after every clipping ancestor and any pane floating over it. Set only
   // when VISIBLE or CLIPPED; a target that is not visible never has a rect, last-known or not.
   optional OverlayRect visible_rect = 3;
+  // For a visible pane header, the pane body auto placement tries to keep clear.
+  optional OverlayRect pane_body_rect = 4;
 }
 
 enum OverlayVisibility {
