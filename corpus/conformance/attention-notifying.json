@@ -146,6 +146,31 @@
       }
     },
     {
+      "name": "a finish in a visible split asks silently until focused",
+      "why": "The split shows the finish in its border. The next focus_asking can still reach it.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1",
+          "local/w1:p2"
+        ],
+        "keyboard": "local/w1:p1",
+        "events": [
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          }
+        ]
+      },
+      "expect": {
+        "notified": [],
+        "asking": [
+          "local/w1:p2 done"
+        ]
+      }
+    },
+    {
       "name": "an agent that goes back to work takes its request back",
       "why": "A `blocked` banner outlives the block. The agent timed out, or somebody answered it in the pane, or another client did - and a notification still sitting there lands a person on a pane that stopped waiting for them, which is the failure this whole feature exists to prevent arriving one step later.",
       "given": {
