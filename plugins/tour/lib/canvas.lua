@@ -42,6 +42,14 @@ h2 { font-size: 13px; margin: 18px 0 2px; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
   gap: 8px; }
 .pair button { margin-top: 8px; background: var(--card); color: var(--fg); }
+@media (max-width: 180px) {
+  body { line-height: 1.25; }
+  h1 { font-size: 14px; }
+  .sub { font-size: 11px; margin-bottom: 8px; }
+  .stats { gap: 4px; margin-bottom: 8px; }
+  .stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; padding: 5px; }
+  .stat b { font-size: 15px; }
+}
 </style></head><body>
 <h1>Auth Refresh Audit</h1>
 <p class="sub">Findings from __AGENT__'s offline demo review</p>
@@ -52,8 +60,8 @@ h2 { font-size: 13px; margin: 18px 0 2px; }
 </div>
 <label for="ttl">Token TTL <span id="ttl-out">__TTL_HOURS__h</span></label>
 <input id="ttl" type="range" min="4" max="48" step="__TTL_STEP__" value="__TTL_HOURS__">
-<div class="meter"><i id="bar"></i></div>
 <button id="reply" type="button">Reply __TTL_HOURS__h TTL to __AGENT__</button>
+<div class="meter"><i id="bar"></i></div>
 <div id="note" class="dim"></div>
 <div id="risk" class="dim"></div>
 <h2>Resize the panes beside this one</h2>
