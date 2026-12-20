@@ -1047,6 +1047,118 @@ fn post_to(caller: &msg_request::Caller, to: &str, body: &str) -> Service {
     msg(caller, Asked::Post(msg_request::Post { to, body: body.to_string(), ..Default::default() }))
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
+    use std::process::Command;
+
+    use crate::claude_code::Scratch;
+
+    let install = Scratch::new("native-message-app");
+    let app = install.0.join("Zeno.app");
+    let helper = app.join("Contents/Library/ZenoDaemon.app");
+    let daemon = zeno_harness::daemon_in_app(env!("CARGO_BIN_EXE_zeno-daemon"), &helper);
+    let daemon = Daemon::start_detecting_with_plugins(daemon, &[]);
+    let mut control = daemon.connect();
+    let installed = app.join("Contents/MacOS/zeno");
+    std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+    let ordinary = std::env::current_exe().unwrap();
+    std::fs::copy(&ordinary, &installed).unwrap();
+
+    join(&mut control, &named("lead"), "lead", "review");
+    expect(
+        &mut control,
+        post_to(&named("lead"), "@human", "Can you review?"),
+        proto::Outcome::Done,
+    );
+
+    let run = |binary: &std::path::Path, body: &str| {
+        let output = Command::new(binary)
+            .arg(NATIVE_MESSAGE_DRIVER)
+            .args(["--exact", "--ignored"])
+            .env_clear()
+            .env("NATIVE_MESSAGE_SOCKET", daemon.socket_path())
+            .env("NATIVE_MESSAGE_BODY", body)
+            .env("ANTIGRAVITY_CONVERSATION_ID", "inherited-marker")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    };
+    run(&installed, "app with a marker");
+    run(&ordinary, "ordinary process with a marker");
+
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.type_into(
+        "p1",
+        &format!(
+            "hook-run /usr/bin/env -i NATIVE_MESSAGE_SOCKET={} NATIVE_MESSAGE_BODY=app-under-agent {} {} --exact --ignored",
+            daemon.socket_path().display(),
+            installed.display(),
+            NATIVE_MESSAGE_DRIVER,
+        ),
+    );
+    let reported = daemon.root().join("home/fake-agent-reported");
+    let status = until_some("the app under the agent to post", || {
+        std::fs::read_to_string(&reported)
+            .ok()?
+            .lines()
+            .find(|line| line.starts_with("hook-run "))
+            .map(str::to_string)
+    });
+    assert_eq!(status, "hook-run 0");
+}
+
+#[cfg(target_os = "macos")]
+const NATIVE_MESSAGE_DRIVER: &str = "messaging::drive_native_message";
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "run by the native messaging test with its socket and input"]
+fn drive_native_message() {
+    let Ok(socket) = std::env::var("NATIVE_MESSAGE_SOCKET") else { return };
+    let body = std::env::var("NATIVE_MESSAGE_BODY").unwrap();
+    let control = zeno_daemon_client::control::Control::open(
+        std::path::Path::new(&socket),
+        "zeno",
+        |_, _| {},
+    )
+    .unwrap();
+    let reply = control
+        .as_human(Asked::Read(msg_request::Read::default()))
+        .wait(zeno_harness::PATIENCE)
+        .unwrap();
+    if body == "ordinary process with a marker" {
+        let Some(proto::answer::Detail::Msg(answer)) = reply.detail else { panic!("{reply:?}") };
+        assert_eq!(answer.refusal, "not_the_human");
+        return;
+    }
+    assert_eq!(reply.outcome(), proto::Outcome::Done, "{reply:?}");
+    let pending = control.as_human(Asked::Post(msg_request::Post {
+        to: vec!["lead".to_string()],
+        body: body.clone(),
+        ..Default::default()
+    }));
+    let reply = pending.wait(zeno_harness::PATIENCE).unwrap();
+    assert_eq!(reply.outcome(), proto::Outcome::Done, "{reply:?}");
+    let Some(proto::answer::Detail::Msg(answer)) = reply.detail else { panic!("{reply:?}") };
+    assert_eq!(answer.caller, "@human");
+    let mut observer = Control::connect(std::path::Path::new(&socket));
+    let reply = observer.ask(log_of("@human+lead"));
+    let Some(Answer::Entries(entries)) = &msg_answer(&reply).answer else { panic!("{reply:?}") };
+    let post = entries
+        .groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .find_map(|entry| match &entry.what {
+            Some(msg_answer::entry::What::Post(post)) if post.body == body => Some(post),
+            _ => None,
+        })
+        .expect("the reply is in the group");
+    assert_eq!(post.author, "@human");
+    assert_eq!(post.via_pane, None);
+}
+
 /// What the next event says waits for the human.
 fn human_notice(window: &mut Control) -> msg_answer::Notice {
     loop {

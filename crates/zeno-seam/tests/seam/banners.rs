@@ -88,6 +88,18 @@ fn a_banner_names_an_agent_in_a_pane_by_its_callsign() {
 }
 
 #[test]
+fn a_banner_reply_requires_the_window() {
+    let (_turn, _daemon, mut control) = window_on_a_group_of_three();
+    let asked = post(&mut control, "a", "@human", "can you review?");
+    until_banner(|banner| banner.seq == asked);
+
+    let request = Request::new(reply(asked, "yes")).encode_to_vec();
+    let answered = Response::decode(zeno::dispatch_from_socket(&request).as_slice()).unwrap();
+    assert!(matches!(answered.payload, Some(response::Payload::Failure(_))), "{answered:?}");
+    assert_eq!(last_entry(&mut control).2, "can you review?");
+}
+
+#[test]
 fn a_reply_goes_to_the_author_and_reads_the_group_through_the_banners_message() {
     let (_turn, _daemon, mut control) = window_on_a_group_of_three();
     let asked = post(&mut control, "a", "@human", "ok to merge?");
