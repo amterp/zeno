@@ -92,17 +92,23 @@ play() {
       ;;
     ask)
       if [ -n "$a" ]; then
-        say "❯ [from $a] Apply ${b}h TTL"
-        say "Got it. Checking with you before I change it."
+        if [ "$b" = 24 ]; then
+          say "❯ [from $a] Keep 24h TTL"
+        else
+          say "❯ [from $a] Apply ${b}h TTL"
+        fi
+        say "Got it. Checking with you before I proceed."
       fi
       say ""
-      say "⏸ Asked @human: \"Rotate token TTL from 24h to ${c}h?\""
+      say "⏸ Asked @human: \"$c\""
       say "  Waiting on your reply..."
-      report blocked "Rotate token TTL from 24h to ${c}h?" question
+      report blocked "$c" question
       ;;
     answered)
       say "❯ [@human] $a"
-      if [ "$a" = "Approve" ]; then
+      if [ "$a" = "Keep 24h" ]; then
+        say "Understood. The TTL stays at 24h."
+      elif [ "$a" = "Approve" ] && [ "$b" != 24 ]; then
         say "⏺ Edit(src/auth/refresh.rs) - TTL set to ${b}h, 3 tests passing."
       else
         say "Understood - leaving the TTL as it is for now."

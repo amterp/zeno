@@ -42,13 +42,13 @@ h2 { font-size: 13px; margin: 18px 0 2px; }
 <div class="stats">
   <div class="stat"><b>14</b><span>Callers</span></div>
   <div class="stat"><b>0</b><span>Regressions</span></div>
-  <div class="stat"><b id="ttl-stat">12h</b><span id="risk-stat">Low risk</span></div>
+  <div class="stat"><b id="ttl-stat">__TTL_HOURS__h</b><span id="risk-stat"></span></div>
 </div>
-<label for="ttl">Token TTL <span id="ttl-out">12h</span></label>
-<input id="ttl" type="range" min="4" max="48" step="4" value="12">
+<label for="ttl">Token TTL <span id="ttl-out">__TTL_HOURS__h</span></label>
+<input id="ttl" type="range" min="4" max="48" step="__TTL_STEP__" value="__TTL_HOURS__">
 <div class="meter"><i id="bar"></i></div>
 <div id="risk" class="dim"></div>
-<button id="reply" type="button">Reply 12h TTL to __AGENT__</button>
+<button id="reply" type="button">Reply __TTL_HOURS__h TTL to __AGENT__</button>
 <div id="note" class="dim"></div>
 <h2>Resize the panes beside this one</h2>
 <div class="dim">A page can drive the workspace too. This canvas keeps its width.</div>
@@ -129,13 +129,14 @@ Use Skip on the tour card to go on.</p></noscript>
 -- `agent` is the demo agent's pane and `first` the practice pane beside it. Zeno minted the id
 -- and both callsigns, so none holds anything that needs escaping in HTML or JavaScript; anything
 -- else is refused rather than escaped.
-function M.page(agent, first)
+function M.page(agent, first, hours)
   local id, callsign = tostring(agent.id or ""), tostring(agent.callsign or "")
   local beside = tostring(first.callsign or "")
   for _, name in ipairs({ id, callsign, beside }) do
     if not name:match("^[%w_-]+$") then return nil end
   end
-  return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign):gsub("__FIRST__", beside))
+  return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign):gsub("__FIRST__", beside)
+    :gsub("__TTL_HOURS__", tostring(hours)):gsub("__TTL_STEP__", hours % 4 == 0 and "4" or "1"))
 end
 
 return M

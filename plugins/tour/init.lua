@@ -18,7 +18,10 @@ local REPLAY = { id = "replay", label = "Replay" }
 local CLOSE_WINDOW = { id = "close_window", label = "Close practice window" }
 
 local HELPER_REPLY = "All 3 integration tests cover the 12h TTL cleanly."
+local DEFAULT_TTL_HOURS = 12
+local CURRENT_TTL_HOURS = 24
 local function question(hours)
+  if hours == CURRENT_TTL_HOURS then return "Keep token TTL at 24h?" end
   return "Rotate token TTL from 24h to " .. hours .. "h?"
 end
 local ANSWERS = { "Approve", "Keep 24h", "Ask later" }
@@ -706,7 +709,8 @@ local function open_canvas(s)
   if canvas_job or (s.canvas and is_open(s.canvas)) then return end
   local page = canvas_page.page(
     { id = s.agent, callsign = s.agent_cs },
-    { callsign = callsign(s.pane, "") }
+    { callsign = callsign(s.pane, "") },
+    (s.question and s.asked_ttl) or s.ttl_hours or DEFAULT_TTL_HOURS
   )
   if not page then
     s.status = "Could not build the canvas. Skip to go on."
@@ -754,18 +758,18 @@ end
 local function ask(s)
   local from = s.reply_from
   s.reply_from = nil
+  local target = (s.question and s.asked_ttl) or s.ttl_hours or DEFAULT_TTL_HOURS
+  local prompt = question(target)
   if s.question then
-    cue("ask", from, tostring(s.ttl_hours or s.asked_ttl), tostring(s.asked_ttl))
+    cue("ask", from, tostring(target), prompt)
     return
   end
-  local target = s.ttl_hours
-  if not target or target == 24 then target = 12 end
   local op = operation_id("ask")
   local asked = zeno.post {
     operation = op,
     to = "@human",
-    body = chip(s.agent_cs or "the demo agent") .. " asks: " .. question(target),
-    options = ANSWERS,
+    body = chip(s.agent_cs or "the demo agent") .. " asks: " .. prompt,
+    options = target == CURRENT_TTL_HOURS and { "Keep 24h", "Ask later" } or ANSWERS,
     track_reply = true,
   }
   local began, reason = when_ended(asked, op, question_failed)
@@ -774,7 +778,7 @@ local function ask(s)
     return
   end
   s.question, s.asked_ttl = op, target
-  cue("ask", from, tostring(s.ttl_hours or target), tostring(target))
+  cue("ask", from, tostring(target), prompt)
 end
 
 -- Starts what step `s.step` shows that is not running yet.
@@ -975,6 +979,9 @@ zeno.action("canvas_reply", {
     return failure("ttl_hours must be from 4 to 48.")
   end
   hours = math.floor(hours)
+  if s.question and hours ~= s.asked_ttl then
+    return failure("Answer the open practice question in Needs You before sending a different TTL.")
+  end
   s.ttl_hours, s.reply_from = hours, s.canvas_cs or "the canvas"
   go(s, 8)
   local result = present(s)
@@ -1283,7 +1290,7 @@ zeno.on("msg.answered", function(e)
   local s = zeno.store:get("tour")
   if not s or not s.question or e.operation ~= s.question then return end
   s.question = nil
-  cue("answered", e.answer or e.reply or "answered", tostring(s.asked_ttl or 12))
+  cue("answered", e.answer or e.reply or "answered", tostring(s.asked_ttl or DEFAULT_TTL_HOURS))
   if s.step ~= 8 or not generation or s.recover then
     return zeno.store:set("tour", s)
   end
