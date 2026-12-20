@@ -1,12 +1,7 @@
+import Foundation
 import Testing
 
 @testable import ZenoMac
-
-// The words a banner uses, which is the shell's whole contribution to attention routing -
-// everything about *whether* to post one is decided in the core and pinned in
-// corpus/conformance/attention-notifying.json. What is left here is small and worth pinning
-// anyway: a banner is often all somebody sees of an agent that needs them, and it is the one
-// surface in Zeno with no second line to correct a first.
 
 @Suite("what a notification about a pane says")
 struct NotificationsTests {
@@ -69,6 +64,63 @@ struct NotificationsTests {
     #expect(
       PaneNotification.identifier(daemon: "local", pane: "w1:p1")
         != PaneNotification.identifier(daemon: "devenv", pane: "w1:p1"))
+  }
+}
+
+@Suite("when a pane notification posts")
+@MainActor
+struct NotificationDeliveryTests {
+  @Test("a 55 ms finish followed by work never posts")
+  func aBriefFinishDoesNotPost() {
+    let notifications = Notifications()
+    notifications.receive("done", for: "remote/p1")
+    notifications.advance(bySeconds: 0.055)
+    notifications.receive("", for: "remote/p1")
+    notifications.advance(bySeconds: 1)
+    #expect(notifications.posted.isEmpty)
+  }
+
+  @Test("a blocked alert posts immediately and cancels only its own pending finish")
+  func aBlockedAlertReplacesOnlyItsOwnFinish() {
+    let notifications = Notifications()
+    notifications.receive("done", for: "remote/p1")
+    notifications.receive("done", for: "local/p1")
+    notifications.advance(bySeconds: 0.055)
+    notifications.receive("blocked", for: "remote/p1")
+    #expect(notifications.posted == ["remote/p1 blocked"])
+
+    notifications.advance(bySeconds: 1)
+    #expect(notifications.posted == ["remote/p1 blocked", "local/p1 done"])
+    notifications.advance(bySeconds: 1)
+    #expect(notifications.posted.count == 2)
+  }
+
+  @MainActor
+  private final class Notifications {
+    private var elapsedSeconds: TimeInterval = 0
+    private var scheduled: [(deadlineSeconds: TimeInterval, timer: Timer)] = []
+    private lazy var delivery = NotificationDelivery { [unowned self] delaySeconds, fire in
+      let timer = Timer(timeInterval: delaySeconds, repeats: false) { _ in
+        MainActor.assumeIsolated { fire() }
+      }
+      scheduled.append((elapsedSeconds + delaySeconds, timer))
+      return timer
+    }
+    private(set) var posted: [String] = []
+
+    func receive(_ state: String, for id: String) {
+      delivery.apply(
+        id: id, state: state, remove: { _ in },
+        post: { [unowned self] in posted.append("\(id) \(state)") })
+    }
+
+    func advance(bySeconds seconds: TimeInterval) {
+      elapsedSeconds += seconds
+      for entry in scheduled where entry.deadlineSeconds <= elapsedSeconds {
+        entry.timer.fire()
+      }
+      scheduled.removeAll { $0.deadlineSeconds <= elapsedSeconds }
+    }
   }
 }
 

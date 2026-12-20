@@ -144,6 +144,37 @@ public enum MessageNotification {
   }
 }
 
+@MainActor
+final class NotificationDelivery {
+  typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> Timer
+
+  private let schedule: Schedule
+
+  init(schedule: @escaping Schedule = NotificationDelivery.scheduleOnMain) {
+    self.schedule = schedule
+  }
+
+  func apply(
+    id: String, state: String, remove: (String) -> Void, post: @escaping @MainActor () -> Void
+  ) {
+    if state.isEmpty {
+      remove(id)
+    } else {
+      post()
+    }
+  }
+
+  private static func scheduleOnMain(
+    _ delaySeconds: TimeInterval, _ fire: @escaping @MainActor () -> Void
+  ) -> Timer {
+    let timer = Timer(timeInterval: delaySeconds, repeats: false) { _ in
+      MainActor.assumeIsolated { fire() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    return timer
+  }
+}
+
 /// Posts the core's attention events as macOS notifications, and turns an activated one back
 /// into an ordinary focus request.
 ///
@@ -168,6 +199,7 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   /// Nil when this process has no bundle to be granted permission as. Held rather than asked
   /// for each time, because asking is what raises.
   private let center: UNUserNotificationCenter?
+  private let delivery = NotificationDelivery()
 
   override init() {
     center = Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
@@ -248,9 +280,12 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
       group.isEmpty
       ? PaneNotification.identifier(daemon: daemon, pane: pane)
       : MessageNotification.identifier(daemon: daemon, group: group)
-    guard !state.isEmpty else {
+    let remove: (String) -> Void = { id in
       center.removeDeliveredNotifications(withIdentifiers: [id])
       center.removePendingNotificationRequests(withIdentifiers: [id])
+    }
+    guard !state.isEmpty else {
+      delivery.apply(id: id, state: state, remove: remove, post: {})
       return
     }
 
@@ -280,26 +315,27 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
     content.sound = .default
 
-    // No trigger: posted now. A request with the same identifier replaces the one on screen,
-    // which is what a pane that asks twice should do.
     let why = group.isEmpty ? state : "message"
-    center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
-      guard let error else {
-        Task { @MainActor in
-          Core.shown(daemonID: daemon, paneID: pane, group: group, as: .notification, why: why)
+    delivery.apply(id: id, state: why, remove: remove) {
+      // A request with the same identifier replaces the one on screen.
+      center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+        guard let error else {
+          Task { @MainActor in
+            Core.shown(daemonID: daemon, paneID: pane, group: group, as: .notification, why: why)
+          }
+          return
         }
-        return
-      }
-      Task { @MainActor in
-        Core.warn(
-          "notifications.post.failed",
-          [
-            "pane": id,
-            "error": "\(error)",
-            "impact": "this one agent's request for you went unannounced; its row and its "
-              + "border still carry the state",
-            "check": "whether notifications are allowed for Zeno in System Settings",
-          ])
+        Task { @MainActor in
+          Core.warn(
+            "notifications.post.failed",
+            [
+              "pane": id,
+              "error": "\(error)",
+              "impact": "this one agent's request for you went unannounced; its row and its "
+                + "border still carry the state",
+              "check": "whether notifications are allowed for Zeno in System Settings",
+            ])
+        }
       }
     }
   }
