@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use zeno_lua::host::WakeState;
 use zeno_msg::{Activity, Holding, PaneClosed, Presence, Ringable};
 
 use super::Messages;
@@ -16,9 +17,7 @@ pub(super) struct Member {
     activity: Option<Activity>,
     covered_by: Option<String>,
     doorbell: Ringable,
-    waking: bool,
-    rung: bool,
-    unsent: bool,
+    wake: WakeState,
     held_reason: Option<String>,
     compaction: bool,
     zoomed_on: Option<String>,
@@ -46,9 +45,7 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
                 covered_by: seen.and_then(|seen| seen.covered_by.clone()),
                 doorbell: panes.doorbell(&holding.pane),
                 stopped: seen.and_then(|seen| seen.stopped.clone()),
-                waking: waking.pending,
-                rung: waking.rung,
-                unsent: waking.unsent,
+                wake: waking.state(),
                 held_reason: waking.held_reason(seen),
                 compaction: waking.compaction.is_some(),
                 zoomed_on: zoomed_on.map(str::to_string),
@@ -145,8 +142,8 @@ fn why(member: &Member, called: &BTreeMap<String, String>) -> String {
              next reads"
                 .to_string()
         }
-        _ if member.unsent => unsent(member, called),
-        _ if member.waking => held(member, called),
+        _ if member.wake == WakeState::Unsent => unsent(member, called),
+        _ if member.wake != WakeState::None => held(member, called),
         _ if member.holding.woken => {
             "it was rung, and has neither read it nor gone to work".to_string()
         }
@@ -160,19 +157,19 @@ fn why(member: &Member, called: &BTreeMap<String, String>) -> String {
 pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> String {
     let rings = member.stopped.is_none() && member.doorbell == Ringable::Rings;
     match member.activity {
-        Some(Activity::Working) if rings && member.unsent => {
+        Some(Activity::Working) if rings && member.wake == WakeState::Unsent => {
             format!("it is at work, and {}", unsent(member, called))
         }
         Some(Activity::Working) if rings && member.compaction && member.held_reason.is_some() => {
             format!("it is at work, and {}", held(member, called))
         }
-        Some(Activity::Working) if rings && member.waking => {
+        Some(Activity::Working) if rings && member.wake != WakeState::None => {
             "it is at work, and the post waits for it to be idle; one with --now reaches it at work"
                 .to_string()
         }
         Some(Activity::Working) if rings => "it was rung, and is at work".to_string(),
         Some(Activity::Idle | Activity::Waiting)
-            if rings && !member.unsent && !member.waking && !member.holding.woken =>
+            if rings && member.wake == WakeState::None && !member.holding.woken =>
         {
             "no wake for it is on its way; the next post rings it".to_string()
         }
@@ -212,7 +209,7 @@ pub(super) fn held_reason(held: &Held, size: Option<(u16, u16)>) -> String {
 fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
     let mut said = match &member.held_reason {
         Some(reason) => format!("a wake for it is held because {reason}"),
-        None if member.rung => {
+        None if member.wake == WakeState::Rung => {
             "a wake for it is typed into its prompt and not yet taken".to_string()
         }
         None => "a wake for it is waiting to be rung".to_string(),

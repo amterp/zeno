@@ -51,11 +51,11 @@ fn key_of(holding: &Holding) -> Key {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Waking {
     /// A wake for it is queued, rung and not yet taken, or handed to a command.
-    pub(super) pending: bool,
+    pending: bool,
     /// Of those, a ring typed into its prompt that it has not yet taken.
-    pub(super) rung: bool,
+    rung: bool,
     /// A ring for it the doorbell gave up on sits in its prompt, typed and not sent.
-    pub(super) unsent: bool,
+    unsent: bool,
     /// What held the doorbell's last look to ring its pane, if anything did.
     held: Option<Held>,
     pub(super) compaction: Option<&'static str>,
@@ -80,7 +80,7 @@ impl Waking {
         }
     }
 
-    fn state(&self) -> WakeState {
+    pub(super) fn state(&self) -> WakeState {
         if self.unsent {
             WakeState::Unsent
         } else if self.rung {
