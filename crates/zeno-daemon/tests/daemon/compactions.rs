@@ -1486,7 +1486,8 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
         encoded.push(b'\r');
         encoded
     };
-    let command = submitted(&format!("/compact {focus}"));
+    let mut command = b"/compact ".to_vec();
+    command.extend(submitted(&focus));
     let prompt = submitted(&follow_up);
     let agent = daemon.root().join("claude");
     zeno_harness::write_local_script(
@@ -1494,7 +1495,9 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
         &format!(
             "{}\nprintf '\\033[?2004hPROBE-STATE:IDLE\\r\\nPROBE-PROMPT> '\n\
              head -c {} > \"$HOME/focus.received\"\n\
-             printf '\\033[H\\033[2JPROBE-PROMPT> '\n\
+             printf '\\033[H\\033[2JPROBE-PROMPT> /compact [Pasted text #1]'\n\
+             head -c 1 > \"$HOME/compact-return.received\"\n\
+             printf '\\033[H\\033[2Jcompaction accepted\\r\\nPROBE-PROMPT> '\n\
              head -c {} > \"$HOME/follow-up.received\"\n\
              printf '\\033[H\\033[2JPROBE-PROMPT> [Pasted text #1 +2 lines]'\n\
              head -c 1 > \"$HOME/return.received\"\n\
@@ -1528,6 +1531,11 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
     };
     p1.daemon.advance(QUIET);
     assert_eq!(check("focus.received", &command), None, "compaction command bytes");
+    until_text(&mut p1.control, "p1", "/compact [Pasted text #1]");
+    p1.daemon.advance(SETTLE);
+    assert_eq!(check("compact-return.received", b"\r"), None, "Return for the slash command");
+    until_text(&mut p1.control, "p1", "compaction accepted");
+    p1.daemon.advance(SETTLE);
     p1.daemon.advance(SETTLE);
     p1.daemon.advance(QUIET);
     assert_eq!(check("follow-up.received", &prompt), None, "follow-up prompt bytes");
@@ -1539,6 +1547,77 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
     });
     p1.daemon.advance(SETTLE);
     assert_eq!(check("return.received", b"\r"), None, "only a second Return");
+}
+
+#[test]
+fn a_wholly_folded_compaction_gives_up_its_follow_up() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let focus = "x".repeat(1600);
+    let command_bytes = zeno_vt::encode_paste(&format!("/compact {focus}"), true).len() + 1;
+    let agent = daemon.root().join("claude");
+    zeno_harness::write_local_script(
+        &agent,
+        &format!(
+            "{}\nprintf '\\033[?2004hPROBE-STATE:IDLE\\r\\nPROBE-PROMPT> '\n\
+             head -c {command_bytes} >/dev/null\n\
+             printf '\\033[H\\033[2JPROBE-PROMPT> [Pasted text #1]'\n\
+             cat > \"$HOME/further-input\"",
+            zeno_harness::stty("raw -echo"),
+        ),
+    );
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!("exec {}", agent.display())),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    let mut log = following(&daemon);
+    let mut p1 = Pane { daemon, control };
+    let asked = p1.compact_then(Some(&focus), Some("carry on"));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.daemon.advance(QUIET);
+    until_text(&mut p1.control, "p1", "PROBE-PROMPT> [Pasted text #1]");
+    let settled = p1.daemon.advance(SETTLE);
+    assert_eq!(
+        log.count_logged(
+            settled,
+            &[
+                r#""event":"daemon.compact.given_up""#,
+                "folded the whole compaction command",
+                r#""follow_up_dropped":"true""#,
+            ],
+        ),
+        1,
+    );
+    p1.until_pending(&[]);
+    assert!(
+        std::fs::read(p1.daemon.root().join("home/further-input")).unwrap_or_default().is_empty()
+    );
+}
+
+#[test]
+fn an_oversized_canonical_compaction_never_reaches_the_prompt() {
+    let mut p1 = Pane::with_an_agent();
+    let mut log = following(&p1.daemon);
+    let asked = p1.compact_then(Some(&"x".repeat(8192)), Some("carry on"));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    let settled = p1.daemon.advance(QUIET);
+    assert_eq!(
+        log.count_logged(
+            settled,
+            &[
+                r#""event":"daemon.compact.given_up""#,
+                "canonical mode",
+                r#""follow_up_dropped":"true""#,
+            ],
+        ),
+        1,
+    );
+    p1.until_pending(&[]);
+    assert!(agent_heard_to_here(&p1.daemon, "p1").is_empty());
 }
 
 impl Pane {
