@@ -199,7 +199,11 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let daemon = Daemon::start_with_home(&|home| {
         std::fs::write(
             home.join(".zshrc"),
-            "echo 'profile startup marker'\nPS1='demo shell prompt> '\n",
+            concat!(
+                "echo 'profile startup marker'\n",
+                "PS1='demo shell prompt> '\n",
+                "printf '%s\\n' \"$ZENO_PANE\" >> \"$HOME/profile-panes\"\n",
+            ),
         )
         .unwrap();
     });
@@ -209,6 +213,9 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let agent = ready.targets.first().expect("the card is on the demo agent's row").pane_id.clone();
     let mut control = daemon.connect();
     let screen = until_text(&mut control, &agent, "demo-agent (offline");
+    let profile_panes = std::fs::read_to_string(daemon.root().join("home/profile-panes"))
+        .expect("the regular panes read the profile");
+    assert!(!profile_panes.lines().any(|pane| pane == agent), "{profile_panes}");
     assert!(!screen.contains("profile startup marker"), "{screen}");
     assert!(!screen.contains("demo shell prompt>"), "{screen}");
     wait_for_demo_state(&agent, program_status::State::Idle);
