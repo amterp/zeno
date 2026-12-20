@@ -15,18 +15,33 @@ use std::collections::HashSet;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
+use zeno_detect::Agent;
 
 use super::doorbell::Moving;
 use super::presence::{Panes, Seen};
+use super::prompt;
 use super::typist::{self, Dispatched, Line};
 use crate::clock::Moment;
 use crate::compaction::Step;
 use crate::session::Shared;
+use crate::writer::{COMPACT_PREFIX, Input};
 
 /// A compaction, or the prompt owed after it, typed and not yet seen taken, by pane.
 pub(crate) type Compacting = typist::Typing<Step>;
 
 struct Compaction;
+
+fn claude_focus<'a>(shared: &Shared, seen: &Seen, step: &Step, line: &'a str) -> Option<&'a str> {
+    let focus = line.strip_prefix(COMPACT_PREFIX).filter(|focus| !focus.is_empty())?;
+    if step.follow_up {
+        return None;
+    }
+    let claude = seen.agent == "claude"
+        || shared.detecting.manifests().is_some_and(|manifests| {
+            manifests.bases(&Agent::new(&seen.agent)).iter().any(|base| base.id() == "claude")
+        });
+    claude.then_some(focus)
+}
 
 impl Line for Compaction {
     type What = Step;
@@ -48,6 +63,39 @@ impl Line for Compaction {
 
     fn needs_bracketed_paste(step: &Step, text: &str) -> bool {
         step.follow_up && text.contains('\n')
+    }
+
+    fn input(
+        shared: &Shared,
+        pane: &str,
+        seen: &Seen,
+        step: &Step,
+        text: String,
+    ) -> Result<Input, String> {
+        crate::input::check_canonical_send(pane, &seen.io, &text)?;
+        if let Some(focus) = claude_focus(shared, seen, step, &text) {
+            // Claude Code can fold a long paste into one token before parsing slash commands.
+            return Ok(Input::CompactFocus(focus.to_string()));
+        }
+        Ok(typist::input_for::<Self>(step, text))
+    }
+
+    fn retry_folded(
+        shared: &Shared,
+        seen: &Seen,
+        step: &Step,
+        held: &str,
+        line: &str,
+    ) -> Result<bool, &'static str> {
+        let Some(focus) = claude_focus(shared, seen, step, line) else {
+            return Ok(prompt::is_folded(held, line));
+        };
+        if prompt::is_folded(held, line) {
+            return Err("Claude Code folded the whole compaction command into a paste placeholder");
+        }
+        Ok(held.strip_prefix(COMPACT_PREFIX).is_some_and(|held| {
+            held.starts_with("[Pasted text #") && prompt::is_folded(held, focus)
+        }))
     }
 
     fn wanted(seen: &Seen) -> Option<(Step, &str)> {

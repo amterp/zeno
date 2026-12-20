@@ -11,8 +11,8 @@
 //!
 //! It is taken once the prompt is empty again. One left unsent in the prompt, as Claude Code
 //! leaves what is typed while it starts, has Return pressed again while the prompt holds it and
-//! nothing else, or holds the placeholder a long paste is folded into ([`prompt::is_folded`]). Anything else gives it up, and it is not typed again until it is wanted afresh:
-//! retyping a line into a screen that would not take it once is how a loop starts.
+//! nothing else, or a paste placeholder that preserves what the harness needs to submit it.
+//! Anything else gives it up. Retyping a line into a screen that would not take it once can loop.
 
 use std::collections::{HashMap, HashSet};
 
@@ -60,6 +60,30 @@ pub(crate) trait Line {
 
     fn needs_bracketed_paste(_what: &Self::What, _text: &str) -> bool {
         false
+    }
+
+    fn input(
+        _shared: &Shared,
+        _pane: &str,
+        _seen: &Seen,
+        what: &Self::What,
+        text: String,
+    ) -> Result<Input, String>
+    where
+        Self: Sized,
+    {
+        Ok(input_for::<Self>(what, text))
+    }
+
+    /// Whether a folded placeholder in the composer still holds the line we meant to submit.
+    fn retry_folded(
+        _shared: &Shared,
+        _seen: &Seen,
+        _what: &Self::What,
+        held: &str,
+        line: &str,
+    ) -> Result<bool, &'static str> {
+        Ok(prompt::is_folded(held, line))
     }
 
     /// The line still to be typed into the pane's agent, if one is, and what it is for.
@@ -158,7 +182,13 @@ pub(crate) fn look<L: Line>(
                 }
             }
         }
-        let input = input_for::<L>(&what, prompt::as_typed(line));
+        let input = match L::input(shared, pane, seen, &what, prompt::as_typed(line)) {
+            Ok(input) => input,
+            Err(why) => {
+                L::given_up(shared, pane, &what, &why);
+                continue;
+            }
+        };
         if matches!(&input, Input::BracketedPrompt(_)) && !seen.io.bracketed_paste() {
             L::given_up(shared, pane, &what, "its prompt did not enable bracketed paste");
             continue;
@@ -291,7 +321,7 @@ fn second_looks<L: Line>(
 }
 
 /// What types `text` and its Return for a line of `what`'s.
-fn input_for<L: Line>(what: &L::What, text: String) -> Input {
+pub(super) fn input_for<L: Line>(what: &L::What, text: String) -> Input {
     if L::needs_bracketed_paste(what, &text) {
         Input::BracketedPrompt(text)
     } else if L::chore(what) {
@@ -352,9 +382,19 @@ fn second_look<L: Line>(
             pending("its prompt did not redraw after typing")
         }
         AtPrompt::Empty { .. } => Second::Taken,
-        AtPrompt::Holds(held)
-            if prompt::is_only(&held, &typed.line) || prompt::is_folded(&held, &typed.line) =>
-        {
+        AtPrompt::Holds(held) => {
+            if !prompt::is_only(&held, &typed.line) {
+                match L::retry_folded(shared, seen, &typed.what, &held, &typed.line) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return Second::Ended(format!(
+                            "its prompt holds more than the {}",
+                            L::NOUN
+                        ));
+                    }
+                    Err(why) => return Second::Ended(why.to_string()),
+                }
+            }
             if typed.presses >= doorbell::PRESSES {
                 return Second::Ended("Return was pressed for it as often as it may be".into());
             }
@@ -369,7 +409,6 @@ fn second_look<L: Line>(
             typed.output_seq = output_seq;
             Second::Pressed
         }
-        AtPrompt::Holds(_) => Second::Ended(format!("its prompt holds more than the {}", L::NOUN)),
         // Its screen at work while its state is not yet: an agent's idle report outranks its
         // screen until the screen has said otherwise for a moment longer than this look waits.
         AtPrompt::Not(Unseen::AtWork, _)

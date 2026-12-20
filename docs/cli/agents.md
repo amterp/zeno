@@ -426,10 +426,10 @@ bracketed paste followed by Return. The agent must enable bracketed paste to rec
 prompt. Both fields refuse other control characters.
 
 A later compaction replaces a prompt still waiting along with the compaction, and a
-compaction the daemon gives up typing, because something was typed into the pane after it or a
-dialog opened over it, takes its prompt with it. A compaction still waiting, and its prompt, go when
-the agent leaves its pane, a restart included: neither is typed into the agent that comes next,
-even one resuming the same session.
+compaction the daemon gives up typing takes its prompt with it. This can happen if a dialog opens,
+the line exceeds the terminal's canonical input limit, or Claude Code folds the whole command into
+a paste placeholder. The daemon log gives the reason and says whether it dropped the prompt.
+A restart or other departure of the agent also drops a queued compaction and its prompt.
 
 A message for the agent waits for both. Once the compaction has been typed, and while one waits at
 an agent at rest, a wake for a message - an urgent one included - is held until the prompt to

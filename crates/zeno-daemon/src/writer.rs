@@ -46,6 +46,8 @@ const DISCRETE_MULTIPLIER: f64 = 3.0;
 /// A cell's height when no surface has said, so a precise scroll still moves by rows.
 const FALLBACK_CELL: f64 = 16.0;
 
+pub(crate) const COMPACT_PREFIX: &str = "/compact ";
+
 /// Something for a pane's program to read.
 #[derive(Debug)]
 pub(crate) enum Input {
@@ -95,6 +97,8 @@ pub(crate) enum Input {
         text: String,
         enter: bool,
     },
+    /// A Claude Code slash command with only its focus inside the bracketed paste.
+    CompactFocus(String),
     RestartLine {
         text: String,
         written: Option<SyncSender<RestartWrite>>,
@@ -153,6 +157,7 @@ impl Input {
                 | Input::BracketedPrompt(_)
                 | Input::TakeBack { .. }
                 | Input::Chore { .. }
+                | Input::CompactFocus(_)
                 | Input::RestartLine { .. }
         )
     }
@@ -161,7 +166,9 @@ impl Input {
     fn typed_by(&self) -> Option<TypedBy> {
         match self {
             _ if self.is_pointer() => None,
-            Input::Chore { .. } | Input::RestartLine { .. } => Some(TypedBy::Chore),
+            Input::Chore { .. } | Input::CompactFocus(_) | Input::RestartLine { .. } => {
+                Some(TypedBy::Chore)
+            }
             Input::Ring { .. }
             | Input::RingReturn { .. }
             | Input::BracketedPrompt(_)
@@ -917,6 +924,11 @@ impl Writer {
             }
             Input::BracketedPrompt(_) if !modes.bracketed_paste => Vec::new(),
             Input::BracketedPrompt(text) => self.text_and_return(&mut encoding, text, true),
+            Input::CompactFocus(focus) => {
+                let mut bytes = COMPACT_PREFIX.as_bytes().to_vec();
+                bytes.extend(self.text_and_return(&mut encoding, focus, true));
+                bytes
+            }
             Input::Send { text, enter, .. }
             | Input::Ring { text, enter }
             | Input::Chore { text, enter } => self.text_and_return(&mut encoding, text, enter),
