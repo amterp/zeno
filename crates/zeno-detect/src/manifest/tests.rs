@@ -458,17 +458,24 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                         !title.starts_with(char::is_whitespace) && title.ends_with(" ─")
                     })
             });
-            // The manifest also recognizes a standalone warning after Codex's status footer.
-            let has_standalone_warning =
-                drawn.lines().rev().find(|row| !row.trim().is_empty()).is_some_and(|row| {
-                    row.trim_start().starts_with('⚠') && row.ends_with("f2 to view")
+            // The manifest recognizes a gap between the Codex shortcuts hint and a warning.
+            let mut footer = drawn.lines().rev().map(str::trim).skip_while(|row| row.is_empty());
+            let has_warning_after_hint = footer
+                .next()
+                .is_some_and(|row| row.starts_with('⚠') && row.ends_with("f2 to view"))
+                && footer.next() == Some("")
+                && footer.find(|row| !row.is_empty()).is_some_and(|row| {
+                    matches!(
+                        row,
+                        "← for agents" | "← for agents · ? for shortcuts" | "? for shortcuts"
+                    )
                 });
             let mut screen = Screen::new(screen(drawn), &manifest.regions);
             for (defined, legacy) in *names {
                 if (*agent == "claude"
                     && (has_indented_rule || has_clipped_title)
                     && *defined != "after_composer_border")
-                    || (*agent == "codex" && *defined == "composer" && has_standalone_warning)
+                    || (*agent == "codex" && *defined == "composer" && has_warning_after_hint)
                 {
                     continue;
                 }

@@ -44,6 +44,30 @@
       }
     },
     {
+      "name": "codex 0.179.0: typing a draft hides the shortcuts hint at 56 columns",
+      "why": "In a recorded stock Codex screen, the warning stays next to the wrapped status line when typing hides the shortcuts hint. The workspace path is replaced.",
+      "given": {
+        "agent": "codex",
+        "screen": "› first draft line\n\n  dummy default · /tmp/project/\n  demo\n                               ⚠ 1 warning · f2 to view\n"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "first draft line"
+      }
+    },
+    {
+      "name": "codex 0.179.0: a warning without a hint leaves pasted status rows in the draft",
+      "why": "When the warning is the whole footer, the blank above it belongs to the composer boundary. The clock and meter above it are part of a pasted draft that starts with a blank line.",
+      "given": {
+        "agent": "codex",
+        "screen": "›\n\n  [01:02:03] /tmp/pasted\n\n   | pasted | ░░░░░░░░░░ 0%\n\n  ⚠ 1 warning · f2 to view\n"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "[01:02:03] /tmp/pasted | pasted | ░░░░░░░░░░ 0%"
+      }
+    },
+    {
       "name": "claude 2.1.353 fullscreen: the stock mode footer leaves the composer empty",
       "why": "The built-in mode hint can replace the customized status line.",
       "given": {
