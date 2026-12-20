@@ -458,11 +458,17 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                         !title.starts_with(char::is_whitespace) && title.ends_with(" ─")
                     })
             });
+            // The manifest also recognizes a standalone warning after Codex's status footer.
+            let has_standalone_warning =
+                drawn.lines().rev().find(|row| !row.trim().is_empty()).is_some_and(|row| {
+                    row.trim_start().starts_with('⚠') && row.ends_with("f2 to view")
+                });
             let mut screen = Screen::new(screen(drawn), &manifest.regions);
             for (defined, legacy) in *names {
-                if *agent == "claude"
+                if (*agent == "claude"
                     && (has_indented_rule || has_clipped_title)
-                    && *defined != "after_composer_border"
+                    && *defined != "after_composer_border")
+                    || (*agent == "codex" && *defined == "composer" && has_standalone_warning)
                 {
                     continue;
                 }

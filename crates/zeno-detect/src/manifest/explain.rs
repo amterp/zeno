@@ -21,6 +21,8 @@ pub struct Explanation {
     pub prompt: Option<Prompt>,
     /// What the prompt holds, when the screen is the agent at work with its prompt showing.
     pub prompt_at_work: Option<Prompt>,
+    /// The 1-based viewport rows that contribute draft text to the prompt.
+    pub draft_rows: Vec<usize>,
     /// Every rule, in the manifest's order.
     pub rules: Vec<RuleReading>,
     /// Which of [`Explanation::rules`] decided the verdict, by position: two rules can share an
@@ -89,15 +91,10 @@ impl Manifest {
                 regions.push(RegionText { name: name.to_string(), text });
             }
         }
-        Explanation {
-            detection,
-            pass,
-            prompt: self.prompt(input, typed),
-            prompt_at_work: self.prompt_at_work(input, typed),
-            rules,
-            decided,
-            regions,
-        }
+        let mut draft_rows = Vec::new();
+        let prompt = self.idle_prompt(input, typed, Some(&mut draft_rows));
+        let prompt_at_work = self.working_prompt(input, typed, false, Some(&mut draft_rows));
+        Explanation { detection, pass, prompt, prompt_at_work, draft_rows, rules, decided, regions }
     }
 }
 

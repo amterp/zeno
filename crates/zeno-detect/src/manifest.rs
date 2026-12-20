@@ -475,9 +475,18 @@ impl Manifest {
     /// rule is decided and its region found on the screen as drawn, since what frames a prompt
     /// may be drawn faint too; only the prompt's own text is read from `typed`.
     pub fn prompt(&self, input: Input<'_>, typed: &str) -> Option<Prompt> {
+        self.idle_prompt(input, typed, None)
+    }
+
+    fn idle_prompt(
+        &self,
+        input: Input<'_>,
+        typed: &str,
+        draft_rows: Option<&mut Vec<usize>>,
+    ) -> Option<Prompt> {
         let mut screen = Screen::new(input, &self.regions);
         let rule = self.decide(&mut screen, true).filter(|rule| rule.state == State::Idle)?;
-        read_prompt(rule, &mut screen, typed)
+        read_prompt(rule, &mut screen, typed, draft_rows)
     }
 
     /// The rows above the prompt of an agent idle at it, which hold its last turn: the prompt and
@@ -503,11 +512,11 @@ impl Manifest {
     /// or a viewer from being read as the prompt: a title says what the agent is doing, never
     /// what a keystroke would land in, so a title rule outranking them must not decide here.
     pub fn prompt_at_work(&self, input: Input<'_>, typed: &str) -> Option<Prompt> {
-        self.working_prompt(input, typed, false)
+        self.working_prompt(input, typed, false, None)
     }
 
     pub fn prompt_while_compacting(&self, input: Input<'_>, typed: &str) -> Option<Prompt> {
-        self.working_prompt(input, typed, true)
+        self.working_prompt(input, typed, true, None)
     }
 
     fn working_prompt(
@@ -515,6 +524,7 @@ impl Manifest {
         input: Input<'_>,
         typed: &str,
         compaction_queue: bool,
+        draft_rows: Option<&mut Vec<usize>>,
     ) -> Option<Prompt> {
         let mut screen = Screen::new(input, &self.regions);
         self.decide(&mut screen, true).filter(|rule| rule.state == State::Working)?;
@@ -530,7 +540,7 @@ impl Manifest {
         } else {
             rule
         };
-        read_prompt(rule, &mut screen, typed)
+        read_prompt(rule, &mut screen, typed, draft_rows)
     }
 
     /// The rule that decides: every rule is evaluated, and the highest priority that matches
@@ -578,7 +588,12 @@ fn prompt_region<'a>(rule: &Rule, screen: &mut Screen<'a, '_>) -> Option<(usize,
 
 /// What the prompt holds, on a screen `rule` decides: read from the line its marker is found
 /// on, in its prompt region, to the region's end.
-fn read_prompt(rule: &Rule, screen: &mut Screen<'_, '_>, typed: &str) -> Option<Prompt> {
+fn read_prompt(
+    rule: &Rule,
+    screen: &mut Screen<'_, '_>,
+    typed: &str,
+    draft_rows: Option<&mut Vec<usize>>,
+) -> Option<Prompt> {
     let marker = rule.prompt.as_ref()?;
     let (start, region) = prompt_region(rule, screen)?;
     let screen = screen.text();
@@ -604,7 +619,15 @@ fn read_prompt(rule: &Rule, screen: &mut Screen<'_, '_>, typed: &str) -> Option<
     let joined = held.iter().flat_map(|line| line.split_whitespace()).collect::<Vec<_>>().join(" ");
     let placeholder =
         rule.prompt_placeholder.as_ref().is_some_and(|placeholder| placeholder.is_match(&joined));
-    Some(if joined.is_empty() || placeholder { Prompt::Empty } else { Prompt::Holds(joined) })
+    if joined.is_empty() || placeholder {
+        return Some(Prompt::Empty);
+    }
+    if let Some(rows) = draft_rows {
+        rows.extend(held.iter().enumerate().filter_map(|(offset, line)| {
+            (!line.trim().is_empty()).then_some(first + at + offset + 1)
+        }));
+    }
+    Some(Prompt::Holds(joined))
 }
 
 impl Gate {

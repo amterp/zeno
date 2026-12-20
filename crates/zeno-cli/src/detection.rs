@@ -645,6 +645,10 @@ fn as_text(report: &Report<'_>, explanation: Option<&Explanation>) -> String {
             }
         },
     );
+    if !explanation.draft_rows.is_empty() {
+        let rows = explanation.draft_rows.iter().map(usize::to_string).collect::<Vec<_>>();
+        field("draft rows", rows.join(", "));
+    }
     rules_and_regions(&mut lines, explanation);
     lines.join("\n")
 }

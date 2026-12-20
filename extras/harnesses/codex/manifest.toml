@@ -1,7 +1,7 @@
 id = "codex"
-version = "2026.12.17.1"
+version = "2026.12.20.1"
 min_engine_version = 21
-updated_at = "2026-12-17T00:00:00Z"
+updated_at = "2026-12-20T00:00:00Z"
 
 # Stop runs before Codex accepts commands again; its working spinner covers the remaining hooks.
 defer_idle_while_working = true
@@ -27,10 +27,26 @@ reject_after = '^[•■✗✓]'
 # The MCP status line can have blank rows of its own. A composer separator below a
 # meter puts that meter in the draft, above the actual footer. Codex may clip the row
 # before it reaches the meter, leaving the separator and the truncated model name.
+# A standalone warning can have a separator above it too. When it follows the
+# shortcuts hint, stop checking for composer separators at the hint.
+[[rows]]
+id = "standalone_warning"
+regex = '^[ \t]+⚠[ \t]+[0-9]+[ \t]+warnings?[ \t]+·[ \t]+f2 to view[ \t]*$'
+start = { row = "current_prompt", offset = 1 }
+reject_after = '\S'
+
+[[rows]]
+id = "shortcuts_before_warning"
+regex = '^[ \t]+(?:← for agents(?:[ \t]+·[ \t]+\? for shortcuts)?|\? for shortcuts)[ \t]*$'
+start = { row = "current_prompt", offset = 1 }
+end = { row = "standalone_warning" }
+reject_after = '\S'
+
 [[rows]]
 id = "screen_bottom"
 regex = '\S'
 start = { row = "current_prompt", offset = 1 }
+end = { row = "shortcuts_before_warning", offset = 1, if_missing = "bottom" }
 
 [[rows]]
 id = "status_line_detail"
