@@ -148,7 +148,9 @@ public enum MessageNotification {
 final class NotificationDelivery {
   typealias Schedule = @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Timer
 
+  private static let doneSettleSeconds: TimeInterval = 0.4
   private let schedule: Schedule
+  private var pending: [String: Timer] = [:]
 
   init(schedule: @escaping Schedule = NotificationDelivery.scheduleOnMain) {
     self.schedule = schedule
@@ -157,9 +159,18 @@ final class NotificationDelivery {
   func apply(
     id: String, state: String, remove: (String) -> Void, post: @escaping @MainActor () -> Void
   ) {
-    if state.isEmpty {
+    pending.removeValue(forKey: id)?.invalidate()
+    switch state {
+    case "":
       remove(id)
-    } else {
+    case "done":
+      remove(id)
+      // A harness can report idle just before it starts a queued prompt.
+      pending[id] = schedule(Self.doneSettleSeconds) { [weak self] in
+        self?.pending.removeValue(forKey: id)
+        post()
+      }
+    default:
       post()
     }
   }

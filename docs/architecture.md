@@ -879,6 +879,8 @@ from it.
 
 **A pane with the keyboard in the focused window raises nothing.** The window reports a finish there as seen.
 A blocked or stuck pane that is visible in the focused window already shows its state in its border.
+On macOS, the shell waits 400 ms before posting a completion notification. If the agent starts a queued
+prompt or the pane stops asking during that interval, the shell cancels the post and its sound.
 
 **Notifying and seen-ness are two sets, deliberately.** Seen-ness decides what a pane *is* and is not a person's to
 configure, beyond marking one unread; the unread set decides what Zeno does about it and is. A muted window still paints `done` on its
