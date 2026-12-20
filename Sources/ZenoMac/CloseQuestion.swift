@@ -18,10 +18,13 @@ struct CloseQuestion: Equatable {
 
   static func pane(_ pane: Roster.Pane?) -> CloseQuestion? {
     guard let pane, !pane.agent.isEmpty else { return nil }
+    let recovery =
+      pane.resumesAs.isEmpty
+      ? "Reopen Closed Pane can bring back the pane as a shell."
+      : "Reopen Closed Pane can resume the session."
     return CloseQuestion(
       heading: "Close \(pane.label)?",
-      body: "Ends the agent running in it, interrupting whatever it is doing. Reopen Pane brings "
-        + "it back in its session.",
+      body: "Closing this pane ends the agent and interrupts its work. " + recovery,
       confirm: "Close Pane")
   }
 

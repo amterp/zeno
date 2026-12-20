@@ -1818,8 +1818,6 @@ extension ZenoWindow {
     ask(CloseQuestion.pane(namedPane(pane)), then: closeIt)
   }
 
-  /// Asks `question`, if there is one, and otherwise just does it. Return confirms: closing is
-  /// cheap to take back, since Reopen Pane brings the pane back in its session.
   private func ask(_ question: CloseQuestion?, then act: @escaping () -> Void) {
     guard let question else { return act() }
     ConfirmSheet.ask(
@@ -2315,8 +2313,8 @@ extension ZenoWindow {
     ConfirmSheet.ask(
       on: window, question: "Restart the agent in \(row.label)?",
       body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
-        + "same pane with the command below. What it was typed while it was not reading is "
-        + "thrown away.",
+        + "same pane with the command below. Anything typed while the agent was not reading "
+        + "is discarded.",
       confirm: "Restart Agent", preview: row.resumesAs, then: restart)
   }
 
