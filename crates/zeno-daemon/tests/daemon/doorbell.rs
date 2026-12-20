@@ -2431,9 +2431,15 @@ done
 
     std::fs::write(home.join("paint-wake"), "").unwrap();
     agent.until_shows(wake.trim_end());
-    let after = agent.pass(ANSWER, 2);
-    assert_eq!(agent.logged(after, &[r#""event":"msg.ring.left_return_queued""#]), 1);
+    let sent = r#""event":"msg.ring.left_return_queued""#;
+    let after = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(after, &[sent]), 1);
     assert_eq!(agent.until_rung(1), [wake.trim_end()]);
+    until_some("the composer to clear the wake it received", || {
+        (!screen_text(&mut agent.control, "p1").contains(wake.trim_end())).then_some(())
+    });
+    let settled = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(settled, &[sent]), 1);
 }
 
 #[test]
