@@ -15,20 +15,20 @@ use zeno::proto::{
     Banner, CenteredFloat, CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays,
     OpenWindow, OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation,
     OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayTargetRole,
-    OverlayVisibility, OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReplyToBanner,
-    Request, Response, RunAction, SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus,
-    event, markdown_block, omni_bar_item, overlay_response, program_status, request, response,
-    set_floating_pane,
+    OverlayVisibility, OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReadWindow,
+    ReplyToBanner, Request, Response, RunAction, SearchOmniBar, SetFloatingPane, SetWindowFrame,
+    SplitPane, Startup, Window, WindowFocus, WindowFrame, WindowRect, event, markdown_block,
+    omni_bar_item, overlay_response, program_status, request, response, set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
 use zeno_harness::requests::until_text;
-use zeno_harness::{Daemon, PATIENCE, until};
+use zeno_harness::{Control, Daemon, PATIENCE, until};
 
 use crate::workspace::{answer, in_window, quiet_session, until_open_window, until_workspace};
 
 #[test]
-fn the_tour_is_available_when_the_default_config_file_is_absent() {
+fn the_tour_runs_from_absent_config_through_skip_replay_and_cleanup() {
     let turn = quiet_session();
     let daemon = Daemon::start_built();
     let home = PathBuf::from(std::env::var_os("ZENO_HOME").expect("the test has a scratch home"));
@@ -55,6 +55,7 @@ fn the_tour_is_available_when_the_default_config_file_is_absent() {
     }))));
     assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
     bring_forward("window-1");
+    // Help and first-run Setup use this same search to check whether Start Zeno Tour is available.
     let search = || {
         answer(&in_window(
             "window-1",
@@ -73,8 +74,22 @@ fn the_tour_is_available_when_the_default_config_file_is_absent() {
         },
         || format!("{:?}", search()),
     );
-    assert_ok(&run_in("window-1", "tour.start"));
-    until_some("the shell to be asked for the practice window", asked_to_open);
+    assert!(!config.exists());
+
+    let (practice, pane) = start_practice(&daemon);
+    let tab = until_some("the practice tab to appear", || tab_in(&practice));
+    let mut control = daemon.connect();
+    let (width_points, height_points) = report_narrow_frame(&practice, &mut control);
+    let (agent, canvas) = reach_replayed_canvas(&practice, &pane);
+    verify_canvas_room(&practice, &canvas, width_points, height_points);
+    let banner = keep_default_ttl(&practice, &canvas, &agent, &mut control);
+    let outstanding = finish_with_an_unanswered_question(&practice, &banner);
+    close_finished_practice(&practice, &tab, &mut control);
+    until(
+        "the unanswered practice question to remain in Needs You after closing its window",
+        || practice_question_count(&outstanding.group) == 1,
+        || format!("{:?}", read_window("window-1").asking),
+    );
     assert!(!config.exists());
 }
 
@@ -94,21 +109,243 @@ impl Drop for SocketLink {
     }
 }
 
+fn report_narrow_frame(window: &str, control: &mut Control) -> (f64, f64) {
+    let frame = WindowRect { x: 0.0, y: 0.0, width: 960.0, height: 600.0 };
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(frame), full_screen: false }),
+            top_left: Some(frame),
+            by_system: true,
+            ..SetWindowFrame::default()
+        }),
+    )));
+    let workspace = until_workspace(control, "the 960 × 600 practice window", |workspace| {
+        workspace.windows.iter().any(|entry| {
+            entry.window_id == window
+                && entry.presentation.as_ref().and_then(|p| p.frame.as_ref()).is_some_and(|r| {
+                    (r.width_points - frame.width).abs() < 0.5
+                        && (r.height_points - frame.height).abs() < 0.5
+                })
+        })
+    });
+    let practice = workspace.windows.iter().find(|entry| entry.window_id == window).unwrap();
+    let presentation = practice.presentation.as_ref().unwrap();
+    assert!(presentation.sidebar, "first use starts with the sidebar");
+    assert_eq!(workspace.windows.iter().filter(|entry| entry.open).count(), 2);
+    (frame.width - presentation.sidebar_width_points, frame.height)
+}
+
+fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged) {
+    advance(window, "Welcome to Zeno", "begin");
+    let split = until_cards(window, |cards| has(cards, "1/10  Split your workspace"));
+    show(window, &split);
+    let split_right = |focused| {
+        request::Payload::SplitPane(SplitPane {
+            side: "right".into(),
+            take_focus: focused,
+            ..SplitPane::default()
+        })
+    };
+    let made = gesture(window, "practice-split", split_right(true));
+    let Some(response::Payload::Made(second)) = made.payload else { panic!("{made:?}") };
+    let focus = until_cards(window, |cards| has(cards, "2/10  Find panes in the sidebar"));
+    let extra = gesture(window, "extra-split", split_right(false));
+    let Some(response::Payload::Made(extra)) = extra.payload else { panic!("{extra:?}") };
+    assert_ne!(extra.pane_id, second.pane_id);
+    show(window, &focus);
+    assert_ok(&gesture(
+        window,
+        "practice-focus",
+        request::Payload::PressNumberedChord(PressNumberedChord { press: 1 }),
+    ));
+    let zoom = until_cards(window, |cards| has(cards, "3/10  Zoom one pane"));
+    show(window, &zoom);
+    let generation = card(&zoom, "3/10  Zoom one pane").generation;
+    zoom_gesture(window, "practice-zoom");
+    let unzoom = until_cards(window, |cards| {
+        cards
+            .iter()
+            .any(|card| title(card) == "3/10  Zoom one pane" && card.generation != generation)
+    });
+    show(window, &unzoom);
+    assert_ok(&press(window, &unzoom, card(&unzoom, "3/10  Zoom one pane"), "skip"));
+    let floating = until_cards(window, |cards| has(cards, "4/10  Omni bar and floating panes"));
+    zoom_gesture(window, "practice-unzoom");
+    show(window, &floating);
+    float_practice_pane(window, first);
+
+    let ready = until_ready(window, "5/10  Watch agents at a glance");
+    let agent = ready.targets.first().unwrap().pane_id.clone();
+    assert_ne!(agent, first);
+    until(
+        "the tour to put the first pane back in the splits",
+        || {
+            let current = read_window(window);
+            current.places.iter().any(|place| place.pane_id == first)
+                && current.view.is_some_and(|view| view.floating.is_empty())
+        },
+        || format!("{:?}", read_window(window).view),
+    );
+    let replay = card(&ready, "5/10  Watch agents at a glance");
+    wait_for_demo_state(&agent, program_status::State::Done);
+    let before_replay = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len();
+    show(window, &ready);
+    assert_ok(&press(window, &ready, replay, "replay"));
+    wait_for_demo_state_after(&agent, program_status::State::Working, before_replay);
+    advance(window, "5/10  Watch agents at a glance", "continue");
+    advance(window, "6/10  Helpers and agent messaging", "continue");
+    let canvas = until_ready(window, "7/10  Interactive canvases");
+    assert!(read_window(window).places.iter().any(|place| place.pane_id == extra.pane_id));
+    (agent, canvas)
+}
+
+fn verify_canvas_room(
+    window: &str,
+    canvas: &OverlaysChanged,
+    width_points: f64,
+    height_points: f64,
+) {
+    let canvas_id = &canvas.targets.first().expect("the card is on the canvas header").pane_id;
+    let place = until_some("the canvas to appear in the practice layout", || {
+        read_window(window).places.into_iter().find(|place| place.pane_id == *canvas_id)
+    });
+    let body = OverlayRect {
+        x_pt: f64::from(place.x) * width_points,
+        y_pt: f64::from(place.y) * height_points + 28.0,
+        width_pt: f64::from(place.width) * width_points,
+        height_pt: f64::from(place.height) * height_points - 28.0,
+    };
+    assert!(body.width_pt >= 223.0, "the recovered canvas is too narrow: {body:?}");
+    let bounds =
+        OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: width_points, height_pt: height_points };
+    let layout = lay_out_in(window, canvas, None, bounds, body);
+    let guide = layout.placements.first().expect("the canvas guide was placed");
+    let rect = guide.rect.as_ref().expect("the guide has a body");
+    assert!(
+        rect.x_pt + rect.width_pt <= body.x_pt
+            || body.x_pt + body.width_pt <= rect.x_pt
+            || rect.y_pt + rect.height_pt <= body.y_pt
+            || body.y_pt + body.height_pt <= rect.y_pt,
+        "the guide {rect:?} covers the canvas controls in {body:?}"
+    );
+}
+
+fn keep_default_ttl(
+    window: &str,
+    canvas: &OverlaysChanged,
+    agent: &str,
+    control: &mut Control,
+) -> Banner {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::RunAction(RunAction {
+            action: "tour.canvas_reply".into(),
+            args_json: r#"{ "ttl_hours": 24 }"#.into(),
+            pane: canvas.targets.first().unwrap().pane_id.clone(),
+            daemon_id: "local".into(),
+            ..RunAction::default()
+        }),
+    )));
+    let _ = until_text(control, agent, "Keep token TTL at 24h?");
+    let banner = until_some("the 24-hour question in a native banner", || keep_ttl_banner(0));
+    assert!(banner.replyable, "{banner:?}");
+    assert!(body_mentions(&banner.body, "Keep token TTL at 24h?"), "{banner:?}");
+    until(
+        "the question to appear in Needs You",
+        || practice_question_count(&banner.group) == 1,
+        || format!("{:?}", read_window(window).asking),
+    );
+    let step = until_cards(window, |cards| has(cards, "8/10  Answer from anywhere"));
+    show(window, &step);
+    choose_first_banner_answer(window, &banner);
+    until_text(control, agent, "TTL stays at 24h");
+    until(
+        "Needs You to clear the answered question",
+        || practice_question_count(&banner.group) == 0,
+        || format!("{:?}", read_window(window).asking),
+    );
+    banner
+}
+
+fn finish_with_an_unanswered_question(window: &str, answered: &Banner) -> Banner {
+    advance(window, "9/10  Built to be programmable", "back");
+    let pending = until_some("the second 24-hour question", || keep_ttl_banner(answered.seq));
+    advance(window, "8/10  Answer from anywhere", "skip");
+    advance(window, "9/10  Built to be programmable", "next");
+    advance(window, "10/10  Try a live tweak (optional)", "skip_finish");
+    let finish = until_cards(window, |cards| has(cards, "You are ready to go"));
+    let content = card(&finish, "You are ready to go").content.as_ref().unwrap();
+    assert!(body_mentions(&content.body, "Needs You"));
+    assert!(content.actions.iter().any(|action| action.label == "Close practice window"));
+    assert_eq!(practice_question_count(&pending.group), 1);
+    pending
+}
+
+fn close_finished_practice(window: &str, tab: &str, control: &mut Control) {
+    advance(window, "You are ready to go", "close_window");
+    until(
+        "the shell to be asked to close the practice window",
+        || {
+            events().iter().any(|event| {
+                event.window == window
+                    && matches!(event.payload, Some(event::Payload::ShutWindow(_)))
+            })
+        },
+        String::new,
+    );
+    assert_ok(&answer(&in_window(window, request::Payload::CloseWindow(CloseWindow {}))));
+    let workspace =
+        until_workspace(control, "the closed practice window to release its tab", |workspace| {
+            workspace.windows.iter().all(|entry| {
+                (entry.window_id != window || !entry.open)
+                    && entry.tabs.iter().all(|entry| entry.id != tab)
+            })
+        });
+    let open: Vec<_> = workspace
+        .windows
+        .iter()
+        .filter(|entry| entry.open)
+        .map(|entry| entry.window_id.as_str())
+        .collect();
+    assert_eq!(open, ["window-1"]);
+}
+
+fn read_window(window: &str) -> Window {
+    match answer(&in_window(window, request::Payload::ReadWindow(ReadWindow::default()))).payload {
+        Some(response::Payload::Window(window)) => window,
+        other => panic!("reading the window answered {other:?}"),
+    }
+}
+
+fn practice_question_count(group: &str) -> usize {
+    read_window("window-1").asking.iter().filter(|entry| entry.group == group).count()
+}
+
+fn body_mentions(body: &[zeno::proto::MarkdownBlock], text: &str) -> bool {
+    body.iter().any(|block| {
+        matches!(&block.kind, Some(markdown_block::Kind::Paragraph(p))
+        if p.runs.iter().any(|run| run.text.contains(text)))
+    })
+}
+
+fn keep_ttl_banner(after_seq: u64) -> Option<Banner> {
+    events().into_iter().rev().find_map(|event| match event.payload {
+        Some(event::Payload::BannersChanged(changed)) => changed
+            .shown
+            .into_iter()
+            .find(|banner| banner.seq > after_seq && banner.answers == ["Keep 24h", "Ask later"]),
+        _ => None,
+    })
+}
+
 #[test]
 fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
     open_first_window(&daemon);
 
-    let started = run_in("window-1", "tour.start");
-    assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
-    let practice = until_some("the shell to be asked for the practice window", asked_to_open);
-    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
-        state_path: arrangement(&daemon, &practice),
-        ..OpenWindow::default()
-    }))));
-    let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
-    bring_forward(&practice);
+    let (practice, pane) = start_practice(&daemon);
 
     let welcome = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
     show(&practice, &welcome);
@@ -155,13 +392,7 @@ fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     assert_eq!(keyboard_in(&practice).as_deref(), Some(pane.as_str()));
     show(&practice, &zoom);
 
-    let toggle = || {
-        request::Payload::RunAction(RunAction {
-            action: "core.zoom".into(),
-            ..RunAction::default()
-        })
-    };
-    assert_ok(&gesture(&practice, "i3", toggle()));
+    zoom_gesture(&practice, "i3");
     let generation = card(&zoom, "3/10  Zoom one pane").generation;
     let unzoom = until_cards(&practice, |cards| {
         cards
@@ -169,7 +400,7 @@ fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
             .any(|card| title(card) == "3/10  Zoom one pane" && card.generation != generation)
     });
     show(&practice, &unzoom);
-    assert_ok(&gesture(&practice, "i4", toggle()));
+    zoom_gesture(&practice, "i4");
     until_cards(&practice, |cards| has(cards, "4/10  Omni bar and floating panes"));
 
     // Closing the practice window pauses the tour, which lets its card go: Toggle Tour Spotlight
@@ -298,7 +529,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         shown(&placed) && placed.placements.iter().any(|item| item.id == message),
         "{placed:?}"
     );
-    approve_from_banner(&practice, banner);
+    choose_first_banner_answer(&practice, &banner);
     until_text(&mut control, &agent, "TTL set to 10h");
     let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
     show(&practice, &programmable);
@@ -311,7 +542,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     until_cards(&practice, <[OverlayCardView]>::is_empty);
 }
 
-fn approve_from_banner(window: &str, banner: Banner) {
+fn choose_first_banner_answer(window: &str, banner: &Banner) {
     assert_ok(&answer(&in_window(
         window,
         request::Payload::PickBannerAnswer(PickBannerAnswer {
@@ -324,8 +555,8 @@ fn approve_from_banner(window: &str, banner: Banner) {
     assert_ok(&answer(&in_window(
         window,
         request::Payload::ReplyToBanner(ReplyToBanner {
-            daemon_id: banner.daemon_id,
-            group: banner.group,
+            daemon_id: banner.daemon_id.clone(),
+            group: banner.group.clone(),
             seq: banner.seq,
             body: String::new(),
         }),
@@ -333,15 +564,7 @@ fn approve_from_banner(window: &str, banner: Banner) {
 }
 
 fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysChanged) {
-    let started = run_in("window-1", "tour.start");
-    assert!(matches!(started.payload, Some(response::Payload::Ok(_))), "{started:?}");
-    let practice = until_some("the shell to be asked for the practice window", asked_to_open);
-    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
-        state_path: arrangement(daemon, &practice),
-        ..OpenWindow::default()
-    }))));
-    let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
-    bring_forward(&practice);
+    let (practice, pane) = start_practice(daemon);
 
     let mut shown = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
     let mut pressing = "Welcome to Zeno".to_string();
@@ -359,31 +582,34 @@ fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysCh
         button = "skip";
     }
     show(&practice, &shown);
-    assert_ok(&gesture(
-        &practice,
-        "float",
-        request::Payload::SetFloatingPane(SetFloatingPane {
-            pane_id: pane,
-            daemon_id: "local".into(),
-            change: Some(set_floating_pane::Change::Float(CenteredFloat {})),
-            ..Default::default()
-        }),
-    ));
+    float_practice_pane(&practice, &pane);
 
-    let ready = until_cards(&practice, |cards| {
-        cards.iter().any(|card| {
-            title(card) == "5/10  Watch agents at a glance"
-                && card.content.as_ref().is_some_and(|content| content.status.is_empty())
-        })
-    });
+    let ready = until_ready(&practice, "5/10  Watch agents at a glance");
     (practice, ready)
 }
 
+fn float_practice_pane(window: &str, pane: &str) {
+    assert_ok(&gesture(
+        window,
+        "float",
+        request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: pane.into(),
+            daemon_id: "local".into(),
+            change: Some(set_floating_pane::Change::Float(CenteredFloat {})),
+            ..SetFloatingPane::default()
+        }),
+    ));
+}
+
 fn wait_for_demo_state(agent: &str, expected: program_status::State) {
+    wait_for_demo_state_after(agent, expected, 0);
+}
+
+fn wait_for_demo_state_after(agent: &str, expected: program_status::State, after: usize) {
     until(
         &format!("the demo agent to display {}", expected.as_str_name()),
         || {
-            events().iter().any(|event| {
+            events().iter().skip(after).any(|event| {
                 matches!(&event.payload, Some(event::Payload::PaneStateChanged(state))
                 if state.pane_id == agent
                     && state.program_status.as_ref().is_some_and(|status| {
@@ -416,6 +642,18 @@ fn events() -> Vec<Event> {
 
 fn arrangement(daemon: &Daemon, window: &str) -> String {
     daemon.root().join(format!("windows/{window}.toml")).to_string_lossy().into_owned()
+}
+
+fn start_practice(daemon: &Daemon) -> (String, String) {
+    assert_ok(&run_in("window-1", "tour.start"));
+    let practice = until_some("the shell to be asked for the practice window", asked_to_open);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(daemon, &practice),
+        ..OpenWindow::default()
+    }))));
+    let pane = until_some("the practice window to show a pane", || keyboard_in(&practice));
+    bring_forward(&practice);
+    (practice, pane)
 }
 
 /// `window-1` on the daemon's first tab, once the daemon holds it, has taken the app's plugin
@@ -531,6 +769,21 @@ fn until_cards(window: &str, holds: impl Fn(&[OverlayCardView]) -> bool) -> Over
     last_changed(window).expect("checked above")
 }
 
+fn until_ready(window: &str, wanted: &str) -> OverlaysChanged {
+    until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == wanted
+                && card.content.as_ref().is_some_and(|content| content.status.is_empty())
+        })
+    })
+}
+
+fn advance(window: &str, step: &str, button: &str) {
+    let changed = until_cards(window, |cards| has(cards, step));
+    show(window, &changed);
+    assert_ok(&press(window, &changed, card(&changed, step), button));
+}
+
 fn title(card: &OverlayCardView) -> &str {
     card.content.as_ref().map_or("", |content| content.title.as_str())
 }
@@ -558,26 +811,41 @@ fn show(window: &str, changed: &OverlaysChanged) {
 }
 
 fn lay_out(window: &str, changed: &OverlaysChanged, message: Option<&str>) -> OverlayLayout {
+    lay_out_in(
+        window,
+        changed,
+        message,
+        OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 },
+        OverlayRect { x_pt: 600.0, y_pt: 24.0, width_pt: 400.0, height_pt: 776.0 },
+    )
+}
+
+fn lay_out_in(
+    window: &str,
+    changed: &OverlaysChanged,
+    message: Option<&str>,
+    safe_rect: OverlayRect,
+    body: OverlayRect,
+) -> OverlayLayout {
     let mut asked = LayoutOverlays {
         revision: changed.revision,
         layout_epoch: 1,
-        safe_rect: Some(OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 1000.0, height_pt: 800.0 }),
+        safe_rect: Some(safe_rect),
         targets: changed
             .targets
             .iter()
             .map(|target| {
                 let header = target.role() == OverlayTargetRole::PaneHeader;
-                let (x_pt, width_pt) = if header { (600.0, 400.0) } else { (0.0, 500.0) };
+                let visible_rect = if header {
+                    OverlayRect { y_pt: body.y_pt - 24.0, height_pt: 24.0, ..body }
+                } else {
+                    OverlayRect { x_pt: 0.0, y_pt: 0.0, width_pt: 500.0, height_pt: 24.0 }
+                };
                 OverlayTargetGeometry {
                     id: target.id.clone(),
                     visibility: OverlayVisibility::Visible.into(),
-                    visible_rect: Some(OverlayRect { x_pt, y_pt: 0.0, width_pt, height_pt: 24.0 }),
-                    pane_body_rect: header.then_some(OverlayRect {
-                        x_pt,
-                        y_pt: 24.0,
-                        width_pt,
-                        height_pt: 776.0,
-                    }),
+                    visible_rect: Some(visible_rect),
+                    pane_body_rect: header.then_some(body),
                 }
             })
             .collect(),
@@ -646,4 +914,15 @@ fn gesture(window: &str, invocation: &str, payload: request::Payload) -> Respons
     asked.invocation =
         Some(HumanInvocation { id: invocation.into(), input: HumanInput::Keyboard.into() });
     answer(&asked)
+}
+
+fn zoom_gesture(window: &str, invocation: &str) {
+    assert_ok(&gesture(
+        window,
+        invocation,
+        request::Payload::RunAction(RunAction {
+            action: "core.zoom".into(),
+            ..RunAction::default()
+        }),
+    ));
 }
