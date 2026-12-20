@@ -569,6 +569,15 @@ fn sent_text(text: String, bracketed_paste: bool) -> Vec<u8> {
     }
 }
 
+fn restart_line(text: String, bracketed_paste: bool) -> Vec<u8> {
+    // Readline may already have read bytes that the terminal flush cannot remove.
+    // End of line and kill line go outside the command's bracketed paste.
+    let mut bytes = b"\x05\x15".to_vec();
+    bytes.extend(sent_text(text, bracketed_paste));
+    bytes.push(b'\r');
+    bytes
+}
+
 impl Writer {
     pub(crate) fn new(
         pane: String,
@@ -933,14 +942,7 @@ impl Writer {
             | Input::Ring { text, enter }
             | Input::Chore { text, enter } => self.text_and_return(&mut encoding, text, enter),
             Input::RingReturn { .. } => self.enter(&mut encoding),
-            Input::RestartLine { text, .. } => {
-                // Readline may already have read bytes that the terminal flush cannot remove.
-                // End of line and kill line go outside the command's bracketed paste.
-                let mut bytes = b"\x05\x15".to_vec();
-                bytes.extend(sent_text(text, modes.bracketed_paste));
-                bytes.push(b'\r');
-                bytes
-            }
+            Input::RestartLine { text, .. } => restart_line(text, modes.bracketed_paste),
             Input::TakeBack { chars, .. } => {
                 let backspace = self.pressed(&mut encoding, &KeyEvent::press(Key::Backspace));
                 backspace.repeat(chars)
