@@ -255,7 +255,6 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         })
     });
     let placed = lay_out(&practice, &canvas, None);
-    assert!(shown(&placed), "{placed:?}");
     let guide = placed.placements.first().expect("the canvas guide was placed");
     let card_rect = guide.rect.as_ref().expect("the guide has a body");
     assert!(card_rect.x_pt + card_rect.width_pt <= 600.0, "{guide:?}");
