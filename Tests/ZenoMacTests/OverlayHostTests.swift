@@ -854,6 +854,24 @@ struct OverlayGeometryTests {
     #expect(OverlayGeometry.rect(geometry.visibleRect).height == 100)
   }
 
+  @Test("a pane header reports its visible anchor separately from the pane body")
+  func headerAndBody() {
+    let header = FlippedView(frame: CGRect(x: 200, y: 0, width: 200, height: 24))
+    let body = FlippedView(frame: CGRect(x: 200, y: 24, width: 200, height: 276))
+    root.addSubview(header)
+    root.addSubview(body)
+    let geometry = OverlayGeometry.geometry(
+      id: "header", of: .view(header, paneBody: body), in: root)
+    #expect(geometry.visibility == .visible)
+    #expect(OverlayGeometry.rect(geometry.visibleRect) == header.frame)
+    #expect(OverlayGeometry.rect(geometry.paneBodyRect) == body.frame)
+
+    let covered = OverlayGeometry.geometry(
+      id: "header", of: .view(header, paneBody: body), in: root, covers: [header.frame])
+    #expect(covered.visibility == .covered)
+    #expect(!covered.hasPaneBodyRect)
+  }
+
   @Test("a cover over all of a target makes it covered, and over part leaves the largest strip")
   func covered() {
     let view = FlippedView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))

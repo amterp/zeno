@@ -2702,11 +2702,13 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     switch target.role {
     case .paneHeader, .paneBody, .pane:
       guard let chrome = tabView.chrome(for: pane) else { return (.absent(absence(of: pane)), []) }
-      let view = target.role == .paneHeader ? chrome.header : chrome.content.view
+      let isHeader = target.role == .paneHeader
+      let body = chrome.content.view
+      let view = isHeader ? chrome.header : body
       // A zoomed-away tile and a header too small to draw are both still there, folded.
       guard !view.isHiddenOrHasHiddenAncestor, view.bounds.width > 0, view.bounds.height > 0
       else { return (.absent(.folded), []) }
-      return (.view(view), covers(over: pane, in: root))
+      return (.view(view, paneBody: isHeader ? body : nil), covers(over: pane, in: root))
     case .sidebarRow:
       guard split.sidebarVisible else { return (.absent(.hidden), []) }
       guard let row = sidebar.overlayRow(pane: pane) else {

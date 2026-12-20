@@ -14,10 +14,10 @@ use prost::Message;
 use zeno::proto::{
     Banner, CenteredFloat, CloseWindow, Event, HumanInput, HumanInvocation, LayoutOverlays,
     OpenWindow, OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation,
-    OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayVisibility,
-    OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReplyToBanner, Request, Response,
-    RunAction, SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus, event,
-    markdown_block, omni_bar_item, overlay_response, program_status, request, response,
+    OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayTargetRole,
+    OverlayVisibility, OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReplyToBanner,
+    Request, Response, RunAction, SearchOmniBar, SetFloatingPane, SplitPane, Startup, WindowFocus,
+    event, markdown_block, omni_bar_item, overlay_response, program_status, request, response,
     set_floating_pane,
 };
 use zeno::testing::assert_ok;
@@ -254,6 +254,12 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
                 && card.content.as_ref().is_some_and(|content| content.status.is_empty())
         })
     });
+    let placed = lay_out(&practice, &canvas, None);
+    assert!(shown(&placed), "{placed:?}");
+    let guide = placed.placements.first().expect("the canvas guide was placed");
+    let card_rect = guide.rect.as_ref().expect("the guide has a body");
+    assert!(card_rect.x_pt + card_rect.width_pt <= 600.0, "{guide:?}");
+    assert_eq!(guide.arrow_tip.as_ref().expect("the arrow points to the header").x_pt, 600.0);
     let canvas = canvas.targets.first().expect("the card is on the canvas header").pane_id.clone();
     assert_ok(&answer(&in_window(
         &practice,
@@ -559,15 +565,20 @@ fn lay_out(window: &str, changed: &OverlaysChanged, message: Option<&str>) -> Ov
         targets: changed
             .targets
             .iter()
-            .map(|target| OverlayTargetGeometry {
-                id: target.id.clone(),
-                visibility: OverlayVisibility::Visible.into(),
-                visible_rect: Some(OverlayRect {
-                    x_pt: 0.0,
-                    y_pt: 0.0,
-                    width_pt: 500.0,
-                    height_pt: 24.0,
-                }),
+            .map(|target| {
+                let header = target.role() == OverlayTargetRole::PaneHeader;
+                let (x_pt, width_pt) = if header { (600.0, 400.0) } else { (0.0, 500.0) };
+                OverlayTargetGeometry {
+                    id: target.id.clone(),
+                    visibility: OverlayVisibility::Visible.into(),
+                    visible_rect: Some(OverlayRect { x_pt, y_pt: 0.0, width_pt, height_pt: 24.0 }),
+                    pane_body_rect: header.then_some(OverlayRect {
+                        x_pt,
+                        y_pt: 24.0,
+                        width_pt,
+                        height_pt: 776.0,
+                    }),
+                }
             })
             .collect(),
         measured: changed

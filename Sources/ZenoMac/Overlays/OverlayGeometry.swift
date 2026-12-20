@@ -11,7 +11,7 @@ enum OverlayGeometry {
   enum Place {
     /// Drawn by `view`, and only `rect` of it, in the view's own coordinates, when set: a sidebar
     /// row is a slice of its table, a match the cell under the pointer.
-    case view(NSView, rect: CGRect? = nil)
+    case view(NSView, rect: CGRect? = nil, paneBody: NSView? = nil)
     /// Already measured in the root's coordinates, such as the window's safe area.
     case rect(CGRect)
     /// Not drawn, and why: never a last-known rect.
@@ -27,6 +27,7 @@ enum OverlayGeometry {
     geometry.id = id
     let full: CGRect
     let clipped: CGRect?
+    var paneBodyRect: CGRect?
     switch place {
     case .absent(let because):
       geometry.visibility = because
@@ -34,7 +35,7 @@ enum OverlayGeometry {
     case .rect(let rect):
       full = rect.standardized
       clipped = full.intersection(root.bounds).nonEmpty
-    case .view(let view, let part):
+    case .view(let view, let part, let paneBody):
       // The root is the overlay layer, a sibling of what it points at, so sharing its window is
       // what makes the two comparable.
       guard view.window != nil, view.window === root.window, !view.isHiddenOrHasHiddenAncestor
@@ -47,6 +48,11 @@ enum OverlayGeometry {
       clipped =
         root.convert(local.intersection(view.visibleRect), from: view).standardized
         .intersection(root.bounds).nonEmpty
+      if let paneBody, !paneBody.isHiddenOrHasHiddenAncestor {
+        paneBodyRect =
+          root.convert(paneBody.visibleRect, from: paneBody).standardized
+          .intersection(root.bounds).nonEmpty
+      }
     }
     guard let clipped else {
       geometry.visibility = .hidden
@@ -58,6 +64,7 @@ enum OverlayGeometry {
     }
     geometry.visibility = nearlyEqual(shown, full) ? .visible : .clipped
     geometry.visibleRect = wire(shown)
+    if let paneBodyRect { geometry.paneBodyRect = wire(paneBodyRect) }
     return geometry
   }
 

@@ -89,6 +89,12 @@ impl Rect {
             .then(|| Rect::new(x, y, right - x, bottom - y))
     }
 
+    fn union(&self, other: &Rect) -> Rect {
+        let x = self.x_pt.min(other.x_pt);
+        let y = self.y_pt.min(other.y_pt);
+        Rect::new(x, y, self.right().max(other.right()) - x, self.bottom().max(other.bottom()) - y)
+    }
+
     /// Whether `other` lies wholly inside.
     pub fn contains(&self, other: &Rect) -> bool {
         other.x_pt >= self.x_pt - EPSILON
@@ -681,36 +687,18 @@ impl<'a> Pass<'a> {
             return CardPlacement::suspended(&card.id, Visibility::Hidden);
         };
         let safe = self.geometry.safe_rect;
-        let candidates = self.attachments(&target, size, gap_pt, layer);
-        let chosen = if asked == Side::Auto {
-            best(&candidates, last)
-        } else if let Some(found) = candidates.iter().find(|candidate| candidate.side == asked) {
-            Some(*found)
+        let (chosen, detached) = if asked == Side::Auto {
+            self.auto_attach(card, target, size, gap_pt, layer, last)
         } else {
-            let opposite = opposite(asked);
-            candidates
-                .iter()
-                .find(|candidate| candidate.side == opposite)
+            let candidates = self.attachments(&target, size, gap_pt, layer);
+            let chosen = [asked, opposite(asked)]
+                .into_iter()
+                .find_map(|side| candidates.iter().find(|candidate| candidate.side == side))
                 .copied()
-                .or_else(|| best(&candidates, last))
+                .or_else(|| best(&candidates, last));
+            (chosen, false)
         };
-        let detached = if chosen.is_none()
-            && asked == Side::Auto
-            && card.target == Role::WindowChrome.name()
-        {
-            let around_sheets: Vec<_> = self
-                .geometry
-                .reserved
-                .iter()
-                .filter(|reserved| reserved.layer == Layer::Sheet)
-                .flat_map(|reserved| self.attachments(&reserved.rect, size, gap_pt, layer))
-                .filter(|candidate| !candidate.rect.overlaps(&target))
-                .collect();
-            best(&around_sheets, None)
-        } else {
-            None
-        };
-        let Some(Attachment { side: taken_side, rect, clamped, .. }) = chosen.or(detached) else {
+        let Some(Attachment { side: taken_side, rect, clamped, .. }) = chosen else {
             let mut placement = CardPlacement::suspended(&card.id, Visibility::Covered);
             placement.ring = None;
             return placement;
@@ -727,7 +715,7 @@ impl<'a> Pass<'a> {
         self.take(rect, layer);
         let fallback = if asked != Side::Auto && taken_side != asked {
             Fallback::Flipped
-        } else if clamped || detached.is_some() {
+        } else if clamped || detached {
             Fallback::Clamped
         } else {
             Fallback::None
@@ -736,12 +724,57 @@ impl<'a> Pass<'a> {
             id: card.id.clone(),
             presentation: Presentation::Shown,
             rect: Some(rect),
-            arrow_tip: chosen.map(|_| arrow_tip(&target, &rect, taken_side)),
-            side: chosen.map(|_| taken_side),
+            arrow_tip: (!detached).then(|| arrow_tip(&target, &rect, taken_side)),
+            side: (!detached).then_some(taken_side),
             fallback,
             ring,
             suspended_because: None,
         }
+    }
+
+    fn auto_attach(
+        &self,
+        card: &CardRequest,
+        target: Rect,
+        size: Size,
+        gap_pt: f64,
+        layer: Layer,
+        last: Option<Side>,
+    ) -> (Option<Attachment>, bool) {
+        let candidates = self.attachments(&target, size, gap_pt, layer);
+        let usual = best(&candidates, last);
+        if let Some(body) = self
+            .geometry
+            .targets
+            .iter()
+            .find(|target| target.id == card.target)
+            .and_then(|target| target.pane_body_rect)
+        {
+            let beside_header: Vec<_> = candidates
+                .into_iter()
+                .filter(|candidate| !candidate.rect.overlaps(&body))
+                .collect();
+            if let Some(clear) = best(&beside_header, last) {
+                return (Some(clear), false);
+            }
+            // The card can sit past the pane's far edge without drawing an arrow across it.
+            if let Some(clear) =
+                best(&self.attachments(&target.union(&body), size, gap_pt, layer), None)
+            {
+                return (Some(clear), true);
+            }
+        } else if usual.is_none() && card.target == Role::WindowChrome.name() {
+            let around_sheets: Vec<_> = self
+                .geometry
+                .reserved
+                .iter()
+                .filter(|reserved| reserved.layer == Layer::Sheet)
+                .flat_map(|reserved| self.attachments(&reserved.rect, size, gap_pt, layer))
+                .filter(|candidate| !candidate.rect.overlaps(&target))
+                .collect();
+            return (best(&around_sheets, None), true);
+        }
+        (usual, false)
     }
 
     fn attachments(&self, target: &Rect, size: Size, gap_pt: f64, layer: Layer) -> Vec<Attachment> {

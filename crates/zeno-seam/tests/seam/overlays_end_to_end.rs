@@ -379,6 +379,7 @@ fn lay_out(changed: &OverlaysChanged) -> OverlayLayout {
                     width_pt: 200.0,
                     height_pt: 24.0,
                 }),
+                pane_body_rect: None,
             })
             .collect(),
         measured: changed
