@@ -6,26 +6,33 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgQm655",
       "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797706999002
+    },
+    {
+      "id": "c_3Kwf7UTr9",
+      "body": "Landed on main (36860dcb9). Omni bar reports its visible panel rect as reserved sheet space so auto window.chrome overlay cards move beside or below it and the picker trims rows when narrow; verified in full ./dev gate. Check Cmd+P during tour step 4.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797804663089
     }
   ],
   "created_at_millis": 1797706998752,
   "creator": "Alexander Terp",
   "description": "During Zeno Tour step 4/10 (`Omni bar and floating panes`, `at = window.chrome`), pressing `Cmd+P` opens the omni bar directly on top of the tour overlay card, covering its body text right when the user needs to read which command to pick (`Float Pane`).\n\nFix: keep `window.chrome` overlay cards readable while the omni bar is open (for example, dodge the omni bar's rect in overlay placement or anchor step 4 off to a clear edge/side).\n\nWhere: `plugins/tour/init.lua` and overlay placement (`crates/zeno-core/src/overlay/`, `Sources/ZenoMac/Overlays/`).\nRaised from tooling feedback a_3JaPEODan (2026-12-19).",
   "id": "a_3KHgQ8S6L",
-  "position": "Zo",
+  "position": "Yur",
   "provenance": "agent-approved",
   "title": "Omni bar covers window.chrome overlay card during tour step 4",
   "type": "bug",
-  "updated_at_millis": 1797800893535,
+  "updated_at_millis": 1797804664137,
   "history": [
     {"field":"column","value":"next","at":1797706998752},
-    {"field":"column","value":"in-progress","at":1797800893535}
+    {"field":"column","value":"in-progress","at":1797800893535},
+    {"field":"column","value":"review","at":1797804664137}
   ]
 }
