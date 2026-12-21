@@ -4,8 +4,10 @@
 Nothing here sends a signal other than 0.
 """
 
+import os
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -131,6 +133,19 @@ def test_on_this_mac_a_keeper_in_no_sandbox_chooses_nothing():
         for sleeper in sleepers:
             sleeper.kill()
             sleeper.wait()
+
+
+def test_a_process_that_has_exited_is_gone_before_its_parent_reaps_it():
+    machine = Machine()
+    exited = subprocess.Popen(["/usr/bin/true"])
+    try:
+        until = time.monotonic() + 10
+        while machine.process(exited.pid) and time.monotonic() < until:
+            time.sleep(0.01)
+        os.kill(exited.pid, 0)  # Still there to be reaped, or this raises.
+        assert machine.may_signal(exited.pid) == GONE
+    finally:
+        exited.wait()
 
 
 def main():

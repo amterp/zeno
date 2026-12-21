@@ -1,0 +1,55 @@
+; What a process in a QA box may reach. Every process it starts inherits this, and none can lift it.
+; The last rule that matches wins, except that a rule for `file-read-data` beats any for `file-read*`.
+(version 1)
+(allow default)
+
+; Files: write in the box alone, and read nothing of the person's.
+(deny file-write*)
+(deny file-read* (subpath "/Users") (subpath (param "REAL_HOME")) (subpath "/Volumes")
+  (subpath "/private/tmp") (subpath "/private/var/folders"))
+(allow file-read-metadata (path-ancestors (param "BOX")) (path-ancestors (param "TOOLS")) (path-ancestors (param "PYTHON")))
+(allow file-read* (subpath (param "TOOLS")) (subpath (param "PYTHON")))
+(allow file-read* file-write* (subpath (param "BOX")))
+(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")
+  (subpath "/dev/fd") (literal "/dev/stdout") (literal "/dev/stderr"))
+
+; Terminals: only those opened in the box. The person's own are writable by any process of theirs.
+(allow pseudo-tty)
+(deny file-read* file-write* file-ioctl (regex #"^/dev/ttys[0-9]+$"))
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx")
+  (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))
+
+; Network: this Mac's own ports and the box's own sockets.
+(deny network*)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow network* (subpath (param "BOX")))
+(allow network-outbound (literal "/private/var/run/syslog"))
+
+; Other processes. "same-sandbox" is this one launch and what it started, not every box.
+(deny signal)
+(allow signal (target same-sandbox))
+
+; Asking a process outside the box to act for this one.
+(deny appleevent-send)
+(deny lsopen)
+(deny job-creation)
+(deny mach-lookup
+  (global-name "com.apple.audio.audiohald")
+  (global-name "com.apple.pasteboard.1")
+  (global-name "com.apple.speech.synthesis.console")
+  (global-name "com.apple.usernoted.client"))
+(deny process-exec
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/afplay")
+  (literal "/usr/bin/automator")
+  (literal "/usr/bin/caffeinate")
+  (literal "/usr/bin/open")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/pbcopy")
+  (literal "/usr/bin/pbpaste")
+  (literal "/usr/bin/say")
+  (literal "/usr/bin/security")
+  (literal "/usr/bin/shortcuts")
+  (literal "/usr/bin/ssh")
+  (literal "/usr/sbin/screencapture"))

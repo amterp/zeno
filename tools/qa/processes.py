@@ -31,6 +31,10 @@ class Process:
     uid: int
     name: str = ""
 
+    def fields(self):
+        """For JSON; `Process(*fields)` is the process again."""
+        return [self.pid, self.started_us, self.uid, self.name]
+
 
 class Machine:
     """This Mac's processes. Asking never changes one: the only signal sent here is 0."""
@@ -75,4 +79,5 @@ class Machine:
             os.kill(pid, 0)
         except OSError as error:
             return GONE if error.errno == errno.ESRCH else REFUSED
-        return ALLOWED
+        # macOS lets anyone signal a process that has exited and waits to be reaped, sandbox or not.
+        return ALLOWED if self.process(pid) else GONE
