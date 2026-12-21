@@ -158,6 +158,45 @@ struct TabViewTests {
     #expect(layout.convert(floating.header.bounds, from: floating.header).minX >= drag.frame.maxX)
   }
 
+  @Test("macOS moves the window by no point of a pane, and by the blank top of an empty window")
+  @MainActor
+  func thePaneAreaBlocksTheTitleBarsOwnDrag() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+      backing: .buffered, defer: true)
+    WindowLook(dark: true, background: .black).apply(to: window)
+    let layout = WindowLayout(frame: .zero)
+    window.contentView = layout
+    let (view, _, store) = tabViewAndStore()
+    layout.attach(sidebar: SidebarView(frame: .zero), strip: view)
+    show(
+      view,
+      contents(.split(axis: .columns, ratio: 0.5, first: leaf("left"), second: leaf("right"))),
+      in: store)
+
+    for sidebarShown in [true, false] {
+      layout.sidebarShown = sidebarShown
+      window.contentView?.superview?.layoutSubtreeIfNeeded()
+      layout.layoutSubtreeIfNeeded()
+      let blocked = try titleBarDragBlockers(in: layout)
+      for pane in ["left", "right"] {
+        let chrome = try #require(view.chrome(for: local(pane)))
+        let area = layout.convert(chrome.bounds, from: chrome)
+        #expect(blocked.contains { $0.contains(area) }, "\(pane), sidebar shown: \(sidebarShown)")
+      }
+      let header = try #require(view.chrome(for: local("right"))).header
+      let point = layout.convert(NSPoint(x: 14, y: 12), from: header)
+      #expect(layout.hitTest(layout.convert(point, to: layout.superview)) === header)
+    }
+
+    show(view, WindowContents(tab: nil, tree: nil, keyboard: nil, floating: []), in: store)
+    layout.layoutSubtreeIfNeeded()
+    #expect(tiledChromes(in: view).isEmpty)
+    let blankTop = CGRect(x: view.frame.midX, y: 0, width: 100, height: 32)
+    #expect(try !titleBarDragBlockers(in: layout).contains { $0.intersects(blankTop) })
+  }
+
   @Test("pane header clearance survives push split and close animations with sidebar hidden")
   @MainActor
   func windowControlsSurvivePushAnimations() throws {
@@ -1123,4 +1162,19 @@ struct TabFrameSourceTests {
     #expect(try #require(view.chrome(for: local("c"))).header.isTopRow)
     #expect(try !#require(view.chrome(for: local("a"))).header.isTopRow)
   }
+}
+
+/// Where AppKit keeps the title bar from dragging the window, in `root`'s coordinates: it asks
+/// each view under a transparent title bar for this rectangle, and nothing public answers it.
+@MainActor
+private func titleBarDragBlockers(in root: NSView) throws -> [CGRect] {
+  let selector = NSSelectorFromString("_opaqueRectForWindowMoveWhenInTitlebar")
+  typealias Answer = @convention(c) (NSView, Selector) -> NSRect
+  try #require(root.responds(to: selector), "this macOS asks its views some other way")
+  func blockers(_ view: NSView) -> [CGRect] {
+    let answer = unsafeBitCast(view.method(for: selector), to: Answer.self)
+    let rect = answer(view, selector)
+    return (rect.isEmpty ? [] : [root.convert(rect, from: view)]) + view.subviews.flatMap(blockers)
+  }
+  return blockers(root)
 }
