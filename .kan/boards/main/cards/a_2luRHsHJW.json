@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3LWYV2X8b",
@@ -18,21 +18,28 @@
       "body": "2026-12-21: both permissions work in a pane that was open before the change, with nothing restarted (macOS 27.2.1, Zeno 0.38.1-dev). Two causes. Screen Recording is judged as Zeno.app only when the outer bundle's name ends in .app, so the copy an older installer left as Zeno.app.0.35.0 was judged as the helper; renaming it Zeno-0.35.0.app fixed open panes. Accessibility is always judged as the helper, so the switch to turn on is Zeno Daemon, not Zeno. The first capture also raised macOS's own prompt for direct screen and system-audio access, charged to Zeno Daemon, which was allowed. The lasting fix, a daemon always taking its own app at a handoff, is being built.",
       "author": "Alexander Terp",
       "created_at_millis": 1797891518611
+    },
+    {
+      "id": "c_3LYEy6gJ3",
+      "body": "2026-12-21: landed on main. A daemon that takes over after an update now always restarts itself as its own app, so a renamed or moved old copy no longer decides what new panes may do. Accessibility still has to be turned on for Zeno Daemon (a_3LX3ZMgBo would end that). Built by Claude opus high, reviewed by Codex sol xhigh: six P2 findings, four fixed, two declined (a pane whose app disappears only after a first handoff gets no banner; an inherited app macOS does not name). ./dev --changed: Swift, lint and build green; two doorbell tests with cards of their own (a_3JJvDky96, a_3L0LrFHzn) failed at load 70 and passed 4 of 4 at load 21. To check after installing: open a new pane, run screencapture -x /tmp/zeno-check.png, and see that it shows other apps' windows.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797894222466
     }
   ],
   "created_at_millis": 1792627647245,
   "creator": "Alexander Terp",
   "description": "From tooling feedback, 2026-10-21, on the Mac. An agent in a pane needed to screenshot another app's window. The person granted Screen Recording to Zeno.app, and `screencapture -x` in the pane still failed with \"could not create image from display\". Pane shells descend from `Zeno.app/Contents/Library/ZenoSessions.app/Contents/MacOS/zeno-daemon`, whose parent is launchd, so macOS judges the request against ZenoSessions.app. System Settings does not list that app, and its + file picker cannot select it, since it sits inside Zeno.app's bundle. `osascript` fails the same way for Accessibility (\"not allowed assistive access\").\n\na_2izzcnNeP (an agent cannot screenshot its own window) met this from the other side, and cites docs/observations/macos-26.4.1.md sections 8 and 9 as saying pane requests are judged against Zeno.app's grant. This sighting says otherwise for Screen Recording. Whether a grant to ZenoSessions.app applies before the daemon restarts is not established either.\n\nMeasure which bundle each permission is charged to on the current macOS, then make the grant reachable: have the daemon request the permission itself, so ZenoSessions.app appears in System Settings, or document in `zeno docs limits` which bundle to grant and when the grant takes effect.",
   "id": "a_2luRHsHJW",
-  "position": "Zz",
+  "position": "Yuf",
   "related": [
     "a_2izzcnNeP"
   ],
   "title": "A pane cannot use the Screen Recording or Accessibility grant given to Zeno.app",
   "type": "bug",
-  "updated_at_millis": 1797891518611,
+  "updated_at_millis": 1797894222466,
   "history": [
     {"field":"column","value":"backlog-hi","at":1792627647245},
-    {"field":"column","value":"in-progress","at":1797891006490}
+    {"field":"column","value":"in-progress","at":1797891006490},
+    {"field":"column","value":"review","at":1797894222160}
   ]
 }

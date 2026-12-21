@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "dragging-a-top-pane",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1797894003500,
+  "creator": "Alexander Terp",
+  "description": "Two faults at the top edge of the window, from the owner's recordings of 2026-12-21 (0.38.1-dev). Dragging a top-row pane by its label (keycaps, callsign, title) moves the whole window while the pane drag starts too. Double-clicking the empty part of a top header does not zoom the window.\n\nCause of the first, measured with AppKit's own drag region on a window never shown: the header lies under the transparent title bar, where macOS drags the window from any point no control covers. A plain view never blocks it, even with mouseDownCanMoveWindow false; an NSControl does. The dividers and the first 8 points below a header are in that strip too.\n\nDefect fix the owner asked for.",
+  "id": "a_3LY9GcVTl",
+  "position": "a4",
+  "provenance": "approved",
+  "title": "Dragging a top pane's label moves the window, and double-clicking a header does nothing",
+  "type": "bug",
+  "updated_at_millis": 1797894003500,
+  "history": [
+    {"field":"column","value":"in-progress","at":1797894003500}
+  ]
+}
