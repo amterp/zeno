@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgeCRkg",
@@ -19,20 +19,27 @@
       "body": "2026-12-19: owner approved - clear done only on the keyboard-focused pane so Cmd+Shift+A steps through each finished split one by one.",
       "author": "Alexander Terp",
       "created_at_millis": 1797707431936
+    },
+    {
+      "id": "c_3L0LgaMo8",
+      "body": "Landed on main (60a3b4b5e). Cmd+Shift+A clears done only on the keyboard-focused pane so it steps through finished splits one by one, while visible unfocused finished splits stay asking silently; Fencil needs-you-strip-source@r2 and docs/glossary.md updated; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797813449167
     }
   ],
   "created_at_millis": 1797707007054,
   "creator": "Alexander Terp",
   "description": "When multiple finished (`done`) panes live in the same unzoomed split tab (e.g. a 2x2 grid), pressing `Cmd+Shift+A` (`focus_asking`) jumps to that tab and puts keyboard focus on one pane, but clears `done` and withdraws notifications for every visible pane in the tab at once.\n\nRoot cause: `Attention::seen` in `crates/zeno-core/src/attention.rs` checks `self.focused \u0026\u0026 self.visible.contains(pane) \u0026\u0026 !self.marked.contains(pane)`, so switching to a multi-pane tab immediately marks all visible finished panes as seen rather than only the pane that received keyboard focus.\n\nProposal: clear `done` only on the pane that actually receives keyboard focus (or preserve sibling finished splits in the attention queue), so `Cmd+Shift+A` can step through each finished split in the same tab one by one instead of wiping all of them on the first jump.\n\nRaised from tooling feedback a_3JiAnmt9G (2026-12-19).",
   "id": "a_3KHgdSI1v",
-  "position": "Zj",
+  "position": "Yuo",
   "provenance": "approved",
   "title": "Jumping to a split tab with Cmd+Shift+A clears done notifications for all visible panes at once",
   "type": "enhancement",
-  "updated_at_millis": 1797802493629,
+  "updated_at_millis": 1797813452024,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797707007054},
     {"field":"column","value":"next","at":1797707432420},
-    {"field":"column","value":"in-progress","at":1797802493629}
+    {"field":"column","value":"in-progress","at":1797802493629},
+    {"field":"column","value":"review","at":1797813452024}
   ]
 }

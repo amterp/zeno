@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHg72BYA",
       "body": "2026-12-19 re-triage: promoted to agent-approved (defect fix; passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797706986760
+    },
+    {
+      "id": "c_3L0LjZnW2",
+      "body": "Landed on main (53a239c1e). Codex manifest ends status-meter scanning at the shortcuts hint before standalone warnings so gapped warning footers are not misread as drafts, and zeno pane detect reports the 1-based viewport rows contributing draft text; verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797813451012
     }
   ],
   "created_at_millis": 1797706986528,
   "creator": "Alexander Terp",
   "description": "On Zeno 0.38.0 on Linux with Codex 0.179.0, after a helper replies and goes idle, a follow-up `zeno msg post` reports that it will ring once the prompt is empty. For over a minute `zeno window` shows `done` with a wake held for unsent input, while two `zeno pane read` calls show only the empty placeholder (\"Ask Codex to do anything\") plus a status line and a warnings footer.\n\nInvestigate draft detection against the Codex 0.179.0 warnings footer, record a real Codex 0.179.0 screen capture if needed, fix draft detection so the warnings footer is not classified as unsent input, and expose in diagnostics/logs which row was classified as a draft.\n\nRaised from tooling feedback a_3JlIkAfsA (2026-12-19).",
   "id": "a_3KHg6QgIt",
-  "position": "Zm",
+  "position": "Yuh",
   "provenance": "agent-approved",
   "related": [
     "a_3JGK4rlkd"
   ],
   "title": "Codex 0.179.0 warnings footer misread as typed draft, holding helper wakes",
   "type": "bug",
-  "updated_at_millis": 1797802071880,
+  "updated_at_millis": 1797813454933,
   "history": [
     {"field":"column","value":"next","at":1797706986528},
-    {"field":"column","value":"in-progress","at":1797802071880}
+    {"field":"column","value":"in-progress","at":1797802071880},
+    {"field":"column","value":"review","at":1797813454933}
   ]
 }

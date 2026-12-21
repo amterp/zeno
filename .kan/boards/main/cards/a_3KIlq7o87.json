@@ -5,29 +5,36 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KIlquKcY",
       "body": "Agent-approved as a defect fix. This restores access to the existing tour controls in a reachable layout.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709590688
+    },
+    {
+      "id": "c_3L0Li5btk",
+      "body": "Landed on main (41e48cc72). Tour re-tiles floating practice panes in place, picks a readable canvas anchor in narrow/recovered layouts, and keeps Reply and controls usable at 106 pt width (verified in headless WebKit and full ./dev gate).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797813450096
     }
   ],
   "created_at_millis": 1797709590347,
   "creator": "Alexander Terp",
   "description": "Use a 960 × 600 window. Split in step 1, Skip past the stalled steps, float the first pane, return it to splits and Replay step 5. By step 7 the extra split still took half the space. The canvas screenshot was 106 × 572. Only one statistic fit, the slider value ran into its label and Reply fell below the fold. Even a 1380 × 820 window gave the canvas 169 px and clipped the third statistic.\n\nCheck normal and recovery layouts. Give the canvas room in the practice tab without closing unrelated work. Stack or wrap statistics and resize buttons at narrow widths in plugins/tour/lib/canvas.lua. Keep the slider, its value and Reply readable without horizontal scrolling, and check that the overlay leaves the controls usable.",
   "id": "a_3KIlq7o87",
-  "position": "Zf",
+  "position": "Yuk",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Keep the tour canvas readable after Skip and Replay",
   "type": "bug",
-  "updated_at_millis": 1797803360777,
+  "updated_at_millis": 1797813453647,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797709590347},
-    {"field":"column","value":"in-progress","at":1797803360777}
+    {"field":"column","value":"in-progress","at":1797803360777},
+    {"field":"column","value":"review","at":1797813453647}
   ]
 }
