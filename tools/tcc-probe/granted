@@ -74,6 +74,10 @@ for _ in $(seq 200); do
   [ "$(wc -l < "$raw")" -ge "$expected" ] && break
   sleep 0.1
 done
+if [ "$(wc -l < "$raw")" -lt "$expected" ]; then
+  echo "granted: only $(wc -l < "$raw") of $expected panes answered, so nothing was recorded" >&2
+  exit 1
+fi
 sleep 2
 
 {

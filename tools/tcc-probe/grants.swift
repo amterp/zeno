@@ -69,6 +69,8 @@ case "daemon":
   for step in labels {
     if step == "after" {
       for _ in 0..<400 where access(arguments[5], F_OK) != 0 { usleep(50_000) }
+      // Asked before the rename, its answer would be recorded as one from after it.
+      guard access(arguments[5], F_OK) == 0 else { exit(1) }
     }
     var status: Int32 = 0
     waitpid(run(arguments[2], ["ask", "\(arguments[3]) \(step)", arguments[4]]), &status, 0)

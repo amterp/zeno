@@ -87,16 +87,17 @@ a name for the prompt and a reason to put in it. Measured with the arrangements 
 every test uses, so both paths have to stay correct rather than one replacing the other.
 
 **A daemon taking over another's panes makes itself its own app first.** It is started by the daemon it replaces and
-inherits that one's app, which by then is an old copy an update has moved. macOS judges that copy wherever it went: a
-grant to Zeno does not reach its panes if the copy's name no longer ends in `.app`, and once it is deleted each program
-is judged by its own path, and may be refused without asking (`observations/macos-27.2.1.md`). Zeno cannot tell which of
-these holds, because macOS reports only the path the app had when the first daemon started. So a daemon in an app always
-replaces itself in place, as its own app, before it takes a pane (`own_app.rs`; Fencil: `daemon-takes-its-own-app`).
-The pid, the parent and the handoff's socket stay, so the daemon handing over sees nothing of it. If macOS will not
-start it as its own app, it takes the panes anyway, still charged to the old one, and logs `daemon.own_app.refused`.
-Panes already running cannot be changed from outside. When the app they are charged to is gone, the person is told once
-which ones they are, and a daemon of the app's own version is asked to hand over for that too, once for as long as the
-app runs.
+inherits that one's app, which by then is an old copy an update has moved. macOS judges that copy wherever it went:
+Screen Recording granted to Zeno does not reach its panes if the copy's name no longer ends in `.app`, and once it is
+deleted each program is judged by its own path, and may be refused without asking (`observations/macos-27.2.1.md`).
+Accessibility is judged as the helper whatever the copy is called, so it has to be granted to Zeno Daemon. Zeno cannot
+tell where the copy is now, because macOS reports only the path the app had when the first daemon started. So a daemon
+in an app always replaces itself in place, as its own app, before it takes a pane (`own_app.rs`; Fencil:
+`daemon-takes-its-own-app`). The pid, the parent and the handoff's socket stay, so the daemon handing over sees
+nothing of it. If macOS will not start it as its own app, it takes the panes anyway, still charged to the old one, and
+logs `daemon.own_app.refused`. Panes already running cannot be changed from outside. When the app they are charged to
+is gone, the person is told once which ones they are, and a daemon of the app's own version is asked to hand over for
+that too, once for as long as the app runs.
 
 Started, never stopped, because sessions outliving the app is the point. Naming a `socket` in Zeno's config file is
 the way to ask for a particular daemon on purpose; nothing in the environment chooses one, so the

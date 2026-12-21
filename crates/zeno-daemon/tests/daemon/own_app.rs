@@ -74,8 +74,15 @@ fn callsign(daemon: &Daemon, pane: &str) -> String {
     panes.into_iter().find(|record| record.pane == pane).and_then(|record| record.callsign).unwrap()
 }
 
-/// What each daemon that took its own app logged of the panes left charged to one that is gone, the
-/// oldest first.
+/// What each of `daemons` that took its own app logged of the panes left charged to one that is
+/// gone, the oldest first. Waits for them, since a successor logs it after it starts answering.
+fn panes_left_by(daemon: &Daemon, daemons: usize) -> Vec<String> {
+    until_some("each successor to log that it took its own app", || {
+        let left = panes_left(daemon);
+        (left.len() >= daemons).then_some(left)
+    })
+}
+
 fn panes_left(daemon: &Daemon) -> Vec<String> {
     logged_by(daemon, None)
         .iter()
@@ -115,7 +122,11 @@ fn a_successor_whose_app_is_gone_serves_as_its_own_and_says_once_which_panes_can
     replaced_by(&mut daemon, &apps.new_one());
 
     assert_eq!(charged(daemon.pid()), apps.new_one(), "the next successor");
-    assert_eq!(panes_left(&daemon), ["1", "1"], "each took its own app, and found the same pane");
+    assert_eq!(
+        panes_left_by(&daemon, 2),
+        ["1", "1"],
+        "each took its own app, and found the same pane"
+    );
     assert_eq!(told(&daemon), notice, "nobody is told again");
 }
 
@@ -154,7 +165,7 @@ fn a_successor_takes_its_own_app_from_one_that_is_there_and_tells_nobody() {
         replaced_by(&mut daemon, &apps.new_one());
 
         assert_eq!(charged(daemon.pid()), apps.new_one(), "{name}");
-        assert_eq!(panes_left(&daemon), ["0"], "{name}");
+        assert_eq!(panes_left_by(&daemon, 1), ["0"], "{name}");
         assert_eq!(snapshot(&mut daemon.connect()).human, [], "{name}");
     }
 }
@@ -172,7 +183,7 @@ fn a_successor_at_the_path_of_the_app_it_inherited_takes_its_own() {
     replaced_by(&mut daemon, &apps.old());
 
     assert_eq!(charged(daemon.pid()), apps.old());
-    assert_eq!(panes_left(&daemon), ["0"], "it started itself again as its own app");
+    assert_eq!(panes_left_by(&daemon, 1), ["0"], "it started itself again as its own app");
     assert_eq!(snapshot(&mut daemon.connect()).human, []);
 }
 
@@ -189,7 +200,7 @@ fn a_successor_whose_old_app_is_a_link_to_its_own_takes_its_own_and_tells_nobody
 
     assert_eq!(charged(daemon.pid()), apps.new_one());
     assert_eq!(shell_charged(&daemon, "p1"), apps.old());
-    assert_eq!(panes_left(&daemon), ["0"]);
+    assert_eq!(panes_left_by(&daemon, 1), ["0"]);
 }
 
 #[test]

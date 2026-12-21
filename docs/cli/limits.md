@@ -163,7 +163,8 @@ A program in a pane that takes a screenshot or controls another app, such as an 
 needs both permissions, and macOS asks for them under different names. In System Settings, under
 Privacy & Security, turn on **Zeno** for Screen Recording and **Zeno Daemon** for Accessibility.
 Turning on Zeno for Accessibility does nothing for a pane. Zeno Daemon appears in that list once a
-program in a pane has asked for Accessibility.
+program in a pane has asked for Accessibility. The first screenshot may also raise a prompt of macOS's
+own about recording the screen directly, which names Zeno Daemon.
 
 ## A pane outlives the app that started it, and its permissions may not
 
@@ -172,15 +173,15 @@ app the pane's daemon was started from, and a pane keeps that app for as long as
 moves that app aside, and macOS follows it. Two things then cost the pane its permissions:
 
 - The old copy gets a name that does not end in `.app`, as `Zeno.app.old` does not. Screen Recording
-  granted to Zeno no longer reaches the pane. Give the copy a name that ends in `.app`, and it does
-  again at once, with nothing restarted.
+  granted to Zeno no longer reaches the pane. Give the copy a name that ends in `.app`, and macOS
+  counts the pane as Zeno's again, with nothing restarted.
 - The old copy is deleted, and nothing is at the path it was started from. Programs in the pane may
   be refused with `Operation not permitted` and no prompt. On an external drive that looks like the
   drive failing.
 
 Zeno starts its daemon's successor as an app of its own, so panes made after an update are not
-affected. When the old app is gone, it tells you once which open panes still are. It cannot tell when
-the copy has only been renamed. Nothing can change a running pane from outside. Where the app is
+affected. If the old app is gone by then, it tells you once which open panes still are. It cannot tell
+when the copy has only been renamed. Nothing can change a running pane from outside. Where the app is
 gone, either of these helps:
 
 - Put the app back where it was, if you moved it. This ends nothing.

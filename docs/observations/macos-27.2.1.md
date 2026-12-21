@@ -125,7 +125,9 @@ Zeno cannot have, which is probably why it succeeds there.
 **Renaming the copy mended the panes already open.** Once it was called `Zeno-0.35.0.app` and Zeno Daemon
 was turned on for Accessibility, a program in a pane from before both captured the screen, read other
 apps' window titles, and read the frontmost app's name through the Accessibility API. Nothing was
-restarted. tccd judged the first as `dev.amterp.zeno` and the last as `dev.amterp.zeno.daemon`.
+restarted. tccd judged the first as `dev.amterp.zeno` and the last as `dev.amterp.zeno.daemon`. The
+machine's owner reports that the first capture also raised a prompt about direct access to the screen and
+system audio, which named Zeno Daemon, and that they allowed it. This run has no transcript in `corpus/`.
 
 **Asking about Accessibility stores something.** `AXIsProcessTrusted` raises no prompt. For an app with no
 entry, tccd stored one, switched off, which is how Zeno Daemon comes to be in the list to turn on. The
