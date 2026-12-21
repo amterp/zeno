@@ -10,7 +10,8 @@
   "position": "b7C",
   "provenance": "agent-approved",
   "title": "`zeno plugin show` says when a link rule's preview is loaded by a function",
-  "updated_at_millis": 1797896311202,
+  "type": "enhancement",
+  "updated_at_millis": 1797896320953,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797896311202}
   ]
