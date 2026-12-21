@@ -89,6 +89,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     view.window?.performDrag(with: event)
   }
 
+  /// Does what a double-click on a title bar does. Replaceable for the same reason.
+  var performTitlebarDoubleClick: @MainActor (NSView) -> Void = { view in
+    view.window?.titlebarDoubleClicked()
+  }
+
   /// Whether this header sits on the top edge of the tab's pane area, where the window's titlebar
   /// would be. Floating panes are never on it: they are dragged as a whole.
   var isTopRow = false {
@@ -145,6 +150,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private(set) var dragging = false
   private var handledZoomPress = false
   private var movedWindow = false
+  private var titlebarPress = TitlebarPress()
 
   /// Whether the grip is drawn: while the pointer is over the header, and mid-drag.
   var gripShown: Bool { hovering || dragging }
@@ -701,8 +707,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     onPressed?()
     movedWindow = pressTarget(at: convert(event.locationInWindow, from: nil)) == .window
     if movedWindow {
-      // Returns once the button is let go, having moved the window, or not if it never moved.
-      performWindowDrag(self, event)
+      if let press = titlebarPress.down(event) { performWindowDrag(self, press) }
       return
     }
     onFloatingDrag?(event, .start)
@@ -714,7 +719,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard !handledZoomPress, !movedWindow else { return }
+    guard !handledZoomPress else { return }
+    if movedWindow {
+      if let press = titlebarPress.dragged(event) { performWindowDrag(self, press) }
+      return
+    }
     if let onFloatingDrag {
       onFloatingDrag(event, .move)
       return
@@ -752,6 +761,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     if movedWindow {
       movedWindow = false
+      if titlebarPress.up() { performTitlebarDoubleClick(self) }
       return
     }
     onFloatingDrag?(event, .end)

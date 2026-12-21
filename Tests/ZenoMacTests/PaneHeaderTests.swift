@@ -523,12 +523,13 @@ private func headerInWindow(
 @MainActor
 private func mouse(
   _ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow,
-  modifiers: NSEvent.ModifierFlags = []
+  modifiers: NSEvent.ModifierFlags = [], clicks: Int = 1
 ) throws -> NSEvent {
   try #require(
     NSEvent.mouseEvent(
       with: type, location: point, modifierFlags: modifiers, timestamp: 0,
-      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks,
+      pressure: 0))
 }
 
 @MainActor
@@ -656,6 +657,57 @@ private func center(_ view: NSView) -> NSPoint {
   header.mouseUp(with: try mouse(.leftMouseUp, at: empty, in: window, modifiers: .command))
   #expect(windowDrags == 1)
   #expect(pressed == 2)
+}
+
+@Test("double-clicking a top-row header away from its identity acts as on a title bar")
+@MainActor func doubleClickingTheEmptyHeaderZoomsTheWindow() throws {
+  let (header, window) = headerInWindow(topRow: true)
+  var windowDrags = 0
+  var doubleClicks = 0
+  header.performWindowDrag = { _, _ in windowDrags += 1 }
+  header.performTitlebarDoubleClick = { view in
+    #expect(view === header)
+    doubleClicks += 1
+  }
+  func doubleClick(at point: NSPoint) throws {
+    for clicks in 1...2 {
+      header.mouseDown(with: try mouse(.leftMouseDown, at: point, in: window, clicks: clicks))
+      header.mouseUp(with: try mouse(.leftMouseUp, at: point, in: window, clicks: clicks))
+    }
+  }
+
+  try doubleClick(at: NSPoint(x: header.identityMaxX + 40, y: 12))
+  #expect(doubleClicks == 1)
+  #expect(windowDrags == 1, "a second press that stays put moves nothing")
+
+  // A click, then a press at the same spot that turns into a drag.
+  let start = NSPoint(x: header.identityMaxX + 40, y: 12)
+  header.mouseDown(with: try mouse(.leftMouseDown, at: start, in: window, clicks: 2))
+  let jitter = NSPoint(x: start.x + 2, y: start.y)
+  header.mouseDragged(with: try mouse(.leftMouseDragged, at: jitter, in: window, clicks: 2))
+  #expect(windowDrags == 1)
+  let away = NSPoint(x: start.x + 20, y: start.y)
+  header.mouseDragged(with: try mouse(.leftMouseDragged, at: away, in: window, clicks: 2))
+  header.mouseUp(with: try mouse(.leftMouseUp, at: away, in: window, clicks: 2))
+  #expect(windowDrags == 2)
+  #expect(doubleClicks == 1, "a drag is not a double-click")
+
+  try doubleClick(at: NSPoint(x: 14, y: 12))
+  #expect(doubleClicks == 1, "the identity is the pane's")
+
+  header.isTopRow = false
+  header.layout()
+  try doubleClick(at: NSPoint(x: 300, y: 12))
+  #expect(doubleClicks == 1, "a lower header is all pane")
+}
+
+@Test("a title bar double-click follows the setting in System Settings")
+func titlebarDoubleClickSetting() {
+  #expect(TitlebarDoubleClick(setting: nil) == .zoom)
+  #expect(TitlebarDoubleClick(setting: "Maximize") == .zoom)
+  #expect(TitlebarDoubleClick(setting: "Fill") == .zoom)
+  #expect(TitlebarDoubleClick(setting: "Minimize") == .minimize)
+  #expect(TitlebarDoubleClick(setting: "None") == .nothing)
 }
 
 @Test("a lower-row header never moves the window")

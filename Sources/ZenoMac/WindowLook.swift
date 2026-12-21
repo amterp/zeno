@@ -45,6 +45,8 @@ final class WindowDragStrip: NSView {
     }
   }
 
+  private var titlebarPress = TitlebarPress()
+
   override init(frame: NSRect) {
     super.init(frame: frame)
     status.isHidden = true
@@ -67,7 +69,15 @@ final class WindowDragStrip: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
-    window?.performDrag(with: event)
+    if let press = titlebarPress.down(event) { window?.performDrag(with: press) }
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    if let press = titlebarPress.dragged(event) { window?.performDrag(with: press) }
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    if titlebarPress.up() { window?.titlebarDoubleClicked() }
   }
 
   @objc private func showStatus() {
@@ -85,4 +95,62 @@ final class WindowDragStrip: NSView {
 final class TitlebarDragBlocker: NSControl {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func isAccessibilityElement() -> Bool { false }
+}
+
+/// Tells a double-click from a drag, for a view that stands in for a title bar.
+///
+/// macOS may never report the release of a press that was handed to it as a window drag, so the
+/// second press of a double-click is held back until the pointer moves or the button is let go.
+struct TitlebarPress {
+  private static let slopPoints: CGFloat = 3
+  private var second: NSEvent?
+
+  /// The press to move the window with, or nil if it may yet be a double-click.
+  mutating func down(_ event: NSEvent) -> NSEvent? {
+    second = event.clickCount == 2 ? event : nil
+    return second == nil ? event : nil
+  }
+
+  /// The held press, once the pointer has moved far enough to be dragging.
+  mutating func dragged(_ event: NSEvent) -> NSEvent? {
+    guard let press = second else { return nil }
+    let from = press.locationInWindow
+    let to = event.locationInWindow
+    guard hypot(to.x - from.x, to.y - from.y) > Self.slopPoints else { return nil }
+    second = nil
+    return press
+  }
+
+  /// Whether this release ends a double-click.
+  mutating func up() -> Bool {
+    defer { second = nil }
+    return second != nil
+  }
+}
+
+/// What a double-click on a title bar does, which a person chooses in System Settings.
+enum TitlebarDoubleClick {
+  case zoom, minimize, nothing
+
+  /// Fill, which no public call asks for, is taken as Zoom. That leaves no margin around the
+  /// window, and a second double-click puts it back, where Fill would leave it filled.
+  init(setting: String?) {
+    switch setting {
+    case "Minimize": self = .minimize
+    case "None": self = .nothing
+    default: self = .zoom
+    }
+  }
+}
+
+extension NSWindow {
+  func titlebarDoubleClicked() {
+    guard !styleMask.contains(.fullScreen) else { return }
+    let setting = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
+    switch TitlebarDoubleClick(setting: setting) {
+    case .zoom: zoom(nil)
+    case .minimize: miniaturize(nil)
+    case .nothing: break
+    }
+  }
 }

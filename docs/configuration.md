@@ -494,11 +494,13 @@ when it uses the mouse. A pane too short for a header is dragged by its row in t
 pane dropped on a row or a tab caption in the agent list does what a row does there, and a row
 dragged out of the list onto a pane's edge goes to that side too.
 
-**A header on the window's top row also moves the window.** It sits where a titlebar would, so
-there the pane is dragged by its identity at the left - the keycaps, the icon, the callsign and the
-name, which a pill marks while the pointer is over them - and the rest of the line moves the window
-as a titlebar does. A click anywhere on it still puts the keyboard in that pane. A header below
-another pane is the pane's from end to end, and a floating pane is dragged by its whole header.
+**A header on the window's top row also moves the window.** It sits where a titlebar would, so there
+the pane is dragged by its identity at the left - the keycaps, the icon, the callsign and the name,
+which a pill marks while the pointer is over them - and the rest of the line moves the window as a
+titlebar does. Double-clicking that part zooms the window and puts it back, or does what the
+double-click setting in System Settings says, with Fill taken as Zoom. A click anywhere on it still
+puts the keyboard in that pane. A header below another pane is the pane's from end to end, and a
+floating pane is dragged by its whole header.
 
 **The header's two buttons are at its right end.** The ellipsis, shown while the pointer is over
 the header, opens the pane's menu, the one a right-click opens. On a zoomed pane, the zoom mark
