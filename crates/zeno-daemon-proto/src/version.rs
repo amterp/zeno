@@ -12,7 +12,10 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/zeno_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 28 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 29 };
+
+/// The first minor whose daemon loads a link rule's preview card (`LoadLinkPreview`).
+pub const LINK_PREVIEW_LOADS: u32 = 29;
 
 /// The first minor whose daemon takes a verb's canvas document as a URL or an image.
 pub const CANVAS_VERB_KINDS: u32 = 28;

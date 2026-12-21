@@ -445,6 +445,7 @@ pub(crate) struct State {
     pub(crate) tickers: Vec<Ticker>,
     pub(crate) actions: Vec<Action>,
     pub(crate) link_rules: Vec<zeno_core::link_rules::PluginLinkRule>,
+    pub(crate) link_loaders: Vec<crate::link_rule::Loader>,
     pub(crate) link_rule_problem: Option<String>,
     pub(crate) commands: Vec<Command>,
     pub(crate) group_defaults: Option<GroupDefaults>,
@@ -528,6 +529,7 @@ impl Shared {
             tickers: Vec::new(),
             actions: Vec::new(),
             link_rules: Vec::new(),
+            link_loaders: Vec::new(),
             link_rule_problem: None,
             commands: Vec::new(),
             group_defaults: None,
@@ -2964,20 +2966,29 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "link_rule",
-        located(lua, move |_, spec: Value| {
+        located(lua, move |lua, spec: Value| {
             registering(&this, "zeno.link_rule")?;
             let parsed = crate::link_rule::parse(
+                lua,
                 this.id().as_str(),
                 this.source.layer,
                 this.workstation,
                 spec,
             );
             let mut state = this.state();
-            let result = parsed.and_then(|rule| {
+            let result = parsed.and_then(|(rule, loader)| {
                 if state.link_rules.iter().any(|held| held.id == rule.id) {
                     return Err(format!("link rule `{}` is registered twice", rule.id));
                 }
                 zeno_core::link_rules::check_count(state.link_rules.len() + 1)?;
+                if let Some(func) = loader {
+                    state.link_loaders.push(crate::link_rule::Loader {
+                        rule: rule.id.clone(),
+                        at: caller(lua),
+                        func,
+                        breaker: Breaker::default(),
+                    });
+                }
                 state.link_rules.push(rule);
                 Ok(())
             });

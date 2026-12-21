@@ -82,6 +82,17 @@ pub struct DraftComposer {
 pub struct DraftLinkPreview {
     pub pin: bool,
     pub overlay: Draft,
+    /// Set from the rule's Lua function, which JSON cannot carry.
+    #[serde(skip)]
+    pub load: Option<PreviewLoad>,
+}
+
+impl DraftLinkPreview {
+    #[must_use]
+    pub fn loading(mut self, cache_ms: u32) -> DraftLinkPreview {
+        self.load = Some(PreviewLoad { cache_ms });
+        self
+    }
 }
 
 /// A valid overlay.
@@ -476,6 +487,20 @@ pub struct Composer {
 pub struct LinkPreview {
     pub pin: bool,
     pub overlay: OverlaySpec,
+    pub load: Option<PreviewLoad>,
+}
+
+/// A preview whose card a plugin's function replaces once the pointer rests on the match.
+/// `overlay` is what shows until then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewLoad {
+    /// How long a loaded card is shown again for the same match without another call.
+    pub cache_ms: u32,
+}
+
+impl PreviewLoad {
+    pub const DEFAULT_CACHE_MS: u32 = 60_000;
+    pub const MAX_CACHE_MS: u32 = 3_600_000;
 }
 
 impl From<&OverlaySpec> for Draft {

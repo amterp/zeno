@@ -23,6 +23,7 @@ use zeno_core::intent::{
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::Minter;
+use zeno_core::overlay::{self, Card, Limits};
 use zeno_core::pane_text::{PaneMatches, PaneText, Scope};
 use zeno_core::plugin_action::ActionTab;
 use zeno_daemon_proto::{
@@ -51,6 +52,23 @@ pub struct DaemonBackend {
     /// The callsigns the window's other machines hold, as it last said, which every pane this
     /// makes is drawn none of while it can be.
     elsewhere: Mutex<Vec<String>>,
+}
+
+/// The daemon ends a preview at its own limit, and then has to say so.
+const LINK_PREVIEW_PATIENCE: Duration =
+    proto::LINK_PREVIEW_TIMEOUT.saturating_add(Duration::from_secs(2));
+
+fn link_message(matched: PluginLinkClick) -> proto::PluginLinkClick {
+    use proto::plugin_link_click::{Match, r#match::Capture};
+
+    proto::PluginLinkClick {
+        pane: matched.pane.to_string(),
+        daemon: matched.daemon.to_string(),
+        matched: Some(Match {
+            text: matched.text,
+            captures: matched.captures.into_iter().map(|value| Capture { value }).collect(),
+        }),
+    }
 }
 
 impl DaemonBackend {
@@ -966,22 +984,45 @@ impl BackendChannel for DaemonBackend {
         action: &str,
         click: PluginLinkClick,
     ) -> Result<PluginActionStep, Refusal> {
-        use proto::plugin_link_click::{Match, r#match::Capture};
-
         self.speaks_since(proto::version::PLUGIN_LINK_RULES, "run an action for a link")?;
         self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
             action: action.to_string(),
             caller: proto::PluginCaller::Link.into(),
-            link: Some(proto::PluginLinkClick {
-                pane: click.pane.to_string(),
-                daemon: click.daemon.to_string(),
-                matched: Some(Match {
-                    text: click.text,
-                    captures: click.captures.into_iter().map(|value| Capture { value }).collect(),
-                }),
-            }),
+            link: Some(link_message(click)),
             ..proto::RunPluginAction::default()
         }))
+    }
+
+    fn load_link_preview(
+        &self,
+        plugin: &str,
+        rule: &str,
+        matched: PluginLinkClick,
+    ) -> Result<Option<Card>, Refusal> {
+        self.speaks_since(proto::version::LINK_PREVIEW_LOADS, "load a link preview")?;
+        let request = session_request::Request::LoadLinkPreview(proto::LoadLinkPreview {
+            plugin: plugin.to_string(),
+            rule: rule.to_string(),
+            link: Some(link_message(matched)),
+        });
+        let answer = self.ask_within(
+            Service::Session(proto::SessionRequest { request: Some(request) }),
+            LINK_PREVIEW_PATIENCE,
+        )?;
+        let Some(answer::Detail::LinkPreviewLoaded(loaded)) = answer.detail else {
+            return Err(Refusal::Unanswered {
+                detail: "the daemon did not send a link preview".into(),
+                made: None,
+            });
+        };
+        loaded
+            .card
+            .map(|card| {
+                let draft = proto::overlay::card_draft(&card);
+                overlay::validate_loaded_card(&draft, &Limits::default())
+                    .map_err(|why| Refusal::Declined(why.reason))
+            })
+            .transpose()
     }
 
     fn answer_plugin_prompt(

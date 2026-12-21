@@ -137,6 +137,7 @@ pub(crate) enum Asked {
     Enable(String),
     Forget(String),
     RunLua(lua::Script),
+    LoadLinkPreview(zeno_daemon_proto::LoadLinkPreview),
     WatchLua(lua::Watch),
     StopPlugin {
         name: String,
@@ -179,6 +180,7 @@ impl Asked {
             S::EnablePlugin(asked) => Asked::Enable(asked.name),
             S::ForgetPlugin(asked) => Asked::Forget(asked.name),
             S::RunLua(asked) => Asked::RunLua(asked.into()),
+            S::LoadLinkPreview(asked) => Asked::LoadLinkPreview(asked),
             S::WatchLua(asked) => Asked::WatchLua(asked.into()),
             S::StopPlugin(asked) => {
                 Asked::StopPlugin { name: asked.name, all_ephemeral: asked.all_ephemeral }

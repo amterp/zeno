@@ -8,6 +8,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use zeno_core::composition::DaemonId;
+use zeno_core::intent::PluginLinkClick;
+use zeno_core::mirror::backend::PaneId;
 use zeno_verbs::{Detail, Ending, GuardWord, Reason, Step};
 
 use super::group_log::GivenLog;
@@ -1574,6 +1577,33 @@ impl Harness {
             None => None,
         };
         let ran = self.runtime.start_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
+        self.settle();
+        Ok(ran)
+    }
+
+    /// Loads the preview of one of the plugin's link rules, as a pointer resting on a match does.
+    pub fn link_preview(
+        &mut self,
+        rule: &str,
+        text: Vec<u8>,
+        captures: Vec<Option<Vec<u8>>>,
+        pane: Option<&str>,
+    ) -> Result<Ran, String> {
+        let pane = match pane {
+            Some(reference) => {
+                self.pane_id(reference).map_err(|error| format!("t.link_preview: {error}"))?
+            }
+            None => String::new(),
+        };
+        let link = PluginLinkClick {
+            pane: PaneId::new(&pane),
+            daemon: DaemonId::new("local"),
+            text,
+            captures,
+        };
+        let plugin = self.source.id().to_string();
+        let call = Call { link: Some(link), ..Call::from(Caller::Hover) };
+        let ran = self.runtime.start_link_preview(&plugin, rule, &call);
         self.settle();
         Ok(ran)
     }

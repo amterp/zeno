@@ -52,7 +52,9 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                     suspending.thread == lua.current_thread().to_pointer().addr()
                 });
                 let Some(suspending) = suspending else {
-                    return Err(exec_error("pass on_exit outside an action or command handler"));
+                    return Err(exec_error(
+                        "pass on_exit outside an action, command or link preview handler",
+                    ));
                 };
                 if !suspending.room {
                     return Err(exec_error(format!(

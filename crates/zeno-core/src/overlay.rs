@@ -43,12 +43,12 @@ pub use observe::{Credit, Gesture, Invocation, MAX_PENDING_GESTURES, Observer, O
 pub use spec::{
     Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftBody, DraftButton,
     DraftCard, DraftChoice, DraftComposer, DraftLinkPreview, Effect, Emphasis, LinkPreview,
-    OverlaySpec, PaneRef, Placement, Position, Role, Side, Target, Tone,
+    OverlaySpec, PaneRef, Placement, Position, PreviewLoad, Role, Side, Target, Tone,
 };
 pub use validate::{
     Context, DEFAULT_GAP_PT, DEFAULT_SUBMIT_LABEL, Limits, MAX_ACTIONS, MAX_CHOICES, MAX_GAP_PT,
     MAX_ID_BYTES, MAX_INSET_PT, MAX_KEY_BYTES, MAX_LABEL_CHARS, MAX_PLACEHOLDER_CHARS,
     MAX_REF_BYTES, MAX_SHORTCUT_BYTES, MAX_STATUS_CHARS, MAX_TITLE_CHARS, MAX_TTL_MS, Rejection,
     RejectionCode, Scope, granted_emphasis, require_features, validate, validate_key,
-    validate_link_preview,
+    validate_link_preview, validate_loaded_card,
 };

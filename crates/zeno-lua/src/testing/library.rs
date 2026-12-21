@@ -1136,6 +1136,38 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "link_preview",
+        lua.create_function(move |lua, (rule, given): (String, Table)| {
+            let text = given.raw_get::<mlua::LuaString>("match")?.as_bytes().to_vec();
+            let captures = match given.raw_get::<Option<Table>>("captures")? {
+                // A group that did not match is a hole, which a sequence would end at.
+                Some(captures) => {
+                    let last = captures
+                        .pairs::<usize, Value>()
+                        .map(|pair| Ok(pair?.0))
+                        .collect::<mlua::Result<Vec<_>>>()?
+                        .into_iter()
+                        .max()
+                        .unwrap_or(0);
+                    (1..=last)
+                        .map(|index| {
+                            let capture = captures.raw_get::<Option<mlua::LuaString>>(index)?;
+                            Ok(capture.map(|capture| capture.as_bytes().to_vec()))
+                        })
+                        .collect::<mlua::Result<Vec<_>>>()?
+                }
+                None => Vec::new(),
+            };
+            let pane = given.raw_get::<Option<String>>("pane")?;
+            let ran = with(lua, &this, |harness| {
+                harness.link_preview(&rule, text, captures, pane.as_deref())
+            })?;
+            ran_table(lua, &ran)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "resumed",
         lua.create_function(move |lua, ()| {
             let resumed = with(lua, &this, |harness| Ok(harness.resumed()))?;

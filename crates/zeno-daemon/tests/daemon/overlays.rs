@@ -316,7 +316,7 @@ fn pinned_previews_are_filtered_in_live_updates_and_snapshots() {
     subscribe(&mut current, RUNTIME, true);
     let rule = r#"
       zeno.link_rule { id = "pinned", pattern = [[ZEN-([0-9]+)]], url = "https://example.test/$1",
-        preview = { pin = true, overlay = { at = { role = "terminal.match", side = "above" },
+        preview = { pin = true, cache_ms = 250, load = function() end, overlay = { at = { role = "terminal.match", side = "above" },
           card = { title = "ZEN-$1", body = { text = "Ticket $1" } } } } }
       zeno.link_rule { id = "legacy", pattern = [[REF-([0-9]+)]], url = "https://example.test/$1",
         preview = "Reference $1" }
@@ -342,16 +342,10 @@ fn pinned_previews_are_filtered_in_live_updates_and_snapshots() {
         let legacy = rules.iter().find(|rule| rule.id == "legacy").unwrap();
         assert_eq!(legacy.preview.as_deref(), Some("Reference $1"));
         if modern {
-            assert!(
-                rules
-                    .iter()
-                    .find(|rule| rule.id == "pinned")
-                    .unwrap()
-                    .overlay_preview
-                    .as_ref()
-                    .unwrap()
-                    .pin
-            );
+            let pinned = rules.iter().find(|rule| rule.id == "pinned").unwrap();
+            let preview = pinned.overlay_preview.as_ref().unwrap();
+            assert!(preview.pin && preview.loads);
+            assert_eq!(preview.cache_ms, 250);
         }
     };
     check(changed(&mut old), false);

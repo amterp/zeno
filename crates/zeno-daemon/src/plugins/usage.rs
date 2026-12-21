@@ -38,7 +38,8 @@ pub(super) enum Used {
 /// the app records how they picked it.
 pub(crate) fn source(caller: Caller) -> Option<ActionSource> {
     match caller {
-        Caller::Omni | Caller::Key => None,
+        // A hover runs no action.
+        Caller::Omni | Caller::Key | Caller::Hover => None,
         Caller::Plugin => Some(ActionSource::Plugin),
         Caller::Cli | Caller::Api => Some(ActionSource::Api),
         Caller::Canvas => Some(ActionSource::CanvasBridge),

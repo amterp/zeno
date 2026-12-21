@@ -6,6 +6,7 @@ use zeno_core::composition::DaemonId;
 use zeno_core::intent::PluginLinkClick;
 use zeno_core::link_rules::MAX_ACTION_ARGS_BYTES;
 use zeno_core::mirror::backend::PaneId;
+use zeno_core::overlay::{self, DraftCard, Limits};
 use zeno_core::plugin_action::{ActionTab, ActionWindow};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::{ActionSpec, PaneUse, Param};
@@ -78,6 +79,8 @@ pub(crate) fn said(caller: Caller) -> proto::PluginCaller {
         Caller::Plugin => proto::PluginCaller::Plugin,
         Caller::Canvas => proto::PluginCaller::Canvas,
         Caller::Link => proto::PluginCaller::Link,
+        // Never carried to another machine, which is all this names a caller for.
+        Caller::Hover => proto::PluginCaller::Unspecified,
     }
 }
 
@@ -131,6 +134,50 @@ fn refused_for_a_canvas(shared: &Shared, asked: &Invocation) -> Option<Reply> {
     }
 }
 
+fn matched_link(link: Option<&proto::PluginLinkClick>) -> Result<PluginLinkClick, Reply> {
+    let Some(link) = link.filter(|link| !link.pane.is_empty() && !link.daemon.is_empty()) else {
+        return Err(Reply::refused("a link action needs the clicked pane and its daemon"));
+    };
+    let Some(matched) = &link.matched else {
+        return Err(Reply::refused("a link action needs its terminal match"));
+    };
+    if matched.encoded_len() > MAX_ACTION_ARGS_BYTES {
+        return Err(Reply::refused("a link action's arguments exceed 64 KiB"));
+    }
+    Ok(PluginLinkClick {
+        pane: PaneId::new(&link.pane),
+        daemon: DaemonId::new(&link.daemon),
+        text: matched.text.clone(),
+        captures: matched.captures.iter().map(|capture| capture.value.clone()).collect(),
+    })
+}
+
+/// The call that loads a link rule's preview.
+pub(super) fn hover(asked: &proto::LoadLinkPreview) -> Result<Call, Reply> {
+    Ok(Call { link: Some(matched_link(asked.link.as_ref())?), ..Call::from(Caller::Hover) })
+}
+
+/// The card a finished preview run answered with. The runtime has checked it already; it is
+/// checked again as it becomes the wire's.
+pub(super) fn loaded_preview(outcome: Outcome) -> Reply {
+    if outcome.exit != 0 {
+        return Reply::refused(outcome.stderr);
+    }
+    let card = outcome.json.map(|json| {
+        let draft: DraftCard = serde_json::from_value(json).map_err(|error| error.to_string())?;
+        overlay::validate_loaded_card(&draft, &Limits::default()).map_err(|why| why.reason)
+    });
+    match card.transpose() {
+        Ok(card) => Reply {
+            detail: Some(Box::new(proto::answer::Detail::LinkPreviewLoaded(
+                proto::LinkPreviewLoaded { card: card.as_ref().map(proto::overlay::card_to_wire) },
+            ))),
+            ..Reply::done()
+        },
+        Err(why) => Reply::refused(why),
+    }
+}
+
 impl Invocation {
     fn link_click(&self) -> Result<Option<PluginLinkClick>, Reply> {
         if self.caller != Caller::Link {
@@ -150,23 +197,7 @@ impl Invocation {
         {
             return Err(Reply::refused("a link supplies its clicked pane and match as input"));
         }
-        let Some(link) =
-            self.link.as_ref().filter(|link| !link.pane.is_empty() && !link.daemon.is_empty())
-        else {
-            return Err(Reply::refused("a link action needs the clicked pane and its daemon"));
-        };
-        let Some(matched) = &link.matched else {
-            return Err(Reply::refused("a link action needs its terminal match"));
-        };
-        if matched.encoded_len() > MAX_ACTION_ARGS_BYTES {
-            return Err(Reply::refused("a link action's arguments exceed 64 KiB"));
-        }
-        Ok(Some(PluginLinkClick {
-            pane: PaneId::new(&link.pane),
-            daemon: DaemonId::new(&link.daemon),
-            text: matched.text.clone(),
-            captures: matched.captures.iter().map(|capture| capture.value.clone()).collect(),
-        }))
+        matched_link(self.link.as_deref()).map(Some)
     }
 
     pub(crate) fn call(&self) -> Result<Call, Reply> {

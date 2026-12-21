@@ -6,10 +6,10 @@
 //! converts an API message by re-encoding it as this crate's.
 
 use zeno_core::overlay::{
-    Delivery, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice, DraftComposer,
-    DraftLinkPreview, Effect, EndReason, Features, Feedback, LinkPreview, Notice, Origin,
-    OverlaySpec as Spec, PaneRef, Position, PreviewOffer, Receipt, RejectionCode, Role, Side,
-    Signal, SuspendReason, Tone,
+    Card, Delivery, Draft, DraftAnchor, DraftBody, DraftButton, DraftCard, DraftChoice,
+    DraftComposer, DraftLinkPreview, Effect, EndReason, Features, Feedback, LinkPreview, Notice,
+    Origin, OverlaySpec as Spec, PaneRef, Position, PreviewLoad, PreviewOffer, Receipt,
+    RejectionCode, Role, Side, Signal, SuspendReason, Tone,
 };
 
 use crate::{
@@ -49,40 +49,81 @@ pub fn draft(spec: &OverlaySpec) -> Draft {
             OverlayEmphasis::Spotlight => Some("spotlight"),
         }),
         observe: named(spec.observe, |effect| effect_of(effect).map(Effect::name)),
-        card: spec.card.as_ref().map(|card| DraftCard {
-            title: card.title.clone(),
-            tone: named(card.tone, |tone| tone_of(tone).map(Tone::name)),
-            shortcut: card.shortcut.clone(),
-            body: card.body.as_ref().map(|body| match &body.content {
-                Some(overlay_body::Content::Text(text)) => {
-                    DraftBody { text: Some(text.clone()), markdown: None }
-                }
-                Some(overlay_body::Content::Markdown(text)) => {
-                    DraftBody { text: None, markdown: Some(text.clone()) }
-                }
-                None => DraftBody::default(),
-            }),
-            actions: card
-                .actions
-                .iter()
-                .map(|b| DraftButton { id: b.id.clone(), label: b.label.clone() })
-                .collect(),
-            choices: card
-                .choices
-                .iter()
-                .map(|c| DraftChoice {
-                    id: c.id.clone(),
-                    label: c.label.clone(),
-                    recommended: c.recommended,
-                })
-                .collect(),
-            composer: card.composer.as_ref().map(|c| DraftComposer {
-                placeholder: c.placeholder.clone(),
-                submit: c.submit.clone(),
-            }),
-            status: card.status.clone(),
-        }),
+        card: spec.card.as_ref().map(card_draft),
         ttl_ms: spec.ttl_ms,
+    }
+}
+
+/// The draft a received card asks for, for the validator its use calls for.
+pub fn card_draft(card: &OverlayCard) -> DraftCard {
+    DraftCard {
+        title: card.title.clone(),
+        tone: named(card.tone, |tone| tone_of(tone).map(Tone::name)),
+        shortcut: card.shortcut.clone(),
+        body: card.body.as_ref().map(|body| match &body.content {
+            Some(overlay_body::Content::Text(text)) => {
+                DraftBody { text: Some(text.clone()), markdown: None }
+            }
+            Some(overlay_body::Content::Markdown(text)) => {
+                DraftBody { text: None, markdown: Some(text.clone()) }
+            }
+            None => DraftBody::default(),
+        }),
+        actions: card
+            .actions
+            .iter()
+            .map(|b| DraftButton { id: b.id.clone(), label: b.label.clone() })
+            .collect(),
+        choices: card
+            .choices
+            .iter()
+            .map(|c| DraftChoice {
+                id: c.id.clone(),
+                label: c.label.clone(),
+                recommended: c.recommended,
+            })
+            .collect(),
+        composer: card.composer.as_ref().map(|c| DraftComposer {
+            placeholder: c.placeholder.clone(),
+            submit: c.submit.clone(),
+        }),
+        status: card.status.clone(),
+    }
+}
+
+/// A validated card as it crosses the wire.
+pub fn card_to_wire(card: &Card) -> OverlayCard {
+    OverlayCard {
+        title: card.title.clone(),
+        tone: tone_to_wire(card.tone).into(),
+        shortcut: card.shortcut.clone(),
+        body: card.body.as_ref().map(|body| OverlayBody {
+            content: Some(match body {
+                zeno_core::overlay::Body::Text(text) => overlay_body::Content::Text(text.clone()),
+                zeno_core::overlay::Body::Markdown(text) => {
+                    overlay_body::Content::Markdown(text.clone())
+                }
+            }),
+        }),
+        actions: card
+            .actions
+            .iter()
+            .map(|b| OverlayButton { id: b.id.clone(), label: b.label.clone() })
+            .collect(),
+        choices: card
+            .choices
+            .iter()
+            .map(|c| OverlayChoice {
+                id: c.id.clone(),
+                label: c.label.clone(),
+                recommended: c.recommended,
+            })
+            .collect(),
+        composer: card.composer.as_ref().map(|c| OverlayComposer {
+            placeholder: c.placeholder.clone(),
+            submit: Some(c.submit.clone()),
+        }),
+        status: card.status.clone(),
     }
 }
 
@@ -120,40 +161,7 @@ pub fn to_wire(spec: &Spec) -> OverlaySpec {
         }
         .into(),
         observe: spec.observe.map_or(0, |effect| effect_to_wire(effect).into()),
-        card: spec.card.as_ref().map(|card| OverlayCard {
-            title: card.title.clone(),
-            tone: tone_to_wire(card.tone).into(),
-            shortcut: card.shortcut.clone(),
-            body: card.body.as_ref().map(|body| OverlayBody {
-                content: Some(match body {
-                    zeno_core::overlay::Body::Text(text) => {
-                        overlay_body::Content::Text(text.clone())
-                    }
-                    zeno_core::overlay::Body::Markdown(text) => {
-                        overlay_body::Content::Markdown(text.clone())
-                    }
-                }),
-            }),
-            actions: card
-                .actions
-                .iter()
-                .map(|b| OverlayButton { id: b.id.clone(), label: b.label.clone() })
-                .collect(),
-            choices: card
-                .choices
-                .iter()
-                .map(|c| OverlayChoice {
-                    id: c.id.clone(),
-                    label: c.label.clone(),
-                    recommended: c.recommended,
-                })
-                .collect(),
-            composer: card.composer.as_ref().map(|c| OverlayComposer {
-                placeholder: c.placeholder.clone(),
-                submit: Some(c.submit.clone()),
-            }),
-            status: card.status.clone(),
-        }),
+        card: spec.card.as_ref().map(card_to_wire),
         ttl_ms: spec.ttl_ms,
     }
 }
@@ -277,11 +285,17 @@ pub fn link_preview_draft(preview: &OverlayLinkPreview) -> DraftLinkPreview {
     DraftLinkPreview {
         pin: preview.pin,
         overlay: preview.overlay.as_ref().map(draft).unwrap_or_default(),
+        load: preview.loads.then_some(PreviewLoad { cache_ms: preview.cache_ms }),
     }
 }
 
 pub fn link_preview_to_wire(preview: &LinkPreview) -> OverlayLinkPreview {
-    OverlayLinkPreview { pin: preview.pin, overlay: Some(to_wire(&preview.overlay)) }
+    OverlayLinkPreview {
+        pin: preview.pin,
+        overlay: Some(to_wire(&preview.overlay)),
+        loads: preview.load.is_some(),
+        cache_ms: preview.load.map_or(0, |load| load.cache_ms),
+    }
 }
 
 /// `rule` as a window serving `window` is sent it, with `preview` its validated overlay

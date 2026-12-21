@@ -894,6 +894,17 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
     }
 
+    /// Loads the preview card of `plugin`'s link rule `rule` for one match, waiting as long as
+    /// the plugin may take. None when the plugin had nothing to show.
+    fn load_link_preview(
+        &self,
+        _plugin: &str,
+        _rule: &str,
+        _matched: PluginLinkClick,
+    ) -> Result<Option<crate::overlay::Card>, Refusal> {
+        Err(Refusal::Declined("this backend does not load link previews".to_string()))
+    }
+
     /// Answers what a plugin's action asked, and runs the action on from there.
     fn answer_plugin_prompt(
         &self,

@@ -339,6 +339,7 @@ mod tests {
                 }),
                 ttl_ms: None,
             },
+            load: None,
         }
     }
 

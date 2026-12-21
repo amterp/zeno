@@ -1151,3 +1151,74 @@ fn forgetting_a_plugin_keeps_the_state_of_a_copy_that_is_turned_off() {
     forget(&mut control, proto::Outcome::Refused);
     assert_eq!(state_files(&daemon, "fixture").len(), 2);
 }
+
+#[test]
+fn a_link_preview_loads_through_exec_and_is_ended_at_its_limit() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let init = r#"
+      zeno.link_rule { id = "issue", pattern = "REF-([0-9]+)", url = "https://docs.example/$1",
+        preview = function(ctx)
+          local id = ctx.args.captures[1]
+          if id == "0" then return nil end
+          if id == "1" then error("no such issue") end
+          if id == "2" then return { status = "no title or body" } end
+          if id == "3" then zeno.exec({ "/bin/sleep", "60" }) end
+          return { title = zeno.exec({ "/bin/echo", "Issue", id }).stdout:gsub("%s+$", ""),
+                   tone = "success" }
+        end }
+    "#;
+    expect(
+        &mut control,
+        session(S::SetPlugins(SetPlugins {
+            plugins: vec![init_lua(init)],
+            link_rules_generation: "one".into(),
+            ..SetPlugins::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let load = |rule: &str, id: &str| {
+        use proto::plugin_link_click::{Match, r#match::Capture};
+        session(S::LoadLinkPreview(proto::LoadLinkPreview {
+            plugin: "user".into(),
+            rule: rule.into(),
+            link: Some(proto::PluginLinkClick {
+                pane: "p1".into(),
+                daemon: "local".into(),
+                matched: Some(Match {
+                    text: format!("REF-{id}").into_bytes(),
+                    captures: vec![Capture { value: Some(id.into()) }],
+                }),
+            }),
+        }))
+    };
+    let loaded = |answer: proto::Answer| match answer.detail {
+        Some(proto::answer::Detail::LinkPreviewLoaded(loaded)) => loaded.card,
+        other => panic!("{other:?}: {}", answer.reason),
+    };
+    let slow = control.send(load("issue", "3"));
+    let started = std::time::Instant::now();
+    let mut other = daemon.connect();
+    let card = loaded(other.ask(load("issue", "7")).answer).unwrap();
+    assert_eq!(card.title.as_deref(), Some("Issue 7"));
+    assert_eq!(card.tone(), proto::OverlayTone::Success);
+    assert_eq!(loaded(other.ask(load("issue", "0")).answer), None);
+    for (rule, id, why) in [
+        ("issue", "1", "The link preview failed."),
+        ("issue", "2", "a card has a title or a body"),
+        ("missing", "1", "no link rule `missing` that loads"),
+    ] {
+        let refused = other.ask(load(rule, id)).answer;
+        assert_eq!(refused.outcome(), proto::Outcome::Refused);
+        assert!(refused.reason.contains(why), "{}", refused.reason);
+    }
+    let ended = until_some("the slow preview's answer", || {
+        match control.next_message(Duration::from_millis(50)) {
+            Some(proto::control_message::Message::Answer(answer)) => Some(answer),
+            _ => None,
+        }
+    });
+    assert_eq!(ended.id, slow);
+    assert!(ended.reason.contains("took longer than 8 s"), "{}", ended.reason);
+    assert!(started.elapsed() >= Duration::from_secs(7));
+}

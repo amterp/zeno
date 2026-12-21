@@ -970,7 +970,8 @@ impl Session {
                 | S::ForgetPlugin(_)
                 | S::RunLua(_)
                 | S::WatchLua(_)
-                | S::StopPlugin(_)) => {
+                | S::StopPlugin(_)
+                | S::LoadLinkPreview(_)) => {
                     return crate::plugins::Asked::of(request)
                         .map_or_else(|| Handled::Reply(Reply::unsupported()), Handled::Plugin);
                 }

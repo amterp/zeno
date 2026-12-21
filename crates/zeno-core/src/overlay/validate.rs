@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use super::features::Features;
 use super::spec::{
     Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftCard, DraftLinkPreview,
-    Effect, Emphasis, LinkPreview, OverlaySpec, PaneRef, Placement, Position, Role, Side, Target,
-    Tone,
+    Effect, Emphasis, LinkPreview, OverlaySpec, PaneRef, Placement, Position, PreviewLoad, Role,
+    Side, Target, Tone,
 };
 use crate::link_rules::Template;
 
@@ -194,10 +194,12 @@ pub fn validate_link_preview(
     check_scope(&overlay, context.scope)?;
     let card =
         overlay.card.as_ref().ok_or_else(|| Rejection::invalid("a link preview has a card"))?;
-    if !card.actions.is_empty() || card.is_interactive() || overlay.observe.is_some() {
-        return Err(Rejection::invalid(
-            "a link preview card has no actions, choices, composer or observe",
-        ));
+    check_answers_nothing(card)?;
+    if overlay.observe.is_some() {
+        return Err(Rejection::invalid("a link preview does not observe"));
+    }
+    if draft.load.is_some_and(|load| load.cache_ms > PreviewLoad::MAX_CACHE_MS) {
+        return Err(Rejection::invalid(format!("cache_ms is 0 to {}", PreviewLoad::MAX_CACHE_MS)));
     }
     if overlay.ttl_ms.is_some() {
         return Err(Rejection::invalid("a link preview ends with its hover, not a ttl"));
@@ -214,7 +216,24 @@ pub fn validate_link_preview(
     }
     check_features(&overlay, context.features, RejectionCode::Unsupported, "this Zeno")?;
     check_size(&overlay, context.limits)?;
-    Ok(LinkPreview { pin: draft.pin, overlay })
+    Ok(LinkPreview { pin: draft.pin, overlay, load: draft.load })
+}
+
+/// The card a link rule's function returned for one match. Its text is literal: the function was
+/// handed the captures, so a `$1` in what it returns is not a template.
+pub fn validate_loaded_card(draft: &DraftCard, limits: &Limits) -> Result<Card, Rejection> {
+    let card = card(draft)?;
+    check_answers_nothing(&card)?;
+    check_card_size(&card, limits)?;
+    Ok(card)
+}
+
+fn check_answers_nothing(card: &Card) -> Result<(), Rejection> {
+    if card.actions.is_empty() && !card.is_interactive() {
+        Ok(())
+    } else {
+        Err(Rejection::invalid("a link preview card has no actions, choices or composer"))
+    }
 }
 
 fn structure(draft: &Draft) -> Result<OverlaySpec, Rejection> {
@@ -486,7 +505,11 @@ fn check_features(
 }
 
 fn check_size(spec: &OverlaySpec, limits: &Limits) -> Result<(), Rejection> {
-    let bytes = spec.card.as_ref().map_or(0, Card::content_bytes);
+    spec.card.as_ref().map_or(Ok(()), |card| check_card_size(card, limits))
+}
+
+fn check_card_size(card: &Card, limits: &Limits) -> Result<(), Rejection> {
+    let bytes = card.content_bytes();
     if bytes > limits.max_card_bytes {
         return Err(Rejection::new(
             RejectionCode::Limit,

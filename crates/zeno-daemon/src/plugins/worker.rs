@@ -174,6 +174,10 @@ enum Asking {
     Script {
         until: Instant,
     },
+    /// A link rule's preview, given up on if it still waits at `until`.
+    LinkPreview {
+        until: Instant,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -735,7 +739,7 @@ impl Worker {
         };
         let next = [self.runtime.run_timers(), overlay_deadline].into_iter().flatten().min();
         self.answer_waiting();
-        self.end_overdue_scripts(next)
+        self.end_overdue_runs(next)
     }
 
     fn retry_unwritten(&self) {
@@ -1041,11 +1045,16 @@ impl Worker {
         let detail = match (ran, asker.connection) {
             (Ran::Done(outcome), _) => {
                 self.record(asker.used.take(), outcome.exit);
+                if matches!(asker.ran, Asking::LinkPreview { .. }) {
+                    return Some(super::actions::loaded_preview(outcome));
+                }
                 let outcome = super::actions::outcome(outcome);
                 match asker.ran {
                     Asking::Action => proto::answer::Detail::PluginActionOutcome(outcome),
                     Asking::Command => proto::answer::Detail::PluginCommandOutcome(outcome),
-                    Asking::Script { .. } => proto::answer::Detail::LuaRan(outcome),
+                    Asking::Script { .. } | Asking::LinkPreview { .. } => {
+                        proto::answer::Detail::LuaRan(outcome)
+                    }
                 }
             }
             (Ran::Asks(prompt), Some(connection)) => {
@@ -1188,6 +1197,24 @@ impl Worker {
                     Asker { reply: reply.clone(), waits_exec, connection, ran: ran_as, used: None };
                 self.ran(ran, waiting)
             }
+            Asked::LoadLinkPreview(asked) => {
+                let call = match super::actions::hover(&asked) {
+                    Ok(call) => call,
+                    Err(reply) => return Some(reply),
+                };
+                let until = clock::machine_now() + proto::LINK_PREVIEW_TIMEOUT;
+                let ran = self.runtime.start_link_preview(&asked.plugin, &asked.rule, &call);
+                self.ran(
+                    ran,
+                    Asker {
+                        reply: reply.clone(),
+                        waits_exec,
+                        connection: None,
+                        ran: Asking::LinkPreview { until },
+                        used: None,
+                    },
+                )
+            }
             other => Some(self.answer_now(other)),
         }
     }
@@ -1210,7 +1237,8 @@ impl Worker {
             Asked::RunAction(_)
             | Asked::AnswerPrompt { .. }
             | Asked::RunCommand(_)
-            | Asked::RunLua(_) => {
+            | Asked::RunLua(_)
+            | Asked::LoadLinkPreview(_) => {
                 Reply::refused("a request that runs a handler was answered as one that runs none")
             }
 
@@ -1382,12 +1410,12 @@ impl Worker {
         self.plugins()
     }
 
-    /// Ends each script that still waits past its time, and says how long until the next would
+    /// Ends each script and link preview that still waits past its time, and says how long until the next would
     /// be, or `next` when that is sooner.
-    fn end_overdue_scripts(&mut self, next: Option<Duration>) -> Option<Duration> {
+    fn end_overdue_runs(&mut self, next: Option<Duration>) -> Option<Duration> {
         let now = clock::machine_now();
         let due = |asker: &Asker| match asker.ran {
-            Asking::Script { until } => Some(until),
+            Asking::Script { until } | Asking::LinkPreview { until } => Some(until),
             _ => None,
         };
         let overdue: Vec<u64> = self
@@ -1397,7 +1425,10 @@ impl Worker {
             .map(|(run, _)| *run)
             .collect();
         for run in overdue {
-            self.end_script(run, proto::LUA_TIMED_OUT_EXIT, "The script timed out.");
+            match self.waiting.get(&run).map(|asker| asker.ran) {
+                Some(Asking::LinkPreview { .. }) => self.end_link_preview(run),
+                _ => self.end_script(run, proto::LUA_TIMED_OUT_EXIT, "The script timed out."),
+            }
         }
         let soonest = self
             .waiting
@@ -1419,6 +1450,15 @@ impl Worker {
             let detail = proto::answer::Detail::LuaRan(super::actions::script_outcome(outcome));
             let _ = asker.reply.send(Reply { detail: Some(Box::new(detail)), ..Reply::done() });
         }
+    }
+
+    fn end_link_preview(&mut self, run: u64) {
+        let Some(asker) = self.waiting.remove(&run) else { return };
+        self.runtime.give_up(run);
+        let _ = asker.reply.send(Reply::refused(format!(
+            "the link preview took longer than {} s",
+            proto::LINK_PREVIEW_TIMEOUT.as_secs()
+        )));
     }
 
     /// Control connection `connection` closed: its questions are abandoned and its scripts ended.

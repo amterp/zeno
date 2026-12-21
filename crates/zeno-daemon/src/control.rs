@@ -772,6 +772,7 @@ pub(crate) fn serve(
                         | crate::plugins::Asked::RunCommand(_)
                         | crate::plugins::Asked::AnswerPrompt { .. }
                         | crate::plugins::Asked::RunLua(_)
+                        | crate::plugins::Asked::LoadLinkPreview(_)
                 ) =>
             {
                 let answered = Answered::after(request.id, name, received, lock);

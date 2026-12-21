@@ -258,6 +258,9 @@ message SessionRequest {
     WatchLua watch_lua = 115;
     // Since 1.23.
     StopPlugin stop_plugin = 116;
+    // Since 1.29. Answered with LinkPreviewLoaded, or REFUSED when the function failed or took
+    // too long.
+    LoadLinkPreview load_link_preview = 126;
     // Since 1.23. Copies out part of this daemon's usage records, for the app to keep beside its
     // own. Answered with TelemetryPull. A read: it changes nothing and produces no event.
     PullTelemetry pull_telemetry = 125;
@@ -2571,6 +2574,8 @@ message Answer {
     OverlayReceipt overlay_receipt = 124;
     // Since 1.26.
     PaneMatches pane_matches = 125;
+    // Since 1.29.
+    LinkPreviewLoaded link_preview_loaded = 126;
   }
 }
 
@@ -2813,6 +2818,21 @@ message PluginLinkClick {
   string pane = 1;
   string daemon = 2;
   Match matched = 3;
+}
+
+// Since 1.29. Runs the function that loads a link rule's preview card, for a pointer that rests
+// on a match. Nobody clicked, so the function cannot ask the person anything.
+message LoadLinkPreview {
+  string plugin = 1;
+  // PluginLinkRule.id.
+  string rule = 2;
+  PluginLinkClick link = 3;
+}
+
+// Since 1.29.
+message LinkPreviewLoaded {
+  // Literal text, with no captures to fill in. Absent when the function had nothing to show.
+  OverlayCard card = 1;
 }
 
 // Since 1.23.
@@ -6998,13 +7018,19 @@ message OverlayComposer {
 }
 
 // Since 1.26. A link rule's preview drawn as a card at the match under the pointer. The
-// window instantiates it locally for each hover, so no hover reaches the daemon.
+// window instantiates it locally for each hover. Only a hover over a rule that `loads` reaches
+// the daemon.
 message OverlayLinkPreview {
   // Cmd-click keeps the card up and offers the host's Open or Run button, which alone follows
   // the rule's link. Without it, Cmd-click follows the link directly.
   bool pin = 1;
   // At role TERMINAL_MATCH with no handle. Only the card's title and body hold captures.
   OverlaySpec overlay = 2;
+  // Since 1.29. `overlay` shows until LoadLinkPreview answers. An older window shows `overlay`
+  // alone.
+  bool loads = 3;
+  // Since 1.29. How long the window may show a loaded card again for the same match.
+  uint32 cache_ms = 4;
 }
 
 // Since 1.26. Answers a PutOverlay.

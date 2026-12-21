@@ -1,9 +1,12 @@
-use mlua::{Table, Value};
+use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::link_rules::{LinkRule, PluginLayer, PluginLinkRule, Target};
-use zeno_core::overlay::{self, Context, Limits, Scope};
+use zeno_core::overlay::{
+    self, Context, DraftAnchor, DraftCard, DraftLinkPreview, Limits, PreviewLoad, Scope,
+};
 
+use crate::breaker::Breaker;
 use crate::convert::lua_to_json;
-
+use crate::host::Json;
 use crate::loader::Layer;
 use crate::plugin::State;
 
@@ -16,12 +19,21 @@ pub(crate) fn layer(source: Layer) -> Option<PluginLayer> {
     }
 }
 
+/// The function that loads one rule's card while the pointer rests on a match.
+pub(crate) struct Loader {
+    pub(crate) rule: String,
+    pub(crate) at: String,
+    pub(crate) func: Function,
+    pub(crate) breaker: Breaker,
+}
+
 pub(crate) fn parse(
+    lua: &Lua,
     plugin: &str,
     source: Layer,
     workstation: bool,
     value: Value,
-) -> Result<PluginLinkRule, String> {
+) -> Result<(PluginLinkRule, Option<Function>), String> {
     let Value::Table(spec) = value else {
         return Err("zeno.link_rule needs a table".to_string());
     };
@@ -57,11 +69,9 @@ pub(crate) fn parse(
             _ => return Err(invalid("priority must be an integer")),
         };
     let preview = spec.raw_get::<Value>("preview").map_err(|_| invalid("invalid preview"))?;
-    let (line, overlay) = match preview {
-        Value::Table(_) => {
-            let json = lua_to_json(&preview).map_err(|_| invalid("invalid overlay preview"))?;
-            let draft =
-                serde_json::from_value(json).map_err(|_| invalid("invalid overlay preview"))?;
+    let (line, overlay, loader) = match preview {
+        Value::Table(_) | Value::Function(_) => {
+            let (draft, loader) = draft_preview(lua, preview).map_err(|why| invalid(&why))?;
             let context = Context {
                 scope: Scope::LinkRule,
                 features: overlay::RUNTIME,
@@ -69,9 +79,9 @@ pub(crate) fn parse(
             };
             let preview = overlay::validate_link_preview(&draft, &context)
                 .map_err(|why| invalid(&why.reason))?;
-            (None, Some(preview))
+            (None, Some(preview), loader)
         }
-        _ => (read("preview")?, None),
+        _ => (read("preview")?, None, None),
     };
     let mut rule = LinkRule::new(
         read("pattern")?.ok_or_else(|| invalid("pattern is required"))?,
@@ -81,7 +91,90 @@ pub(crate) fn parse(
     )
     .map_err(invalid)?;
     rule.overlay = overlay;
-    Ok(PluginLinkRule { plugin: plugin.to_string(), layer, id, priority, rule })
+    Ok((PluginLinkRule { plugin: plugin.to_string(), layer, id, priority, rule }, loader))
+}
+
+/// The preview a rule declares as a function, or as a table that may hold one in `load`.
+fn draft_preview(
+    lua: &Lua,
+    preview: Value,
+) -> Result<(DraftLinkPreview, Option<Function>), String> {
+    let unreadable = |_| "invalid overlay preview".to_string();
+    let spec = match preview {
+        Value::Function(load) => {
+            let draft = DraftLinkPreview { overlay: matched_text_card(), ..Default::default() };
+            return Ok((draft.loading(PreviewLoad::DEFAULT_CACHE_MS), Some(load)));
+        }
+        Value::Table(spec) => spec,
+        _ => return Err("preview must be a string, a table or a function".to_string()),
+    };
+    let load = match spec.raw_get::<Value>("load").map_err(unreadable)? {
+        Value::Nil => None,
+        Value::Function(load) => Some(load),
+        _ => return Err("preview.load must be a function".to_string()),
+    };
+    let cache_ms = match spec.raw_get::<Value>("cache_ms").map_err(unreadable)? {
+        Value::Nil => None,
+        Value::Integer(cache_ms) => Some(
+            u32::try_from(cache_ms)
+                .ok()
+                .filter(|ms| *ms <= PreviewLoad::MAX_CACHE_MS)
+                .ok_or(format!("preview.cache_ms is 0 to {}", PreviewLoad::MAX_CACHE_MS))?,
+        ),
+        _ => return Err("preview.cache_ms must be an integer".to_string()),
+    };
+    if load.is_none() && cache_ms.is_some() {
+        return Err("preview.cache_ms needs preview.load".to_string());
+    }
+    let written = lua.create_table().map_err(unreadable)?;
+    for pair in spec.pairs::<Value, Value>() {
+        let (key, value) = pair.map_err(unreadable)?;
+        let host_side = matches!(&key, Value::String(key)
+            if matches!(&*key.as_bytes(), b"load" | b"cache_ms"));
+        if !host_side {
+            written.raw_set(key, value).map_err(unreadable)?;
+        }
+    }
+    let has_overlay = written.contains_key("overlay").map_err(unreadable)?;
+    let mut draft = if written.is_empty() {
+        DraftLinkPreview::default()
+    } else {
+        let json = lua_to_json(&Value::Table(written))
+            .map_err(|_| "invalid overlay preview".to_string())?;
+        serde_json::from_value(json).map_err(|_| "invalid overlay preview".to_string())?
+    };
+    if load.is_none() {
+        return Ok((draft, None));
+    }
+    if !has_overlay {
+        draft.overlay = matched_text_card();
+    }
+    Ok((draft.loading(cache_ms.unwrap_or(PreviewLoad::DEFAULT_CACHE_MS)), load))
+}
+
+fn matched_text_card() -> overlay::Draft {
+    overlay::Draft {
+        at: DraftAnchor {
+            role: overlay::Role::TerminalMatch.name().to_string(),
+            side: Some(overlay::Side::Above.name().to_string()),
+            ..DraftAnchor::default()
+        },
+        card: Some(DraftCard { title: Some("$0".to_string()), ..DraftCard::default() }),
+        ..overlay::Draft::default()
+    }
+}
+
+/// The card a loader returned, as the JSON its answer carries, or none for nil.
+pub(crate) fn returned_card(values: &MultiValue) -> Result<Option<Json>, String> {
+    let value = match values.front() {
+        None | Some(Value::Nil) => return Ok(None),
+        Some(value) => value,
+    };
+    let json = lua_to_json(value)?;
+    let draft: DraftCard =
+        serde_json::from_value(json.clone()).map_err(|error| format!("not a card: {error}"))?;
+    overlay::validate_loaded_card(&draft, &Limits::default()).map_err(|why| why.reason)?;
+    Ok(Some(json))
 }
 
 fn string(spec: &Table, key: &str) -> Result<Option<String>, String> {

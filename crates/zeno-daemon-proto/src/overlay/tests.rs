@@ -240,6 +240,7 @@ fn link_preview(pin: bool) -> LinkPreview {
             }),
             ..Draft::default()
         },
+        load: pin.then_some(PreviewLoad { cache_ms: 250 }),
     };
     zeno_core::overlay::validate_link_preview(&draft, &context).unwrap()
 }

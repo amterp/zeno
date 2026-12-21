@@ -16,6 +16,7 @@ const V05: &str = "0.5";
 const V08: &str = "0.8";
 const V09: &str = "0.9";
 const V10: &str = "0.10";
+const V11: &str = "0.11";
 
 struct Item {
     name: &'static str,
@@ -60,6 +61,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "zeno.again" "(opts)" "From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change.";
     V01 "zeno.action" "(name, spec, fn)" "Register an action for the omni bar and CLI.";
     V05 "zeno.link_rule" "({ id, pattern, [priority], [preview], url or action })" "Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin.";
+    V11 "zeno.link_rule" "({ ..., preview = fn or { load = fn, [cache_ms], [pin], [overlay] } })" "Load a rule's card when the pointer rests on a match. `fn(ctx)` gets `ctx.args.match`, `ctx.args.captures`, `ctx.pane`, `ctx.daemon` and `ctx.caller == \"hover\"`, may wait on `zeno.exec`, and returns a card (`title`, `body`, `tone`, `status`, `shortcut`) or nil. `overlay` shows until it returns. A card is kept for `cache_ms` (default 60000, at most 3600000). The match is untrusted terminal text, and the function runs with no click.";
     V01 "zeno.command" "(name, spec)" "Register a CLI command.";
     V02 "zeno.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
     V02 "zeno.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
@@ -227,6 +229,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
+    V11 "t.link_preview" "(rule, { match, [captures], [pane] })" "Load a link rule's preview as a pointer resting on `match` does. Returns what `t.run_action` does, with the card in `json`.";
     V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
     V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";

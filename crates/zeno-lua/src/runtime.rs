@@ -313,6 +313,8 @@ pub enum Caller {
     /// A canvas's page, which the person looking at it can answer for.
     Canvas,
     Link,
+    /// The pointer resting on a terminal link, which asks for nothing by itself.
+    Hover,
 }
 
 impl Caller {
@@ -325,6 +327,7 @@ impl Caller {
             Caller::Plugin => "plugin",
             Caller::Canvas => "canvas",
             Caller::Link => "link",
+            Caller::Hover => "hover",
         }
     }
 
@@ -581,6 +584,7 @@ enum Handler {
     },
     Action(usize),
     Command(usize),
+    LinkLoader(usize),
     /// A chunk run once by [`Runtime::start_eval`].
     Eval,
 }
@@ -592,6 +596,7 @@ impl Handler {
             Self::Watch(i) => &mut state.watches.get_mut(*i)?.breaker,
             Self::Action(i) => &mut state.actions.get_mut(*i)?.breaker,
             Self::Command(i) => &mut state.commands.get_mut(*i)?.breaker,
+            Self::LinkLoader(i) => &mut state.link_loaders.get_mut(*i)?.breaker,
             Self::Ticker { at, .. } => state.after_breakers.entry(at.clone()).or_default(),
             Self::Exec { at } => state.exec_breakers.entry(at.clone()).or_default(),
             Self::Process { kind, at, .. } => {
@@ -620,6 +625,10 @@ impl Handler {
                 let command = state.commands.get(*i)?;
                 (format!("command \"{}\"", command.spec.name), command.at.clone())
             }
+            Self::LinkLoader(i) => {
+                let loader = state.link_loaders.get(*i)?;
+                (format!("link rule \"{}\" preview", loader.rule), loader.at.clone())
+            }
             Self::Ticker { label, at } => (label.clone(), at.clone()),
             Self::Exec { at } => ("zeno.exec on_exit".to_owned(), at.clone()),
             Self::Process { kind, at, .. } => (kind.label().to_owned(), at.clone()),
@@ -644,6 +653,7 @@ impl Handler {
             Self::Listener(..) | Self::Watch(_) => "a listener",
             Self::Action(_) => "an action",
             Self::Command(_) => "a command",
+            Self::LinkLoader(_) => "a link preview",
             Self::Eval => "a script",
             Self::Ticker { .. } => "a timer",
             Self::Exec { .. } => "an exec callback",
@@ -656,6 +666,7 @@ impl Handler {
         match self {
             Handler::Command(_) => ("plugin.command", "command"),
             Handler::Eval => ("plugin.eval", "script"),
+            Handler::LinkLoader(_) => ("plugin.link_preview", "rule"),
             _ => ("plugin.action", "action"),
         }
     }
@@ -1597,6 +1608,7 @@ impl Runtime {
             .chain(state.watches.iter().map(|watch| &watch.breaker))
             .chain(state.actions.iter().map(|action| &action.breaker))
             .chain(state.commands.iter().map(|command| &command.breaker))
+            .chain(state.link_loaders.iter().map(|loader| &loader.breaker))
             .chain(state.after_breakers.values())
             .any(Breaker::is_disabled)
     }
@@ -3123,7 +3135,13 @@ impl Runtime {
                 ),
             )),
             // A handler can echo its input in an exception or leave it in an error frame.
-            (Err(_), None, _) if terminal_link => Some(("error", "The link action failed.".into())),
+            (Err(_), None, _) if terminal_link => {
+                let what = match handler {
+                    Handler::LinkLoader(_) => "The link preview failed.",
+                    _ => "The link action failed.",
+                };
+                Some(("error", what.into()))
+            }
             (Err(error), None, _) => Some(("error", describe(error))),
             (Ok(_), None, false) => None,
         };
@@ -4041,6 +4059,46 @@ impl Runtime {
         }
     }
 
+    /// Loads the card of `plugin`'s link rule `rule` for the match in `call`. A finished run's
+    /// `json` is the card, or none when the function had nothing to show.
+    pub fn start_link_preview(&mut self, plugin: &str, rule: &str, call: &Call) -> Ran {
+        if self.quiesced {
+            return Ran::failed(75, HANDING_OVER);
+        }
+        let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+            if slot.source.id().as_str() != plugin {
+                return None;
+            }
+            let state = loaded.shared.state();
+            let at = state.link_loaders.iter().position(|loader| loader.rule == rule)?;
+            let loader = &state.link_loaders[at];
+            Some((index, at, loader.func.clone(), loader.breaker.is_disabled()))
+        });
+        let Some((index, at, func, disabled)) = found else {
+            return Ran::failed(2, format!("`{plugin}` has no link rule `{rule}` that loads."));
+        };
+        if disabled {
+            return Ran::failed(
+                1,
+                format!(
+                    "The preview of `{rule}` kept failing and is off until its plugin is reloaded."
+                ),
+            );
+        }
+        let args = JsonMap::new();
+        let ran = self.start(index, Handler::LinkLoader(at), &func, rule, call, &args, None, false);
+        self.settle();
+        ran
+    }
+
+    /// Ends a run that waits, for a caller that has stopped waiting for it, and cancels the
+    /// subprocess it waits on.
+    pub fn give_up(&mut self, run: u64) {
+        self.drop_waiting(run);
+        self.finished.retain(|(finished, _)| *finished != run);
+    }
+
     /// Ends a run that waits on an intent, for a caller that cannot wait for it.
     fn drop_waiting(&mut self, run: u64) -> Outcome {
         self.awaited.remove(&run);
@@ -4343,6 +4401,14 @@ impl Runtime {
             }
             (Ok(values), None) if matches!(running.handler, Handler::Eval) => {
                 Outcome::of_script(&values)
+            }
+            (Ok(values), None) if matches!(running.handler, Handler::LinkLoader(_)) => {
+                match crate::link_rule::returned_card(&values) {
+                    Ok(json) => Outcome { json, ..Outcome::default() },
+                    Err(wrong) => {
+                        Outcome::failed(1, format!("The preview returned a bad card: {wrong}"))
+                    }
+                }
             }
             (Ok(values), None) => {
                 let mut outcome = Outcome::from_lua(&values).unwrap_or_else(|wrong| {
@@ -4670,6 +4736,9 @@ fn disabled_handlers(state: &plugin::State) -> Vec<DisabledHandler> {
     }
     for command in &state.commands {
         note(format!("command \"{}\"", command.spec.name), &command.at, &command.breaker);
+    }
+    for loader in &state.link_loaders {
+        note(format!("link rule \"{}\" preview", loader.rule), &loader.at, &loader.breaker);
     }
     for (at, breaker) in &state.after_breakers {
         note("a timer".to_string(), at, breaker);
