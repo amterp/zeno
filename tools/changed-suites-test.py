@@ -177,7 +177,7 @@ def a_tool_no_test_names_runs_all_of_them():
 def every_test_of_the_gate_is_one_it_runs():
     tools = changed.REPO / "tools"
     tests = {str(path.relative_to(changed.REPO))
-             for pattern in ("*-test.py", "linux-run/test-*") for path in tools.glob(pattern)}
+             for pattern in ("*-test.py", "linux-run/test-*", "qa/*-test.py") for path in tools.glob(pattern)}
     # Needs docker, so nobody runs it but by hand.
     tests.discard("tools/linux-run/test-runner.py")
     assert tests == set(changed.GATE_TESTS), tests ^ set(changed.GATE_TESTS)
