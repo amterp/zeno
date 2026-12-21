@@ -189,7 +189,12 @@ fn main() -> ExitCode {
                 plugins::NO_SCRIPTS.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             "--version" => {
-                println!("zeno-daemon {} ({})", env!("CARGO_PKG_VERSION"), install::INSTALL);
+                let said = own_app::version();
+                if let Err(why) = own_app::check_main(&said) {
+                    eprintln!("zeno-daemon: {why}");
+                    return ExitCode::FAILURE;
+                }
+                println!("{said}");
                 return ExitCode::SUCCESS;
             }
             "--help" | "-h" => {
@@ -208,18 +213,17 @@ fn main() -> ExitCode {
         return usage("neither ZENO_HOME nor HOME is set, so there is no default socket");
     };
 
-    // Before anything below, all of which starting again would throw away. Only with a handoff:
-    // any other daemon was started by a Zeno that is there.
-    let own_app = handoff.map(|_| own_app::take(started_again));
+    // Before anything below, all of which starting again would throw away.
+    let own_app = own_app::take(started_again, handoff.is_some());
     // Before any thread exists, so every thread inherits the mask and only the one waiting for
     // these signals ever receives them.
     let signals = block_signals();
     // Before any pane exists, since each inherits it. A successor inherits it from the daemon
     // it takes over from.
     let descriptors = descriptors::raise_limit();
-    let ran = match handoff.zip(own_app) {
-        Some((link, own_app)) => take_over(link, &socket, data.as_deref(), signals, &own_app),
-        None => run(&socket, data.as_deref(), signals, descriptors),
+    let ran = match handoff {
+        Some(link) => take_over(link, &socket, data.as_deref(), signals, &own_app),
+        None => run(&socket, data.as_deref(), signals, descriptors, &own_app),
     };
     match ran {
         Ok(()) => ExitCode::SUCCESS,
@@ -262,6 +266,7 @@ fn run(
     data: Option<&Path>,
     signals: libc::sigset_t,
     descriptors: std::io::Result<libc::rlim_t>,
+    own_app: &own_app::OwnApp,
 ) -> Result<(), Failure> {
     #[cfg(debug_assertions)]
     test_clock::hold_if_asked().map_err(Failure::Other)?;
@@ -342,6 +347,7 @@ fn run(
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
     machine_links::MachineLinks::start(&shared);
+    own_app::say(&shared, own_app);
 
     // Once the socket is served: a shell starting in a directory on a hung mount must not keep
     // the daemon from answering.

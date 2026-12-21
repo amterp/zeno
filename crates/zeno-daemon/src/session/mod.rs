@@ -427,7 +427,7 @@ impl Places {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         let zeno_home = zeno_daemon_proto::install::zeno_home(|name| std::env::var(name).ok());
         let resume_rules = zeno_home.as_ref().map(|home| home.join("resume.toml"));
-        let executable = std::env::current_exe().ok();
+        let executable = zeno_daemon_client::responsibility::daemon_executable().ok();
         let detection = detect::Directories {
             shipped: detect::shipped_harnesses(executable.as_deref()),
             synced: zeno_home.as_deref().map(zeno_daemon_proto::install::synced_harnesses),

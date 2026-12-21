@@ -1,27 +1,35 @@
-//! A daemon taking over from one another app started (`docs/observations/macos-27.2.1.md`): it
-//! inherits that app, and macOS may refuse its panes what was granted to Zeno.
+//! Which app macOS charges a daemon and its panes to (`docs/observations/macos-27.2.1.md`). One
+//! taking over from another app's inherits that app, and one started from the helper application
+//! of an installed Zeno is the helper: macOS may refuse either's panes what was granted to Zeno.
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use zeno_daemon_client::responsibility::charged_to;
-use zeno_harness::{Input, daemon_in_app};
+use zeno_daemon_client::responsibility::{charged_to, main_of};
+use zeno_harness::{Input, daemon_in_app, daemon_in_bundle, write_local_script};
 
 use crate::handoff::{still_serving, type_line, until_said};
+use crate::persistence::until_saved;
 use crate::plugins::logged_by;
 use crate::support::*;
+
+const BUILT: &str = env!("CARGO_BIN_EXE_zeno-daemon");
+
+fn scratch(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("zeno-own-app-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    canonical(&root)
+}
 
 /// Two daemon apps, in directories of their own so that one can be put out of reach alone.
 struct Apps(PathBuf);
 
 impl Apps {
     fn new(name: &str) -> Apps {
-        let root = std::env::temp_dir().join(format!("zeno-own-app-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let apps = Apps(canonical(&root));
+        let apps = Apps(scratch(name));
         for app in ["old/Old.app", "new/New.app"] {
-            daemon_in_app(env!("CARGO_BIN_EXE_zeno-daemon"), &apps.0.join(app));
+            daemon_in_app(BUILT, &apps.0.join(app));
         }
         apps
     }
@@ -213,4 +221,281 @@ fn a_successor_in_no_app_changes_nothing() {
 
     assert_eq!(charged(daemon.pid()), apps.old());
     assert_eq!(panes_left(&daemon), Vec::<String>::new());
+}
+
+/// Where an installed Zeno goes, and the copies an update or a rollback moves aside.
+struct Install(PathBuf);
+
+impl Install {
+    /// Zeno as installed now, with the second daemon its helper becomes.
+    fn new(name: &str) -> Install {
+        let install = Install(scratch(name));
+        install.put_new();
+        install
+    }
+
+    /// Zeno from before its bundle carried a second daemon.
+    fn older(name: &str) -> Install {
+        let install = Install(scratch(name));
+        install.put_older();
+        install
+    }
+
+    fn app(&self) -> PathBuf {
+        self.0.join("Zeno.app")
+    }
+
+    fn helper(&self) -> PathBuf {
+        self.app().join("Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon")
+    }
+
+    fn main(&self) -> PathBuf {
+        main_of(&self.helper()).unwrap()
+    }
+
+    fn put_new(&self) {
+        daemon_in_bundle(BUILT, &self.app());
+    }
+
+    fn put_older(&self) {
+        daemon_in_app(BUILT, &self.app().join("Contents/Library/ZenoDaemon.app"));
+    }
+
+    fn move_aside(&self) -> PathBuf {
+        let copy = self.0.join("Zeno-backup.app");
+        std::fs::rename(self.app(), &copy).unwrap();
+        copy
+    }
+
+    fn start(&self) -> Daemon {
+        self.start_with(&[])
+    }
+
+    fn start_with(&self, environment: &[(&str, &str)]) -> Daemon {
+        let daemon = Daemon::start_as_own_app(self.helper(), environment);
+        make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+        daemon
+    }
+}
+
+impl Drop for Install {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What a pane's `$ZENO_DAEMON` leads to, having checked that `pane` reaches its daemon with it.
+fn told_daemon(daemon: &Daemon, pane: &str) -> PathBuf {
+    let mut input = Input::connect(daemon.socket_path());
+    let model = format!("Model-{pane}-{}", daemon.pid());
+    type_line(&mut input, pane, &format!("\"$ZENO_DAEMON\" report --model {model}"));
+    until_some("the pane's report", || {
+        let panes = snapshot(&mut daemon.connect()).panes;
+        let record = panes.into_iter().find(|record| record.pane == pane)?;
+        (record.facts?.model? == model).then_some(())
+    });
+    std::fs::read_link(daemon.root().join("daemon.zeno-daemon")).unwrap()
+}
+
+fn refusals(daemon: &Daemon) -> Vec<String> {
+    logged_by(daemon, None)
+        .iter()
+        .filter(|record| record["event"] == "daemon.own_app.refused")
+        .map(|record| record["error"].to_string())
+        .collect()
+}
+
+#[test]
+fn a_daemon_started_from_the_helper_serves_as_zeno_and_is_found_at_the_helper() {
+    let install = Install::new("cold");
+    let daemon = install.start();
+
+    assert_eq!(charged(daemon.pid()), install.main());
+    assert_eq!(shell_charged(&daemon, "p1"), install.main());
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+    assert_eq!(refusals(&daemon), Vec::<String>::new());
+}
+
+#[test]
+fn a_helper_with_no_second_daemon_serves_as_itself() {
+    let install = Install::older("older");
+    let daemon = install.start();
+
+    assert_eq!(charged(daemon.pid()), install.helper());
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+    assert_eq!(refusals(&daemon), Vec::<String>::new());
+}
+
+/// Better the helper's grants than no daemon, and the log says why.
+#[test]
+fn a_helper_whose_second_daemon_is_damaged_serves_as_itself_and_logs_it() {
+    let install = Install::new("damaged");
+    write_local_script(&install.main(), "exit 3\n");
+    let daemon = install.start();
+
+    assert_eq!(charged(daemon.pid()), install.helper());
+    let refused = until_some("the daemon to log it", || {
+        let refused = refusals(&daemon);
+        (!refused.is_empty()).then_some(refused)
+    });
+    assert!(refused.len() == 1 && refused[0].contains("exit status: 3"), "{refused:?}");
+}
+
+/// The first update to a Zeno whose helper becomes a second daemon: neither of the new copy's files has
+/// run before, and the panes open throughout keep the app they were started under.
+#[test]
+fn an_update_from_a_helper_that_served_as_itself_serves_new_panes_as_zeno() {
+    let install = Install::older("update");
+    let mut daemon = install.start();
+    install.move_aside();
+    install.put_new();
+
+    replaced_by(&mut daemon, &install.helper());
+
+    assert_eq!(charged(daemon.pid()), install.main());
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+    assert_eq!(shell_charged(&daemon, "p2"), install.main(), "a pane it makes");
+    assert_eq!(shell_charged(&daemon, "p1"), install.helper(), "a pane from before");
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+}
+
+/// A `replace` naming no program and no data starts the daemon's own again, with the data beside it.
+/// Both are the helper's: an older Zeno has nothing at the second daemon's path.
+#[test]
+fn a_replacement_naming_nothing_starts_the_helper_again_with_its_data() {
+    let install = Install::new("default");
+    let resources = install.app().join("Contents/Library/ZenoDaemon.app/Contents/Resources");
+    std::fs::create_dir(&resources).unwrap();
+    symlink(daemon_data(), resources.join("zeno-daemon-data")).unwrap();
+    let mut daemon = install.start();
+    let first = daemon.pid();
+
+    let replace = proto::session_request::Replace::default();
+    expect(
+        &mut daemon.connect(),
+        session(proto::session_request::Request::Replace(replace)),
+        proto::Outcome::Done,
+    );
+    let serving = daemon.connect().welcome().pid;
+    daemon.served_by(serving.cast_signed());
+
+    assert_ne!(serving, first);
+    assert_eq!(charged(serving), install.main());
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+}
+
+#[test]
+fn a_schedule_runs_through_the_helper() {
+    let install = Install::new("schedule");
+    let daemon = install.start();
+    let ran = daemon.root().join("ran");
+    let add = proto::schedule_request::Add {
+        when: Some(proto::schedule_request::add::When::InMs(1)),
+        argv: ["sh", "-c", &format!("ps -o comm= -p $PPID > '{}'", ran.display())]
+            .map(String::from)
+            .to_vec(),
+        ..Default::default()
+    };
+    let ask = proto::schedule_request::Ask::Add(add);
+    let request = proto::ScheduleRequest { ask: Some(ask) };
+    expect(
+        &mut daemon.connect(),
+        session(proto::session_request::Request::Schedule(request)),
+        proto::Outcome::Done,
+    );
+
+    let runner = until_some("the schedule to run", || {
+        std::fs::read_to_string(&ran).ok().filter(|text| text.ends_with('\n'))
+    });
+    let runner = canonical(Path::new(runner.trim()));
+    assert_eq!(runner, install.helper());
+}
+
+/// Whatever is wrong with the second daemon of a new copy, the old daemon finds out before it lets
+/// go of a pane, or takes them all back.
+#[test]
+fn an_update_whose_second_daemon_does_not_work_leaves_the_old_daemon_serving() {
+    let version = format!("{BUILT} --version");
+    for (name, body, said) in [
+        ("failing", "exit 3".to_string(), "answered --version with"),
+        ("another", "echo 'zeno-daemon 0.0.1 (other)'".to_string(), "answered --version with"),
+        ("dies", format!("[ \"$1\" = --version ] && exec {version}\nexit 3"), "hung up before"),
+    ] {
+        let install = Install::older(&format!("bad-{name}"));
+        let mut daemon = install.start();
+        let instance = daemon.connect().welcome().instance;
+        install.move_aside();
+        install.put_new();
+        write_local_script(&install.main(), &format!("{body}\n"));
+
+        let answer = daemon.replace(Some(&install.helper()));
+
+        assert_eq!(answer.outcome(), proto::Outcome::Refused, "{name}: {}", answer.reason);
+        assert!(answer.reason.contains(said), "{name}: {}", answer.reason);
+        still_serving(&daemon, instance);
+    }
+}
+
+/// macOS can hold a file for many seconds the first time it runs. The second daemon's first run is
+/// in the version check, while the old daemon goes on serving, and not inside the handoff.
+#[test]
+fn an_update_whose_second_daemon_is_slow_to_run_first_waits_with_the_old_daemon_serving() {
+    let install = Install::older("slow");
+    let mut daemon = install.start();
+    install.move_aside();
+    install.put_new();
+    let (real, asked, go) = (install.0.join("real"), install.0.join("asked"), install.0.join("go"));
+    std::fs::rename(install.main(), &real).unwrap();
+    let (main, wait) = (install.main(), "[ $n -lt 1200 ]; do sleep 0.05; n=$((n + 1)); done");
+    write_local_script(
+        &main,
+        &format!(
+            "touch '{asked}'\nn=0\nwhile [ ! -e '{go}' ] && {wait}\n\
+             mv -f '{real}' '{main}'\nexec '{main}' \"$@\"\n",
+            asked = asked.display(),
+            go = go.display(),
+            real = real.display(),
+            main = main.display(),
+        ),
+    );
+
+    let replacing = daemon.start_replacing(Some(&install.helper()));
+    until_some("the second daemon to be run", || asked.exists().then_some(()));
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+    std::fs::write(&go, "").unwrap();
+    let answer = daemon.finish_replacing(replacing);
+
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_eq!(charged(daemon.pid()), install.main());
+    assert_eq!(shell_charged(&daemon, "p2"), install.helper());
+}
+
+/// Going back to a Zeno with no second daemon. Its app first finds the newer daemon serving, and
+/// that daemon can be replaced by the older one's, or end and be started again.
+#[test]
+fn a_rollback_keeps_every_pane_and_the_older_helper_serves_as_itself_again() {
+    let install = Install::new("rollback");
+    let mut daemon = install.start();
+    let displaced = install.move_aside();
+    install.put_older();
+
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+    assert_eq!(shell_charged(&daemon, "p2"), install.main(), "the newer daemon still serves");
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+
+    replaced_by(&mut daemon, &install.helper());
+    assert_eq!(charged(daemon.pid()), install.helper(), "the older daemon");
+    make(&mut daemon.connect(), create("p3", in_new_tab("t3")));
+    assert_eq!(shell_charged(&daemon, "p3"), install.helper());
+    assert_eq!(shell_charged(&daemon, "p1"), install.main(), "a pane from before");
+
+    std::fs::remove_dir_all(displaced).unwrap();
+    assert_eq!(shell_charged(&daemon, "p1"), install.main(), "with the newer copy deleted");
+    assert_eq!(told_daemon(&daemon, "p1"), install.helper());
+
+    until_saved(&daemon, "\"p3\"");
+    daemon.kill();
+    daemon.restart();
+    assert_eq!(charged(daemon.pid()), install.helper(), "started again");
+    assert_eq!(snapshot(&mut daemon.connect()).panes.len(), 3);
 }

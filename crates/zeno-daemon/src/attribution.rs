@@ -128,7 +128,8 @@ pub(crate) fn peer_is_native_window(stream: &UnixStream) -> bool {
         ) -> libc::c_int;
     }
 
-    let Ok(daemon) = std::env::current_exe().and_then(|path| path.canonicalize()) else {
+    let daemon = zeno_daemon_client::responsibility::daemon_executable();
+    let Ok(daemon) = daemon.and_then(|path| path.canonicalize()) else {
         return false;
     };
     let Some(directory) = daemon.parent() else { return false };

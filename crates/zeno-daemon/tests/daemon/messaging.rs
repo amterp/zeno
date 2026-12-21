@@ -1060,12 +1060,10 @@ fn the_native_app_posts_as_the_person_with_an_agent_marker_or_ancestor() {
     }
     let install = Scratch::new("native-message-app");
     let app = install.0.join("Zeno.app");
-    let helper = app.join("Contents/Library/ZenoDaemon.app");
-    let daemon = zeno_harness::daemon_in_app(env!("CARGO_BIN_EXE_zeno-daemon"), &helper);
+    let daemon = zeno_harness::daemon_in_bundle(env!("CARGO_BIN_EXE_zeno-daemon"), &app);
     let daemon = Daemon::start_detecting_with_plugins(daemon, &[]);
     let mut control = daemon.connect();
     let installed = app.join("Contents/MacOS/zeno");
-    std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
     let ordinary = std::env::current_exe().unwrap();
     std::fs::copy(&ordinary, &installed).unwrap();
 

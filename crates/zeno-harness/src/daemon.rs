@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use zeno_daemon_launch::responsibility::AsOwn;
+use zeno_daemon_launch::responsibility::{AsOwn, main_of};
 use zeno_daemon_proto::{self as proto, request::Service, session_request};
 
 use crate::agents::Layout;
@@ -1040,6 +1040,18 @@ pub fn daemon_in_app(binary: impl AsRef<Path>, app: &Path) -> PathBuf {
     let executable = executables.canonicalize().expect("just made").join("zeno-daemon");
     std::fs::copy(binary, &executable).expect("the daemon can be copied");
     executable
+}
+
+/// Copies the daemon at `binary` into an app bundle at `app` laid out as an installed Zeno: in the
+/// helper application, whose executable this returns, and as the bundle's own second executable,
+/// which the helper becomes.
+pub fn daemon_in_bundle(binary: impl AsRef<Path>, app: &Path) -> PathBuf {
+    let helper = daemon_in_app(&binary, &app.join("Contents/Library/ZenoDaemon.app"));
+    let main = main_of(&helper).expect("the helper is where a bundle keeps it");
+    std::fs::create_dir_all(main.parent().expect("it is in a directory"))
+        .expect("the app's parent is writable");
+    std::fs::copy(binary, main).expect("the daemon can be copied");
+    helper
 }
 
 /// Makes `command`, complete but for this, start its program as that program's own app.

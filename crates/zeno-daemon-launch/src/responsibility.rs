@@ -48,20 +48,53 @@ fn is_gone(path: &Path) -> bool {
     std::fs::metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
-/// This process's executable, when that is an app's, so that macOS can charge it to that app.
-pub fn own_app() -> Option<PathBuf> {
-    std::env::current_exe().ok().filter(|own| matches!(route(own), Route::Open { .. }))
+/// The daemon inside the helper application a bundle carries, under the bundle's `Contents`.
+const HELPER: &str = "Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon";
+
+/// The same daemon as an executable of the bundle's own, under its `Contents`: what the helper
+/// becomes, so that macOS judges its panes as Zeno. Not named `zeno-daemon`, which the app and the
+/// CLI take for a build's daemon when they find one beside them.
+const MAIN: &str = "MacOS/zeno-daemon-main";
+
+/// The [`MAIN`] of the bundle whose [`HELPER`] is `executable`, whether or not the bundle has one.
+pub fn main_of(executable: &Path) -> Option<PathBuf> {
+    Some(contents_around(executable, HELPER)?.join(MAIN))
 }
 
-/// Replaces this process with the same program, given `arguments`, charged to the app the program
-/// is in. The pid, the parent, the environment and every descriptor without close-on-exec stay.
-/// Returns only when that failed.
-pub fn start_again_as_own(arguments: &[OsString]) -> io::Error {
-    let program = match std::env::current_exe() {
-        Ok(program) => program,
-        Err(error) => return error,
-    };
-    match AsOwn::prepare(&program, arguments, std::env::vars_os()) {
+/// The [`HELPER`] of the bundle whose [`MAIN`] is `executable`, and any other executable itself.
+fn helper_of(executable: &Path) -> PathBuf {
+    contents_around(executable, MAIN)
+        .map_or_else(|| executable.to_path_buf(), |contents| contents.join(HELPER))
+}
+
+/// The `Contents` that `executable` is at `inside` of.
+fn contents_around<'a>(executable: &'a Path, inside: &str) -> Option<&'a Path> {
+    let contents = executable.ancestors().nth(Path::new(inside).components().count())?;
+    (contents.ends_with("Contents") && executable.ends_with(inside)).then_some(contents)
+}
+
+/// Where this daemon is found, by whoever is to run it again or looks for what ships beside it:
+/// the helper, for a daemon that has become its bundle's [`MAIN`]. Every version of Zeno has a
+/// daemon at that path, so a pane that remembers it outlives an update and a rollback.
+pub fn daemon_executable() -> io::Result<PathBuf> {
+    std::env::current_exe().map(|executable| helper_of(&executable))
+}
+
+/// The program this process is to be, for macOS to charge it to its own app: its bundle's [`MAIN`]
+/// for the helper of a bundle that has one, and otherwise its own executable. `None` outside an
+/// app.
+pub fn own_app() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    main_of(&executable)
+        .filter(|main| main.is_file())
+        .or_else(|| matches!(route(&executable), Route::Open { .. }).then_some(executable))
+}
+
+/// Replaces this process with `program`, given `arguments`, charged to the app `program` is in.
+/// The pid, the parent, the environment and every descriptor without close-on-exec stay. Returns
+/// only when that failed.
+pub fn become_own_app(program: &Path, arguments: &[OsString]) -> io::Error {
+    match AsOwn::prepare(program, arguments, std::env::vars_os()) {
         Ok(again) => again.exec(),
         Err(error) => error,
     }
@@ -312,6 +345,25 @@ mod tests {
         assert!(!is_gone(&scratch.0));
         assert!(!is_gone(&scratch.0.join("file/zeno-daemon")));
         assert!(!is_gone(&scratch.0.join("x".repeat(300))));
+    }
+
+    #[test]
+    fn a_bundles_two_daemons_lead_to_each_other_and_no_other_path_does() {
+        let helper = Path::new(
+            "/Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon",
+        );
+        let main = Path::new("/Applications/Zeno.app/Contents/MacOS/zeno-daemon-main");
+        assert_eq!(main_of(helper).as_deref(), Some(main));
+        assert_eq!(helper_of(main), helper);
+        for other in [
+            "/Applications/Zeno.app/Contents/MacOS/zeno-daemon",
+            "/home/dev/.zeno/daemon/0.39.0/zeno-daemon",
+            "/src/zeno/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon",
+            "/src/zeno/MacOS/zeno-daemon-main",
+        ] {
+            assert_eq!(main_of(Path::new(other)), None, "{other}");
+            assert_eq!(helper_of(Path::new(other)), Path::new(other));
+        }
     }
 
     #[cfg(target_os = "macos")]

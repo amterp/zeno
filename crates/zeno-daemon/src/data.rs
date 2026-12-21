@@ -53,7 +53,7 @@ impl Data {
     pub(crate) fn locate(named: Option<&Path>) -> Result<Data, String> {
         let dir = match named {
             Some(dir) => dir.to_path_buf(),
-            None => std::env::current_exe()
+            None => zeno_daemon_client::responsibility::daemon_executable()
                 .map_err(|error| {
                     format!(
                         "could not find its own executable ({error}), so it cannot look for \
