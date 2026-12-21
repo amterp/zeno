@@ -12,6 +12,12 @@
       "body": "2026-12-21, macOS 27.2.1, Zeno 0.38.1-dev after an install-main handoff from 0.36.0: still true, now with tccd's log. The person turned on Accessibility for Zeno.app (dev.amterp.zeno) and Screen Recording was already on. Claude Code's computer use, in a pane that lived through the handoff, was refused Accessibility: subject=dev.amterp.zeno.daemon, responsible_path=/Applications/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon, authValue=0. A pane opened after the handoff was charged to the same path, and AXIsProcessTrusted and CGPreflightScreenCaptureAccess both returned false in it.\n\nSo the request is judged as the helper, not as Zeno.app. The daemon kept the old app's identity because Zeno.app.0.35.0 is still on disk, so the a_3GeyN15km restart (app gone, or a link) does not apply. Not tested: whether a daemon started fresh from /Applications/Zeno.app is judged as the outer app. The copy's name does not end in .app, which may be why the outer app was not used here.",
       "author": "Alexander Terp",
       "created_at_millis": 1797890206681
+    },
+    {
+      "id": "c_3LX6d3RmG",
+      "body": "2026-12-21: both permissions work in a pane that was open before the change, with nothing restarted (macOS 27.2.1, Zeno 0.38.1-dev). Two causes. Screen Recording is judged as Zeno.app only when the outer bundle's name ends in .app, so the copy an older installer left as Zeno.app.0.35.0 was judged as the helper; renaming it Zeno-0.35.0.app fixed open panes. Accessibility is always judged as the helper, so the switch to turn on is Zeno Daemon, not Zeno. The first capture also raised macOS's own prompt for direct screen and system-audio access, charged to Zeno Daemon, which was allowed. The lasting fix, a daemon always taking its own app at a handoff, is being built.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797891518611
     }
   ],
   "created_at_millis": 1792627647245,
@@ -24,7 +30,7 @@
   ],
   "title": "A pane cannot use the Screen Recording or Accessibility grant given to Zeno.app",
   "type": "bug",
-  "updated_at_millis": 1797891006490,
+  "updated_at_millis": 1797891518611,
   "history": [
     {"field":"column","value":"backlog-hi","at":1792627647245},
     {"field":"column","value":"in-progress","at":1797891006490}
