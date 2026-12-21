@@ -5,13 +5,12 @@
 //! its answer reaches a card only through [`overlays::link_loaded`], which draws nothing for a
 //! match the pointer has left.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_core::intent::PluginLinkClick;
 use zeno_core::overlay::{Card, PreviewLoad};
 
 use super::{link_rules, overlays};
@@ -51,7 +50,9 @@ struct Rested {
 #[derive(Default)]
 struct Loads {
     kept: HashMap<Wanted, Kept>,
-    running: HashSet<Wanted>,
+    /// The loads under way, each with the hovers it answers. A hover that comes once a load has
+    /// ended is never among them, so an ended load cannot answer for the one that follows it.
+    running: HashMap<Wanted, Vec<String>>,
     /// Hovers that found [`MAX_RUNNING`] loads under way, oldest first.
     held: VecDeque<(String, Wanted)>,
     resting: Option<mpsc::Sender<Rested>>,
@@ -91,14 +92,21 @@ impl Loads {
     /// Takes a place for `wanted`, or holds the hover until one is free. False when nothing is to
     /// be started: it is held, or the same load is under way and answers this hover too.
     fn begin(&mut self, handle: &str, wanted: &Wanted) -> bool {
-        if self.running.contains(wanted) {
+        if let Some(handles) = self.running.get_mut(wanted) {
+            handles.push(handle.to_string());
             return false;
         }
         if self.running.len() >= MAX_RUNNING {
             self.held.push_back((handle.to_string(), wanted.clone()));
             return false;
         }
-        self.running.insert(wanted.clone())
+        self.running.insert(wanted.clone(), vec![handle.to_string()]);
+        true
+    }
+
+    /// Frees the place of a load that ended, and names the hovers it answers.
+    fn end(&mut self, wanted: &Wanted) -> Vec<String> {
+        self.running.remove(wanted).unwrap_or_default()
     }
 }
 
@@ -120,11 +128,7 @@ pub(crate) fn rest(handle: String, wanted: Wanted, delay: Duration) {
     }
     let (resting, receiver) = mpsc::channel::<Rested>();
     let spawned = std::thread::Builder::new().name("zeno-link-rest".into()).spawn(move || {
-        // Hovers rest for the same time, so they come due in the order they arrive.
-        for rested in receiver {
-            std::thread::sleep(rested.at.saturating_duration_since(Instant::now()));
-            due(&rested.handle, rested.wanted);
-        }
+        wait_out(&receiver, |rested| due(&rested.handle, rested.wanted));
     });
     match spawned {
         Ok(_) => {
@@ -133,8 +137,30 @@ pub(crate) fn rest(handle: String, wanted: Wanted, delay: Duration) {
         }
         Err(error) => {
             drop(loads);
-            overlays::link_loaded(&rested.wanted, &Err(format!("no thread to wait on: {error}")));
+            let failed = Err(format!("no thread to wait on: {error}"));
+            overlays::link_loaded(&[rested.handle], &failed);
         }
+    }
+}
+
+/// Hands on each hover once it has rested. A shorter delay set while an earlier hover rests is
+/// not held up by it.
+fn wait_out(hovers: &mpsc::Receiver<Rested>, mut due: impl FnMut(Rested)) {
+    let mut resting: Vec<Rested> = Vec::new();
+    loop {
+        let arrived = match resting.iter().map(|rested| rested.at).min() {
+            Some(at) => hovers.recv_timeout(at.saturating_duration_since(Instant::now())),
+            None => hovers.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+        };
+        match arrived {
+            Ok(rested) => resting.push(rested),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+        let now = Instant::now();
+        let (over, left) = resting.into_iter().partition(|rested| rested.at <= now);
+        resting = left;
+        Vec::into_iter(over).for_each(&mut due);
     }
 }
 
@@ -145,7 +171,7 @@ fn due(handle: &str, wanted: Wanted) {
     let mut loads = poison::lock(&LOADS, "link-loads");
     if let Some(card) = loads.kept(&wanted, Instant::now()) {
         drop(loads);
-        overlays::link_loaded(&wanted, &Ok(card));
+        overlays::link_loaded(&[handle.to_string()], &Ok(card));
         return;
     }
     if loads.begin(handle, &wanted) {
@@ -160,16 +186,7 @@ fn start(wanted: Wanted, epoch: u64) {
         let wanted = wanted.clone();
         move || {
             let started = Instant::now();
-            let loaded = link_rules::load(
-                &wanted.plugin,
-                &wanted.rule,
-                PluginLinkClick {
-                    pane: zeno_core::mirror::backend::PaneId::new(&wanted.pane),
-                    daemon: zeno_core::composition::DaemonId::new(&wanted.daemon),
-                    text: wanted.text.clone(),
-                    captures: wanted.captures.clone(),
-                },
-            );
+            let loaded = link_rules::load(&wanted);
             log::info(
                 "link.preview.loaded",
                 fields! {
@@ -188,18 +205,18 @@ fn start(wanted: Wanted, epoch: u64) {
 }
 
 fn finished(wanted: &Wanted, epoch: u64, loaded: &Loaded) {
-    let held = {
+    let (handles, held) = {
         let mut loads = poison::lock(&LOADS, "link-loads");
         if loads.epoch != epoch {
             return;
         }
-        loads.running.remove(wanted);
+        let handles = loads.end(wanted);
         if let Ok(card) = loaded {
             loads.keep(wanted, card.clone(), Instant::now());
         }
-        std::mem::take(&mut loads.held)
+        (handles, std::mem::take(&mut loads.held))
     };
-    overlays::link_loaded(wanted, loaded);
+    overlays::link_loaded(&handles, loaded);
     for (handle, wanted) in held {
         due(&handle, wanted);
     }
@@ -262,5 +279,33 @@ mod tests {
         assert!(loads.held.is_empty());
         assert!(!loads.begin("late", &wanted("REF-99", "one", 0)));
         assert_eq!(loads.held.len(), 1);
+        assert_eq!(loads.end(&wanted("REF-0", "one", 0)), ["h", "again"]);
+    }
+
+    #[test]
+    fn a_load_that_ended_answers_no_hover_that_came_after_it() {
+        let mut loads = Loads::default();
+        let issue = wanted("REF-1", "one", 0);
+        assert!(loads.begin("first", &issue));
+        let answered = loads.end(&issue);
+        assert!(loads.begin("second", &issue), "nothing was kept, so it is loaded again");
+        assert_eq!(answered, ["first"]);
+        assert_eq!(loads.end(&issue), ["second"]);
+    }
+
+    #[test]
+    fn a_shorter_delay_is_not_held_up_by_a_hover_still_resting() {
+        let (hovers, receiver) = mpsc::channel();
+        let (rested, handles) = mpsc::channel();
+        std::thread::spawn(move || {
+            wait_out(&receiver, |hover| rested.send(hover.handle).unwrap());
+        });
+        for (handle, delay) in [("long", Duration::from_mins(10)), ("short", Duration::ZERO)] {
+            let wanted = wanted(handle, "one", 0);
+            hovers
+                .send(Rested { at: Instant::now() + delay, handle: handle.into(), wanted })
+                .unwrap();
+        }
+        assert_eq!(handles.recv_timeout(Duration::from_secs(30)).as_deref(), Ok("short"));
     }
 }

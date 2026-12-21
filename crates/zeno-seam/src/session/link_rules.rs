@@ -71,10 +71,13 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
             }
         }
     }
+    let generation = settings.as_ref().map_or("", |settings| &settings.link_rules_generation);
     let mut overlays = BTreeMap::new();
     let rules = if refusal.is_empty() {
         match link_rules::ordered(&session.link_rules, &plugins) {
-            Ok(rules) => rules.iter().map(|rule| write_rule(rule, &mut overlays)).collect(),
+            Ok(rules) => {
+                rules.iter().map(|rule| write_rule(rule, generation, &mut overlays)).collect()
+            }
             Err(problem) => {
                 refusal = problem;
                 Vec::new()
@@ -91,7 +94,8 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
         refusal,
     };
     // A card's text is not on the wire, so a change to it alone counts as a new list too: a
-    // match the renderer made against the old one would draw the old card.
+    // match the renderer made against the old one would draw the old card. So does new plugin code
+    // behind a card that loads, whose function may expect other captures.
     if previous != Some(&candidate) || session.link_rule_overlays != overlays {
         candidate.revision += 1;
         session.link_rules_candidate = Some(candidate.clone());
@@ -106,6 +110,8 @@ pub(crate) struct RulePreview {
     pub(crate) preview: LinkPreview,
     plugin: String,
     id: String,
+    /// The plugin code and settings that declared a card that loads.
+    generation: Option<String>,
 }
 
 impl RulePreview {
@@ -116,9 +122,8 @@ impl RulePreview {
         matched: &Match,
     ) -> Option<Wanted> {
         let load = self.preview.load?;
-        let settings = poison::lock(&SETTINGS, "daemon-settings");
         Some(Wanted {
-            generation: settings.as_ref()?.link_rules_generation.clone(),
+            generation: self.generation.clone()?,
             plugin: self.plugin.clone(),
             rule: self.id.clone(),
             daemon: started.daemon_id.clone(),
@@ -132,6 +137,7 @@ impl RulePreview {
 
 fn write_rule(
     rule: &OrderedRule<'_>,
+    generation: &str,
     overlays: &mut BTreeMap<String, RulePreview>,
 ) -> proto::TerminalLinkRule {
     let (label, plugin, id, rule) = match rule {
@@ -141,7 +147,12 @@ fn write_rule(
         }
     };
     if let Some(preview) = overlay_preview(rule) {
-        let preview = RulePreview { preview: preview.clone(), plugin: plugin.clone(), id };
+        let preview = RulePreview {
+            preview: preview.clone(),
+            plugin: plugin.clone(),
+            id,
+            generation: preview.load.is_some().then(|| generation.to_string()),
+        };
         overlays.insert(label.clone(), preview);
     }
     write_link_rule(label, plugin, rule, overlay_preview(rule))
@@ -467,9 +478,17 @@ fn workstation_channel() -> Result<(DaemonId, Arc<dyn BackendChannel>), Refusal>
 }
 
 /// Has the workstation daemon run the function that loads a rule's card, and waits for it.
-pub(crate) fn load(plugin: &str, rule: &str, matched: PluginLinkClick) -> Loaded {
+pub(crate) fn load(wanted: &Wanted) -> Loaded {
+    let matched = PluginLinkClick {
+        pane: PaneId::new(&wanted.pane),
+        daemon: DaemonId::new(&wanted.daemon),
+        text: wanted.text.clone(),
+        captures: wanted.captures.clone(),
+    };
     workstation_channel()
-        .and_then(|(_, channel)| channel.load_link_preview(plugin, rule, matched))
+        .and_then(|(_, channel)| {
+            channel.load_link_preview(&wanted.generation, &wanted.plugin, &wanted.rule, matched)
+        })
         .map_err(|refusal| refusal.detail().to_string())
 }
 

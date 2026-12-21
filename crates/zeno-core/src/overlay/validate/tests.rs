@@ -397,17 +397,14 @@ fn preview(title: &str, body: &str) -> DraftLinkPreview {
 
 #[test]
 fn a_loaded_card_is_literal_text_that_takes_no_answer() {
-    let limits = Limits::default();
+    let most = 100;
     let dollars = DraftCard { title: Some("${cost} $1".into()), ..text_card("$0") };
-    assert_eq!(
-        validate_loaded_card(&dollars, &limits).unwrap().title.as_deref(),
-        Some("${cost} $1")
-    );
+    assert_eq!(validate_loaded_card(&dollars, most).unwrap().title.as_deref(), Some("${cost} $1"));
     let mut asks = dollars.clone();
     asks.composer = Some(DraftComposer::default());
-    assert_eq!(validate_loaded_card(&asks, &limits).unwrap_err().code, RejectionCode::Invalid);
-    let long = text_card(&"x".repeat(limits.max_card_bytes + 1));
-    assert_eq!(validate_loaded_card(&long, &limits).unwrap_err().code, RejectionCode::Limit);
+    assert_eq!(validate_loaded_card(&asks, most).unwrap_err().code, RejectionCode::Invalid);
+    let long = text_card(&"x".repeat(most + 1));
+    assert_eq!(validate_loaded_card(&long, most).unwrap_err().code, RejectionCode::Limit);
 }
 
 #[test]

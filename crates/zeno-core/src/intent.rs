@@ -895,9 +895,11 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     }
 
     /// Loads the preview card of `plugin`'s link rule `rule` for one match, waiting as long as
-    /// the plugin may take. None when the plugin had nothing to show.
+    /// the plugin may take. None when the plugin had nothing to show. Refused once the daemon
+    /// runs other plugin code or settings than `generation`, which the rule was published with.
     fn load_link_preview(
         &self,
+        _generation: &str,
         _plugin: &str,
         _rule: &str,
         _matched: PluginLinkClick,

@@ -2068,14 +2068,15 @@ preview = {
 | The pointer reaches the match | `overlay`, or the matched text when there is none, with the status "Loading…" unless the card sets one |
 | The pointer has rested for `[plugin_ui] link_preview_delay_ms` (150) and the function returns a card | that card |
 | The function returns nil | `overlay` as the rule wrote it |
-| The function raises, returns a card Zeno refuses, or takes longer than 8 seconds | `overlay` with the status "Preview unavailable" |
+| The function raises, returns a card Zeno refuses or one past `max_card_bytes`, or takes longer than 8 seconds | `overlay` with the status "Preview unavailable" |
 
 A loaded card is kept for `cache_ms` milliseconds and drawn at once for the same match in the same
 pane. The default is 60000, the most is 3600000, and 0 keeps nothing. A change to plugin code or
 settings drops every kept card, and a failure is never kept. The window has at most four loads
 under way, and a fifth starts when one ends. A load whose pointer has left still finishes and its
 card is kept, but nothing is drawn. A function that keeps failing is turned off until its plugin is
-reloaded, as an action is.
+reloaded, as an action is. A card Zeno refuses and a load that takes too long count as failures. The
+error for a refused card does not quote it, since the card may hold text from the terminal.
 
 Offline plugin tests can load a preview with `t.link_preview(rule, { match = text, captures = list })`,
 which returns what `t.run_action` does with the card in `json`. They can inspect live publications

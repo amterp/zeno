@@ -157,24 +157,24 @@ pub(super) fn hover(asked: &proto::LoadLinkPreview) -> Result<Call, Reply> {
     Ok(Call { link: Some(matched_link(asked.link.as_ref())?), ..Call::from(Caller::Hover) })
 }
 
-/// The card a finished preview run answered with. The runtime has checked it already; it is
-/// checked again as it becomes the wire's.
+/// The card a finished preview run answered with. The runtime has checked it already, its size
+/// included; it is checked again as it becomes the wire's.
 pub(super) fn loaded_preview(outcome: Outcome) -> Reply {
     if outcome.exit != 0 {
         return Reply::refused(outcome.stderr);
     }
     let card = outcome.json.map(|json| {
-        let draft: DraftCard = serde_json::from_value(json).map_err(|error| error.to_string())?;
-        overlay::validate_loaded_card(&draft, &Limits::default()).map_err(|why| why.reason)
+        let draft: DraftCard = serde_json::from_value(json).ok()?;
+        overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES).ok()
     });
-    match card.transpose() {
-        Ok(card) => Reply {
-            detail: Some(Box::new(proto::answer::Detail::LinkPreviewLoaded(
-                proto::LinkPreviewLoaded { card: card.as_ref().map(proto::overlay::card_to_wire) },
-            ))),
-            ..Reply::done()
-        },
-        Err(why) => Reply::refused(why),
+    if let Some(None) = card {
+        return Reply::refused("the plugin's card does not fit the protocol");
+    }
+    let card = card.flatten().as_ref().map(proto::overlay::card_to_wire);
+    let loaded = proto::LinkPreviewLoaded { card };
+    Reply {
+        detail: Some(Box::new(proto::answer::Detail::LinkPreviewLoaded(loaded))),
+        ..Reply::done()
     }
 }
 

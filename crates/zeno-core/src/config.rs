@@ -1201,7 +1201,12 @@ fn read_plugin_ui(block: Option<&toml::Table>) -> Result<crate::overlay::Limits,
     if let Some(count) = whole("max_overlays_per_publisher", 1, 64, "number of overlays")? {
         limits.max_overlays_per_publisher = count as usize;
     }
-    if let Some(bytes) = whole("max_card_bytes", 256, 65_536, "number of bytes")? {
+    if let Some(bytes) = whole(
+        "max_card_bytes",
+        256,
+        crate::overlay::Limits::MOST_CARD_BYTES as u32,
+        "number of bytes",
+    )? {
         limits.max_card_bytes = bytes as usize;
     }
     if let Some(rate) = whole("max_updates_per_second", 1, 1000, "number of updates")? {

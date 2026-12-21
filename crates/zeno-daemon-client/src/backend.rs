@@ -995,6 +995,7 @@ impl BackendChannel for DaemonBackend {
 
     fn load_link_preview(
         &self,
+        generation: &str,
         plugin: &str,
         rule: &str,
         matched: PluginLinkClick,
@@ -1004,6 +1005,7 @@ impl BackendChannel for DaemonBackend {
             plugin: plugin.to_string(),
             rule: rule.to_string(),
             link: Some(link_message(matched)),
+            generation: generation.to_string(),
         });
         let answer = self.ask_within(
             Service::Session(proto::SessionRequest { request: Some(request) }),
@@ -1019,8 +1021,8 @@ impl BackendChannel for DaemonBackend {
             .card
             .map(|card| {
                 let draft = proto::overlay::card_draft(&card);
-                overlay::validate_loaded_card(&draft, &Limits::default())
-                    .map_err(|why| Refusal::Declined(why.reason))
+                overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES)
+                    .map_err(|_| Refusal::Declined("the daemon sent a card no window shows".into()))
             })
             .transpose()
     }

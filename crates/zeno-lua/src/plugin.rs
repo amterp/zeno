@@ -66,6 +66,8 @@ pub struct Limits {
     pub timers: usize,
     pub actions: usize,
     pub commands: usize,
+    /// The text in a card a link rule's function returns.
+    pub loaded_card_bytes: usize,
 }
 
 impl Default for Limits {
@@ -82,6 +84,7 @@ impl Default for Limits {
             timers: 1024,
             actions: 64,
             commands: 32,
+            loaded_card_bytes: zeno_core::overlay::Limits::default().max_card_bytes,
         }
     }
 }

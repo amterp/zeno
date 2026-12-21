@@ -92,6 +92,7 @@ zeno.link_rule {
       if ctx.args.captures[1] == "0" then return nil end
       if ctx.args.captures[1] == "1" then return { title = "x", composer = {} } end
       if ctx.args.captures[1] == "2" then error("secret " .. ctx.args.match) end
+      if ctx.args.captures[1] == "4" then return { title = "x", tone = ctx.args.match } end
       if ctx.args.captures[1] == "3" then ui.pick { title = "Which?", options = { "a" } } end
       local ran = zeno.exec({ "tracker", "show", ctx.args.captures[1] })
       return { title = ran.stdout, status = "Open" }
@@ -183,9 +184,41 @@ fn a_preview_waits_on_exec_and_giving_it_up_cancels_the_program() {
     bench.host.expect_exec(Duration::from_secs(1), result.clone());
     let run = start(&mut bench);
     let (id, _) = bench.host.exec_requests().pop().unwrap();
-    bench.runtime.give_up(run);
+    bench.runtime.give_up(run, "too slow");
     bench.runtime.exec_finished(id, &result);
     assert!(bench.runtime.take_finished().is_empty());
+}
+
+#[test]
+fn a_refused_card_is_a_failure_that_quotes_nothing_from_the_terminal() {
+    let mut bench = Bench::new();
+    bench.load(&[tracker(LOADS)]);
+    let mut load =
+        || match bench.runtime.start_link_preview("tracker", "issue", &hover("hunter2", "4")) {
+            Ran::Done(outcome) => outcome.stderr,
+            other => panic!("{other:?}"),
+        };
+    for _ in 0..5 {
+        let refused = load();
+        assert!(refused.contains("cannot show"), "{refused}");
+        assert!(!refused.contains("hunter2"), "{refused}");
+    }
+    assert!(load().contains("kept failing"), "five refused cards turn the preview off");
+}
+
+#[test]
+fn a_preview_that_always_runs_out_of_time_is_turned_off() {
+    let mut bench = Bench::new();
+    bench.load(&[tracker(LOADS)]);
+    for _ in 0..5 {
+        bench.host.expect_exec(Duration::from_secs(1), ExecResult::default());
+        let started = bench.runtime.start_link_preview("tracker", "issue", &hover("REF-7", "7"));
+        let Ran::Waits(run) = started else { panic!("{started:?}") };
+        bench.runtime.give_up(run, "too slow");
+    }
+    let off = bench.runtime.start_link_preview("tracker", "issue", &hover("REF-7", "7"));
+    let Ran::Done(off) = off else { panic!("{off:?}") };
+    assert!(off.stderr.contains("kept failing"), "{}", off.stderr);
 }
 
 #[test]

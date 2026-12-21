@@ -47,6 +47,11 @@ pub struct Limits {
     pub link_preview_delay_ms: u32,
 }
 
+impl Limits {
+    /// The most `max_card_bytes` can be set to.
+    pub const MOST_CARD_BYTES: usize = 65_536;
+}
+
 impl Default for Limits {
     fn default() -> Limits {
         Limits {
@@ -225,10 +230,10 @@ pub fn validate_link_preview(
 
 /// The card a link rule's function returned for one match. Its text is literal: the function was
 /// handed the captures, so a `$1` in what it returns is not a template.
-pub fn validate_loaded_card(draft: &DraftCard, limits: &Limits) -> Result<Card, Rejection> {
+pub fn validate_loaded_card(draft: &DraftCard, max_card_bytes: usize) -> Result<Card, Rejection> {
     let card = card(draft)?;
     check_answers_nothing(&card)?;
-    check_card_size(&card, limits)?;
+    check_card_size(&card, max_card_bytes)?;
     Ok(card)
 }
 
@@ -509,15 +514,15 @@ fn check_features(
 }
 
 fn check_size(spec: &OverlaySpec, limits: &Limits) -> Result<(), Rejection> {
-    spec.card.as_ref().map_or(Ok(()), |card| check_card_size(card, limits))
+    spec.card.as_ref().map_or(Ok(()), |card| check_card_size(card, limits.max_card_bytes))
 }
 
-fn check_card_size(card: &Card, limits: &Limits) -> Result<(), Rejection> {
+fn check_card_size(card: &Card, max_card_bytes: usize) -> Result<(), Rejection> {
     let bytes = card.content_bytes();
-    if bytes > limits.max_card_bytes {
+    if bytes > max_card_bytes {
         return Err(Rejection::new(
             RejectionCode::Limit,
-            format!("the card holds {bytes} bytes, past max_card_bytes {}", limits.max_card_bytes),
+            format!("the card holds {bytes} bytes, past max_card_bytes {max_card_bytes}"),
         ));
     }
     Ok(())

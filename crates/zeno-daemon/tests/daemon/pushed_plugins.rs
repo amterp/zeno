@@ -1177,7 +1177,7 @@ fn a_link_preview_loads_through_exec_and_is_ended_at_its_limit() {
         })),
         proto::Outcome::Done,
     );
-    let load = |rule: &str, id: &str| {
+    let load_from = |generation: &str, rule: &str, id: &str| {
         use proto::plugin_link_click::{Match, r#match::Capture};
         session(S::LoadLinkPreview(proto::LoadLinkPreview {
             plugin: "user".into(),
@@ -1190,8 +1190,10 @@ fn a_link_preview_loads_through_exec_and_is_ended_at_its_limit() {
                     captures: vec![Capture { value: Some(id.into()) }],
                 }),
             }),
+            generation: generation.into(),
         }))
     };
+    let load = |rule: &str, id: &str| load_from("one", rule, id);
     let loaded = |answer: proto::Answer| match answer.detail {
         Some(proto::answer::Detail::LinkPreviewLoaded(loaded)) => loaded.card,
         other => panic!("{other:?}: {}", answer.reason),
@@ -1205,13 +1207,16 @@ fn a_link_preview_loads_through_exec_and_is_ended_at_its_limit() {
     assert_eq!(loaded(other.ask(load("issue", "0")).answer), None);
     for (rule, id, why) in [
         ("issue", "1", "The link preview failed."),
-        ("issue", "2", "a card has a title or a body"),
+        ("issue", "2", "a title or a body"),
         ("missing", "1", "no link rule `missing` that loads"),
     ] {
         let refused = other.ask(load(rule, id)).answer;
         assert_eq!(refused.outcome(), proto::Outcome::Refused);
         assert!(refused.reason.contains(why), "{}", refused.reason);
     }
+    let stale = other.ask(load_from("zero", "issue", "7")).answer;
+    assert_eq!(stale.outcome(), proto::Outcome::Refused);
+    assert!(stale.reason.contains("plugins changed"), "{}", stale.reason);
     let ended = until_some("the slow preview's answer", || {
         match control.next_message(Duration::from_millis(50)) {
             Some(proto::control_message::Message::Answer(answer)) => Some(answer),

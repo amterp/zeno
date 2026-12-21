@@ -3145,7 +3145,11 @@ impl Runtime {
             (Err(error), None, _) => Some(("error", describe(error))),
             (Ok(_), None, false) => None,
         };
-        self.settle_breaker(index, handler, failure.as_ref(), lua_error, now);
+        // A preview's step that ends well may only be waiting, or may have returned a bad card.
+        // Its breaker hears of a success once the run has ended.
+        if failure.is_some() || !matches!(handler, Handler::LinkLoader(_)) {
+            self.settle_breaker(index, handler, failure.as_ref(), lua_error, now);
+        }
 
         let mut schedule_lost = false;
         if save && let Some(loaded) = &mut self.slots[index].loaded {
@@ -4092,11 +4096,20 @@ impl Runtime {
         ran
     }
 
-    /// Ends a run that waits, for a caller that has stopped waiting for it, and cancels the
-    /// subprocess it waits on.
-    pub fn give_up(&mut self, run: u64) {
+    /// Ends a preview that waited past its caller's limit, and cancels the subprocess it waits
+    /// on. Its rule is charged a failure.
+    pub fn give_up(&mut self, run: u64, why: &str) {
+        let waiting = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            let parked = &slot.loaded.as_ref()?.parked;
+            let parked = parked.iter().find(|parked| parked.running.run == run)?;
+            Some((index, parked.running.handler.clone()))
+        });
         self.drop_waiting(run);
         self.finished.retain(|(finished, _)| *finished != run);
+        if let Some((index, handler)) = waiting {
+            let now = self.env.clock.monotonic();
+            self.settle_breaker(index, &handler, Some(&("wall", why.to_string())), None, now);
+        }
     }
 
     /// Ends a run that waits on an intent, for a caller that cannot wait for it.
@@ -4358,6 +4371,7 @@ impl Runtime {
             (left.asked, left.awaited, left.exec, left.spawn)
         });
         let call_cpu = self.env.limits().call_cpu;
+        let step_failed = result.is_err();
         let waits = match (&result, asked, awaited, exec, spawn) {
             (Ok(_), Some(asks), _, _, _) if suspended => {
                 self.last_prompt += 1;
@@ -4403,11 +4417,10 @@ impl Runtime {
                 Outcome::of_script(&values)
             }
             (Ok(values), None) if matches!(running.handler, Handler::LinkLoader(_)) => {
-                match crate::link_rule::returned_card(&values) {
+                let most = self.env.limits().loaded_card_bytes;
+                match crate::link_rule::returned_card(&values, most) {
                     Ok(json) => Outcome { json, ..Outcome::default() },
-                    Err(wrong) => {
-                        Outcome::failed(1, format!("The preview returned a bad card: {wrong}"))
-                    }
+                    Err(wrong) => Outcome::failed(1, wrong),
                 }
             }
             (Ok(values), None) => {
@@ -4424,6 +4437,11 @@ impl Runtime {
             && let Some(loaded) = &self.slots[index].loaded
         {
             loaded.shared.cancel_exec(id);
+        }
+        if !step_failed && matches!(running.handler, Handler::LinkLoader(_)) {
+            let failure = (outcome.exit != 0).then(|| ("error", outcome.stderr.clone()));
+            let now = self.env.clock.monotonic();
+            self.settle_breaker(index, &running.handler, failure.as_ref(), None, now);
         }
         self.ended(index, &running, outcome)
     }

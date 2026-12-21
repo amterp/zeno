@@ -2827,6 +2827,9 @@ message LoadLinkPreview {
   // PluginLinkRule.id.
   string rule = 2;
   PluginLinkClick link = 3;
+  // PluginLinkRules.generation of the list the rule came from. Refused once the daemon runs
+  // another: its rule of the same id may have another pattern and expect other captures.
+  string generation = 4;
 }
 
 // Since 1.29.

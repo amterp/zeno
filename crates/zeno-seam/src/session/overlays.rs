@@ -129,7 +129,6 @@ struct LinkCard {
 
 #[derive(Clone, Debug)]
 struct Awaited {
-    wanted: Wanted,
     /// The rule's own card, which stays when the plugin brings none.
     declared: Card,
 }
@@ -520,9 +519,14 @@ impl Whereabouts for Places {
     }
 }
 
+/// Held from settling the windows until they are told, so that two threads cannot deliver a
+/// window's revisions out of order. Taken before every other lock.
+static TELLING: Mutex<()> = Mutex::new(());
+
 /// Tells every window whose cards changed what it shows now. Does nothing, and reads nothing,
 /// while no overlay exists.
 pub(crate) fn refresh() {
+    let telling = poison::lock(&TELLING, "overlays.telling");
     {
         let overlays = poison::lock(&OVERLAYS, "overlays");
         if overlays.board.is_empty()
@@ -537,10 +541,11 @@ pub(crate) fn refresh() {
         let mut overlays = poison::lock(&OVERLAYS, "overlays");
         settle(&mut overlays, &places)
     };
-    send(reports);
     for event in events {
         ffi::emit(&event);
     }
+    drop(telling);
+    send(reports);
 }
 
 type Reports = Vec<(Arc<dyn DaemonOverlays>, DaemonId, daemon_proto::ReportOverlay)>;
@@ -1421,16 +1426,17 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
                 );
             };
             let mut awaits = None;
+            let mut load = None;
             if let Some(wanted) = wanted {
                 if let Some(kept) = link_loads::kept(&wanted) {
                     card = kept.unwrap_or(card);
                 } else {
                     let declared = card.clone();
                     card.status.get_or_insert_with(|| LOADING.to_string());
-                    awaits = Some(Awaited { wanted, declared });
+                    awaits = Some(Awaited { declared });
+                    load = Some(wanted);
                 }
             }
-            let load = awaits.as_ref().map(|awaited| awaited.wanted.clone());
             let mut overlays = poison::lock(&OVERLAYS, "overlays");
             overlays.next_link_sequence += 1;
             let sequence = overlays.next_link_sequence;
@@ -1498,13 +1504,13 @@ pub(crate) fn link_awaits(handle: &str) -> bool {
     poison::lock(&OVERLAYS, "overlays").links.get(handle).is_some_and(|link| link.awaits.is_some())
 }
 
-/// Draws what `wanted` came to on each card that still waits for it.
-pub(crate) fn link_loaded(wanted: &Wanted, loaded: &Loaded) {
+/// Draws what a load came to on the cards under `handles` that still show.
+pub(crate) fn link_loaded(handles: &[String], loaded: &Loaded) {
     let mut changed = false;
-    for link in poison::lock(&OVERLAYS, "overlays").links.values_mut() {
-        let Some(awaited) = link.awaits.take_if(|awaited| awaited.wanted == *wanted) else {
-            continue;
-        };
+    let mut overlays = poison::lock(&OVERLAYS, "overlays");
+    for handle in handles {
+        let Some(link) = overlays.links.get_mut(handle) else { continue };
+        let Some(awaited) = link.awaits.take() else { continue };
         link.card = match loaded {
             Ok(Some(card)) => card.clone(),
             Ok(None) => awaited.declared,
@@ -1512,6 +1518,7 @@ pub(crate) fn link_loaded(wanted: &Wanted, loaded: &Loaded) {
         };
         changed = true;
     }
+    drop(overlays);
     if changed {
         refresh();
     }

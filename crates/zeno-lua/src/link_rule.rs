@@ -1,7 +1,8 @@
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::link_rules::{LinkRule, PluginLayer, PluginLinkRule, Target};
 use zeno_core::overlay::{
-    self, Context, DraftAnchor, DraftCard, DraftLinkPreview, Limits, PreviewLoad, Scope,
+    self, Context, DraftAnchor, DraftCard, DraftLinkPreview, Limits, PreviewLoad, RejectionCode,
+    Scope,
 };
 
 use crate::breaker::Breaker;
@@ -165,16 +166,29 @@ fn matched_text_card() -> overlay::Draft {
 }
 
 /// The card a loader returned, as the JSON its answer carries, or none for nil.
-pub(crate) fn returned_card(values: &MultiValue) -> Result<Option<Json>, String> {
+///
+/// The error never quotes the card: a field can hold a capture, and the error reaches the run log
+/// of a window whose person only moved the pointer.
+pub(crate) fn returned_card(
+    values: &MultiValue,
+    max_card_bytes: usize,
+) -> Result<Option<Json>, String> {
+    const NOT_A_CARD: &str = "The preview returned something Zeno cannot show. A loaded card is a \
+        table with a title or a body, only the fields of a card, and no actions, choices or \
+        composer.";
     let value = match values.front() {
         None | Some(Value::Nil) => return Ok(None),
         Some(value) => value,
     };
-    let json = lua_to_json(value)?;
-    let draft: DraftCard =
-        serde_json::from_value(json.clone()).map_err(|error| format!("not a card: {error}"))?;
-    overlay::validate_loaded_card(&draft, &Limits::default()).map_err(|why| why.reason)?;
-    Ok(Some(json))
+    let json = lua_to_json(value).map_err(|_| NOT_A_CARD)?;
+    let draft: DraftCard = serde_json::from_value(json.clone()).map_err(|_| NOT_A_CARD)?;
+    match overlay::validate_loaded_card(&draft, max_card_bytes) {
+        Ok(_) => Ok(Some(json)),
+        Err(why) if why.code == RejectionCode::Limit => {
+            Err(format!("The preview returned a card past max_card_bytes {max_card_bytes}."))
+        }
+        Err(_) => Err(NOT_A_CARD.to_string()),
+    }
 }
 
 fn string(spec: &Table, key: &str) -> Result<Option<String>, String> {

@@ -281,6 +281,39 @@ fn a_preview_that_fails_or_has_nothing_to_show_stops_saying_it_loads() {
 }
 
 #[test]
+fn a_window_is_told_its_cards_in_revision_order_while_threads_change_them() {
+    let (_turn, _daemon) = window_with_plugin("[plugin_ui]\nlink_preview_delay_ms = 0\n");
+    hover("lm-0", "0");
+    leave("lm-0");
+    std::thread::scope(|scope| {
+        for thread in 0..4 {
+            scope.spawn(move || {
+                for at in 0..50 {
+                    let handle = format!("lm-{thread}-{at}");
+                    hover(&handle, "0");
+                    leave(&handle);
+                }
+            });
+        }
+    });
+    let told = CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let revisions: Vec<u64> = told.iter().map(|changed| changed.revision).collect();
+    assert!(revisions.is_sorted_by(|before, after| before < after), "{revisions:?}");
+}
+
+#[test]
+fn new_plugin_code_ends_matches_made_against_the_same_loading_rule() {
+    let (_turn, daemon) = window_with_plugin("");
+    let before = until_link_rules(|rules| rules.rules.iter().any(|r| r.label.contains("`issue`")));
+    hover("lm-1", "7");
+    until_cards(|cards| has(cards, "Issue 7"));
+    fs::write(daemon.root().join("init.lua"), format!("{GUIDE}\n-- edited")).unwrap();
+    assert_ok(&dispatch(request::Payload::ReloadConfig(ReloadConfig::default())));
+    let after = until_link_rules(|rules| rules.revision > before.revision);
+    assert_eq!(after.rules, before.rules, "only the code behind the rule changed");
+}
+
+#[test]
 fn a_clients_overlay_is_withdrawn_when_it_disconnects() {
     let (_turn, daemon) = window_with_plugin("");
     let mut client = daemon.connect();

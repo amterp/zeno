@@ -1198,6 +1198,10 @@ impl Worker {
                 self.ran(ran, waiting)
             }
             Asked::LoadLinkPreview(asked) => {
+                let generation = self.pushed.as_ref().map(|push| &push.link_rules_generation);
+                if generation != Some(&asked.generation) {
+                    return Some(Reply::refused("the plugins changed since this link was matched"));
+                }
                 let call = match super::actions::hover(&asked) {
                     Ok(call) => call,
                     Err(reply) => return Some(reply),
@@ -1454,11 +1458,12 @@ impl Worker {
 
     fn end_link_preview(&mut self, run: u64) {
         let Some(asker) = self.waiting.remove(&run) else { return };
-        self.runtime.give_up(run);
-        let _ = asker.reply.send(Reply::refused(format!(
+        let why = format!(
             "the link preview took longer than {} s",
             proto::LINK_PREVIEW_TIMEOUT.as_secs()
-        )));
+        );
+        self.runtime.give_up(run, &why);
+        let _ = asker.reply.send(Reply::refused(why));
     }
 
     /// Control connection `connection` closed: its questions are abandoned and its scripts ended.

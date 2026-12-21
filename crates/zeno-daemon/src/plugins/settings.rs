@@ -111,6 +111,7 @@ impl Pushed {
     pub(crate) fn limits(&self) -> Limits {
         let mut limits = Limits {
             max_spawns: self.max_spawns.unwrap_or(DEFAULT_MAX_SPAWNS),
+            loaded_card_bytes: self.overlay_limits().max_card_bytes,
             ..Limits::default()
         };
         let lua = self.lua.unwrap_or_default();
@@ -140,7 +141,9 @@ impl Pushed {
             max_stack_height_pct: set.max_stack_height_pct.clamp(1, 100),
             max_window_coverage_pct: set.max_window_coverage_pct.clamp(1, 100),
             max_overlays_per_publisher: set.max_overlays_per_publisher.clamp(1, 64),
-            max_card_bytes: set.max_card_bytes.clamp(256, 65_536),
+            max_card_bytes: set
+                .max_card_bytes
+                .clamp(256, zeno_core::overlay::Limits::MOST_CARD_BYTES),
             max_updates_per_second: set.max_updates_per_second.clamp(1, 1000),
             link_preview_delay_ms: set.link_preview_delay_ms,
         }
@@ -485,6 +488,8 @@ mod tests {
         assert_eq!(limits.handler_instructions, 2_000_000);
         assert_eq!(limits.init_instructions, Limits::default().init_instructions);
         assert_eq!(Pushed::default().limits(), Limits::default());
+        let pushed = Pushed::parse(r#"{ "plugin_ui": { "max_card_bytes": 300 } }"#).unwrap();
+        assert_eq!(pushed.limits().loaded_card_bytes, 300);
         assert!(Pushed::parse(r#"{ "lua": { "memory": 4 } }"#).is_err(), "an unknown budget");
     }
 
