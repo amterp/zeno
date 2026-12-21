@@ -18,6 +18,12 @@
       "body": "Landed on main (d82545815). Detection engine 25 adds manifest-driven {pasted_focus} templates (opted in by Claude Code) so /compact keeps its slash prefix literal outside bracketed paste, checks canonical-mode byte limits, and fails visibly without dispatching --then if the whole command folds; verified in full ./dev gate.",
       "author": "Alexander Terp",
       "created_at_millis": 1797813451272
+    },
+    {
+      "id": "c_3L2WE12L5",
+      "body": "Another instance (2026-12-20 ~20:00, Mac): a Claude Code worker at ~350k tokens ran 'zeno pane compact \u003ckeep\u003e --then \u003cprompt\u003e' on its own pane twice; each time '/compact \u003ckeep\u003e' arrived as a pasted message after its turn ended and no compaction happened; the --then prompt arrived later as a normal message. The card is in review, so the fix may not be released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797818620859
     }
   ],
   "created_at_millis": 1797796798195,
@@ -31,7 +37,7 @@
   ],
   "title": "Long /compact focus text arrives in Claude Code as pasted content instead of running",
   "type": "bug",
-  "updated_at_millis": 1797813455333,
+  "updated_at_millis": 1797818620860,
   "history": [
     {"field":"column","value":"next","at":1797796798195},
     {"field":"column","value":"in-progress","at":1797802072213},
