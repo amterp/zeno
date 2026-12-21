@@ -158,7 +158,7 @@ fn main() -> ExitCode {
     let mut socket = None;
     let mut data = None;
     let mut handoff = None;
-    let mut app_was_gone = false;
+    let mut started_again = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--socket" => match arguments.next() {
@@ -185,8 +185,6 @@ fn main() -> ExitCode {
                 Some(fd) => handoff = Some(fd),
                 None => return usage("--handoff needs a descriptor number"),
             },
-            // Given only by a daemon starting itself again (`own_app.rs`).
-            own_app::APP_WAS_GONE => app_was_gone = true,
             "--no-scripts" => {
                 plugins::NO_SCRIPTS.store(true, std::sync::atomic::Ordering::Relaxed);
             }
@@ -198,7 +196,10 @@ fn main() -> ExitCode {
                 println!("{USAGE}");
                 return ExitCode::SUCCESS;
             }
-            other => return usage(&format!("{other} is not an option")),
+            other => match own_app::Before::said_by(other) {
+                Some(before) => started_again = Some(before),
+                None => return usage(&format!("{other} is not an option")),
+            },
         }
     }
     let Some(socket) = socket.or_else(|| {
@@ -209,7 +210,7 @@ fn main() -> ExitCode {
 
     // Before anything below, all of which starting again would throw away. Only with a handoff:
     // any other daemon was started by a Zeno that is there.
-    let own_app = handoff.map(|_| own_app::take(app_was_gone));
+    let own_app = handoff.map(|_| own_app::take(started_again));
     // Before any thread exists, so every thread inherits the mask and only the one waiting for
     // these signals ever receives them.
     let signals = block_signals();

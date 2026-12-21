@@ -368,6 +368,8 @@ if installed:
     quiet $`mkdir -p {backups}` catch:
         fail(["Could not create the backup directory at {backups}.", "The installed app was left in place."])
     backup_version = installed_version.replace("/", "_") or "old"
+    // Must end in .app: panes still open are judged by this copy, and under any other name macOS
+    // does not give them the Screen Recording granted to Zeno (docs/observations/macos-27.2.1.md).
     aside = "{backups}/Zeno-{backup_version}.app"
     n = 2
     while quiet $`test -e {aside} -o -L {aside}`.ok:

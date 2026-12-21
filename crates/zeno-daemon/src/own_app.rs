@@ -1,9 +1,9 @@
-//! Serving as this daemon's own app, when the app it inherited is gone.
+//! Serving as this daemon's own app, rather than the one the daemon before it was started from.
 //!
 //! macOS charges a pane's permission requests to the app its daemon is charged to. A daemon taking
-//! over is started by the one before it and inherits that one's app, so an update that removed the
-//! app would leave every later daemon, and every pane they make, open to being refused external
-//! drives and protected folders without a prompt (`docs/observations/macos-27.2.1.md`).
+//! over is started by the one before it and inherits that one's app, which is by then an old copy
+//! an update has moved or deleted. What the person granted to Zeno may not reach panes charged to
+//! that copy (`docs/observations/macos-27.2.1.md`).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -16,37 +16,71 @@ use zeno_daemon_client::responsibility;
 
 use crate::session::Shared;
 
-/// Tells the daemon that it has already started itself again, so that it never does twice.
-pub(crate) const APP_WAS_GONE: &str = "--app-was-gone";
+/// The app a daemon inherited, as it was when that daemon started itself again. The new run is told
+/// by an argument, which also keeps it from starting itself twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Before {
+    There,
+    Gone,
+}
+
+impl Before {
+    pub(crate) fn said_by(argument: &str) -> Option<Before> {
+        [Before::There, Before::Gone].into_iter().find(|before| before.argument() == argument)
+    }
+
+    fn argument(self) -> &'static str {
+        match self {
+            Before::There => "--as-own-app",
+            Before::Gone => "--app-was-gone",
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) enum OwnApp {
-    /// The app this daemon inherited is still there, or macOS does not say which it is.
+    /// This daemon is in no app, or macOS does not say which app it is charged to.
     Inherited,
-    /// That app was gone, and this daemon is now charged to its own.
-    Taken,
-    /// That app is gone, and this daemon is still charged to it.
-    Refused { app: PathBuf, why: String },
+    Taken(Before),
+    /// This daemon is still charged to the app it inherited.
+    Refused {
+        app: PathBuf,
+        why: String,
+    },
 }
 
-/// Starts this process again in place as its own app, if the one it inherited is gone. Returns
-/// in the process that will serve. To be called before any thread exists.
-pub(crate) fn take(already_started_again: bool) -> OwnApp {
-    let Some(app) = responsibility::inherited_from_a_gone_app() else {
-        return if already_started_again { OwnApp::Taken } else { OwnApp::Inherited };
+/// Starts this process again in place as its own app. Returns in the process that will serve. To
+/// be called before any thread exists.
+///
+/// Even when the app it inherited has this one's path: macOS judges the file that was there when
+/// the first daemon started, and does not say where an update has put it.
+pub(crate) fn take(started_again: Option<Before>) -> OwnApp {
+    let Some(own) = responsibility::own_app() else { return OwnApp::Inherited };
+    let Some(app) = responsibility::charged_to(std::process::id()) else {
+        return started_again.map_or(OwnApp::Inherited, OwnApp::Taken);
     };
-    if already_started_again {
+    if let Some(before) = started_again {
+        let same = own == app
+            || std::fs::canonicalize(&own)
+                .is_ok_and(|own| std::fs::canonicalize(&app).is_ok_and(|app| app == own));
+        if same {
+            return OwnApp::Taken(before);
+        }
         let why = "it started itself again, and macOS still charges it to that app".to_string();
         return OwnApp::Refused { app, why };
     }
+    let gone = responsibility::app_gone(std::process::id()).is_some();
+    let before = if gone { Before::Gone } else { Before::There };
     let mut arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    arguments.push(APP_WAS_GONE.into());
+    arguments.push(before.argument().into());
     let why = responsibility::start_again_as_own(&arguments).to_string();
     OwnApp::Refused { app, why }
 }
 
-/// Says how [`take`] went, once this daemon serves: in the log, and to the person when it leaves
-/// panes charged to an app that is gone. Those keep it for as long as they run.
+/// Says how [`take`] went, once this daemon serves: in the log, and to the person when the app it
+/// inherited was gone and it leaves panes charged to one that is. Those keep it for as long as
+/// they run. Only then, since the daemons after it inherit an app that is there and find the same
+/// panes.
 pub(crate) fn say(shared: &Arc<Shared>, own_app: &OwnApp) {
     match own_app {
         OwnApp::Inherited => {}
@@ -55,16 +89,20 @@ pub(crate) fn say(shared: &Arc<Shared>, own_app: &OwnApp) {
             fields! {
                 "app" => app.display(),
                 "error" => why,
-                "impact" => "macOS may refuse this daemon's panes external drives and protected \
-                             folders without asking, since the app it charges them to is gone",
+                "impact" => "macOS charges this daemon's panes to an app an older daemon was \
+                             started from, and may refuse them what was granted to Zeno, without \
+                             asking",
                 "check" => "that Zeno is installed where that app was. Failing that, stopping \
                             this daemon and opening Zeno again starts one as its own app, and \
                             ends what every pane is running",
             },
         ),
-        OwnApp::Taken => {
+        OwnApp::Taken(before) => {
             let left = panes_of_gone_apps(shared);
             log::info("daemon.own_app.taken", fields! { "panes_left" => left.panes.len() });
+            if *before == Before::There {
+                return;
+            }
             let Some(body) = left.told() else { return };
             if let Err(why) = crate::messages::tell_person_as_zeno(shared, &body) {
                 log::warn(

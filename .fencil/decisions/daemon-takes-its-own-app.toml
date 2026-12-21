@@ -45,3 +45,30 @@ rather than the one handing over means a daemon already running, of any version,
 update. The calls are private, so each is looked up at run time, and a macOS without them leaves the
 daemon as it was.'''
 change = "Corrects the why: macOS judges each program in such a pane by its own path, so it refuses some and not all. The answer is the same."
+
+[[revisions]]
+id = "ilnl28px"
+base = "lnlq5rjf"
+date = 2026-12-21
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Its own. A daemon in an app that takes over replaces itself in place as its own app before it takes a
+pane, whatever it inherited. If macOS will not do that, it takes the panes charged to the inherited
+app. The person is told about panes left charged to an app only when that app is gone, once. A daemon
+of the app's own version is asked to hand over when its app is gone, once per run of the app.'''
+why = '''
+A daemon taking over is a child of the old one and inherits its app, an old copy that an update has
+moved. macOS judges that copy wherever it went. Screen Recording granted to Zeno did not reach panes
+of a copy whose name no longer ended in .app, and once a copy is deleted macOS judges each program by
+its own path (docs/observations/macos-27.2.1.md, sections 2 and 5). Taking its own app only when the
+inherited one is gone, or only when the paths differ, misses this: macOS reports the path recorded when
+the first daemon started, which is the installed app's path after an update, and refuses to say where
+the file is now. Doing it always costs one exec per handoff. Starting the new daemon through Launch
+Services was rejected: it would not be a child, so it could not inherit the handoff's socket. Doing it
+in the daemon taking over rather than the one handing over means a daemon already running, of any
+version, is mended by the next update. The calls are private, so each is looked up at run time, and a
+macOS without them leaves the daemon as it was.'''
+change = "A daemon taking over now always takes its own app, and not only when the one it inherited is gone: that app may be there and still not carry the grants given to Zeno, and macOS does not say which file it judges."

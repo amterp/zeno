@@ -1,5 +1,5 @@
-//! A daemon taking over from one whose app is gone (`docs/observations/macos-27.2.1.md`): macOS
-//! may refuse the panes of such an app without asking, and a successor inherits it.
+//! A daemon taking over from one another app started (`docs/observations/macos-27.2.1.md`): it
+//! inherits that app, and macOS may refuse its panes what was granted to Zeno.
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -74,7 +74,8 @@ fn callsign(daemon: &Daemon, pane: &str) -> String {
     panes.into_iter().find(|record| record.pane == pane).and_then(|record| record.callsign).unwrap()
 }
 
-/// What each daemon that took its own app logged of the panes left charged to one that is gone.
+/// What each daemon that took its own app logged of the panes left charged to one that is gone, the
+/// oldest first.
 fn panes_left(daemon: &Daemon) -> Vec<String> {
     logged_by(daemon, None)
         .iter()
@@ -114,7 +115,7 @@ fn a_successor_whose_app_is_gone_serves_as_its_own_and_says_once_which_panes_can
     replaced_by(&mut daemon, &apps.new_one());
 
     assert_eq!(charged(daemon.pid()), apps.new_one(), "the next successor");
-    assert_eq!(panes_left(&daemon), ["1"], "only the first had an app to take");
+    assert_eq!(panes_left(&daemon), ["1", "1"], "each took its own app, and found the same pane");
     assert_eq!(told(&daemon), notice, "nobody is told again");
 }
 
@@ -142,10 +143,9 @@ fn a_successor_that_dies_after_taking_its_own_app_leaves_the_old_daemon_serving(
     still_serving(&daemon, instance);
 }
 
-/// An app that is still there can be judged, whichever it is, and one that cannot be looked at
-/// may be there.
+/// One that cannot be looked at may be there, so nobody is told it is gone.
 #[test]
-fn a_successor_keeps_an_app_that_is_there_or_cannot_be_looked_at() {
+fn a_successor_takes_its_own_app_from_one_that_is_there_and_tells_nobody() {
     for (name, mode) in [("there", 0o755), ("unreadable", 0o000)] {
         let apps = Apps::new(name);
         let mut daemon = started(&apps, &[]);
@@ -153,9 +153,27 @@ fn a_successor_keeps_an_app_that_is_there_or_cannot_be_looked_at() {
 
         replaced_by(&mut daemon, &apps.new_one());
 
-        assert_eq!(charged(daemon.pid()), apps.old(), "{name}");
-        assert_eq!(panes_left(&daemon), Vec::<String>::new(), "{name}");
+        assert_eq!(charged(daemon.pid()), apps.new_one(), "{name}");
+        assert_eq!(panes_left(&daemon), ["0"], "{name}");
+        assert_eq!(snapshot(&mut daemon.connect()).human, [], "{name}");
     }
+}
+
+/// An update puts the new app at the old one's path and keeps the old one elsewhere. macOS judges
+/// the old file wherever it went and still reports the path both had, so the path cannot say
+/// which app a daemon is charged to. The log can: one that only inherited its app says nothing.
+#[test]
+fn a_successor_at_the_path_of_the_app_it_inherited_takes_its_own() {
+    let apps = Apps::new("replaced");
+    let mut daemon = started(&apps, &[]);
+    std::fs::rename(apps.0.join("old/Old.app"), apps.0.join("old/Old.app.0.35.0")).unwrap();
+    std::fs::rename(apps.0.join("new/New.app"), apps.0.join("old/Old.app")).unwrap();
+
+    replaced_by(&mut daemon, &apps.old());
+
+    assert_eq!(charged(daemon.pid()), apps.old());
+    assert_eq!(panes_left(&daemon), ["0"], "it started itself again as its own app");
+    assert_eq!(snapshot(&mut daemon.connect()).human, []);
 }
 
 /// The link a bundle keeps at an old name lets macOS judge the panes charged to that name, so

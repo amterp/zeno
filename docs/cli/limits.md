@@ -157,17 +157,31 @@ Support/Zeno/backups/` and prints a command to restore it. Quit Zeno and move th
 out of the way before running that command. The newer daemon keeps running until it restarts,
 and restarting it ends its agents.
 
+## Accessibility is granted to Zeno Daemon, and Screen Recording to Zeno
+
+A program in a pane that takes a screenshot or controls another app, such as an agent's computer use,
+needs both permissions, and macOS asks for them under different names. In System Settings, under
+Privacy & Security, turn on **Zeno** for Screen Recording and **Zeno Daemon** for Accessibility.
+Turning on Zeno for Accessibility does nothing for a pane. Zeno Daemon appears in that list once a
+program in a pane has asked for Accessibility.
+
 ## A pane outlives the app that started it, and its permissions may not
 
-macOS charges what a pane's programs ask for - an external drive, the Desktop, the camera - to the
-app the pane's daemon was started from, and a pane keeps that app for as long as it runs. If the app
-is later deleted, or moved where macOS cannot follow it, programs in the pane may be refused with
-`Operation not permitted` and no prompt. On an external drive that looks like the drive failing.
+macOS charges what a pane's programs ask for - an external drive, the Desktop, the screen - to the
+app the pane's daemon was started from, and a pane keeps that app for as long as it runs. An update
+moves that app aside, and macOS follows it. Two things then cost the pane its permissions:
 
-An update that replaces Zeno where it was does not cause this. Where it has happened, Zeno starts
-its daemon's successor as an app of its own, so panes made afterwards are not affected, and tells you
-once which open panes still are. Nothing can change a running pane from outside. Either of these
-helps:
+- The old copy gets a name that does not end in `.app`, as `Zeno.app.old` does not. Screen Recording
+  granted to Zeno no longer reaches the pane. Give the copy a name that ends in `.app`, and it does
+  again at once, with nothing restarted.
+- The old copy is deleted, and nothing is at the path it was started from. Programs in the pane may
+  be refused with `Operation not permitted` and no prompt. On an external drive that looks like the
+  drive failing.
+
+Zeno starts its daemon's successor as an app of its own, so panes made after an update are not
+affected. When the old app is gone, it tells you once which open panes still are. It cannot tell when
+the copy has only been renamed. Nothing can change a running pane from outside. Where the app is
+gone, either of these helps:
 
 - Put the app back where it was, if you moved it. This ends nothing.
 - `zeno pane close --pane otter`, then `zeno pane reopen --pane otter`, which ends what the pane

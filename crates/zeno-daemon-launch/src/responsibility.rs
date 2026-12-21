@@ -2,8 +2,8 @@
 //!
 //! A process inherits the app that answers for it when it is started, and keeps it for life. A
 //! daemon started by the daemon it replaces therefore inherits the first one's app, which an
-//! update may have deleted. macOS may refuse such a process external drives and protected folders
-//! without asking anybody (`docs/observations/macos-27.2.1.md`).
+//! update may have moved, renamed or deleted. macOS may then refuse such a process what was granted
+//! to Zeno (`docs/observations/macos-27.2.1.md`).
 //!
 //! macOS publishes none of these calls, so each is looked up as it is needed: on a macOS without
 //! them, and on Linux, every question here goes unanswered and nothing is restarted.
@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use crate::launch::{Route, route};
 
 /// The executable of the app `pid` is charged to, as macOS recorded it when that app started:
-/// nothing may be there now. `None` when macOS does not say.
+/// nothing may be there now, or another build. macOS judges the file that was there then, wherever
+/// it is now, and lets only Apple's own programs find out where. `None` when macOS does not say.
 pub fn charged_to(pid: u32) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     return macos::charged_to(pid);
@@ -47,24 +48,9 @@ fn is_gone(path: &Path) -> bool {
     std::fs::metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
-/// The app this process is charged to, when it should be charged to its own instead: this is an
-/// app's executable, and the app it inherited is gone or is now only a link to this one.
-pub fn inherited_from_a_gone_app() -> Option<PathBuf> {
-    let own = std::env::current_exe().ok()?;
-    let charged = charged_to(std::process::id())?;
-    should_be_its_own(&own, &charged).then_some(charged)
-}
-
-fn should_be_its_own(own: &Path, charged: &Path) -> bool {
-    matches!(route(own), Route::Open { .. }) && (is_gone(charged) || is_link_to(charged, own))
-}
-
-/// Whether `charged` is in an app bundle that is only a link to the bundle `own` is in.
-fn is_link_to(charged: &Path, own: &Path) -> bool {
-    let Route::Open { bundle } = route(charged) else { return false };
-    bundle.is_symlink()
-        && std::fs::canonicalize(charged)
-            .is_ok_and(|real| std::fs::canonicalize(own).is_ok_and(|own| own == real))
+/// This process's executable, when that is an app's, so that macOS can charge it to that app.
+pub fn own_app() -> Option<PathBuf> {
+    std::env::current_exe().ok().filter(|own| matches!(route(own), Route::Open { .. }))
 }
 
 /// Replaces this process with the same program, given `arguments`, charged to the app the program
@@ -308,39 +294,12 @@ mod tests {
             std::fs::create_dir_all(&root).unwrap();
             Scratch(std::fs::canonicalize(root).unwrap())
         }
-
-        #[cfg(target_os = "macos")]
-        fn app(&self, name: &str) -> PathBuf {
-            let executable = self.0.join(name).join("Contents/MacOS/zeno-daemon");
-            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-            std::fs::write(&executable, "").unwrap();
-            executable
-        }
     }
 
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_process_takes_its_own_app_only_from_one_that_is_gone_or_a_link_to_it() {
-        let scratch = Scratch::new("own");
-        let own = scratch.app("New.app");
-        let other = scratch.app("Other.app");
-        let at = |name: &str| scratch.0.join(name).join("Contents/MacOS/zeno-daemon");
-        std::os::unix::fs::symlink("New.app", scratch.0.join("Old.app")).unwrap();
-        std::os::unix::fs::symlink("Other.app", scratch.0.join("Elsewhere.app")).unwrap();
-
-        assert!(should_be_its_own(&own, &at("Gone.app")), "nothing is at the recorded path");
-        assert!(should_be_its_own(&own, &at("Old.app")), "a link to this app");
-        assert!(!should_be_its_own(&own, &own), "already its own");
-        assert!(!should_be_its_own(&own, &other), "another app, still there");
-        assert!(!should_be_its_own(&own, &at("Elsewhere.app")), "a link to another app");
-        let bare = scratch.0.join("zeno-daemon");
-        assert!(!should_be_its_own(&bare, &at("Gone.app")), "a program in no app");
     }
 
     /// Anything but "no such file" leaves the question open: a file stands where a directory
