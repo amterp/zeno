@@ -248,6 +248,7 @@ public final class PaneChrome: NSView {
 
   /// What says which agent this is and what it is doing, and what the pane is dragged by.
   let header = PaneHeaderView(frame: .zero)
+  private let dragBlocker = TitlebarDragBlocker(frame: .zero)
 
   var onFloatingResize: ((NSEvent, FloatingDragPhase, FloatEdges) -> Void)?
   private var resizing: FloatEdges = []
@@ -304,6 +305,7 @@ public final class PaneChrome: NSView {
     // second, and a surface whose bounds lag its host by that long renders the previous
     // arrangement while the daemon has already moved on.
     layer?.actions = ["borderColor": NSNull(), "borderWidth": NSNull()]
+    addSubview(dragBlocker)
     addSubview(header)
     addSubview(content.view)
     content.onClick = { [weak self] in
@@ -595,6 +597,7 @@ public final class PaneChrome: NSView {
       }
     }
     header.frame = headerFrame
+    dragBlocker.frame = bounds
     let view = content.view
     view.frame = CGRect(
       x: area.minX, y: area.minY, width: area.width, height: max(0, area.height - headerHeight))

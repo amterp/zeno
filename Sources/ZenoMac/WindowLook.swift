@@ -75,3 +75,14 @@ final class WindowDragStrip: NSView {
     ConfirmSheet.tell(on: window, heading: "Window status", body: statusText)
   }
 }
+
+/// Keeps macOS from moving the window by whatever is drawn over it.
+///
+/// Under a transparent title bar macOS drags the window itself, from any point no control covers,
+/// while the view under the pointer gets the same press. A plain view cannot refuse:
+/// `mouseDownCanMoveWindow` is not asked. This takes no press of its own.
+@MainActor
+final class TitlebarDragBlocker: NSControl {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func isAccessibilityElement() -> Bool { false }
+}
