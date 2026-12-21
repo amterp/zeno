@@ -4076,8 +4076,8 @@ impl Runtime {
             }
             let state = loaded.shared.state();
             let at = state.link_loaders.iter().position(|loader| loader.rule == rule)?;
-            let loader = &state.link_loaders[at];
-            Some((index, at, loader.func.clone(), loader.breaker.is_disabled()))
+            let preview = &state.link_loaders[at];
+            Some((index, at, preview.func.clone(), preview.breaker.is_disabled()))
         });
         let Some((index, at, func, disabled)) = found else {
             return Ran::failed(2, format!("`{plugin}` has no link rule `{rule}` that loads."));
@@ -4417,11 +4417,7 @@ impl Runtime {
                 Outcome::of_script(&values)
             }
             (Ok(values), None) if matches!(running.handler, Handler::LinkLoader(_)) => {
-                let most = self.env.limits().loaded_card_bytes;
-                match crate::link_rule::returned_card(&values, most) {
-                    Ok(json) => Outcome { json, ..Outcome::default() },
-                    Err(wrong) => Outcome::failed(1, wrong),
-                }
+                self.loaded_card(&values)
             }
             (Ok(values), None) => {
                 let mut outcome = Outcome::from_lua(&values).unwrap_or_else(|wrong| {
@@ -4438,12 +4434,27 @@ impl Runtime {
         {
             loaded.shared.cancel_exec(id);
         }
-        if !step_failed && matches!(running.handler, Handler::LinkLoader(_)) {
-            let failure = (outcome.exit != 0).then(|| ("error", outcome.stderr.clone()));
-            let now = self.env.clock.monotonic();
-            self.settle_breaker(index, &running.handler, failure.as_ref(), None, now);
+        if !step_failed {
+            self.settle_preview(index, &running.handler, &outcome);
         }
         self.ended(index, &running, outcome)
+    }
+
+    fn loaded_card(&self, returned: &MultiValue) -> Outcome {
+        let most = self.env.limits().loaded_card_bytes;
+        match crate::link_rule::returned_card(returned, most) {
+            Ok(json) => Outcome { json, ..Outcome::default() },
+            Err(wrong) => Outcome::failed(1, wrong),
+        }
+    }
+
+    /// Tells a preview's breaker how a run ended whose last step raised nothing.
+    fn settle_preview(&mut self, index: usize, handler: &Handler, outcome: &Outcome) {
+        if matches!(handler, Handler::LinkLoader(_)) {
+            let failure = (outcome.exit != 0).then(|| ("error", outcome.stderr.clone()));
+            let now = self.env.clock.monotonic();
+            self.settle_breaker(index, handler, failure.as_ref(), None, now);
+        }
     }
 
     fn ended(&self, index: usize, running: &Running, outcome: Outcome) -> Ran {

@@ -1429,7 +1429,7 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
             let mut load = None;
             if let Some(wanted) = wanted {
                 if let Some(kept) = link_loads::kept(&wanted) {
-                    card = kept.unwrap_or(card);
+                    card = kept.card.unwrap_or(card);
                 } else {
                     let declared = card.clone();
                     card.status.get_or_insert_with(|| LOADING.to_string());

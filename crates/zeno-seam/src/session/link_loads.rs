@@ -36,8 +36,10 @@ pub(crate) struct Wanted {
 /// What a load came to: the plugin's card, none when it had nothing to show, or a failure.
 pub(crate) type Loaded = Result<Option<Card>, String>;
 
-struct Kept {
-    card: Option<Card>,
+/// A loaded card that is still good, or that the plugin had nothing to show.
+#[derive(Clone)]
+pub(crate) struct Kept {
+    pub(crate) card: Option<Card>,
     until: Instant,
 }
 
@@ -69,9 +71,9 @@ pub(crate) fn forget() {
 }
 
 impl Loads {
-    fn kept(&mut self, wanted: &Wanted, now: Instant) -> Option<Option<Card>> {
+    fn kept(&mut self, wanted: &Wanted, now: Instant) -> Option<Kept> {
         self.kept.retain(|key, kept| kept.until > now && key.generation == wanted.generation);
-        self.kept.get(wanted).map(|kept| kept.card.clone())
+        self.kept.get(wanted).cloned()
     }
 
     fn keep(&mut self, wanted: &Wanted, card: Option<Card>, now: Instant) {
@@ -111,7 +113,7 @@ impl Loads {
 }
 
 /// The card a load brought for this match and is still kept.
-pub(crate) fn kept(wanted: &Wanted) -> Option<Option<Card>> {
+pub(crate) fn kept(wanted: &Wanted) -> Option<Kept> {
     poison::lock(&LOADS, "link-loads").kept(wanted, Instant::now())
 }
 
@@ -128,7 +130,7 @@ pub(crate) fn rest(handle: String, wanted: Wanted, delay: Duration) {
     }
     let (resting, receiver) = mpsc::channel::<Rested>();
     let spawned = std::thread::Builder::new().name("zeno-link-rest".into()).spawn(move || {
-        wait_out(&receiver, |rested| due(&rested.handle, rested.wanted));
+        wait_out(&receiver, |rested| due(&rested.handle, &rested.wanted));
     });
     match spawned {
         Ok(_) => {
@@ -164,24 +166,24 @@ fn wait_out(hovers: &mpsc::Receiver<Rested>, mut due: impl FnMut(Rested)) {
     }
 }
 
-fn due(handle: &str, wanted: Wanted) {
+fn due(handle: &str, wanted: &Wanted) {
     if !overlays::link_awaits(handle) {
         return;
     }
     let mut loads = poison::lock(&LOADS, "link-loads");
-    if let Some(card) = loads.kept(&wanted, Instant::now()) {
+    if let Some(kept) = loads.kept(wanted, Instant::now()) {
         drop(loads);
-        overlays::link_loaded(&[handle.to_string()], &Ok(card));
+        overlays::link_loaded(&[handle.to_string()], &Ok(kept.card));
         return;
     }
-    if loads.begin(handle, &wanted) {
+    if loads.begin(handle, wanted) {
         let epoch = loads.epoch;
         drop(loads);
         start(wanted, epoch);
     }
 }
 
-fn start(wanted: Wanted, epoch: u64) {
+fn start(wanted: &Wanted, epoch: u64) {
     let spawned = std::thread::Builder::new().name("zeno-link-load".into()).spawn({
         let wanted = wanted.clone();
         move || {
@@ -200,7 +202,7 @@ fn start(wanted: Wanted, epoch: u64) {
         }
     });
     if let Err(error) = spawned {
-        finished(&wanted, epoch, &Err(format!("no thread to load on: {error}")));
+        finished(wanted, epoch, &Err(format!("no thread to load on: {error}")));
     }
 }
 
@@ -218,7 +220,7 @@ fn finished(wanted: &Wanted, epoch: u64, loaded: &Loaded) {
     };
     overlays::link_loaded(&handles, loaded);
     for (handle, wanted) in held {
-        due(&handle, wanted);
+        due(&handle, &wanted);
     }
 }
 
@@ -245,11 +247,11 @@ mod tests {
         let now = Instant::now();
         let issue = wanted("REF-1", "one", 1000);
         loads.keep(&issue, None, now);
-        assert_eq!(loads.kept(&issue, now), Some(None));
-        assert_eq!(loads.kept(&issue, now + Duration::from_secs(1)), None);
+        assert!(loads.kept(&issue, now).is_some_and(|kept| kept.card.is_none()));
+        assert!(loads.kept(&issue, now + Duration::from_secs(1)).is_none());
 
         loads.keep(&issue, None, now);
-        assert_eq!(loads.kept(&wanted("REF-1", "two", 1000), now), None);
+        assert!(loads.kept(&wanted("REF-1", "two", 1000), now).is_none());
         assert!(loads.kept.is_empty(), "the old code's cards are dropped");
 
         loads.keep(&wanted("REF-1", "two", 0), None, now);
@@ -266,7 +268,7 @@ mod tests {
             loads.keep(&wanted(&format!("REF-{at}"), "one", 2000), None, now);
         }
         assert_eq!(loads.kept.len(), MAX_KEPT);
-        assert_eq!(loads.kept(&soonest, now), None);
+        assert!(loads.kept(&soonest, now).is_none());
     }
 
     #[test]

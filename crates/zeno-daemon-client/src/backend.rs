@@ -1021,7 +1021,7 @@ impl BackendChannel for DaemonBackend {
             .card
             .map(|card| {
                 let draft = proto::overlay::card_draft(&card);
-                overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES)
+                overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES as usize)
                     .map_err(|_| Refusal::Declined("the daemon sent a card no window shows".into()))
             })
             .transpose()

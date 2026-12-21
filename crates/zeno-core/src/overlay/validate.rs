@@ -49,7 +49,7 @@ pub struct Limits {
 
 impl Limits {
     /// The most `max_card_bytes` can be set to.
-    pub const MOST_CARD_BYTES: usize = 65_536;
+    pub const MOST_CARD_BYTES: u32 = 65_536;
 }
 
 impl Default for Limits {

@@ -239,7 +239,7 @@ fn a_loading_card_is_replaced_by_the_plugins_and_shown_again_without_a_call() {
     assert!(!has(&changed.cards, "REF-7"), "the loaded card takes the first one's place");
 
     leave("lm-1");
-    until_cards(|cards| cards.is_empty());
+    until_cards(<[OverlayCardView]>::is_empty);
     hover("lm-2", "7");
     let changed = until_cards(|cards| !cards.is_empty());
     assert!(has(&changed.cards, "Issue 7"), "the kept card is the first thing drawn");

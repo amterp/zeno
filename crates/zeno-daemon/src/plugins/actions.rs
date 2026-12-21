@@ -165,7 +165,7 @@ pub(super) fn loaded_preview(outcome: Outcome) -> Reply {
     }
     let card = outcome.json.map(|json| {
         let draft: DraftCard = serde_json::from_value(json).ok()?;
-        overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES).ok()
+        overlay::validate_loaded_card(&draft, Limits::MOST_CARD_BYTES as usize).ok()
     });
     if let Some(None) = card {
         return Reply::refused("the plugin's card does not fit the protocol");
