@@ -17,6 +17,8 @@ TOOLS = Path(__file__).resolve().parent
 BOXES = Path("/private/tmp/zqa")
 CANARIES = 2
 KEEPER_ANSWERS_WITHIN_S = 15
+# Past any of these the keeper kills the box: they stop a runaway program, not a busy Zeno.
+LIMITS = {"processes": 400, "memory_bytes": 4 << 30, "disk_bytes": 6 << 30}
 
 
 class BoxError(Exception):
@@ -76,7 +78,7 @@ class Box:
         defined = [part for name, value in parameters.items() for part in ("-D", f"{name}={value}")]
         return ["/usr/bin/sandbox-exec", "-f", str(TOOLS / "box.sb"), *defined, *map(str, command)]
 
-    def start(self, programs, owner_pid, for_s):
+    def start(self, programs, owner_pid, for_s, limits=LIMITS):
         """Run `programs` in the box until `owner_pid` exits or `for_s` passes. Raises, with nothing
         started, when the sandbox cannot be shown to hold."""
         machine = Machine()
@@ -95,6 +97,7 @@ class Box:
         (self.dir / "box.json").write_text(json.dumps({
             "owner": owner.fields(),
             "witnesses": [witness.fields() for witness in witnesses if witness],
+            "limits": limits,
             "ends_at_s": time.time() + for_s,
             "programs": [list(map(str, program)) for program in programs],
         }, indent=2))

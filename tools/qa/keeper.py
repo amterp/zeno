@@ -1,4 +1,4 @@
-"""Chooses which processes belong to a QA box, for the keeper that ends them.
+"""Chooses which processes belong to a QA box, and signals those, for the keeper that ends them.
 
 The keeper runs inside the box, where the kernel lets it signal only what the box started. Every
 process of the person's would pass that test if the sandbox were not on, so nothing is chosen until
@@ -6,7 +6,7 @@ the sandbox has been shown to hold, and each process has to pass a second test t
 signal.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from processes import ALLOWED, GONE, REFUSED
 
@@ -16,11 +16,15 @@ WITNESSES_NEEDED = 2
 
 @dataclass(frozen=True)
 class Choice:
-    """What one sweep found. `unproven` says why the sandbox was not shown to hold, and then
-    `end` is empty."""
-    unproven: str = ""
+    """What one sweep found. `unproven` says why the sandbox was not shown to hold, and is empty
+    only when `choose` has just shown that it does."""
+    unproven: str = "nobody has checked"
     end: list = field(default_factory=list)
     left: list = field(default_factory=list)
+
+    def only(self, processes):
+        """This choice, of `processes` alone."""
+        return replace(self, end=[process for process in self.end if process in processes])
 
 
 def why_unproven(machine, witnesses):
@@ -45,7 +49,7 @@ def why_unproven(machine, witnesses):
 
 
 def choose(machine, witnesses, box_started_us):
-    """The box's processes, for the caller to end. Changes nothing."""
+    """The box's processes. Changes nothing."""
     unproven = why_unproven(machine, witnesses)
     if unproven:
         return Choice(unproven=unproven)
@@ -64,4 +68,23 @@ def choose(machine, witnesses, box_started_us):
             left.append((process, "the keeper may signal it, but it is unsandboxed or older than the box"))
         elif ours_by_age:
             left.append((process, "sandboxed and newer than the box, but not the box's to signal"))
-    return Choice(end=end, left=left)
+    return Choice(unproven="", end=end, left=left)
+
+
+class NotProven(Exception):
+    pass
+
+
+def send(machine, choice, number, kill):
+    """Send signal `number`, with `kill`, to what `choose` has just chosen, and to nothing else."""
+    if choice.unproven or not machine.sandboxed(machine.me):
+        raise NotProven(choice.unproven or "the kernel says the keeper is in no sandbox")
+    for process in choice.end:
+        if process.pid <= 1 or process.pid == machine.me:
+            raise NotProven(f"process {process.pid} is never the box's to end")
+        if machine.process(process.pid) != process:
+            continue  # It has ended, and its pid may be somebody else's by now.
+        try:
+            kill(process.pid, number)
+        except (ProcessLookupError, PermissionError):
+            pass  # It has ended since, or the next sweep finds it still there.

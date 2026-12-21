@@ -23,6 +23,15 @@ class BsdInfo(ctypes.Structure):
     ] + [("start_s", ctypes.c_uint64), ("start_us", ctypes.c_uint64)]
 
 
+class Usage(ctypes.Structure):
+    """`struct rusage_info_v0` of <sys/resource.h>."""
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
+        (name, ctypes.c_uint64) for name in (
+            "user_time", "system_time", "idle_wakeups", "interrupt_wakeups", "pageins", "wired_bytes",
+            "resident_bytes", "footprint_bytes", "started", "exited")
+    ]
+
+
 @dataclass(frozen=True)
 class Process:
     """One process. Its pid and start time together name it, since a pid is used again."""
@@ -67,6 +76,11 @@ class Machine:
             return None
         name = (info.name or info.comm).decode(errors="replace")
         return Process(info.pid, info.start_s * 1_000_000 + info.start_us, info.uid, name)
+
+    def memory_bytes(self, pid):
+        """The process's memory as Activity Monitor counts it, or 0 once it has gone."""
+        usage = Usage()
+        return usage.footprint_bytes if self.libc.proc_pid_rusage(pid, 0, ctypes.byref(usage)) == 0 else 0
 
     def sandboxed(self, pid):
         """Whether the kernel holds `pid` in a sandbox. False when it cannot say."""

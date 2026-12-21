@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold the QA box's keeper to choosing only its own box's processes, and none when unsure.
+"""Hold the QA box's keeper to ending only its own box's processes, and none when unsure.
 
 Nothing here sends a signal other than 0.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from keeper import choose  # noqa: E402
+from keeper import Choice, NotProven, choose, send  # noqa: E402
 from processes import ALLOWED, GONE, REFUSED, Machine, Process  # noqa: E402
 
 UID = 501
@@ -113,6 +113,40 @@ def test_a_process_that_passes_one_test_only_is_reported_and_left():
         choice = choose(machine, WITNESSES, BOX_STARTED_US)
         assert choice.end == [DAEMON, SHELL], f"{what}: {choice}"
         assert pid in [process.pid for process, _ in choice.left], f"{what}: {choice}"
+
+
+def sent(machine, choice, **changed):
+    """What `send` would signal, or why it refused. No signal is sent."""
+    for name, value in changed.items():
+        setattr(machine, name, value)
+    signals = []
+    try:
+        send(machine, choice, 15, lambda pid, number: signals.append((pid, number)))
+    except NotProven as refused:
+        assert signals == [], signals
+        return str(refused)
+    return signals
+
+
+def test_only_what_was_chosen_behind_a_proof_is_signaled():
+    machine = FakeMachine()
+    choice = choose(machine, WITNESSES, BOX_STARTED_US)
+    assert sent(machine, choice) == [(DAEMON.pid, 15), (SHELL.pid, 15)]
+
+    unsandboxed = FakeMachine(sandbox_on=False)
+    assert "no sandbox" in sent(unsandboxed, choose(unsandboxed, WITNESSES, BOX_STARTED_US))
+    assert "nobody has checked" in sent(FakeMachine(), Choice(end=[EVERYDAY]))
+    assert "no sandbox" in sent(FakeMachine(), choice, in_a_sandbox={DAEMON.pid, SHELL.pid})
+    for never in KEEPER, replace(DAEMON, pid=1), replace(DAEMON, pid=0), replace(DAEMON, pid=-1):
+        assert "never the box's" in sent(FakeMachine(), replace(choice, end=[never])), never
+
+
+def test_a_pid_used_again_since_the_sweep_is_not_signaled():
+    machine = FakeMachine()
+    choice = choose(machine, WITNESSES, BOX_STARTED_US)
+    machine.alive[DAEMON.pid] = replace(LATER_EDITOR, pid=DAEMON.pid)
+    del machine.alive[SHELL.pid]
+    assert sent(machine, choice) == []
 
 
 def test_on_this_mac_a_keeper_in_no_sandbox_chooses_nothing():
