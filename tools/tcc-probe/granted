@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Asks whether the Screen Recording a person really granted to Zeno reaches a pane.
+#
+#   ./granted /Applications/Zeno.app [<older copy of it>...]
+#
+# Makes no call that has tccd store an entry or raise a prompt, and ends by printing what tccd
+# stored. Starts each app's daemon on a scratch socket and home, and ends it with this script. The
+# apps are only run, never changed, and the everyday daemon is not touched.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+[ $# -gt 0 ] || { sed -n 2,8p "$0" >&2; exit 2; }
+new=$1
+shift
+version=$(sw_vers -productVersion)
+out="$here/../../corpus/macos-$version"
+root=$(mktemp -d /private/tmp/tcc-granted.XXXXXX)
+mkdir -p "$out"
+raw="$root/transcript.raw"
+: > "$raw"
+swiftc -O "$here/grants.swift" -o "$root/ask"
+helper=Contents/Library/ZenoDaemon.app
+executable=$helper/Contents/MacOS/zeno-daemon
+started=$(date '+%Y-%m-%d %H:%M:%S')
+
+environment() { # environment <arm>
+  printf '%s\n' "HOME=$HOME" "USER=$USER" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    "TMPDIR=${TMPDIR:-/tmp}" "ZENO_HOME=$root/$1" ZENO_NO_SCRIPTS=1 "ZENO_DAEMON_ENDS_WITH=$$"
+}
+listening() { # listening <arm>
+  for _ in $(seq 150); do
+    [ -S "$root/$1/d.sock" ] && return
+    sleep 0.1
+  done
+  echo "granted: the $1 daemon did not start: $(cat "$root/$1/err")" >&2
+  exit 1
+}
+opened() { # opened <arm> <app>
+  local pairs=() pair
+  mkdir -p "$root/$1"
+  while IFS= read -r pair; do pairs+=(--env "$pair"); done < <(environment "$1")
+  env -i /usr/bin/open -n -a "$2/$helper" --stderr "$root/$1/err" "${pairs[@]}" \
+    --args --socket "$root/$1/d.sock"
+  listening "$1"
+}
+pane() { # pane <arm> <label>
+  env -u ZENO_PANE -u ZENO_SOCKET ZENO_DAEMON_SOCKET="$root/$1/d.sock" \
+    "$new/Contents/MacOS/zeno-cli" pane new --no-window --tab --cwd "$root" \
+    --run "$root/ask ask '$2' '$raw'" > /dev/null
+}
+
+opened fresh "$new"
+pane fresh fresh
+mkdir -p "$root/own"
+pairs=()
+while IFS= read -r pair; do pairs+=("$pair"); done < <(environment own)
+env -i "${pairs[@]}" "$root/ask" own "$new/$executable" --socket "$root/own/d.sock" \
+  > /dev/null 2> "$root/own/err" < /dev/null &
+listening own
+pane own own
+count=0
+labels=()
+for old in "$@"; do
+  count=$((count + 1))
+  labels+=("# older-$count       a daemon Launch Services started from $old" \
+    "# handed-over-$count that one, after handing over to $new")
+  opened "older-$count" "$old"
+  pane "older-$count" "older-$count"
+  "$new/$executable" replace --socket "$root/older-$count/d.sock" --program "$new/$executable" >&2
+  pane "older-$count" "handed-over-$count"
+done
+expected=$((2 + 2 * count))
+for _ in $(seq 200); do
+  [ "$(wc -l < "$raw")" -ge "$expected" ] && break
+  sleep 0.1
+done
+sleep 2
+
+{
+  echo "# whether the Screen Recording a person granted to Zeno reaches a pane"
+  echo "#"
+  echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $version $(uname -m)"
+  echo "# by tools/tcc-probe/granted; read in docs/observations/macos-$version.md"
+  echo "#"
+  echo "# fresh         a daemon Launch Services started from $new"
+  echo "# own           the same daemon, started as its own app the way own_app.rs does"
+  [ "$count" -eq 0 ] || printf '%s\n' "${labels[@]}"
+  echo "#"
+  echo "# Each app keeps the version it had, and the older ones' daemons are of those versions."
+  for app in "$new" "$@"; do
+    echo "# $(defaults read "$app/Contents/Info" CFBundleShortVersionString) at $app"
+  done
+  echo
+  echo "## each pane's program, asked about itself"
+  echo
+  sort -s -k1,1 "$raw"
+  echo
+  echo "## how tccd judged it, by pid"
+  echo
+  /usr/bin/log show --start "$started" --style compact --info --debug \
+    --predicate 'process == "tccd" AND subsystem == "com.apple.TCC"' 2>/dev/null \
+    | "$here/grants-tccd" "$root/ask"
+} | sed "s#$root#<root>#g; s#$HOME#~#g" | tee "$out/granted.txt"
+echo "scratch: $root" >&2

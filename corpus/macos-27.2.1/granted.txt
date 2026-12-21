@@ -1,0 +1,44 @@
+# whether the Screen Recording a person granted to Zeno reaches a pane
+#
+# recorded 2026-12-21T22:17:03Z on macOS 27.2.1 arm64
+# by tools/tcc-probe/granted; read in docs/observations/macos-27.2.1.md
+#
+# fresh         a daemon Launch Services started from /Applications/Zeno.app
+# own           the same daemon, started as its own app the way own_app.rs does
+# older-1       a daemon Launch Services started from ~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0
+# handed-over-1 that one, after handing over to /Applications/Zeno.app
+# older-2       a daemon Launch Services started from ~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app
+# handed-over-2 that one, after handing over to /Applications/Zeno.app
+#
+# Each app keeps the version it had, and the older ones' daemons are of those versions.
+# 0.38.1-dev at /Applications/Zeno.app
+# 0.35.0 at ~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0
+# 0.36.0 at ~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app
+
+## each pane's program, asked about itself
+
+fresh                      pid=34249 screen-recording=true recorded=/Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+handed-over-1              pid=34363 screen-recording=false recorded=~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+handed-over-2              pid=34512 screen-recording=true recorded=~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+older-1                    pid=34331 screen-recording=false recorded=~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+older-2                    pid=34455 screen-recording=true recorded=~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+own                        pid=34319 screen-recording=true recorded=/Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+
+## how tccd judged it, by pid
+
+pid=34249 subject=dev.amterp.zeno authValue=2, authReason=4
+          judged at /Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+pid=34319 subject=dev.amterp.zeno authValue=2, authReason=4
+          judged at /Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+pid=34331 subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+          judged at ~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+pid=34363 subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+          judged at ~/Library/Application Support/Zeno/backups/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+pid=34455 subject=dev.amterp.zeno authValue=2, authReason=4
+          judged at ~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+pid=34512 subject=dev.amterp.zeno authValue=2, authReason=4
+          judged at ~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+
+## what tccd stored meanwhile, for any program
+
+nothing

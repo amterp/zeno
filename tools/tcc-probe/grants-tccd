@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Reads tccd's log on stdin and prints how it judged each question the program argv[1] asked.
+
+Then prints what tccd stored, which should be nothing."""
+
+import re
+import sys
+
+asker = sys.argv[1]
+asked = {}
+stored = []
+for line in sys.stdin:
+    if "Update Access Record" in line:
+        stored.append(line[line.index("Update Access Record") :].strip())
+    message = re.search(r"msgID=([\d.]+)", line)
+    if not message:
+        continue
+    question = asked.setdefault(message.group(1), {})
+    if "AUTHREQ_CTX" in line:
+        question["service"] = re.search(r"service=(\w+)", line).group(1)
+    elif "AUTHREQ_ATTRIBUTION" in line and f"binary_path={asker}}}" in line:
+        path = re.search(r"responsible_path=([^,}]+)", line)
+        question["at"] = path.group(1) if path else "none"
+        question["pid"] = re.search(r"\bpid=(\d+)", line).group(1)
+    elif "AUTHREQ_SUBJECT" in line:
+        question["subject"] = re.search(r"subject=([^,]+)", line).group(1)
+    elif "AUTHREQ_RESULT" in line:
+        question["result"] = re.search(r"authValue=\d+, authReason=\d+", line).group(0)
+
+said = []
+for message, question in asked.items():
+    if question.get("service") == "kTCCServiceScreenCapture" and "at" in question:
+        pid = message.split(".")[0]
+        said.append(
+            f"pid={pid} subject={question.get('subject')} {question.get('result')}\n"
+            f"{'':<10}judged at {question['at']}"
+        )
+print("\n".join(dict.fromkeys(said)) or "no question reached tccd")
+print("\n## what tccd stored meanwhile, for any program\n")
+print("\n".join(stored) or "nothing")

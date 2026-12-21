@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Asks which app macOS judges a pane as, by what the app its daemon is in is called and where in
+# that app the daemon is, and what renaming the app does to a pane already open.
+#
+# Makes no call that has tccd store an entry or raise a prompt, and ends by printing what tccd
+# stored. Every app is a throwaway signed ad hoc with an identifier of its own, and holds no grant.
+# Findings are read in docs/observations/macos-<version>.md.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+version=$(sw_vers -productVersion)
+out="$here/../../corpus/macos-$version"
+root=$(mktemp -d /private/tmp/tcc-names.XXXXXX)
+mkdir -p "$out"
+raw="$root/transcript.raw"
+: > "$raw"
+# Launch Services refuses an app built for a newer macOS than this one.
+swiftc -O -target "$(uname -m)-apple-macosx${version%%.*}.0" "$here/grants.swift" -o "$root/ask"
+base="dev.zeno.tccprobe.names$RANDOM"
+
+bundle() { # bundle <app> <identifier>
+  mkdir -p "$1/Contents/MacOS"
+  cp "$root/ask" "$1/Contents/MacOS/Probe"
+  cat > "$1/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Zeno tcc-probe</string>
+  <key>CFBundleExecutable</key><string>Probe</string>
+  <key>CFBundleIdentifier</key><string>$2</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict></plist>
+PLIST
+}
+
+outer() { # outer <arm> <name>: an app with a helper inside, as Zeno.app has ZenoDaemon.app
+  local app="$root/$1/$2" helper="$root/$1/$2/Contents/Library/Helper.app"
+  bundle "$app" "$base.$1.outer"
+  bundle "$helper" "$base.$1.helper"
+  cp "$root/ask" "$app/Contents/MacOS/Beside"
+  codesign -f -s - -i "$base.$1.beside" "$app/Contents/MacOS/Beside" 2>/dev/null
+  codesign -f -s - "$helper" 2>/dev/null
+  codesign -f -s - "$app" 2>/dev/null
+}
+
+started=$(date '+%Y-%m-%d %H:%M:%S')
+opened() { # opened <app> <label> [<file>]
+  env -i /usr/bin/open -n -a "$1" --args daemon "$root/ask" "$2" "$raw" ${3:+"$3"}
+}
+helper() { # helper <arm> <name> [<file>]
+  outer "$1" "$2"
+  opened "$root/$1/$2/Contents/Library/Helper.app" "$1" ${3:+"$3"}
+}
+helper plain Outer.app
+helper suffixed Outer.app.0.35.0
+helper versioned Outer-0.35.0.app
+helper mended Outer.app.0.35.0 "$root/renamed"
+helper trashed Outer.app "$root/renamed"
+outer main Outer.app
+opened "$root/main/Outer.app" main
+outer beside Outer.app
+"$root/ask" own "$root/beside/Outer.app/Contents/MacOS/Beside" daemon "$root/ask" beside "$raw" &
+
+lines() { # lines <count>: until that many questions are answered
+  for _ in $(seq 200); do
+    [ "$(wc -l < "$raw")" -ge "$1" ] && return
+    sleep 0.1
+  done
+  echo "names: only $(wc -l < "$raw") of $1 panes answered" >&2
+  exit 1
+}
+lines 7
+mv "$root/mended/Outer.app.0.35.0" "$root/mended/Outer-0.35.0.app"
+mv "$root/trashed/Outer.app" "$root/trashed/Outer.app_20261221-160000"
+touch "$root/renamed"
+lines 9
+sleep 2
+
+{
+  echo "# which app macOS judges a pane as, by the name of the app its daemon is in"
+  echo "#"
+  echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $version $(uname -m)"
+  echo "# by tools/tcc-probe/names; read in docs/observations/macos-$version.md"
+  echo "#"
+  echo "# plain      a helper's daemon in Outer.app"
+  echo "# suffixed   in Outer.app.0.35.0, and versioned in Outer-0.35.0.app"
+  echo "# mended     in Outer.app.0.35.0, renamed Outer-0.35.0.app between its two questions"
+  echo "# trashed    in Outer.app, renamed Outer.app_20261221-160000 between them"
+  echo "# main       the outer app's own executable"
+  echo "# beside     another executable in the outer app's Contents/MacOS, started as its own app"
+  echo "#"
+  echo "# <root> is the scratch directory. Nothing here holds a grant."
+  echo
+  echo "## each pane's program, asked about itself"
+  echo
+  sort -s -k1,1 "$raw"
+  echo
+  echo "## how tccd judged it, by pid"
+  echo
+  /usr/bin/log show --start "$started" --style compact --info --debug \
+    --predicate 'process == "tccd" AND subsystem == "com.apple.TCC"' 2>/dev/null \
+    | "$here/grants-tccd" "$root/ask"
+} | sed "s#$root#<root>#g; s#$base#probe#g" | tee "$out/app-names.txt"
+echo "scratch: $root" >&2

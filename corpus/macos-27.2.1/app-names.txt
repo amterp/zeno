@@ -1,0 +1,50 @@
+# which app macOS judges a pane as, by the name of the app its daemon is in
+#
+# recorded 2026-12-21T22:16:35Z on macOS 27.2.1 arm64
+# by tools/tcc-probe/names; read in docs/observations/macos-27.2.1.md
+#
+# plain      a helper's daemon in Outer.app
+# suffixed   in Outer.app.0.35.0, and versioned in Outer-0.35.0.app
+# mended     in Outer.app.0.35.0, renamed Outer-0.35.0.app between its two questions
+# trashed    in Outer.app, renamed Outer.app_20261221-160000 between them
+# main       the outer app's own executable
+# beside     another executable in the outer app's Contents/MacOS, started as its own app
+#
+# <root> is the scratch directory. Nothing here holds a grant.
+
+## each pane's program, asked about itself
+
+beside                     pid=32359 screen-recording=false recorded=<root>/beside/Outer.app/Contents/MacOS/Beside
+main                       pid=32346 screen-recording=false recorded=<root>/main/Outer.app/Contents/MacOS/Probe
+mended before              pid=32302 screen-recording=false recorded=<root>/mended/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+mended after               pid=32370 screen-recording=false recorded=<root>/mended/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+plain                      pid=32164 screen-recording=false recorded=<root>/plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+suffixed                   pid=32204 screen-recording=false recorded=<root>/suffixed/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+trashed before             pid=32330 screen-recording=false recorded=<root>/trashed/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+trashed after              pid=32371 screen-recording=false recorded=<root>/trashed/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+versioned                  pid=32253 screen-recording=false recorded=<root>/versioned/Outer-0.35.0.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+
+## how tccd judged it, by pid
+
+pid=32164 subject=probe.plain.outer authValue=1, authReason=5
+          judged at <root>/plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32204 subject=probe.suffixed.helper authValue=1, authReason=5
+          judged at <root>/suffixed/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32253 subject=probe.versioned.outer authValue=1, authReason=5
+          judged at <root>/versioned/Outer-0.35.0.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32302 subject=probe.mended.helper authValue=1, authReason=5
+          judged at <root>/mended/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32330 subject=probe.trashed.outer authValue=1, authReason=5
+          judged at <root>/trashed/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32346 subject=probe.main.outer authValue=1, authReason=5
+          judged at <root>/main/Outer.app/Contents/MacOS/Probe
+pid=32359 subject=probe.beside.outer authValue=1, authReason=5
+          judged at <root>/beside/Outer.app/Contents/MacOS/Beside
+pid=32370 subject=probe.mended.outer authValue=1, authReason=5
+          judged at <root>/mended/Outer-0.35.0.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+pid=32371 subject=probe.trashed.helper authValue=1, authReason=5
+          judged at <root>/trashed/Outer.app_20261221-160000/Contents/Library/Helper.app/Contents/MacOS/Probe
+
+## what tccd stored meanwhile, for any program
+
+nothing

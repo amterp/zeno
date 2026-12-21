@@ -6,7 +6,9 @@ deleted, and what gives them back.
 Measured 2026-12-14 on macOS 27.2.1 / arm64. `tools/tcc-probe/handoff` builds throwaway apps in the
 shape of Zeno's, hands over from one daemon to another, and records which app macOS charges each
 part to. Its transcript is `corpus/macos-27.2.1/handoff-app-gone.txt`. Section 3 reads
-`app-deleted-volume.txt` beside it, the log of a Zeno this happened to.
+`app-deleted-volume.txt` beside it, the log of a Zeno this happened to. Section 5 was measured on
+2026-12-21, by `tools/tcc-probe/names` with throwaway apps and `tools/tcc-probe/granted` with the
+Zeno installed on one machine, which its owner had granted Screen Recording and Accessibility.
 
 `macos-26.4.1.md` explains the responsible process and why Launch Services starts the daemon. Both
 still hold. This file corrects its section 9, which found that panes keep their app through a handoff
@@ -38,7 +40,8 @@ and its panes inherit them too. tccd opens the file by its id, and falls back to
 | is deleted, with nothing at its path | **the program asking, by its own path** |
 | is deleted, with a link at its path to the new app | the outer app |
 
-The outer app is the one the helper is nested in, as `ZenoDaemon.app` is in `Zeno.app`. The moved
+The outer app is the one the helper is nested in, as `ZenoDaemon.app` is in `Zeno.app`. This table
+is of the Developer Tool check. Section 5 has when other permissions reach the outer app. The moved
 and replaced rows name the helper itself only because the probe moves it out of its outer app, or
 replaces it without signing the outer app again. An update moves `Zeno.app` whole.
 
@@ -84,11 +87,56 @@ judged as the outer app.
 It changes nothing for processes already running. A pane that lived through the handoff stays charged
 to the old app, and so does everything started in it.
 
-## 5. What is not measured
+## 5. Which grant reaches a pane depends on the permission and on the app's name
 
-- **A real grant.** The requests here are the Developer Tool checks macOS makes by itself when a
-  program starts. They name the app charged and raise no prompt. No folder or volume was granted and
-  then read.
-- **A Developer ID.** The probe signs ad hoc.
+A pane is charged to the helper, `ZenoDaemon.app`. Whether macOS then looks for a grant to the app
+around it differs by permission:
+
+| the outer app's name | Screen Recording is judged as | Accessibility is judged as |
+|---|---|---|
+| `Outer.app`, `Outer-0.35.0.app` | the outer app | the helper |
+| `Outer.app.0.35.0`, `Outer.app_20261221-160000` | **the helper** | the helper |
+
+**Screen Recording reaches the outer app only while its name ends in `.app`.** macOS looks at the name
+the app has now, so renaming it changes the answer for panes already open. The `mended` arm gained the
+outer app this way and the `trashed` arm lost it.
+
+**Accessibility never reaches the outer app.** A grant to Zeno does nothing for a pane. The grant has to
+be to Zeno Daemon. An executable beside the outer app's own, in its `Contents/MacOS`, was judged as the
+outer app for both permissions, which is what one grant for both would take.
+
+**This is how a real Zeno lost its grant.** An installer had moved the old app aside as
+`Zeno.app.0.35.0` and handed its panes to newer daemons, which inherited it. With Screen Recording
+granted to Zeno (`granted.txt`):
+
+| a pane of | has Screen Recording |
+|---|---|
+| a daemon Launch Services started from `Zeno.app` | yes |
+| the same daemon, started as its own app as in section 4 | yes |
+| a daemon started from `Zeno-0.36.0.app`, and the one it handed over to | yes |
+| a daemon started from `Zeno.app.0.35.0`, and the one it handed over to | **no** |
+
+**The path macOS reports did not show it.** The call in section 1 returns the path recorded when the
+first daemon started. For the everyday daemon that was `/Applications/Zeno.app`, the same as the
+installed app's, while tccd judged it at `Zeno.app.0.35.0`. `responsibility_identity_open_binary_fd`
+opens the judged file, and failed with EPERM here. tccd is an Apple program with entitlements that
+Zeno cannot have, which is probably why it succeeds there.
+
+**Renaming the copy mended the panes already open.** Once it was called `Zeno-0.35.0.app` and Zeno Daemon
+was turned on for Accessibility, a program in a pane from before both captured the screen, read other
+apps' window titles, and read the frontmost app's name through the Accessibility API. Nothing was
+restarted. tccd judged the first as `dev.amterp.zeno` and the last as `dev.amterp.zeno.daemon`.
+
+**Asking about Accessibility stores something.** `AXIsProcessTrusted` raises no prompt. For an app with no
+entry, tccd stored one, switched off, which is how Zeno Daemon comes to be in the list to turn on. The
+scripts therefore do not ask. `accessibility.txt` keeps what drafts of them recorded.
+
+## 6. What is not measured
+
+- **A granted folder or volume.** Sections 2 to 4 rest on the Developer Tool checks macOS makes by itself
+  when a program starts. They name the app charged and raise no prompt. Only Screen Recording and
+  Accessibility were tried with a real grant.
+- **Every other permission.** Which of them reach the outer app, as Screen Recording does, was not asked.
+- **A Developer ID, in sections 2 to 4.** The throwaway apps are signed ad hoc.
 - **Other versions.** The functions in sections 1 and 4 are private and can change with any release.
-  Run `tools/tcc-probe/handoff` again after a macOS upgrade.
+  Run `handoff`, `names` and `granted` in `tools/tcc-probe` again after a macOS upgrade.

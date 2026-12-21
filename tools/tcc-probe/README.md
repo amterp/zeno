@@ -7,6 +7,8 @@ can rest on a recording rather than on a reading of how TCC is said to work.
 ./probe          # the four arrangements, ~35 seconds
 ./probe --here   # the same two questions asked of this shell, ~5 seconds
 ./handoff        # what happens to panes once the daemon's app is moved or deleted, ~25 seconds
+./names          # which app panes are judged as, by what the daemon's app is called, ~15 seconds
+./granted /Applications/Zeno.app [<older copy>...]   # whether Screen Recording reaches a pane, ~10 seconds
 ```
 
 Most of a full run is deliberate waiting, because the question is what changes when the app
@@ -48,6 +50,18 @@ to, and `handoff-tccd` picks out of tccd's log what macOS decided. The transcrip
 
 It raises no prompt and stores no permission. The only requests are the Developer Tool checks macOS
 makes by itself when a new program starts. It prints its scratch directory and leaves it there.
+
+## `names` and `granted`
+
+`names` builds throwaway apps under several names, renames two while their daemons run, and reads from
+tccd's log which app each pane was judged as. `granted` starts the daemons of real copies of Zeno on
+scratch sockets, hands over from the older ones to the first, and asks from a pane of each whether it
+has Screen Recording. It needs that permission granted to Zeno. The transcripts are `app-names.txt`
+and `granted.txt` in `corpus/macos-<version>/`.
+
+**Neither asks about Accessibility.** `AXIsProcessTrusted` raises no prompt, but tccd stores a switched-off
+Accessibility entry for each app that asks and has none, and only a person can remove it. Each script
+prints what tccd stored while it ran, which should be nothing.
 
 ## `--here`
 

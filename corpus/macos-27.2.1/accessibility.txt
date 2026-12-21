@@ -1,0 +1,56 @@
+# which app macOS judges a pane as for Accessibility, and what asking stores
+#
+# recorded 2026-12-21 on macOS 27.2.1 arm64; read in docs/observations/macos-27.2.1.md
+#
+# By drafts of tools/tcc-probe/granted and tools/tcc-probe/names that also called
+# AXIsProcessTrusted. The scripts no longer do, because of the last section here.
+#
+# The arms are named as in granted.txt and app-names.txt beside this file.
+
+## Zeno's own daemons, with Accessibility granted to Zeno.app and not to Zeno Daemon
+
+the everyday daemon      pid=17069 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at /Applications/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+older, Zeno-0.36.0.app   pid=17210 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at ~/Library/Application Support/Zeno/backups/Zeno-0.36.0.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+older, Zeno.app.0.35.0   pid=17260 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at /Applications/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+own                      pid=17276 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at /Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+fresh                    pid=17287 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at /Applications/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+handed over by it        pid=17677 accessibility=false subject=dev.amterp.zeno.daemon authValue=0, authReason=4
+                         judged at /Applications/Zeno.app.0.35.0/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon
+
+## throwaway apps, which hold no grant
+
+beside                   pid=31458 subject=probe.beside.outer authValue=1, authReason=5
+                         judged at <root>/beside/Outer.app/Contents/MacOS/Beside
+main                     pid=31442 subject=probe.main.outer authValue=1, authReason=5
+                         judged at <root>/main/Outer.app/Contents/MacOS/Probe
+mended after             pid=31467 subject=probe.mended.helper authValue=0, authReason=4
+                         judged at <root>/mended/Outer-0.35.0.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+mended before            pid=31413 subject=probe.mended.helper authValue=1, authReason=5
+                         judged at <root>/mended/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+plain                    pid=31371 subject=probe.plain.helper authValue=1, authReason=5
+                         judged at <root>/plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+suffixed                 pid=31385 subject=probe.suffixed.helper authValue=1, authReason=5
+                         judged at <root>/suffixed/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe
+trashed after            pid=31469 subject=probe.trashed.helper authValue=0, authReason=4
+                         judged at <root>/trashed/Outer.app_20261221-160000/Contents/Library/Helper.app/Contents/MacOS/Probe
+trashed before           pid=31428 subject=probe.trashed.helper authValue=1, authReason=5
+                         judged at <root>/trashed/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+versioned                pid=31399 subject=probe.versioned.helper authValue=1, authReason=5
+                         judged at <root>/versioned/Outer-0.35.0.app/Contents/Library/Helper.app/Contents/MacOS/Probe
+
+## what tccd stored while the throwaway apps asked
+
+Update Access Record: kTCCServiceAccessibility for probe.plain.helper to Denied (System Set) (v1) at 1797891367 (2026-12-21 22:16:07 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.suffixed.helper to Denied (System Set) (v1) at 1797891367 (2026-12-21 22:16:07 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.versioned.helper to Denied (System Set) (v1) at 1797891367 (2026-12-21 22:16:07 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.mended.helper to Denied (System Set) (v1) at 1797891367 (2026-12-21 22:16:07 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.trashed.helper to Denied (System Set) (v1) at 1797891368 (2026-12-21 22:16:08 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.main.outer to Denied (System Set) (v1) at 1797891368 (2026-12-21 22:16:08 +0000)
+Update Access Record: kTCCServiceAccessibility for probe.beside.outer to Denied (System Set) (v1) at 1797891368 (2026-12-21 22:16:08 +0000)
+Update Access Record: kTCCServiceAccessibility for <root>/mended/Outer.app.0.35.0/Contents/Library/Helper.app/Contents/MacOS/Probe to Denied (System Set) (v1) at 1797891368 (2026-12-21 22:16:08 +0000)
+Update Access Record: kTCCServiceAccessibility for <root>/trashed/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Probe to Denied (System Set) (v1) at 1797891368 (2026-12-21 22:16:08 +0000)
