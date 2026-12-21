@@ -8,13 +8,13 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    Event, LayoutOverlays, LinkMatchOverlay, LinkMatchPinned, LinkMatchStarted, OpenWindow,
-    OverlayCardEmphasis, OverlayCardView, OverlayLayer, OverlayLayout, OverlayMeasuredCard,
-    OverlayPresentation, OverlayPresented, OverlayRect, OverlayResponse, OverlayTarget,
-    OverlayTargetGeometry, OverlayTargetRole, OverlayVisibility, OverlaysChanged, ReadAppearance,
-    ReloadConfig, Request, Response, RunAction, SendToPane, Startup, TerminalLinkRules,
-    WindowFocus, event, expand_link_preview::Capture, link_match_overlay, overlay_response,
-    request, response, terminal_link_click::Match,
+    Event, LayoutOverlays, LinkMatchEnded, LinkMatchOverlay, LinkMatchPinned, LinkMatchStarted,
+    OpenWindow, OverlayCardEmphasis, OverlayCardView, OverlayLayer, OverlayLayout,
+    OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect, OverlayResponse,
+    OverlayTarget, OverlayTargetGeometry, OverlayTargetRole, OverlayVisibility, OverlaysChanged,
+    ReadAppearance, ReloadConfig, Request, Response, RunAction, SendToPane, Startup,
+    TerminalLinkRules, WindowFocus, event, expand_link_preview::Capture, link_match_overlay,
+    overlay_response, request, response, terminal_link_click::Match,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -67,6 +67,19 @@ zeno.link_rule {
   id = "ticket", pattern = [[ZEN-([0-9]+)]], url = "https://tickets.example/$1",
   preview = { pin = true, overlay = { at = { role = "terminal.match", side = "above" },
     card = { title = "Ticket $1", body = { text = "Opened from $0" } } } },
+}
+local loads = 0
+zeno.action("loads", { title = "How often a preview loaded" }, function() return tostring(loads) end)
+zeno.link_rule {
+  id = "issue", priority = 200, pattern = [[REF-([0-9]+)]], url = "https://tickets.example/$1",
+  preview = function(ctx)
+    loads = loads + 1
+    local id = ctx.args.captures[1]
+    if id == "0" then error("the tracker is down") end
+    if id == "9" then return nil end
+    zeno.exec({ "/bin/sleep", "0.3" })
+    return { title = "Issue " .. id, status = "In review" }
+  end,
 }
 "#;
 
@@ -216,6 +229,58 @@ fn a_link_rule_card_is_made_from_the_match_and_pinned() {
 }
 
 #[test]
+fn a_loading_card_is_replaced_by_the_plugins_and_shown_again_without_a_call() {
+    let (_turn, _daemon) = window_with_plugin("");
+    hover("lm-1", "7");
+    let changed = until_cards(|cards| has(cards, "REF-7"));
+    assert_eq!(status(card(&changed, "REF-7")), "Loading\u{2026}");
+    let changed = until_cards(|cards| has(cards, "Issue 7"));
+    assert_eq!(status(card(&changed, "Issue 7")), "In review");
+    assert!(!has(&changed.cards, "REF-7"), "the loaded card takes the first one's place");
+
+    leave("lm-1");
+    until_cards(|cards| cards.is_empty());
+    hover("lm-2", "7");
+    let changed = until_cards(|cards| !cards.is_empty());
+    assert!(has(&changed.cards, "Issue 7"), "the kept card is the first thing drawn");
+    assert_eq!(run("user.loads"), "1");
+}
+
+#[test]
+fn a_pointer_that_only_passes_over_a_match_asks_the_plugin_nothing() {
+    let (_turn, _daemon) = window_with_plugin("");
+    for at in 1..=5 {
+        hover(&format!("lm-{at}"), "5");
+        leave(&format!("lm-{at}"));
+    }
+    hover("lm-last", "8");
+    until_cards(|cards| has(cards, "Issue 8"));
+    assert_eq!(run("user.loads"), "1", "only the match the pointer rested on was loaded");
+}
+
+#[test]
+fn a_card_that_loads_after_the_pointer_left_is_never_drawn() {
+    let (_turn, _daemon) = window_with_plugin("");
+    hover("lm-1", "6");
+    until("the plugin to be asked", || run("user.loads") == "1", || run("user.loads"));
+    leave("lm-1");
+    hover("lm-2", "8");
+    until_cards(|cards| has(cards, "Issue 8"));
+    let drawn = CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(!drawn.iter().any(|changed| has(&changed.cards, "Issue 6")));
+}
+
+#[test]
+fn a_preview_that_fails_or_has_nothing_to_show_stops_saying_it_loads() {
+    let (_turn, _daemon) = window_with_plugin("");
+    hover("lm-1", "0");
+    until_cards(|cards| cards.iter().any(|card| status(card) == "Preview unavailable"));
+    leave("lm-1");
+    hover("lm-2", "9");
+    until_cards(|cards| cards.iter().any(|card| title(card) == "REF-9" && status(card).is_empty()));
+}
+
+#[test]
 fn a_clients_overlay_is_withdrawn_when_it_disconnects() {
     let (_turn, daemon) = window_with_plugin("");
     let mut client = daemon.connect();
@@ -246,6 +311,39 @@ fn a_clients_overlay_is_withdrawn_when_it_disconnects() {
 }
 
 // --- the window, its daemon and its plugin --------------------------------------------------
+
+/// Puts the pointer on `REF-<id>` in the pane p1.
+fn hover(handle: &str, id: &str) {
+    let named = |rules: &TerminalLinkRules| {
+        rules.rules.iter().find(|rule| rule.label.contains("`issue`")).cloned()
+    };
+    let rules = until_link_rules(|rules| named(rules).is_some());
+    let rule = named(&rules).expect("checked above");
+    assert_ok(&dispatch(request::Payload::LinkMatchOverlay(LinkMatchOverlay {
+        handle: handle.into(),
+        change: Some(link_match_overlay::Change::Started(LinkMatchStarted {
+            daemon_id: "local".into(),
+            pane_id: "p1".into(),
+            revision: rules.revision,
+            rule: rule.label,
+            matched: Some(Match {
+                text: format!("REF-{id}").into_bytes(),
+                captures: vec![Capture { value: Some(id.into()) }],
+            }),
+        })),
+    })));
+}
+
+fn leave(handle: &str) {
+    assert_ok(&dispatch(request::Payload::LinkMatchOverlay(LinkMatchOverlay {
+        handle: handle.into(),
+        change: Some(link_match_overlay::Change::Ended(LinkMatchEnded::default())),
+    })));
+}
+
+fn status(card: &OverlayCardView) -> &str {
+    card.content.as_ref().map_or("", |content| content.status.as_str())
+}
 
 static CHANGED: Mutex<Vec<OverlaysChanged>> = Mutex::new(Vec::new());
 

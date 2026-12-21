@@ -594,6 +594,7 @@ fn plugin_ui(limits: &zeno_core::overlay::Limits) -> Vec<String> {
         format!("max_overlays_per_publisher={}", limits.max_overlays_per_publisher),
         format!("max_card_bytes={}", limits.max_card_bytes),
         format!("max_updates_per_second={}", limits.max_updates_per_second),
+        format!("link_preview_delay_ms={}", limits.link_preview_delay_ms),
     ]
 }
 

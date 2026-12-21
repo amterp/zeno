@@ -42,6 +42,9 @@ pub struct Limits {
     pub max_overlays_per_publisher: usize,
     pub max_card_bytes: usize,
     pub max_updates_per_second: u32,
+    /// The window's alone: it is not sent to a daemon, and an older one would refuse the table.
+    #[serde(skip)]
+    pub link_preview_delay_ms: u32,
 }
 
 impl Default for Limits {
@@ -54,6 +57,7 @@ impl Default for Limits {
             max_overlays_per_publisher: 8,
             max_card_bytes: 4096,
             max_updates_per_second: 20,
+            link_preview_delay_ms: 150,
         }
     }
 }

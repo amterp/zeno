@@ -4,13 +4,14 @@ use std::sync::Arc;
 use prost::Message;
 use zeno_core::Severity;
 use zeno_core::composition::{DaemonId, PaneKey};
-use zeno_core::intent::{PluginActionStep, PluginLinkClick, Refusal};
+use zeno_core::intent::{BackendChannel, PluginActionStep, PluginLinkClick, Refusal};
 use zeno_core::link_rules::{self, LinkRule, MAX_ACTION_ARGS_BYTES, OrderedRule, Target, Template};
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::overlay::{Body, Card, LinkPreview};
 
 use crate::proto::{self, terminal_link_click::Match};
 
+use super::link_loads::{Loaded, Wanted};
 use super::{
     Backend, SESSION, SETTINGS, Session, WindowId, poison, problems, startup, workspace_sync,
 };
@@ -99,16 +100,49 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     Some(candidate)
 }
 
+/// A rule's card, and who loads it when a plugin's function does.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RulePreview {
+    pub(crate) preview: LinkPreview,
+    plugin: String,
+    id: String,
+}
+
+impl RulePreview {
+    /// The load that fills this card in for `started`'s match, for a rule whose plugin loads it.
+    pub(crate) fn wanted(
+        &self,
+        started: &proto::LinkMatchStarted,
+        matched: &Match,
+    ) -> Option<Wanted> {
+        let load = self.preview.load?;
+        let settings = poison::lock(&SETTINGS, "daemon-settings");
+        Some(Wanted {
+            generation: settings.as_ref()?.link_rules_generation.clone(),
+            plugin: self.plugin.clone(),
+            rule: self.id.clone(),
+            daemon: started.daemon_id.clone(),
+            pane: started.pane_id.clone(),
+            text: matched.text.clone(),
+            captures: matched.captures.iter().map(|capture| capture.value.clone()).collect(),
+            cache_ms: load.cache_ms,
+        })
+    }
+}
+
 fn write_rule(
     rule: &OrderedRule<'_>,
-    overlays: &mut BTreeMap<String, LinkPreview>,
+    overlays: &mut BTreeMap<String, RulePreview>,
 ) -> proto::TerminalLinkRule {
-    let (label, plugin, rule) = match rule {
-        OrderedRule::Config(config) => (config.label(), String::new(), &config.rule),
-        OrderedRule::Plugin(plugin) => (plugin.label(), plugin.plugin.clone(), &plugin.rule),
+    let (label, plugin, id, rule) = match rule {
+        OrderedRule::Config(config) => (config.label(), String::new(), String::new(), &config.rule),
+        OrderedRule::Plugin(plugin) => {
+            (plugin.label(), plugin.plugin.clone(), plugin.id.clone(), &plugin.rule)
+        }
     };
     if let Some(preview) = overlay_preview(rule) {
-        overlays.insert(label.clone(), preview.clone());
+        let preview = RulePreview { preview: preview.clone(), plugin: plugin.clone(), id };
+        overlays.insert(label.clone(), preview);
     }
     write_link_rule(label, plugin, rule, overlay_preview(rule))
 }
@@ -119,7 +153,7 @@ fn overlay_preview(rule: &LinkRule) -> Option<&LinkPreview> {
 }
 
 /// The overlay preview of the rule labelled `label` in the list the shell was last sent.
-pub(crate) fn rule_overlay(session: &Session, label: &str) -> Option<LinkPreview> {
+pub(crate) fn rule_overlay(session: &Session, label: &str) -> Option<RulePreview> {
     session.link_rule_overlays.get(label).cloned()
 }
 
@@ -425,6 +459,20 @@ pub(crate) fn expand_click(template: String, matched: &Match) -> Result<Option<S
     }))
 }
 
+fn workstation_channel() -> Result<(DaemonId, Arc<dyn BackendChannel>), Refusal> {
+    let session = poison::lock(&SESSION, "session");
+    let (daemon, backend) = workstation(&session)
+        .ok_or_else(|| Refusal::Declined("the workstation daemon is not attached".into()))?;
+    Ok((daemon.clone(), Arc::clone(&backend.channel)))
+}
+
+/// Has the workstation daemon run the function that loads a rule's card, and waits for it.
+pub(crate) fn load(plugin: &str, rule: &str, matched: PluginLinkClick) -> Loaded {
+    workstation_channel()
+        .and_then(|(_, channel)| channel.load_link_preview(plugin, rule, matched))
+        .map_err(|refusal| refusal.detail().to_string())
+}
+
 pub(crate) fn run_action(
     clicked: PaneKey,
     action: &str,
@@ -436,12 +484,7 @@ pub(crate) fn run_action(
     if matched.encoded_len() > MAX_ACTION_ARGS_BYTES {
         return Err(Refusal::Declined("a link action's arguments exceed 64 KiB".into()));
     }
-    let (workstation, channel) = {
-        let session = poison::lock(&SESSION, "session");
-        let (daemon, backend) = workstation(&session)
-            .ok_or_else(|| Refusal::Declined("the workstation daemon is not attached".into()))?;
-        (daemon.clone(), Arc::clone(&backend.channel))
-    };
+    let (workstation, channel) = workstation_channel()?;
     workspace_sync::caught_up();
     let step = channel.run_plugin_link(
         action,

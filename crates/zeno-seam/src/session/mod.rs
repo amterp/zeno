@@ -82,6 +82,7 @@ use bridges::{DARK, ask_for_bridges_again, typeable};
 pub(crate) use bridges::{bridge_ended, bridge_exited, bridge_stalled, bridge_started, reattach};
 pub(crate) mod daemon_overlays;
 pub(crate) mod lifecycle;
+pub(crate) mod link_loads;
 pub(crate) mod link_rules;
 pub(crate) mod machine_links;
 mod navigation;
@@ -367,7 +368,7 @@ pub(crate) struct Session {
     link_rules: Vec<zeno_core::link_rules::ConfigLinkRule>,
     link_rules_candidate: Option<crate::proto::TerminalLinkRules>,
     /// The overlay preview of each rule in `link_rules_candidate` that has one, by its label.
-    link_rule_overlays: BTreeMap<String, zeno_core::overlay::LinkPreview>,
+    link_rule_overlays: BTreeMap<String, link_rules::RulePreview>,
     quick_terminal: quick_terminal::QuickTerminal,
     tab_color_generation: u64,
     pending_tab_metadata: spanning_tabs::PendingTabMetadata,

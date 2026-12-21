@@ -142,6 +142,7 @@ impl Pushed {
             max_overlays_per_publisher: set.max_overlays_per_publisher.clamp(1, 64),
             max_card_bytes: set.max_card_bytes.clamp(256, 65_536),
             max_updates_per_second: set.max_updates_per_second.clamp(1, 1000),
+            link_preview_delay_ms: set.link_preview_delay_ms,
         }
     }
 

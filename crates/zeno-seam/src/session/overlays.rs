@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use zeno_core::composition::DaemonId;
 use zeno_core::config::MessageBanners;
@@ -33,6 +33,7 @@ use zeno_core::overlay::{
 };
 use zeno_daemon_proto as daemon_proto;
 
+use super::link_loads::{self, Loaded, Wanted};
 use super::{SESSION, Session, WindowId};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
@@ -120,13 +121,33 @@ struct LinkCard {
     revision: u64,
     spec: OverlaySpec,
     card: Card,
+    /// The load `card` waits for. None once it has answered, and for a card nothing loads.
+    awaits: Option<Awaited>,
     pinned: bool,
     sequence: u64,
 }
 
+#[derive(Clone, Debug)]
+struct Awaited {
+    wanted: Wanted,
+    /// The rule's own card, which stays when the plugin brings none.
+    declared: Card,
+}
+
+/// A link match's card before anything is loaded into it, and the load it wants.
+struct Hovered {
+    spec: OverlaySpec,
+    card: Card,
+    wanted: Option<Wanted>,
+}
+
+const LOADING: &str = "Loading\u{2026}";
+const UNAVAILABLE: &str = "Preview unavailable";
+
 /// Puts everything back as a fresh process has it.
 pub(crate) fn forget() {
     *poison::lock(&OVERLAYS, "overlays") = Overlays::default();
+    link_loads::forget();
 }
 
 /// The `[plugin_ui]` limits and where `[message_banners]` puts the message stack, applied from
@@ -1385,13 +1406,12 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
                 let session = poison::lock(&SESSION, "session");
                 let current = session.link_rules_candidate.as_ref().map(|rules| rules.revision);
                 if current == Some(started.revision) {
-                    rule_preview(&session, started)
-                        .map(|(spec, card)| (spec, card, started.revision))
+                    rule_preview(&session, started).map(|hovered| (hovered, started.revision))
                 } else {
                     None
                 }
             };
-            let Some((spec, card, revision)) = made else {
+            let Some((Hovered { spec, mut card, wanted }, revision)) = made else {
                 log::info(
                     "overlay.link.stale",
                     fields! { "window" => name, "revision" => started.revision },
@@ -1400,6 +1420,17 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
                     "that match is from link rules this window no longer uses",
                 );
             };
+            let mut awaits = None;
+            if let Some(wanted) = wanted {
+                if let Some(kept) = link_loads::kept(&wanted) {
+                    card = kept.unwrap_or(card);
+                } else {
+                    let declared = card.clone();
+                    card.status.get_or_insert_with(|| LOADING.to_string());
+                    awaits = Some(Awaited { wanted, declared });
+                }
+            }
+            let load = awaits.as_ref().map(|awaited| awaited.wanted.clone());
             let mut overlays = poison::lock(&OVERLAYS, "overlays");
             overlays.next_link_sequence += 1;
             let sequence = overlays.next_link_sequence;
@@ -1412,10 +1443,16 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
                     revision,
                     spec,
                     card,
+                    awaits,
                     pinned: false,
                     sequence,
                 },
             );
+            let delay = Duration::from_millis(overlays.limits.link_preview_delay_ms.into());
+            drop(overlays);
+            if let Some(wanted) = load {
+                link_loads::rest(handle, wanted, delay);
+            }
             "started"
         }
         Some(Change::Pinned(_)) => {
@@ -1446,16 +1483,38 @@ pub(crate) fn link_match(window: WindowId, asked: &proto::LinkMatchOverlay) -> R
 
 /// The card a rule's overlay preview shows for one match, its template filled in from the match.
 /// None for a rule with no overlay preview, which keeps the shell's one-line preview.
-fn rule_preview(
-    session: &Session,
-    started: &proto::LinkMatchStarted,
-) -> Option<(OverlaySpec, Card)> {
-    let preview = super::link_rules::rule_overlay(session, &started.rule)?;
+fn rule_preview(session: &Session, started: &proto::LinkMatchStarted) -> Option<Hovered> {
+    let rule = super::link_rules::rule_overlay(session, &started.rule)?;
     let matched = started.matched.as_ref()?;
     let captures: Vec<Option<&[u8]>> =
         matched.captures.iter().map(|capture| capture.value.as_deref()).collect();
-    let card = super::link_rules::expand_preview_card(&preview, &matched.text, &captures)?;
-    Some((preview.overlay, card))
+    let card = super::link_rules::expand_preview_card(&rule.preview, &matched.text, &captures)?;
+    let wanted = rule.wanted(started, matched);
+    Some(Hovered { spec: rule.preview.overlay, card, wanted })
+}
+
+/// Whether the card under `handle` still shows and still waits for its load.
+pub(crate) fn link_awaits(handle: &str) -> bool {
+    poison::lock(&OVERLAYS, "overlays").links.get(handle).is_some_and(|link| link.awaits.is_some())
+}
+
+/// Draws what `wanted` came to on each card that still waits for it.
+pub(crate) fn link_loaded(wanted: &Wanted, loaded: &Loaded) {
+    let mut changed = false;
+    for link in poison::lock(&OVERLAYS, "overlays").links.values_mut() {
+        let Some(awaited) = link.awaits.take_if(|awaited| awaited.wanted == *wanted) else {
+            continue;
+        };
+        link.card = match loaded {
+            Ok(Some(card)) => card.clone(),
+            Ok(None) => awaited.declared,
+            Err(_) => Card { status: Some(UNAVAILABLE.to_string()), ..awaited.declared },
+        };
+        changed = true;
+    }
+    if changed {
+        refresh();
+    }
 }
 
 /// Withdraws every link card made against an older rule list: a new list invalidates every

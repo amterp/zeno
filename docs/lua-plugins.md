@@ -2024,10 +2024,64 @@ A workstation `zeno.link_rule` can use `preview = { pin = true, overlay = spec }
 Only the card's title and body can use capture templates. Pinning keeps the card after Cmd-click
 and puts the rule's Open or Run action on the card.
 
-Offline plugin tests can inspect live publications with `t.overlays()`, activate a button with
-`t.overlay_action(key, button)` and deliver presentation feedback with
-`t.overlay_feedback(key, { signal = "visible", window = id })`. Advance the test clock to expire
-a card and use `t.reload()` or `t.restart()` to exercise the publisher's lifetime.
+Since Lua API 0.11, `preview` can be a function that loads the card when the pointer rests on a
+match, such as an issue's title and status:
+
+```lua
+zeno.link_rule {
+  id = "issue", pattern = [[REF-([0-9]{1,7})]], url = "https://tracker.example/issues/$1",
+  preview = function(ctx)
+    local ran = zeno.exec({ "tracker", "show", "--json", ctx.args.captures[1] }, { timeout_ms = 5000 })
+    if not ran.ok then error("tracker failed") end
+    local issue = zeno.json.decode(ran.stdout)
+    if not issue then return nil end
+    return { title = issue.title, status = issue.status, body = { text = issue.assignee } }
+  end,
+}
+```
+
+**The function runs with no click, on text that any program's output can contain.** Printing a
+matching line and having the pointer cross it is enough. Treat `ctx.args.match` and
+`ctx.args.captures` as untrusted: keep the pattern as narrow as the ID it names, so that a capture
+cannot start with `-` and read as an option, and pass each capture to `zeno.exec` as an argument of
+its own, as above. Never build a shell string from one. Have the function only read, since the
+person asked for nothing.
+
+The function gets the `ctx` of a link action, with `ctx.caller == "hover"`. It can wait on
+`zeno.exec`, and `ui.pick` and `ui.input` raise. It returns a card with a `title`, `body`, `tone`,
+`status` or `shortcut`, or nil when it has nothing to add. A `$1` in that card is literal text.
+
+A table takes the same function as `load`, for a rule that also pins its card, places it, or
+chooses what shows first:
+
+```lua
+preview = {
+  load = function(ctx) ... end,
+  pin = true,
+  cache_ms = 300000,
+  overlay = { at = { role = "terminal.match", side = "above" }, card = { title = "Issue $1" } },
+}
+```
+
+| What happens | What the card shows |
+|---|---|
+| The pointer reaches the match | `overlay`, or the matched text when there is none, with the status "Loading…" unless the card sets one |
+| The pointer has rested for `[plugin_ui] link_preview_delay_ms` (150) and the function returns a card | that card |
+| The function returns nil | `overlay` as the rule wrote it |
+| The function raises, returns a card Zeno refuses, or takes longer than 8 seconds | `overlay` with the status "Preview unavailable" |
+
+A loaded card is kept for `cache_ms` milliseconds and drawn at once for the same match in the same
+pane. The default is 60000, the most is 3600000, and 0 keeps nothing. A change to plugin code or
+settings drops every kept card, and a failure is never kept. The window has at most four loads
+under way, and a fifth starts when one ends. A load whose pointer has left still finishes and its
+card is kept, but nothing is drawn. A function that keeps failing is turned off until its plugin is
+reloaded, as an action is.
+
+Offline plugin tests can load a preview with `t.link_preview(rule, { match = text, captures = list })`,
+which returns what `t.run_action` does with the card in `json`. They can inspect live publications
+with `t.overlays()`, activate a button with `t.overlay_action(key, button)` and deliver presentation
+feedback with `t.overlay_feedback(key, { signal = "visible", window = id })`. Advance the test clock
+to expire a card and use `t.reload()` or `t.restart()` to exercise the publisher's lifetime.
 
 ## 20. Building it
 

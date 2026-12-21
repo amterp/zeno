@@ -821,7 +821,7 @@ const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages"
 /// The keys `[ssh_latency]` may carry.
 const SSH_LATENCY_KEYS: [&str; 3] = ["warn_above_ms", "clear_below_ms", "measure_every_seconds"];
 const ANIMATION_KEYS: [&str; 3] = ["style", "push_ms", "bloom_ms"];
-const PLUGIN_UI_KEYS: [&str; 7] = [
+const PLUGIN_UI_KEYS: [&str; 8] = [
     "allow_spotlight",
     "stack_gap_pt",
     "max_stack_height_pct",
@@ -829,6 +829,7 @@ const PLUGIN_UI_KEYS: [&str; 7] = [
     "max_overlays_per_publisher",
     "max_card_bytes",
     "max_updates_per_second",
+    "link_preview_delay_ms",
 ];
 
 const MESSAGE_BANNER_KEYS: [&str; 2] = ["position", "inset_pt"];
@@ -1205,6 +1206,9 @@ fn read_plugin_ui(block: Option<&toml::Table>) -> Result<crate::overlay::Limits,
     }
     if let Some(rate) = whole("max_updates_per_second", 1, 1000, "number of updates")? {
         limits.max_updates_per_second = rate;
+    }
+    if let Some(delay_ms) = whole("link_preview_delay_ms", 0, 5000, "number of milliseconds")? {
+        limits.link_preview_delay_ms = delay_ms;
     }
     Ok(limits)
 }

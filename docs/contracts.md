@@ -1827,8 +1827,16 @@ renderer keeps the last successful list, including the template paired with each
 
 Hover passes the winning rule's original match and capture bytes to the core in the app process.
 The core expands `preview`, or `url` when there is no preview. An action rule without a preview
-has no banner text. The pane draws bounded plain text at the bottom left. The hover path makes
-no daemon request.
+has no banner text. The pane draws bounded plain text at the bottom left. Finding the match and
+drawing the first card make no daemon request.
+
+Since Lua API 0.11, `preview` can also be a function, or a table with the function in `load`. Once
+the pointer has rested on the match, the window asks the workstation daemon to run it
+(`LoadLinkPreview`, protocol 1.29) and draws the card it returns, if the pointer is still there.
+The daemon ends a run after 8 seconds, with any subprocess it waits on. The function runs with no
+click, so the match is untrusted input that no person chose to act on. Its fields, cache and
+failure behavior are in section 19 of `docs/lua-plugins.md`. An app that speaks protocol 1.28 or
+older draws the rule's `overlay` card and loads nothing.
 
 Cmd-click expands the full URL and applies the terminal hyperlink policy, including SSH loopback
 forwarding through the clicked pane. `open_urls` can block a custom URL click. The window says so

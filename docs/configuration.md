@@ -156,6 +156,7 @@ max_window_coverage_pct = 25   # of the window's area, across every stack in it
 max_overlays_per_publisher = 8 # 1 to 64
 max_card_bytes = 4096          # text in one card, 256 to 65536
 max_updates_per_second = 20    # each publisher's, 1 to 1000
+link_preview_delay_ms = 150    # the pointer rests this long before a plugin loads a link's card
 
 [message_banners]              # where messages for you stand in the main window
 position = "top_right"         # any of the nine an overlay's "at" takes, top_left to bottom_right
@@ -850,6 +851,8 @@ any card that would take the window's stacked cards past `max_window_coverage_pc
 card whose editor has the keyboard never folds. `max_overlays_per_publisher`, `max_card_bytes` and
 `max_updates_per_second` bound what each publisher sends; a daemon refuses anything past them and
 keeps the last version it accepted. Removing an overlay is never refused. Saving the file is enough.
+`link_preview_delay_ms`, 0 to 5000, is how long the pointer rests on a link before a plugin's
+function runs to load the link's card.
 A plugin keeps a spotlight only while it answers a person: in an action somebody ran from a window,
 or in its handler for a button, an answer or an observed change on one of its cards. Any other
 spotlight, and every one from `zeno ui overlay` or an API client, is drawn as a ring.

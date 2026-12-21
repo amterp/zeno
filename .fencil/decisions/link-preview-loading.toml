@@ -1,0 +1,18 @@
+id = "link-preview-loading"
+question = "How does a plugin show live details on a terminal link the pointer rests on?"
+tags = ["links", "lua", "plugins", "ui", "api"]
+paths = ["crates/zeno-lua/src/link_rule.rs", "crates/zeno-seam/src/session/link_loads.rs", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "mlo1d0tc"
+date = 2026-12-21
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`preview` on `zeno.link_rule` also takes a function, or a table with the function in `load`. The window draws the rule's own card at once, asks the workstation daemon to run the function only after the pointer has rested on the match, and replaces the card with the one returned. The window keeps loaded cards for a time the rule sets. A failure or a timeout ends in a card that says the preview is unavailable, and a result for a match the pointer has left is never drawn. The function runs with no click on untrusted terminal text, so it cannot ask the person anything and does not count as their gesture.
+'''
+why = '''
+Extending the existing field adds no verb, and one handler with `zeno.exec` awaited in it is the shape an action already has. The alternative was an event on hover that a plugin answers by publishing an overlay, which leaves every plugin to write its own delay, cache, loading state and late-result check, and lets one that never answers leave a card loading. The cache is in the window so that a second hover draws with no request to the daemon. Finding the match stays in the renderer, as `programmable-link-rules` has it: only a rule with `load` asks the daemon, and only after the delay.
+'''
