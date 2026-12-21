@@ -1290,7 +1290,10 @@ fn human_name(settings: &DaemonSettings) -> Option<String> {
 /// Whether the daemon has taken a setting sent earlier: it answered, and did not refuse. One not
 /// answered yet counts as not taken, because sending it again costs only an `ALREADY_SO`.
 fn taken(sent: &Pending) -> bool {
-    sent.wait(Duration::ZERO).is_ok_and(|answer| answer.outcome() != proto::Outcome::Refused)
+    matches!(
+        sent.poll(Duration::ZERO),
+        Some(Ok(answer)) if answer.outcome() != proto::Outcome::Refused
+    )
 }
 
 /// The directory this app keeps its commands in (`ship_harnesses_beside`).
