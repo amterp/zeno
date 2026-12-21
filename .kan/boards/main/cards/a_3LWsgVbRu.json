@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "random-sequences-of",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797890983101,
+  "creator": "Alexander Terp",
+  "description": "The laws in ZenoMacTests run over scenarios somebody wrote. Generate long random legal sequences (split, drag, close, zoom, daemon restart), check the laws after every step, and shrink a failure to its shortest reproducer. The owner asked whether to invest more in laws; he has not asked for this one. Recommendation: build it after the headless mode.\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
+  "id": "a_3LWsgVbRu",
+  "position": "b1A",
+  "provenance": "human-raised",
+  "title": "Random sequences of actions checked by the layout and focus laws",
+  "type": "enhancement",
+  "updated_at_millis": 1797890983101,
+  "history": [
+    {"field":"column","value":"ideas","at":1797890983101}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "run-zeno-with",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "testing"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1797890977800,
+  "creator": "Alexander Terp",
+  "description": "A mode where the real app runs with its own home and daemon and never puts a window, Dock icon, prompt or notification on the person's screen, never takes the keyboard, and still lays out and draws its windows, terminals included, as a shown one would. Several run side by side. Spike first: whether a window that is never ordered in draws its terminals.\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
+  "id": "a_3LWsYHyxZ",
+  "position": "a0",
+  "provenance": "approved",
+  "title": "Run Zeno with windows that are never shown",
+  "type": "feature",
+  "updated_at_millis": 1797890977800,
+  "history": [
+    {"field":"column","value":"in-progress","at":1797890977800}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "qa-agents-with-real",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797890984412,
+  "creator": "Alexander Terp",
+  "description": "Covers what a headless window cannot show: focus between apps, full screen, Spaces, several displays, Finder drags, notifications, animation smoothness. The owner deferred it on 2026-12-21. This Mac has 16 GB of memory, so probably one at a time. Not tried.\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
+  "id": "a_3LWsiyYkF",
+  "position": "b1B",
+  "provenance": "human-raised",
+  "title": "QA agents with real computer use in a macOS virtual machine",
+  "type": "feature",
+  "updated_at_millis": 1797890984412,
+  "history": [
+    {"field":"column","value":"ideas","at":1797890984412}
+  ]
+}
