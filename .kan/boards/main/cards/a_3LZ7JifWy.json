@@ -1,0 +1,17 @@
+{
+  "_v": 4,
+  "alias": "flaky-test-the-tour",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797896311780,
+  "creator": "Alexander Terp",
+  "description": "`tour_end_to_end::the_tours_demo_takes_a_canvas_reply_and_a_banner_answer` failed once in `./dev --changed` on a busy Mac on 2026-12-21 and passed twice alone. Suspected cause, not reproduced: the test presses a button on a card that was replaced a moment earlier, and the press is lost. Settle whether a press on a just-replaced card should be lost for a person too, or whether only the test is wrong.",
+  "id": "a_3LZ7JifWy",
+  "position": "b7D",
+  "provenance": "agent-approved",
+  "title": "Flaky test: the tour demo's canvas reply and banner answer",
+  "updated_at_millis": 1797896311780,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797896311780}
+  ]
+}

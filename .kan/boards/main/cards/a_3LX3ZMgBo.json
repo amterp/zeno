@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3LXB8BmOl",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "macOS 27.2.1 judges a pane's Screen Recording request as Zeno.app but its Accessibility request as the helper, Zeno Daemon (measured 2026-12-21 for a_2luRHsHJW), so a person has to grant two apps. A daemon executable in Zeno.app/Contents/MacOS, beside Zeno's own, was judged as Zeno.app for both. That moves the daemon out of its helper bundle and replaces its Launch Services start (docs/observations/macos-26.4.1.md, section 8).\n\n2026-12-21, an agent's proposal: fails the test on overturning a decision, since it replaces how the daemon is packaged and started. Recommendation: explore it, because two switches with different names are easy to get wrong.",
   "id": "a_3LX3ZMgBo",
-  "position": "YzP",
+  "position": "Zx",
   "provenance": "approved",
   "title": "One Zeno switch for both Screen Recording and Accessibility",
   "type": "enhancement",
-  "updated_at_millis": 1797891691672,
+  "updated_at_millis": 1797895455022,
   "history": [
     {"field":"column","value":"ideas","at":1797891401206},
-    {"field":"column","value":"backlog-hi","at":1797891691337}
+    {"field":"column","value":"backlog-hi","at":1797891691337},
+    {"field":"column","value":"in-progress","at":1797895455022}
   ]
 }

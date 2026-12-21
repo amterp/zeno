@@ -1,0 +1,17 @@
+{
+  "_v": 4,
+  "alias": "zeno-plugin-show",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797896311202,
+  "creator": "Alexander Terp",
+  "description": "A link rule's preview can be a fixed card or a function that loads one when the pointer rests on the link. `zeno plugin show` lists the rule and does not say which, so a person or agent checking a plugin cannot tell. Follows from a_3JGKMrrvc.",
+  "id": "a_3LZ7IjkIy",
+  "position": "b7C",
+  "provenance": "agent-approved",
+  "title": "`zeno plugin show` says when a link rule's preview is loaded by a function",
+  "updated_at_millis": 1797896311202,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797896311202}
+  ]
+}
