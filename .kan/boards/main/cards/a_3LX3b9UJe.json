@@ -6,6 +6,14 @@
     "shell"
   ],
   "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3LXB8mOhh",
+      "body": "2026-12-21: superseded if a_3LX3ZMgBo lands, which the owner approved the same day.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797891692045
+    }
+  ],
   "created_at_millis": 1797891402351,
   "creator": "Alexander Terp",
   "description": "Setup guides a person through Screen Recording and Notifications but has nothing for Accessibility, which macOS judges against Zeno Daemon rather than Zeno (measured 2026-12-21 for a_2luRHsHJW). Someone who turns on Zeno sees no effect. Add a row that names Zeno Daemon and opens the right Settings page. Not needed if both permissions come under one switch.\n\n2026-12-21, an agent's proposal: a new setup row is something a user sees and nobody asked for it. Recommendation: build it unless the single switch is chosen.",
@@ -14,7 +22,7 @@
   "provenance": "ai-proposed",
   "title": "Setup says to turn on Zeno Daemon for Accessibility",
   "type": "enhancement",
-  "updated_at_millis": 1797891402351,
+  "updated_at_millis": 1797891692045,
   "history": [
     {"field":"column","value":"ideas","at":1797891402351}
   ]
