@@ -189,6 +189,13 @@ pub(crate) fn foreground_group(master: BorrowedFd<'_>) -> Option<i32> {
     (group > 0).then_some(group)
 }
 
+/// Whether a pane's programs have written output that has not been read.
+pub(crate) fn has_output(master: BorrowedFd<'_>) -> bool {
+    let mut watched = libc::pollfd { fd: master.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: `watched` is one valid pollfd, and a zero timeout returns at once.
+    unsafe { libc::poll(&raw mut watched, 1, 0) == 1 && watched.revents & libc::POLLIN != 0 }
+}
+
 /// What a pane's terminal holds for its program to read: how many bytes, and whether the
 /// terminal is line by line, in which case only whole lines count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

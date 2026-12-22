@@ -172,6 +172,8 @@ struct Running {
     process: Option<Process>,
     /// False once the command took over the screen or turned out to be an agent.
     shown: bool,
+    /// Whether the pane's agent was seen in the terminal's foreground while it ran.
+    agent: bool,
 }
 
 impl Command {
@@ -185,6 +187,7 @@ impl Command {
                 source: record.source(),
                 process: None,
                 shown: true,
+                agent: false,
             }),
             State::Done | State::Error => Phase::Finished(record.clone()),
             _ => Phase::Idle,
@@ -239,15 +242,22 @@ impl Command {
     }
 
     /// How the agent that has just left the pane ended, or whether its shell has yet to say, in
-    /// which case [`Command::owed_status`] has the answer later.
-    pub(crate) fn agent_left(&mut self, now_ms: u64) -> Ending {
+    /// which case [`Command::owed_status`] has the answer later. A shell says one status for a
+    /// whole line, so none is waited for where more than the agent ran:
+    /// `run_is_one_command` says whether that is so of the pane's own command.
+    pub(crate) fn agent_left(&mut self, now_ms: u64, run_is_one_command: bool) -> Ending {
         self.owed = Owed::Nothing;
         if let Some(exit) = self.take_exit() {
             return Ending::Said(exit);
         }
-        let running =
-            matches!(&self.phase, Phase::Running(run) if run.source == StateSource::Osc133);
-        if !self.run_running && !running {
+        let typed = matches!(
+            &self.phase,
+            Phase::Running(run) if run.agent
+                && run.source == StateSource::Osc133
+                && runs_one_command(&run.command)
+        );
+        let its_own = self.run_running && run_is_one_command;
+        if !typed && !its_own {
             return Ending::Unsaid;
         }
         self.owed = Owed::Until { ms: now_ms.saturating_add(STATUS_OWED_FOR_MS) };
@@ -265,6 +275,13 @@ impl Command {
 
     pub(crate) fn forget_owed_status(&mut self) {
         self.owed = Owed::Nothing;
+    }
+
+    /// Forgets a wait [`Command::owed_status`] has said the end of, and not one begun since.
+    pub(crate) fn forget_settled_status(&mut self, now_ms: u64) {
+        if matches!(self.owed_status(now_ms), Owed::Settled(_)) {
+            self.owed = Owed::Nothing;
+        }
     }
 
     /// Another command than the agent runs in the pane, so a status said from now on is not the
@@ -310,8 +327,16 @@ impl Command {
                 if let Some(status) = *exit_code {
                     self.exit = Some(Exit { status, at_ms: now_ms });
                 }
+                let unnamed = matches!(&self.phase, Phase::Running(run) if run.command.is_empty());
                 self.end(*exit_code, now_ms);
                 self.settle_owed();
+                // The shell did not say what the line runs, and more than the agent may have:
+                // a signal is then the only status that tells of a crash.
+                if let Owed::Settled(exit) = &mut self.owed
+                    && unnamed
+                {
+                    *exit = exit.filter(|exit| crate::crash::signal_name(exit.status).is_some());
+                }
             }
             // A prompt during a command integrated as this one is is another shell's: one the
             // command started, or one at the far end of an ssh. Its own commands are tracked in
@@ -339,6 +364,13 @@ impl Command {
     pub(crate) fn hide(&mut self) {
         if let Phase::Running(running) = &mut self.phase {
             running.shown = false;
+        }
+    }
+
+    /// The pane's agent is what holds the terminal's foreground.
+    pub(crate) fn runs_agent(&mut self) {
+        if let Phase::Running(running) = &mut self.phase {
+            running.agent = true;
         }
     }
 
@@ -419,6 +451,7 @@ impl Command {
             source,
             process,
             shown: !self.settings.ignores(command),
+            agent: false,
         });
     }
 
@@ -445,6 +478,32 @@ impl Command {
             Phase::Finished(finished)
         });
     }
+}
+
+/// Whether `line` runs one command, whose status is then the line's. One that cannot be read so
+/// simply, such as a substitution holding a `;`, is taken to run more.
+pub(crate) fn runs_one_command(line: &str) -> bool {
+    // These turn a command's status around.
+    if matches!(line.split_whitespace().next(), Some("!" | "not")) {
+        return false;
+    }
+    let mut before = ' ';
+    let mut quote = None;
+    let mut chars = line.trim().chars();
+    while let Some(ch) = chars.next() {
+        match (quote, ch) {
+            (None | Some('"'), '\\') => {
+                chars.next();
+            }
+            (Some(open), _) if open == ch => quote = None,
+            (None, '\'' | '"') => quote = Some(ch),
+            (None, '&') if before == '>' => {}
+            (None, ';' | '&' | '|' | '\n') => return false,
+            _ => {}
+        }
+        before = ch;
+    }
+    quote.is_none()
 }
 
 fn record(state: State, since_ms: u64, command: &str, source: StateSource) -> ProgramStatus {
@@ -737,9 +796,13 @@ mod tests {
     #[test]
     fn a_shell_owes_a_status_only_while_its_command_has_not_ended() {
         let mut command = Command::default();
-        assert_eq!(command.agent_left(0), Ending::Unsaid, "nothing says how its commands end");
+        assert_eq!(
+            command.agent_left(0, true),
+            Ending::Unsaid,
+            "nothing says how its commands end"
+        );
         command.run_started();
-        assert_eq!(command.agent_left(0), Ending::Owed);
+        assert_eq!(command.agent_left(0, true), Ending::Owed);
         assert_eq!(
             command.owed_status(STATUS_OWED_FOR_MS - 1),
             Owed::Until { ms: STATUS_OWED_FOR_MS }
@@ -751,9 +814,9 @@ mod tests {
 
         start(&mut command, 3_000);
         end(&mut command, Some(1), 4_000);
-        assert_eq!(command.agent_left(4_100), Ending::Said(Exit { status: 1, at_ms: 4_000 }));
+        assert_eq!(command.agent_left(4_100, true), Ending::Said(Exit { status: 1, at_ms: 4_000 }));
         assert_eq!(command.owed_status(60_000), Owed::Nothing, "nothing was owed");
-        assert_eq!(command.agent_left(4_200), Ending::Unsaid, "its command ended with none");
+        assert_eq!(command.agent_left(4_200, true), Ending::Unsaid, "its command ended with none");
     }
 
     #[test]
@@ -762,11 +825,80 @@ mod tests {
         for step in [Shell::CommandEnd { exit_code: None }, Shell::Prompt, next] {
             let mut command = Command::default();
             start(&mut command, 0);
-            assert_eq!(command.agent_left(10), Ending::Owed);
+            command.runs_agent();
+            assert_eq!(command.agent_left(10, true), Ending::Owed);
             command.shell(&step, 20);
             end(&mut command, Some(1), 30);
             assert_eq!(command.owed_status(30), Owed::Settled(None), "{step:?}");
         }
+    }
+
+    #[test]
+    fn a_command_no_agent_was_seen_in_owes_no_agents_status() {
+        let mut command = Command::default();
+        start(&mut command, 0);
+        command.runs_agent();
+        end(&mut command, Some(0), 10);
+        start(&mut command, 20);
+        assert_eq!(command.agent_left(30, true), Ending::Unsaid, "the next command runs");
+        end(&mut command, Some(1), 40);
+        assert_eq!(command.owed_status(40), Owed::Nothing);
+    }
+
+    #[test]
+    fn a_line_that_runs_more_than_its_agent_owes_no_agents_status() {
+        let mut command = Command::default();
+        command.run_started();
+        assert_eq!(command.agent_left(0, false), Ending::Unsaid, "the pane's own command");
+        let mut command = Command::default();
+        command.shell(&Shell::CommandStart { command: "claude; false".to_string() }, 0);
+        command.runs_agent();
+        assert_eq!(command.agent_left(0, true), Ending::Unsaid, "one typed at a prompt");
+    }
+
+    #[test]
+    fn a_line_is_one_command_unless_something_outside_quotes_separates_another() {
+        let one =
+            ["claude", "claude 'fix a; then b'", "claude 2>&1", r#"X=1 claude "a && b" c\;d"#];
+        let more = [
+            "claude; false",
+            "claude && ls",
+            "claude | tee log",
+            "claude\nfalse",
+            "! claude",
+            "a 'b",
+        ];
+        for line in one {
+            assert!(runs_one_command(line), "{line}");
+        }
+        for line in more {
+            assert!(!runs_one_command(line), "{line}");
+        }
+    }
+
+    /// Ghostty's integration says that a command starts and not always which.
+    #[test]
+    fn a_line_the_shell_did_not_name_owes_only_a_signals_status() {
+        for (status, said) in [(137, Some(137)), (1, None), (0, None)] {
+            let mut command = Command::default();
+            command.shell(&Shell::CommandStart { command: String::new() }, 0);
+            command.runs_agent();
+            assert_eq!(command.agent_left(10, true), Ending::Owed);
+            end(&mut command, Some(status), 20);
+            let exit = said.map(|status| Exit { status, at_ms: 20 });
+            assert_eq!(command.owed_status(20), Owed::Settled(exit), "{status}");
+        }
+    }
+
+    #[test]
+    fn a_settled_status_is_forgotten_and_one_still_owed_is_not() {
+        let mut command = Command::default();
+        command.run_started();
+        command.agent_left(0, true);
+        command.forget_settled_status(STATUS_OWED_FOR_MS - 1);
+        assert_ne!(command.owed_status(0), Owed::Nothing, "a later agent's wait stands");
+        command.forget_settled_status(STATUS_OWED_FOR_MS);
+        assert_eq!(command.owed_status(0), Owed::Nothing);
     }
 
     #[test]
