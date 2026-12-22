@@ -309,9 +309,10 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             assert set(here.values()) == {"went through"}, f"these prove nothing about a box: {here}"
             tries = json.dumps(refused + allowed + unreachable)
             keeper = box.start([[sys.executable, "-c", TRIES, tries]], os.getpid(), 300)
-            found = wait_for(lambda: (box.dir / "tmp/found").exists(), WITHIN_S)
+            told = box.dir / "tmp/found"
+            found = wait_for(lambda: (told.exists() and told.read_text()) or None, WITHIN_S)
             assert found, (box.dir / "programs.out").read_text()
-            found = json.loads((box.dir / "tmp/found").read_text())
+            found = json.loads(found)
     bystander.communicate()
     os.close(ours)
     os.close(theirs)

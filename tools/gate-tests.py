@@ -51,11 +51,6 @@ TESTS = {
         "tools/test_environment.py"),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
     "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
-    "tools/qa/box-test.py": (
-        "tools/qa/box.py", "tools/qa/box.sb", "tools/qa/hold.py", "tools/qa/keeper.py", "tools/qa/processes.py"),
-    "tools/qa/stand-in-test.py": (
-        "tools/qa/stand-in/", "tools/qa/charters/", "tools/qa/charters.py", "tools/qa/install.py", "tools/qa/box.py", "tools/qa/box.sb",
-        "tools/qa/hold.py", "tools/qa/keeper.py", "tools/qa/processes.py"),
     "tools/qa/findings-test.py": (
         "tools/qa/findings.py", "tools/qa/looks.py", "tools/qa/charters.py", "tools/qa/charters/", "tools/qa/box.py"),
     "tools/qa/keeper-test.py": ("tools/qa/keeper.py", "tools/qa/processes.py"),

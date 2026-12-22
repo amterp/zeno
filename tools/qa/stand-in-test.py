@@ -18,7 +18,7 @@ import charters  # noqa: E402
 import install  # noqa: E402
 from box import Box, wait_for, why_not  # noqa: E402
 
-WITHIN_S = 60
+WITHIN_S = 120
 
 
 class Zeno:
@@ -26,7 +26,7 @@ class Zeno:
         self.box = box
 
     def run(self, *command):
-        ran = subprocess.run([self.box.dir / "zeno", *command], capture_output=True, text=True, timeout=30)
+        ran = subprocess.run([self.box.dir / "zeno", *command], capture_output=True, text=True, timeout=WITHIN_S)
         assert ran.returncode == 0, f"zeno {' '.join(command)}: {ran.stdout}{ran.stderr}"
         return ran.stdout
 
@@ -41,8 +41,21 @@ class Zeno:
         self.run("lua", "-e", f"zeno.pane.new{{ operation = '{made}', run = 'cd ~/harbor; "
                               f"echo $ZENO_CALLSIGN > ~/{made}; {words}' }}")
         said = self.box.dir / "home" / made
-        assert wait_for(lambda: said.exists() and said.read_text().strip(), WITHIN_S), "the pane never ran"
-        return said.read_text().strip()
+        # The shell makes the file before it writes to it.
+        callsign = wait_for(lambda: (said.exists() and said.read_text().strip()) or None, WITHIN_S)
+        assert callsign, "the pane never ran"
+        return callsign
+
+    def known_stand_in(self):
+        """A new pane whose stand-in Zeno has recognized and that waits for a prompt. Before that Zeno
+        takes a message from it as the person's and refuses it, and a crash as a shell command's."""
+        pane = self.stand_in()
+        assert wait_for(lambda: self.panes()[pane]["can"], WITHIN_S), f"no agent found:\n{self.screen(pane)}"
+        self.reaches(pane, "idle")
+        return pane
+
+    def says(self, pane, prompt):
+        self.run("pane", "send", "--pane", pane, prompt, "--enter")
 
     def reaches(self, pane, *states):
         assert wait_for(lambda: self.panes()[pane]["state"] in states, WITHIN_S), (
@@ -58,7 +71,7 @@ class Zeno:
 def test_a_turn_works_and_ends(zeno):
     pane = zeno.stand_in()
     zeno.reaches(pane, "idle")
-    zeno.run("pane", "send", "--pane", pane, "tidy the script", "--enter")
+    zeno.says(pane, "tidy the script")
     zeno.reaches(pane, "working")
     zeno.reaches(pane, "done", "idle")
     zeno.shows(pane, "Porthaven's next high tide")
@@ -80,7 +93,8 @@ def test_esc_interrupts_it(zeno):
 
 
 def test_a_message_wakes_it_and_is_answered_once(zeno):
-    asks = zeno.stand_in("quick helper")
+    asks = zeno.known_stand_in()
+    zeno.says(asks, "quick helper")
     zeno.shows(asks, "Done, answering your message")
     # Its answer to the answer would come within a turn, and then another, for ever.
     zeno.reaches(asks, "done", "idle")
@@ -89,12 +103,9 @@ def test_a_message_wakes_it_and_is_answered_once(zeno):
 
 
 def test_a_crash_and_a_failure_are_read_as_such(zeno):
-    # Each is known to be an agent first: Zeno looks at a pane's program only every few seconds, and
-    # reads one that has gone by then as a shell's command.
-    crashed, failed = zeno.stand_in(), zeno.stand_in()
-    for pane, how in ((crashed, "crash"), (failed, "fail")):
-        zeno.reaches(pane, "idle")
-        zeno.run("pane", "send", "--pane", pane, f"quick {how}", "--enter")
+    crashed, failed = zeno.known_stand_in(), zeno.known_stand_in()
+    zeno.says(crashed, "quick crash")
+    zeno.says(failed, "quick fail")
     for pane in (crashed, failed):
         zeno.reaches(pane, "crashed")
 

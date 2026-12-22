@@ -462,7 +462,12 @@ The suite checks what somebody thought to check. A QA run looks for the rest: ag
 explore a throwaway Zeno in a macOS sandbox, a second agent repeats what the first one found from its steps alone,
 and only then does it become a card. `tools/qa/README.md` says how to start one and what the sandbox stops, and
 `tools/qa/ORCHESTRATOR.md` is for the agent that runs a night of it. No gate runs one, since the agents reach a
-model. The gate does run the tests of the sandbox and of the process that ends everything in it.
+model. The gate does run the tests of its findings and of the process that ends everything in a box.
+
+**Run `tools/qa/box-test.py` and `tools/qa/stand-in-test.py` after changing the sandbox, the stand-in agent or a
+charter's config.** They start real boxes, and the gate leaves them out: with three copies at once on a Mac's
+efficiency cores, the stand-in's test failed 1 run in 15, on an agent that exited with an error and was never read
+as `crashed`.
 
 ## The UI contact sheet
 

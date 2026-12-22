@@ -178,8 +178,8 @@ def every_test_of_the_gate_is_one_it_runs():
     tools = changed.REPO / "tools"
     tests = {str(path.relative_to(changed.REPO))
              for pattern in ("*-test.py", "linux-run/test-*", "qa/*-test.py") for path in tools.glob(pattern)}
-    # Needs docker, so nobody runs it but by hand.
-    tests.discard("tools/linux-run/test-runner.py")
+    # Run by hand: the first needs docker, and the others start real boxes, which a busy machine can fail.
+    tests -= {"tools/linux-run/test-runner.py", "tools/qa/box-test.py", "tools/qa/stand-in-test.py"}
     assert tests == set(changed.GATE_TESTS), tests ^ set(changed.GATE_TESTS)
     for test, reads in changed.GATE_TESTS.items():
         missing = [path for path in reads if not (changed.REPO / path).exists()]

@@ -72,6 +72,7 @@ Your copy is hidden, so it cannot show these. Leave them out:
 - files dragged from the Finder, input methods, how smooth an animation is
 - notifications, sounds and opened links, which go to the log and not to you. One that is missing
   from the log, or wrong in it, is a finding
+- copy and paste: the sandbox refuses the clipboard, so Paste stays disabled
 - a menu drawn as a plain list
 - a command that says headless Zeno does not do something
 - no internet, no SSH machines, no git, no name for your user, and programs such as `open` that are

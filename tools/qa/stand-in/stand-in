@@ -262,7 +262,7 @@ class Agent:
         return self.run_zeno("msg", "read", *self.group) if asked else prompt
 
     def run_zeno(self, *command):
-        ran = subprocess.run(["zeno", *command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        ran = subprocess.run(["zeno", *command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         said = (ran.stdout + ran.stderr).strip()
         self.show(f"{GREEN if ran.returncode == 0 else RED}●{PLAIN} {BOLD}Bash(zeno {' '.join(command)}){PLAIN}",
                   *(f"  ⎿  {line}" for line in said.splitlines()[:12]), "")
