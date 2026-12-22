@@ -404,8 +404,15 @@ pub fn named(event: &proto::Event) -> String {
     }
 }
 
+/// The name of each event, in order, without the built-in plugins publishing their actions: they do
+/// that once they have loaded, which a busy machine can put off until any point of a test.
 pub fn names(events: &[proto::Event]) -> Vec<String> {
-    events.iter().map(named).collect()
+    use proto::event::Event as E;
+    events
+        .iter()
+        .filter(|event| !matches!(event.event, Some(E::PluginActionsChanged(_))))
+        .map(named)
+        .collect()
 }
 
 pub fn read_request(name: &str, first_row: u64, rows: u32) -> Service {
