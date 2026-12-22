@@ -72,6 +72,8 @@ item where a screenshot shows it, or close it with `zeno input key escape`. Unti
 is taken, in any window. A path such as `'Window > Conversations'` names an item in a submenu.
 
 Keys go to whatever has the keyboard in the window, which a click moves as it does in a shown Zeno.
+While the quick terminal is open it has the keyboard: keys sent without `--window` go to it, and
+keys for a window you name are refused until it is put away.
 The pointer and modifiers are the instance's own: the person's mouse passing over its hidden window
 does nothing.
 

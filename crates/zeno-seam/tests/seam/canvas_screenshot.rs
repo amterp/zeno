@@ -75,7 +75,7 @@ fn answer_input(asked: GiveInput) {
             },
             _ => InputAnswered {
                 asked: asked.asked,
-                refusal: "not headless".into(),
+                refusal: if asked.window_named { "named" } else { "not headless" }.into(),
                 ..InputAnswered::default()
             },
         };
@@ -292,7 +292,11 @@ fn input_reaches_the_window_and_what_came_of_it_reaches_whoever_sent_it() {
     };
     assert_eq!(given.took, "Sidebar");
     let typed = send(send_input::Input::Text("hello".into()));
-    assert_eq!(refusal(from_socket(typed, &pane)), "not headless");
+    assert_eq!(refusal(from_socket(typed.clone(), &pane)), "not headless");
+    let named = Request::new(typed).for_window(format!("pid-{}", std::process::id()));
+    let named = zeno::dispatch_from_socket(&named.encode_to_vec());
+    let named = Response::decode(named.as_slice()).unwrap().payload.unwrap();
+    assert_eq!(refusal(named), "named");
 
     let forged = request::Payload::InputAnswered(InputAnswered { asked: 1, ..Default::default() });
     assert!(refusal(from_socket(forged, &pane)).contains("said by the window it went to"));

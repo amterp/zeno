@@ -3998,7 +3998,8 @@ public enum Core {
             guard let window else {
               throw InputRefusal(reason: "no window \(event.window) is open")
             }
-            return try SyntheticInput.give(asked.input.input, to: window)
+            return try SyntheticInput.give(
+              asked.input.input, to: window, named: asked.windowNamed)
           })
       }
     case .copyModeRequested(let asked):

@@ -69,9 +69,13 @@ pub(crate) fn take_window(name: &str) -> Result<proto::WindowScreenshot, String>
 }
 
 /// Gives `input` to the window `name`, and waits to hear what took it.
-pub(crate) fn give_input(name: &str, input: proto::SendInput) -> Result<proto::InputGiven, String> {
+pub(crate) fn give_input(
+    name: &str,
+    window_named: bool,
+    input: proto::SendInput,
+) -> Result<proto::InputGiven, String> {
     ask(&INPUTS, name, "say what came of the input", |asked| {
-        let give = proto::GiveInput { asked, input: Some(input) };
+        let give = proto::GiveInput { asked, input: Some(input), window_named };
         Event::new(event::Payload::GiveInput(give)).for_window(name)
     })
 }

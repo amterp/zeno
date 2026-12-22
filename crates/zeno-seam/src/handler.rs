@@ -370,6 +370,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         request::Payload::BeginShellAction(action) => {
             session::overlays::begin_shell_action(resolved.to, request.invocation.as_ref(), &action)
         }
+        request::Payload::SendInput(input) => {
+            send_input(resolved.to, !request.window.is_empty(), input)
+        }
         request::Payload::RunAction(asked)
             if origin == Origin::Socket && !asked.action.starts_with("core.") =>
         {
@@ -600,7 +603,7 @@ fn route(
             crate::asks::window_taken(answer);
             Response::ok()
         }
-        request::Payload::SendInput(input) => send_input(window, input),
+        request::Payload::SendInput(input) => send_input(window, false, input),
         request::Payload::InputAnswered(answer) => {
             crate::asks::input_answered(answer);
             Response::ok()
@@ -4919,8 +4922,8 @@ pub(crate) fn screenshot_window_for_program(
 }
 
 /// Hands a window a click or a key, and waits to hear what took it.
-fn send_input(window: WindowId, input: proto::SendInput) -> Response {
-    match crate::asks::give_input(&session::window_name(window), input) {
+fn send_input(window: WindowId, named: bool, input: proto::SendInput) -> Response {
+    match crate::asks::give_input(&session::window_name(window), named, input) {
         Ok(given) => Response { payload: Some(response::Payload::InputGiven(given)) },
         Err(refusal) => Response::failure(refusal),
     }

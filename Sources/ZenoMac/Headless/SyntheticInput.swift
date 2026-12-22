@@ -13,9 +13,11 @@ struct InputRefusal: Error, Equatable {
 enum SyntheticInput {
   /// Gives one piece of input to `window`, or to the panel, sheet or menu over it, and answers
   /// with the class of the view that took it. Points are from the window's top left corner.
-  static func give(_ input: Zeno_SendInput.OneOf_Input?, to window: NSWindow) throws(InputRefusal)
-    -> String
-  {
+  ///
+  /// `named` says the sender chose this window, so that input meant for it goes nowhere else.
+  static func give(
+    _ input: Zeno_SendInput.OneOf_Input?, to window: NSWindow, named: Bool = false
+  ) throws(InputRefusal) -> String {
     // A shown Zeno has a person at its mouse and keyboard.
     guard Headless.isOn else {
       throw InputRefusal(
@@ -30,15 +32,15 @@ enum SyntheticInput {
       return send(.mouseMoved, try aim(at: move.at, in: window), [])
     case .scroll(let scroll): return try self.scroll(scroll, in: window)
     case .key(let key):
-      takeKeyboard(window)
+      try takeKeyboard(window, named: named)
       try press(key)
       return name(of: HeadlessScreen.shared.key?.firstResponder)
     case .text(let text):
-      takeKeyboard(window)
+      try takeKeyboard(window, named: named)
       try enter(text)
       return name(of: HeadlessScreen.shared.key?.firstResponder)
     case .menuItem(let path):
-      if HeadlessScreen.shared.menu == nil { takeKeyboard(window) }
+      if HeadlessScreen.shared.menu == nil { try takeKeyboard(window, named: named) }
       return try choose(path)
     case nil: throw InputRefusal(reason: "the input was empty")
     }
@@ -232,10 +234,17 @@ enum SyntheticInput {
 
   /// Gives a window the keyboard, unless a sheet or panel over it has it, or a panel over no
   /// window, such as the quick terminal.
-  private static func takeKeyboard(_ window: NSWindow) {
+  private static func takeKeyboard(_ window: NSWindow, named: Bool) throws(InputRefusal) {
     if let key = HeadlessScreen.shared.key {
       if WindowPicture.stack(over: window).contains(where: { $0 === key }) { return }
-      if key is NSPanel, key.parent == nil, !key.isSheet { return }
+      if key is NSPanel, key.parent == nil, !key.isSheet {
+        guard !named else {
+          throw InputRefusal(
+            reason: "a panel over no window, such as the quick terminal, has the keyboard. Put it "
+              + "away first, or leave out --window to type in it")
+        }
+        return
+      }
     }
     window.makeKeyAndOrderFront(nil)
   }
@@ -482,7 +491,7 @@ enum SyntheticInput {
     if let submenu = item.submenu {
       let corner =
         screen.menu?.corner ?? screen.key.map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY) }
-      screen.open(submenu, at: corner ?? .zero, in: nil)
+      screen.open(submenu, at: corner ?? .zero, in: nil, over: screen.menu?.host)
       return item.title
     }
     // Held across the closing, because an item does not keep its menu and a context menu has no

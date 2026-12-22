@@ -10,6 +10,7 @@ import Testing
 private final class Pad: NSView, NSDraggingSource {
   static let type = NSPasteboard.PasteboardType("dev.zeno.test")
   var heard: [String] = []
+  var submenu: NSMenu?
   private var began = false
 
   override var acceptsFirstResponder: Bool { true }
@@ -24,6 +25,9 @@ private final class Pad: NSView, NSDraggingSource {
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
     menu.addItem(withTitle: "Close", action: #selector(closed), keyEquivalent: "").target = self
+    if let submenu {
+      menu.addItem(withTitle: "Move", action: nil, keyEquivalent: "").submenu = submenu
+    }
     return menu
   }
   @objc func closed() { heard.append("menu") }
@@ -176,6 +180,18 @@ struct SyntheticInputTests {
         var drag = Zeno_InputDrag()
         (drag.from, drag.to) = (at(10, 10), at(300, 100))
         #expect(throws: InputRefusal.self) { try SyntheticInput.give(.drag(drag), to: window) }
+        HeadlessScreen.shared.menu = nil
+
+        left.submenu = NSMenu()
+        left.submenu?.addItem(
+          withTitle: "There", action: #selector(Pad.closed), keyEquivalent: ""
+        ).target = left
+        #expect(HeadlessScreen.shared.key === other)
+        _ = try SyntheticInput.give(click(10, 10, .right), to: window)
+        _ = try SyntheticInput.give(.menuItem("Move"), to: window)
+        #expect(HeadlessScreen.shared.menu?.host === window)
+        #expect(try SyntheticInput.give(.menuItem("There"), to: window) == "There")
+        #expect(left.heard.count == 3)
         #expect(HeadlessWatch.windowsOnScreen().isEmpty)
       }
     }
@@ -238,6 +254,35 @@ struct SyntheticInputTests {
         (key.key, key.modifiers) = ("Escape", [])
         _ = try SyntheticInput.give(.key(key), to: window)
         #expect(names == ["new"] && window.sheets.isEmpty)
+      }
+    }
+  }
+
+  @Test("text for a named window is refused while a panel over none has the keyboard")
+  func panels() async {
+    await #expect(processExitsWith: .success) {
+      try await MainActor.run {
+        startHeadless()
+        let (window, left, _) = pads()
+        window.makeFirstResponder(left)
+        let panel = NSPanel(
+          contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+          backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        let pad = Pad(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        panel.contentView?.addSubview(pad)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(pad)
+
+        #expect(throws: InputRefusal.self) {
+          try SyntheticInput.give(.text("a"), to: window, named: true)
+        }
+        #expect(pad.heard.isEmpty && left.heard.isEmpty)
+        _ = try SyntheticInput.give(.text("b"), to: window)
+        #expect(pad.heard == ["key b"])
+        panel.close()
+        _ = try SyntheticInput.give(.text("c"), to: window, named: true)
+        #expect(left.heard == ["key c"])
       }
     }
   }

@@ -197,14 +197,15 @@ final class HeadlessScreen {
 
   // MARK: Menus
 
-  /// Opens a menu at a point in a view, or on the screen over the window with the keyboard.
-  func open(_ menu: NSMenu, at point: NSPoint, in view: NSView?) {
+  /// Opens a menu at a point in a view, or on the screen over `host` or else the window with the
+  /// keyboard.
+  func open(_ menu: NSMenu, at point: NSPoint, in view: NSView?, over host: NSWindow? = nil) {
     menu.delegate?.menuNeedsUpdate?(menu)
     menu.update()
     let corner =
       view.flatMap { view in view.window?.convertPoint(toScreen: view.convert(point, to: nil)) }
       ?? point
-    self.menu = OpenMenu(menu: menu, host: view?.window ?? key, corner: corner)
+    self.menu = OpenMenu(menu: menu, host: view?.window ?? host ?? key, corner: corner)
   }
 
   /// AppKit posts this when the window server says a window was covered or uncovered. The panes
