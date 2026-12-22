@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "an-untitled-url",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797916403789,
+  "creator": "Alexander Terp",
+  "description": "Open a URL canvas without a title and look at its row in the agent list: the page's title is on the second line and again on the third, after `Canvas ·`. A canvas with a title of its own shows it once. `SidebarModel.paneRow` and `secondLine` in Sources/ZenoMac/Sidebar.swift both fall back to the page's title.\n\nDone when the title shows once.",
+  "id": "a_3LhY08vuJ",
+  "position": "b7a",
+  "provenance": "agent-approved",
+  "title": "An untitled URL canvas shows its page's title twice in the agent list",
+  "type": "bug",
+  "updated_at_millis": 1797916403789,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797916403789}
+  ]
+}
