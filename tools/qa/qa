@@ -28,6 +28,14 @@ def duration_s(text):
     return int(read[1]) * UNITS_S[read[2]]
 
 
+def own_file(text):
+    """A path of the caller's. In a box, a program could have put a link to anything there."""
+    path = Path(text).absolute()
+    if any(parent.exists() and BOXES.exists() and parent.samefile(BOXES) for parent in [*path.parents, *path.resolve().parents]):
+        raise argparse.ArgumentTypeError(f"{text} is in a box: name a file of your own outside it")
+    return path
+
+
 def start(args):
     charter = charters.read(args.charter) if args.charter else None
     config = args.config.read_text() if args.config else charter.config if charter else ""
@@ -237,18 +245,18 @@ def main():
 
     verb = verbs.add_parser("screenshot", help="save a picture of a box's window")
     verb.add_argument("box", metavar="BOX")
-    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.add_argument("file", type=own_file, metavar="FILE", help="yours, outside every box")
     verb.set_defaults(run=screenshot)
 
     verb = verbs.add_parser("get", help="copy a file out of a box, or the newest file of a directory")
     verb.add_argument("box", metavar="BOX")
     verb.add_argument("path", metavar="PATH", help="in the box, such as zeno-home/config.toml or zeno-home/logs")
-    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.add_argument("file", type=own_file, metavar="FILE", help="yours, outside every box")
     verb.set_defaults(run=get)
 
     verb = verbs.add_parser("put", help="copy a file into a box")
     verb.add_argument("box", metavar="BOX")
-    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.add_argument("file", type=own_file, metavar="FILE", help="yours, outside every box")
     verb.add_argument("path", metavar="PATH", help="in the box, such as zeno-home/config.toml")
     verb.set_defaults(run=put)
 

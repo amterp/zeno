@@ -5,12 +5,14 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
 HOME = tempfile.TemporaryDirectory(prefix="zqa-findings-")
 os.environ["ZENO_QA_HOME"] = HOME.name
 import charters  # noqa: E402
@@ -91,6 +93,21 @@ def test_evidence_is_never_read_through_a_link_out_of_the_box(box):
     made, missing = make(box, "Links everywhere")
     assert {"config.toml", "daemon.log", "programs.out"} <= set(missing), missing
     assert not [path for path in made.dir.iterdir() if "the person's" in path.read_text()]
+
+
+def test_a_file_in_a_box_is_not_taken_for_the_callers_own(_):
+    if sys.platform != "darwin":
+        return  # There is no /private to hold boxes.
+    boxes_dir = Path("/private/tmp/zqa")
+    boxes_dir.mkdir(mode=0o700, exist_ok=True)
+    linked = Path(HOME.name) / "linked"
+    linked.symlink_to(boxes_dir)
+    for file in (boxes_dir / "b/x", "/tmp/zqa/b/x", linked / "b/x"):
+        for command in (["get", "none", "path", file], ["put", "none", file, "path"], ["screenshot", "none", file]):
+            ran = subprocess.run([TOOLS / "qa", *command], capture_output=True, text=True)
+            assert ran.returncode == 2 and "is in a box" in ran.stderr, (command, ran)
+    ran = subprocess.run([TOOLS / "qa", "get", "none", "path", Path(HOME.name) / "x"], capture_output=True, text=True)
+    assert "no box named none" in ran.stderr, ran
 
 
 def test_a_brief_holds_the_steps_and_gives_nothing_away(box):
