@@ -573,7 +573,7 @@ fn input(sent: &zeno_proto::SendInput) -> Value {
     use zeno_proto::send_input::Input;
 
     let held = |keys: &[String]| (!keys.is_empty()).then(|| json!(keys));
-    let point = |at: &Option<zeno_proto::InputPoint>| at.clone().expect("a point");
+    let point = |at: &Option<zeno_proto::InputPoint>| (*at).expect("a point");
     match sent.input.as_ref().expect("some input") {
         Input::Click(click) => json!({ "click": fields([
             ("x", Some(json!(point(&click.at).x))),
