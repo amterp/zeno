@@ -200,14 +200,19 @@ impl Agent {
     }
 
     /// Replaces the daemon with one that serves, and whose doorbell has looked at its panes, before
-    /// its manifests load; and then has them load.
-    fn replace_before_its_manifests_load(&mut self, hold: &ManifestHold) {
+    /// its manifests load; does `meanwhile`; and then has them load.
+    fn replace_before_its_manifests_load(
+        &mut self,
+        hold: &ManifestHold,
+        meanwhile: impl FnOnce(&Daemon),
+    ) {
         std::fs::write(&hold.0, "").unwrap();
         let answer = self.daemon.replace(None);
         assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
         self.control = self.daemon.connect();
         self.daemon.settle();
         assert!(!self.has_loaded_manifests(), "the manifests loaded before the doorbell looked");
+        meanwhile(&self.daemon);
         std::fs::remove_file(&hold.0).unwrap();
         until_some("the new daemon to load its manifests", || {
             self.has_loaded_manifests().then_some(())
@@ -1145,7 +1150,7 @@ fn a_ring_handed_over_is_kept_while_the_new_daemon_loads_its_manifests() {
     });
     agent.daemon.settle();
 
-    agent.replace_before_its_manifests_load(&hold);
+    agent.replace_before_its_manifests_load(&hold, |_| {});
     let after = agent.pass(ANSWER, 2);
     assert_eq!(agent.logged(after, &[r#""event":"msg.ring.ended""#, "typed into its pane"]), 1);
     assert!(agent.rung().is_empty());
@@ -5622,8 +5627,41 @@ fn an_agent_rung_before_a_handoff_is_not_rung_again_once_the_new_daemon_loads_it
     agent.until_rung(1);
     agent.until_painted();
 
-    agent.replace_before_its_manifests_load(&hold);
+    agent.replace_before_its_manifests_load(&hold, |_| {});
     let working = agent.pass(QUIET, 3);
     assert_eq!(agent.rings(working), 0, "rung again for a message it was rung for");
     assert_eq!(agent.rung().len(), 1);
+}
+
+/// A pane with no agent as its daemon is replaced may have one start before the new daemon's
+/// manifests load. It is found once they have, and rung for what the last agent there left unread.
+#[test]
+fn an_agent_started_before_the_new_daemon_loads_its_manifests_is_rung_for_what_is_unread() {
+    let hold = ManifestHold::new("started-meanwhile");
+    let mut agent = Agent::in_a_pane_with(&hold.environment());
+    // Left unread, so that the new daemon's doorbell has something to look after.
+    agent.post("p1", "a brief");
+    agent.until_rung(1);
+    make(&mut agent.control, create("p2", in_new_tab("t2")));
+    agent.daemon.run_agent("p2");
+    agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
+    agent.post("p2", "another brief");
+    agent.type_in_pane("p2", "quit", true);
+    until_some("p2's agent to exit", || {
+        let record = snapshot(&mut agent.control).panes.into_iter().find(|r| r.pane == "p2")?;
+        record.harness.is_none().then_some(())
+    });
+    let gone = agent.daemon.advance(AGENT_TO_COME);
+    let rang_there = [r#""event":"msg.rang""#, r#""pane":"p2""#];
+    assert_eq!(agent.logged(gone, &rang_there), 0, "rung into the shell");
+
+    agent.replace_before_its_manifests_load(&hold, |daemon| {
+        let started = daemon.root().join("home/fake-agent-pid");
+        std::fs::remove_file(&started).unwrap();
+        daemon.type_into("p2", &daemon.agent_path().display().to_string());
+        until_some("p2's next agent to start", || started.exists().then_some(()));
+    });
+    agent.daemon.until_agent_started("p2", proto::AgentState::Idle);
+    let found = agent.pass(QUIET, 2);
+    assert_eq!(agent.logged(found, &rang_there), 1, "the agent found in p2 was not rung");
 }

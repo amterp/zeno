@@ -101,6 +101,9 @@ pub(crate) struct Panes {
     /// Whether a restore is still bringing panes back: a pane not open yet may be one of them,
     /// with its agent resuming in it.
     restoring: bool,
+    /// The panes whose record names an agent that nothing can be said of until the manifests
+    /// load: one handed over by another daemon.
+    awaiting_manifests: HashSet<String>,
     /// The pane each pane a zoom hides is behind, by the hidden pane.
     zoomed: HashMap<String, (String, u32)>,
     /// The pane each helper was made by, by the helper (MIP-7, Fencil:
@@ -180,6 +183,7 @@ impl Panes {
             (record.pane.clone(), seen, young, names, parent, closing, canvas)
         });
         let mut panes = Panes {
+            awaiting_manifests: if loaded { HashSet::new() } else { with_an_agent(&session) },
             attended: session.attended(),
             restoring: session.restoring(),
             zoomed: session.zoomed_away().into_iter().collect(),
@@ -216,6 +220,12 @@ impl Panes {
             panes.open.insert(pane, young);
         }
         panes
+    }
+
+    /// The panes whose agent, handed over by another daemon, is missing here only because the
+    /// manifests have not loaded.
+    pub(super) fn awaiting_manifests(&self) -> &HashSet<String> {
+        &self.awaiting_manifests
     }
 
     pub(crate) fn get(&self, pane: &str) -> Option<&Seen> {
@@ -263,6 +273,12 @@ impl Panes {
     pub(crate) fn zoomed_on(&self, pane: &str) -> (Option<&str>, u32) {
         self.zoomed.get(pane).map_or((None, 0), |(first, more)| (Some(first.as_str()), *more))
     }
+}
+
+fn with_an_agent(session: &Session) -> HashSet<String> {
+    let named =
+        session.each_pane(|pane| pane.record.harness.is_some().then(|| pane.record.pane.clone()));
+    named.into_iter().flatten().collect()
 }
 
 fn activity(record: &proto::Pane) -> Option<Activity> {

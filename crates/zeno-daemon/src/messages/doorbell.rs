@@ -1427,6 +1427,10 @@ fn look(shared: &Arc<Shared>, lines: &mut Lines, moving: &mut Moving) -> Duratio
     }
     let mut next = None;
     let panes = Panes::of(shared);
+    if !panes.awaiting_manifests().is_empty() {
+        note_agentless(&mut shared.messages(), &panes);
+        return crate::control::MANIFESTS_PATIENCE;
+    }
     // Apply any prompt acceptance recorded before or with the pane states `panes` just observed,
     // so `went_idle` never re-rings a carried message accepted in the same Stop report.
     read_accepted(shared);
@@ -1602,6 +1606,17 @@ fn tell_held(shared: &Shared) {
 
 fn ring_dropped(wake: &Wake, pane: &str, why: &str) {
     log::info("msg.ring.dropped", fields! { "name" => wake.name, "pane" => pane, "why" => why });
+}
+
+/// Notes each pane with no agent, all a look may do while an agent handed over waits for the
+/// manifests. Read as gone, that agent would lose the ring it has yet to take, and be rung again
+/// for the same messages once found. One that starts meanwhile in a pane noted here is found by
+/// [`agents_found`], so a pane stays noted if its agent is named as the manifests load.
+fn note_agentless(messages: &mut Messages, panes: &Panes) {
+    let awaiting = panes.awaiting_manifests();
+    for pane in panes.open().filter(|pane| !awaiting.contains(*pane)) {
+        messages.ringable.insert(pane.clone(), panes.doorbell(pane));
+    }
 }
 
 /// Wakes the participants of each pane whose agent could not be rung at the last look, or when a
