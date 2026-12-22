@@ -1265,6 +1265,20 @@ pub(super) fn tell_window_each_health(window: WindowId) {
     }
 }
 
+/// Tells a window that has just opened what each pane's agent is doing.
+///
+/// [`announce_state`] announces a state once, to the windows open at the time, and a window draws
+/// a pane it has heard nothing about as unknown. Sent while holding the session, which every
+/// announcement reads the state under, so a change racing this is announced after it.
+pub(super) fn tell_window_each_state(window: WindowId) {
+    let session = poison::lock(&SESSION, "session");
+    let name = session.windows[window].name.to_string();
+    for agent in session.agents() {
+        let state = event::Payload::PaneStateChanged(convert::pane_state(&agent));
+        ffi::emit(&Event::new(state).for_window(name.clone()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

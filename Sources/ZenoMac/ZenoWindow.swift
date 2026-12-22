@@ -696,7 +696,7 @@ public final class ZenoWindow: NSObject {
   }
 
   public func apply(pane: PaneKey, agent: PaneAgent) {
-    let rangBefore = agents[pane]?.rang ?? false
+    let rangBefore = agents[pane]?.rang
     agents[pane] = agent
     for conversation in visibleConversations {
       conversation.host.members.apply(pane: pane, agent: agent)
@@ -717,11 +717,13 @@ public final class ZenoWindow: NSObject {
 
   /// One Dock bounce per bell nobody heard, as Terminal and Ghostty do for a bell in the
   /// background: informational, so it stops by itself rather than until Zeno is clicked. Never
-  /// for a quiet pane, whose bell only marks its row, a mark seen by looking.
+  /// for a quiet pane, whose bell only marks its row, a mark seen by looking, nor for the first
+  /// state a window hears of a pane (`rangBefore` nil): a window that has just opened is told of
+  /// bells that rang before it did.
   nonisolated static func bellBouncesDock(
-    rang: Bool, rangBefore: Bool, appActive: Bool, quiet: Bool
+    rang: Bool, rangBefore: Bool?, appActive: Bool, quiet: Bool
   ) -> Bool {
-    rang && !rangBefore && !appActive && !quiet
+    rang && rangBefore == false && !appActive && !quiet
   }
 
   /// Everything the daemons hold, whether or not this window is showing it.

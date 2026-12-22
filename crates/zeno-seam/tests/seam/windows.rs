@@ -1351,6 +1351,44 @@ fn a_window_opened_after_its_daemon_connected_is_told_so() {
     assert!(healths_sent("window-1").is_empty(), "the window already open was told again");
 }
 
+/// An agent's state is announced when it changes, to the windows open then. A window closed and
+/// opened again heard nothing about the agents in its tabs, and drew each one as unknown until it
+/// next changed.
+#[test]
+fn a_window_that_comes_back_is_told_what_its_agents_are_doing() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_detecting();
+    two_windows(&daemon);
+    let pane = keyboard_in("window-2").expect("the second window's keyboard is on a pane");
+    daemon.run_agent(&pane);
+    daemon.set_agent_state(&pane, AgentState::Working);
+    let working = (pane, "working".to_string());
+    until(
+        "the agent to be announced working",
+        || states_sent("").contains(&working),
+        || format!("announced so far: {:?}", states_sent("")),
+    );
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    forget_events();
+
+    let opened = answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement_text(&daemon, "window-2"),
+        ..OpenWindow::default()
+    })));
+    match opened.payload {
+        Some(response::Payload::Opened(opened)) => assert_eq!(opened.window, "window-2"),
+        other => panic!("opening the closed window again answered {other:?}"),
+    }
+
+    assert!(
+        states_sent("window-2").contains(&working),
+        "the window came back without hearing that its agent is working: {:?}",
+        states_sent("window-2")
+    );
+    assert!(states_sent("window-1").is_empty(), "the window already open was told again");
+}
+
 /// A closed window is sent nothing: a tab nobody asked for does not join it, and nothing is drawn
 /// for it.
 #[test]
@@ -2186,6 +2224,21 @@ fn healths_sent(window: &str) -> Vec<String> {
         .filter(|event| event.window == window)
         .filter_map(|event| match &event.payload {
             Some(event::Payload::BackendHealth(health)) => Some(health.state.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The pane states sent naming a window, in order; `""` is the ones sent to every window.
+fn states_sent(window: &str) -> Vec<(String, String)> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::PaneStateChanged(pane)) => {
+                Some((pane.pane_id.clone(), pane.state.clone()))
+            }
             _ => None,
         })
         .collect()

@@ -1062,6 +1062,9 @@ struct AppMenuTests {
       !ZenoWindow.bellBouncesDock(rang: true, rangBefore: false, appActive: true, quiet: false))
     #expect(
       !ZenoWindow.bellBouncesDock(rang: true, rangBefore: false, appActive: false, quiet: true))
+    #expect(
+      !ZenoWindow.bellBouncesDock(rang: true, rangBefore: nil, appActive: false, quiet: false),
+      "a window that has just opened is told of a bell that rang before")
   }
 
   @MainActor
