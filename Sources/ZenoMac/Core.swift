@@ -1513,7 +1513,7 @@ public enum Core {
       $0.paneID = pane.pane
     }
     act("Toggle Zoom Membership", request) { answer in
-      if refusal(answer) != nil { NSSound.beep() }
+      if refusal(answer) != nil { Beep.play() }
     }
   }
 
@@ -1559,7 +1559,7 @@ public enum Core {
     sendLater(request, queue: quickTerminalActions) { answer in
       if let why = refusal(answer) {
         warn("quick_terminal.refused", ["reason": why])
-        NSSound.beep()
+        Beep.play()
       }
     }
   }

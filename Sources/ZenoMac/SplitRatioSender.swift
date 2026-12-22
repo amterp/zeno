@@ -26,7 +26,7 @@ public final class SplitRatioSender {
 
   /// What a refused position sounds like. Once for a run of refusals rather than for each: a
   /// drag that cannot move its divider sends a position for every few points it travels.
-  public var onRefused: @MainActor () -> Void = { NSSound.beep() }
+  public var onRefused: @MainActor () -> Void = { Beep.play() }
   private var refusing = false
   var hasPendingRequests: Bool { sender.hasPendingRequests }
 

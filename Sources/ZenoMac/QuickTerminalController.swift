@@ -146,7 +146,7 @@ public final class QuickTerminalController: NSObject {
     }
     terminal.onFilesDropped = { [weak self] paths in
       guard let failure = Core.dropFiles(paths, on: key) else { return }
-      NSSound.beep()
+      Beep.play()
       failure.show(
         title: "Dropped files were not pasted", in: self?.panel, loggedAs: "file_drop.refused")
     }
@@ -193,7 +193,7 @@ public final class QuickTerminalController: NSObject {
   }
 
   private static func tell(_ heading: String, _ reason: String, on panel: NSWindow) {
-    NSSound.beep()
+    Beep.play()
     ConfirmSheet.tell(on: panel, heading: heading, body: reason)
   }
 

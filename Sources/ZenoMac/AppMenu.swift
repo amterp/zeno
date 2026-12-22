@@ -546,7 +546,7 @@ public final class MoveTabMenu: NSObject, NSMenuDelegate {
         if let window = picker as? ZenoWindow {
           window.tell(TabRefusal.move, refused)
         } else {
-          NSSound.beep()
+          Beep.play()
         }
       }
     }
@@ -655,7 +655,7 @@ public final class RecentlyClosedMenu: NSObject, NSMenuDelegate {
     if let window = Windows.inFront as? ZenoWindow {
       window.reopen(pane)
     } else {
-      NSSound.beep()
+      Beep.play()
     }
   }
 }

@@ -277,7 +277,7 @@ extension LinkPolicy {
         confirm: "Open Link", preview: url.absoluteString,
         then: { NSWorkspace.shared.open(url) })
     case .refuse(let reason):
-      NSSound.beep()
+      Beep.play()
       // The link itself is left out: it is text a program printed, and may carry a token.
       Core.warn(
         "link.refused",

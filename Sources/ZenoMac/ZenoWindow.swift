@@ -424,7 +424,7 @@ public final class ZenoWindow: NSObject {
       } else {
         self?.speaking {
           Core.remedy(of: problem) { done in
-            if !done { NSSound.beep() }
+            if !done { Beep.play() }
           }
         }
       }
@@ -961,7 +961,7 @@ public final class ZenoWindow: NSObject {
       case .success(true): return
       case .success(false): break
       case .failure(let failure):
-        NSSound.beep()
+        Beep.play()
         failure.show(
           title: "The link could not be opened", in: window, loggedAs: "pane_link.refused")
         return
@@ -1023,7 +1023,7 @@ public final class ZenoWindow: NSObject {
     terminal.onLinkMatchChanged = { [weak self] in self?.overlays.refresh() }
     terminal.onFilesDropped = { [weak self] paths in
       guard let failure = Core.dropFiles(paths, on: key) else { return }
-      NSSound.beep()
+      Beep.play()
       failure.show(
         title: "Dropped files were not pasted", in: self?.window, loggedAs: "file_drop.refused")
     }
@@ -1066,7 +1066,7 @@ public final class ZenoWindow: NSObject {
 
   public func openForwarded(link url: String, error: String) {
     guard error.isEmpty, let link = URL(string: url) else {
-      NSSound.beep()
+      Beep.play()
       PaneActionFailure(error.isEmpty ? "the forwarded link was malformed" : error).show(
         title: "The link could not be opened", in: window, loggedAs: "pane_link.refused")
       return
@@ -1391,7 +1391,7 @@ extension ZenoWindow: OpenUrlWindow {
           ])
       }
     case .confirm:
-      NSSound.beep()
+      Beep.play()
       Core.warn(
         "open_url.refused",
         [
@@ -1401,7 +1401,7 @@ extension ZenoWindow: OpenUrlWindow {
           "impact": "no browser was opened",
         ])
     case .refuse(let reason):
-      NSSound.beep()
+      Beep.play()
       Core.warn(
         "open_url.refused",
         [
@@ -1920,14 +1920,14 @@ extension ZenoWindow {
 
   /// Shows a request the core refused, whose reason would otherwise reach only stderr.
   func tell(_ heading: String, _ reason: String) {
-    NSSound.beep()
+    Beep.play()
     ConfirmSheet.tell(on: window, heading: heading, body: reason)
   }
 
   /// Answers a refused step or adjustment with the platform's beep alone. These are chords held
   /// down and repeated, and a sheet for each refused repeat would stack up in front of the window.
   func beepUnless(_ taken: Bool) {
-    if !taken { NSSound.beep() }
+    if !taken { Beep.play() }
   }
 
   /// Names the tab the keyboard's pane is in, having asked what to call it.
@@ -2584,20 +2584,20 @@ extension ZenoWindow {
   }
 
   @objc public func focusPaneAsking(_ sender: Any?) {
-    speaking { Core.focusAsking { went in if !went { NSSound.beep() } } }
+    speaking { Core.focusAsking { went in if !went { Beep.play() } } }
   }
 
   // A beep at either end of the history, for the same reason. The mouse buttons skip these and
   // stay silent there, as a browser's do.
   @objc public func focusBack(_ sender: Any?) {
     if !Core.focusHistory(forward: false) {
-      NSSound.beep()
+      Beep.play()
     }
   }
 
   @objc public func focusForward(_ sender: Any?) {
     if !Core.focusHistory(forward: true) {
-      NSSound.beep()
+      Beep.play()
     }
   }
 

@@ -669,11 +669,11 @@ public enum ContextMenus {
       }
     case .action("zoom"):
       Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { taken in
-        if !taken { NSSound.beep() }
+        if !taken { Beep.play() }
       }
     case .action(let name) where MenuActions.zoomActions.contains(name):
       Core.runCoreAction(name, title: MenuActions.byName[name]?.title ?? name, pane: pane) { why in
-        if why != nil { NSSound.beep() }
+        if why != nil { Beep.play() }
       }
     case .action("new_floating_pane"):
       Core.newFloating(pane: pane) { why in

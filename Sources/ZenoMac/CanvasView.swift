@@ -938,7 +938,7 @@ final class CanvasView: NSView, PaneContent {
 
   private func go(toTyped typed: String) {
     guard showsWebPage, let url = Self.address(typed: typed) else {
-      NSSound.beep()
+      Beep.play()
       return
     }
     address = url

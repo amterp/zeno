@@ -57,7 +57,7 @@ public final class WindowOpening {
           "check": "whether this Zeno has a home to keep its windows in: HOME or ZENO_HOME, "
             + "and ZENO_STATE if it is set",
         ])
-      NSSound.beep()
+      Beep.play()
       return
     }
     // Asked for by name and not given that record: no closed window is called that, and a window
@@ -66,7 +66,7 @@ public final class WindowOpening {
       URL(fileURLWithPath: arrangement).deletingPathExtension().lastPathComponent != named
     {
       Core.info("window.reopen.unknown", ["window": named])
-      NSSound.beep()
+      Beep.play()
       return
     }
     open(arrangement: arrangement, show: asked.show, daemon: asked.daemon, tab: asked.tab)
@@ -99,7 +99,7 @@ public final class WindowOpening {
   private func open(arrangement: String, show: String, daemon: String = "", tab: String = "") {
     guard let name = Core.open(arrangement: arrangement, show: show, daemon: daemon, tab: tab)
     else {
-      NSSound.beep()
+      Beep.play()
       return
     }
     if let open = Windows.named(name) {
