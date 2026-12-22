@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// What would be on screen in a headless Zeno, had its windows been shown: which windows, in what
 /// order, which one has the keyboard, the sheets over them and the menu that is open.
@@ -32,12 +33,31 @@ final class HeadlessScreen {
   private var children: [(parent: NSWindow, child: NSWindow)] = []
   var menu: OpenMenu?
 
-  /// Where this Zeno's own pointer is, in screen coordinates: nowhere until input moves it. The
-  /// person's is theirs, and passes over windows they cannot see.
-  var pointer = NSPoint(x: -100_000, y: -100_000)
-  var heldModifiers: NSEvent.ModifierFlags = []
-  /// A bit for each button that is down, the left one lowest.
-  var pressedButtons = 0
+  struct Input {
+    /// Where this Zeno's own pointer is, in screen coordinates: nowhere until input moves it. The
+    /// person's is theirs, and passes over windows they cannot see.
+    var pointer = NSPoint(x: -100_000, y: -100_000)
+    var heldModifiers: NSEvent.ModifierFlags = []
+    /// A bit for each button that is down, the left one lowest.
+    var pressedButtons = 0
+  }
+
+  /// Behind a lock because AppKit answers for the mouse and keyboard on any thread, and SwiftUI
+  /// asks for the modifiers on its display link's while it animates a view.
+  nonisolated static let input = OSAllocatedUnfairLock(initialState: Input())
+
+  var pointer: NSPoint {
+    get { Self.input.withLock { $0.pointer } }
+    set { Self.input.withLock { $0.pointer = newValue } }
+  }
+  var heldModifiers: NSEvent.ModifierFlags {
+    get { Self.input.withLock { $0.heldModifiers } }
+    set { Self.input.withLock { $0.heldModifiers = newValue } }
+  }
+  var pressedButtons: Int {
+    get { Self.input.withLock { $0.pressedButtons } }
+    set { Self.input.withLock { $0.pressedButtons = newValue } }
+  }
 
   /// Keeps what AppKit reads of the mouse and modifiers in step with the event being handled.
   func noticed(_ event: NSEvent, in window: NSWindow) {

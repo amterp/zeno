@@ -296,7 +296,8 @@ extension NSWindow {
     screenStandIn.shows(self) ? .visible : []
   }
   /// A Retina display's, whatever is attached, so pictures compare from one machine to another.
-  @objc fileprivate var headlessBackingScaleFactor: CGFloat { 2 }
+  /// Off the main actor, since AppKit may have a view draw on another thread.
+  @objc nonisolated fileprivate var headlessBackingScaleFactor: CGFloat { 2 }
 
   @objc fileprivate var headlessMouseLocationOutsideOfEventStream: NSPoint {
     convertPoint(fromScreen: screenStandIn.pointer)
@@ -308,15 +309,16 @@ extension NSWindow {
   }
 }
 
+// None of these is on the main actor, since AppKit's own may be called on any thread.
 extension NSEvent {
-  @objc @MainActor fileprivate class var headlessMouseLocation: NSPoint {
-    HeadlessScreen.shared.pointer
+  @objc fileprivate class var headlessMouseLocation: NSPoint {
+    HeadlessScreen.input.withLock { $0.pointer }
   }
-  @objc @MainActor fileprivate class var headlessModifierFlags: ModifierFlags {
-    HeadlessScreen.shared.heldModifiers
+  @objc fileprivate class var headlessModifierFlags: ModifierFlags {
+    HeadlessScreen.input.withLock { $0.heldModifiers }
   }
-  @objc @MainActor fileprivate class var headlessPressedMouseButtons: Int {
-    HeadlessScreen.shared.pressedButtons
+  @objc fileprivate class var headlessPressedMouseButtons: Int {
+    HeadlessScreen.input.withLock { $0.pressedButtons }
   }
 }
 

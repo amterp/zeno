@@ -259,6 +259,29 @@ struct HeadlessInterceptTests {
     #expect(read > 50)
   }
 
+  // SwiftUI asks for the modifiers on its display link's thread while it animates a view.
+  @Test("the pointer, buttons, modifiers and a window's scale can be read on any thread")
+  func readOffTheMainThread() async {
+    await #expect(processExitsWith: .success) {
+      let window = await MainActor.run {
+        HeadlessIntercepts.install()
+        HeadlessScreen.shared.pointer = NSPoint(x: 12, y: 34)
+        HeadlessScreen.shared.heldModifiers = [.command, .shift]
+        HeadlessScreen.shared.pressedButtons = 2
+        return NSWindow()
+      }
+      await withCheckedContinuation { done in
+        DispatchQueue.global().async {
+          #expect(NSEvent.mouseLocation == NSPoint(x: 12, y: 34))
+          #expect(NSEvent.modifierFlags == [.command, .shift])
+          #expect(NSEvent.pressedMouseButtons == 2)
+          #expect(window.value(forKey: "backingScaleFactor") as? CGFloat == 2)
+          done.resume()
+        }
+      }
+    }
+  }
+
   @Test("windows, sheets, alerts, menus and the clipboard stay off the person's Mac")
   func nothingIsShown() async {
     await #expect(processExitsWith: .success) {
