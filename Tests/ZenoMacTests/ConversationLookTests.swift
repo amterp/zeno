@@ -133,4 +133,42 @@ struct ConversationLookTests {
       }
     }
   }
+
+  /// Between 36 and 54 points wide, SwiftUI laid a thread out again on every frame, until AppKit
+  /// ended the app for it. A window in a test draws no frames, so this holds the width instead.
+  @Test("a pane too narrow to read cuts its thread off", arguments: [24.0, 48])
+  func threadIsCutOffInASliver(width: Double) throws {
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "kayak"),
+      requests: ConversationRecorder().requests)
+    pane.frame = NSRect(x: 0, y: 0, width: width, height: 572)
+    let container = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 572))
+    container.addSubview(pane)
+    let window = NSWindow(
+      contentRect: container.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = container
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "kayak"
+    var row = Zeno_ConversationRow()
+    row.message.seq = 1
+    row.message.author = "otter"
+    changed.rows = [row]
+    pane.host.thread.apply(changed)
+    container.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+    let hosting = try #require(pane.host.hosting)
+    let field = try #require(ConversationHost.field(in: hosting))
+    let thread = try #require(scrollViews(in: hosting).first { !field.isDescendant(of: $0) })
+    #expect(hosting.frame.width == pane.bounds.width)
+    #expect(thread.frame.width >= 100, "the thread is squeezed into the pane")
+    #expect(
+      field.convert(field.bounds, to: pane).maxX <= pane.bounds.maxX,
+      "what is typed runs past the pane's edge")
+  }
+
+  private func scrollViews(in view: NSView) -> [NSScrollView] {
+    view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? scrollViews(in: $0) }
+  }
 }
