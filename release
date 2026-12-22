@@ -151,8 +151,13 @@ fn completes(cask, before):
 
 // Replaces a file in one step, so an interruption leaves the old text or the new and never part of it.
 fn replace_file(file, text):
-    write_file("{file}.new", text)
-    quiet $`mv -f {file}.new {file}`
+    beside = quiet $`mktemp {file}.XXXXXXXX`.stdout.trim()
+    write_file(beside, text) catch:
+        delete_path(beside)
+        fail(["Could not write {file}, which is as it was.",
+              "Impact: the release stops here. Check that the disk has room, then run this again."])
+    // mktemp makes a file only its owner can read.
+    quiet $`chmod 644 {beside} && mv -f {beside} {file}`
 
 fn head_commit():
     return quiet $`git rev-parse HEAD`.stdout.trim()
@@ -161,6 +166,15 @@ fn head_commit():
 // is not there differs from every other.
 fn same_code(a, b):
     return quiet $`git diff --quiet {a} {b} -- . :!.kan 2>/dev/null`.ok
+
+// The working tree as it is now, uncommitted changes included, as the id of a git tree.
+fn tree_here():
+    index = quiet $`mktemp`.stdout.trim()
+    quiet $`cp "$(git rev-parse --git-path index)" {index}`
+    quiet $`GIT_INDEX_FILE={index} git add -A -- . :!.kan`
+    tree = quiet $`GIT_INDEX_FILE={index} git write-tree`.stdout.trim()
+    delete_path(index)
+    return tree
 
 fn require_clean_tree(target):
     changed = quiet $`git status --porcelain -- . :!.kan`.stdout.trim_right()
@@ -322,7 +336,6 @@ fn require_docker():
               "Start Docker Desktop (open -a Docker), wait until 'docker info' answers, and run this again."])
 
 fn run_gate(target, left):
-    began = head_commit()
     step("gate")
     $`./dev` catch:
         fail(["The gate is red on the {target} tree."] + left)
@@ -330,9 +343,19 @@ fn run_gate(target, left):
         fail(["The Linux suites are red on the {target} tree, or docker stopped answering."] + left)
     $`./dev --contract` catch:
         fail(["The contract tier is red on the {target} tree."] + left)
-    if not same_code(began, head_commit()):
-        fail(["Somebody committed to this checkout while the gate ran.",
-              "Impact: the gate judged a tree that is not the one to be released."] + left)
+
+// Records that the gate passed on `commit`, once it is shown to hold the tree the gate was given and
+// nothing else but the copies of what ships, which are only written after it.
+fn record_gate(target, given, commit):
+    require_clean_tree(target)
+    copies = [":!{schema["shipped"]}" for schema in SHIPPED] + [":!{file["shipped"]}" for file in API_BASELINE_FILES] + [":!{LUA_REFERENCE}"]
+    changed = quiet $`git diff --stat {given} {commit} -- . :!.kan {copies}`.stdout.trim_right()
+    if changed != "":
+        fail(["The code changed while the gate ran or just after it:",
+              changed,
+              "Impact: the gate judged other code than would be released, so it does not count. Nothing was published.",
+              "Run this again: it takes the gate on the code as it is now."])
+    write_progress(target, "gated", commit)
 
 // Whether the gate has passed on HEAD's code. Only this script's own record says so: a commit is no
 // proof, since anybody can make one with the same message.
@@ -355,13 +378,18 @@ fn finished_build(target):
 // The record of it is written last, so an interruption or a failed check builds again.
 fn build_app(target, identity, profile):
     require_clean_tree(target)
+    commit = head_commit()
+    // Asked again of the very commit to be built, since one may have landed since preflight asked.
+    if not same_code(read_progress(target, "gated"), commit):
+        fail(["Code was committed to this checkout after the gate passed.",
+              "Impact: nothing has tested it, so it is not built. Nothing was published by this run.",
+              "Run this again: it takes the gate on the code as it is now."])
     built = finished_build(target)
     delete_path(progress_file(target, "built"))
     zip = progress_file(target, archive_name(target))
     if len(built) > 0:
         print("The notarized build of this code is already here.")
     else:
-        commit = head_commit()
         // ZENO_INSTALL is the name the release's app and daemon agree on for their socket: without
         // it a build is named for its checkout, and two released versions could not find each
         // other's daemon. An empty ZENO_NOTARY_KEY keeps ./dev on the profile preflight checked.
@@ -404,15 +432,21 @@ fn release_on_github(target):
           "Impact: there is no telling what is left to do.",
           "Check the network and gh auth status, then run this again."])
 
+// The checksum GitHub gives for a release's ZIP, which tools/install-release goes by, or "" when it
+// has no whole ZIP or gives none.
+fn checksum_on_github(release, target):
+    zips = release.assets.filter(fn(a) a.name == archive_name(target) and a.state == "uploaded")
+    if len(zips) == 0:
+        return ""
+    digest = str(zips[0].digest ?? "")
+    return matches(digest, "sha256:[0-9a-f]\{64\}") ? digest.trim_prefix("sha256:") : ""
+
 // Whether a release is out with a ZIP that has the checksum its text names.
 fn is_complete(release, target):
     if release == null or release.isDraft:
         return false
-    zips = release.assets.filter(fn(a) a.name == archive_name(target) and a.state == "uploaded")
-    if len(zips) == 0:
-        return false
-    sha = zips[0].digest.trim_prefix("sha256:")
-    return "sha256 `{sha}`" in release.body
+    sha = checksum_on_github(release, target)
+    return sha != "" and "sha256 `{sha}`" in release.body
 
 // The checksum stays in the body so that the downloaded ZIP and the cask can be checked against it.
 fn release_body(target, sha):
@@ -435,6 +469,9 @@ fn publish_release(target, commit, sha):
                   "Run this again: it finishes the release from the build already here."]
     require_tag(target, commit)
     release = release_on_github(target)
+    if is_complete(release, target):
+        print("v{target} was published meanwhile, so it is left as it is.")
+        return
     if release == null:
         write_file(body_file, release_body(target, sha))
         $`gh release create v{target} {zip} -R {REPO} --draft --verify-tag --title {title} --generate-notes --notes-file {body_file}` catch:
@@ -456,6 +493,10 @@ fn publish_release(target, commit, sha):
     if uploaded != sha:
         fail(["GitHub's {archive_name(target)} hashes to {uploaded}, and the one built here to {sha}.",
               "Impact: it is not the app that was checked here."] + fate)
+    given = checksum_on_github(release_on_github(target), target)
+    if given != sha:
+        fail(["GitHub gives {given == "" ? "no checksum" : given} for {archive_name(target)}, which hashes to {sha}.",
+              "Impact: tools/install-release goes by GitHub's checksum and would refuse the app."] + fate)
     require_tag(target, commit)
     $`gh release edit v{target} -R {REPO} --draft=false` catch:
         fail(["GitHub did not publish the v{target} release."] + unfinished)
@@ -512,7 +553,25 @@ fn verify_artifact(target, dir, fate):
     print("v{target}: {sha}, notarized and stapled.")
     return sha
 
+// Pushes the cask commit by its id, once it is shown to bring main nothing else but the board. Somebody
+// may have committed code here since the release was tagged, and pushing HEAD would publish that too.
+fn push_cask(target, commit):
+    others = quiet $`git diff --stat origin/main...{commit} -- . :!.kan :!{CASK}`.stdout.trim_right()
+    if others != "":
+        stop_before_cask(target, others)
+    return quiet $`git push -q origin {commit}:refs/heads/main`.ok
+
+fn stop_before_cask(target, others):
+    fail(["v{target} is out, but main here holds code that is neither in it nor on origin:",
+          others,
+          "Impact: pushing the cask's new checksum would push that code too, so neither was pushed.",
+          "To finish: move those commits to a branch of their own, so that main holds only the tag's code, the",
+          "board and the cask, and run this again. Then bring them back."])
+
 fn point_cask_at(target, sha):
+    others = quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
+    if others != "":
+        stop_before_cask(target, others)
     // From the committed cask, whatever an interruption left in the working tree.
     lines = cask_at("HEAD").split_lines().filter(fn(l) not (l.starts_with("  # Still ") and "'s checksum" in l))
     lines = lines.map(fn(l) (l.starts_with("  sha256 \"") ? "  sha256 \"{sha}\"" : l))
@@ -524,9 +583,12 @@ fn point_cask_at(target, sha):
     replace_file(CASK, text)
     $`git add {CASK}`
     subject = "chore: the cask names the artifact v{target} ships"
-    $`git commit -q -m {subject} -- {CASK}`
-    code = $`git push origin HEAD:main`.code
-    if code != 0:
+    // Somebody else's commit may have taken the cask along with it, which leaves nothing to commit here.
+    if not $`git commit -q -m {subject} -- {CASK}`.ok and checksum_in(cask_at("HEAD")) != sha:
+        fail(["git did not commit the cask.",
+              "Impact: the release is out, but the repo's cask does not name its checksum.",
+              "What git said is above. Run this again once it is put right."])
+    if not push_cask(target, head_commit()):
         // Most likely somebody's board commit landed in the meantime. The cask commit
         // touches one file, so it replays onto theirs unless they edited the cask too.
         // --autostash because this checkout may hold uncommitted board edits, which a rebase
@@ -537,12 +599,23 @@ fn point_cask_at(target, sha):
             fail(["The cask commit conflicts with something pushed to main meanwhile.",
                   "Impact: the repo's cask still names the old checksum; the release itself is out.",
                   "Resolve it by hand: the cask wants sha256 {sha} and no 'Still' line."])
-        $`git push origin HEAD:main` catch:
+        if not push_cask(target, head_commit()):
             fail(["origin/main refused the cask commit twice.",
                   "Impact: origin's cask still names the old checksum; the release itself is out.",
                   "Run this again to push it."])
 
 // ---------------------------------------------------------------------------------------
+
+// The whole script runs again under a lock on this checkout, since two releases at once would replace
+// each other's build and draft. The lock ends with the process that holds it, however that ends.
+if get_env("ZENO_RELEASE_LOCKED") == "":
+    lock = quiet $`git rev-parse --git-path zeno-release.lock`.stdout.trim()
+    code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/lockf -k -s -t 0 {lock} ./release {bump}`.code
+    // What lockf exits with when somebody else holds the lock. Nothing below exits with it.
+    if code == 75:
+        fail(["Another ./release is running in this checkout.",
+              "Impact: this one did nothing. Wait for the other to end, then run this again if it did not finish."])
+    exit(code)
 
 step("preflight")
 if quiet $`git branch --show-current`.stdout.trim() != "main":
@@ -560,9 +633,6 @@ require_private_repo()
 
 current = workspace_version()
 latest = latest_tag()
-// Half a replacement, left by an interruption before it took the file's place.
-for file in ["Cargo.toml", CASK]:
-    delete_path("{file}.new")
 cask_here = read_file(CASK).content
 if checksum_in(cask_here) == "" or "\n  version \"" not in cask_here:
     fail(["{CASK} names no version, or not exactly one checksum.",
@@ -573,7 +643,7 @@ cask_committed = cask_at("HEAD")
 // Everything is out and the checksum is committed, but that commit was never pushed.
 if current == latest and completes(cask_committed, cask_at("origin/main")):
     step("push the cask for v{current}")
-    $`git push origin HEAD:main` catch:
+    if not push_cask(current, head_commit()):
         fail(["origin/main refused the cask commit.",
               "Impact: origin's cask still names the old checksum; the release itself is out.",
               "Fetch, rebase onto origin/main, and run this again."])
@@ -625,7 +695,7 @@ if tagged and not same_code("v{target}", "HEAD"):
     fail(["v{target} is tagged, and main's code has changed since.",
           changed,
           "Impact: this checkout can no longer build or finish what the tag names, and a pushed tag is not moved.",
-          "To finish {target}: revert those changes on main, run this again, then bring them back.",
+          "To finish {target}: move those commits to a branch, so that main holds the tag's code, and run this again.",
           "To give it up: delete the '# Still' line from {CASK}, commit that, and release the next version."])
 published = tagged and is_complete(release_on_github(target), target)
 gated = published or (bumped_in_head and gate_passed(target))
@@ -690,6 +760,7 @@ if not gated:
             write_file(file, join(header, "\n") + "\n" + read_file(schema["schema"]).content)
             print("The {name} baseline moves from {baseline} to {version}.")
 
+    given = tree_here()
     run_gate(target, ["Nothing was published by this run. Commit a fix for what failed and run this again, or git",
                       "checkout the bumped files, or revert the bump if it is committed, to abandon the release."])
 
@@ -742,7 +813,7 @@ if not gated:
     $`git add {RELEASE_FILES} {notes}`
     if not quiet $`git diff --cached --quiet HEAD -- {RELEASE_FILES} {notes}`.ok:
         $`git commit -q -F {message_file} -- {RELEASE_FILES} {notes}`
-    write_progress(target, "gated", head_commit())
+    record_gate(target, given, head_commit())
 
 if not published:
     step("build and notarize {target}")

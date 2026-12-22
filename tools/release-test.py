@@ -8,11 +8,14 @@ this file does not name is not found rather than run for real.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -30,7 +33,7 @@ KEYCHAIN = f'''  1) {"D" * 40} "Apple Development: somebody@example.com (WFZKA53
 '''
 
 # Harmless anywhere: they only touch the paths they are given, all of them in the scratch directory.
-REAL_TOOLS = ("rad", "git", "sh", "sed", "head", "grep", "test", "mktemp", "mkdir", "cp", "shasum", "ditto", "mv", "rm", "perl")
+REAL_TOOLS = ("rad", "git", "sh", "sed", "head", "grep", "test", "mktemp", "mkdir", "cp", "shasum", "ditto", "mv", "perl", "chmod")
 
 # Every stand-in appends its call to $FAKES/log. STOP names a call, by its number in that log or by
 # how it starts, and whether to kill the whole release "before" or "after" it runs. MEANWHILE is
@@ -125,7 +128,7 @@ def gh():
         path = pathlib.Path(path)
         held = path.read_bytes() + (b"cut" if os.environ.get("CORRUPT") else b"")
         (store / path.name).write_bytes(held)
-        digest = "sha256:" + hashlib.sha256(held).hexdigest()
+        digest = json.loads(os.environ.get("DIGEST", "0")) if "DIGEST" in os.environ else "sha256:" + hashlib.sha256(held).hexdigest()
         state["assets"] = [{"name": path.name, "state": "uploaded", "digest": digest}]
         save()
     if not answers(f"gh release {verb}"):
@@ -242,7 +245,7 @@ class Checkout:
         for tool in set(REAL_TOOLS) - {"git", "ditto"}:
             self.executable(self.bin / tool, f'#!/bin/sh\nexec "{real[tool]}" "$@"\n')
         # macOS's mktemp does not read TMPDIR.
-        self.executable(self.bin / "mktemp", f'#!/bin/sh\nexec "{real["mktemp"]}" "$@" "$TMPDIR/tmp.XXXXXXXX"\n')
+        self.executable(self.bin / "mktemp", f'#!/bin/sh\nexec "{real["mktemp"]}" "${{@:-$TMPDIR/tmp.XXXXXXXX}}"\n')
         self.git_program = real["git"]
 
     def sources(self) -> None:
@@ -340,6 +343,10 @@ class Checkout:
         assert self.git("status", "--porcelain", "--", ".", ":!.kan") == ""
 
 
+# Somebody commits code to the checkout.
+NEWER = "echo newer > src && git commit -qam newer\n"
+
+
 def scratch(check):
     """Hands `check` a Checkout of its own."""
     def run():
@@ -383,7 +390,7 @@ def a_release_is_checked_here_before_anything_is_pushed(checkout):
         "docker info", "security find-identity", "xcrun notarytool history --keychain-profile zeno-notary",
         "dev", "dev --linux", "dev --contract", "git commit", "dev --bundle --notarize", "ditto -x -k .build", "codesign --verify --deep --strict",
         "xcrun stapler validate", "spctl", "zeno-cli --version", "git push -q --atomic origin", "gh release create",
-        "gh release download", f"gh release edit v{NEW} -R amterp/zeno --draft=false", "git push origin HEAD:main")]
+        "gh release download", f"gh release edit v{NEW} -R amterp/zeno --draft=false", "git push -q origin")]
     assert order == sorted(order), checkout.calls
     assert (checkout.fakes / "signed-with").read_text() == f"{IDENTITY} zeno-notary\n"
     assert checkout.git("status", "--porcelain") == "M .kan/board"
@@ -435,7 +442,7 @@ def a_badly_signed_app_is_neither_run_nor_published(checkout):
 
 @scratch
 def code_committed_after_the_build_is_not_tagged(checkout):
-    (checkout.fakes / "meanwhile").write_text("echo newer > src && git commit -qam newer\n")
+    (checkout.fakes / "meanwhile").write_text(NEWER)
     # The app's version is asked last, once the checkout has been compared with what was built.
     meanwhile = "spctl -a -vv -t exec"
     refused(checkout.release(MEANWHILE=meanwhile), "code changed after the 1.5.0 app was built", "Impact:")
@@ -446,12 +453,75 @@ def code_committed_after_the_build_is_not_tagged(checkout):
 
 
 @scratch
-def a_commit_made_during_the_push_is_not_what_gets_tagged(checkout):
-    (checkout.fakes / "meanwhile").write_text("echo newer > src && git commit -qam newer\n")
-    checkout.release(MEANWHILE="git push -q --atomic", BROKEN="gh release create")
+def code_committed_just_after_the_gate_has_not_passed_it(checkout):
+    (checkout.fakes / "meanwhile").write_text(NEWER)
+    refused(checkout.release(MEANWHILE="git add Cargo.toml"), "code changed while the gate ran", "src", "Impact:")
+    assert not checkout.called("dev --bundle --notarize")
+    # With the gate already passed, one that lands while preflight is still asking.
+    refused(checkout.release(BROKEN="dev --bundle --notarize"), "was not built and notarized")
+    assert checkout.called("dev --linux") == 1
+    (checkout.fakes / "meanwhile").write_text(NEWER.replace("newer", "newest"))
+    refused(checkout.release(MEANWHILE="xcrun notarytool"), "after the gate passed", "Impact:")
+    assert not checkout.called("dev")
+    checkout.nothing_is_published()
+    completed(checkout.release())
+    assert checkout.called("dev --linux") == 1
+    checkout.is_released()
+
+
+@scratch
+def a_commit_made_during_the_push_is_neither_tagged_nor_pushed(checkout):
+    (checkout.fakes / "meanwhile").write_text(NEWER)
+    refused(checkout.release(MEANWHILE="git push -q --atomic"), "is out, but main here holds code", "src", "To finish")
     built = (checkout.work / f".build/release-{NEW}/built").read_text().split()[0]
-    assert (checkout.fakes / "ran").exists()
+    assert (checkout.fakes / "ran").exists() and not checkout.github()["isDraft"]
     assert checkout.origin(f"refs/tags/v{NEW}") == checkout.origin("refs/heads/main") == built
+    checkout.git("reset", "-q", "--hard", "HEAD~1")
+    completed(checkout.release())
+    checkout.is_released()
+
+
+@scratch
+def code_committed_under_the_cask_commit_is_not_pushed(checkout):
+    (checkout.fakes / "meanwhile").write_text(NEWER)
+    refused(checkout.release(MEANWHILE="git commit -q -m chore: the cask"), "is out, but main here holds code", "src")
+    pushed = checkout.origin("refs/heads/main")
+    assert pushed == checkout.origin(f"refs/tags/v{NEW}")
+    # The rerun has only the cask commit left to push, which still sits on the other one.
+    refused(checkout.release(), "is out, but main here holds code", "src")
+    assert checkout.origin("refs/heads/main") == pushed
+
+
+@scratch
+def one_release_runs_at_a_time(checkout):
+    (checkout.fakes / "meanwhile").write_text("exec /bin/sleep 600\n")
+    first = subprocess.Popen(
+        [checkout.bin / "rad", "release", "minor"], cwd=checkout.work, env={**checkout.environment, "MEANWHILE": "docker info"},
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 60
+        while not (checkout.fakes / "ran").exists():
+            assert time.monotonic() < deadline and first.poll() is None, "the first release never got to its gate"
+            time.sleep(0.05)
+        refused(checkout.release(), "Another ./release is running", "Impact:")
+        assert not checkout.called("gh") and not checkout.called("dev")
+    finally:
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait()
+    completed(checkout.release())
+
+
+@scratch
+def files_named_like_a_replacement_are_left_alone(checkout):
+    kept = [checkout.work / f"{name}.new" for name in ("Cargo.toml", CASK)]
+    (checkout.work / ".git/info/exclude").write_text("*.new\n")
+    for path in kept:
+        path.write_text("mine")
+    completed(checkout.release())
+    assert [path.read_text() for path in kept] == ["mine", "mine"]
+    names = {path.name for path in (checkout.work / CASK).parent.iterdir()}
+    assert names == {Path(CASK).name, f"{Path(CASK).name}.new"}, names
+    assert (checkout.work / CASK).stat().st_mode & 0o777 == 0o644
 
 
 @scratch
@@ -521,7 +591,11 @@ CHECKS = [
     changes_outside_the_board_stop_the_release,
     a_badly_signed_app_is_neither_run_nor_published,
     code_committed_after_the_build_is_not_tagged,
-    a_commit_made_during_the_push_is_not_what_gets_tagged,
+    code_committed_just_after_the_gate_has_not_passed_it,
+    a_commit_made_during_the_push_is_neither_tagged_nor_pushed,
+    code_committed_under_the_cask_commit_is_not_pushed,
+    one_release_runs_at_a_time,
+    files_named_like_a_replacement_are_left_alone,
     the_board_can_be_committed_to_while_the_app_builds,
     a_tag_somebody_pushes_during_the_build_gets_no_app,
     the_zip_itself_is_checked_before_anything_is_pushed,

@@ -132,13 +132,37 @@ def a_zip_github_holds_wrongly_stays_a_draft_and_is_replaced(checkout):
 
 @scratch
 def a_published_zip_that_is_not_the_one_named_is_replaced(checkout):
-    checkout.release(STOP="git push origin HEAD:main before")
+    checkout.release(STOP="git push -q origin before")
     checkout.git("reset", "-q", "--hard", f"v{NEW}")
     asset = checkout.github()["assets"][0]
     checkout.change_github(assets=[{**asset, "digest": "sha256:" + "0" * 64}])
     completed(checkout.release())
     checkout.is_released()
     assert checkout.called("gh release upload") == 1
+
+
+@scratch
+def a_zip_github_gives_no_right_checksum_for_stays_a_draft(checkout):
+    for digest, said in (("null", "gives no checksum"), (f'"sha256:{"0" * 64}"', "0" * 64)):
+        refused(checkout.release(DIGEST=digest), said, "tools/install-release", "still a draft")
+        assert checkout.github()["isDraft"]
+    checkout.release(STOP="git add packaging before")
+    checkout.git("reset", "-q", "--hard", f"v{NEW}")
+    checkout.change_github(assets=[{**checkout.github()["assets"][0], "digest": None}])
+    completed(checkout.release())
+    checkout.is_released()
+    assert checkout.called("gh release upload") == 1
+
+
+@scratch
+def a_release_another_run_finished_meanwhile_is_left_alone(checkout):
+    refused(checkout.release(BROKEN="gh release edit"), "did not publish")
+    state = checkout.fakes / "github" / f"v{NEW}" / "state"
+    (checkout.fakes / "meanwhile").write_text(f"sed 's/\"isDraft\": true/\"isDraft\": false/' '{state}' > '{state}.new' && mv '{state}.new' '{state}'\n")
+    completed(checkout.release(MEANWHILE="ditto -x -k"))
+    assert (checkout.fakes / "ran").exists()
+    assert not checkout.called("gh release edit") and not checkout.called("gh release upload")
+    checkout.is_released()
 
 
 @scratch
@@ -163,7 +187,6 @@ def the_cask_is_replaced_whole_and_a_damaged_one_is_not_built_on(checkout):
         checkout.write(CASK, damaged)
         refused(checkout.release(), "not exactly one checksum", "git checkout")
     checkout.git("checkout", "--", CASK)
-    (checkout.work / f"{CASK}.new").write_text("half")
     completed(checkout.release())
     checkout.is_released()
 
@@ -179,6 +202,8 @@ CHECKS = [
     a_main_somebody_else_pushed_to_keeps_the_build,
     a_zip_github_holds_wrongly_stays_a_draft_and_is_replaced,
     a_published_zip_that_is_not_the_one_named_is_replaced,
+    a_zip_github_gives_no_right_checksum_for_stays_a_draft,
+    a_release_another_run_finished_meanwhile_is_left_alone,
     a_commit_named_like_the_release_does_not_stand_in_for_the_gate,
     the_cask_is_replaced_whole_and_a_damaged_one_is_not_built_on,
 ]
