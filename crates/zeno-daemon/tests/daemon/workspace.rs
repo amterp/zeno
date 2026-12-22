@@ -3087,6 +3087,8 @@ fn closed_panes_are_listed_newest_first_across_machines_and_reopen_as_listed() {
     let _link = link_to_workstation(&local, &remote, &mut following(&local));
     hear_of_pane(&mut events, "live");
     crate::reopen::close(&mut control, "near");
+    // Two panes closed in the same millisecond are listed in either order.
+    std::thread::sleep(std::time::Duration::from_millis(2));
     crate::reopen::close(&mut far, "live");
     hear_of_closing(&mut events, "live");
 
@@ -3137,7 +3139,10 @@ fn closed_panes_are_listed_newest_first_across_machines_and_reopen_as_listed() {
 #[test]
 fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
     let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
     let _link = link_to_workstation(&local, &remote, &mut following(&local));
+    hear_of_pane(&mut events, "pane-of-two");
     crate::reopen::close(&mut far, "pane-of-two");
     for opts in ["machine = 'far'", "machine = 'far', focus = true"] {
         let refused = reopening(&mut control, "pane-of-two", opts);
