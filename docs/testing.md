@@ -452,6 +452,14 @@ Zeno's principles, adapted to that evidence:
 
 The seams these tests inject at, and the oracles they read, are defined in `architecture.md` (seams and test hooks).
 
+## QA runs
+
+The suite checks what somebody thought to check. A QA run looks for the rest: agents with different goals each
+explore a throwaway Zeno in a macOS sandbox, a second agent repeats what the first one found from its steps alone,
+and only then does it become a card. `tools/qa/README.md` says how to start one and what the sandbox stops, and
+`tools/qa/ORCHESTRATOR.md` is for the agent that runs a night of it. No gate runs one, since the agents reach a
+model. The gate does run the tests of the sandbox and of the process that ends everything in it.
+
 ## The UI contact sheet
 
 `./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that the

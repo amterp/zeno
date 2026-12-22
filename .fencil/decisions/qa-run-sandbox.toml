@@ -1,0 +1,14 @@
+id = "qa-run-sandbox"
+question = "What keeps the Zenos that QA agents try to break away from the person's Mac?"
+tags = ["testing", "security", "macos"]
+paths = ["tools/qa/box.sb", "tools/qa/box.py", "tools/qa/hold.py", "tools/qa/keeper.py"]
+
+[[revisions]]
+id = "oelt4pcn"
+date = 2026-12-22
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A macOS sandbox profile applied with `sandbox-exec` around each headless Zeno and everything it starts, with no internet. The QA agent itself runs outside it, since it needs its model, and is only told to use that Zeno's own command."
+why = "A pane's shell is an ordinary shell, so hiding the app does not stop what is typed in one from reaching the person's files, daemon or screen. The kernel applies the profile to every child, and no process can lift it. Apple marks `sandbox-exec` deprecated, but it works on macOS 27.2. The alternatives cost more: another user account needs an administrator and shares the screen, and a virtual machine takes gigabytes of memory for each Zeno. Only a sandboxed process can be shown to be unable to signal the person's own processes, so the process that ends a box runs inside it and does nothing when it cannot show that. One thing this rules out: a bundled Zeno, whose daemon macOS starts outside the sandbox."

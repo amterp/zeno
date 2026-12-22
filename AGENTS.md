@@ -430,6 +430,9 @@ the top of every run raises and cannot itself answer, which is *what* is busy. W
 `zeno daemons`' to say, and that is what makes ending a stray one safe, since the process holding somebody's live
 agent looks exactly like the nineteen that hold nothing.
 
+`tools/qa/qa` starts throwaway Zenos in macOS sandboxes for agents to try and to break, with stand-in agents that need no
+model. An agent asked to run a night of QA follows `tools/qa/ORCHESTRATOR.md`.
+
 Two toolchains, one door: the gate builds, tests and lints the Rust core and the Swift shell together, and a suite
 that discovers zero tests fails in either language rather than reporting green.
 
