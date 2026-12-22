@@ -184,14 +184,17 @@ struct HeadlessScreenTests {
     let (host, other, first, second) = (window(), window(), window(), window())
     screen.front(other)
     screen.front(host)
-    screen.begin(first, on: host, ended: nil)
-    screen.begin(second, on: host, ended: nil)
+    var answered: [NSApplication.ModalResponse] = []
+    screen.begin(first, on: host) { answered.append($0) }
+    screen.begin(second, on: host) { answered.append($0) }
     screen.out(host)
     #expect(!screen.shows(first) && screen.key === other)
     screen.front(host)
     #expect(screen.shows(first) && screen.sheet(on: host) === first)
+    #expect(answered.isEmpty)
 
     screen.closed(host)
+    #expect(answered == [.cancel, .cancel])
     #expect(screen.sheet(on: host) == nil && screen.sheets.isEmpty)
     #expect(screen.windows == [other] && screen.key === other)
     screen.front(host)
@@ -294,6 +297,12 @@ struct HeadlessInterceptTests {
         // Checked before one is pressed, which would otherwise open on the person's screen.
         let methods = HeadlessIntercepts.privateMenuMethods()
         try? #require(methods.count > 1)
+        // The one WebKit calls for a page's `<select>`, in PopupMenu.mm.
+        #expect(
+          methods.contains {
+            NSStringFromSelector(method_getName($0))
+              == "popUpMenu:atLocation:width:forView:withSelectedItem:withFont:withFlags:withOptions:"
+          })
         if Set(methods.map { unsafeBitCast(method_getImplementation($0), to: Int.self) }).count == 1
         {
           let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 80, height: 24))

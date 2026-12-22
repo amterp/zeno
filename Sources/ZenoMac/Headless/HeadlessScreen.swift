@@ -91,12 +91,15 @@ final class HeadlessScreen {
     occlusionChanged(window)
   }
 
-  /// Takes a window off for good, with its sheets, which nobody is left to answer.
+  /// Takes a window off for good, with its sheets, which are answered as cancelled: a web page
+  /// waits for its alert's answer.
   func closed(_ window: NSWindow) {
+    let unanswered = (sheets + waitingSheets).filter { $0.host === window }
     waitingSheets.removeAll { $0.host === window }
     out(window)
     sheets.removeAll { $0.host === window }
     children.removeAll { $0.parent === window || $0.child === window }
+    for sheet in unanswered { sheet.ended?(.cancel) }
   }
 
   /// Gives a window the keyboard, or the sheet over it, which holds it for as long as it is up.
