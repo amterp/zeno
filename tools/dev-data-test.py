@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check that dev's daemon data directory holds exactly the checkout's built-in plugins.
+"""Check that dev's daemon data directory holds exactly the checkout's built-in plugins, and that a
+bundle holds only files git tracks.
 
 A daemon loads every plugin in its data directory's plugins/, so one removed or renamed in the
 repo but left in the copy keeps running in every daemon a test or a build starts. This runs dev's
@@ -51,12 +52,40 @@ def assemble(script: Path, checkout: Path) -> None:
     assert ran.returncode == 0, (ran.stdout, ran.stderr)
 
 
+def bundle_holds_only_tracked_files(source: str) -> None:
+    """A release is built in a contributor's checkout, where ignored and untracked files collect."""
+    assert not re.search(r"(rsync|cp -R)[^`]* extras/ \{contents\}", source), "a bundle copies extras/ whole"
+    start = source.index("fn copy_tracked(")
+    script_source = 'DAEMON_DATA = "data"\n' + source[start : source.index("\n// ", start)] + (
+        '\ncopy_tracked("extras", "bundle/Resources")\ncopy_daemon_data("bundle/data")\n')
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-bundle-") as directory:
+        checkout = Path(directory)
+        tracked = ["extras/harnesses/a b/hook.py", "plugins/tour/init.lua"]
+        for name in [*tracked, "data/bin/zeno", "data/plugins/tour/init.lua"]:
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_text(name)
+        (checkout / tracked[0]).chmod(0o755)
+        subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
+        subprocess.run(["git", "add", *tracked], cwd=checkout, check=True)
+        for stray in ("extras/.DS_Store", "extras/harnesses/a b/__pycache__/hook.pyc", "extras/scratch/notes",
+                      "plugins/mine/init.lua", "data/plugins/mine/init.lua", "data/.DS_Store"):
+            (checkout / stray).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / stray).write_text("stray")
+        script = checkout / "copy.rad"
+        script.write_text(script_source)
+        assemble(script, checkout)
+        copied = sorted(str(path.relative_to(checkout / "bundle")) for path in (checkout / "bundle").rglob("*") if path.is_file())
+        assert copied == ["Resources/extras/harnesses/a b/hook.py", "data/bin/zeno", "data/plugins/tour/init.lua"], copied
+        assert (checkout / "bundle/Resources" / tracked[0]).stat().st_mode & 0o111
+
+
 def plugins_in(data: Path) -> list[str]:
     return sorted(entry.name for entry in (data / "plugins").iterdir())
 
 
 def main() -> None:
     source = (REPO / "dev").read_text()
+    bundle_holds_only_tracked_files(source)
     data_path = re.search(r'^DAEMON_DATA = "(.*)"$', source, re.MULTILINE).group(1)
     ghostty = re.search(r'^GHOSTTY_DIR = "(.*)"$', source, re.MULTILINE).group(1)
     # Worktrees share one libghostty through the build cache, so data kept under it is shared too,
@@ -96,7 +125,7 @@ def main() -> None:
         left = [entry.name for entry in data.parent.glob(f"{data.name}.*")]
         assert not left, f"staged copies were left beside the directory: {left}"
 
-    print("dev data: the daemon data directory holds exactly the checkout's built-in plugins")
+    print("dev data: the daemon data directory holds exactly the checkout's built-in plugins, and a bundle only tracked files")
 
 
 if __name__ == "__main__":

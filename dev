@@ -1140,7 +1140,7 @@ fn build_bundle():
     $`rsync -a --copy-links {swift_bin}/daemons/ {contents}/Resources/daemons/`
     // Each harness's adapter, which `zeno harness install` hands the harness by this path, so
     // it is the installed app's own and survives an update in place.
-    $`rsync -a extras/ {contents}/Resources/extras/`
+    copy_tracked("extras", "{contents}/Resources")
     if get_env("ZENO_INSTALL") == "release":
         $`cp tools/install-release tools/install-main {contents}/Resources/`
 
@@ -1198,6 +1198,20 @@ fn build_bundle():
     if get_env("ZENO_INSTALL") == "":
         print(dim("Built for this checkout's own install, so it runs a daemon of its own beside any"))
         print(dim("installed Zeno's. To replace the installed Zeno, use tools/install-main."))
+
+// Copies what git tracks under `path` into `into`, as it is in the working tree. A checkout also holds
+// files git ignores, such as .DS_Store and Python's bytecode, and copying the whole directory would
+// sign those into an app somebody else runs.
+fn copy_tracked(path, into):
+    names = quiet $`mktemp`.stdout.trim()
+    $`git ls-files -z -- {path} > {names}`
+    $`tar -cf {names}.tar --no-xattrs --no-mac-metadata --null -T {names}`
+    $`mkdir -p {into} && tar -xf {names}.tar -C {into}`
+    $`rm -f {names} {names}.tar`
+
+fn copy_daemon_data(into):
+    $`rsync -a --exclude .DS_Store --exclude /plugins {DAEMON_DATA}/ {into}/`
+    copy_tracked("plugins", into)
 
 // Deletes the rpaths that point into this checkout, so a bundled binary loads only what the
 // bundle carries. Left in, the binary would load from target/ on the machine that built it, and
@@ -1261,7 +1275,7 @@ fn check_bundle_is_whole(contents):
                 exit(1)
     // Every harness directory the checkout ships, which the app's daemon detects with and its
     // CLI installs from: present, and read by the bundle's own CLI as the daemon would read it.
-    shipped = quiet $`ls extras/harnesses`.stdout.trim().split("\n")
+    shipped = quiet $`git ls-files extras/harnesses | cut -d/ -f3 | sort -u`.stdout.trim().split("\n")
     // Every file, not only those an adapter.toml names: a harness's own install reads others,
     // such as Codex's marketplace and the module its helpers share.
     tracked = quiet $`git ls-files extras/harnesses`.stdout.trim().split("\n")
@@ -1326,7 +1340,7 @@ fn write_daemon_bundle(contents, swift_bin):
     bundle = "{contents}/Library/{DAEMON_BUNDLE}"
     $`mkdir -p {bundle}/Contents/MacOS {bundle}/Contents/Resources`
     $`cp {swift_bin}/zeno-daemon {bundle}/Contents/MacOS/zeno-daemon`
-    $`rsync -a {DAEMON_DATA}/ {bundle}/Contents/Resources/zeno-daemon-data/`
+    copy_daemon_data("{bundle}/Contents/Resources/zeno-daemon-data")
     version = workspace_version()
     plist = """
     <?xml version="1.0" encoding="UTF-8"?>
