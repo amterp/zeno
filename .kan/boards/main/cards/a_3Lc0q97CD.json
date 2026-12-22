@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-checkout-build-s",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797903212618,
+  "creator": "Alexander Terp",
+  "description": "Worked out from the signatures and not tried: macOS ties a permission given to an ad hoc signed app to one file, and since a_3LX3ZMgBo the daemon that serves panes is another file than the app. A build from `./dev --bundle` without a Developer ID could then be granted Screen Recording and still have its panes refused. Releases and `tools/install-main` sign with the Developer ID and are not affected. Try it with the trial app in `tools/tcc-probe/second`; if it is so, say it in `docs/cli/limits.md` or sign checkout bundles with the Developer ID when the keychain has one.",
+  "id": "a_3Lc0q97CD",
+  "position": "b7F",
+  "provenance": "ai-proposed",
+  "title": "A checkout build's panes may not get a permission given to that build",
+  "type": "bug",
+  "updated_at_millis": 1797903212618,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797903212618}
+  ]
+}

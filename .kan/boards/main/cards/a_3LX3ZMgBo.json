@@ -5,27 +5,34 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3LXB8BmOl",
       "body": "2026-12-21: the owner approved building this, after needing two switches with different names himself, and asked that we be sure we know what we are doing. So: measure and plan first, and have the plan as well as the change reviewed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797891691672
+    },
+    {
+      "id": "c_3Lc0ov6kA",
+      "body": "2026-12-21: on main (bea503ac2 to d21e4aa1b). Rehearsed through an update from 0.38.1-dev, a newer one and a rollback, with every pane kept. Still to check on a signed release build: the second daemon's signature, and a real grant reaching a new pane.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797903211734
     }
   ],
   "created_at_millis": 1797891401206,
   "creator": "Alexander Terp",
   "description": "macOS 27.2.1 judges a pane's Screen Recording request as Zeno.app but its Accessibility request as the helper, Zeno Daemon (measured 2026-12-21 for a_2luRHsHJW), so a person has to grant two apps. A daemon executable in Zeno.app/Contents/MacOS, beside Zeno's own, was judged as Zeno.app for both. That moves the daemon out of its helper bundle and replaces its Launch Services start (docs/observations/macos-26.4.1.md, section 8).\n\n2026-12-21, an agent's proposal: fails the test on overturning a decision, since it replaces how the daemon is packaged and started. Recommendation: explore it, because two switches with different names are easy to get wrong.",
   "id": "a_3LX3ZMgBo",
-  "position": "Zx",
+  "position": "Yua",
   "provenance": "approved",
   "title": "One Zeno switch for both Screen Recording and Accessibility",
   "type": "enhancement",
-  "updated_at_millis": 1797895455022,
+  "updated_at_millis": 1797903211734,
   "history": [
     {"field":"column","value":"ideas","at":1797891401206},
     {"field":"column","value":"backlog-hi","at":1797891691337},
-    {"field":"column","value":"in-progress","at":1797895455022}
+    {"field":"column","value":"in-progress","at":1797895455022},
+    {"field":"column","value":"review","at":1797903211564}
   ]
 }
