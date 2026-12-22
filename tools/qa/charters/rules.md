@@ -35,9 +35,15 @@ its place. `$QA get` and `put` do not follow one.
 Run `$BOX/zeno window` first. If it says `sandbox_apply: Operation not permitted`, your own shell is
 in a sandbox and cannot use a box. Stop, and say so.
 
-X and Y are points from the top left of the window, as in its screenshot. `$BOX/zeno input --help`
-has the rest. Do what your charter is about with `input`, as a person would. Zeno's other commands
-skip what a person touches, so keep them for setting a scene up and for checking.
+X and Y are points from the top left of the window. A screenshot has two pixels to a point, so halve
+what you measure in one. `$BOX/zeno docs headless` has the rest. Do what your charter is about with
+`input`, as a person would. Zeno's other commands skip what a person touches, so keep them for
+setting a scene up and for checking.
+
+A click on a banner, a conversation, the find bar or a card is refused, with `SwiftUI draws what is
+there`. That is the hidden copy's limit and no finding. Reach those by their shortcuts, which
+`$BOX/zeno docs configuration` lists, and by typing. If neither reaches it, name it in your last
+message as not reached.
 
 If `$BOX/zeno input --help` says there is no such command, your copy of Zeno is older than it. Use
 `$BOX/zeno pane send` for typing and keys in a pane, `$BOX/zeno action run` for what a shortcut or a
