@@ -6,7 +6,8 @@
 ; Files: write in the box alone, and read nothing of the person's.
 (deny file-write*)
 (deny file-read* (subpath "/Users") (subpath (param "REAL_HOME")) (subpath "/Volumes")
-  (subpath "/private/tmp") (subpath "/private/var/folders"))
+  (subpath "/private/tmp") (subpath "/private/var/folders")
+  (subpath "/private/var/log") (subpath "/Library/Logs") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
 (allow file-read-metadata (path-ancestors (param "BOX")) (path-ancestors (param "TOOLS")) (path-ancestors (param "PYTHON")))
 (allow file-read* (subpath (param "TOOLS")) (subpath (param "PYTHON")))
 (allow file-read* file-write* (subpath (param "BOX")))
@@ -30,13 +31,23 @@
 (deny signal)
 (allow signal (target same-sandbox))
 
+; What `ps -E` shows of a process: its arguments and its environment, where people keep tokens. macOS
+; refuses that only when both of these do. Name, owner and start time stay readable, by `kern.proc`.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(allow process-info-listpids)
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+
 ; Asking a process outside the box to act for this one.
 (deny appleevent-send)
 (deny lsopen)
 (deny job-creation)
 (deny mach-lookup
+  (global-name "com.apple.SecurityServer")
   (global-name "com.apple.audio.audiohald")
   (global-name "com.apple.pasteboard.1")
+  (global-name "com.apple.securityd")
+  (global-name "com.apple.securityd.xpc")
   (global-name "com.apple.speech.synthesis.console")
   (global-name "com.apple.usernoted.client"))
 (deny process-exec

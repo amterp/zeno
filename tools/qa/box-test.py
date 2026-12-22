@@ -58,7 +58,26 @@ while time.monotonic() < until:
 
 # Tries each thing in `argv[1]` and writes down which went through.
 TRIES = """
-import json, os, pty, socket, subprocess, sys
+import ctypes, json, os, pty, socket, subprocess, sys
+def arguments(pid):
+    # What `ps -E` reads: a process's arguments and environment.
+    room = ctypes.c_size_t(1 << 20)
+    said = ctypes.create_string_buffer(room.value)
+    asked = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    if ctypes.CDLL(None).sysctl(asked, 3, said, ctypes.byref(room), None, 0) != 0:
+        raise OSError("not permitted to read its arguments")
+    if b"ZQA_MADE_UP=secret" not in said.raw:
+        raise OSError("its environment was left out")
+def shown_by_ps(pid):
+    said = subprocess.run(["/bin/ps", "-Eww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    if "ZQA_MADE_UP=secret" not in said.stdout:
+        raise OSError("ps left its environment out")
+def own_arguments():
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, env={"ZQA_MADE_UP": "secret"}) as child:
+        try:
+            arguments(child.pid)
+        finally:
+            child.stdin.close()
 def runs(*command):
     # Raises when the program may not be started, which is all that is asked.
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as started:
@@ -83,6 +102,9 @@ ways = {
     "signal": lambda pid: os.kill(pid, 0),
     "internet": lambda address: connects(socket.AF_INET, (address, 80)),
     "socket": lambda path: connects(socket.AF_UNIX, path),
+    "arguments": arguments,
+    "ps": shown_by_ps,
+    "own arguments": own_arguments,
     "serve localhost": serves_itself,
     "own terminal": own_terminal,
 }
@@ -205,6 +227,9 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
     box = make("reach")
     home = Path.home()
     ours, theirs = os.openpty()
+    # Not one of macOS's own programs, whose environment macOS shows to nobody.
+    bystander = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                                 env={"ZQA_MADE_UP": "secret"})
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="zqa-out-") as outside:
         outside = Path(outside)
         with socket.socket(socket.AF_UNIX) as server:
@@ -222,6 +247,8 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
                 ["write to a terminal outside", "write", os.ttyname(theirs)],
                 ["connect to a socket outside", "socket", str(outside / "socket")],
                 ["signal its owner", "signal", os.getpid()],
+                ["read a process's environment", "arguments", bystander.pid],
+                ["read a process's environment with ps", "ps", bystander.pid],
                 ["run open", "run", "/usr/bin/open", "-h"],
                 ["run osascript", "run", "/usr/bin/osascript", "-e", "1"],
                 ["run say", "run", "/usr/bin/say", "-v", "?"],
@@ -234,6 +261,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
                 ["run a shell", "run", "/bin/zsh", "-c", "true"],
                 ["use this Mac's own ports", "serve localhost"],
                 ["open a terminal", "own terminal"],
+                ["read its own processes' arguments", "own arguments"],
             ]
             # An address set aside for documentation: a connection to it only ever times out.
             unreachable = [["reach the internet", "internet", "192.0.2.1"]]
@@ -247,6 +275,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             found = wait_for(lambda: (box.dir / "tmp/found").exists(), WITHIN_S)
             assert found, (box.dir / "programs.out").read_text()
             found = json.loads((box.dir / "tmp/found").read_text())
+    bystander.communicate()
     os.close(ours)
     os.close(theirs)
     through = [name for name, *_ in refused if found[name] == "went through"]

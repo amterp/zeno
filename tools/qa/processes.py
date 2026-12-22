@@ -4,12 +4,17 @@ sandbox holds them."""
 import ctypes
 import errno
 import os
+import struct
 import time
 from dataclasses import dataclass
 
 PROC_UID_ONLY = 4
-PROC_PIDTBSDINFO = 3
+CTL_KERN, KERN_PROC, KERN_PROC_PID = 1, 14, 1
+# `struct kinfo_proc` of <sys/sysctl.h>: its size, and the form and offset of each field used.
+KINFO_PROC_BYTES = 648
+START, FLAGS, STATUS, UID, NAME = ("qi", 0), ("i", 32), ("b", 36), ("I", 420), ("17s", 243)
 ZOMBIE = 5
+EXITING = 0x2000  # P_WEXIT
 
 ALLOWED, REFUSED, GONE = "allowed", "refused", "gone"
 
@@ -18,16 +23,6 @@ def uptime_s():
     """Seconds since this Mac started, asleep or awake. Setting the clock does not move it, and every
     process reads the same one."""
     return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
-
-
-class BsdInfo(ctypes.Structure):
-    """`struct proc_bsdinfo` of <sys/proc_info.h>."""
-    _fields_ = [
-        (name, ctypes.c_uint32) for name in (
-            "flags", "status", "xstatus", "pid", "ppid", "uid", "gid", "ruid", "rgid", "svuid", "svgid", "rfu")
-    ] + [("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32)] + [
-        (name, ctypes.c_uint32) for name in ("nfiles", "pgid", "pjobc", "tdev", "tpgid", "nice")
-    ] + [("start_s", ctypes.c_uint64), ("start_us", ctypes.c_uint64)]
 
 
 class Usage(ctypes.Structure):
@@ -61,7 +56,7 @@ class Machine:
         self.uid = os.getuid()
 
     def processes(self):
-        """This user's processes, without those that have exited and wait to be reaped."""
+        """This user's processes, without those that have exited or are exiting."""
         room = 4096
         while True:
             pids = (ctypes.c_int * room)()
@@ -75,14 +70,18 @@ class Machine:
         return [process for process in map(self.process, listed) if process]
 
     def process(self, pid):
-        info = BsdInfo()
-        size = ctypes.sizeof(info)
-        if pid <= 0 or self.libc.proc_pidinfo(pid, PROC_PIDTBSDINFO, ctypes.c_uint64(0), ctypes.byref(info), size) != size:
+        # Not `proc_pidinfo`, which the box's profile refuses for processes outside the box.
+        asked = (ctypes.c_int * 4)(CTL_KERN, KERN_PROC, KERN_PROC_PID, pid)
+        info = ctypes.create_string_buffer(KINFO_PROC_BYTES)
+        size = ctypes.c_size_t(KINFO_PROC_BYTES)
+        if pid <= 0 or self.libc.sysctl(asked, 4, info, ctypes.byref(size), None, 0) != 0 or size.value != KINFO_PROC_BYTES:
             return None
-        if info.status == ZOMBIE:
+        (started_s, started_us), (flags,), (status,), (uid,), (name,) = (
+            struct.unpack_from(form, info, offset) for form, offset in (START, FLAGS, STATUS, UID, NAME))
+        # A process can hang for days while it exits. Like a zombie it runs nothing and takes no signal.
+        if status == ZOMBIE or flags & EXITING:
             return None
-        name = (info.name or info.comm).decode(errors="replace")
-        return Process(info.pid, info.start_s * 1_000_000 + info.start_us, info.uid, name)
+        return Process(pid, started_s * 1_000_000 + started_us, uid, name.partition(b"\0")[0].decode(errors="replace"))
 
     def memory_bytes(self, pid):
         """The process's memory as Activity Monitor counts it, or 0 once it has gone."""
@@ -100,5 +99,5 @@ class Machine:
             os.kill(pid, 0)
         except OSError as error:
             return GONE if error.errno == errno.ESRCH else REFUSED
-        # macOS lets anyone signal a process that has exited and waits to be reaped, sandbox or not.
+        # macOS lets anyone signal a process that has exited or is exiting, sandbox or not.
         return ALLOWED if self.process(pid) else GONE
