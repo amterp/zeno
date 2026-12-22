@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ZenoMac
@@ -547,6 +548,27 @@ struct OverlayHostTests {
     (fixture.window.firstResponder as? NSResponder)?.cancelOperation(nil)
     #expect(fixture.window.firstResponder === fixture.typing)
     #expect(fixture.host.enteredFold == nil)
+  }
+
+  @Test("a card under the title bar is no taller than one below it")
+  func cardUnderTheTitleBar() {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    window.contentView = root
+    let card = OverlayHostingView(rootView: Text("Tests failed").frame(width: 200))
+    card.sizingOptions = [.intrinsicContentSize]
+    root.addSubview(card)
+    func height(at y: CGFloat) -> CGFloat {
+      card.frame = NSRect(x: 100, y: y, width: 200, height: 40)
+      root.layoutSubtreeIfNeeded()
+      return card.fittingSize.height
+    }
+    let below = height(at: 100)
+    #expect(below > 0)
+    #expect(height(at: 260) == below)
   }
 
   @Test("a card or fold pill that goes while it holds the keyboard gives the keyboard back")

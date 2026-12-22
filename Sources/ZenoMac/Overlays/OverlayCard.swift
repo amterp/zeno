@@ -277,6 +277,15 @@ final class OverlayHostingView<Content: View>: NSHostingView<Content> {
   /// fold's pill is.
   var onActivate: (() -> Void)?
 
+  /// The window's content runs under its title bar, and SwiftUI keeps clear of the title bar: a
+  /// card up there would be measured taller than what it holds and drawn with a band of nothing.
+  required init(rootView: Content) {
+    super.init(rootView: rootView)
+    safeAreaRegions = []
+  }
+
+  required init?(coder: NSCoder) { fatalError("zeno builds its views in code") }
+
   override var acceptsFirstResponder: Bool { takesKeyboard }
   override var canBecomeKeyView: Bool { takesKeyboard }
 
