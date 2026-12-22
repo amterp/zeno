@@ -715,7 +715,7 @@ SKIPPED_SUITES = [
       "note": "reach the network on a free model; ./dev --opencode runs them" },
     { "language": "Rust", "suite": "zeno-contract's launch checks", "skipped": 20,
       "note": "need a logged-in session; ./dev --contract runs them" },
-    { "language": "Swift", "suite": "SurfaceGUITests", "skipped": 44,
+    { "language": "Swift", "suite": "SurfaceGUITests", "skipped": 45,
       "note": "need a logged-in session; ./dev --contract runs them" },
     { "language": "Swift", "suite": "UIContactSheetTests", "skipped": 1,
       "note": "./dev --ui-sheet draws the contact sheet and compares animation keyframes" },
