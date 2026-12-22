@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "headless-a-menu-open",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797918227523,
+  "creator": "Alexander Terp",
+  "description": "In a headless Zeno, open the Shortcuts window, press Escape, open the Window menu, and press Escape again. `zeno input` refuses the key, saying the menu is open over another window and asking for that window's name. `zeno window list` lists only window-1, and naming window-1 gives the same refusal. No later input gets through, and `zeno window focus window-1` does not help. Commands that only read still answer.\n\nSeen once, on 2026-12-21; the stuck input prevented a second try in that box. Only a headless Zeno takes `zeno input`, so nobody using a shown Zeno meets this.\n\nSteps: `input key cmd+/`, `input key escape`, `input menu Help`, `input menu 'zeno Shortcuts'`, `input key escape`, `input menu Window`, `input key escape`.\n\nDone when Escape closes that menu, or the refusal names a window that `zeno input --window` accepts.",
+  "id": "a_3LiJRjMRA",
+  "position": "b7g",
+  "provenance": "agent-approved",
+  "title": "Headless: a menu open over the Shortcuts window leaves `zeno input` stuck",
+  "type": "bug",
+  "updated_at_millis": 1797918227523,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797918227523}
+  ]
+}

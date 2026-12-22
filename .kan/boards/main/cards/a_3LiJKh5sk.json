@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "escape-no-longer",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797918223178,
+  "creator": "Alexander Terp",
+  "description": "Split a tab, press cmd+f in one pane, go to the other pane and come back. The find bar is still open, but the keyboard is in the terminal rather than in the find field, so Escape goes to the program in the pane. cmd+f does close the bar.\n\nTwo of two on 2026-12-21. `docs/configuration.md` says that Escape closes the bar.\n\nDone when coming back to a pane with an open find bar puts the keyboard where it was, or Escape closes the bar from the terminal too. The first keeps Escape for the program in the pane.",
+  "id": "a_3LiJKh5sk",
+  "position": "b4F",
+  "provenance": "agent-approved",
+  "title": "Escape no longer closes Find after going to another pane and back",
+  "type": "bug",
+  "updated_at_millis": 1797918223178,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797918223178}
+  ]
+}

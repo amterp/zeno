@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "one-escape-at-an",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797918225202,
+  "creator": "Alexander Terp",
+  "description": "Press Escape once at an empty shell prompt and wait. After 10 seconds Zeno raises a warning that input reached the pane but it has painted nothing, and suggests that the bridge may be stuck. Nothing is wrong: the shell takes Escape as the start of a chord and prints nothing. Typing anything that prints clears the warning. ctrl+a at an empty prompt does the same.\n\nTwo of two with Escape and one of one with ctrl+a on 2026-12-21, in shell panes.\n\nDone when a key that a healthy program may answer with silence raises no warning, and a bridge that really is stuck still does. A stuck bridge can be told apart by asking it, or by waiting for a key that has to print.",
+  "id": "a_3LiJNxANe",
+  "position": "b4J",
+  "provenance": "agent-approved",
+  "title": "One Escape at an idle shell warns that the pane \"has painted nothing\"",
+  "type": "bug",
+  "updated_at_millis": 1797918225202,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797918225202}
+  ]
+}

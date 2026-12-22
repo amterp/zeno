@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "after-the-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797918222223,
+  "creator": "Alexander Terp",
+  "description": "Select a second tab, then end the daemon (a crash, or `kill` of its process). The window reconnects within a few seconds and every pane is there, but the window shows its first tab instead of the one that was selected. A second window does the same with its own tabs.\n\nFour of four in a headless Zeno on 2026-12-21, with the tab selected for at least five seconds before the daemon ended.\n\nDone when each window still shows the tab it showed before its daemon went away, if that tab came back.",
+  "id": "a_3LiJJ9kJa",
+  "position": "b4D",
+  "provenance": "agent-approved",
+  "title": "After the daemon restarts, a window goes to its first tab",
+  "type": "bug",
+  "updated_at_millis": 1797918222223,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797918222223}
+  ]
+}
