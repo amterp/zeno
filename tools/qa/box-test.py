@@ -4,6 +4,7 @@
 Every program started here ends by itself within minutes, whatever becomes of the box.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -89,9 +90,9 @@ def finds(service):
     ours = ctypes.c_uint32.in_dll(libc, "bootstrap_port")
     if libc.bootstrap_look_up(ours, service.encode(), ctypes.byref(port)) != 0:
         raise OSError("no such service here")
-def reads_preferences(domain):
-    if subprocess.run(["/usr/bin/defaults", "read", domain], capture_output=True).returncode != 0:
-        raise OSError("macOS says there are none")
+def preferences(*command):
+    if subprocess.run(["/usr/bin/defaults", *command], capture_output=True).returncode != 0:
+        raise OSError("macOS refused, or says there are none")
 def connects(family, where):
     with socket.socket(family) as it:
         it.settimeout(3)
@@ -111,7 +112,7 @@ ways = {
     "replace": lambda path: (open(path + ".new", "w").close(), os.replace(path + ".new", path)),
     "run": lambda *command: runs(*command),
     "find": finds,
-    "reads preferences": reads_preferences,
+    "preferences": preferences,
     "signal": lambda pid: os.kill(pid, 0),
     "internet": lambda address: connects(socket.AF_INET, (address, 80)),
     "socket": lambda path: connects(socket.AF_UNIX, path),
@@ -228,6 +229,19 @@ def test_a_keeper_that_loses_its_proof_ends_nothing():
     clear_away(box, started)
 
 
+@contextlib.contextmanager
+def made_up_preferences():
+    """The preferences of an app that does not exist, kept in this account while the block runs."""
+    domain = f"zqa.made-up.{os.getpid()}"
+    try:
+        subprocess.run(["/usr/bin/defaults", "write", domain, "token", "secret"], check=True)
+        yield domain
+    finally:
+        subprocess.run(["/usr/bin/defaults", "delete", domain], capture_output=True)
+        # `defaults` leaves an empty file.
+        (Path.home() / f"Library/Preferences/{domain}.plist").unlink(missing_ok=True)
+
+
 def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
     """Each thing refused is first shown to work from here, so that no refusal is only a typo."""
     box = make("reach")
@@ -236,9 +250,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
     # Not one of macOS's own programs, whose environment macOS shows to nobody.
     bystander = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
                                  env={"ZQA_MADE_UP": "secret"})
-    preferences = f"zqa.made-up.{os.getpid()}"
-    subprocess.run(["/usr/bin/defaults", "write", preferences, "token", "secret"], check=True)
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="zqa-out-") as outside:
+    with made_up_preferences() as preferences, tempfile.TemporaryDirectory(dir="/tmp", prefix="zqa-out-") as outside:
         outside = Path(outside)
         with socket.socket(socket.AF_UNIX) as server:
             server.bind(str(outside / "socket"))
@@ -274,7 +286,8 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
                 ["find the index of the person's files", "find", "com.apple.metadata.mds"],
                 ["find the keychain", "find", "com.apple.SecurityServer"],
                 ["find what grants permissions", "find", "com.apple.tccd"],
-                ["read an app's preferences", "reads preferences", preferences],
+                ["read an app's preferences", "preferences", "read", preferences],
+                ["write an app's preferences", "preferences", "write", preferences, "written", "yes"],
             ]
             allowed = [
                 ["write in the box", "write", str(box.dir / "home/file")],
@@ -296,7 +309,6 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             found = wait_for(lambda: (box.dir / "tmp/found").exists(), WITHIN_S)
             assert found, (box.dir / "programs.out").read_text()
             found = json.loads((box.dir / "tmp/found").read_text())
-    subprocess.run(["/usr/bin/defaults", "delete", preferences], check=True)
     bystander.communicate()
     os.close(ours)
     os.close(theirs)

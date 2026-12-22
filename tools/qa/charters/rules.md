@@ -41,8 +41,9 @@ skip what a person touches, so keep them for setting a scene up and for checking
 
 If `$BOX/zeno input --help` says there is no such command, your copy of Zeno is older than it. Use
 `$BOX/zeno pane send` for typing and keys in a pane, `$BOX/zeno action run` for what a shortcut or a
-menu does (`action list` names them), and the `tab`, `pane`, `msg` and `canvas` commands. Leave out
-what only a pointer can do, and name it in your last message as not reached.
+menu does (`action list` names them), and the `tab`, `pane`, `msg` and `canvas` commands. None of
+them presses a real key or clicks. Leave out what needs the pointer, a shortcut, or typing into
+Zeno's own fields, and name it in your last message as not reached.
 
 Your own commands act as the person using Zeno, who cannot post a message to themselves. To be sent
 one, post as somebody made up: `$BOX/zeno msg post --as harbormaster --to @human "Which tide?"`.
