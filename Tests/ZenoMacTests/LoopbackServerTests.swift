@@ -35,12 +35,20 @@ struct LoopbackServerTests {
     #expect(stillIdle)
 
     server.stop()
-    try await eventually("the server to close its idle connections", within: .seconds(3)) {
+    try await eventually("the server to close its idle connections") {
       idleConnections.allSatisfy { connection in
         var byte: UInt8 = 0
         let receivedBytes = recv(connection, &byte, 1, MSG_DONTWAIT)
         return receivedBytes == 0 || (receivedBytes == -1 && errno == ECONNRESET)
       }
+    }
+  }
+
+  @Test func aWaitAsksOnceMoreAfterItsDeadline() async throws {
+    var asked = 0
+    try await eventually("the second ask", within: .milliseconds(1)) {
+      asked += 1
+      return asked == 2
     }
   }
 

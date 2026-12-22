@@ -309,8 +309,12 @@ func eventually(
   _ what: String, within: Duration = .seconds(15), _ ready: @MainActor () async -> Bool
 ) async throws {
   let deadline = ContinuousClock.now + within
-  while ContinuousClock.now < deadline {
+  while true {
+    // Other tests can hold the main actor past the deadline while the awaited thing happens, so
+    // the clock is read before asking, and the last ask comes after the deadline.
+    let expired = ContinuousClock.now >= deadline
     if await ready() { return }
+    if expired { break }
     try await Task.sleep(for: .milliseconds(20))
   }
   Issue.record("timed out after \(within) waiting for \(what)")
