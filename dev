@@ -1029,9 +1029,10 @@ fn run_ssh_tier():
 
 // The daemon's and detection's own suites, run on Linux rather than only compiled for it.
 //
-// cargo builds each test for the target and hands it to tools/linux-run/run, which runs it in a
-// Debian container with this checkout mounted at its own path. Only for the architecture docker
-// runs natively: emulating the other took 44 minutes and failed tests that pass on a real machine.
+// tools/linux-run/ci runs each test executable in a Debian container with this checkout mounted at
+// its own path, and runs a test that failed again alone, as the gate does. Only for the architecture
+// docker runs natively: emulating the other took 44 minutes and failed tests that pass on a real
+// machine.
 fn run_linux_tier(on):
     if on != "":
         $`tools/linux-run/on {on}`
@@ -1047,7 +1048,8 @@ fn run_linux_tier(on):
     if len(names) == 0:
         fail_empty_suite("Linux ({native})", "Check that crates/zeno-daemon/tests/ and crates/zeno-detect/tests/ still exist.")
     print(dim("{len(names)} test(s) on {native}"))
-    $`cargo test -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --target {native} --no-fail-fast`
+    $`tools/linux-run/build-tests {native}`
+    $`tools/linux-run/ci {native}`
     for other in LINUX_DAEMONS.filter(fn(target) target != native):
         print(dim("\nNot run on {other}, which docker here would emulate."))
         print(dim("./dev --linux --on <ssh host> runs it on a machine that has that processor."))

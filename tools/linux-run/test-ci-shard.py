@@ -278,6 +278,13 @@ def shards_and_flaky_tests() -> None:
         assert len(ran) == len(expected_all) and set(ran) == expected_all, ran
         assert json.loads(unsharded_count.read_text())["passed"] == 14
 
+        # Without a tarball, as ./dev --linux runs it, what is built here runs in place.
+        in_place = subprocess.run(
+            [str(ci), target], env={**base_env, "FAKE_RUN_LOG": str(root / "in-place.log")}, capture_output=True, text=True
+        )
+        assert in_place.returncode == 0, (in_place.stdout, in_place.stderr)
+        assert set((root / "in-place.log").read_text().splitlines()) == expected_all
+
         # 2. Sharded invocation across 3 shards: exact partition, no duplicates, no ignored.
         counts_dir = root / "counts-sharded"
         seen: list[str] = []

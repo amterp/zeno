@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the daemon's and detection's Linux tests here, and packs what running them needs.
 
-    tools/linux-run/build-tests <target> <tarball>
+    tools/linux-run/build-tests <target> [<tarball>]
 
 For .github/workflows/gate.yml, where the build runs on a macOS runner, which has the toolchain `./dev` sets up, and
 the tests on a Linux runner, which has none of it. The tarball holds, under this checkout's
@@ -9,6 +9,8 @@ paths, the test executables, the daemon they start, and the daemon's data direct
 the tests find through paths compiled into them. `manifest` in it says where this checkout
 was, which `tools/linux-run/ci` mounts the Linux checkout at so those paths resolve, and each
 executable with the package directory cargo would run it from and what to tell cargo to run it alone.
+
+Without <tarball> it packs nothing, for `tools/linux-run/ci` to run the tests where they were built.
 """
 
 from __future__ import annotations
@@ -32,10 +34,11 @@ def selector(target: dict) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    target, tarball = sys.argv[1], Path(sys.argv[2]).resolve()
+    target = sys.argv[1]
+    tarball = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
     host_lib = Path(subprocess.check_output(
         ["rustc", "--print", "target-libdir"], cwd=REPO, text=True, close_fds=False,
     ).strip())
@@ -80,6 +83,9 @@ def main() -> int:
     manifest = REPO / "target" / target / "linux-run-manifest"
     lines = [f"root\t{REPO}"] + ["\t".join(("test", str(package), str(executable), rerun)) for package, executable, rerun in tests]
     manifest.write_text("\n".join(lines) + "\n")
+    if tarball is None:
+        print(f"build-tests: {len(tests)} test executable(s) for {target}")
+        return 0
     with tempfile.TemporaryDirectory(prefix="zeno-linux-pack-") as staging, tarfile.open(tarball, "w:gz") as tar:
         for path in [DATA, manifest.relative_to(REPO)]:
             tar.add(REPO / path, arcname=str(path))

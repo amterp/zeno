@@ -312,9 +312,8 @@ Zeno's principles, adapted to that evidence:
   a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
   `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
-  The Linux suites go by the same rules in `gate.yml` and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
-  (`tools/failed_tests.py`). `./dev --linux` on this machine does not run a failed test again, because it is cargo's
-  own run. The Swift tests run again by the same rules too, through `tools/run-swift-tests.py`. It takes the names of
+  The Linux suites go by the same rules, in `./dev --linux` and in `gate.yml`, since `tools/linux-run/ci` shares them
+  (`tools/failed_tests.py`). The Swift tests run again by the same rules too, through `tools/run-swift-tests.py`. It takes the names of
   failed tests from Swift Testing's event stream, because `swift test --filter` does not match the names a run prints.
 
   `tools/linux-run/ci` ends a binary once no test in it has finished for 180 seconds, which is as long as one test may

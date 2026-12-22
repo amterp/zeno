@@ -3,11 +3,12 @@
 with docker and this checkout, and none of the toolchain that built them.
 
     tools/linux-run/ci [--shard INDEX/TOTAL] [--count-file PATH] [--failed-tests PATH]
-                       <target> <tarball>
+                       <target> [<tarball>]
 
 Each executable runs through tools/linux-run/run, as cargo runs it for
 ./dev --linux, with this checkout mounted where the build's checkout was: the
-tests find the daemon and its data by paths compiled into them. With --shard,
+tests find the daemon and its data by paths compiled into them. Without a
+tarball it runs the tests tools/linux-run/build-tests built here. With --shard,
 each executable's runnable tests (all listed tests minus --ignored) are sorted
 and partitioned deterministically by index % TOTAL == INDEX - 1. Fails if any
 test fails, if no runnable tests exist, or if a shard selects zero tests.
@@ -233,7 +234,8 @@ def main() -> int:
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
                         help="where the tests that failed are recorded, one JSON object a line")
     parser.add_argument("target", help="Rust target triple (e.g. x86_64-unknown-linux-musl)")
-    parser.add_argument("tarball", help="tar.gz produced by tools/linux-run/build-tests")
+    parser.add_argument("tarball", nargs="?",
+                        help="tar.gz produced by tools/linux-run/build-tests; without it, the tests it built here")
     arguments = parser.parse_args()
 
     try:
@@ -247,8 +249,8 @@ def main() -> int:
     root = here.parent.parent
     runner = here / "run"
 
-    tarball = Path(arguments.tarball)
-    subprocess.run(["tar", "-xzf", str(tarball), "-C", str(root)], check=True)
+    if arguments.tarball:
+        subprocess.run(["tar", "-xzf", arguments.tarball, "-C", str(root)], check=True)
 
     manifest_path = root / "target" / arguments.target / "linux-run-manifest"
     try:
