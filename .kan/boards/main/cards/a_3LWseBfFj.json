@@ -9,17 +9,26 @@
     "a_3LWsZq6h9",
     "a_3LWsbnlE9"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3LjiGIxHS",
+      "body": "Built and used: tools/qa ran 21 explorers on 2026-12-21, about 70 findings, more than a dozen fixed for 0.39.0. To check: tools/qa/ORCHESTRATOR.md is what an agent asked for a QA night follows.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797921564586
+    }
+  ],
   "created_at_millis": 1797890981512,
   "creator": "Alexander Terp",
   "description": "What an orchestrator needs to run QA agents: a command that starts a throwaway headless Zeno with a chosen config and stand-in agents that spend no tokens, and ends it with everything it started; charters giving each agent a different goal, persona and area; a finding format with steps, screenshot and run log; a second agent that reproduces a finding before it becomes a card; and how the run stops in time to fix what it found. Whether something merely looks odd goes to the owner as screenshots on one page unless he rules otherwise (asked 2026-12-21, unanswered).\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
   "id": "a_3LWseBfFj",
-  "position": "a5",
+  "position": "YuO",
   "provenance": "approved",
   "title": "A QA run: sandboxed Zenos, a persona per agent, and findings somebody else reproduced",
   "type": "feature",
-  "updated_at_millis": 1797896304363,
+  "updated_at_millis": 1797921564586,
   "history": [
-    {"field":"column","value":"in-progress","at":1797890981512}
+    {"field":"column","value":"in-progress","at":1797890981512},
+    {"field":"column","value":"review","at":1797921564399}
   ]
 }
