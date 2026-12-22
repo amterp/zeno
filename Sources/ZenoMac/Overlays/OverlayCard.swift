@@ -210,7 +210,7 @@ struct OverlayCardContent: View {
       }
       .buttonStyle(.plain)
       .foregroundStyle(look.dimText)
-      .focusable(model.entered)
+      .pressable(fromKeyboard: model.entered, action: actions.dismiss)
       .help("Dismiss")
       .accessibilityLabel("Dismiss")
     }
@@ -238,12 +238,29 @@ struct OverlayCardContent: View {
   @ViewBuilder private func buttonList(_ shown: [Zeno_OverlayCardButton]) -> some View {
     ForEach(shown, id: \.id) { button in
       Button(button.label) { actions.button(button.id) }
-        .focusable(model.entered)
+        .pressable(fromKeyboard: model.entered) { actions.button(button.id) }
     }
     if let host = model.hostAction {
       Button(host, action: actions.host)
-        .focusable(model.entered)
+        .pressable(fromKeyboard: model.entered, action: actions.host)
     }
+  }
+}
+
+extension View {
+  /// Lets the keyboard reach a button and press it with Space or Return. `focusable` gives the
+  /// focus to a view around the button, so the button itself never hears the key.
+  fileprivate func pressable(
+    fromKeyboard reachable: Bool, action: @escaping () -> Void
+  ) -> some View {
+    focusable(reachable)
+      .onKeyPress(keys: [.space, .return], phases: .down) { press in
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
+          return .ignored
+        }
+        action()
+        return .handled
+      }
   }
 }
 
