@@ -87,6 +87,10 @@ public struct Roster: Equatable {
     public let helpersOpen: Bool
     public let canvas: CanvasInfo?
     public let conversationBody: ConversationGroup?
+
+    /// Whether an agent can be running in it, which a canvas and a conversation have none of and
+    /// so have no state to show.
+    public var holdsAgent: Bool { canvas == nil && conversationBody == nil }
     public let floatingMinimized: Bool?
     public let color: String
     public let zoomSelected: Bool
@@ -791,7 +795,7 @@ public enum SidebarModel {
     func foldedPane(_ pane: Roster.Pane) -> FoldedPane {
       FoldedPane(
         key: pane.key, name: name(pane),
-        state: pane.conversationBody == nil ? (agents[pane.key] ?? "unknown").displayState : "")
+        state: pane.holdsAgent ? (agents[pane.key] ?? "unknown").displayState : "")
     }
     func appendHidden(_ pane: Roster.Pane, tab: String) {
       rows.append(
@@ -810,8 +814,11 @@ public enum SidebarModel {
       rows[rows.count - 1].helpers = helpers.map { helper, madeBy in
         let agent = agents[helper.pane.key] ?? "unknown"
         return HelperPill(
-          key: helper.pane.key, name: name(helper.pane), state: agent.displayState,
-          stateLine: stateLine(for: agent, now: now), timed: showsTime(of: agent),
+          key: helper.pane.key, name: name(helper.pane),
+          state: helper.pane.holdsAgent ? agent.displayState : "",
+          stateLine: secondLine(
+            of: helper.pane, title: pageTitles[helper.pane.key], agent: agent, now: now),
+          timed: helper.pane.holdsAgent && showsTime(of: agent),
           directory: helper.pane.directory, home: helper.pane.home,
           madeBy: madeBy)
       }
@@ -892,7 +899,9 @@ public enum SidebarModel {
     }
     let hiddenRows = roster.hiddenPanes.filter { $0.showInSidebar && $0.under.isEmpty }
     if !hiddenRows.isEmpty {
-      let states = hiddenRows.map { (agents[$0.key] ?? "unknown").displayState }
+      let states = hiddenRows.map {
+        $0.holdsAgent ? (agents[$0.key] ?? "unknown").displayState : ""
+      }
       let urgent = hiddenCollapsed ? mostUrgent(states) : nil
       rows.append(
         Row(
@@ -945,26 +954,40 @@ public enum SidebarModel {
     let group = pane.conversationBody
     // A URL canvas nobody gave a title is called what its page calls itself, which only the
     // window showing the page knows. The pane's header follows the same rule.
-    let titled =
-      pane.subtitle.isEmpty && pane.canvas?.kind == .url ? pageTitle ?? "" : pane.subtitle
+    let titled = title(of: pane, page: pageTitle)
     let caption = group.map { $0.group == pane.besideCallsign ? "" : $0.group }
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
       pane: pane.key, label: pane.label,
       subtitle: caption ?? subtitle(titled, agent: agent),
-      givenName: pane.givenName, state: group == nil ? agent.displayState : "",
-      agent: group == nil ? agent : nil, onScreen: onScreen,
+      givenName: pane.givenName, state: pane.holdsAgent ? agent.displayState : "",
+      agent: pane.holdsAgent ? agent : nil, onScreen: onScreen,
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
       directory: pane.directory, directoryName: directoryName(pane.directory, home: pane.home),
       home: pane.home,
-      tier: Tier(state: group == nil ? agent.displayState : ""),
-      stateLine: group == nil ? stateLine(for: agent, now: now) : "")
+      tier: Tier(state: pane.holdsAgent ? agent.displayState : ""),
+      stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now))
     row.title = titled
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
     return row
+  }
+
+  private static func title(of pane: Roster.Pane, page: String?) -> String {
+    pane.subtitle.isEmpty && pane.canvas?.kind == .url ? page ?? "" : pane.subtitle
+  }
+
+  /// What a pane's second line says before its directory: its agent's state, or that it is a
+  /// canvas and of what. A conversation's first line has already named it.
+  private static func secondLine(
+    of pane: Roster.Pane, title page: String?, agent: PaneAgent, now: Date
+  ) -> String {
+    if pane.holdsAgent { return stateLine(for: agent, now: now) }
+    guard pane.canvas != nil else { return "" }
+    let title = title(of: pane, page: page)
+    return title.isEmpty ? "Canvas" : "Canvas · \(title)"
   }
 
   /// Whether a row's second line shows a time, which is whether a minute passing can change it.
@@ -1118,7 +1141,8 @@ public enum SidebarModel {
   public static func summary(of row: Row) -> String? {
     if row.folded {
       // One line per pane, so a folded tab can be read by hovering it.
-      return row.foldedPanes.map { "\($0.name): \($0.state)" }.joined(separator: "\n")
+      return row.foldedPanes.map { $0.state.isEmpty ? $0.name : "\($0.name): \($0.state)" }
+        .joined(separator: "\n")
     }
     guard case .hidden(let panes, let tally, let collapsed) = row.kind, collapsed else {
       return nil

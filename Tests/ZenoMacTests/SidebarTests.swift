@@ -1902,6 +1902,32 @@ struct SidebarTests {
     #expect(row?.shownStateLine == nil)
   }
 
+  @Test("a canvas entry has no agent state, open or in a folded tab")
+  @MainActor func aCanvasHasNoState() {
+    let key = PaneKey(daemon: "local", pane: "p1")
+    let canvas = Roster.Pane(
+      key: key, label: "prism · Report", subtitle: "Report", onScreen: true, callsign: "prism",
+      canvas: CanvasInfo(revision: 1, kind: .markdown, title: "Report"))
+    let sidebar = SidebarView(
+      frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    sidebar.apply(roster: roster([canvas]), agents: [:])
+    _ = sidebar.drawnRows
+    let row = sidebar.rowView(at: 1)
+    #expect(row != nil)
+    #expect(row?.shownIcon == nil)
+    let lines = SidebarModel.rows(roster: roster([canvas]), agents: [:]).map(\.stateLine)
+    #expect(lines.contains("Canvas · Report"))
+
+    let folded = Roster(
+      tabs: [
+        Roster.Tab(
+          id: "t1", place: 1, label: "work", onScreen: false, folded: true, panes: [canvas])
+      ], machines: [], numbering: .panes)
+    let caption = SidebarModel.rows(roster: folded, agents: [:]).first
+    #expect(caption?.foldedPanes.map(\.state) == [""])
+    #expect(caption.flatMap(SidebarModel.summary) == "prism")
+  }
+
   /// Lets a test move the list's clock without waiting for it.
   private final class Clock {
     var now: Date
