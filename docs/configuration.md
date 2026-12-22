@@ -93,10 +93,10 @@ command_done_after_seconds = 5 # the default: a plain pane's command this long e
 ignore_commands = ["ssh-wrap"] # programs a plain pane never shows as its command; [] by default
 
 [keymap]
-split_right = "cmd+d"          # the default; Ghostty's, wherever Ghostty has one
-split_left = "cmd+opt+d"       # ships unbound, as it does in Ghostty
-zoom = "cmd+shift+return"
-close_pane = ""                # unbound - the action stays, the shortcut goes
+core.split_right = "cmd+d"     # the default; Ghostty's, wherever Ghostty has one
+core.split_left = "cmd+opt+d"  # ships unbound, as it does in Ghostty
+core.zoom = "cmd+shift+return"
+core.close_pane = ""           # unbound - the action stays, the shortcut goes
 
 [text]
 "shift+enter" = "\n"           # this chord sends these bytes, whatever the encoder would say

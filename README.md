@@ -127,8 +127,8 @@ option_as_alt = "left"         # so opt+t reaches an agent instead of typing †
 done = false                   # tell me about agents waiting on me, not ones that finished
 
 [keymap]
-split_right = "cmd+d"          # the default; Ghostty's, wherever Ghostty has one
-close_pane = ""                # unbound - the action stays, the shortcut goes
+core.split_right = "cmd+d"     # the default; Ghostty's, wherever Ghostty has one
+core.close_pane = ""           # unbound - the action stays, the shortcut goes
 
 [font]
 family = "Fira Code"

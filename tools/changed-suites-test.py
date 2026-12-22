@@ -89,7 +89,7 @@ def the_daemon_runs_everything_that_starts_one():
 
 def a_file_a_crate_names_runs_that_crate():
     expect(["docs/cli/msg.md"], exactly={"zeno-cli"})
-    expect(["docs/configuration.md"], exactly={"zeno-cli"})
+    expect(["docs/configuration.md"], exactly={"zeno-cli", "zeno-core"})
     expect(["docs/mip/0004-agent-messaging.md"], exactly={"zeno-msg"})
     expect(["extras/harnesses/claude/plugin/hooks/hooks.json"], swift=True,
            rust={"zeno-daemon", "zeno-cli", "zeno-detect", "zeno-adapters"})
@@ -199,7 +199,7 @@ def what_every_crate_is_built_with_runs_everything():
 
 
 def prose_runs_nothing_and_is_not_refused():
-    selection = chosen("docs/origin.md", ".kan/boards/main/cards/x.json", "README.md")
+    selection = chosen("docs/origin.md", ".kan/boards/main/cards/x.json", "docs/glossary.md")
     assert selection.suites() == {} and len(selection.no_suite) == 3, selection.suites()
     # Beside a file some suite reads, it changes nothing.
     expect(["docs/origin.md", "crates/zeno-cli/src/dial.rs"], rust={"zeno-cli"})

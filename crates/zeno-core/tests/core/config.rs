@@ -1052,6 +1052,38 @@ fn keymap_refusal(text: &str) -> String {
     }
 }
 
+/// A person starts from these. One line of `[keymap]` that Zeno refuses drops the whole table, so
+/// an example it refuses takes away the shortcuts of whoever copies it.
+#[test]
+fn every_example_in_the_documentation_applies() {
+    // Examples of other files, a theme among them, and one that includes files a test does not have.
+    let others = ["[[meta]]", "[meta]", "[[rules]]", "include = "];
+    let mut checked = 0;
+    for (name, text) in [
+        ("README.md", include_str!("../../../../README.md")),
+        ("docs/configuration.md", include_str!("../../../../docs/configuration.md")),
+    ] {
+        for example in
+            text.split("\n```toml\n").skip(1).filter_map(|rest| rest.split("\n```").next())
+        {
+            if others.iter().any(|other| example.starts_with(other)) {
+                continue;
+            }
+            let whole = if example.contains("\"devenv\"") && !example.contains("[[daemon]]") {
+                format!("{example}\n[[daemon]]\nid = \"devenv\"\nhost = \"devenv\"\n")
+            } else {
+                example.to_string()
+            };
+            let config = config::parse(&whole)
+                .unwrap_or_else(|refusal| panic!("{name}: {refusal}\n\n{example}"));
+            let refused = &config.refused_sections;
+            assert!(refused.is_empty(), "{name}: {refused:?}\n\n{example}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 10, "only {checked} examples were found");
+}
+
 /// Upgrading over a renamed action used to refuse the whole file, and every SSH machine in it
 /// with it: a window came up with its remote panes gone over one stale line.
 #[test]
