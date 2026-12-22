@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "dev-linux-hangs-and",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "next",
+  "created_at_millis": 1797915589213,
+  "creator": "Alexander Terp",
+  "description": "With `zeno.cache` on an external drive, `target/` is a link there and the Linux tier mounts it into its container. On 2026-12-21 Docker Desktop hung on that mount, with no message, and from then on started no container at all until it was restarted. macOS guards removable volumes, so Docker probably waits for a permission nobody sees. With `target/` and `.build/` as real directories on the internal disk the same tests start at once. A release runs this tier, so it would hang with nobody there.\n\nDone when the tier either does not mount the external drive, by copying the test binaries in, or notices within seconds that the container did not start and says why.",
+  "id": "a_3LhCoOlbh",
+  "position": "a6",
+  "provenance": "agent-approved",
+  "title": "./dev --linux hangs, and jams Docker, when the build cache is on an external drive",
+  "type": "bug",
+  "updated_at_millis": 1797915589213,
+  "history": [
+    {"field":"column","value":"next","at":1797915589213}
+  ]
+}
