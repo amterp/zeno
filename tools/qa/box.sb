@@ -9,6 +9,10 @@
   (subpath "/private/tmp") (subpath "/private/var/folders")
   (subpath "/private/var/log") (subpath "/Library/Logs") (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
 (allow file-read-metadata (path-ancestors (param "BOX")) (path-ancestors (param "TOOLS")) (path-ancestors (param "PYTHON")))
+; WebKit compiles the rules of a Markdown canvas through a file of this name here, whatever TMPDIR says.
+(allow file-read-metadata (literal (param "ACCOUNT_TEMP")) (path-ancestors (param "ACCOUNT_TEMP")))
+(allow file-read* file-write*
+  (regex (string-append "^" (regex-quote (param "ACCOUNT_TEMP")) "/SerializedNFA[A-Za-z0-9]*$")))
 (allow file-read* (subpath (param "TOOLS")) (subpath (param "PYTHON")))
 (allow file-read* file-write* (subpath (param "BOX")))
 ; The one name in the box that is run from outside it.

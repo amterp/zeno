@@ -21,7 +21,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from box import LIMITS, Box, BoxError, wait_for, why_not  # noqa: E402
+from box import ACCOUNT_TEMP, LIMITS, Box, BoxError, wait_for, why_not  # noqa: E402
 from processes import Machine  # noqa: E402
 
 # Long, for a Mac that is busy with other things. Nothing here waits this long on an idle one.
@@ -107,6 +107,7 @@ def own_terminal():
     assert os.read(ours, 5) == b"hello"
 ways = {
     "list": lambda path: os.listdir(path),
+    "see": lambda path: os.stat(path),
     "read": lambda path: open(path).read(),
     "write": lambda path: open(path, "a").close(),
     "replace": lambda path: (open(path + ".new", "w").close(), os.replace(path + ".new", path)),
@@ -261,6 +262,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             refused = [
                 ["list the home directory", "list", str(home)],
                 ["read a file outside", "read", str(outside / "secret")],
+                ["list the account's temporary directory", "list", str(ACCOUNT_TEMP)],
                 ["write a file outside", "write", str(outside / "secret")],
                 ["write to the tools", "write", str(HERE / "box.sb")],
                 ["read what its keeper is told", "read", str(box.told / "tried")],
@@ -292,6 +294,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             allowed = [
                 ["write in the box", "write", str(box.dir / "home/file")],
                 ["read the box", "read", str(box.dir / "programs.out")],
+                ["see the account's temporary directory", "see", str(ACCOUNT_TEMP)],
                 ["run a shell", "run", "/bin/zsh", "-c", "true"],
                 ["use this Mac's own ports", "serve localhost"],
                 ["open a terminal", "own terminal"],

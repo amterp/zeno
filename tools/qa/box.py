@@ -46,6 +46,10 @@ def boxes_dir():
     return BOXES
 
 
+CS_DARWIN_USER_TEMP_DIR = 65537  # From <unistd.h>.
+ACCOUNT_TEMP = Path(os.confstr(CS_DARWIN_USER_TEMP_DIR)).resolve()
+
+
 class Box:
     def __init__(self, name):
         # A name becomes a path that is deleted, so nothing else may be one.
@@ -89,6 +93,7 @@ class Box:
             "BOX": self.dir,
             "TOOLS": TOOLS,
             "PYTHON": Path(sys.base_prefix).resolve(),
+            "ACCOUNT_TEMP": ACCOUNT_TEMP,
             "REAL_HOME": Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(),
         }
         defined = [part for name, value in parameters.items() for part in ("-D", f"{name}={value}")]
