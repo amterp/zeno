@@ -311,7 +311,7 @@ func eventually(
   let deadline = ContinuousClock.now + within
   while true {
     // Other tests can hold the main actor past the deadline while the awaited thing happens, so
-    // the clock is read before asking, and the last ask comes after the deadline.
+    // the clock is read before asking, and only an ask made after the deadline can time out.
     let expired = ContinuousClock.now >= deadline
     if await ready() { return }
     if expired { break }

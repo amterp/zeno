@@ -44,12 +44,8 @@ struct LoopbackServerTests {
     }
   }
 
-  @Test func aWaitAsksOnceMoreAfterItsDeadline() async throws {
-    var asked = 0
-    try await eventually("the second ask", within: .milliseconds(1)) {
-      asked += 1
-      return asked == 2
-    }
+  @Test func aWaitAsksEvenAfterItsDeadline() async throws {
+    try await eventually("what already happened", within: .zero) { true }
   }
 
   private func connect(to port: UInt16) throws -> Int32 {
