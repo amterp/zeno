@@ -209,13 +209,13 @@ end)
             refused.collect::<Vec<_>>()
         );
     }
-    // kan a_2XJ1ie3Ep: a pane's permission prompts are charged to the helper bundle only when
-    // Launch Services started it (docs/observations/macos-26.4.1.md, section 8).
+    // kan a_2XJ1ie3Ep: a pane's permission prompts outlast the app only when Launch Services
+    // started its daemon (docs/observations/macos-26.4.1.md, section 8).
     assert_eq!(
         field(starting, "route").as_deref(),
         Some("launch_services"),
-        "the bundle's daemon was not started through Launch Services, so every pane's \
-         permission prompts are charged to Zeno and lapse when it quits: check `route` in \
+        "the bundle's daemon was not started through Launch Services, so it runs at whatever \
+         priority its caller was held to: check `route` in \
          crates/zeno-daemon-client/src/launch.rs"
     );
     assert_eq!(
@@ -237,14 +237,14 @@ end)
     expect_no_daemon_left(&scratch);
 }
 
-/// By the app's own name, not the link beside it that keeps older panes' access.
+/// By the app's own name, not the link beside it that keeps older panes' access; and to Zeno rather
+/// than the helper application the daemon was opened as, or Accessibility granted to Zeno would
+/// reach no pane.
 fn expect_charged_to_its_own_app(daemon_pid: Option<&str>) {
     let charged = daemon_pid.and_then(|pid| responsibility::charged_to(pid.parse().ok()?));
     assert!(
-        charged.as_ref().is_some_and(|app| {
-            app.ends_with("Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon")
-        }),
-        "macOS charges the bundle's panes to {charged:?} rather than to its helper application"
+        charged.as_ref().is_some_and(|app| { app.ends_with("Contents/MacOS/zeno-daemon-main") }),
+        "macOS charges the bundle's panes to {charged:?} rather than to Zeno"
     );
 }
 
@@ -1799,6 +1799,7 @@ fn warm(app: &Path) {
     let beside = app.parent().expect("an executable is in a directory");
     let helpers = [
         (beside.join("zeno-daemon"), Some("--version")),
+        // Which runs `zeno-daemon-main` as well.
         (beside.join("../Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"), Some("--version")),
         (beside.join("zeno-cli"), Some("--version")),
         // No arguments, which it answers with its usage.

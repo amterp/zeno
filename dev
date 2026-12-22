@@ -63,10 +63,15 @@ RELEASE_APP = "Zeno.app"
 // never stopped - so this is what makes one permission grant cover every pane across every
 // relaunch instead of lapsing when the app quits (docs/observations/macos-26.4.1.md).
 //
-// A name of its own rather than the app's, because both appear in System Settings under
+// A name of its own rather than the app's, because both can appear in System Settings under
 // Privacy and two rows reading "Zeno" are two rows nobody can tell apart when they want to
 // revoke one.
 DAEMON_BUNDLE = "ZenoDaemon.app"
+// The same daemon again, as an executable of Zeno's own, under the app's Contents. Started from
+// the helper, the daemon replaces itself with this one (crates/zeno-daemon/src/own_app.rs), and
+// macOS then judges its panes as Zeno: a person turns on Zeno and never Zeno Daemon
+// (docs/observations/macos-27.2.1.md). The path is MAIN in zeno-daemon-launch's responsibility.rs.
+DAEMON_MAIN = "MacOS/zeno-daemon-main"
 DAEMON_BUNDLE_ID = "dev.amterp.zeno.daemon"
 DAEMON_BUNDLE_NAME = "Zeno Daemon"
 ICNS = "packaging/Zeno.icns"
@@ -391,7 +396,7 @@ fn doctor_build_dirs():
 // daemons' records cannot give - the ones nothing wrote down, a test's included.
 fn doctor_zeno_daemons():
     print(bold("\nzeno daemons"))
-    stdout, stderr, code = quiet $`pgrep -a -x zeno-daemon` catch:
+    stdout, stderr, code = quiet $`pgrep -a -x 'zeno-daemon(-main)?'` catch:
         stdout = ""
     pids = stdout.trim().split_lines().filter(fn(pid) pid.trim() != "")
     if len(pids) == 0:
@@ -1146,6 +1151,7 @@ fn build_bundle():
 
     write_info_plist(contents)
     write_daemon_bundle(contents, swift_bin)
+    $`cp {swift_bin}/zeno-daemon {contents}/{DAEMON_MAIN}`
 
     // The app is the one binary here that loads a dylib of ours, libzeno: libghostty-vt is
     // linked statically into everything that uses it. Its compiled-in rpaths are relative to
@@ -1165,7 +1171,8 @@ fn build_bundle():
     // Run once, because a file being in place says nothing about whether it loads: a daemon
     // that cannot load what it links is present, signed and dead at launch, and a window
     // shows that only as panes that never render. It links nothing of this checkout's, so
-    // this is the bundle's own daemon starting, even on the machine that built it.
+    // this is the bundle's own daemon starting, even on the machine that built it. The helper's
+    // answer covers DAEMON_MAIN too: it runs that one and fails unless both are the same build.
     said = quiet $`{daemon} --version`.stdout.trim() catch:
         print_err(red("The bundled zeno-daemon does not start."))
         print_err("Impact: every pane in this bundle's window stays blank.")
@@ -1218,6 +1225,9 @@ fn check_bundle_is_whole(contents):
         // The daemon and what it gives every shell, where DaemonLocation.swift looks for them.
         // A bundle without the daemon opens a window in which no pane renders.
         daemon,
+        // Without this one the daemon serves as the helper, and Accessibility granted to Zeno
+        // reaches no pane.
+        "{contents}/{DAEMON_MAIN}",
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Resources/zeno-daemon-data/README.md",
         // What a remote install sends a Linux machine. Without them a devenv with no daemon
         // on it shows no panes, and says the app carries none.
@@ -1278,15 +1288,16 @@ fn check_bundle_is_whole(contents):
 // sounds like a costume and is the whole mechanism. macOS decides who to charge a pane's
 // protected request to when that pane is spawned: a spawned child inherits its spawner's
 // answer, and only a process Launch Services started is its own. Spawned, the daemon is charged
-// to Zeno until Zeno exits and then to nothing that can be named; opened, it is charged to
-// this bundle for as long as it lives, and every pane it ever makes with it.
+// to Zeno until Zeno exits and then to nothing that can be named; opened, it is its own, and can
+// make itself Zeno's for good by becoming DAEMON_MAIN.
 //
-// Kept stable across upgrades so the grants people give it stay attached to what they are
-// charged to.
+// Its identifier and its path stay the same across upgrades: the grants of a daemon that serves
+// from here, where macOS has no way to become DAEMON_MAIN, are attached to the first, and open
+// panes and older versions find the daemon by the second.
 //
 // The Info.plist below carries the same usage descriptions the app's does. macOS reads a
-// usage string from the *responsible* process's bundle, and once the daemon is opened rather
-// than spawned that is this one - a missing string is not a worse prompt but a kill.
+// usage string from the *responsible* process's bundle, which is this one for a daemon that
+// serves from here - a missing string is not a worse prompt but a kill.
 //
 // Its data sits in Resources rather than beside the executable, because a code signature
 // treats everything in MacOS/ as code; the app tells the daemon where it is.
@@ -1367,11 +1378,10 @@ fn write_info_plist(contents):
 // Why macOS is asking, in the one place a person ever sees it.
 //
 // macOS charges a protected request to the responsible process. For anything inside a pane
-// that is Zeno Daemon, the helper app running the daemon, in a bundle, and Zeno itself
-// for a daemon a SwiftPM build spawns - measured, and the whole table is in
-// docs/observations/macos-26.4.1.md. So the prompt names one of the two while the request
-// came from an agent, and the only place that can be explained is here. Left unset, the prompt says nothing at all about why, and a prompt
-// somebody cannot judge is a prompt they refuse.
+// that is Zeno, or Zeno Daemon for a daemon that serves from its helper app
+// (docs/observations/macos-27.2.1.md). So the prompt names one of the two while the request
+// came from an agent, and the only place that can be explained is here. Left unset, the prompt
+// says nothing at all about why, and a prompt somebody cannot judge is a prompt they refuse.
 //
 // One voice for all of them, and it names the pane rather than the app: Zeno is what macOS
 // charges but never what is asking, and a prompt reading as though the terminal itself wanted
@@ -1465,7 +1475,10 @@ fn sign_bundle(swift_bin, contents):
     //
     // The same entitlements as the app, and for the reason the file itself gives: a pane that
     // runs `osascript` needs the responsible process to hold the Apple events entitlement, and
-    // in a bundle the responsible process is this daemon rather than Zeno.
+    // in a bundle the responsible process is a daemon, DAEMON_MAIN or this one.
+    //
+    // DAEMON_MAIN has the app's identifier, which is what a grant to Zeno is matched against.
+    $`codesign -f -s {identity} -i {BUNDLE_ID} --options runtime --timestamp --entitlements {ENTITLEMENTS} {contents}/{DAEMON_MAIN}`
     daemon = "{contents}/Library/{DAEMON_BUNDLE}"
     $`codesign -f -s {identity} --options runtime --timestamp {daemon}/Contents/MacOS/zeno-daemon`
     $`codesign -f -s {identity} --options runtime --timestamp --entitlements {ENTITLEMENTS} {daemon}`
@@ -1481,6 +1494,7 @@ fn sign_ad_hoc(swift_bin):
     $`codesign -f -s - {contents}/Frameworks/libzeno.dylib`
     $`codesign -f -s - {contents}/MacOS/zeno-bridge`
     $`codesign -f -s - {contents}/MacOS/zeno-cli`
+    $`codesign -f -s - -i {BUNDLE_ID} {contents}/{DAEMON_MAIN}`
     // Inside out, for the reason the release path gives: a signature covers everything beneath
     // it, so the daemon's bundle has to be settled before the app's is taken.
     daemon = "{contents}/Library/{DAEMON_BUNDLE}"
