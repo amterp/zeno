@@ -78,9 +78,9 @@ class Box:
         defined = [part for name, value in parameters.items() for part in ("-D", f"{name}={value}")]
         return ["/usr/bin/sandbox-exec", "-f", str(TOOLS / "box.sb"), *defined, *map(str, command)]
 
-    def start(self, programs, owner_pid, for_s, limits=LIMITS):
+    def start(self, programs, owner_pid, for_s, limits=LIMITS, about=None):
         """Run `programs` in the box until `owner_pid` exits or `for_s` passes. Raises, with nothing
-        started, when the sandbox cannot be shown to hold."""
+        started, when the sandbox cannot be shown to hold. `about` is kept in the box's plan."""
         machine = Machine()
         owner = machine.process(owner_pid)
         if not owner or owner.uid != machine.uid:
@@ -95,6 +95,7 @@ class Box:
         os.close(reads)
         witnesses = [owner, *(machine.process(canary.pid) for canary in canaries)]
         (self.dir / "box.json").write_text(json.dumps({
+            **(about or {}),
             "owner": owner.fields(),
             "witnesses": [witness.fields() for witness in witnesses if witness],
             "limits": limits,

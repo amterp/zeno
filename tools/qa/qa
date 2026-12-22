@@ -10,7 +10,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import charters  # noqa: E402
+import findings  # noqa: E402
 import install  # noqa: E402
+import looks  # noqa: E402
+import screen  # noqa: E402
 from box import Box, BoxError, wait_for  # noqa: E402
 from processes import Machine  # noqa: E402
 
@@ -25,10 +29,22 @@ def duration_s(text):
 
 
 def start(args):
+    charter = charters.read(args.charter) if args.charter else None
+    config = args.config.read_text() if args.config else charter.config if charter else ""
+    agents = args.agents if args.agents is not None else charter.agents if charter else 0
+    box = open_box(args, config, agents, args.charter)
+    if charter:
+        print(f"read first: {charters.CHARTERS / 'rules.md'}")
+        print(f"and then: {charters.CHARTERS / args.charter}.md")
+    return box
+
+
+def open_box(args, config, agents, charter):
     box = Box.make(args.name or time.strftime("box-%H%M%S"))
-    config = args.config.read_text() if args.config else ""
+    about = {"run": args.run_name, "charter": charter, "agents": agents, "daemon_only": args.daemon_only,
+             "clipboard_changes": screen.clipboard_changes()}
     try:
-        box.start(install.install(box, config, args.daemon_only), args.owner, args.time)
+        box.start(install.install(box, config, args.daemon_only), args.owner, args.time, about=about)
     except BoxError:
         if not box.alive():
             box.remove()
@@ -39,13 +55,35 @@ def start(args):
         state = box.end()
         why = f"{escaped} ran outside the sandbox" if escaped else "its daemon did not start"
         raise BoxError(f"{why}. The box is {state}, and {box.dir} has its logs")
-    print(f"{box.name} is up until {time.strftime('%H:%M', time.localtime(box.plan()['ends_at_s']))}")
+    for number in range(agents):
+        install.start_agent(box, number, args.daemon_only)
+    print(f"{box.name} is up until {time.strftime('%H:%M', time.localtime(box.plan()['ends_at_s']))}, "
+          f"with {agents} stand-in agent{'' if agents == 1 else 's'}")
     print(f"drive it with: {box.dir}/zeno")
+    return box
 
 
 def unsandboxed(box):
     machine = Machine()
     return [found.name for found in box.alive() if not machine.sandboxed(found.pid)]
+
+
+def check(args):
+    """Whether anything in a box got out of its sandbox or onto the screen."""
+    box = Box(args.name)
+    if box.state() != "holding":
+        raise BoxError(f"{args.name} is not running: {box.state()}")
+    ours = {process.pid: process.name for process in box.alive()}
+    escaped = unsandboxed(box)
+    shown = sorted({ours[pid] for pid in screen.window_owners() if pid in ours})
+    front = ours.get(screen.front_app())
+    copied = screen.clipboard_changes() - box.plan()["clipboard_changes"]
+    print(f"{len(ours)} processes, {len(ours) - len(escaped)} of them sandboxed")
+    print(f"windows on the screen: {', '.join(shown) or 'none'}")
+    print(f"the front app is {front if front else 'not the box'}")
+    print(f"the clipboard changed {copied} times since the box started, counting whatever the person copied")
+    if escaped or shown or front:
+        raise BoxError(f"{args.name} reached the person's screen or left its sandbox. End it")
 
 
 def show(args):
@@ -88,27 +126,124 @@ def end(args):
         raise BoxError(f"could not end {', '.join(failed)}")
 
 
+def finding(args):
+    made, missing = findings.make(Box(args.box), args.title, args.kind, args.area, args.by)
+    print(f"{made.id}: now write {made.dir}/steps.md and {made.dir}/finding.md")
+    if missing:
+        print(f"the box had no {', '.join(missing)}")
+
+
+def show_findings(args):
+    found = findings.everything(args.run_name)
+    for one in found:
+        print(f"{one.id}  {one.outcome():22} {one.about['kind']:7} {one.about['area']:14} {one.about['title']}")
+    if not found:
+        print("no findings")
+
+
+def mark(args):
+    if (args.outcome in ("duplicate", "card")) != bool(args.of):
+        raise BoxError("say which with --of for a duplicate or a card, and only for those")
+    found = findings.find(args.finding)
+    found.about |= {"outcome": args.outcome, "of": args.of}
+    found.save()
+    print(f"{found.id}: {found.outcome()}")
+
+
+def similar(args):
+    ranked = findings.similar(findings.find(args.finding))
+    for likeness, name, title, state in ranked:
+        print(f"{likeness:.2f}  {name}  ({state})  {title}")
+    if not ranked:
+        print("nothing like it, among the findings or on the board")
+
+
+def reproduce(args):
+    found = findings.find(args.finding)
+    found.steps()  # Refuse before starting anything.
+    args.run_name = found.id.split("/")[0]
+    config = (found.dir / "config.toml").read_text()
+    box = open_box(args, config, found.about["agents"], found.about["charter"])
+    print(f"give a second agent this and nothing else: {findings.reproduction(found, box)}")
+
+
+def show_looks(args):
+    run = args.run_name or findings.tonight()
+    found = [one for one in findings.everything(run) if one.about["kind"] == "looks" and one.about["outcome"] in ("new", "reproduced")]
+    if not found:
+        raise BoxError(f"no finding of {run} is about looks")
+    page = findings.KEPT / run / "looks.html"
+    page.write_text(looks.page(run, found))
+    print(page)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="qa", description=__doc__)
     verbs = parser.add_subparsers(required=True, metavar="VERB")
 
+    def box_options(verb):
+        verb.add_argument("--owner", type=int, required=True, metavar="PID", help="end the box when this process exits")
+        verb.add_argument("--for", dest="time", type=duration_s, default="2h", metavar="TIME",
+                          help="end the box after this long, such as 90s, 20m or 2h (default: 2h)")
+        verb.add_argument("--daemon-only", action="store_true", help="start its daemon without the app")
+
+    def run_option(verb, default, what):
+        verb.add_argument("--run", dest="run_name", default=default, metavar="NAME", help=what)
+
     verb = verbs.add_parser("start", help="start a Zeno in a box of its own")
     verb.add_argument("name", nargs="?", help="what to call the box (default: the time)")
-    verb.add_argument("--owner", type=int, required=True, metavar="PID", help="end the box when this process exits")
-    verb.add_argument("--for", dest="time", type=duration_s, default="2h", metavar="TIME",
-                      help="end the box after this long, such as 90s, 20m or 2h (default: 2h)")
-    verb.add_argument("--config", type=Path, metavar="FILE", help="a config.toml for it (default: an empty one)")
-    verb.add_argument("--daemon-only", action="store_true", help="start its daemon without the app")
+    box_options(verb)
+    verb.add_argument("--charter", metavar="NAME", help=f"start as a charter says: {', '.join(charters.names())}")
+    verb.add_argument("--config", type=Path, metavar="FILE", help="a config.toml for it (default: the charter's)")
+    verb.add_argument("--agents", type=int, metavar="N", help="stand-in agents to start in it (default: the charter's)")
+    run_option(verb, findings.tonight(), "the run its findings belong to (default: tonight's date)")
     verb.set_defaults(run=start)
 
     verb = verbs.add_parser("list", help="list the boxes, and what any of them has left running")
     verb.set_defaults(run=show)
+
+    verb = verbs.add_parser("check", help="say whether a box got out of its sandbox or onto the screen")
+    verb.add_argument("name", metavar="NAME")
+    verb.set_defaults(run=check)
 
     verb = verbs.add_parser("end", help="end boxes, with everything that runs in them")
     verb.add_argument("names", nargs="*", metavar="NAME")
     verb.add_argument("--all", action="store_true")
     verb.add_argument("--keep", action="store_true", help="leave their files")
     verb.set_defaults(run=end)
+
+    verb = verbs.add_parser("finding", help="keep a finding, with what the box can show of it")
+    verb.add_argument("box", metavar="BOX")
+    verb.add_argument("--title", required=True)
+    verb.add_argument("--kind", required=True, choices=findings.KINDS,
+                      help="broken, or it works and looks wrong")
+    verb.add_argument("--area", required=True, help="the part of Zeno, in a word or two")
+    verb.add_argument("--by", default="", metavar="NAME", help="who found it")
+    verb.set_defaults(run=finding)
+
+    verb = verbs.add_parser("findings", help="list what was found, and what became of it")
+    run_option(verb, None, "one run's (default: every run's)")
+    verb.set_defaults(run=show_findings)
+
+    verb = verbs.add_parser("similar", help="list earlier findings and cards that may be the same thing")
+    verb.add_argument("finding")
+    verb.set_defaults(run=similar)
+
+    verb = verbs.add_parser("reproduce", help="start a fresh box and write a brief that holds a finding's steps alone")
+    verb.add_argument("finding")
+    verb.add_argument("name", nargs="?", help="what to call the box (default: the time)")
+    box_options(verb)
+    verb.set_defaults(run=reproduce)
+
+    verb = verbs.add_parser("mark", help="say what became of a finding")
+    verb.add_argument("finding")
+    verb.add_argument("outcome", choices=findings.OUTCOMES[1:])
+    verb.add_argument("--of", metavar="ID", help="the finding it duplicates, or its card")
+    verb.set_defaults(run=mark)
+
+    verb = verbs.add_parser("looks", help="write one page of what works and looks wrong, for the owner to rule on")
+    run_option(verb, None, "the run (default: tonight's)")
+    verb.set_defaults(run=show_looks)
 
     args = parser.parse_args()
     try:

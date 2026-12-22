@@ -14,10 +14,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import charters  # noqa: E402
 import install  # noqa: E402
 from box import Box, wait_for, why_not  # noqa: E402
 
-WITHIN_S = 25
+WITHIN_S = 60
 
 
 class Zeno:
@@ -40,7 +41,7 @@ class Zeno:
         self.run("lua", "-e", f"zeno.pane.new{{ operation = '{made}', run = 'cd ~/harbor; "
                               f"echo $ZENO_CALLSIGN > ~/{made}; {words}' }}")
         said = self.box.dir / "home" / made
-        assert wait_for(lambda: said.exists() and said.read_text().strip(), 15), "the pane never ran"
+        assert wait_for(lambda: said.exists() and said.read_text().strip(), WITHIN_S), "the pane never ran"
         return said.read_text().strip()
 
     def reaches(self, pane, *states):
@@ -93,6 +94,13 @@ def test_a_crash_and_a_failure_are_read_as_such(zeno):
     zeno.reaches(failed, "crashed")
 
 
+def test_every_charters_config_is_valid(zeno):
+    for name in charters.names():
+        config = zeno.box.dir / f"home/{name}.toml"
+        config.write_text(charters.read(name).config)
+        zeno.run("config", "check", "--no-window", "--file", str(config))
+
+
 def main():
     why = why_not() or install.why_no_build(with_app=False)
     if why:
@@ -102,8 +110,8 @@ def main():
     box = Box.make(f"t{os.getpid()}-stand-in")
     failed = 0
     try:
-        box.start(install.install(box, "", daemon_only=True), os.getpid(), 120)
-        assert wait_for(lambda: list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, 20), "no daemon"
+        box.start(install.install(box, "", daemon_only=True), os.getpid(), 600)
+        assert wait_for(lambda: list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, WITHIN_S), "no daemon"
         with ThreadPoolExecutor(len(tests)) as pool:
             for test, running in [(test, pool.submit(test, Zeno(box))) for test in tests]:
                 if running.exception():

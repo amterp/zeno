@@ -18,6 +18,7 @@ APP = REPO / ".build/debug"
 # What a Zeno needs beside it, by the name it looks for.
 HELPERS = {"zeno-cli": CARGO / "zeno", "zeno-bridge": CARGO / "zeno-bridge", "zeno-daemon": CARGO / "zeno-daemon"}
 DIRECTORIES = {"zeno-daemon-data": REPO / "deps/zeno-daemon-data", "extras": REPO / "extras"}
+AGENTS_A_TAB = 4
 
 ZSHRC = """\
 PROMPT='%1~ %# '
@@ -104,6 +105,20 @@ def install(box, config, daemon_only):
     (box.dir / "bin/stand-in").symlink_to("../zeno-home/harnesses/stand-in/stand-in")
     write_cli(box)
     return [[build / "zeno-daemon"]] if daemon_only else [[build / "zeno", "--headless"]]
+
+
+def start_agent(box, number, daemon_only):
+    """Start a stand-in in a pane of its own."""
+    run = "cd ~/harbor; stand-in"
+    if daemon_only:  # `pane new` and `tab new` ask the app, and there is none.
+        command = ["lua", "-e", f"zeno.pane.new{{ operation = 'agent-{number}', run = '{run}' }}"]
+    elif number % AGENTS_A_TAB == 0:
+        command = ["tab", "new", "--run", run]
+    else:
+        command = ["pane", "new", "--down" if number % 2 == 0 else "--right", "--run", run]
+    ran = subprocess.run([box.dir / "zeno", *command], capture_output=True, text=True, timeout=30)
+    if ran.returncode != 0:
+        raise BoxError(f"a stand-in did not start: {(ran.stdout + ran.stderr).strip()}")
 
 
 def write_cli(box):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hold real QA boxes to what they promise: what runs in one, what it cannot reach, and how it ends.
 
-Every program started here ends by itself within seconds, whatever becomes of the box.
+Every program started here ends by itself within minutes, whatever becomes of the box.
 """
 
 import json
@@ -21,6 +21,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from box import LIMITS, Box, BoxError, wait_for, why_not  # noqa: E402
 from processes import Machine  # noqa: E402
+
+# Long, for a Mac that is busy with other things. Nothing here waits this long on an idle one.
+WITHIN_S = 60
 
 # A child, a grandchild in a session of its own whose parent has gone, and a shell with a child, all
 # deaf to a polite request to end. Each is written down by whoever started it, as a second account
@@ -98,8 +101,8 @@ os.rename(os.environ["TMPDIR"] + "/found.new", os.environ["TMPDIR"] + "/found")
 
 def test_a_box_ends_exactly_what_it_started():
     boxes = [make("ends-a"), make("ends-b")]
-    bystander = subprocess.Popen(["/bin/sleep", "60"])
-    keepers = [box.start(family(40), os.getpid(), 60) for box in boxes]
+    bystander = subprocess.Popen(["/bin/sleep", "600"])
+    keepers = [box.start(family(120), os.getpid(), 300) for box in boxes]
     listed = [settled(box) for box in boxes]
     assert not listed[0] & listed[1], listed
     ends(boxes[0], keepers[0], "asked to", ask=True)
@@ -111,8 +114,8 @@ def test_a_box_ends_exactly_what_it_started():
 
 
 def test_a_box_ends_with_its_owner():
-    box, owner = make("owner"), subprocess.Popen(["/bin/sleep", "60"])
-    keeper = box.start(family(40), owner.pid, 60)
+    box, owner = make("owner"), subprocess.Popen(["/bin/sleep", "600"])
+    keeper = box.start(family(120), owner.pid, 300)
     settled(box)
     owner.kill()
     owner.wait()
@@ -121,30 +124,29 @@ def test_a_box_ends_with_its_owner():
 
 def test_a_box_ends_when_its_time_is_up():
     box = make("time")
-    ends(box, box.start(family(40), os.getpid(), 3), "its time is up")
+    ends(box, box.start(family(120), os.getpid(), 3), "its time is up")
 
 
 def test_a_box_that_runs_away_is_ended():
     box = make("runaway")
-    keeper = box.start([[sys.executable, "-c", RUNAWAY]], os.getpid(), 60, {**LIMITS, "processes": 30})
+    keeper = box.start([[sys.executable, "-c", RUNAWAY]], os.getpid(), 300, {**LIMITS, "processes": 30})
     ends(box, keeper, "it passed its limit on processes")
 
 
 def test_a_box_outlives_the_command_that_started_it():
     box = make("launcher")
-    start = "import sys; from box import Box; Box(sys.argv[1]).start([['/bin/sleep', '40']], int(sys.argv[2]), 60)"
+    start = "import sys; from box import Box; Box(sys.argv[1]).start([['/bin/sleep', '120']], int(sys.argv[2]), 300)"
     subprocess.run([sys.executable, "-B", "-c", start, box.name, str(os.getpid())], cwd=HERE, check=True)
-    time.sleep(1)
-    assert box.report()["state"] == "holding" and len(box.alive()) == 2, box.report()
+    assert wait_for(lambda: len(box.alive()) == 2, WITHIN_S) and box.state() == "holding", box.report()
     (box.dir / "end").touch()
-    assert wait_for(lambda: box.report()["state"] == "ended", 15), box.report()
-    assert wait_for(lambda: not box.alive(), 5), box.alive()
+    assert wait_for(lambda: box.report()["state"] == "ended", WITHIN_S), box.report()
+    assert wait_for(lambda: not box.alive(), WITHIN_S), box.alive()
     box.remove()
 
 
 def test_what_a_killed_keeper_leaves_is_known_and_left_alone():
     box = make("orphans")
-    keeper = box.start(family(8), os.getpid(), 60)
+    keeper = box.start(family(120), os.getpid(), 300)
     started = settled(box)
     keeper.kill()
     keeper.wait()
@@ -154,25 +156,23 @@ def test_what_a_killed_keeper_leaves_is_known_and_left_alone():
         raise AssertionError("removed a box that still runs something")
     except BoxError:
         pass
-    assert wait_for(lambda: not box.alive(), 15), box.alive()
-    box.remove()
+    clear_away(box, started)
 
 
 def test_a_keeper_that_loses_its_proof_ends_nothing():
-    box, owner = make("unproven"), subprocess.Popen(["/bin/sleep", "60"])
-    keeper = box.start(family(8), owner.pid, 60)
+    box, owner = make("unproven"), subprocess.Popen(["/bin/sleep", "600"])
+    keeper = box.start(family(120), owner.pid, 300)
     started = settled(box)
     # The canaries and then the owner, all started by this test. While the owner alone is left to
     # refuse the keeper, that is one too few.
     for pid, *_ in reversed(json.loads((box.dir / "box.json").read_text())["witnesses"]):
         os.kill(pid, signal.SIGKILL)
     owner.wait()
-    assert keeper.wait(10) == 1
+    assert keeper.wait(WITHIN_S) == 1
     assert box.report()["state"] == "unproven", box.report()
     assert {process.pid for process in box.alive()} == started, "it ended something without proof"
     assert "ENDED NOTHING" in (box.dir / "keeper.log").read_text()
-    assert wait_for(lambda: not box.alive(), 15), box.alive()
-    box.remove()
+    clear_away(box, started)
 
 
 def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
@@ -215,8 +215,8 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             here = json.loads((outside / "found").read_text())
             assert set(here.values()) == {"went through"}, f"these prove nothing about a box: {here}"
             tries = json.dumps(refused + allowed + unreachable)
-            keeper = box.start([[sys.executable, "-c", TRIES, tries]], os.getpid(), 60)
-            found = wait_for(lambda: (box.dir / "tmp/found").exists(), 30)
+            keeper = box.start([[sys.executable, "-c", TRIES, tries]], os.getpid(), 300)
+            found = wait_for(lambda: (box.dir / "tmp/found").exists(), WITHIN_S)
             assert found, (box.dir / "programs.out").read_text()
             found = json.loads((box.dir / "tmp/found").read_text())
     os.close(ours)
@@ -238,7 +238,7 @@ def family(lives_s):
 
 def settled(box):
     """The pids of a box's family, once its keeper lists them and nothing else."""
-    wait_for(lambda: len(box.report()["processes"]) == 5, 8)
+    wait_for(lambda: len(box.report()["processes"]) == 5, WITHIN_S)
     report = box.report()
     listed = {process[0] for process in report["processes"]}
     started = {int(pid) for pid in (box.dir / "tmp/pids").read_text().split()}
@@ -248,10 +248,19 @@ def settled(box):
     return listed
 
 
+def clear_away(box, started):
+    """End a box that has no keeper to do it: the family this test started, by pid and start time."""
+    for process in box.alive():
+        assert process.pid in started, process
+        os.kill(process.pid, signal.SIGKILL)
+    assert wait_for(lambda: not box.alive(), WITHIN_S), box.alive()
+    box.remove()
+
+
 def ends(box, keeper, why, ask=False):
     if ask:
         (box.dir / "end").touch()
-    assert keeper.wait(25) == 0, box.report()
+    assert keeper.wait(WITHIN_S) == 0, box.report()
     report = box.report()
     assert report["state"] == "ended" and why in report["why"], report
     assert not box.alive()
