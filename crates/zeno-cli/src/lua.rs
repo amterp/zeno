@@ -159,7 +159,9 @@ fn ran(
 ) -> Result<(), Trouble> {
     // The pane this runs in is the script's own only on the daemon that holds it.
     let on_own_daemon = match route {
-        Route::Direct(_) => task.daemon.is_none(),
+        Route::Direct(target) => {
+            task.daemon.is_none() && target.may_hold_caller(asked.socket, asked.environment)
+        }
         Route::Window { daemon, own_daemon } => daemon == own_daemon,
     };
     let own = if on_own_daemon { own_pane(asked) } else { None };
@@ -277,24 +279,38 @@ fn spoken(time_ms: u64) -> String {
 
 /// What ends the watcher, from what was typed and where: the pane it runs in unless detached,
 /// the pane named, a time, or nothing when that was asked for outright.
-fn lifetime(watch: &LuaWatch, asked: &Asked) -> Result<(Option<String>, Option<u64>), Trouble> {
-    let own = own_pane(asked);
+fn lifetime(
+    route: &Route,
+    watch: &LuaWatch,
+    asked: &Asked,
+) -> Result<(Option<String>, Option<u64>), Trouble> {
+    let elsewhere = match route {
+        Route::Direct(target) => !target.may_hold_caller(asked.socket, asked.environment),
+        Route::Window { .. } => false,
+    };
+    let own = own_pane(asked).filter(|_| !elsewhere);
     let owner_pane = match &watch.until_pane_closed {
         Some(Some(pane)) => Some(pane.clone()),
         Some(None) => Some(own.ok_or_else(|| {
-            Trouble::Refused(
+            Trouble::Refused(format!(
                 "--until-pane-closed with no pane means the pane this runs in, and this is not \
-                 running in one. Name the pane: --until-pane-closed <pane>."
-                    .to_string(),
-            )
+                 running in one{}. Name the pane: --until-pane-closed <pane>.",
+                if elsewhere { " of that Zeno's" } else { "" }
+            ))
         })?),
         None if watch.detached => None,
         None => own,
     };
     if owner_pane.is_none() && watch.ttl_ms.is_none() && !watch.no_ttl {
-        let why = if watch.detached { "--detached" } else { "outside any pane" };
+        let why = if watch.detached {
+            "with --detached"
+        } else if elsewhere {
+            "from outside that Zeno's panes"
+        } else {
+            "outside any pane"
+        };
         return Err(Trouble::Refused(format!(
-            "a watcher started with {why} is tied to no pane, so it needs to be told how long \
+            "a watcher started {why} is tied to no pane, so it needs to be told how long \
              to run. Add --ttl <time> (as --ttl 4h), --until-pane-closed <pane>, or --no-ttl to \
              keep it until `zeno plugin stop` names it."
         )));
@@ -336,7 +352,7 @@ fn watched(
     asked: &Asked,
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
-    let (owner_pane, ttl_ms) = lifetime(watch, asked)?;
+    let (owner_pane, ttl_ms) = lifetime(route, watch, asked)?;
     let name = watch.name.clone().unwrap_or_else(minted);
     let loaded = match route {
         Route::Direct(target) => watched_at(
@@ -436,20 +452,19 @@ mod tests {
         }
     }
 
+    fn ends(watch: &LuaWatch, asked: &Asked) -> Result<(Option<String>, Option<u64>), Trouble> {
+        let own = Route::Direct(Target::direct("this machine".into(), "/tmp/own.sock".into()));
+        lifetime(&own, watch, asked)
+    }
+
     #[test]
     fn a_watcher_in_a_pane_is_tied_to_it_and_given_no_time() {
         let in_pane = BTreeMap::from([(environment::PANE_NAME.to_string(), "p1".to_string())]);
-        assert_eq!(lifetime(&watch(), &asked(&in_pane)).ok(), Some((Some("p1".to_string()), None)));
+        assert_eq!(ends(&watch(), &asked(&in_pane)).ok(), Some((Some("p1".to_string()), None)));
         let other = LuaWatch { until_pane_closed: Some(Some("otter".into())), ..watch() };
-        assert_eq!(
-            lifetime(&other, &asked(&in_pane)).ok(),
-            Some((Some("otter".to_string()), None))
-        );
+        assert_eq!(ends(&other, &asked(&in_pane)).ok(), Some((Some("otter".to_string()), None)));
         let timed = LuaWatch { ttl_ms: Some(1000), ..watch() };
-        assert_eq!(
-            lifetime(&timed, &asked(&in_pane)).ok(),
-            Some((Some("p1".to_string()), Some(1000)))
-        );
+        assert_eq!(ends(&timed, &asked(&in_pane)).ok(), Some((Some("p1".to_string()), Some(1000))));
     }
 
     #[test]
@@ -458,17 +473,17 @@ mod tests {
         let in_pane = BTreeMap::from([(environment::PANE_NAME.to_string(), "p1".to_string())]);
         let detached = LuaWatch { detached: true, ..watch() };
         for (watch, environment) in [(watch(), &nowhere), (detached.clone(), &in_pane)] {
-            let Err(Trouble::Refused(why)) = lifetime(&watch, &asked(environment)) else {
+            let Err(Trouble::Refused(why)) = ends(&watch, &asked(environment)) else {
                 panic!("a watcher with no end was accepted");
             };
             assert!(why.contains("--ttl") && why.contains("--no-ttl"), "{why}");
         }
         let kept = LuaWatch { no_ttl: true, ..detached.clone() };
-        assert_eq!(lifetime(&kept, &asked(&in_pane)).ok(), Some((None, None)));
+        assert_eq!(ends(&kept, &asked(&in_pane)).ok(), Some((None, None)));
         let timed = LuaWatch { ttl_ms: Some(5), ..detached };
-        assert_eq!(lifetime(&timed, &asked(&nowhere)).ok(), Some((None, Some(5))));
+        assert_eq!(ends(&timed, &asked(&nowhere)).ok(), Some((None, Some(5))));
         let own = LuaWatch { until_pane_closed: Some(None), ..watch() };
-        assert!(lifetime(&own, &asked(&nowhere)).is_err());
+        assert!(ends(&own, &asked(&nowhere)).is_err());
     }
 
     #[test]

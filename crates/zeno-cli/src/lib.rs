@@ -381,7 +381,13 @@ fn run_command<W: Write>(
             );
         }
         args::Asking::Survey { closed } => {
-            let answers = dial::survey(environment, &read_window());
+            let answers = match named {
+                Some(socket) => match dial::ask(&read_window(), Some(&socket), environment) {
+                    Ok(answer) => vec![(socket, Ok(answer))],
+                    Err(trouble) => return report(&trouble, json, errors),
+                },
+                None => dial::survey(environment, &read_window()),
+            };
             let here = environment.get(environment::WINDOW_SOCKET).filter(|path| !path.is_empty());
             let text = render::windows(&answers, here.map(String::as_str), closed, json);
             let _ = writeln!(out, "{}", text.trim_end());

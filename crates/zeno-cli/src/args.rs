@@ -3110,6 +3110,11 @@ impl Asking {
     pub(crate) fn chosen_without_a_window(&self) -> Option<(&'static str, &'static str)> {
         let command = match self {
             Asking::Package(_) => return Some(("`zeno pkg`", "ZENO_HOME")),
+            Asking::ListThemes => return Some(("`zeno theme list`", "ZENO_HOME")),
+            Asking::CheckConfig(_) => return Some(("`zeno config check`", "ZENO_HOME")),
+            Asking::CheckManifest(_) => return Some(("`zeno harness check`", "ZENO_HOME")),
+            Asking::Install { .. } => return Some(("`zeno harness install`", "ZENO_HOME")),
+            Asking::RefreshAdapter { .. } => return Some(("`zeno harness refresh`", "ZENO_HOME")),
             Asking::Ui(_) => "`zeno ui`",
             Asking::Plugin(PluginTask::Check(_) | PluginTask::Test { .. })
             | Asking::Telemetry(TelemetryTask::Sync) => return None,

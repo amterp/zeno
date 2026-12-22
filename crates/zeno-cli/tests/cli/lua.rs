@@ -206,6 +206,82 @@ fn window_with_a_far_pane(root: &std::path::Path) -> std::path::PathBuf {
     app
 }
 
+/// An app attached to one daemon on its own machine, which it calls `workstation`.
+fn app_of(daemon: &Daemon) -> std::path::PathBuf {
+    use prost::Message;
+    use zeno_proto::{Machine, Response, Window, frame, response};
+
+    let app = daemon.root().join("app.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
+    let window = Window {
+        name: "window-1".to_string(),
+        install: zeno_daemon_proto::install::INSTALL.to_string(),
+        daemons: vec![Machine {
+            daemon_id: "workstation".to_string(),
+            socket: daemon.socket_path().to_string_lossy().into_owned(),
+            ..Machine::default()
+        }],
+        ..Window::default()
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let _ = frame::read_frame(&mut stream, frame::LARGEST_MESSAGE);
+            let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
+            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
+        }
+    });
+    app
+}
+
+/// A pane of one Zeno asking another, named with `--socket`: its pane means nothing there, and
+/// what it leaves there acts on that Zeno.
+#[test]
+fn another_zeno_named_by_its_socket_is_not_told_of_this_pane() {
+    let (here, there) = (daemon(), daemon());
+    make(&mut here.connect(), create("mine", in_new_tab("t")));
+    make(&mut there.connect(), create("theirs", in_new_tab("t")));
+    let app = app_of(&there);
+    let ask = |arguments: &[&str]| {
+        let named = [&["--socket", app.to_str().unwrap()], arguments].concat();
+        cli(&here, Some("mine"), &named).env("ZENO_SOCKET", "/tmp/not-this-one").output().unwrap()
+    };
+
+    let read = "return { pane = (...).pane or 'none', only = zeno.panes()[1].pane }";
+    let heard: Value = serde_json::from_str(&ok(&ask(&["lua", "-e", read]))).unwrap();
+    assert_eq!(heard, serde_json::json!({ "pane": "none", "only": "theirs" }));
+
+    let watch = ["lua", "--watch", "--name", "w", "-e", "zeno.on('x', print)"];
+    let untied = ask(&watch);
+    assert_eq!(untied.status.code(), Some(1), "{}", said(&untied));
+    assert!(complained(&untied).contains("outside that Zeno's panes"), "{}", complained(&untied));
+
+    ok(&ask(&[
+        "schedule",
+        "add",
+        "--in",
+        "3h",
+        "--id",
+        "later",
+        "--",
+        "sh",
+        "-c",
+        "echo $ZENO_SOCKET >&2; exit 1",
+    ]));
+    ok(&ask(&["schedule", "run", "later"]));
+    let ran = zeno_harness::until_some("the run to end", || {
+        let shown = ok(&ask(&["schedule", "show", "later", "--json"]));
+        let shown: Value = serde_json::from_str(&shown).unwrap();
+        (!shown["last_run"].is_null()).then_some(shown)
+    });
+    assert_eq!(ran["last_run"]["stderr_tail"], format!("{}\n", app.display()));
+
+    // The app the pane is in, named outright, still knows the pane.
+    let own = app_of(&here);
+    let own = ["--socket", own.to_str().unwrap(), "lua", "-e", "return (...).pane"];
+    assert_eq!(ok(&zeno(&here, Some("mine"), &own)), "mine");
+}
+
 #[test]
 fn a_pane_on_an_ssh_machine_reaches_the_workstations_daemon_through_the_window() {
     let daemon = daemon();

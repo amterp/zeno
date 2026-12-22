@@ -171,6 +171,9 @@ fn a_command_no_window_carries_out_refuses_a_socket() {
         &["harness", "list"],
         &["telemetry", "summary"],
         &["lua", "--here", "-e", "return 1"],
+        &["theme", "list"],
+        &["config", "check"],
+        &["harness", "refresh", "--all"],
     ] {
         let argv = [&["--socket", "/tmp/zeno-cli/other.sock"], argv].concat();
         let (code, _, errors) = run_in(&argv, &environment);
@@ -184,6 +187,32 @@ fn a_command_no_window_carries_out_refuses_a_socket() {
         assert_ne!(code, 0, "{argv:?}");
         assert!(errors.contains("--socket said to look"), "{argv:?}: {errors}");
     }
+}
+
+#[test]
+fn a_list_of_windows_is_the_named_app_s_alone() {
+    let person = Scratch::new("ask-list-beside");
+    let _theirs = App::answering(person.home(), 514, "window-1", "window-2");
+    let other = Scratch::new("ask-list");
+    let _named = App::answering(other.home(), 515, "window-8", "window-9");
+    let environment = in_a_pane_of(&person, 514);
+    let socket = other.home().join("state/command-515.sock").to_string_lossy().into_owned();
+
+    let (code, out, errors) =
+        run_in(&["--socket", &socket, "--json", "window", "list"], &environment);
+    assert_eq!(code, 0, "{errors}");
+    let listed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let windows = listed["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 1, "{out}");
+    assert_eq!(
+        (&windows[0]["window"], &windows[0]["socket"]),
+        (&"window-8".into(), &socket.into())
+    );
+
+    let gone = ["--socket", "/tmp/zeno-cli/other.sock", "window", "list", "--closed"];
+    let (code, _, errors) = run_in(&gone, &environment);
+    assert_ne!(code, 0);
+    assert!(errors.contains("--socket said to look"), "{errors}");
 }
 
 fn in_a_pane_of(scratch: &Scratch, pid: u32) -> BTreeMap<String, String> {

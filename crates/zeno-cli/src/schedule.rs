@@ -121,11 +121,11 @@ fn add(task: &ScheduleTask, asked: &Asked, errors: &mut impl Write) -> Result<St
         (None, here) if daemon.near => here.map(Path::to_path_buf),
         (None, _) => None,
     };
-    let window_socket = asked
-        .environment
-        .get(environment::WINDOW_SOCKET)
-        .filter(|socket| daemon.near && !socket.is_empty())
-        .cloned();
+    let window_socket = match asked.socket {
+        Some(named) => std::path::absolute(named).ok().map(|at| at.to_string_lossy().into_owned()),
+        None => asked.environment.get(environment::WINDOW_SOCKET).cloned(),
+    }
+    .filter(|socket| daemon.near && !socket.is_empty());
     let add = schedule_request::Ask::Add(schedule_request::Add {
         when: Some(when),
         catch_up_ms: *catch_up_ms,

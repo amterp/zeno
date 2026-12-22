@@ -152,6 +152,17 @@ impl Target {
         Self { machine, socket, relay: None }
     }
 
+    /// Whether the pane this runs in can be this daemon's. An app named with `--socket` may be
+    /// another Zeno, whose daemon has no such pane.
+    pub(crate) fn may_hold_caller(
+        &self,
+        named: Option<&str>,
+        environment: &BTreeMap<String, String>,
+    ) -> bool {
+        named.is_none()
+            || environment.get(daemon::SOCKET).is_some_and(|own| Path::new(own) == self.socket)
+    }
+
     fn connect(
         &self,
         patience: Duration,
@@ -1003,7 +1014,7 @@ fn run_action_task(
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
-    let caller_pane = if target.relay.is_none() {
+    let caller_pane = if target.relay.is_none() && target.may_hold_caller(socket, environment) {
         environment.get("ZENO_PANE").cloned().filter(|pane| !pane.is_empty())
     } else {
         None
@@ -1200,7 +1211,13 @@ pub(crate) fn resolve_daemon(
         let Some(zeno_proto::response::Payload::Window(window)) = answer.payload else {
             return Err(Trouble::Refused(format!("the Zeno at {socket} did not list its daemons")));
         };
-        return target_named(daemon.unwrap_or("local"), &window, socket, environment);
+        // The one the app itself takes for a request that names none.
+        let first_local = window
+            .daemons
+            .iter()
+            .find(|machine| machine.host.is_empty() && !machine.socket.is_empty())
+            .map_or("local", |machine| machine.daemon_id.as_str());
+        return target_named(daemon.unwrap_or(first_local), &window, socket, environment);
     }
     if let Some(named) = daemon {
         if !no_window
