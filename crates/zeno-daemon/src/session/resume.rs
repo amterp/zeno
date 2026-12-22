@@ -9,16 +9,18 @@ use zeno_daemon_proto as proto;
 use zeno_detect::Manifests;
 
 use crate::clock::{self, Moment};
+use crate::command_status::{Ending, Exit};
 use crate::crash;
 use crate::pane::TerminalPane;
 use crate::persist;
 use crate::pty;
 use crate::restart::{self, Restarting, Unrestartable};
+use crate::state_since;
 
 use super::panes::{LabelFrom, given_name, relabel};
 use super::restore::flag_names;
 use super::verbs::forget_compaction;
-use super::{Reply, Session};
+use super::{Reply, Session, live_record};
 
 /// Whether `agent`, which detection has just found in the pane, is the one a restart resumed in
 /// the session the pane kept for it ([`crate::pane::ResumeLeft::restarted`]): the same harness,
@@ -83,6 +85,8 @@ pub(super) fn agent_changing(
     let replaced = record.harness.is_some();
     let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
     if agent.is_some() {
+        // Another agent is here before it was known how the last one ended: not a crash.
+        settle_left(record, terminal, None);
         // However the last command in the pane ended, it was not this agent's ending.
         terminal.io.screen().program_status.command(|command| {
             command.take_exit();
@@ -193,12 +197,12 @@ fn agent_crashed(
     record: &mut proto::Pane,
     terminal: &mut TerminalPane,
     name: &str,
+    harness: String,
     status: i32,
     resume: Option<&persist::Resume>,
 ) {
     let now_ms = clock::now_ms();
     let signal = crash::signal_name(status).unwrap_or_default();
-    let harness = record.harness.clone().unwrap_or_default();
     terminal.crash_report = terminal
         .io
         .agent_pid_last()
@@ -256,14 +260,28 @@ fn agent_left(
     terminal.context_session = None;
     let ended_by_restart = terminal.io.discards().take_ended_by_restart();
     let restarting = ended_by_restart || terminal.io.discards().is_restarting();
-    let mut exit = None;
-    terminal.io.screen().program_status.command(|command| exit = command.take_exit());
-    let crashed = crash::crashed(exit, clock::now_ms(), restarting || replaced_by.is_some());
+    let now_ms = clock::now_ms();
+    let mut ending = Ending::Unsaid;
+    terminal.io.screen().program_status.command(|command| {
+        ending = command.agent_left(now_ms);
+        if restarting || replaced_by.is_some() {
+            command.forget_owed_status();
+            ending = Ending::Unsaid;
+        }
+    });
+    let exit = if let Ending::Said(exit) = ending { Some(exit) } else { None };
+    let crashed = crash::crashed(exit, now_ms, false);
     let resume = terminal.resume.take();
     let resumed = resume.is_some() || crashed.is_some();
     if let Some(status) = crashed {
-        agent_crashed(record, terminal, name, status, resume.as_ref());
+        let harness = record.harness.clone().unwrap_or_default();
+        agent_crashed(record, terminal, name, harness, status, resume.as_ref());
     }
+    terminal.left_unsaid = (ending == Ending::Owed).then(|| crate::pane::LeftUnsaid {
+        harness: record.harness.clone().unwrap_or_default(),
+        at_ms: now_ms,
+        finished: false,
+    });
     match resume {
         Some(resume) if replaced_by.is_some() => {
             resume_dropped(name, &resume, RESUME_AGENT_REPLACED);
@@ -306,7 +324,42 @@ fn agent_left(
     resumed
 }
 
+/// Settles how the agent [`agent_left`] was left waiting on ended, now that its shell has said
+/// `exit` or will not say. One that crashed is written down as one that left with its status
+/// already said is; any other that left its work has finished. True when that changed `record`.
+fn settle_left(record: &mut proto::Pane, terminal: &mut TerminalPane, exit: Option<Exit>) -> bool {
+    let Some(left) = terminal.left_unsaid.take() else { return false };
+    // Somebody typing has taken the pane over, as in a pane that already reads crashed.
+    let taken_over = terminal.io.last_input_at_ms().is_some_and(|typed_ms| typed_ms > left.at_ms);
+    let restarting = terminal.io.discards().is_restarting();
+    let Some(status) = crash::crashed(exit, clock::now_ms(), restarting || taken_over) else {
+        let finished = left.finished && !record.finished_unseen;
+        record.finished_unseen |= left.finished;
+        return finished;
+    };
+    let resume = terminal.resume_left.take_if(|kept| !kept.restarted).map(|kept| kept.resume);
+    let name = record.pane.clone();
+    agent_crashed(record, terminal, &name, left.harness, status, resume.as_ref());
+    record.finished_unseen = false;
+    terminal.describe_session(record);
+    true
+}
+
 impl Session {
+    /// The shell of the pane at `index` has said how the agent that left it ended, or will not say.
+    pub(super) fn agent_ended(&mut self, index: usize, exit: Option<Exit>) {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        let before_shown = pane.record.shown_state();
+        if !settle_left(&mut pane.record, terminal, exit) {
+            return;
+        }
+        state_since::date_idle(before_shown, &mut pane.record, clock::now_ms());
+        self.persister.changed();
+        let record = live_record(&self.panes[index]);
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+    }
+
     /// Publishes the pane's record when its session or how it resumes has moved on it.
     pub(super) fn session_described(&mut self, index: usize, transcript_changed: bool) {
         let pane = &mut self.panes[index];
