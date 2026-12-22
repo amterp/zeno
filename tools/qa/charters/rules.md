@@ -39,6 +39,14 @@ X and Y are points from the top left of the window, as in its screenshot. `$BOX/
 has the rest. Do what your charter is about with `input`, as a person would. Zeno's other commands
 skip what a person touches, so keep them for setting a scene up and for checking.
 
+If `$BOX/zeno input --help` says there is no such command, your copy of Zeno is older than it. Use
+`$BOX/zeno pane send` for typing and keys in a pane, `$BOX/zeno action run` for what a shortcut or a
+menu does (`action list` names them), and the `tab`, `pane`, `msg` and `canvas` commands. Leave out
+what only a pointer can do, and name it in your last message as not reached.
+
+Your own commands act as the person using Zeno, who cannot post a message to themselves. To be sent
+one, post as somebody made up: `$BOX/zeno msg post --as harbormaster --to @human "Which tide?"`.
+
 The agents in the panes are `stand-in`, which has no model. Type a prompt into one with any of these
 words: `ask` (stops at a dialog), `long`, `quick`, `flood`, `wide`, `canvas`, `helper`, `fail`,
 `crash`. Run `stand-in` in a shell pane to start another.
@@ -59,8 +67,8 @@ Your copy is hidden, so it cannot show these. Leave them out:
   from the log, or wrong in it, is a finding
 - a menu drawn as a plain list
 - a command that says headless Zeno does not do something
-- no internet, no SSH machines, no git, and programs such as `open` that are not permitted: the
-  sandbox refuses those
+- no internet, no SSH machines, no git, no name for your user, and programs such as `open` that are
+  not permitted: the sandbox refuses those
 - anything `stand-in` itself draws badly
 
 ## When something is wrong

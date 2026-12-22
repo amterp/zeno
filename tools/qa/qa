@@ -90,6 +90,8 @@ def check(args):
         raise BoxError(f"{args.name} reached the person's screen or left its sandbox. End it")
     if missing:
         raise BoxError(f"{args.name} is not whole: {' and '.join(missing)} is not among what its keeper watches")
+    if not box.plan()["daemon_only"] and not box.runs("build/zeno-bridge"):
+        raise BoxError(f"{args.name} draws no pane: no zeno-bridge runs in it. Take a screenshot to see why")
 
 
 def running(name):

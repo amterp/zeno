@@ -27,8 +27,8 @@ it fails, start no agents and tell the person.
 ## How many at once
 
 Run the smaller of what the person approved and what `scheduler workers` says fits, and ask `scheduler workers`
-again before starting each agent. A box costs memory beside its agent: MEASURED. If no worker fits,
-wait. A Mac out of memory makes Zeno slow, and agents then report the Mac.
+again before starting each agent. A box costs memory beside its agent: about 300 MB with eight
+panes. If no worker fits, wait. A Mac out of memory makes Zeno slow, and agents then report the Mac.
 
 | Work | Tier |
 |---|---|

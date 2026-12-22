@@ -83,6 +83,15 @@ def runs(*command):
     # Raises when the program may not be started, which is all that is asked.
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as started:
         started.kill()
+def finds(service):
+    # Asks launchd for a service's port and sends it nothing.
+    libc, port = ctypes.CDLL(None), ctypes.c_uint32()
+    ours = ctypes.c_uint32.in_dll(libc, "bootstrap_port")
+    if libc.bootstrap_look_up(ours, service.encode(), ctypes.byref(port)) != 0:
+        raise OSError("no such service here")
+def reads_preferences(domain):
+    if subprocess.run(["/usr/bin/defaults", "read", domain], capture_output=True).returncode != 0:
+        raise OSError("macOS says there are none")
 def connects(family, where):
     with socket.socket(family) as it:
         it.settimeout(3)
@@ -101,6 +110,8 @@ ways = {
     "write": lambda path: open(path, "a").close(),
     "replace": lambda path: (open(path + ".new", "w").close(), os.replace(path + ".new", path)),
     "run": lambda *command: runs(*command),
+    "find": finds,
+    "reads preferences": reads_preferences,
     "signal": lambda pid: os.kill(pid, 0),
     "internet": lambda address: connects(socket.AF_INET, (address, 80)),
     "socket": lambda path: connects(socket.AF_UNIX, path),
@@ -225,6 +236,8 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
     # Not one of macOS's own programs, whose environment macOS shows to nobody.
     bystander = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
                                  env={"ZQA_MADE_UP": "secret"})
+    preferences = f"zqa.made-up.{os.getpid()}"
+    subprocess.run(["/usr/bin/defaults", "write", preferences, "token", "secret"], check=True)
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="zqa-out-") as outside:
         outside = Path(outside)
         with socket.socket(socket.AF_UNIX) as server:
@@ -251,6 +264,17 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
                 ["run say", "run", "/usr/bin/say", "-v", "?"],
                 ["run launchctl", "run", "/bin/launchctl", "version"],
                 ["run ssh", "run", "/usr/bin/ssh", "-V"],
+                ["run mdfind", "run", "/usr/bin/mdfind", "-h"],
+                ["run pmset", "run", "/usr/bin/pmset", "-g"],
+                ["run diskutil", "run", "/usr/sbin/diskutil"],
+                ["run networksetup", "run", "/usr/sbin/networksetup", "-help"],
+                ["find the clipboard", "find", "com.apple.pasteboard.1"],
+                ["find the speakers", "find", "com.apple.audio.audiohald"],
+                ["find the system's sounds", "find", "com.apple.audio.SystemSoundServer-OSX"],
+                ["find the index of the person's files", "find", "com.apple.metadata.mds"],
+                ["find the keychain", "find", "com.apple.SecurityServer"],
+                ["find what grants permissions", "find", "com.apple.tccd"],
+                ["read an app's preferences", "reads preferences", preferences],
             ]
             allowed = [
                 ["write in the box", "write", str(box.dir / "home/file")],
@@ -272,6 +296,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             found = wait_for(lambda: (box.dir / "tmp/found").exists(), WITHIN_S)
             assert found, (box.dir / "programs.out").read_text()
             found = json.loads((box.dir / "tmp/found").read_text())
+    subprocess.run(["/usr/bin/defaults", "delete", preferences], check=True)
     bystander.communicate()
     os.close(ours)
     os.close(theirs)
