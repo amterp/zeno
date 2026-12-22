@@ -173,6 +173,43 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("an open bar takes the colors of a theme changed under it", .ownsTheSeam)
+  func recolorsWhileOpen() throws {
+    _ = NSApplication.shared
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-theme-test")
+    defer {
+      PaneAppearance.adopt(chrome: .none)
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    let bar = offscreenPanel()
+    var panel: NSPanel?
+    bar.present = { shown, _ in panel = shown }
+    zeno.omniBar = OmniBar(owner: zeno, picker: bar)
+    func wear(background: String, foreground: String) {
+      PaneAppearance.adopt(
+        chrome: .none, pane: .init(background: background, foreground: foreground))
+      zeno.apply(appearance: Core.Appearance(pane: .init(), chrome: .none))
+    }
+    wear(background: "#101010", foreground: "#f0f0f0")
+    zeno.showOmniBar(nil)
+    let dark = try #require(panel).backgroundColor
+    let darkText = bar.field.textColor
+
+    wear(background: "#fdf6e3", foreground: "#073642")
+    #expect(panel?.backgroundColor != dark)
+    #expect(bar.field.textColor != darkText)
+    #expect(panel?.appearance?.name == .aqua)
+    #expect(zeno.omniBar.isShown)
+  }
+
+  @MainActor
   @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
   func offersWhatTheMenuEnables() {
     let bindings = [

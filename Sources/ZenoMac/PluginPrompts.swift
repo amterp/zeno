@@ -65,6 +65,10 @@ final class PluginPrompts {
     took(step, ended: ended)
   }
 
+  func recolor() {
+    panel.recolor()
+  }
+
   /// Gives an open question the keyboard. False when there is none.
   func takeKeyboard() -> Bool {
     guard shown != nil else { return false }

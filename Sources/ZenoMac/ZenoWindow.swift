@@ -882,6 +882,8 @@ public final class ZenoWindow: NSObject {
     sidebar.reloadColors()
     // The conversation and the banner draw in the terminal's colors, which are what changed.
     PaneLookBoard.shared.refresh()
+    omniBar.recolor()
+    pluginPrompts.recolor()
     overlays.refresh()
   }
 

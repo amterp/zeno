@@ -134,21 +134,15 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     parent = window
     isShown = true
     self.takesText = takesText
-    let surface = ChromePalette.current(for: window.effectiveAppearance).list
-    palette = surface
     let panel = self.panel ?? makePanel()
     field.placeholderString = placeholder
     field.stringValue = text
-    field.textColor = surface.text.color
     field.setAccessibilityLabel(heading.map(\.title) ?? "Search")
     headingTitle.stringValue = heading?.title ?? ""
-    headingTitle.textColor = surface.text.color
     headingTitle.isHidden = heading == nil
     headingSource.stringValue = heading?.source ?? ""
-    headingSource.textColor = surface.dimText.color
     headingSource.isHidden = heading == nil
-    panel.backgroundColor = surface.background.color
-    panel.appearance = window.effectiveAppearance
+    wearColors(of: window, on: panel)
     refresh(query: text)
     present(panel, window)
     if takingKeyboard {
@@ -157,6 +151,26 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
     onGeometryChanged()
+  }
+
+  /// Takes the colors now in force, if it is open. A closed one takes them as it opens.
+  func recolor() {
+    guard isShown, let panel, let parent else { return }
+    wearColors(of: parent, on: panel)
+    table.reloadData()
+    showSelection()
+  }
+
+  private func wearColors(of window: NSWindow, on panel: NSPanel) {
+    let surface = ChromePalette.current(for: window.effectiveAppearance).list
+    palette = surface
+    panel.appearance = window.effectiveAppearance
+    panel.backgroundColor = surface.background.color
+    field.textColor = surface.text.color
+    // The field editor holds the text while somebody types, and took its color as it started.
+    (field.currentEditor() as? NSTextView)?.textColor = surface.text.color
+    headingTitle.textColor = surface.text.color
+    headingSource.textColor = surface.dimText.color
   }
 
   /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.

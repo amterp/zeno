@@ -96,6 +96,10 @@ final class OmniBar {
     offered = Dictionary(uniqueKeysWithValues: offer.map { ($0.name, $0.offered) })
   }
 
+  func recolor() {
+    picker.recolor()
+  }
+
   func close() {
     picker.dismiss()
   }
