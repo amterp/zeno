@@ -7,6 +7,8 @@ lists every verb.
     ./dev -b                                              # it runs the build of this checkout
     tools/qa/qa start b1 --owner $PPID --charter mouse    # b1 ends when the agent that ran this exits
     /private/tmp/zqa/b1/zeno window                       # the box's own command
+    tools/qa/qa screenshot b1 shot.png
+    tools/qa/qa get b1 zeno-home/logs run.jsonl           # its newest log; `put` copies a file in
     tools/qa/qa check b1                                  # is all of it sandboxed, and off the screen?
     tools/qa/qa list
     tools/qa/qa end b1

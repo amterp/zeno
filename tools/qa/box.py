@@ -83,8 +83,8 @@ class Box:
             "ZQA_BOX": self.name,
         }
 
-    def sandboxed(self, command):
-        """`command`, run in a new sandbox that lets it use this box alone."""
+    def sandboxed(self, command, more=""):
+        """`command`, run in a new sandbox that lets it use this box alone. `more` adds to the profile."""
         parameters = {
             "BOX": self.dir,
             "TOOLS": TOOLS,
@@ -92,7 +92,7 @@ class Box:
             "REAL_HOME": Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(),
         }
         defined = [part for name, value in parameters.items() for part in ("-D", f"{name}={value}")]
-        return ["/usr/bin/sandbox-exec", "-f", str(TOOLS / "box.sb"), *defined, *map(str, command)]
+        return ["/usr/bin/sandbox-exec", "-p", (TOOLS / "box.sb").read_text() + more, *defined, *map(str, command)]
 
     def start(self, programs, owner_pid, for_s, limits=LIMITS, about=None):
         """Run `programs` in the box until `owner_pid` exits or `for_s` passes. Raises, with nothing
@@ -194,14 +194,23 @@ class Box:
         """The end of a file in the box, or None when there is no such file. Read without following
         a link, since a program in the box can put a link to anything there."""
         with self.opened(path, os.O_NONBLOCK) as file:
-            if file is None or not stat.S_ISREG(os.fstat(file).st_mode):
+            if file is None or not is_plain(file):
                 return None
             size = os.fstat(file).st_size
             os.lseek(file, max(0, size - READ_AT_MOST_BYTES), os.SEEK_SET)
             with open(file, "rb", closefd=False) as contents:
                 return contents.read(READ_AT_MOST_BYTES)
 
-    def newest(self, directory, suffix):
+    def write(self, path, contents):
+        """Write a file in the box, without following a link."""
+        with self.opened(path, os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK) as file:
+            if file is None or not is_plain(file):
+                raise BoxError(f"{path} cannot be written in {self.name}")
+            os.ftruncate(file, 0)
+            with open(file, "wb", closefd=False) as written:
+                written.write(contents)
+
+    def newest(self, directory, suffix=""):
         """The path of the file last written in a directory of the box, or None."""
         with self.opened(directory, os.O_DIRECTORY) as inside:
             if inside is None:
@@ -221,9 +230,11 @@ class Box:
         try:
             found.append(os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
             *parents, last = path.split("/")
+            if ".." in (*parents, last):
+                raise FileNotFoundError(path)
             for parent in parents:
                 found.append(os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=found[-1]))
-            found.append(os.open(last, os.O_RDONLY | os.O_NOFOLLOW | flags, dir_fd=found[-1]))
+            found.append(os.open(last, os.O_NOFOLLOW | flags, 0o644, dir_fd=found[-1]))
             opened = found[-1]
         except OSError:
             opened = None
@@ -247,7 +258,7 @@ class Box:
             return None
 
     def state(self):
-        """In a word: what the keeper last said, unless the keeper has gone without ending the box."""
+        """In a word: what the keeper last said, unless something says otherwise from outside."""
         report = self.report()
         if not report:
             return "unknown" if (self.told / "status.json").exists() else "never started"
@@ -257,6 +268,8 @@ class Box:
             keeper = Process(*report["keeper"])
             if Machine().process(keeper.pid) != keeper:
                 return "orphaned" if self.alive() else "lost its keeper"
+        if report["state"] in OVER and self.at_home(Machine()):
+            return "left running"
         return report["state"]
 
     def end(self, within_s=30):
@@ -279,6 +292,12 @@ class Box:
             except (OSError, ValueError):
                 return None  # Read while the keeper was writing it, or never written.
         return wait_for(read, READ_WITHIN_S) if (self.told / "status.json").exists() else None
+
+
+def is_plain(file):
+    """Whether a descriptor is of a file with one name, and so not of one that is also elsewhere."""
+    found = os.fstat(file)
+    return stat.S_ISREG(found.st_mode) and found.st_nlink == 1
 
 
 def why_not():

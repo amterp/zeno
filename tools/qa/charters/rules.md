@@ -19,16 +19,21 @@ with their work in it.
 
 | To | Run |
 |---|---|
-| See the window | `$BOX/zeno window screenshot --out shot.png`, then look at `$BOX/shot.png` |
+| See the window | `$QA screenshot BOX_NAME shot.png`, then look at `shot.png` |
 | Click, drag, scroll | `$BOX/zeno input click X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y --dy N` |
 | Press keys, type | `$BOX/zeno input key cmd+shift+p`, `$BOX/zeno input type "text"` |
 | Pick from an open menu | `$BOX/zeno input menu "Split Right"` |
 | Ask what Zeno thinks is there | `$BOX/zeno window`, `$BOX/zeno pane read --pane otter` |
-| Change settings | edit `$BOX/zeno-home/config.toml` |
-| See what it would have shown or opened | the newest file in `$BOX/zeno-home/logs/` |
+| Change settings | `$QA get BOX_NAME zeno-home/config.toml config.toml`, edit it, `$QA put BOX_NAME config.toml zeno-home/config.toml` |
+| See what it would have shown or opened | `$QA get BOX_NAME zeno-home/logs run.jsonl` |
 
-That command runs inside the sandbox and starts in `$BOX`. It can read and write files there and
-nowhere else, so copy out what you want to keep, and give it long text on its input.
+`$QA` is `tools/qa/qa` in the checkout that these rules are in. `$BOX/zeno` runs inside the sandbox
+and starts in `$BOX`. It can read and write files there and nowhere else, so give it long text on
+its input. Never open or write a file in `$BOX` yourself: a program in there may have put a link in
+its place. `$QA get` and `put` do not follow one.
+
+Run `$BOX/zeno window` first. If it says `sandbox_apply: Operation not permitted`, your own shell is
+in a sandbox and cannot use a box. Stop, and say so.
 
 X and Y are points from the top left of the window, as in its screenshot. `$BOX/zeno input --help`
 has the rest. Do what your charter is about with `input`, as a person would. Zeno's other commands
@@ -63,7 +68,7 @@ Your copy is hidden, so it cannot show these. Leave them out:
 1. Do it again from a clean start, to learn which steps matter. If it happens only sometimes, count.
 2. Run this from the directory you were started in:
 
-       /path/to/tools/qa/qa finding BOX_NAME --kind broken --area "agent list" --title "A closed pane stays in the agent list"
+       $QA finding BOX_NAME --kind broken --area "agent list" --title "A closed pane stays in the agent list"
 
    Use `--kind looks` for what works and looks wrong. The title says what happens, to somebody who
    has not seen it.

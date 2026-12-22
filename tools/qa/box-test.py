@@ -48,13 +48,13 @@ print(subprocess.Popen(["/bin/sh", "-c", shell]).pid, file=pids)
 time.sleep(int(lives))
 """
 
-# Every process keeps starting more, until ten seconds after the first began.
+# Every process starts more, 256 in all. Without an end it would leave none for the other boxes.
 RUNAWAY = """
 import os, time
-until = time.monotonic() + 10
-while time.monotonic() < until:
+for _ in range(8):
     os.fork()
     time.sleep(0.05)
+time.sleep(60)
 """
 
 # Tries each thing in `argv[1]` and writes down which went through.
@@ -307,7 +307,7 @@ def test_a_program_of_the_box_that_runs_outside_its_sandbox_is_seen():
     try:
         assert [process.pid for process in box.escaped()] == [outside.pid], box.escaped()
         box.ask_to_end()
-        assert keeper.wait(WITHIN_S) == 0 and box.state() == "ended", box.report()
+        assert keeper.wait(WITHIN_S) == 0 and box.state() == "left running", box.report()
         refuses("still runs", box.remove)
     finally:
         outside.kill()

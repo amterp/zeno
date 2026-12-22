@@ -48,7 +48,7 @@ A Zeno in a sandbox of its own is running for you. Drive it with `{cli}` and not
 2. After each step, look: take a screenshot, or read the pane.
 3. Write to `{seen}` what you did, what you saw after each step, and anything that seemed wrong.
    Say so too if a step could not be done, or if nothing seemed wrong.
-4. Take a screenshot of the end, and copy it to `{screen}`.
+4. Save the end: `{qa} screenshot {box} {screen}`.
 
 Nobody has told you what is supposed to be wrong, on purpose. Do not look for other notes about
 these steps.
@@ -136,27 +136,38 @@ def make(box, title, kind, area, by):
 def gather(box, directory):
     """Copy the evidence that a box holds. What there was none of."""
     (directory / "started-with.toml").write_text(box.plan()["config"])
-    missing, picture = [], f"tmp/screen-{time.time_ns()}.png"
-    for command in (["window", "--json"], ["window", "screenshot", "--out", picture]):
-        try:
-            ran = subprocess.run([box.dir / "zeno", *command], capture_output=True, timeout=30)
-            if ran.returncode == 0 and "--json" in command:
-                (directory / "window.json").write_bytes(ran.stdout)
-        except subprocess.TimeoutExpired:
-            pass  # Its window or picture is then missing.
-    for name, path in {
-        "config.toml": "zeno-home/config.toml", "build.json": "build/build.json", "programs.out": "programs.out",
-        "run.jsonl": box.newest("zeno-home/logs", ".jsonl"), "daemon.log": box.newest("zeno-home/daemon", ".log"),
-        "screen.png": picture,
+    missing = []
+    said = answer(box, "window", "--json")
+    for name, contents in {
+        "config.toml": box.read("zeno-home/config.toml"), "build.json": box.read("build/build.json"),
+        "programs.out": box.read("programs.out"), "run.jsonl": newest(box, "zeno-home/logs", ".jsonl"),
+        "daemon.log": newest(box, "zeno-home/daemon", ".log"), "window.json": said, "screen.png": picture(box),
     }.items():
-        contents = box.read(path) if path else None
         if contents is None:
             missing.append(name)
         else:
             (directory / name).write_bytes(contents)
-    if not (directory / "window.json").exists():
-        missing.append("window.json")
     return missing
+
+
+def answer(box, *command):
+    """What the box's own command prints, or None when it fails."""
+    try:
+        ran = subprocess.run([box.dir / "zeno", *command], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return None
+    return ran.stdout if ran.returncode == 0 else None
+
+
+def picture(box):
+    """A screenshot of the box's window, or None."""
+    path = f"tmp/screen-{time.time_ns()}.png"
+    return box.read(path) if answer(box, "window", "screenshot", "--out", path) is not None else None
+
+
+def newest(box, directory, suffix=""):
+    path = box.newest(directory, suffix)
+    return box.read(path) if path else None
 
 
 def reproduction(finding, box):
@@ -170,7 +181,7 @@ def reproduction(finding, box):
     directory.mkdir()
     brief = directory / "brief.md"
     brief.write_text(BRIEF.format(cli=box.dir / "zeno", rules=TOOLS / "charters/rules.md", seen=directory / "seen.md",
-                                  screen=directory / "screen.png", steps=finding.steps()))
+                                  qa=TOOLS / "qa", box=box.name, screen=directory / "screen.png", steps=finding.steps()))
     return brief
 
 

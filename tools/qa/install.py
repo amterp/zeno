@@ -130,9 +130,10 @@ def start_agent(box, number, daemon_only):
 def write_cli(box):
     """`./zeno` in the box's directory: the box's own command, in the box's own sandbox, whoever's shell
     runs it. It is a link to a script outside the box, where nothing in the box can change it."""
-    # A daemon that the command started would be nobody's to end.
-    settings = [f"{name}={value}" for name, value in (box.environment() | {"ZENO_DAEMON_BINARY": "/usr/bin/false"}).items()]
-    command = shlex.join(["/usr/bin/env", "-i", *settings, *box.sandboxed([box.dir / "build/zeno-cli"])])
+    # Whatever the command started would be in no box, and nobody's to end.
+    alone = f'(deny process-fork) (deny process-exec*) (allow process-exec* (literal "{box.dir}/build/zeno-cli"))'
+    settings = [f"{name}={value}" for name, value in box.environment().items()]
+    command = shlex.join(["/usr/bin/env", "-i", *settings, *box.sandboxed([box.dir / "build/zeno-cli"], alone)])
     script = box.told / "zeno"
     script.write_text(f"#!/bin/sh\n# Drives the Zeno in this box, whatever Zeno the caller runs in.\ncd '{box.dir}' && exec {command} \"$@\"\n")
     script.chmod(0o755)

@@ -16,7 +16,7 @@ import findings  # noqa: E402
 import install  # noqa: E402
 import looks  # noqa: E402
 import screen  # noqa: E402
-from box import OVER, RUNNING, Box, BoxError, wait_for  # noqa: E402
+from box import BOXES, OVER, RUNNING, Box, BoxError, wait_for  # noqa: E402
 
 UNITS_S = {"s": 1, "m": 60, "h": 3600}
 
@@ -82,6 +82,32 @@ def check(args):
         raise BoxError(f"{args.name} reached the person's screen or left its sandbox. End it")
     if missing:
         raise BoxError(f"{args.name} is not whole: {' and '.join(missing)} is not among what its keeper watches")
+
+
+def running(name):
+    box = Box(name)
+    if not box.dir.is_dir():
+        raise BoxError(f"there is no box named {name}")
+    return box
+
+
+def screenshot(args):
+    picture = findings.picture(running(args.box))
+    if not picture:
+        raise BoxError(f"{args.box} gave no picture. `{BOXES / args.box}/zeno window screenshot --out x.png` says why")
+    args.file.write_bytes(picture)
+
+
+def get(args):
+    box = running(args.box)
+    contents = findings.newest(box, args.path) or box.read(args.path)
+    if contents is None:
+        raise BoxError(f"{args.box} has no file at {args.path}, or it is a link")
+    args.file.write_bytes(contents)
+
+
+def put(args):
+    running(args.box).write(args.path, args.file.read_bytes())
 
 
 def show(args):
@@ -208,6 +234,23 @@ def main():
     verb = verbs.add_parser("check", help="say whether a box got out of its sandbox or onto the screen")
     verb.add_argument("name", metavar="NAME")
     verb.set_defaults(run=check)
+
+    verb = verbs.add_parser("screenshot", help="save a picture of a box's window")
+    verb.add_argument("box", metavar="BOX")
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.set_defaults(run=screenshot)
+
+    verb = verbs.add_parser("get", help="copy a file out of a box, or the newest file of a directory")
+    verb.add_argument("box", metavar="BOX")
+    verb.add_argument("path", metavar="PATH", help="in the box, such as zeno-home/config.toml or zeno-home/logs")
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.set_defaults(run=get)
+
+    verb = verbs.add_parser("put", help="copy a file into a box")
+    verb.add_argument("box", metavar="BOX")
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.add_argument("path", metavar="PATH", help="in the box, such as zeno-home/config.toml")
+    verb.set_defaults(run=put)
 
     verb = verbs.add_parser("end", help="end boxes, with everything that runs in them")
     verb.add_argument("names", nargs="*", metavar="NAME")

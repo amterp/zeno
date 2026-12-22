@@ -36,8 +36,9 @@ wait. A Mac out of memory makes Zeno slow, and agents then report the Mac.
 | Judging looks, fixing | 3 |
 | You | 2 |
 
-The person's instructions say which model each tier is. Prefer Codex for exploring and reproducing,
-since its own sandbox also keeps an agent's shell from writing outside its directory.
+The person's instructions say which model each tier is. Start an agent with its harness's own
+sandbox off, since macOS starts no sandbox inside another and each call to a box needs one. Its
+shell can then reach the person's files, and only `charters/rules.md` tells it not to.
 
 ## The loop
 

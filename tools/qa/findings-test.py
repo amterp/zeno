@@ -82,6 +82,12 @@ def test_evidence_is_never_read_through_a_link_out_of_the_box(box):
     (box.dir / "zeno-home/daemon").symlink_to(outside)
     (box.dir / "programs.out").unlink()
     os.mkfifo(box.dir / "programs.out")  # Reading it would wait for ever.
+    for path in ("zeno-home/config.toml", "zeno-home/daemon/new.log", "../outside/secret.log"):
+        refuses("cannot be written", box.write, path, b"from the box")
+    assert (outside / "secret.log").read_text() == "the person's" and len(list(outside.iterdir())) == 1
+    box.write("zeno-home/init.lua", b"-- longer")
+    box.write("zeno-home/init.lua", b"-- short")
+    assert box.read("zeno-home/init.lua") == b"-- short"
     made, missing = make(box, "Links everywhere")
     assert {"config.toml", "daemon.log", "programs.out"} <= set(missing), missing
     assert not [path for path in made.dir.iterdir() if "the person's" in path.read_text()]
