@@ -860,6 +860,42 @@ extension SurfaceGUITests {
     #expect(forwarded.openPaneLink.paneID == pane.pane)
   }
 
+  /// Only the rules' revision says that what a card holds or loads has changed: the rules
+  /// themselves arrive the same.
+  @MainActor
+  @Test("a match is dropped when only the card behind its rule changed", .ownsTheSeam)
+  func sameLinkRulesInANewRevision() async throws {
+    let renderer = try sharedRenderer()
+    let revision = Core.linkRulesRevision
+    func apply(_ revision: UInt64, _ rules: [Zeno_TerminalLinkRule]) {
+      var candidate = Zeno_TerminalLinkRules()
+      candidate.revision = revision
+      candidate.rules = rules
+      Core.applyTerminalAppearance(
+        Core.Appearance(pane: Appearance(), chrome: .none, linkRules: candidate), to: renderer)
+    }
+    let rule = Zeno_TerminalLinkRule.with {
+      $0.pattern = "REF-([0-9]+)"
+      $0.url = "https://example.com/issue"
+    }
+    apply(revision + 1, [rule])
+    defer { apply(revision + 3, []) }
+    let surface = try renderer.makeSurface(
+      in: NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300)), command: "/bin/sleep 10")
+    await Task.yield()
+    var told = 0
+    surface.onLinkRulesChanged = { told += 1 }
+    let matched = surface.linkRuleRevision
+
+    apply(revision + 2, [rule])
+    #expect(surface.linkRuleRevision > matched)
+    try await answered("the pane to hear of the new card") { told == 1 }
+
+    let current = surface.linkRuleRevision
+    apply(revision + 2, [rule])
+    #expect(surface.linkRuleRevision == current, "a revision already applied counts as new")
+  }
+
   @MainActor
   @Test("the first cmd-click after a link edit opens the new target without a move", .ownsTheSeam)
   func customLinkClickAfterAnEdit() async throws {

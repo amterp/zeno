@@ -1697,7 +1697,7 @@ public enum Core {
     let applied = renderer.apply(
       appearance: rendererAppearance(appearance.pane, rules: proposed ?? activeLinkRules),
       keepingLinkRulesOnFailure: proposed != nil,
-      linkRuleTargetsChanged: proposed.map { $0 != activeLinkRules } ?? false)
+      linkRuleTargetsChanged: proposed != nil)
     if let proposed, applied || renderer.linkRegistrationProblem != nil {
       finishLinkRegistration(proposed, problem: renderer.linkRegistrationProblem)
     }
