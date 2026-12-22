@@ -21,8 +21,9 @@ args:
 // A release bundle builds everything twice over, debug and release, plus both Linux daemons.
 FREE_GIB_NEEDED = 25
 
-// Quits the Zeno running from the app being replaced, moves that app aside, copies the new one
-// in, and opens it if one was quit. Detached from this script, so the swap finishes whatever
+// Quits every Zeno running from the app being replaced, moves that app aside, copies the new one
+// in, and opens it if one with windows was quit. A headless one is named instead: opening the app
+// in its place would show a window. Detached from this script, so the swap finishes whatever
 // happens to the terminal running it - which is often a pane of the Zeno being quit. The last
 // line it writes says how it ended, and a failure puts the old app back.
 SWAP = r"""
@@ -38,11 +39,22 @@ open_app() {
     /usr/bin/open "$app"
 }
 
+# The home of a running Zeno, which holds the socket it answers `zeno` on.
+home_of() {
+  /usr/sbin/lsof -a -p "$1" -U -Fn 2>/dev/null |
+    sed -nE "s|^n(/.*)/state/command-$1[.]sock.*|\1|p" | head -1
+}
+
 quit=0
 for pid in $(pgrep -x zeno); do
   if [ "$(ps -o comm= -p "$pid")" = "$app/Contents/MacOS/zeno" ]; then
+    case "$(ps -ww -o args= -p "$pid") " in
+      *" --headless "*)
+        held=$(home_of "$pid")
+        echo "headless: ${held:+ZENO_HOME=$held, }process $pid" ;;
+      *) quit=1 ;;
+    esac
     kill -TERM "$pid"
-    quit=1
     for _ in $(seq 60); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.5
@@ -334,6 +346,7 @@ if installed:
     print("A Zeno running from {app} quits, the app moves to the backup directory, and")
     print("{target} takes its place and opens.")
     print("Every agent keeps running: the new daemon is handed the panes.")
+    print("A headless Zeno running from it quits too, and is not started again.")
 else:
     print("{target} is copied to {app}.")
 if not yes:
@@ -396,11 +409,21 @@ if installed:
     if ended.starts_with("failed"):
         fail([ended, "{log} has the rest."])
     quit = ended == "swapped quit=1"
+    said = quiet $`cat {log}`.stdout.split_lines()
+    headless = [line[len("headless: "):] for line in said if line.starts_with("headless: ")]
 else:
     $`ditto {staged} {app}`
     quit = false
+    headless = []
 
-if not quit:
+if len(headless) > 0:
+    print("These headless Zenos ran from {app}. They were quit and not started again:")
+    for ended_one in headless:
+        print("  {ended_one}")
+    print("Their daemons and panes are still running.")
+if not quit and len(headless) > 0:
+    print("No Zeno with windows was running from {app}, so none was opened.")
+else if not quit:
     print("Nothing was running from {app}, so nothing was quit or opened.")
 else:
     step("the handover")

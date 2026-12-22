@@ -26,7 +26,11 @@ const EDGES: &str = r#"
 pgrep() {
   if [ "$FIXTURE_MODE" != stopped ]; then printf '%s\n' "$$"; fi
 }
-ps() { printf '%s/Installed Zeno.app/Contents/MacOS/zeno\n' "$FIXTURE_ROOT"; }
+ps() {
+  local flags=
+  case "$*:$FIXTURE_MODE" in *args=*:headless) flags=' --headless' ;; esac
+  printf '%s/Installed Zeno.app/Contents/MacOS/zeno%s\n' "$FIXTURE_ROOT" "$flags"
+}
 kill() { [ "$1" = -TERM ]; }
 mv() {
   if [ "$FIXTURE_MODE" = move-failure ] && [ "$1" = "$FIXTURE_ROOT/Installed Zeno.app" ]; then
@@ -188,6 +192,19 @@ fn an_app_restored_after_a_copy_failure_drops_the_callers_environment() {
     assert!(!swap.root.join("Previous Zeno.app").exists());
     assert_eq!(swap.read("partial-copy/version"), "partial");
     swap.opened("old");
+}
+
+/// Opening the app would show a window to somebody who had none.
+#[test]
+fn replacing_an_app_only_a_headless_zeno_runs_from_opens_nothing_and_names_it() {
+    let swap = Swap::new("headless");
+    let ran = swap.run("headless");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(swap.read("Installed Zeno.app/version"), "new");
+    assert!(!swap.root.join("open.env").exists(), "an app was opened");
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(said.starts_with("headless: process "), "{said}");
+    assert!(said.ends_with("swapped quit=0\n"), "{said}");
 }
 
 #[test]

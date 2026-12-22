@@ -47,6 +47,9 @@ Send the app `SIGTERM`. Its daemon and panes outlive it, as they do when any Zen
 that, `zeno daemons` with the same `--socket` prints the command that ends the daemon; run it once
 its panes are done with.
 
+Upgrading the app it runs from quits it too. The installer prints its home and does not start it
+again.
+
 ## Using its mouse and keyboard
 
 `zeno input` clicks, drags, scrolls and types in a headless Zeno's window. Points are measured from
