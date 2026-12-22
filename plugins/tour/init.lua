@@ -135,7 +135,7 @@ local function teardown(s, to)
   if to ~= 6 then
     if s.helper then close_pane(s.helper) end
     s.helper = nil
-    s.helper_replied = nil
+    s.helper_replied, s.helper_overdue = nil, nil
     if helper_fallback then
       helper_fallback:cancel()
       helper_fallback = nil
@@ -339,6 +339,9 @@ local steps = {
       if s.helper_replied then
         return s.helper_cs .. " replied and woke " .. (s.agent_cs or "the demo agent")
           .. ", then closed."
+      end
+      if s.helper_overdue then
+        return s.helper_cs .. " has not replied. Replay to try again, or Continue."
       end
       return s.helper_cs .. " is checking the tests, hidden and quiet under "
         .. (s.agent_cs or "the demo agent") .. "."
@@ -667,7 +670,7 @@ end
 -- Step 6: a hidden, quiet helper of the demo agent --------------------------------------------
 
 local function helper_replied(s, body)
-  s.helper_replied, s.status = true, nil
+  s.helper_replied = true
   if helper_fallback then
     helper_fallback:cancel()
     helper_fallback = nil
@@ -694,7 +697,8 @@ local function helper_made(e)
     return
   end
   if not s then return close_pane(e.pane) end
-  s.helper, s.helper_cs, s.helper_replied, s.status = e.pane, e.callsign, nil, nil
+  s.helper, s.helper_cs, s.status = e.pane, e.callsign, nil
+  s.helper_replied, s.helper_overdue = nil, nil
   cue("helper", e.callsign)
   zeno.post {
     operation = operation_id("brief"),
@@ -708,7 +712,7 @@ local function helper_made(e)
     helper_fallback = nil
     local now = showing(6)
     if now and now.helper == e.pane and not now.helper_replied then
-      now.status = now.helper_cs .. " has not replied. Replay to try again, or Continue."
+      now.helper_overdue = true
       present_logged(now)
     end
   end)

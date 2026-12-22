@@ -299,6 +299,18 @@ t.case("a helper's late reply takes back the notice that it has not replied", fu
   t.eq(t.overlays()[1].spec.card.status, "ember replied and woke maple, then closed.")
 end)
 
+t.case("a helper's reply leaves the notice that the demo agent is starting again", function()
+  local _, maple = at_act_two()
+  local ember = to_helper(maple)
+  t.close(maple)
+  t.overlay_feedback("guide", { signal = "ended", reason = "target_gone" })
+  t.eq(t.overlays()[1].spec.card.status, "Starting an offline demo agent...")
+  local name = "tour-helper-" .. ember.id
+  t.group { group = "maple+helper", members = { "maple", name } }
+  t.post { group = "maple+helper", author = name, to = { "maple" }, body = "All covered." }
+  t.eq(t.overlays()[1].spec.card.status, "Starting an offline demo agent...")
+end)
+
 t.case("Restart closes the demo agent, so the practice tab holds the first pane alone", function()
   local _, maple = at_act_two()
   for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
