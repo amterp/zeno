@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-stopped-for",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797913019822,
+  "creator": "Alexander Terp",
+  "description": "A plugin action, or an `init.lua`, stopped for passing its instruction budget is reported with no file, line or traceback, in the dialog, `zeno plugin status` and `plugin reload`. An ordinary runtime error names its line. The dialog also suggests running with arguments when the action takes none.\n\nDone when the message names the line that was running when the budget ran out.\n\nFound by QA on 2026-12-21 (f029).",
+  "id": "a_3Lg7yD0bG",
+  "position": "b7V",
+  "provenance": "agent-approved",
+  "title": "A plugin stopped for running too long is not told where",
+  "type": "enhancement",
+  "updated_at_millis": 1797913019822,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797913019822}
+  ]
+}

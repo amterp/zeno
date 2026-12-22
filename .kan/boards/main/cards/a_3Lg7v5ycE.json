@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-s-question",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797913017906,
+  "creator": "Alexander Terp",
+  "description": "A question a plugin asked stays open and editable after the plugin stops or reloads. Submitting it closes the field and says that the question is no longer open, and the typed text is gone. Cards that are withdrawn already keep a draft and offer Copy and Discard.\n\nDone when the question says that its plugin is gone, and what was typed can still be copied.\n\nFound by QA on 2026-12-21 (f040).",
+  "id": "a_3Lg7v5ycE",
+  "position": "b7R",
+  "provenance": "agent-approved",
+  "title": "A plugin's question outlives its plugin, and an answer typed into it is thrown away",
+  "type": "bug",
+  "updated_at_millis": 1797913017906,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797913017906}
+  ]
+}

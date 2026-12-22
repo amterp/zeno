@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "config-problems-say",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797913019381,
+  "creator": "Alexander Terp",
+  "description": "Six cases where `zeno config check` or the window's problem misleads somebody fixing a config:\n\n- A missing `config.toml`: the check says Zeno runs on its defaults, while an open window keeps the last settings (f031).\n- A keymap conflict across included files, or a refused `[global_keymap]`, rejects the whole edit. The window says only that none of `[keymap]` was applied (f035).\n- An invalid `[text]` or `[keymap]` keeps both as they were. The check names one of them (f039).\n- `pane_padding` over 65535 and a huge `reopen_closed_minutes` are refused without naming the upper limit (f042).\n- A valid TOML file with a bad value or an unknown key is reported with its table and key and no line (f032).\n- A very long invalid value pushes the explanation out of the window's problem (f043).\n\nFound by QA on 2026-12-21; steps are in the finding of that number.",
+  "id": "a_3Lg7xRAUR",
+  "position": "b7U",
+  "provenance": "agent-approved",
+  "title": "Config problems say less, or other, than what happened",
+  "type": "enhancement",
+  "updated_at_millis": 1797913019381,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797913019381}
+  ]
+}
