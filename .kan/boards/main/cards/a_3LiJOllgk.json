@@ -8,13 +8,13 @@
   "column": "backlog-lo",
   "created_at_millis": 1797918225698,
   "creator": "Alexander Terp",
-  "description": "Open a conversation with `zeno msg open --tab` from the first of several tabs and press Escape. Its tab closes and the window shows the tab beside it, the last one, rather than the tab the person was in. A conversation inside a tab with other panes gives the keyboard back to the pane it was opened from.\n\nShown by a test on 2026-12-21. The daemon says that the tab closed before it says that the pane did, and moving or hiding the pane begins with the same event, so the window has to remember where the keyboard was between the two (`give_the_keyboard_back` in `crates/zeno-seam/src/session/conversation.rs`). The same goes for returning to a pane that floats over the window, and for a conversation closed by a program in the moment it is first drawn.\n\nDone when Escape from a conversation in its own tab returns to the pane the keyboard was on, and moving or hiding that conversation still behaves as it does for any pane.",
+  "description": "Open a conversation with `zeno msg open --tab` from the first of several tabs and press Escape. Its tab closes and the window shows the tab beside it, the last one, rather than the tab the person was in. A conversation inside a tab with other panes gives the keyboard back to the pane it was opened from.\n\nShown by a test on 2026-12-21. The daemon says that the tab closed before it says that the pane did, and moving or hiding the pane begins with the same event, so the window has to remember where the keyboard was between the two (`give_the_keyboard_back` in `crates/zeno-seam/src/session/conversation.rs`). The same goes for returning to a pane that floats over the window, and for a conversation closed by a program in the moment it is first drawn.\n\nDone when Escape from a conversation in its own tab returns to the pane the keyboard was on, and moving or hiding that conversation still behaves as it does for any pane.\n\nAlso with `reopen_closed_minutes = 0`: a redraw at the wrong moment forgets that the closed pane was a conversation, and the keyboard goes to the first pane as before.",
   "id": "a_3LiJOllgk",
   "position": "b7c",
   "provenance": "agent-approved",
   "title": "Leaving a conversation in its own tab goes to the next tab, not the one it was opened from",
   "type": "bug",
-  "updated_at_millis": 1797918225698,
+  "updated_at_millis": 1797918933933,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797918225698}
   ]
