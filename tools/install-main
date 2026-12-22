@@ -29,30 +29,34 @@ FREE_GIB_NEEDED = 25
 SWAP = r"""
 set -u
 app=$1 staged=$2 aside=$3 zeno_home=$4
+reopen_home=
 
 # Launch Services must not receive the installing agent's session credentials or job tags.
 open_app() {
   env -i \
     HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
     TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    ZENO_HOME="$zeno_home" \
+    ZENO_HOME="${reopen_home:-$zeno_home}" \
     /usr/bin/open "$app"
 }
 
 # The home of a running Zeno, which holds the socket it answers `zeno` on.
 home_of() {
-  /usr/sbin/lsof -a -p "$1" -U -Fn 2>/dev/null |
+  PATH="$PATH:/usr/sbin" lsof -a -p "$1" -U -Fn 2>/dev/null |
     sed -nE "s|^n(/.*)/state/command-$1[.]sock.*|\1|p" | head -1
 }
 
 quit=0
 for pid in $(pgrep -x zeno); do
   if [ "$(ps -o comm= -p "$pid")" = "$app/Contents/MacOS/zeno" ]; then
+    held=$(home_of "$pid")
     case "$(ps -ww -o args= -p "$pid") " in
       *" --headless "*)
-        held=$(home_of "$pid")
         echo "headless: ${held:+ZENO_HOME=$held, }process $pid" ;;
-      *) quit=1 ;;
+      *)
+        quit=1
+        # The home it was running in, which need not be this caller's.
+        if [ -z "$reopen_home" ] || [ "$held" = "$zeno_home" ]; then reopen_home=$held; fi ;;
     esac
     kill -TERM "$pid"
     for _ in $(seq 60); do

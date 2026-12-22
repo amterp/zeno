@@ -31,6 +31,11 @@ ps() {
   case "$*:$FIXTURE_MODE" in *args=*:headless) flags=' --headless' ;; esac
   printf '%s/Installed Zeno.app/Contents/MacOS/zeno%s\n' "$FIXTURE_ROOT" "$flags"
 }
+lsof() {
+  if [ "$FIXTURE_MODE" = another-home ]; then
+    printf 'p%s\nn%s/another home/state/command-%s.sock\n' "$$" "$FIXTURE_ROOT" "$$"
+  fi
+}
 kill() { [ "$1" = -TERM ]; }
 mv() {
   if [ "$FIXTURE_MODE" = move-failure ] && [ "$1" = "$FIXTURE_ROOT/Installed Zeno.app" ]; then
@@ -129,6 +134,10 @@ impl Swap {
     }
 
     fn opened(&self, version: &str) {
+        self.opened_in("workspace home", version);
+    }
+
+    fn opened_in(&self, home: &str, version: &str) {
         assert_eq!(self.read("open.args"), format!("{}\n", self.app().display()));
         assert_eq!(self.read("open.version"), version);
         let recorded = self.read("open.env");
@@ -145,7 +154,7 @@ impl Swap {
             ("TMPDIR", self.root.join("temporary files").display().to_string()),
             ("LANG", "en_US.UTF-8".to_string()),
             ("PATH", SYSTEM_PATH.to_string()),
-            ("ZENO_HOME", self.root.join("workspace home").display().to_string()),
+            ("ZENO_HOME", self.root.join(home).display().to_string()),
         ] {
             assert_eq!(environment.get(key).copied(), Some(expected.as_str()), "{key}: {recorded}");
         }
@@ -171,6 +180,15 @@ fn a_replacement_app_gets_the_login_environment_and_its_selected_home() {
     assert_eq!(swap.read("Installed Zeno.app/version"), "new");
     assert_eq!(swap.read("Previous Zeno.app/version"), "old");
     swap.opened("new");
+}
+
+/// Whoever runs the installer may be in a Zeno of another home, such as a headless one.
+#[test]
+fn a_replacement_app_opens_in_the_home_the_old_one_was_using() {
+    let swap = Swap::new("another-home");
+    let ran = swap.run("another-home");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    swap.opened_in("another home", "new");
 }
 
 #[test]

@@ -318,7 +318,7 @@ minor release can take them over again. Use `--dry-run` to preview the build or 
 
 Both installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
 that flag. The swap saves the old app in `~/Library/Application Support/Zeno/backups/`, prints a rollback
-command, and reopens a running app. Replacement and rollback launches keep the selected `ZENO_HOME` and a
+command, and reopens a running app. Replacement and rollback launches keep the `ZENO_HOME` it ran in and a
 basic login environment. They discard the installing pane's identity, harness credentials and job-scheduler
 job tags.
 
