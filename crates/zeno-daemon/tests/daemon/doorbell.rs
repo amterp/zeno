@@ -84,6 +84,27 @@ struct Agent {
     control: Control,
 }
 
+/// A file that keeps a daemon started with its environment from loading its manifests, while it
+/// is there.
+struct ManifestHold(PathBuf);
+
+impl ManifestHold {
+    fn new(test: &str) -> ManifestHold {
+        let name = format!("zeno-manifest-hold-{test}-{}", std::process::id());
+        ManifestHold(std::env::temp_dir().join(name))
+    }
+
+    fn environment(&self) -> [(&str, &str); 1] {
+        [("ZENO_DAEMON_DETECT_HOLD", self.0.to_str().unwrap())]
+    }
+}
+
+impl Drop for ManifestHold {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 fn typed(text: &str, enter: bool) -> proto::input_event::Input {
     proto::input_event::Input::Send(proto::input_event::Send {
         text: text.to_string(),
@@ -176,6 +197,31 @@ impl Agent {
     fn running(self) -> Agent {
         self.daemon.run_agent("p1");
         self
+    }
+
+    /// Replaces the daemon with one that serves, and whose doorbell has looked at its panes, before
+    /// its manifests load; and then has them load.
+    fn replace_before_its_manifests_load(&mut self, hold: &ManifestHold) {
+        std::fs::write(&hold.0, "").unwrap();
+        let answer = self.daemon.replace(None);
+        assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+        self.control = self.daemon.connect();
+        self.daemon.settle();
+        assert!(!self.has_loaded_manifests(), "the manifests loaded before the doorbell looked");
+        std::fs::remove_file(&hold.0).unwrap();
+        until_some("the new daemon to load its manifests", || {
+            self.has_loaded_manifests().then_some(())
+        });
+    }
+
+    fn has_loaded_manifests(&mut self) -> bool {
+        let read = proto::session_request::Request::ReadHarnesses(
+            proto::session_request::ReadHarnesses {},
+        );
+        match self.control.ask(session(read)).answer.detail {
+            Some(proto::answer::Detail::Harnesses(harnesses)) => harnesses.loaded,
+            other => panic!("ReadHarnesses answered {other:?}"),
+        }
     }
 
     fn heard_file(&self) -> PathBuf {
@@ -1076,6 +1122,30 @@ fn a_handoff_never_submits_a_ring_after_someone_typed_into_its_prompt() {
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
+    let after = agent.pass(ANSWER, 2);
+    assert_eq!(agent.logged(after, &[r#""event":"msg.ring.ended""#, "typed into its pane"]), 1);
+    assert!(agent.rung().is_empty());
+}
+
+/// A daemon that takes over can serve before its manifests have loaded, and until then cannot say
+/// whether an agent's prompt can be read. The ring it was handed is still looked after once they
+/// have.
+#[test]
+fn a_ring_handed_over_is_kept_while_the_new_daemon_loads_its_manifests() {
+    let hold = ManifestHold::new("kept-ring");
+    let mut agent = Agent::to_come_to(Daemon::start_held_with(&hold.environment()));
+    agent.daemon.run_starting_agent("p1");
+    agent.post("p1", "a brief");
+    agent.until_ring_shows();
+    agent.daemon.advance(Duration::from_secs(1));
+    agent.send(proto::pane_request::Send {
+        pane: "p1".into(),
+        keys: ["x", "backspace"].map(String::from).to_vec(),
+        ..Default::default()
+    });
+    agent.daemon.settle();
+
+    agent.replace_before_its_manifests_load(&hold);
     let after = agent.pass(ANSWER, 2);
     assert_eq!(agent.logged(after, &[r#""event":"msg.ring.ended""#, "typed into its pane"]), 1);
     assert!(agent.rung().is_empty());
@@ -5536,4 +5606,24 @@ fn a_daemon_handoff_does_not_rering_an_urgent_wake_while_its_agent_stays_working
     agent.daemon.advance(QUIET);
     let rung = agent.until_rung(2);
     assert!(rung[1].starts_with(&format!("[zeno] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+}
+
+/// The new daemon finds no agent until its manifests load, and finding one then is no reason to
+/// ring it again: it is the agent that was rung before the handoff.
+#[test]
+fn an_agent_rung_before_a_handoff_is_not_rung_again_once_the_new_daemon_loads_its_manifests() {
+    let hold = ManifestHold::new("rung-once");
+    let mut agent = Agent::in_a_pane_with(&hold.environment());
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post_urgently("p1", "urgent mid-turn");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
+    agent.until_rung(1);
+    agent.until_painted();
+
+    agent.replace_before_its_manifests_load(&hold);
+    let working = agent.pass(QUIET, 3);
+    assert_eq!(agent.rings(working), 0, "rung again for a message it was rung for");
+    assert_eq!(agent.rung().len(), 1);
 }
