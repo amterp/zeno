@@ -5193,6 +5193,13 @@ impl<S: Store> Messaging<S> {
         &self.missed
     }
 
+    /// Stops looking for an agent in `panes`: none can be rung in them.
+    pub fn forget_missed(&mut self, panes: &[String]) {
+        for pane in panes {
+            self.missed.remove(pane);
+        }
+    }
+
     /// An agent was found in `pane` where none could be rung before: started again after its
     /// own exited, or found after a dialog. Every participant there is woken for each group it
     /// still has unread, whatever it was woken for before, since no wake for it could have landed

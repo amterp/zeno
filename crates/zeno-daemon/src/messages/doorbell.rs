@@ -1636,6 +1636,13 @@ fn agents_found(messages: &mut Messages, panes: &Panes) {
         })
         .map(|(pane, _)| pane.clone())
         .collect();
+    // `ringable` remembers these, should their harness's prompt become one that can be read.
+    let unreadable: Vec<String> = now
+        .iter()
+        .filter(|(_, ringable)| **ringable == Ringable::NoPrompt)
+        .map(|(pane, _)| pane.clone())
+        .collect();
+    messages.service.forget_missed(&unreadable);
     messages.ringable = now;
     for pane in found {
         let wakes = messages.service.agent_found(&pane, panes);
@@ -1798,9 +1805,21 @@ fn standing(shared: &Shared) -> (bool, bool) {
         && !messages.left.values().any(|left| left.wants_look(&messages));
     let handing_over = messages.handing_over;
     drop(messages);
+    if missed.is_empty() {
+        return (quiet, handing_over);
+    }
     // A post that found no agent leaves nothing waiting to be rung, and its pane may have one now.
-    let quiet = quiet && !missed.iter().any(|pane| shared.lock().runs_agent(pane));
-    (quiet, handing_over)
+    let (found, gone) = {
+        let session = shared.lock();
+        let found = missed.iter().any(|pane| session.runs_agent(pane));
+        let gone: Vec<String> =
+            missed.into_iter().filter(|pane| !session.is_open_or_reopenable(pane)).collect();
+        (found, gone)
+    };
+    if !gone.is_empty() {
+        shared.messages().service.forget_missed(&gone);
+    }
+    (quiet && !found, handing_over)
 }
 
 /// How long to sleep before looking again at `next`, or with nothing due, at an agent

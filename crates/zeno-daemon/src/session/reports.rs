@@ -1178,6 +1178,11 @@ impl Session {
         self.pane_index(pane).is_some_and(|index| self.panes[index].record.harness.is_some())
     }
 
+    /// Whether a pane is open here, or closed and still to be reopened by name.
+    pub(crate) fn is_open_or_reopenable(&self, pane: &str) -> bool {
+        self.pane_index(pane).is_some() || self.reopen_until(pane).is_some()
+    }
+
     /// Marks a pane unread: its idle agent reads as finished and unseen, as one that finished
     /// out of sight does, until somebody sees it again.
     pub(crate) fn unseen(&mut self, pane: &str) -> Reply {
