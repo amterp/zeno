@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "running-a-checkout-s",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797916111538,
+  "creator": "Alexander Terp",
+  "description": "In a checkout, `.build/debug/zeno` is the app and `.build/debug/zeno-cli` is the command. An agent that ran `.build/debug/zeno ui --help` to read a help text started the app instead, with the pane's own environment: in `~/.zeno`, beside the installed Zeno, with a window. Its launch pointed `~/.zeno/bin/zeno` and `zeno-open` at the checkout's CLI for every pane of the installed Zeno (2026-12-21). `tools/run-checkout` exists to avoid that, and nothing makes anybody use it.\n\nDone when the app refuses words it does not take, naming `zeno-cli`, and a SwiftPM build does not repoint the links of a home that an installed Zeno uses unless asked.",
+  "id": "a_3LhQOj363",
+  "position": "b4A",
+  "provenance": "ai-proposed",
+  "title": "Running a checkout's zeno with a word it does not know starts the app in the everyday home",
+  "type": "bug",
+  "updated_at_millis": 1797916111538,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797916111538}
+  ]
+}
