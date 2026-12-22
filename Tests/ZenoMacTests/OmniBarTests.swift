@@ -123,7 +123,9 @@ struct OmniBarTests {
     let recording = seam(
       RecordingDispatcher { request in
         switch request.payload {
-        case .searchOmniBar: .omniBarResults(.init())
+        case .readBindings: .bindings(.with { $0.bindings = [.with { $0.action = "find" }] })
+        case .searchOmniBar:
+          .omniBarResults(.with { $0.items = [.with { $0.action = "core.find" }] })
         case .canvasPage: .canvasRendered(.with { $0.html = "<p>Report</p>" })
         default: nil
         }
@@ -167,6 +169,14 @@ struct OmniBarTests {
     zeno.find(nil)
     #expect(!zeno.omniBar.isShown)
     #expect(chrome.overlay != nil, "Find was asked for from the bar, not closed")
+    #expect(chrome.overlayHasFocus)
+
+    zeno.showOmniBar(nil)
+    try #require(picker.rows.map(\.title) == ["Find"])
+    _ = picker.control(
+      picker.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+    #expect(!zeno.omniBar.isShown)
+    #expect(chrome.overlay != nil, "picking Find is asking for it too")
     #expect(chrome.overlayHasFocus)
     zeno.find(nil)
     #expect(chrome.overlay == nil)

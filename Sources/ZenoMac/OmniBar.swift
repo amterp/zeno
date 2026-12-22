@@ -191,6 +191,10 @@ final class OmniBar {
         owner.split(side: split.side.rawValue, onto: split.daemon)
         return
       }
+      if action.selector == #selector(ZenoWindow.find(_:)) {
+        owner.find(toggling: false)
+        return
+      }
       let item = NSMenuItem(title: action.title, action: action.selector, keyEquivalent: "")
       item.tag = action.tag
       NSApp.sendAction(action.selector, to: owner, from: item)

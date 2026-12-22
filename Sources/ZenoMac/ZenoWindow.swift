@@ -2014,6 +2014,15 @@ extension ZenoWindow {
   /// The bar follows the keyboard rather than staying where it was opened: a find is about a
   /// pane, and one hanging over a pane nobody is searching would count matches in another.
   @objc public func find(_ sender: Any?) {
+    // The omni bar holds the keyboard in a panel of its own, over where the find bar opens. Find
+    // asked for from there means to search, also when the find bar is already up.
+    let asksToSearch = omniBar.isShown
+    if asksToSearch { omniBar.close() }
+    find(toggling: !asksToSearch)
+  }
+
+  /// Opens the find bar, or with `toggling` closes one that is up.
+  func find(toggling: Bool) {
     guard let chrome = keyboardChrome() else {
       // The renderer check, and a window whose every pane closed. Nothing to search and
       // nothing worth interrupting somebody about - the menu item is there because the menu
@@ -2029,14 +2038,7 @@ extension ZenoWindow {
     }
     guard chrome.supportsFind else { return }
     let bar = findBar ?? makeFindBar()
-    // The omni bar holds the keyboard in a panel of its own, over where the find bar opens. Find
-    // asked for from there means to search, also when the find bar is already up.
-    if omniBar.isShown {
-      omniBar.close()
-      bar.open(over: chrome)
-    } else {
-      bar.toggle(over: chrome)
-    }
+    if toggling { bar.toggle(over: chrome) } else { bar.open(over: chrome) }
   }
 
   func pluginActionsChanged() {
