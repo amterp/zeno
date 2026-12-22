@@ -890,6 +890,8 @@ impl Runtime {
         store: Box<dyn PluginStore>,
         limits: Limits,
     ) -> Runtime {
+        // Here, or the first handler to look at a pane is charged for it and can be reported as slow.
+        zeno_api::json::load_schema();
         // A window can still show a question from before a restart, so the ids go on from where
         // any earlier runtime's could have got to rather than starting again.
         let last_prompt = clock.now_ms() << 12;

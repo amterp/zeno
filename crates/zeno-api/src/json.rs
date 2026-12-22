@@ -9,9 +9,21 @@ use prost_reflect::{
 };
 use serde_json::{Value, json};
 
+// Built lazily so clients that never reflect messages pay nothing.
+static POOL: OnceLock<DescriptorPool> = OnceLock::new();
+
+/// Decodes the schema now rather than at the first message, which would otherwise pay for it: a few
+/// milliseconds of CPU, and four times that in a debug build.
+pub fn load_schema() {
+    descriptor_pool();
+}
+
+/// Whether this process has decoded the schema.
+pub fn schema_is_loaded() -> bool {
+    POOL.get().is_some()
+}
+
 fn descriptor_pool() -> &'static DescriptorPool {
-    // Built lazily so clients that never reflect messages pay nothing.
-    static POOL: OnceLock<DescriptorPool> = OnceLock::new();
     POOL.get_or_init(|| {
         DescriptorPool::decode(crate::DESCRIPTOR_SET)
             .expect("zeno_api::DESCRIPTOR_SET decodes into a DescriptorPool")
