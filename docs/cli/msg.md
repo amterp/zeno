@@ -649,8 +649,8 @@ cannot keep it, so the post is refused there; post again without `--recommend`.
 `post --group G --answer Q:N [TEXT]` answers question #Q with its Nth answer. The reply's body
 starts `Answer: <the answer>`, with TEXT below it as a note, so whoever asked reads the pick with
 no new parsing; the post also carries the pick as a field, `answering` in `--json`, which is how a
-view marks the question answered. It goes to whoever asked unless `--to` says otherwise. Its first
-line ends `, answering #44`.
+view marks the question answered. It goes to whoever asked unless `--to` says otherwise, or to
+nobody when `@zeno` asked. Its first line ends `, answering #44`.
 
 `post --group G --answer Q TEXT`, with no `:N`, answers #Q in your own words, picking none of its
 answers: the body is `Answer: TEXT`, and TEXT is required. It settles the question as a pick does,

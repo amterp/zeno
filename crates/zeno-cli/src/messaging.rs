@@ -581,7 +581,8 @@ fn question(
 /// the top of the body, above whatever note was written, for an agent to read with no new
 /// parsing (MIP-9, section 6; Fencil: question-offered-answers-and-fill-reply). A pick of no answer
 /// makes the message itself the answer, under the
-/// same `Answer:`. Addressed to whoever asked, unless --to says otherwise.
+/// same `Answer:`. Addressed to whoever asked, unless --to says otherwise. An answer to Zeno's own
+/// question goes to nobody, since Zeno is never an addressee.
 fn answering(
     post: &mut msg_request::Post,
     pick: Pick,
@@ -611,7 +612,7 @@ fn answering(
     };
     post.body = body;
     post.answering = Some(msg_request::Answering { question: pick.question, answer });
-    if post.to.is_empty() {
+    if post.to.is_empty() && !posting::is_zeno(&question.author) {
         post.to = vec![question.author.clone()];
     }
     Ok(())
@@ -2164,6 +2165,23 @@ mod tests {
         assert_eq!(pick("44:2"), Ok(Pick { question: 44, answer: Some(2) }));
         for wrong in ["44:0", "a:1", "44:", "a", ":1"] {
             assert!(pick(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn an_answer_to_zenos_own_question_is_addressed_to_nobody() {
+        for author in ["@zeno", "@zeno@devenv"] {
+            let question = msg_answer::Message {
+                author: author.to_string(),
+                options: vec!["Restart it".to_string()],
+                ..Default::default()
+            };
+            for answer in [Some(1), None] {
+                let mut post =
+                    msg_request::Post { body: "please".to_string(), ..Default::default() };
+                answering(&mut post, Pick { question: 4, answer }, &question).unwrap();
+                assert_eq!(post.to, Vec::<String>::new(), "{author} {answer:?}");
+            }
         }
     }
 
