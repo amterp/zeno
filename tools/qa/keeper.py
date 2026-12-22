@@ -20,6 +20,10 @@ class Choice:
     only when `choose` has just shown that it does."""
     unproven: str = "nobody has checked"
     end: list = field(default_factory=list)
+    # What the keeper may signal, but which fails the second test. It may be the box's, so a box with
+    # any of these has not ended.
+    unsure: list = field(default_factory=list)
+    # Sandboxed and newer than the box, but refused: another box's, or an app's own.
     left: list = field(default_factory=list)
 
     def only(self, processes):
@@ -41,7 +45,8 @@ def why_unproven(machine, witnesses):
         answer = machine.may_signal(witness.pid)
         if answer == ALLOWED:
             return f"the keeper may signal process {witness.pid}, which is outside the box"
-        if answer == REFUSED:
+        # Looked up again, so that the refusal is known to be this process's.
+        if answer == REFUSED and machine.process(witness.pid) == witness:
             refusing.add(witness)
     if len(refusing) < WITNESSES_NEEDED:
         return f"only {len(refusing)} of the {WITNESSES_NEEDED} processes needed outside the box are alive and refuse"
@@ -53,7 +58,7 @@ def choose(machine, witnesses, box_started_us):
     unproven = why_unproven(machine, witnesses)
     if unproven:
         return Choice(unproven=unproven)
-    end, left = [], []
+    end, unsure, left = [], [], []
     for process in machine.processes():
         if process.pid == machine.me or process in witnesses:
             continue
@@ -65,10 +70,10 @@ def choose(machine, witnesses, box_started_us):
         if signalable and ours_by_age:
             end.append(process)
         elif signalable:
-            left.append((process, "the keeper may signal it, but it is unsandboxed or older than the box"))
+            unsure.append(process)
         elif ours_by_age:
-            left.append((process, "sandboxed and newer than the box, but not the box's to signal"))
-    return Choice(unproven="", end=end, left=left)
+            left.append(process)
+    return Choice(unproven="", end=end, unsure=unsure, left=left)
 
 
 class NotProven(Exception):

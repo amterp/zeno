@@ -2,6 +2,7 @@
 """Runs throwaway Zenos in sandboxes, for agents to try and to break. tools/qa/README.md has more."""
 
 import argparse
+import contextlib
 import os
 import re
 import sys
@@ -15,7 +16,7 @@ import findings  # noqa: E402
 import install  # noqa: E402
 import looks  # noqa: E402
 import screen  # noqa: E402
-from box import Box, BoxError, wait_for  # noqa: E402
+from box import RUNNING, Box, BoxError, wait_for  # noqa: E402
 from processes import Machine  # noqa: E402
 
 UNITS_S = {"s": 1, "m": 60, "h": 3600}
@@ -46,7 +47,7 @@ def open_box(args, config, agents, charter):
     try:
         box.start(install.install(box, config, args.daemon_only), args.owner, args.time, about=about)
     except BoxError:
-        if not box.alive():
+        with contextlib.suppress(BoxError):  # It may still run something.
             box.remove()
         raise
     answers = wait_for(lambda: list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, 30)
@@ -100,7 +101,9 @@ def show(args):
         elif report and report["why"]:
             line += f", because {report['why']}"
         print(line)
-        if state != "holding" and alive:
+        if state == "unknown":
+            print(f"  its keeper's status in {box.told} cannot be read, so it may still run something")
+        if state not in RUNNING and alive:
             print("  STILL RUNNING, and nothing will end these by itself:")
             for process in alive:
                 print(f"    {process.pid} {process.name}")
@@ -114,14 +117,16 @@ def end(args):
     for box in boxes:
         if not box.dir.is_dir():
             raise BoxError(f"there is no box named {box.name}")
-        state = box.end() if box.alive() else box.state()
-        if box.alive():
+        state = box.state()
+        if box.alive() or state == "unknown":
+            state = box.end()
+        if box.alive() or state == "unknown":
             failed.append(box.name)
-            print(f"{box.name}: {state}, and still runs {len(box.alive())} processes. `qa list` names them.")
+            print(f"{box.name}: {state}, and may still run something. `qa list` names what is known.")
             continue
         if not args.keep:
             box.remove()
-        print(f"{box.name}: ended" + (f", with its files left in {box.dir}" if args.keep else ""))
+        print(f"{box.name}: {state}" + (f", with its files left in {box.dir}" if args.keep else ""))
     if failed:
         raise BoxError(f"could not end {', '.join(failed)}")
 

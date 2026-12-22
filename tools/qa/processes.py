@@ -4,6 +4,7 @@ sandbox holds them."""
 import ctypes
 import errno
 import os
+import time
 from dataclasses import dataclass
 
 PROC_UID_ONLY = 4
@@ -11,6 +12,12 @@ PROC_PIDTBSDINFO = 3
 ZOMBIE = 5
 
 ALLOWED, REFUSED, GONE = "allowed", "refused", "gone"
+
+
+def uptime_s():
+    """Seconds since this Mac started, asleep or awake. Setting the clock does not move it, and every
+    process reads the same one."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
 
 
 class BsdInfo(ctypes.Structure):

@@ -28,7 +28,7 @@ started in the box inherits it.
 | | |
 |---|---|
 | **Refused by macOS** | Reading or writing your home directory, other volumes and temporary directories. Writing anywhere but the box. The sockets of any other Zeno. Terminals opened outside the box. The internet, and so `git push`. Signals to processes the box did not start. `open`, `osascript`, `say`, `ssh`, `launchctl`, `security` and `screencapture`, and launching an app through macOS's own API. |
-| **Ended after the fact** | More than 400 processes, 4 GiB of memory or 6 GiB of disk. The box is killed within a second or so of passing the first two, and a few seconds of passing the third. |
+| **Ended after the fact** | More than 400 processes, 4 GiB of memory or 6 GiB of disk, or less than 5 GiB left free on the volume. The box is killed within a second or so of passing the first two. The disk limit is approximate: the files are added up over several seconds, and one deleted while a program has it open is missed. |
 | **Allowed** | Connecting to servers on this Mac's own ports, which Zeno's web canvases need. A development server that you have running can be reached from a box. |
 | **Only discouraged** | Everything a QA agent does in its own shell. It needs its model, so it runs outside the box, and `charters/rules.md` tells it to use the box's `./zeno` alone. A harness with a sandbox of its own, such as Codex, refuses more. |
 
@@ -44,6 +44,12 @@ or when it passes a limit. Everything in it ends, detached processes too.
 The box's first process, its keeper, does this from inside the sandbox, where macOS lets it signal
 only what the box started. Before each round of signals it proves that the sandbox holds, by
 checking that it may not signal at least two processes outside. Without that proof it ends nothing.
+It says that a box has ended after three looks in a row find nothing left. If it may signal a
+process but cannot tell that the process is the box's, it leaves it, and the box is `stuck`.
+
+The keeper reads its plan and writes its status and log in `/private/tmp/zqa/.state/<box>/`, which
+nothing in the box can open. When the status cannot be read, the box's state is `unknown`, and its
+files are left where they are.
 
 If the keeper itself is killed, `qa list` names the processes it left, and nothing ends them for
 you. A process started later cannot get into the same sandbox, so ending them takes somebody who has

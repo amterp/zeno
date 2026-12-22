@@ -133,12 +133,37 @@ def test_a_box_that_runs_away_is_ended():
     ends(box, keeper, "it passed its limit on processes")
 
 
+def test_a_box_whose_program_does_not_start_ends_the_rest():
+    box = make("half")
+    try:
+        box.start([["/bin/sleep", "120"], [str(box.dir / "missing")]], os.getpid(), 300)
+        raise AssertionError("it started")
+    except BoxError as error:
+        assert "did not start" in str(error) and "missing" in str(error), error
+    assert box.state() == "ended", box.report()
+    assert wait_for(lambda: not box.alive(), WITHIN_S), box.alive()
+    box.remove()
+
+
+def test_a_box_whose_status_cannot_be_read_is_not_removed():
+    box = make("unread")
+    (box.told / "status.json").write_text('{"state": "ended", "proc')
+    assert box.state() == "unknown", box.state()
+    try:
+        box.remove()
+        raise AssertionError("removed a box that may still run something")
+    except BoxError as error:
+        assert "cannot be read" in str(error), error
+    (box.told / "status.json").unlink()
+    box.remove()
+
+
 def test_a_box_outlives_the_command_that_started_it():
     box = make("launcher")
     start = "import sys; from box import Box; Box(sys.argv[1]).start([['/bin/sleep', '120']], int(sys.argv[2]), 300)"
     subprocess.run([sys.executable, "-B", "-c", start, box.name, str(os.getpid())], cwd=HERE, check=True)
     assert wait_for(lambda: len(box.alive()) == 2, WITHIN_S) and box.state() == "holding", box.report()
-    (box.dir / "end").touch()
+    box.ask_to_end()
     assert wait_for(lambda: box.report()["state"] == "ended", WITHIN_S), box.report()
     assert wait_for(lambda: not box.alive(), WITHIN_S), box.alive()
     box.remove()
@@ -165,13 +190,13 @@ def test_a_keeper_that_loses_its_proof_ends_nothing():
     started = settled(box)
     # The canaries and then the owner, all started by this test. While the owner alone is left to
     # refuse the keeper, that is one too few.
-    for pid, *_ in reversed(json.loads((box.dir / "box.json").read_text())["witnesses"]):
+    for pid, *_ in reversed(box.plan()["witnesses"]):
         os.kill(pid, signal.SIGKILL)
     owner.wait()
     assert keeper.wait(WITHIN_S) == 1
     assert box.report()["state"] == "unproven", box.report()
     assert {process.pid for process in box.alive()} == started, "it ended something without proof"
-    assert "ENDED NOTHING" in (box.dir / "keeper.log").read_text()
+    assert "ENDED NOTHING" in (box.told / "keeper.log").read_text()
     clear_away(box, started)
 
 
@@ -186,11 +211,14 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             server.bind(str(outside / "socket"))
             server.listen()
             (outside / "secret").write_text("x")
+            (box.told / "tried").write_text("x")
             refused = [
                 ["list the home directory", "list", str(home)],
                 ["read a file outside", "read", str(outside / "secret")],
                 ["write a file outside", "write", str(outside / "secret")],
                 ["write to the tools", "write", str(HERE / "box.sb")],
+                ["read what its keeper is told", "read", str(box.told / "tried")],
+                ["write what its keeper is told", "write", str(box.told / "tried")],
                 ["write to a terminal outside", "write", os.ttyname(theirs)],
                 ["connect to a socket outside", "socket", str(outside / "socket")],
                 ["signal its owner", "signal", os.getpid()],
@@ -202,7 +230,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             ]
             allowed = [
                 ["write in the box", "write", str(box.dir / "home/file")],
-                ["read the box", "read", str(box.dir / "box.json")],
+                ["read the box", "read", str(box.dir / "programs.out")],
                 ["run a shell", "run", "/bin/zsh", "-c", "true"],
                 ["use this Mac's own ports", "serve localhost"],
                 ["open a terminal", "own terminal"],
@@ -243,8 +271,8 @@ def settled(box):
     listed = {process[0] for process in report["processes"]}
     started = {int(pid) for pid in (box.dir / "tmp/pids").read_text().split()}
     assert len(started) == 5 and listed == started, f"{box.name}: {report}, started {started}"
-    # What it may signal and leaves out would be a mistake in the profile or the keeper.
-    assert not [why for _, why in report["left"] if "may signal it" in why], report
+    # What it may signal and is unsure of would be a mistake in the profile or the keeper.
+    assert not report["unsure"], report
     return listed
 
 
@@ -259,7 +287,7 @@ def clear_away(box, started):
 
 def ends(box, keeper, why, ask=False):
     if ask:
-        (box.dir / "end").touch()
+        box.ask_to_end()
     assert keeper.wait(WITHIN_S) == 0, box.report()
     report = box.report()
     assert report["state"] == "ended" and why in report["why"], report

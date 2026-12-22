@@ -4,15 +4,18 @@
 Nothing here sends a signal other than 0.
 """
 
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hold  # noqa: E402
 from keeper import Choice, NotProven, choose, send  # noqa: E402
 from processes import ALLOWED, GONE, REFUSED, Machine, Process  # noqa: E402
 
@@ -69,7 +72,7 @@ def test_a_box_that_holds_gives_up_its_own_processes_alone():
     choice = choose(FakeMachine(), WITNESSES, BOX_STARTED_US)
     assert not choice.unproven, choice
     assert choice.end == [DAEMON, SHELL], choice
-    assert [process for process, _ in choice.left] == [SAFARI_TAB], choice
+    assert (choice.unsure, choice.left) == ([], [SAFARI_TAB]), choice
 
 
 def test_a_keeper_in_no_sandbox_chooses_nothing():
@@ -112,7 +115,93 @@ def test_a_process_that_passes_one_test_only_is_reported_and_left():
         machine.in_a_sandbox = machine.in_a_sandbox | {EVERYDAY.pid}
         choice = choose(machine, WITNESSES, BOX_STARTED_US)
         assert choice.end == [DAEMON, SHELL], f"{what}: {choice}"
-        assert pid in [process.pid for process, _ in choice.left], f"{what}: {choice}"
+        assert [process.pid for process in choice.unsure] == [pid], f"{what}: {choice}"
+
+
+def test_a_refusal_counts_only_while_the_witness_is_still_that_process():
+    machine = FakeMachine(gone=[SUPERVISOR])
+    refused = machine.may_signal
+
+    def may_signal(pid):
+        machine.alive[CANARY.pid] = replace(CANARY, started_us=5_000)
+        return refused(pid)
+
+    machine.may_signal = may_signal
+    nothing_chosen("a pid used again just after the question", machine, says="only 1 of")
+
+
+def ending(machine, on_sweep=lambda machine, sweep: None, status=None, stubborn=()):
+    """What a keeper told to end does: its exit status, the signals it would have sent, its last
+    report and the number of sweeps. No signal is sent. `on_sweep` changes the machine meanwhile."""
+    signals, sweeps, listed = [], [], machine.processes
+
+    def processes():
+        sweeps.append(1)
+        on_sweep(machine, len(sweeps))
+        return listed()
+
+    def kill(pid, number):
+        signals.append((pid, number))
+        if pid not in stubborn:
+            del machine.alive[pid]
+
+    machine.processes, machine.memory_bytes = processes, lambda pid: 0
+    plan = {"witnesses": [witness.fields() for witness in WITNESSES], "owner": OWNER.fields()}
+    with tempfile.TemporaryFile() as kept, tempfile.TemporaryDirectory() as box:
+        keeper = hold.Keeper(Path(box), machine, plan, status or kept.fileno(), None, kill)
+        keeper.log = lambda line: None
+        exited = keeper.end("asked to", 0)
+        kept.seek(0)
+        said = kept.readline()
+    return exited, signals, json.loads(said) if said else None, len(sweeps)
+
+
+def test_a_box_has_ended_only_after_three_empty_sweeps_in_a_row():
+    late = replace(SHELL, pid=32)
+
+    def on_sweep(machine, sweep):
+        if sweep == 3:  # Missed by the second sweep, which was empty.
+            machine.alive[late.pid] = late
+            machine.signalable |= {late.pid}
+            machine.in_a_sandbox |= {late.pid}
+
+    exited, signals, report, sweeps = ending(FakeMachine(), on_sweep)
+    assert exited == 0 and report["state"] == "ended" and sweeps == 6, (report, sweeps)
+    assert [pid for pid, _ in signals] == [DAEMON.pid, SHELL.pid, late.pid], signals
+
+
+def test_a_box_with_something_it_is_unsure_of_is_stuck_and_never_ended():
+    older = replace(SHELL, started_us=1)  # As if the clock had been set back before it started.
+    machine = FakeMachine()
+    machine.alive[SHELL.pid] = older
+    hold.GIVE_UP_AFTER_S, before = 0.3, hold.GIVE_UP_AFTER_S
+    try:
+        exited, signals, report, _ = ending(machine)
+    finally:
+        hold.GIVE_UP_AFTER_S = before
+    assert exited == 1 and report["state"] == "stuck", report
+    assert report["unsure"] == [older.fields()] and {pid for pid, _ in signals} == {DAEMON.pid}, (report, signals)
+
+
+def test_a_status_that_cannot_be_written_does_not_stop_the_ending():
+    with open("/dev/null", "rb") as unwritable:
+        exited, signals, _, _ = ending(FakeMachine(), status=unwritable.fileno())
+    assert exited == 0 and [pid for pid, _ in signals] == [DAEMON.pid, SHELL.pid], signals
+
+
+def test_disk_use_is_added_up_across_sweeps():
+    with tempfile.TemporaryDirectory() as directory:
+        for number in range(20):
+            (Path(directory) / f"d{number}").mkdir()
+            (Path(directory) / f"d{number}/file").write_bytes(b"x" * 8192)
+        disk = hold.DiskUse(directory)
+        disk.measure(0)
+        assert disk.bytes == 0
+        disk.measure(10)
+        assert disk.bytes >= 20 * 8192, disk.bytes
+        measured = disk.bytes
+        disk.measure(10)
+        assert disk.bytes == measured, "a second round counted something twice"
 
 
 def sent(machine, choice, **changed):

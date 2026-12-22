@@ -10,15 +10,19 @@ import sys
 import time
 from pathlib import Path
 
-from processes import Machine, Process
+from processes import Machine, Process, uptime_s
 
 TOOLS = Path(__file__).resolve().parent
 # Short, because a socket's path has to fit in 104 bytes.
 BOXES = Path("/private/tmp/zqa")
 CANARIES = 2
-KEEPER_ANSWERS_WITHIN_S = 15
+KEEPER_ANSWERS_WITHIN_S = 30
+READ_WITHIN_S = 0.3
+# What a keeper says while it is still at work.
+RUNNING = ("starting", "holding", "ending")
 # Past any of these the keeper kills the box: they stop a runaway program, not a busy Zeno.
-LIMITS = {"processes": 400, "memory_bytes": 4 << 30, "disk_bytes": 6 << 30}
+# `free_disk_bytes` is what has to stay free on the whole volume.
+LIMITS = {"processes": 400, "memory_bytes": 4 << 30, "disk_bytes": 6 << 30, "free_disk_bytes": 5 << 30}
 
 
 class BoxError(Exception):
@@ -38,6 +42,8 @@ class Box:
     def __init__(self, name):
         self.name = name
         self.dir = BOXES / name
+        # What the keeper and those outside tell each other, where nothing in the box can reach it.
+        self.told = BOXES / ".state" / name
 
     @classmethod
     def make(cls, name):
@@ -51,6 +57,7 @@ class Box:
             raise BoxError(f"there is a box named {name} already, in {box.dir}") from None
         for part in ("home", "tmp", "zeno-home", "bin"):
             (box.dir / part).mkdir()
+        box.told.mkdir(parents=True)
         return box
 
     def environment(self):
@@ -94,39 +101,66 @@ class Box:
         ]
         os.close(reads)
         witnesses = [owner, *(machine.process(canary.pid) for canary in canaries)]
-        (self.dir / "box.json").write_text(json.dumps({
+        plan = self.told / "plan.json"
+        plan.write_text(json.dumps({
             **(about or {}),
             "owner": owner.fields(),
             "witnesses": [witness.fields() for witness in witnesses if witness],
             "limits": limits,
+            "ends_at_uptime_s": uptime_s() + for_s,
             "ends_at_s": time.time() + for_s,
             "programs": [list(map(str, program)) for program in programs],
         }, indent=2))
-        with (self.dir / "keeper.out").open("wb") as out:
+        # macOS asks the sandbox when a file is opened and not when it is written, so the keeper can
+        # use these where it could not open them, and no program it starts is given them.
+        with (plan.open("rb") as told, (self.told / "status.json").open("wb") as status,
+              (self.told / "control").open("a+b") as control, (self.told / "keeper.log").open("ab") as log):
+            command = [Path(sys.executable).resolve(), "-B", TOOLS / "hold.py", self.dir, status.fileno(), control.fileno()]
             keeper = subprocess.Popen(
-                self.sandboxed([Path(sys.executable).resolve(), "-B", TOOLS / "hold.py", self.dir]),
-                cwd=self.dir, env=self.environment(), stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                pass_fds=(writes,), start_new_session=True)
+                self.sandboxed(command), cwd=self.dir, env=self.environment(), stdin=told, stdout=log, stderr=log,
+                pass_fds=(writes, status.fileno(), control.fileno()), start_new_session=True)
         os.close(writes)
-        report = wait_for(lambda: self.report() or (keeper.poll() is not None and {}), KEEPER_ANSWERS_WITHIN_S)
+
+        def answer():
+            gone = keeper.poll() is not None
+            return self.settled() or (gone and {})
+
+        report = wait_for(answer, KEEPER_ANSWERS_WITHIN_S)
+        if report is None:
+            self.ask_to_end()
+            raise BoxError(f"the box's keeper has not answered in {KEEPER_ANSWERS_WITHIN_S} s, and is asked to end the box")
         if not report:
-            said = (self.dir / "keeper.out").read_text(errors="replace").strip()
+            said = (self.told / "keeper.log").read_text(errors="replace").strip()
+            if not self.report():  # It says "starting" before it starts anything.
+                (self.told / "status.json").unlink()
             raise BoxError(f"the box's keeper did not start: {said or 'it said nothing'}")
         if report["state"] == "unproven":
             raise BoxError(f"started nothing, because the sandbox was not shown to hold: {report['why']}")
+        if report["state"] != "holding":
+            raise BoxError(f"the box is {report['state']}, because {report['why']}")
         return keeper
 
+    def settled(self):
+        """What the keeper said once it had finished starting the box, or finished ending it."""
+        report = self.report()
+        return report if report and report["state"] not in ("starting", "ending") else None
+
     def remove(self):
-        """Delete the box's directory. Refused while anything the keeper last listed is alive."""
+        """Delete the box's directory. Refused while anything the keeper last listed is alive, and
+        when what it last listed cannot be known."""
         alive = self.alive()
         if alive:
             raise BoxError(f"{self.name} still runs {', '.join(f'{found.name} ({found.pid})' for found in alive)}")
+        if self.state() == "unknown":
+            raise BoxError(f"{self.name} may still run something: its keeper's status in {self.told} cannot be read")
         shutil.rmtree(self.dir)
+        shutil.rmtree(self.told, ignore_errors=True)
 
     def alive(self):
-        """The keeper and the processes it last listed that are still running."""
+        """The keeper and the processes it last listed that are still running. Empty as well when
+        `state` is "unknown", which says nothing about them."""
         report, machine = self.report(), Machine()
-        known = [Process(*fields) for fields in [report["keeper"], *report["processes"]]] if report else []
+        known = [Process(*fields) for fields in [report["keeper"], *report["processes"], *report["unsure"]]] if report else []
         return [process for process in known if machine.process(process.pid) == process]
 
     @classmethod
@@ -138,7 +172,7 @@ class Box:
     def plan(self):
         """What the box was started with, or None when it never was."""
         try:
-            return json.loads((self.dir / "box.json").read_text())
+            return json.loads((self.told / "plan.json").read_text())
         except FileNotFoundError:
             return None
 
@@ -146,8 +180,10 @@ class Box:
         """In a word: what the keeper last said, unless the keeper has gone without ending the box."""
         report = self.report()
         if not report:
-            return "never started"
-        if report["state"] in ("holding", "ending"):
+            return "unknown" if (self.told / "status.json").exists() else "never started"
+        if report["state"] == "starting" and not self.alive():
+            return "unknown"  # Its keeper went before it could list what it had started.
+        if report["state"] in RUNNING:
             keeper = Process(*report["keeper"])
             if Machine().process(keeper.pid) != keeper:
                 return "orphaned" if self.alive() else "lost its keeper"
@@ -155,18 +191,24 @@ class Box:
 
     def end(self, within_s=30):
         """Ask the keeper to end the box, and wait. The state it reached."""
-        (self.dir / "end").touch()
-        wait_for(lambda: self.state() not in ("holding", "ending"), within_s)
+        self.ask_to_end()
+        wait_for(lambda: self.state() not in (*RUNNING, "unknown"), within_s)
         # The keeper says "ended" and then exits itself.
         wait_for(lambda: not self.alive(), 2)
         return self.state()
 
+    def ask_to_end(self):
+        (self.told / "control").write_text("end\n")
+
     def report(self):
-        """What the keeper last said, or None before it has said anything."""
-        try:
-            return json.loads((self.dir / "keeper.json").read_text())
-        except FileNotFoundError:
-            return None
+        """What the keeper last said, or None when there is nothing or it cannot be read."""
+        def read():
+            try:
+                first, ended, _ = (self.told / "status.json").read_text().partition("\n")
+                return json.loads(first) if ended else None
+            except (OSError, ValueError):
+                return None  # Read while the keeper was writing it, or never written.
+        return wait_for(read, READ_WITHIN_S) if (self.told / "status.json").exists() else None
 
 
 def why_not():
