@@ -55,6 +55,10 @@ public struct Appearance: Equatable, Sendable {
   public var customLinkPatterns: [String]
   public var customLinkLabels: [String] = []
 
+  /// Whether surfaces draw in step with the display. Off for windows no display shows, whose
+  /// drawing must not stop when the display sleeps.
+  public var followsDisplay = true
+
   public init(
     fontFamily: String? = nil, fontSize: Float? = nil,
     background: String? = nil, foreground: String? = nil,
@@ -168,6 +172,10 @@ public func ghosttyConfiguration(_ appearance: Appearance) -> [String] {
 
   if appearance.hidePointerWhileTyping {
     lines.append("mouse-hide-while-typing = true")
+  }
+
+  if !appearance.followsDisplay {
+    lines.append("window-vsync = false")
   }
 
   set("scrollback-limit-bytes", appearance.scrollbackBytes.map(String.init))

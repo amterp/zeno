@@ -103,7 +103,7 @@ public enum Core {
   /// Asked before `start`, like `reopening`: the answer decides whether this launch runs at all,
   /// and where its windows' state is kept.
   public static func claimApp(
-    home: String?, commandSocketPath: String?, asking: WindowAsked
+    home: String?, commandSocketPath: String?, asking: WindowAsked, alone: Bool = false
   ) -> AppClaim {
     var ask = Zeno_AskForWindow()
     ask.fresh = asking.fresh
@@ -116,6 +116,7 @@ public enum Core {
     claim.home = home ?? ""
     claim.commandSocketPath = commandSocketPath ?? ""
     claim.ask = ask
+    claim.alone = alone
     var request = Zeno_Request()
     request.claimApp = claim
     switch send(request) {
@@ -126,7 +127,9 @@ public enum Core {
     case .failure(let failure):
       return .refused(failure.reason)
     default:
-      return .refused("the core answered a claim on the app with something it should not have")
+      let reason = "the core answered a claim on the app with something it should not have"
+      FileHandle.standardError.write(Data("zeno: \(reason)\n".utf8))
+      return .refused(reason)
     }
   }
 
@@ -1680,6 +1683,7 @@ public enum Core {
     var appearance = appearance
     appearance.customLinkPatterns = rules.map(\.pattern)
     appearance.customLinkLabels = rules.map(\.label)
+    appearance.followsDisplay = !Headless.isOn
     return appearance
   }
 

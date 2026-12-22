@@ -1736,6 +1736,11 @@ message ClaimApp {
   // What this launch was asked to do, sent to the running app when there is one. The install is
   // filled in by the core.
   AskForWindow ask = 3;
+
+  // Refuses the claim when another process is the app, rather than handing it what this launch
+  // was asked. A headless launch sets it: the app running may show its windows, and being asked
+  // for one would bring it in front of the person.
+  bool alone = 4;
 }
 
 // Moves the window arrangements and the record of which window holds each tab from where every

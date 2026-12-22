@@ -1,0 +1,162 @@
+import AppKit
+
+/// What would be on screen in a headless Zeno, had its windows been shown: which windows, in what
+/// order, which one has the keyboard, the sheets over them and the menu that is open.
+///
+/// AppKit's window methods report here (`HeadlessIntercepts`) instead of to the window server.
+@MainActor
+final class HeadlessScreen {
+  static let shared = HeadlessScreen()
+
+  struct Sheet {
+    let host: NSWindow
+    let sheet: NSWindow
+    let ended: ((NSApplication.ModalResponse) -> Void)?
+  }
+
+  struct OpenMenu {
+    let menu: NSMenu
+    weak var view: NSView?
+    /// Its top left corner, in screen coordinates.
+    let corner: NSPoint
+  }
+
+  /// Back to front.
+  private(set) var windows: [NSWindow] = []
+  private(set) var key: NSWindow?
+  private(set) var main: NSWindow?
+  private(set) var sheets: [Sheet] = []
+  private var children: [(parent: NSWindow, child: NSWindow)] = []
+  var menu: OpenMenu?
+
+  /// Where this Zeno's own pointer is, in screen coordinates: nowhere until input moves it. The
+  /// person's is theirs, and passes over windows they cannot see.
+  var pointer = NSPoint(x: -100_000, y: -100_000)
+  var heldModifiers: NSEvent.ModifierFlags = []
+  /// A bit for each button that is down, the left one lowest.
+  var pressedButtons = 0
+
+  func shows(_ window: NSWindow) -> Bool { windows.contains { $0 === window } }
+
+  func front(_ window: NSWindow) {
+    let wasShown = shows(window)
+    windows.removeAll { $0 === window }
+    windows.append(window)
+    for (_, child) in children where parent(of: child) === window && shows(child) {
+      windows.removeAll { $0 === child }
+      windows.append(child)
+    }
+    if let sheet = sheet(on: window), sheet !== window { front(sheet) }
+    if !wasShown { occlusionChanged(window) }
+  }
+
+  func back(_ window: NSWindow) {
+    let wasShown = shows(window)
+    windows.removeAll { $0 === window }
+    windows.insert(window, at: 0)
+    if !wasShown { occlusionChanged(window) }
+  }
+
+  func out(_ window: NSWindow) {
+    guard shows(window) else { return }
+    windows.removeAll { $0 === window }
+    for (_, child) in children where parent(of: child) === window { out(child) }
+    if main === window {
+      main = nil
+      window.resignMain()
+    }
+    if key === window {
+      key = nil
+      window.resignKey()
+      if let next = windows.last(where: \.canBecomeKey) { makeKey(next) }
+    }
+    occlusionChanged(window)
+  }
+
+  /// Gives a window the keyboard, or the sheet over it, which holds it for as long as it is up.
+  func makeKey(_ window: NSWindow) {
+    if let sheet = sheet(on: window) { return makeKey(sheet) }
+    guard window.canBecomeKey, shows(window) else { return }
+    if key !== window {
+      let before = key
+      key = window
+      before?.resignKey()
+      // Losing the keyboard closes some panels, and closing one can move the keyboard again.
+      guard key === window else { return }
+      window.becomeKey()
+    }
+    if window.canBecomeMain, main !== window {
+      let before = main
+      main = window
+      before?.resignMain()
+      if main === window { window.becomeMain() }
+    }
+  }
+
+  // MARK: Children and sheets
+
+  func add(_ child: NSWindow, to parent: NSWindow, ordered: NSWindow.OrderingMode) {
+    children.removeAll { $0.child === child }
+    children.append((parent, child))
+    if ordered != .out { front(child) }
+  }
+
+  func remove(_ child: NSWindow, from parent: NSWindow) {
+    children.removeAll { $0.child === child && $0.parent === parent }
+  }
+
+  func parent(of window: NSWindow) -> NSWindow? {
+    children.first { $0.child === window }?.parent
+  }
+
+  func children(of window: NSWindow) -> [NSWindow] {
+    children.filter { $0.parent === window }.map(\.child)
+  }
+
+  func sheet(on window: NSWindow) -> NSWindow? {
+    sheets.last { $0.host === window }?.sheet
+  }
+
+  func host(of sheet: NSWindow) -> NSWindow? {
+    sheets.first { $0.sheet === sheet }?.host
+  }
+
+  func begin(
+    _ sheet: NSWindow, on host: NSWindow,
+    ended: ((NSApplication.ModalResponse) -> Void)?
+  ) {
+    sheet.layoutIfNeeded()
+    let area = host.convertToScreen(host.contentLayoutRect)
+    sheet.setFrameOrigin(
+      NSPoint(x: area.midX - sheet.frame.width / 2, y: area.maxY - sheet.frame.height))
+    sheets.append(Sheet(host: host, sheet: sheet, ended: ended))
+    front(sheet)
+    makeKey(sheet)
+  }
+
+  func end(_ sheet: NSWindow, returning code: NSApplication.ModalResponse) {
+    guard let at = sheets.firstIndex(where: { $0.sheet === sheet }) else { return }
+    let ending = sheets.remove(at: at)
+    out(sheet)
+    makeKey(ending.host)
+    ending.ended?(code)
+  }
+
+  // MARK: Menus
+
+  func open(_ menu: NSMenu, at point: NSPoint, in view: NSView?) {
+    menu.delegate?.menuNeedsUpdate?(menu)
+    menu.update()
+    let corner =
+      view.flatMap { view in view.window?.convertPoint(toScreen: view.convert(point, to: nil)) }
+      ?? point
+    self.menu = OpenMenu(menu: menu, view: view, corner: corner)
+  }
+
+  /// AppKit posts this when the window server says a window was covered or uncovered. The panes
+  /// draw, and web pages animate, only once it says visible.
+  private func occlusionChanged(_ window: NSWindow) {
+    NotificationCenter.default.post(
+      name: NSWindow.didChangeOcclusionStateNotification, object: window)
+  }
+}

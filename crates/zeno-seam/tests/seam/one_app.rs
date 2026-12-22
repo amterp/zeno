@@ -55,6 +55,21 @@ fn a_second_launch_hands_its_window_to_the_running_app() {
         || format!("the app was asked for {:?}", asked()),
     );
 
+    forget_events();
+    let alone = answer(&Request::new(request::Payload::ClaimApp(ClaimApp {
+        home: home.to_string_lossy().into_owned(),
+        command_socket_path: daemon.root().join("alone.sock").to_string_lossy().into_owned(),
+        ask: Some(AskForWindow { any: true, ..AskForWindow::default() }),
+        alone: true,
+    })));
+    match alone.payload {
+        Some(response::Payload::Failure(refused)) => {
+            assert!(refused.reason.contains("another Zeno is running"), "{}", refused.reason);
+        }
+        other => panic!("claiming a running app's home alone answered {other:?}"),
+    }
+    assert!(asked().is_empty(), "the running app was asked for a window: {:?}", asked());
+
     let elsewhere = daemon.root().join("elsewhere");
     let other_home = claim(&elsewhere.to_string_lossy(), &socket, AskForWindow::default());
     assert!(other_home.claimed, "a launch under another home was handed to this one");
@@ -65,6 +80,7 @@ fn claim(home: &str, socket: &str, ask: AskForWindow) -> zeno::proto::AppClaim {
         home: home.to_string(),
         command_socket_path: socket.to_string(),
         ask: Some(ask),
+        ..ClaimApp::default()
     })))
     .payload
     {

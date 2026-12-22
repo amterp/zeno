@@ -48,9 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let config = existingConfig ?? configuredPath()
     let launched = Array(CommandLine.arguments.dropFirst())
     let environment = ProcessInfo.processInfo.environment
-    let showSetup = SetupLaunch.shouldOpen(
-      arguments: launched, environment: environment,
-      bundled: Bundle.main.bundleURL.pathExtension == "app", state: InstallState.directory)
+    let showSetup =
+      !Headless.isOn
+      && SetupLaunch.shouldOpen(
+        arguments: launched, environment: environment,
+        bundled: Bundle.main.bundleURL.pathExtension == "app", state: InstallState.directory)
     if showSetup {
       SetupLaunch.rememberPending()
     }
@@ -316,29 +318,40 @@ if ProcessInfo.processInfo.environment["ZENO_HOME"] == nil,
 // the app of its install, and a second launch hands what it was asked to do to that one and exits
 // (mip/0006-one-process.md, section 5; Fencil: one-process-for-all-windows).
 var retiredAtLaunch = Retiring.Outcome()
+let headless = launched.contains(Headless.flag)
+let refusal =
+  headless
+  ? Headless.begin(
+    home: ProcessInfo.processInfo.environment["ZENO_HOME"].map {
+      URL(fileURLWithPath: $0, isDirectory: true)
+    }) : Headless.refusalToShow(home: zenoHome())
+if let refusal {
+  FileHandle.standardError.write(Data("zeno: \(refusal)\n".utf8))
+  exit(1)
+}
 if let asking = handOver(arguments: launched) {
   switch Core.claimApp(
-    home: zenoHome()?.path, commandSocketPath: commandSocketPath(), asking: asking)
+    home: zenoHome()?.path, commandSocketPath: commandSocketPath(), asking: asking,
+    alone: headless)
   {
   case .claimed(let state):
     InstallState.directory = state.map { URL(fileURLWithPath: $0, isDirectory: true) }
     // Once this is the app, and before anything reads its state: a process from before writes
     // the old shared directory until it has quit, and adopting that directory first would take it
     // from under a window still writing it.
-    retiredAtLaunch = Retiring.olderWindowProcesses(home: zenoHome())
+    if !headless { retiredAtLaunch = Retiring.olderWindowProcesses(home: zenoHome()) }
     Core.adoptOldState(home: zenoHome()?.path)
   case .handedOver:
     FileHandle.standardError.write(Data("zeno: handed to the Zeno already running\n".utf8))
     exit(0)
-  case .refused(let reason):
-    FileHandle.standardError.write(Data("zeno: \(reason)\n".utf8))
+  case .refused:
+    // `Core` has said why.
     exit(1)
   }
 }
 
-let app = NSApplication.shared
+let app = Headless.application()
 let delegate = AppDelegate()
 delegate.retiring = retiredAtLaunch
 app.delegate = delegate
-app.setActivationPolicy(.regular)
 app.run()

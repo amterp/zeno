@@ -69,6 +69,21 @@ fn an_app_that_refuses_is_passed_over_for_starting_one() {
     assert_eq!(app.asked().len(), 1, "the running app was not asked first");
 }
 
+/// A pane of a headless Zeno outlives the app. Starting the app for it would show the person a
+/// window.
+#[test]
+fn no_app_is_started_in_a_headless_zeno_s_home() {
+    let scratch = Scratch::new("ask-headless");
+    std::fs::write(scratch.home().join("state/headless"), "").expect("/tmp is writable");
+    let environment =
+        BTreeMap::from([("ZENO_APP".to_string(), "/tmp/zeno-cli/no-such.app".to_string())]);
+
+    let (code, _, errors) = run(&["window", "new"], scratch.home(), environment);
+
+    assert_ne!(code, 0, "an app was started in a headless Zeno's home");
+    assert!(errors.contains("--headless") && !errors.contains("no-such.app"), "{errors}");
+}
+
 /// A window asked for on one machine names it to the app, which is the app that follows it.
 #[test]
 fn a_window_on_a_machine_is_asked_of_the_app_following_it() {

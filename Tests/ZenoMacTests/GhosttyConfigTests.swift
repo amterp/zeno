@@ -290,6 +290,19 @@ import Testing
       !ghosttyConfiguration(Appearance()).contains { $0.hasPrefix("mouse-hide-while-typing") })
   }
 
+  @Test func surfacesNoDisplayShowsDoNotWaitForOne() throws {
+    var unshown = Appearance()
+    unshown.followsDisplay = false
+    let config = try loaded(ghosttyConfiguration(unshown))
+    defer { ghostty_config_free(config) }
+    #expect(ghostty_config_diagnostics_count(config) == 0)
+    #expect(flag(config, "window-vsync") == false)
+
+    let shown = try loaded(ghosttyConfiguration(Appearance()))
+    defer { ghostty_config_free(shown) }
+    #expect(flag(shown, "window-vsync") == true)
+  }
+
   @Test func aSizeSomebodyWroteAsAWholeNumberStaysOne() {
     // Cosmetic, and worth a line anyway: this file is what somebody reads when a colour does not
     // take, and `font-size = 13.0` beside a config that says `size = 13` is one more thing to

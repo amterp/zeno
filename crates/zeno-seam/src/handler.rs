@@ -3326,6 +3326,7 @@ fn claim_app(claim: proto::ClaimApp) -> Response {
         &claim.home,
         &claim.command_socket_path,
         claim.ask.unwrap_or_default(),
+        claim.alone,
     ) {
         Ok(crate::app_lock::Claim::Claimed { state }) => {
             session::machine_links::remember_in(state.as_deref());

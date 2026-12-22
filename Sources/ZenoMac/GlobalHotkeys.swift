@@ -203,6 +203,10 @@ private final class CarbonHotkeyRegistry {
   func register(
     _ chord: GlobalHotkeyChord, id: UInt32
   ) -> Result<GlobalHotkeys.Release, GlobalHotkeys.RegistrationFailure> {
+    guard !Headless.isOn else {
+      Headless.swallowed("global_hotkey", ["chord": chord.label])
+      return .success {}
+    }
     let target = GetApplicationEventTarget()
     if handler == nil {
       let events = [

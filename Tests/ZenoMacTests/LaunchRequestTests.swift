@@ -39,6 +39,12 @@ func aFreshWindowIsStillAnOrdinaryLaunch() {
   #expect(launchHome(arguments: ["--fresh", "--home", "/tmp/somewhere"]) == "/tmp/somewhere")
 }
 
+@Test("a headless launch opens the same window, unshown")
+func aHeadlessLaunchIsStillAnOrdinaryLaunch() {
+  #expect(launchRequest(arguments: [Headless.flag]) == .open)
+  #expect(launchRequest(arguments: ["--home", "/tmp/somewhere", Headless.flag]) == .open)
+}
+
 @Test("a launch from the Dock is not one somebody asked for")
 func anOrdinaryLaunchIsNotFresh() {
   // The difference decides where the window starts, so the default has to be the launch

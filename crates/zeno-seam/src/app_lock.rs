@@ -64,14 +64,25 @@ pub(crate) enum Claim {
     HandedOver,
 }
 
-/// Takes the lock for this install under `home`, or hands `ask` to the app that holds it.
-pub(crate) fn claim(home: &str, socket: &str, ask: AskForWindow) -> Result<Claim, String> {
+/// Takes the lock for this install under `home`, or hands `ask` to the app that holds it. A claim
+/// made `alone` is refused instead when another app holds it.
+pub(crate) fn claim(
+    home: &str,
+    socket: &str,
+    ask: AskForWindow,
+    alone: bool,
+) -> Result<Claim, String> {
     if home.is_empty() {
         return Ok(Claim::Claimed { state: None });
     }
     let home = Path::new(home);
     match lock(home, INSTALL, socket) {
         Ok(Some(lock)) => Ok(claimed(home, lock)),
+        Ok(None) if alone => Err(format!(
+            "another Zeno is running in {}, so this one did not start. Quit it, or give this one \
+             a home of its own with ZENO_HOME",
+            home.display()
+        )),
         Ok(None) => {
             let ask = AskForWindow { install: INSTALL.to_string(), ..ask };
             match hand_over(home, INSTALL, socket, ask, HANDOVER_PATIENCE)? {

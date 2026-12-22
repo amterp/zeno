@@ -103,6 +103,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/configuration.md"),
     },
     Topic {
+        name: "headless",
+        about: "run Zeno with windows that are never shown, to try it where somebody is working",
+        text: include_str!("../../../docs/cli/headless.md"),
+    },
+    Topic {
         name: "limits",
         about: "what this surface cannot do, and what to do instead",
         text: include_str!("../../../docs/cli/limits.md"),

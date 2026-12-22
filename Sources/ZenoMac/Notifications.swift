@@ -213,7 +213,9 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   private let delivery = NotificationDelivery()
 
   override init() {
-    center = Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
+    center =
+      Bundle.main.bundleIdentifier == nil || Headless.isOn
+      ? nil : UNUserNotificationCenter.current()
     super.init()
     center?.delegate = self
   }
@@ -235,6 +237,7 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   /// about is lost behind it. macOS asks the person once ever and remembers the answer, so
   /// this is free on every launch after the first.
   public func start() {
+    guard !Headless.isOn else { return }
     guard let center else {
       Core.warn(
         "notifications.unbundled",
@@ -286,6 +289,23 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
     noteTitle: String = "", noteBody: String = "", group: String = "", count: UInt64 = 0,
     from: [String] = [], said: String = "", helpersOf: String = "", messageSeq: UInt64 = 0
   ) {
+    if Headless.isOn, !state.isEmpty {
+      Headless.swallowed(
+        "notification",
+        group.isEmpty
+          ? [
+            "title": PaneNotification.title(label: label, paneID: pane), "pane": pane,
+            "state": state,
+            "subtitle": PaneNotification.subtitle(
+              state: state, subtitle: subtitle, noteTitle: noteTitle),
+            "body": PaneNotification.body(state: state, noteBody: noteBody),
+          ]
+          : [
+            "title": MessageNotification.title(group: group), "group": group,
+            "body": MessageNotification.body(count: count, from: from, said: said),
+            "banner_on_screen": String(MessageNotification.bannerOnScreen),
+          ])
+    }
     guard let center else { return }
     let id =
       group.isEmpty

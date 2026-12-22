@@ -144,7 +144,7 @@ public let showFlag = "--show"
 /// "show whatever the daemons hold", and a bare `--fresh` left in would read as a flag Zeno
 /// does not know.
 private func withoutLaunchOptions(_ arguments: [String]) -> [String] {
-  var rest = arguments.filter { $0 != freshFlag && $0 != "--no-onboarding" }
+  var rest = arguments.filter { $0 != freshFlag && $0 != "--no-onboarding" && $0 != Headless.flag }
   for flag in ["--home", windowFlag, showFlag] {
     guard let at = rest.firstIndex(of: flag) else { continue }
     // The flag and its value, or just the flag when nothing followed it - which then falls

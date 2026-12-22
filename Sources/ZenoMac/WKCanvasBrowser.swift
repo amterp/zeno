@@ -104,6 +104,11 @@ struct SheetCanvasDialogs: CanvasDialogs {
     done: @escaping @MainActor ([URL]?) -> Void
   ) {
     guard let window else { return done(nil) }
+    // The open panel is another process's window, which this one could not keep off the screen.
+    guard !Headless.isOn else {
+      Headless.swallowed("open_panel", ["answered": "cancel"])
+      return done(nil)
+    }
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = multiple
     panel.canChooseDirectories = directories
