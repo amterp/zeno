@@ -56,12 +56,20 @@ var shell: pid_t = 0
 if let at = words.firstIndex(of: "--take") {
   master = Int32(words[at + 1])!
   shell = pid_t(words[at + 2])!
+  guard master >= 0, shell > 1 else {
+    note("was handed no shell: \(words[at...])")
+    exit(1)
+  }
 } else {
   let argv = cArguments(["/bin/sh", "-i"])
   shell = forkpty(&master, nil, nil, nil)
   if shell == 0 {
     execv("/bin/sh", argv)
     _exit(127)
+  }
+  guard shell > 1 else {
+    note("could not start a shell: \(String(cString: strerror(errno)))")
+    exit(1)
   }
   let job =
     "( while :; do date +%s > '\(dir)/\(label).beat'; sleep 1; done ) & echo $! > '\(dir)/\(label).job'\n"
@@ -129,9 +137,7 @@ while true {
     note("handed over to \(pid) (\(failed))")
     _ = "handed \(pid)".withCString { write(client, $0, strlen($0)) }
     exit(0)
-  case "end":
-    kill(-getpgid(shell), SIGKILL)
-    kill(shell, SIGKILL)
+  case "end":  // Closing the pty hangs up on the shell, and so on its job. This signals nothing.
     exit(0)
   default: break
   }

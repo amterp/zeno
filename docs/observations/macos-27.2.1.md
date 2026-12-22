@@ -151,21 +151,27 @@ Here the helper is opened as before, and then replaces itself in place, as in se
 executable in the outer app's `Contents/MacOS`, signed with the outer app's identifier. The transcripts
 are `second-executable.txt` and `second-executable-granted.txt`.
 
-| how the daemon came to run | its panes are judged as | its priority |
+| how the daemon came to run | the file its panes are charged to | its priority |
 |---|---|---|
-| the helper becomes it, as its own app | the outer app | 46 |
-| the same, opened by a caller held to the utility class | the outer app | 46 |
-| the same, in `Outer.app.0.35.0` | the outer app | 46 |
-| the helper becomes it by a plain `exec` | **the helper** | 46 |
-| started directly as its own app, with no helper | the outer app | 31 |
-| the same, by a caller held to the utility class | the outer app | **20** |
+| the helper becomes it, as its own app | the second executable | 46 |
+| the same, opened by a caller held to the utility class | the second executable | 46 |
+| the same, in `Outer.app.0.35.0` | the second executable | 46 |
+| the helper becomes it by a plain `exec` | **the helper's** | 46 |
+| started directly as its own app, with no helper | the second executable | 31 |
+| the same, by a caller held to the utility class | the second executable | **20** |
+
+Screen Recording was judged as the outer app in every row, the plain `exec` included, as section 5 has it
+for a helper in an app whose name ends in `.app`. Accessibility was not asked here. Section 5 has it judged
+by the file charged, so a plain `exec` should leave it with the helper.
 
 So the step through Launch Services is what frees the daemon from its caller's priority, and the call in
-section 4 is what makes it the outer app. The name of the outer app stops mattering to the first.
+section 4 is what makes the second executable the file charged. With that file, Screen Recording no longer
+depends on the outer app's name.
 
 **The outer app does not count as running once it has quit.** Launch Services goes on knowing the daemon's
 pid by the helper's identifier. With the app quit and the daemon alive, no app with the outer app's
-identifier was running, and the check Homebrew makes before it quits an app found none. The app opened
+identifier was running, and the check Homebrew makes before it quits an app answered "Application can't be
+found. (-2700)", where it says true for a running one. The app opened
 again after it quit, after it was killed, and after it was moved aside and replaced. The daemon went on
 throughout, and its 20 ms sleeps were 1.0 ms late at the median.
 
@@ -190,8 +196,8 @@ macOS keeps with a grant is the hash of one file. The app and its second executa
 hashes, so a grant to the app should not match the daemon. That follows from the signatures, which `trial`
 prints; no grant was tried.
 
-**macOS checks the second executable the first time it runs**, apart from the helper. A 35 MB daemon newly
-signed took 0.45 and 0.49 s the first time and 0.03 s after. Daemons built here have taken 12.6 and 15.8 s.
+**macOS checks the second executable the first time it runs**, apart from the helper. Two copies of a 35 MB
+daemon, newly signed and in no app, took 0.45 and 0.49 s the first time and 0.03 s after. Daemons built here have taken 12.6 and 15.8 s.
 
 ## 7. What is not measured
 

@@ -306,17 +306,24 @@ def end():
             tell(label, "end")
         except OSError as error:
             print(label, error)
-    # A shell or job whose daemon died is nobody's to end but this script's. Its start time says
-    # it is still that one.
-    for label, parts in json.load(open(f"{RUN}/at-start.json")).items():
+    time.sleep(1)
+    # What is left is ended one process at a time, and only one known to be the trial's: by the
+    # start time `start` wrote down, or by running one of the app's own executables.
+    record = f"{RUN}/at-start.json"
+    for label, parts in (json.load(open(record)) if os.path.exists(record) else {}).items():
         for part in ("job", "shell", "daemon"):
             pid, started = parts[part]
-            if started and born(pid) == started:
+            if int(pid) > 1 and started and born(pid) == started:
                 print("ending", label, part, pid)
                 os.kill(int(pid), 9)
+    ours = {
+        f"{app}/Contents/MacOS/{name}"
+        for app in (APP, os.path.realpath(APP))
+        for name in ("trial", "trial-daemon-main")
+    }
     for line in sh("ps", "-axo", "pid=,comm=").splitlines():
         pid, comm = line.split(None, 1)
-        if comm.startswith((f"{HERE}/", os.path.realpath(HERE) + "/")):
+        if comm in ours:
             print("ending", pid, comm.replace(HERE, "<trial>"))
             os.kill(int(pid), 15)
 
