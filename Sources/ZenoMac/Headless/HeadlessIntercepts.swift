@@ -52,6 +52,7 @@ enum HeadlessIntercepts {
     exchangeClass(
       NSPasteboard.self, #selector(NSPasteboard.init(name:)),
       #selector(NSPasteboard.headlessNamed(_:)))
+    keepPrivateMenusClosed()
     for (original, replacement) in openingMethods {
       exchange(NSWorkspace.self, original, replacement)
     }
@@ -166,6 +167,39 @@ enum HeadlessIntercepts {
       #selector(NSWorkspace.headlessOpenApplication(at:configuration:completionHandler:))
     ),
   ]
+
+  /// Replaces what a web page's `<select>` and a pop-up button call to open their menus: private
+  /// methods of the object behind an `NSMenu`, which none of its public ones pass through. They
+  /// wait for a choice, so the menu is left closed rather than handed to `HeadlessScreen`.
+  private static func keepPrivateMenusClosed() {
+    let stayClosed: @convention(block) (AnyObject) -> Bool = { _ in
+      Headless.swallowed("popup_menu", ["answered": "nothing chosen"])
+      return false
+    }
+    let closed = imp_implementationWithBlock(stayClosed)
+    let methods = privateMenuMethods()
+    guard !methods.isEmpty else {
+      fatalError("headless: found no private menu methods, so nothing would keep them off screen")
+    }
+    for method in methods { method_setImplementation(method, closed) }
+  }
+
+  static func privateMenuMethods() -> [Method] {
+    let behind = NSMenu().perform(NSSelectorFromString("_menuImpl"))?.takeUnretainedValue()
+    var type: AnyClass? = object_getClass(behind)
+    var found: [Method] = []
+    while let current = type {
+      var count: UInt32 = 0
+      let list = class_copyMethodList(current, &count)
+      defer { free(list) }
+      found += (0..<Int(count)).compactMap { list?[$0] }.filter {
+        let name = NSStringFromSelector(method_getName($0))
+        return ["popUpMenu:", "_popUpMenu", "_popUpContextMenu"].contains(where: name.hasPrefix)
+      }
+      type = class_getSuperclass(current)
+    }
+    return found
+  }
 
   private static func exchange(_ type: AnyClass, _ original: Selector, _ replacement: Selector) {
     guard let from = class_getInstanceMethod(type, original),

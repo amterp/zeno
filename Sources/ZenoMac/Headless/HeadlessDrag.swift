@@ -108,9 +108,8 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
 }
 
 /// What a view that begins a drag is handed.
-@MainActor
 final class HeadlessDraggingSession: NSDraggingSession {
-  private static var begun = 0
+  @MainActor private static var begun = 0
 
   private let pasteboard: NSPasteboard
   private let number: Int
@@ -118,7 +117,7 @@ final class HeadlessDraggingSession: NSDraggingSession {
   private var slidesBack = true
   private var leader = 0
 
-  init(_ pasteboard: NSPasteboard, items: Int) {
+  @MainActor init(_ pasteboard: NSPasteboard, items: Int) {
     self.pasteboard = pasteboard
     Self.begun += 1
     number = Self.begun
@@ -127,7 +126,9 @@ final class HeadlessDraggingSession: NSDraggingSession {
 
   override var draggingPasteboard: NSPasteboard { pasteboard }
   override var draggingSequenceNumber: Int { number }
-  override var draggingLocation: NSPoint { HeadlessScreen.shared.pointer }
+  override var draggingLocation: NSPoint {
+    MainActor.assumeIsolated { HeadlessScreen.shared.pointer }
+  }
   override var draggingFormation: NSDraggingFormation {
     get { formation }
     set { formation = newValue }

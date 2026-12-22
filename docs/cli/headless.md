@@ -63,8 +63,8 @@ zeno input menu 'Split Right'              # from the open menu, or from the men
 A click lands on whatever is in front there: a sheet, a card or a menu before the window under it.
 One that opens a menu prints its items, a line each, and `--json` adds the class of the view that
 took the click. With a menu open, choose from it by title with `zeno input menu`, by clicking the
-item where a screenshot shows it, or close it with `zeno input key escape`. A path such as
-`'Window > Conversations'` names an item in a submenu.
+item where a screenshot shows it, or close it with `zeno input key escape`. Until then nothing else
+is taken, in any window. A path such as `'Window > Conversations'` names an item in a submenu.
 
 Keys go to whatever has the keyboard in the window, which a click moves as it does in a shown Zeno.
 The pointer and modifiers are the instance's own: the person's mouse passing over its hidden window
@@ -113,6 +113,8 @@ These need the window server or the person, so check them in a Zeno that is show
 - macOS notifications and global shortcuts
 - how smooth an animation is
 - translucent backgrounds, which show what is behind the window
+- choosing from a web page's `<select>` or another pop-up button, whose list never opens; the run log
+  says `popup_menu`
 - a click or a drag on something SwiftUI draws: a card, the find bar, a conversation or the setup
   sheet. `zeno input` refuses it. Text typed into the find bar arrives, and its chords work. Tab and
   Space do not reach a card's buttons; `zeno ui respond` answers a card in their place

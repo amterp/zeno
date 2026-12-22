@@ -22,6 +22,7 @@ enum SyntheticInput {
         reason: "this Zeno was not started with --headless, so it takes clicks and keys only from "
           + "the person using it")
     }
+    try refuseUnderMenu(input, window)
     switch input {
     case .click(let click): return try self.click(click, in: window)
     case .drag(let drag): return try self.drag(drag, in: window)
@@ -36,7 +37,9 @@ enum SyntheticInput {
       takeKeyboard(window)
       try enter(text)
       return name(of: HeadlessScreen.shared.key?.firstResponder)
-    case .menuItem(let path): return try choose(path)
+    case .menuItem(let path):
+      if HeadlessScreen.shared.menu == nil { takeKeyboard(window) }
+      return try choose(path)
     case nil: throw InputRefusal(reason: "the input was empty")
     }
   }
@@ -103,10 +106,12 @@ enum SyntheticInput {
     case .middle: buttons = (.otherMouseDown, .otherMouseUp)
     default: buttons = (.leftMouseDown, .leftMouseUp)
     }
-    _ = send(.mouseMoved, target, flags)
     var took = ""
-    for count in 1...max(1, min(Int(click.count), 3)) {
-      took = press(buttons.down, then: [(buttons.up, target.point)], target, flags, count: count)
+    holding(flags) {
+      _ = send(.mouseMoved, target, flags)
+      for count in 1...max(1, min(Int(click.count), 3)) {
+        took = press(buttons.down, then: [(buttons.up, target.point)], target, flags, count: count)
+      }
     }
     return took
   }
@@ -129,8 +134,10 @@ enum SyntheticInput {
       )
     }
     path.append((.leftMouseUp, end))
-    return press(
-      .leftMouseDown, then: path, from, NSEvent.ModifierFlags(zenoNames: drag.modifiers), count: 1)
+    let flags = NSEvent.ModifierFlags(zenoNames: drag.modifiers)
+    var took = ""
+    holding(flags) { took = press(.leftMouseDown, then: path, from, flags, count: 1) }
+    return took
   }
 
   /// Presses a button, with what follows already waiting. A control that tracks the mouse itself
@@ -174,7 +181,6 @@ enum SyntheticInput {
       // An event made without a window says so, and AppKit would drop it.
       if event.window == nil { window.sendEvent(event) } else { NSApp.sendEvent(event) }
     }
-    HeadlessScreen.shared.heldModifiers = []
   }
 
   private static func handle(_ event: NSEvent, _ body: () -> Void) {
@@ -199,34 +205,39 @@ enum SyntheticInput {
     -> String
   {
     let target = try aim(at: scroll.at, in: window)
+    guard scroll.dx.isFinite, scroll.dy.isFinite else {
+      throw InputRefusal(reason: "a scroll is a number of points")
+    }
+    let points = { (by: Double) in Int32(max(-100_000, min(by, 100_000))) }
+    let flags = NSEvent.ModifierFlags(zenoNames: scroll.modifiers)
     guard
       let wheel = CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-        wheel1: Int32(clamping: Int(scroll.dy)), wheel2: Int32(clamping: Int(scroll.dx)), wheel3: 0)
+        wheel1: points(scroll.dy), wheel2: points(scroll.dx), wheel3: 0)
     else { throw InputRefusal(reason: "macOS made no scroll event") }
     // Made without a window, and an event with none gives its place on the main screen, measured
     // from the bottom, as its place in the window. So it is put where that comes out right.
     let height = NSScreen.screens.first?.frame.height ?? 0
     wheel.location = CGPoint(x: target.point.x, y: height - target.point.y)
-    wheel.flags = CGEventFlags(
-      rawValue: UInt64(NSEvent.ModifierFlags(zenoNames: scroll.modifiers).rawValue))
+    wheel.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
     guard let event = NSEvent(cgEvent: wheel) else {
       throw InputRefusal(reason: "macOS made no scroll event")
     }
     let took = name(of: HeadlessPointer.view(at: target.point, in: target.window))
-    deliver(event, in: target.window)
+    holding(flags) { deliver(event, in: target.window) }
     return took
   }
 
   // MARK: The keyboard
 
-  /// Gives a window the keyboard when another of Zeno's own has it. A sheet or a panel over
-  /// either keeps it, since that is where the person's typing would go.
+  /// Gives a window the keyboard, unless a sheet or panel over it has it, or a panel over no
+  /// window, such as the quick terminal.
   private static func takeKeyboard(_ window: NSWindow) {
-    let key = HeadlessScreen.shared.key
-    if key !== window, key == nil || Windows.all.contains(where: { $0.platformWindow === key }) {
-      window.makeKeyAndOrderFront(nil)
+    if let key = HeadlessScreen.shared.key {
+      if WindowPicture.stack(over: window).contains(where: { $0 === key }) { return }
+      if key is NSPanel, key.parent == nil, !key.isSheet { return }
     }
+    window.makeKeyAndOrderFront(nil)
   }
 
   private static let modifierKeys: [(NSEvent.ModifierFlags, UInt16)] = [
@@ -291,12 +302,28 @@ enum SyntheticInput {
   /// A key as macOS makes one, though for no window.
   private static func keyDown(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
     let made = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
-    made?.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
+    // Which kind of key it is stays. A modifier the person is holding does not.
+    let kind = made?.flags.intersection([.maskSecondaryFn, .maskNumericPad]) ?? []
+    made?.flags = kind.union(CGEventFlags(rawValue: UInt64(flags.rawValue)))
     return made.flatMap { NSEvent(cgEvent: $0) }
   }
 
-  /// The modifiers going down one at a time, the key, and the modifiers coming up, as fingers do
-  /// it: some of Zeno's gestures end when a modifier is let go.
+  /// The modifiers going down one at a time, what is done under them, and the modifiers coming
+  /// up, as fingers do it: some of Zeno's gestures end when a modifier is let go.
+  private static func holding(_ flags: NSEvent.ModifierFlags, _ body: () -> Void) {
+    let modifiers = modifierKeys.filter { flags.contains($0.0) }
+    var held: NSEvent.ModifierFlags = []
+    for (flag, key) in modifiers {
+      held.insert(flag)
+      sendKey(.flagsChanged, key, held, "", "")
+    }
+    body()
+    for (flag, key) in modifiers.reversed() {
+      held.remove(flag)
+      sendKey(.flagsChanged, key, held, "", "")
+    }
+  }
+
   private static func stroke(
     _ code: UInt16, _ flags: NSEvent.ModifierFlags, _ characters: String,
     ignoringModifiers plain: String
@@ -304,17 +331,10 @@ enum SyntheticInput {
     guard HeadlessScreen.shared.key != nil else {
       throw InputRefusal(reason: "no window has the keyboard")
     }
-    let modifiers = modifierKeys.filter { flags.contains($0.0) }
-    var held: NSEvent.ModifierFlags = []
-    for (flag, key) in modifiers {
-      held.insert(flag)
-      sendKey(.flagsChanged, key, held, "", "")
-    }
-    sendKey(.keyDown, code, held, characters, plain)
-    sendKey(.keyUp, code, held, characters, plain)
-    for (flag, key) in modifiers.reversed() {
-      held.remove(flag)
-      sendKey(.flagsChanged, key, held, "", "")
+    let all = keyDown(code, flags)?.modifierFlags ?? flags
+    holding(flags) {
+      sendKey(.keyDown, code, all, characters, plain)
+      sendKey(.keyUp, code, all, characters, plain)
     }
   }
 
@@ -322,7 +342,7 @@ enum SyntheticInput {
     _ type: NSEvent.EventType, _ code: UInt16, _ flags: NSEvent.ModifierFlags,
     _ characters: String, _ plain: String
   ) {
-    HeadlessScreen.shared.heldModifiers = flags
+    HeadlessScreen.shared.heldModifiers = flags.subtracting([.function, .numericPad])
     guard let window = HeadlessScreen.shared.key,
       let event = NSEvent.keyEvent(
         with: type, location: .zero, modifierFlags: flags,
@@ -383,6 +403,29 @@ enum SyntheticInput {
   }
 
   // MARK: Menus
+
+  /// An open menu has the mouse and the keyboard of the window it is over, and is all that
+  /// answers until it closes.
+  private static func refuseUnderMenu(_ input: Zeno_SendInput.OneOf_Input?, _ window: NSWindow)
+    throws(InputRefusal)
+  {
+    guard let open = HeadlessScreen.shared.menu else { return }
+    if let host = open.host, !WindowPicture.stack(over: window).contains(where: { $0 === host }) {
+      let over = Windows.all.first {
+        WindowPicture.stack(over: $0.platformWindow).contains { $0 === host }
+      }
+      throw InputRefusal(
+        reason: "a menu is open over \(over?.name ?? "another window"). Choose from it, or close "
+          + "it with `zeno input key escape`, with `--window` naming that window")
+    }
+    switch input {
+    case .drag, .move, .scroll:
+      throw InputRefusal(
+        reason: "a menu is open. Choose from it with `zeno input menu`, or close it with "
+          + "`zeno input key escape`")
+    default: break
+    }
+  }
 
   private static func clickMenu(
     _ open: HeadlessScreen.OpenMenu, _ click: Zeno_InputClick, in window: NSWindow

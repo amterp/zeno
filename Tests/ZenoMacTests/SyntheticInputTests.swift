@@ -18,6 +18,9 @@ private final class Pad: NSView, NSDraggingSource {
   override func scrollWheel(with event: NSEvent) { note("scroll \(event.scrollingDeltaY)", event) }
   override func otherMouseDown(with event: NSEvent) { note("other", event) }
   override func keyDown(with event: NSEvent) { heard.append("key \(event.characters ?? "")") }
+  override func flagsChanged(with event: NSEvent) {
+    heard.append(event.modifierFlags.contains(.command) ? "cmd down" : "cmd up")
+  }
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
     menu.addItem(withTitle: "Close", action: #selector(closed), keyEquivalent: "").target = self
@@ -130,6 +133,14 @@ struct SyntheticInputTests {
         #expect(throws: InputRefusal.self) {
           try SyntheticInput.give(click(400, 10), to: window)
         }
+        scroll.dy = .nan
+        #expect(throws: InputRefusal.self) { try SyntheticInput.give(.scroll(scroll), to: window) }
+
+        right.heard = []
+        var held = Zeno_InputClick()
+        (held.at, held.modifiers) = (at(210, 30), ["super"])
+        _ = try SyntheticInput.give(.click(held), to: window)
+        #expect(right.heard == ["cmd down", "down 1 at 10,170", "up at 10,170", "cmd up"])
         #expect(HeadlessWatch.windowsOnScreen().isEmpty)
       }
     }
@@ -156,6 +167,15 @@ struct SyntheticInputTests {
         _ = try SyntheticInput.give(click(10, 10, .right), to: window)
         _ = try SyntheticInput.give(click(300, 150), to: window)
         #expect(SyntheticInput.openMenuItems.isEmpty && left.heard.count == 2)
+
+        let (other, _, _) = pads()
+        _ = try SyntheticInput.give(click(10, 10, .right), to: window)
+        #expect(throws: InputRefusal.self) {
+          try SyntheticInput.give(.menuItem("Close"), to: other)
+        }
+        var drag = Zeno_InputDrag()
+        (drag.from, drag.to) = (at(10, 10), at(300, 100))
+        #expect(throws: InputRefusal.self) { try SyntheticInput.give(.drag(drag), to: window) }
         #expect(HeadlessWatch.windowsOnScreen().isEmpty)
       }
     }
@@ -198,6 +218,10 @@ struct SyntheticInputTests {
         #expect(left.heard == ["menu"])
         #expect(try SyntheticInput.give(.menuItem("Pane > Rename"), to: window) == "Rename")
         #expect(left.heard == ["menu", "menu"])
+        (item.keyEquivalent, item.keyEquivalentModifierMask) = ("\u{F709}", [])
+        (key.key, key.modifiers) = ("F6", [])
+        _ = try SyntheticInput.give(.key(key), to: window)
+        #expect(left.heard == ["menu", "menu", "menu"])
 
         var names: [String] = []
         RenameSheet.ask(on: window, subject: "pane", current: "") { names.append($0) }
@@ -205,6 +229,12 @@ struct SyntheticInputTests {
         #expect(names == ["new"] && window.sheets.isEmpty)
 
         RenameSheet.ask(on: window, subject: "pane", current: "") { names.append($0) }
+        let (other, _, right) = pads()
+        window.makeKeyAndOrderFront(nil)
+        _ = try SyntheticInput.give(.text("x"), to: other)
+        #expect(names == ["new"] && window.sheets.count == 1)
+        #expect(HeadlessScreen.shared.key === other && right.heard.isEmpty)
+
         (key.key, key.modifiers) = ("Escape", [])
         _ = try SyntheticInput.give(.key(key), to: window)
         #expect(names == ["new"] && window.sheets.isEmpty)

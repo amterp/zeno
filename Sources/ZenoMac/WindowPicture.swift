@@ -288,7 +288,7 @@ struct MenuPicture {
   init(_ open: HeadlessScreen.OpenMenu) {
     menu = open.menu
     corner = open.corner
-    host = open.view?.window
+    host = open.host
   }
 
   private var items: [NSMenuItem] { menu.items.filter { !$0.isHidden } }

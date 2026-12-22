@@ -272,6 +272,19 @@ struct HeadlessInterceptTests {
         menu.addItem(withTitle: "Split Right", action: nil, keyEquivalent: "")
         _ = menu.popUp(positioning: nil, at: .zero, in: window.contentView)
         #expect(HeadlessScreen.shared.menu?.menu === menu)
+        // Checked before one is pressed, which would otherwise open on the person's screen.
+        let methods = HeadlessIntercepts.privateMenuMethods()
+        try? #require(methods.count > 1)
+        if Set(methods.map { unsafeBitCast(method_getImplementation($0), to: Int.self) }).count == 1
+        {
+          let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 80, height: 24))
+          popUp.addItems(withTitles: ["one", "two"])
+          window.contentView?.addSubview(popUp)
+          popUp.performClick(nil)
+          #expect(popUp.titleOfSelectedItem == "one")
+        } else {
+          Issue.record("a private menu method was left as AppKit's")
+        }
 
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("headless", forType: .string)
