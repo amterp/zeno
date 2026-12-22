@@ -2,7 +2,7 @@
 //! in it again or somebody types into it. The daemon learns how an agent ended from the status
 //! its shell reports: here, from the script that runs a pane's own command.
 
-use std::time::Duration;
+use std::{process::Command, time::Duration};
 
 use crate::persistence::{record, state_file, until_saved};
 use crate::support::*;
@@ -46,6 +46,31 @@ fn report_session(control: &mut Control, session: &str) {
         ..Default::default()
     };
     expect(control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+}
+
+/// The shell that runs p1's agent, stopped: its agent can end and it says nothing of how, as a
+/// shell a busy machine has not run yet. It goes on when dropped.
+struct StoppedShell(String);
+
+impl StoppedShell {
+    fn of_agent(daemon: &Daemon) -> StoppedShell {
+        let agent = written(&daemon.root().join("home/fake-agent-pid"));
+        let asked = Command::new("ps").args(["-o", "ppid=", "-p", agent.trim()]).output();
+        let shell = String::from_utf8(asked.expect("ps").stdout).expect("a pid").trim().to_string();
+        signal("-STOP", &shell);
+        StoppedShell(shell)
+    }
+}
+
+impl Drop for StoppedShell {
+    fn drop(&mut self) {
+        signal("-CONT", &self.0);
+    }
+}
+
+fn signal(signal: &str, pid: &str) {
+    let sent = Command::new("kill").args([signal, pid]).status().expect("kill");
+    assert!(sent.success(), "kill {signal} {pid}");
 }
 
 fn restart() -> proto::request::Service {
@@ -332,4 +357,130 @@ fn a_crashed_pane_closed_and_reopened_still_restarts() {
     assert_eq!(pane.session.as_deref(), Some("s-5"));
     let asked = expect(&mut control, restart(), proto::Outcome::Done);
     assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-5'"));
+}
+
+/// The daemon can see an agent gone before the agent's shell has run to say how it ended.
+#[test]
+fn a_status_the_shell_says_late_is_still_a_crash() {
+    let (daemon, mut control) = running_its_agent("");
+    report_session(&mut control, "s-late");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "crash");
+    assert_eq!(until_agent_left(&mut control).crash, None, "its shell has said nothing");
+
+    drop(shell);
+
+    let crash =
+        until_some("p1 to read crashed", || record(&snapshot(&mut control), "p1").crash.clone());
+    assert_eq!((crash.number, crash.exit_status, crash.signal.as_str()), (1, 137, "SIGKILL"));
+    assert_eq!(crash.harness, "claude");
+    assert!(crash.resumes, "{crash:?}");
+    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+    assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-late'"));
+}
+
+/// An agent gone from its work reads finished, but not before its shell has said how it ended: a
+/// crash would be told as a finish and then again as a crash.
+#[test]
+fn an_agent_gone_from_its_work_finishes_once_its_shell_says_it_did_not_crash() {
+    for (ending, finished) in [("quit", true), ("exit 130", true), ("exit 3", false)] {
+        let (daemon, mut control) = running_its_agent("");
+        daemon.type_into("p1", "working");
+        daemon.until_agent("p1", proto::AgentState::Working);
+        let shell = StoppedShell::of_agent(&daemon);
+        daemon.type_into("p1", ending);
+        let pane = until_agent_left(&mut control);
+        assert!(!pane.finished_unseen, "{ending}: finished before its shell spoke: {pane:?}");
+
+        drop(shell);
+
+        let pane = until_some("p1's shell to say how its agent ended", || {
+            Some(record(&snapshot(&mut control), "p1").clone())
+                .filter(|pane| pane.finished_unseen || pane.crash.is_some())
+        });
+        assert_eq!((pane.finished_unseen, pane.crash.is_none()), (finished, finished), "{ending}");
+    }
+}
+
+/// What a pane's own command runs after its agent is not the agent.
+#[test]
+fn a_command_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
+    let daemon = Daemon::start_held();
+    let go = daemon.root().join("home/go");
+    let mut control = daemon.connect();
+    let next =
+        format!("echo next-one; while [ ! -e {} ]; do sleep 0.1; done; exit 3", go.display());
+    let command = format!("{}; /bin/sh -c '{next}'", daemon.agent_path().display());
+    make(
+        &mut control,
+        pane_request::Create { command: Some(command), ..create("p1", in_new_tab("t1")) },
+    );
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "quit");
+    until_agent_left(&mut control);
+    drop(shell);
+    until_text(&mut control, "p1", "next-one");
+    // The daemon looks at what the pane runs.
+    daemon.advance(Duration::from_secs(1));
+
+    std::fs::write(&go, "").expect("the command is let go");
+
+    until_text(&mut control, "p1", "$");
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
+}
+
+#[test]
+fn a_status_said_after_somebody_typed_is_no_crash() {
+    let (daemon, mut control) = running_its_agent("");
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control);
+    daemon.type_into("p1", "echo taken-over");
+
+    drop(shell);
+
+    until_text(&mut control, "p1", "\ntaken-over");
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
+}
+
+/// A shell that never says leaves the pane as one whose agent finished, without a crash.
+#[test]
+fn a_shell_that_never_says_how_its_agent_ended_is_waited_for_only_so_long() {
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    daemon.type_into("p1", "working");
+    daemon.until_agent("p1", proto::AgentState::Working);
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "crash");
+    assert!(!until_agent_left(&mut control).finished_unseen);
+
+    daemon.advance(Duration::from_secs(6));
+
+    let pane = record(&snapshot(&mut control), "p1").clone();
+    assert!(pane.finished_unseen && pane.crash.is_none(), "{pane:?}");
+    drop(shell);
+    until_text(&mut control, "p1", "$");
+    daemon.settle();
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "too late to be weighed");
+}
+
+#[test]
+fn a_crash_heard_late_is_told_to_the_person_once() {
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    daemon.type_into("p1", "working");
+    daemon.until_agent("p1", proto::AgentState::Working);
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control);
+    drop(shell);
+    until_some("p1 to read crashed", || record(&snapshot(&mut control), "p1").crash.clone());
+
+    let told = daemon.advance(Duration::from_hours(1));
+
+    let told_once = [r#""event":"plugin.stalls.crash_told""#];
+    assert_eq!(following(&daemon).count_logged(told, &told_once), 1);
+    assert!(!record(&snapshot(&mut control), "p1").finished_unseen);
 }
