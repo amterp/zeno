@@ -1935,7 +1935,7 @@ struct SidebarTests {
   @MainActor func aCanvasHasNoState() {
     let key = PaneKey(daemon: "local", pane: "p1")
     let canvas = Roster.Pane(
-      key: key, label: "prism · Report", subtitle: "Report", onScreen: true, callsign: "prism",
+      key: key, label: "prism · Report", onScreen: true, callsign: "prism",
       canvas: CanvasInfo(revision: 1, kind: .markdown, title: "Report"))
     let sidebar = SidebarView(
       frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))

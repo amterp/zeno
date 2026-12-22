@@ -985,8 +985,8 @@ public enum SidebarModel {
     of pane: Roster.Pane, title page: String?, agent: PaneAgent, now: Date
   ) -> String {
     if pane.holdsAgent { return stateLine(for: agent, now: now) }
-    guard pane.canvas != nil else { return "" }
-    let title = title(of: pane, page: page)
+    guard let canvas = pane.canvas else { return "" }
+    let title = canvas.title.isEmpty ? title(of: pane, page: page) : canvas.title
     return title.isEmpty ? "Canvas" : "Canvas · \(title)"
   }
 
