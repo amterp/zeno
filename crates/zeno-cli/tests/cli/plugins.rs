@@ -331,6 +331,71 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
     assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
 }
 
+/// From a pane, whose environment names its own Zeno's app and daemon.
+#[test]
+fn a_zeno_named_by_its_socket_is_the_only_one_whose_plugins_are_touched() {
+    use zeno_harness::{Daemon, built_daemon};
+    let files = [("plugin.toml", MANIFEST), ("init.lua", "")];
+    let start = || Daemon::start_with_plugins(built_daemon(), &[("scratch", &files)]);
+    let (here, there, far) = (start(), start(), start());
+    let own = window_over(&here, &here);
+    let other = window_over(&there, &far);
+    let gone = there.root().join("gone.sock");
+    let zeno = |socket: Option<&Path>, words: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_zeno"));
+        if let Some(socket) = socket {
+            command.arg("--socket").arg(socket);
+        }
+        command
+            .args(words)
+            .env_clear()
+            .env("HOME", here.root().join("home"))
+            .env("ZENO_SOCKET", &own)
+            .env("ZENO_DAEMON_SOCKET", here.socket_path())
+            .env("ZENO_PANE", "p1")
+            .stdin(Stdio::null());
+        let output = command.output().expect("the zeno binary runs");
+        let said = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), said, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let health = |socket: Option<&Path>| {
+        let (code, said, errors) = zeno(socket, &["--json", "plugin", "list"]);
+        assert_eq!(code, Some(0), "{errors}");
+        let said: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+        let plugins = said["plugins"].as_array().expect("a list of plugins").iter();
+        plugins
+            .map(|plugin| {
+                [&plugin["machine"], &plugin["health"]].map(|v| v.as_str().unwrap().into())
+            })
+            .collect::<Vec<[String; 2]>>()
+    };
+    let on = |machine: &str, health: &str| [machine.to_string(), health.to_string()];
+
+    let (code, _, errors) = zeno(Some(&other), &["plugin", "disable", "scratch"]);
+    assert_eq!(code, Some(0), "{errors}");
+    let disabled = [on("this machine", "disabled"), on("devenv", "disabled")];
+    assert_eq!(health(Some(&other)), disabled);
+    let running = [on("this machine", "running"), on("devenv", "running")];
+    assert_eq!(health(None), running, "the pane's own Zeno was changed");
+
+    for words in [
+        &["plugin", "list"][..],
+        &["plugin", "status", "scratch"],
+        &["plugin", "show", "scratch"],
+        &["plugin", "logs", "scratch"],
+        &["plugin", "disable", "scratch"],
+        &["plugin", "enable", "scratch"],
+        &["plugin", "forget", "scratch"],
+        &["plugin", "stop", "scratch"],
+        &["plugin", "stop", "scratch", "--daemon", "laptop"],
+    ] {
+        let (code, _, errors) = zeno(Some(&gone), words);
+        assert_ne!(code, Some(0), "{words:?}");
+        assert!(errors.contains("--socket said to look"), "{words:?}: {errors}");
+    }
+    assert_eq!(health(None), running, "the pane's own Zeno was asked instead");
+}
+
 #[test]
 fn enable_exits_nonzero_when_one_daemon_cannot_load_the_plugin() {
     use zeno_harness::{Daemon, built_daemon};

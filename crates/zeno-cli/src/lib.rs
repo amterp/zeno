@@ -228,7 +228,7 @@ fn run_command<W: Write>(
             return 0;
         }
         args::Asking::Plugin(task) => {
-            return plugins::run(&task, environment, json, out, errors);
+            return plugins::run(&task, named.as_deref(), environment, json, out, errors);
         }
         args::Asking::Lua(task) => {
             let asked = lua::Asked { socket: named.as_deref(), no_window, environment, json };

@@ -31,6 +31,7 @@ pub(crate) const WINDOW_PATIENCE: Duration = Duration::from_secs(5);
 /// Exits 0 when the plugin loads, its tests pass, or the daemons answered, and 1 otherwise.
 pub(crate) fn run(
     task: &PluginTask,
+    socket: Option<&str>,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
@@ -38,9 +39,9 @@ pub(crate) fn run(
 ) -> i32 {
     let path = match task {
         PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
-        PluginTask::Logs(asked) => return logs::run(asked, environment, json, out, errors),
+        PluginTask::Logs(asked) => return logs::run(asked, socket, environment, json, out, errors),
         PluginTask::Show { name, daemon } => {
-            return match show::run(name, daemon.as_deref(), environment, json, out) {
+            return match show::run(name, daemon.as_deref(), socket, environment, json, out) {
                 Ok(()) => 0,
                 Err(trouble) => crate::report(&trouble, json, errors),
             };
@@ -63,7 +64,7 @@ pub(crate) fn run(
             };
         }
         asked => {
-            return match of_daemons(asked, environment, json, out) {
+            return match of_daemons(asked, socket, environment, json, out) {
                 Ok(()) => 0,
                 Err(trouble) => crate::report(&trouble, json, errors),
             };
@@ -176,10 +177,18 @@ impl Target {
     }
 }
 
-/// The daemons the window this runs in is attached to, or this machine's when no window says.
-fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Trouble> {
+/// The daemons the window this runs in is attached to, or this machine's when no window says. A
+/// Zeno named with `--socket` is asked for its own, and is refused rather than passed over.
+fn targets(
+    named: Option<&str>,
+    environment: &BTreeMap<String, String>,
+) -> Result<Vec<Target>, Trouble> {
     use zeno_proto::response::Payload;
-    let window = dial::ask_routed(&crate::read_window(), None, environment, WINDOW_PATIENCE);
+    let window = match dial::ask_routed(&crate::read_window(), named, environment, WINDOW_PATIENCE)
+    {
+        Err(trouble) if named.is_some() => return Err(trouble),
+        window => window,
+    };
     if let Ok((socket, zeno_proto::Response { payload: Some(Payload::Window(window)) })) = window {
         let far = dial::far_pane(&window, environment);
         let targets: Vec<_> = window
@@ -192,16 +201,20 @@ fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Troubl
             return Ok(targets);
         }
     }
+    if let Some(socket) = named {
+        return Err(Trouble::Refused(format!("the Zeno at {socket} is attached to no daemon")));
+    }
     Ok(vec![Target::local(environment)?])
 }
 
 fn selected_targets(
     daemon: Option<&str>,
+    socket: Option<&str>,
     environment: &BTreeMap<String, String>,
 ) -> Result<Vec<Target>, Trouble> {
     match daemon {
-        Some(named) => resolve_daemon(Some(named), None, false, environment).map(|one| vec![one]),
-        None => targets(environment),
+        Some(named) => resolve_daemon(Some(named), socket, false, environment).map(|one| vec![one]),
+        None => targets(socket, environment),
     }
 }
 
@@ -393,6 +406,7 @@ struct Answered {
 
 fn of_daemons(
     task: &PluginTask,
+    socket: Option<&str>,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
@@ -403,7 +417,7 @@ fn of_daemons(
         _ => None,
     };
     let mut enable_failed = false;
-    let mut answers: Vec<_> = selected_targets(selected, environment)?
+    let mut answers: Vec<_> = selected_targets(selected, socket, environment)?
         .into_iter()
         .map(|target| {
             let answer = match task {

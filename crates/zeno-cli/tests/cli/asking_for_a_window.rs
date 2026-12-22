@@ -162,8 +162,7 @@ fn a_command_no_window_carries_out_refuses_a_socket() {
 
     for argv in [
         &["msg", "read"][..],
-        &["plugin", "list"],
-        &["plugin", "disable", "links"],
+        &["plugin", "reload", "--from-disk"],
         &["pkg", "list"],
         &["events"],
         &["forward", "list"],

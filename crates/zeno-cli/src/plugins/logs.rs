@@ -30,12 +30,13 @@ const SHOWN_APART: [&str; 8] =
 /// record as it is written. Exits 0 when any daemon answered.
 pub(super) fn run(
     asked: &PluginLogs,
+    socket: Option<&str>,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let targets = match selected_targets(asked.daemon.as_deref(), environment) {
+    let targets = match selected_targets(asked.daemon.as_deref(), socket, environment) {
         Ok(targets) => targets,
         Err(trouble) => return crate::report(&trouble, json, errors),
     };

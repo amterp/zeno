@@ -10,11 +10,12 @@ use crate::Trouble;
 pub(super) fn run(
     name: &str,
     daemon: Option<&str>,
+    socket: Option<&str>,
     environment: &BTreeMap<String, String>,
     json_output: bool,
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
-    let targets = selected_targets(daemon, environment)?;
+    let targets = selected_targets(daemon, socket, environment)?;
     let mut found = Vec::new();
     let mut failed = Vec::new();
     for target in &targets {

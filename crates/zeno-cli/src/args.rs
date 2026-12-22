@@ -3116,9 +3116,14 @@ impl Asking {
             Asking::Install { .. } => return Some(("`zeno harness install`", "ZENO_HOME")),
             Asking::RefreshAdapter { .. } => return Some(("`zeno harness refresh`", "ZENO_HOME")),
             Asking::Ui(_) => "`zeno ui`",
-            Asking::Plugin(PluginTask::Check(_) | PluginTask::Test { .. })
-            | Asking::Telemetry(TelemetryTask::Sync) => return None,
-            Asking::Plugin(_) => "`zeno plugin`",
+            // It sends the plugins of a home to a daemon, so either alone would mix two Zenos.
+            Asking::Plugin(PluginTask::Reload { .. }) => {
+                return Some((
+                    "`zeno plugin reload --from-disk`",
+                    "ZENO_HOME and ZENO_DAEMON_SOCKET together",
+                ));
+            }
+            Asking::Telemetry(TelemetryTask::Sync) => return None,
             Asking::PluginCommand(_) => "a plugin's command",
             Asking::Message(_) => "`zeno msg`",
             Asking::Events => "`zeno events`",
