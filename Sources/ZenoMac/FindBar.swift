@@ -339,6 +339,9 @@ public final class FindBar {
         ])
       return
     }
+    // A plugin's question stays open in a panel of its own, which keeps the keys until this window
+    // takes them.
+    if window.childWindows?.contains(where: \.isKeyWindow) == true { window.makeKey() }
     window.makeFirstResponder(field)
   }
 
