@@ -117,6 +117,62 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("opening Find closes the bar and puts the keyboard in its field", .ownsTheSeam)
+  func findTakesOver() async throws {
+    _ = NSApplication.shared
+    let recording = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .searchOmniBar: .omniBarResults(.init())
+        case .canvasPage: .canvasRendered(.with { $0.html = "<p>Report</p>" })
+        default: nil
+        }
+      })
+    defer { withExtendedLifetime(recording) {} }
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-find-test")
+    defer {
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    let picker = offscreenPanel()
+    var returned: [Bool] = []
+    picker.retire = { _, _, returningKeyboard in returned.append(returningKeyboard) }
+    zeno.omniBar = OmniBar(owner: zeno, picker: picker)
+    let pane = PaneKey(daemon: "local", pane: "p1")
+    zeno.apply(
+      WindowContents(
+        tab: "t1",
+        tree: .pane(
+          .init(
+            daemon: pane.daemon, paneID: pane.pane, linkSocketPath: nil,
+            canvas: CanvasInfo(revision: 1, kind: .markdown, title: "Report"))),
+        keyboard: pane))
+    let chrome = try #require(zeno.keyboardChrome())
+
+    zeno.showOmniBar(nil)
+    try #require(zeno.omniBar.isShown)
+    zeno.find(nil)
+    #expect(!zeno.omniBar.isShown)
+    #expect(returned == [true])
+    #expect(chrome.overlay != nil)
+    #expect(chrome.overlayHasFocus)
+
+    zeno.showOmniBar(nil)
+    zeno.find(nil)
+    #expect(!zeno.omniBar.isShown)
+    #expect(chrome.overlay != nil, "Find was asked for from the bar, not closed")
+    #expect(chrome.overlayHasFocus)
+    zeno.find(nil)
+    #expect(chrome.overlay == nil)
+  }
+
+  @MainActor
   @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
   func offersWhatTheMenuEnables() {
     let bindings = [

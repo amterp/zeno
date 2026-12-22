@@ -153,7 +153,7 @@ public final class ZenoWindow: NSObject {
   /// The find bar, once somebody has asked for one. Built on demand and kept afterwards, so
   /// that closing it and opening it again returns to the needle it was last used with.
   private var findBar: FindBar?
-  private lazy var omniBar = OmniBar(owner: self)
+  lazy var omniBar = OmniBar(owner: self)
   private lazy var pluginPrompts = PluginPrompts(
     window: window, willShow: { [weak self] in self?.omniBar.close() },
     refused: { [weak self] in self?.tell("Zeno couldn’t run the plugin action", $0) })
@@ -2026,7 +2026,15 @@ extension ZenoWindow {
       return
     }
     guard chrome.supportsFind else { return }
-    (findBar ?? makeFindBar()).toggle(over: chrome)
+    let bar = findBar ?? makeFindBar()
+    // The omni bar holds the keyboard in a panel of its own, over where the find bar opens. Find
+    // asked for from there means to search, also when the find bar is already up.
+    if omniBar.isShown {
+      omniBar.close()
+      bar.open(over: chrome)
+    } else {
+      bar.toggle(over: chrome)
+    }
   }
 
   func pluginActionsChanged() {

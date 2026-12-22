@@ -9,7 +9,7 @@ import AppKit
 /// same selector its menu item sends, so the bar cannot come to mean something the menu does not.
 @MainActor
 final class OmniBar {
-  private let picker = PickerPanel()
+  private let picker: PickerPanel
   private weak var owner: ZenoWindow?
   private var items: [Core.OmniBarItem] = []
   /// The actions and chords offered to the open bar.
@@ -30,8 +30,9 @@ final class OmniBar {
     let daemon: String
   }
 
-  init(owner: ZenoWindow) {
+  init(owner: ZenoWindow, picker: PickerPanel = PickerPanel()) {
     self.owner = owner
+    self.picker = picker
     picker.onQuery = { [weak self] query in self?.search(query) ?? [] }
     picker.onPick = { [weak self] index in self?.pick(index) }
     picker.onGeometryChanged = { [weak owner] in owner?.overlays.setNeedsLayout() }
