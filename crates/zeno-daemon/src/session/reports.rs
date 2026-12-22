@@ -1175,12 +1175,21 @@ impl Session {
 
     /// Whether a pane runs an agent Zeno recognizes.
     pub(crate) fn runs_agent(&self, pane: &str) -> bool {
-        self.pane_index(pane).is_some_and(|index| self.panes[index].record.harness.is_some())
+        self.agent_in(pane).is_some()
     }
 
-    /// Whether a pane is open here, or closed and still to be reopened by name.
+    /// The harness of the agent Zeno recognizes in a pane.
+    pub(crate) fn agent_in(&self, pane: &str) -> Option<&str> {
+        self.panes[self.pane_index(pane)?].record.harness.as_deref()
+    }
+
+    /// Whether a pane is open here, being reopened, or closed and still to be reopened by name.
     pub(crate) fn is_open_or_reopenable(&self, pane: &str) -> bool {
-        self.pane_index(pane).is_some() || self.reopen_until(pane).is_some()
+        let now_ms = clock::now_ms();
+        self.pane_index(pane).is_some()
+            || self.closed.iter().any(|closed| {
+                closed.pane.name == pane && (closed.reopening || closed.until_ms > now_ms)
+            })
     }
 
     /// Marks a pane unread: its idle agent reads as finished and unseen, as one that finished

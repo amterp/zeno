@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto::messaging;
+use zeno_detect::Agent;
 use zeno_msg::{Activity, Presence, Ringable, Via, Wake};
 
 use super::compacts::{self, Compacting};
@@ -1636,13 +1637,6 @@ fn agents_found(messages: &mut Messages, panes: &Panes) {
         })
         .map(|(pane, _)| pane.clone())
         .collect();
-    // `ringable` remembers these, should their harness's prompt become one that can be read.
-    let unreadable: Vec<String> = now
-        .iter()
-        .filter(|(_, ringable)| **ringable == Ringable::NoPrompt)
-        .map(|(pane, _)| pane.clone())
-        .collect();
-    messages.service.forget_missed(&unreadable);
     messages.ringable = now;
     for pane in found {
         let wakes = messages.service.agent_found(&pane, panes);
@@ -1808,10 +1802,14 @@ fn standing(shared: &Shared) -> (bool, bool) {
     if missed.is_empty() {
         return (quiet, handing_over);
     }
-    // A post that found no agent leaves nothing waiting to be rung, and its pane may have one now.
+    // A post that found no agent leaves nothing waiting to be rung, and its pane may have one now
+    // that can be.
+    let manifests = shared.detecting.manifests();
     let (found, gone) = {
         let session = shared.lock();
-        let found = missed.iter().any(|pane| session.runs_agent(pane));
+        let found = missed.iter().filter_map(|pane| session.agent_in(pane)).any(|agent| {
+            manifests.as_ref().is_some_and(|known| known.reads_prompt(&Agent::new(agent)))
+        });
         let gone: Vec<String> =
             missed.into_iter().filter(|pane| !session.is_open_or_reopenable(pane)).collect();
         (found, gone)
