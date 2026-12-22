@@ -28,6 +28,29 @@
       }
     },
     {
+      "name": "a table of more than eight columns is lines of text",
+      "why": "A banner is 380 points wide. Drawn as a grid, a very wide table's last columns would be past its edge, where nobody can reach them.",
+      "given": { "markdown": "|a|b|c|d|e|f|g|h|i|\n|-|-|-|-|-|-|-|-|-|\n|1|2|3|4|5|6|7|8|`9`|" },
+      "expect": {
+        "blocks": [
+          {
+            "paragraph": [
+              { "text": "a", "strong": true }, { "text": " | " },
+              { "text": "b", "strong": true }, { "text": " | " },
+              { "text": "c", "strong": true }, { "text": " | " },
+              { "text": "d", "strong": true }, { "text": " | " },
+              { "text": "e", "strong": true }, { "text": " | " },
+              { "text": "f", "strong": true }, { "text": " | " },
+              { "text": "g", "strong": true }, { "text": " | " },
+              { "text": "h", "strong": true }, { "text": " | " },
+              { "text": "i", "strong": true },
+              { "text": "\n1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | " }, { "text": "9", "code": true }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "each row of a table is a line of a cut message",
       "why": "A banner shows a message's first lines, and a long table would fill the window if it counted as one.",
       "given": { "markdown": "| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |", "lines": 2 },

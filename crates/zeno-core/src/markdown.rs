@@ -24,6 +24,10 @@ pub enum Block {
     Table(Table),
 }
 
+/// The most columns a table is drawn with. A pane or a banner leaves each column of a wider one
+/// too little room to read, or none, so its rows are lines of text instead.
+const MAX_TABLE_COLUMNS: usize = 8;
+
 /// A table's rows from the top, the first its header, each with as many cells as the header.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table {
@@ -73,8 +77,9 @@ pub fn parse(source: &str) -> Vec<Block> {
 /// The first `lines` lines of `blocks`, and whether anything was left out.
 ///
 /// A line is what the source would show on one: each line of a paragraph between hard breaks,
-/// each line of a code block, each row of a table, and at least one per list item. A long paragraph without breaks
-/// is one line here and several on screen, which the shell's own wrapping decides.
+/// each line of a code block, each row of a table, and at least one per list item. A long
+/// paragraph without breaks is one line here and several on screen, which the shell's own wrapping
+/// decides.
 pub fn leading(blocks: &[Block], lines: usize) -> (Vec<Block>, bool) {
     let mut budget = lines;
     let kept = take_blocks(blocks, &mut budget);
@@ -279,7 +284,7 @@ impl Builder {
             }
             TagEnd::Table => {
                 if let Some(table) = self.table.take() {
-                    self.push_block(Block::Table(table));
+                    self.push_table(table);
                 }
             }
             TagEnd::Emphasis => self.emphasis = self.emphasis.saturating_sub(1),
@@ -302,6 +307,10 @@ impl Builder {
             code,
             link: self.links.last().cloned(),
         };
+        self.push_run(run);
+    }
+
+    fn push_run(&mut self, run: Run) {
         let runs = self.runs.get_or_insert_with(Vec::new);
         match runs.last_mut() {
             Some(last) if last.same_style(&run) => last.text.push_str(&run.text),
@@ -313,6 +322,25 @@ impl Builder {
         if let Some(table) = &mut self.table {
             table.rows.push(Vec::new());
         }
+    }
+
+    fn push_table(&mut self, table: Table) {
+        if table.rows.first().is_none_or(|header| header.len() <= MAX_TABLE_COLUMNS) {
+            self.push_block(Block::Table(table));
+            return;
+        }
+        for (index, row) in table.rows.into_iter().enumerate() {
+            if index > 0 {
+                self.push_run(Run { text: "\n".into(), ..Run::default() });
+            }
+            for (index, cell) in row.into_iter().enumerate() {
+                if index > 0 {
+                    self.push_run(Run { text: " | ".into(), ..Run::default() });
+                }
+                cell.into_iter().for_each(|run| self.push_run(run));
+            }
+        }
+        self.close_paragraph();
     }
 
     fn close_paragraph(&mut self) {
