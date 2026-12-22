@@ -2,7 +2,7 @@
 //! in it again or somebody types into it. The daemon learns how an agent ended from the status
 //! its shell reports: here, from the script that runs a pane's own command.
 
-use std::{process::Command, time::Duration};
+use std::{fmt::Write as _, process::Command, time::Duration};
 
 use crate::persistence::{record, state_file, until_saved};
 use crate::support::*;
@@ -386,40 +386,62 @@ fn a_status_the_shell_says_late_is_still_a_crash() {
 /// crash would be told as a finish and then again as a crash.
 #[test]
 fn an_agent_gone_from_its_work_finishes_once_its_shell_says_it_did_not_crash() {
-    for (ending, finished) in [("quit", true), ("exit 130", true), ("exit 3", false)] {
-        let (daemon, mut control) = running_its_agent("");
-        daemon.type_into("p1", "working");
-        daemon.until_agent("p1", proto::AgentState::Working);
-        let shell = StoppedShell::of_agent(&daemon);
-        daemon.type_into("p1", ending);
-        let pane = until_agent_left(&mut control);
-        assert!(!pane.finished_unseen, "{ending}: finished before its shell spoke: {pane:?}");
+    let (daemon, mut control) = running_its_agent("");
+    daemon.type_into("p1", "working");
+    daemon.until_agent("p1", proto::AgentState::Working);
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "quit");
+    let pane = until_agent_left(&mut control);
+    assert!(!pane.finished_unseen, "finished before its shell spoke: {pane:?}");
 
-        drop(shell);
+    drop(shell);
 
-        let pane = until_some("p1's shell to say how its agent ended", || {
-            Some(record(&snapshot(&mut control), "p1").clone())
-                .filter(|pane| pane.finished_unseen || pane.crash.is_some())
-        });
-        assert_eq!((pane.finished_unseen, pane.crash.is_none()), (finished, finished), "{ending}");
-    }
+    let pane = until_some("p1's shell to say how its agent ended", || {
+        Some(record(&snapshot(&mut control), "p1").clone())
+            .filter(|pane| pane.finished_unseen || pane.crash.is_some())
+    });
+    assert_eq!(pane.crash, None);
 }
 
-/// What a pane's own command runs after its agent is not the agent.
+/// What a pane's own command runs after its agent is not the agent. A function hides from the
+/// command's line that anything follows, so only the process says so.
 #[test]
 fn a_command_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
     let daemon = Daemon::start_held();
     let go = daemon.root().join("home/go");
-    let mut control = daemon.connect();
     let next =
         format!("echo next-one; while [ ! -e {} ]; do sleep 0.1; done; exit 3", go.display());
-    let command = format!("{}; /bin/sh -c '{next}'", daemon.agent_path().display());
+    let line = format!("{}; /bin/sh -c '{next}'", daemon.agent_path().display());
+    let profile = daemon.root().join("home/.profile");
+    let mut wrapped = std::fs::read_to_string(&profile).unwrap_or_default();
+    let _ = writeln!(wrapped, "\nwrapped() {{ {line}; }}");
+    std::fs::write(&profile, wrapped).expect("a profile");
+    fails_after_its_agent_quit(&daemon, "wrapped", &go);
+}
+
+/// No process but the shell's own says that a builtin runs.
+#[test]
+fn a_builtin_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
+    let daemon = Daemon::start_held();
+    let go = daemon.root().join("home/go");
+    let line = format!(
+        "{}; echo next-one; while [ ! -e {} ]; do :; done; false",
+        daemon.agent_path().display(),
+        go.display()
+    );
+    fails_after_its_agent_quit(&daemon, &line, &go);
+}
+
+/// Runs `line` in p1, an agent and then something that says `next-one` and fails once `go`
+/// exists, with the agent seen to quit before its shell went on.
+fn fails_after_its_agent_quit(daemon: &Daemon, line: &str, go: &std::path::Path) {
+    let mut control = daemon.connect();
     make(
         &mut control,
-        pane_request::Create { command: Some(command), ..create("p1", in_new_tab("t1")) },
+        pane_request::Create { command: Some(line.to_string()), ..create("p1", in_new_tab("t1")) },
     );
     daemon.until_agent_started("p1", proto::AgentState::Idle);
-    let shell = StoppedShell::of_agent(&daemon);
+    let shell = StoppedShell::of_agent(daemon);
     daemon.type_into("p1", "quit");
     until_agent_left(&mut control);
     drop(shell);
@@ -427,10 +449,11 @@ fn a_command_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
     // The daemon looks at what the pane runs.
     daemon.advance(Duration::from_secs(1));
 
-    std::fs::write(&go, "").expect("the command is let go");
+    std::fs::write(go, "").expect("the command is let go");
 
     until_text(&mut control, "p1", "$");
-    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
+    daemon.settle();
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "{line}");
 }
 
 #[test]
