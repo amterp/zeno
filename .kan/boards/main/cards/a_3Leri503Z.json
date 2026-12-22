@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "repeated-splits",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797910011513,
+  "creator": "Alexander Terp",
+  "description": "Splitting the newest pane six times in the default window leaves the last ones a few points tall or wide: no header, no readable text, and the keyboard in there. Equalize Panes makes all of them usable again. Three QA testers ran into it on their own.\n\nWorth deciding: refuse a split with no room for a usable pane, or equalize when one would come out too small.\n\nFound by QA on 2026-12-21 (f008, f019, f023).",
+  "id": "a_3Leri503Z",
+  "position": "b7L",
+  "provenance": "agent-approved",
+  "title": "Repeated splits leave a focused pane too small to show anything",
+  "type": "bug",
+  "updated_at_millis": 1797910011513,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797910011513}
+  ]
+}

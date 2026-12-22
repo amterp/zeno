@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "text-printed-in-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797910011990,
+  "creator": "Alexander Terp",
+  "description": "Output printed while a pane is one column wide is gone from the screen and from `zeno pane read` once the pane is widened, by equalizing or zooming. At four columns the text survives. The shell redrawing its prompt after the resize may be the cause; nobody has checked.\n\nFound by QA on 2026-12-21 (f026).",
+  "id": "a_3Leriqc7Q",
+  "position": "b7M",
+  "provenance": "agent-approved",
+  "title": "Text printed in a one-column pane is lost when the pane is widened",
+  "type": "bug",
+  "updated_at_millis": 1797910011990,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797910011990}
+  ]
+}

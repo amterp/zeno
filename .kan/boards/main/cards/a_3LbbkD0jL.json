@@ -12,6 +12,12 @@
       "body": "2026-12-21, seen again on a very busy machine: an agent exited with status 1 a second after its turn ended, and its pane read unknown and never crashed. That one had been running for longer than a few seconds.",
       "author": "Alexander Terp",
       "created_at_millis": 1797908166702
+    },
+    {
+      "id": "c_3LerjQOzr",
+      "body": "Cause of the later case, from reading: detection saw the process gone before the shell printed its exit status, and the status is asked for only once (`agent_left` in session/resume.rs). The pane then reads unknown, and nobody is told of the crash. About 1 in 15 at a load of 30; rarer on a quiet Mac.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797910012201
     }
   ],
   "created_at_millis": 1797902247961,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "An agent that dies within seconds of starting is shown as a shell, not crashed",
   "type": "bug",
-  "updated_at_millis": 1797908166702,
+  "updated_at_millis": 1797910012202,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797902247961}
   ]

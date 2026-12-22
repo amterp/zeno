@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "find-opened-over-the",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "created_at_millis": 1797910009986,
+  "creator": "Alexander Terp",
+  "description": "With the omni bar open, `cmd+f` opens the find bar behind it, and what is typed goes on into the omni bar. Escape closes the omni bar and only then gives the find bar the keyboard.\n\nDone when opening Find from the omni bar closes the bar and puts the keyboard in the search field.\n\nFound by QA on 2026-12-21 (f003).",
+  "id": "a_3Lerfbnom",
+  "position": "a2",
+  "provenance": "agent-approved",
+  "title": "Find opened over the omni bar does not get the keyboard",
+  "type": "bug",
+  "updated_at_millis": 1797910009986,
+  "history": [
+    {"field":"column","value":"next","at":1797910009986}
+  ]
+}

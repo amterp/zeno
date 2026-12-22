@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "restart-agent-drops",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797910011009,
+  "creator": "Alexander Terp",
+  "description": "Restarting an idle agent that has text typed in its prompt and not sent clears that text with no question first. It stays in the scrollback, so it can be copied back by hand. The rule skips the question for an idle agent, since it has nothing to lose. The app is not told that a prompt holds a draft, though the daemon knows.\n\nDone when a restart either asks first, saying that the typed text will go, or puts the text back in the resumed agent's prompt.\n\nFound by QA on 2026-12-21 (f022).",
+  "id": "a_3LerhH7hn",
+  "position": "b7K",
+  "provenance": "agent-approved",
+  "title": "Restart Agent drops an unfinished prompt without asking",
+  "type": "bug",
+  "updated_at_millis": 1797910011009,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797910011009}
+  ]
+}
