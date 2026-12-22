@@ -21,10 +21,12 @@ public enum RenameSheet {
   /// as the starting text would ask them to delete a name they never wrote. Empty is a new name
   /// and is the ordinary case.
   ///
-  /// An empty answer is a real answer and is passed on - it is how a name is taken away.
+  /// An empty answer is a real answer and is passed on - it is how a name is taken away. Returns
+  /// the sheet, for a caller that may have to take it down.
+  @discardableResult
   public static func ask(
     on host: NSWindow, subject: String, current: String, then act: @escaping (String) -> Void
-  ) {
+  ) -> NSWindow {
     let sheet = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 360, height: 108),
       styleMask: [.titled], backing: .buffered, defer: false)
@@ -75,6 +77,7 @@ public enum RenameSheet {
 
     host.beginSheet(sheet) { _ in held[ObjectIdentifier(sheet)] = nil }
     sheet.makeFirstResponder(field)
+    return sheet
   }
 
   /// The sheets currently up, keeping each one's button target alive until it answers.

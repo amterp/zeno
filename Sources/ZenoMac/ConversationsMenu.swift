@@ -94,7 +94,7 @@ public enum ConversationsMenu {
 
 /// A menu item that runs a closure, and holds it: an `NSMenuItem` holds its target weakly.
 @MainActor
-final class ConversationsMenuItem: NSMenuItem {
+final class ConversationsMenuItem: NSMenuItem, NSMenuItemValidation {
   private let run: @MainActor () -> Void
 
   init(title: String, run: @escaping @MainActor () -> Void) {
@@ -105,6 +105,10 @@ final class ConversationsMenuItem: NSMenuItem {
 
   required init(coder: NSCoder) {
     fatalError("zeno builds its menus in code")
+  }
+
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    KeyWindowActions.window?.isUnderSheet != true
   }
 
   @objc private func fire(_ sender: Any?) { run() }

@@ -731,6 +731,7 @@ public final class ZenoWindow: NSObject {
   /// finished while nobody was looking.
   public func apply(_ roster: Roster) {
     self.roster = roster
+    dropQuestionAboutNothing()
     surfaces.apply(roster)
     sidebar.helpersOpen = Set(
       (roster.panes + roster.hiddenPanes).filter(\.helpersOpen).map(\.key))
@@ -740,6 +741,15 @@ public final class ZenoWindow: NSObject {
     for conversation in visibleConversations { conversation.host.members.apply(roster: roster) }
     applyBadges()
   }
+
+  /// The sheet last raised about a pane or a tab, and whether any window still holds that.
+  private var question: (sheet: NSWindow, isHere: () -> Bool)?
+  private var questionGoing: Task<Void, Never>?
+
+  /// How long what a sheet asks about has to be missing before the sheet goes. A pane moving to
+  /// another window is in neither's roster for a moment, and one whose daemon restarts is in none
+  /// until it is back.
+  static let missingBeforeSheetGoes: Duration = .seconds(2)
 
   /// How long a numbered chord has to be held before the numbers appear over the panes.
   ///
@@ -1161,6 +1171,10 @@ extension ZenoWindow: NSMenuItemValidation {
   /// Leave Conversation unless a conversation is shown, and every action about the keyboard's
   /// pane while one covers it.
   ///
+  /// While a sheet is up, greys out every action on what is under it. AppKit still presses a menu
+  /// item's chord then, so a second Close Pane would queue a second sheet that closes the pane
+  /// after the first is answered, and the omni bar would take the keyboard from behind the sheet.
+  ///
   /// Greys out Select Pane Asking while nothing asks, so the menu says there is nowhere to go
   /// before anybody tries, and Compact Agent while the keyboard's pane has no agent its daemon
   /// can compact. AppKit asks as the menu opens and as the item's chord is pressed; both answers
@@ -1173,11 +1187,12 @@ extension ZenoWindow: NSMenuItemValidation {
     if item.action == #selector(quietPane(_:)) {
       item.state = keyboard?.quiet == true ? .on : .off
     }
+    if isUnderSheet, let action = item.action, !Self.sheetless.contains(action) { return false }
     if item.action == #selector(runBoundPluginAction(_:)),
       let actionID = item.representedObject as? String,
       actionID == "tour.start"
     {
-      return window.attachedSheet == nil && !SetupSheet.shared.isPresented
+      return !SetupSheet.shared.isPresented
         && speaking { Core.hasPluginAction(actionID) }
     }
     if item.action == #selector(toggleFloatingPane(_:)) { return tabView.topFloat != nil }
@@ -1197,6 +1212,15 @@ extension ZenoWindow: NSMenuItemValidation {
       urlCanvasFocused: keyboardKey.flatMap(webCanvas) != nil,
       markableUnread: keyboardKey.flatMap { agents[$0]?.markableUnread } ?? false)
   }
+
+  /// Whether a sheet covers this window, which keeps the menus, chords and lists off what is under
+  /// it.
+  var isUnderSheet: Bool { window.attachedSheet != nil }
+
+  /// The actions that touch nothing a sheet covers.
+  private static let sheetless: Set<Selector> = [
+    #selector(newWindow(_:)), #selector(reopenWindow(_:)), #selector(reloadConfig(_:)),
+  ]
 
   /// The pane's canvas, while it shows a URL canvas's page.
   func webCanvas(_ pane: PaneKey) -> CanvasView? {
@@ -1806,7 +1830,7 @@ extension ZenoWindow {
         }
       }
     }
-    ask(CloseQuestion.tab(roster), then: closeIt)
+    ask(CloseQuestion.tab(roster), while: Self.holds(tab: tab), then: closeIt)
   }
 
   /// Closes a pane by its key, asking first when it runs an agent. The one place the keyboard
@@ -1820,14 +1844,58 @@ extension ZenoWindow {
         }
       }
     }
-    ask(CloseQuestion.pane(namedPane(pane)), then: closeIt)
+    ask(CloseQuestion.pane(namedPane(pane)), while: Self.holds(pane: pane), then: closeIt)
   }
 
-  private func ask(_ question: CloseQuestion?, then act: @escaping () -> Void) {
+  private func ask(
+    _ question: CloseQuestion?, while isHere: @escaping () -> Bool,
+    then act: @escaping () -> Void
+  ) {
     guard let question else { return act() }
-    ConfirmSheet.ask(
-      on: window, question: question.heading, body: question.body, confirm: question.confirm,
-      confirmOnReturn: true, then: act)
+    raise(while: isHere) {
+      ConfirmSheet.ask(
+        on: window, question: question.heading, body: question.body, confirm: question.confirm,
+        confirmOnReturn: true, then: act)
+    }
+  }
+
+  /// Raises a sheet about a pane or a tab, unless one is up already: AppKit would keep the second
+  /// for after the first, when what it asks about may have changed. It is taken down once `isHere`
+  /// says that the pane or tab has gone.
+  private func raise(while isHere: @escaping () -> Bool, _ sheet: () -> NSWindow) {
+    guard !isUnderSheet else { return }
+    questionGoing?.cancel()
+    questionGoing = nil
+    question = (sheet(), isHere)
+  }
+
+  private func dropQuestionAboutNothing() {
+    guard let question, !question.isHere() else {
+      questionGoing?.cancel()
+      questionGoing = nil
+      return
+    }
+    guard questionGoing == nil else { return }
+    questionGoing = Task { [weak self] in
+      try? await Task.sleep(for: Self.missingBeforeSheetGoes)
+      guard let self, !Task.isCancelled else { return }
+      self.questionGoing = nil
+      guard self.question?.sheet === question.sheet, !question.isHere() else { return }
+      self.question = nil
+      if self.window.attachedSheet === question.sheet { self.window.endSheet(question.sheet) }
+    }
+  }
+
+  private static var rosters: [Roster] {
+    Windows.all.compactMap { ($0 as? ZenoWindow)?.roster }
+  }
+
+  private static func holds(pane: PaneKey) -> () -> Bool {
+    { rosters.contains { $0.pane(pane) != nil } }
+  }
+
+  private static func holds(tab: String) -> () -> Bool {
+    { rosters.contains { ($0.tabs + $0.hidden).contains { $0.id == tab } } }
   }
 
   /// Pulls the pane the keyboard is on out of its split and into a tab of its own.
@@ -1979,7 +2047,7 @@ extension ZenoWindow {
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
-    if id == "tour.start", window.attachedSheet != nil || SetupSheet.shared.isPresented { return }
+    if isUnderSheet || (id == "tour.start" && SetupSheet.shared.isPresented) { return }
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
@@ -2086,14 +2154,21 @@ extension ZenoWindow {
   /// Shared by the menu items and by a double-click in the list, so that all three are one
   /// path rather than three that drift. Nothing is drawn optimistically: the request goes out
   /// and the name appears when the daemon's answer comes back as the next roster.
-  func askToName(subject: String, current: String, then send: @escaping (String) -> Void) {
-    RenameSheet.ask(on: window, subject: subject, current: current, then: send)
+  private func askToName(
+    subject: String, current: String, while isHere: @escaping () -> Bool,
+    then send: @escaping (String) -> Void
+  ) {
+    raise(while: isHere) {
+      RenameSheet.ask(on: window, subject: subject, current: current, then: send)
+    }
   }
 
   /// Names a pane, having asked what to call it - the pane named rather than the keyboard's,
   /// for a row double-clicked or a menu opened on a pane somebody is not typing into.
   func rename(pane: PaneKey) {
-    askToName(subject: "pane", current: namedPane(pane)?.givenName ?? "") { [weak self] name in
+    askToName(
+      subject: "pane", current: namedPane(pane)?.givenName ?? "", while: Self.holds(pane: pane)
+    ) { [weak self] name in
       self?.speaking {
         Core.renamePane(name: name, daemonID: pane.daemon, paneID: pane.pane) {
           [weak self] why in
@@ -2105,7 +2180,7 @@ extension ZenoWindow {
 
   func rename(tab: String) {
     let current = roster.tabs.first { $0.id == tab }?.givenName ?? ""
-    askToName(subject: "tab", current: current) { [weak self] name in
+    askToName(subject: "tab", current: current, while: Self.holds(tab: tab)) { [weak self] name in
       self?.speaking {
         Core.renameTab(name: name, tabID: tab) { [weak self] why in
           if let why { self?.tell(TabRefusal.rename, why) }
@@ -2195,7 +2270,7 @@ extension ZenoWindow {
   ) -> NSMenu {
     let actions = speaking { Core.contextMenuActions(kind, pane: pane, tab: tab) }
     ContextMenus.addPluginActions(actions, to: menu) { [weak self] action in
-      guard let self else { return }
+      guard let self, !self.isUnderSheet else { return }
       self.speaking {
         self.pluginPrompts.run(
           action.id, daemonID: action.daemonID, pane: action.pane, tab: action.tab)
@@ -2315,12 +2390,14 @@ extension ZenoWindow {
       restart()
       return
     }
-    ConfirmSheet.ask(
-      on: window, question: "Restart the agent in \(row.label)?",
-      body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
-        + "same pane with the command below. Anything typed while the agent was not reading "
-        + "is discarded.",
-      confirm: "Restart Agent", preview: row.resumesAs, then: restart)
+    raise(while: Self.holds(pane: pane)) {
+      ConfirmSheet.ask(
+        on: window, question: "Restart the agent in \(row.label)?",
+        body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
+          + "same pane with the command below. Anything typed while the agent was not reading "
+          + "is discarded.",
+        confirm: "Restart Agent", preview: row.resumesAs, then: restart)
+    }
   }
 
   /// This window's roster entry for a pane, if it has one.

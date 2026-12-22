@@ -628,6 +628,72 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("a sheet turns off the actions on what is under it, and only those")
+  func actionsUnderASheet() async throws {
+    _ = NSApplication.shared
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-sheet-test")
+    defer {
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    func isOn(_ action: Selector) -> Bool {
+      zeno.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: ""))
+    }
+    let covered = [
+      #selector(ZenoWindow.closePane(_:)), #selector(ZenoWindow.closeTab(_:)),
+      #selector(ZenoWindow.closeWindow(_:)), #selector(ZenoWindow.renamePane(_:)),
+      #selector(ZenoWindow.showOmniBar(_:)), #selector(ZenoWindow.splitRight(_:)),
+    ]
+    #expect(covered.allSatisfy(isOn))
+
+    RenameSheet.ask(on: zeno.window, subject: "pane", current: "") { _ in }
+    #expect(covered.filter(isOn).isEmpty)
+    let submenus: [any NSMenuItemValidation] = [
+      MoveTabMenu.shared, HiddenPanesMenu.shared, RecentlyClosedMenu.shared,
+      ConversationsMenuItem(title: "") {},
+    ]
+    let picked = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    Core.windowInFront = zeno.name
+    #expect(submenus.filter { $0.validateMenuItem(picked) }.isEmpty)
+    #expect(isOn(#selector(ZenoWindow.newWindow(_:))))
+    #expect(isOn(#selector(ZenoWindow.reloadConfig(_:))))
+
+    let sheet = try #require(zeno.window.attachedSheet)
+    zeno.window.endSheet(sheet)
+    await until("the sheet closes") { zeno.window.attachedSheet == nil }
+    #expect(covered.allSatisfy(isOn))
+    Core.windowInFront = zeno.name
+    #expect(submenus.allSatisfy { $0.validateMenuItem(picked) })
+
+    let pane = PaneKey(daemon: "laptop", pane: "p1")
+    let holding = Roster(
+      tabs: [
+        Roster.Tab(
+          id: "t1", place: 1, label: "work", onScreen: true,
+          panes: [Roster.Pane(key: pane, label: "alpha · claude", onScreen: true, agent: "claude")])
+      ], machines: [], numbering: .panes)
+    zeno.apply(holding)
+    zeno.close(pane: pane)
+    let question = try #require(zeno.window.attachedSheet)
+    zeno.close(pane: pane)
+    zeno.rename(pane: pane)
+    #expect(zeno.window.sheets == [question], "a second question waited behind the first")
+    zeno.apply(holding)
+    #expect(zeno.window.attachedSheet === question)
+    zeno.apply(Roster(tabs: [], hidden: holding.tabs))
+    try await Task.sleep(for: ZenoWindow.missingBeforeSheetGoes + .milliseconds(200))
+    #expect(zeno.window.attachedSheet === question, "a hidden pane can still be closed")
+    zeno.apply(Roster(tabs: [], machines: [], numbering: .panes))
+    await until("the question about a pane that has gone closes") { zeno.window.sheets.isEmpty }
+  }
+
+  @MainActor
   @Test("Setup and global tour dispatch honor plugin availability and modal sheet ordering")
   func tourSetupAndSheetGuards() async throws {
     _ = NSApplication.shared

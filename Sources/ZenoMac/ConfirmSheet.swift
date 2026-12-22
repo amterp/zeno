@@ -39,12 +39,13 @@ public enum ConfirmSheet {
   /// called on cancel, for a caller that has something waiting on the answer either way.
   ///
   /// `confirmOnReturn` is whether Return presses the confirming button; see the type's comment
-  /// for which questions say yes.
+  /// for which questions say yes. Returns the sheet, for a caller that may have to take it down.
+  @discardableResult
   public static func ask(
     on host: NSWindow, question: String, body: String, confirm: String,
     preview: String? = nil, confirmOnReturn: Bool = false, then act: @escaping () -> Void,
     otherwise cancelled: @escaping () -> Void = {}
-  ) {
+  ) -> NSWindow {
     present(
       on: host, heading: question, body: body, confirm: confirm, cancel: "Cancel",
       preview: preview, confirmOnReturn: confirmOnReturn, then: act, otherwise: cancelled)
@@ -64,11 +65,12 @@ public enum ConfirmSheet {
   }
 
   /// The sheet both of the above run.
+  @discardableResult
   private static func present(
     on host: NSWindow, heading question: String, body: String, confirm: String, cancel: String?,
     preview: String?, confirmOnReturn: Bool, then act: @escaping () -> Void,
     otherwise cancelled: @escaping () -> Void
-  ) {
+  ) -> NSWindow {
     let sheet = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 10),
       styleMask: [.titled], backing: .buffered, defer: false)
@@ -129,6 +131,7 @@ public enum ConfirmSheet {
     held[ObjectIdentifier(sheet)] = finish
 
     host.beginSheet(sheet) { _ in held[ObjectIdentifier(sheet)] = nil }
+    return sheet
   }
 
   private static var held: [ObjectIdentifier: Finisher] = [:]

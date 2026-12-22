@@ -486,7 +486,7 @@ enum BoundAction {
 /// destination, and a chord cannot name one. What it sends is the same `MoveTab` that `zeno tab
 /// move` and a dropped row send, so the three doors do one thing.
 @MainActor
-public final class MoveTabMenu: NSObject, NSMenuDelegate {
+public final class MoveTabMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
   public static let shared = MoveTabMenu()
 
   /// A tab's own copy of the submenu, so the menu on its row moves that tab and the menu bar's
@@ -536,6 +536,12 @@ public final class MoveTabMenu: NSObject, NSMenuDelegate {
     }
   }
 
+  public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    let from = (item.representedObject as? Destination)?.from ?? ""
+    let window = from.isEmpty ? KeyWindowActions.window : Windows.named(from) as? ZenoWindow
+    return window?.isUnderSheet != true
+  }
+
   @objc private func move(_ sender: NSMenuItem) {
     guard let destination = sender.representedObject as? Destination else { return }
     Core.info("tab.move.picked", ["window": destination.window, "tab": destination.tab])
@@ -557,7 +563,7 @@ public final class MoveTabMenu: NSObject, NSMenuDelegate {
 /// agent's state, as it is when the menu opens; picking one brings it into this window, as
 /// `zeno pane show --focus` does.
 @MainActor
-public final class HiddenPanesMenu: NSObject, NSMenuDelegate {
+public final class HiddenPanesMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
   public static let shared = HiddenPanesMenu()
   static let title = "Hidden Panes"
 
@@ -604,6 +610,10 @@ public final class HiddenPanesMenu: NSObject, NSMenuDelegate {
     }
   }
 
+  public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    KeyWindowActions.window?.isUnderSheet != true
+  }
+
   @objc private func show(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? [String], key.count == 2 else { return }
     let asked = Windows.inFront as? ZenoWindow
@@ -619,7 +629,7 @@ public final class HiddenPanesMenu: NSObject, NSMenuDelegate {
 /// Reopen Closed Pane brings back the one closed last; this reaches any of them, as `zeno pane
 /// reopen --pane NAME` does.
 @MainActor
-public final class RecentlyClosedMenu: NSObject, NSMenuDelegate {
+public final class RecentlyClosedMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
   public static let shared = RecentlyClosedMenu()
 
   func item() -> NSMenuItem {
@@ -647,6 +657,10 @@ public final class RecentlyClosedMenu: NSObject, NSMenuDelegate {
       item.representedObject = pane.id
       menu.addItem(item)
     }
+  }
+
+  public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    KeyWindowActions.window?.isUnderSheet != true
   }
 
   @objc private func reopen(_ sender: NSMenuItem) {
