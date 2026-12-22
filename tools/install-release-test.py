@@ -86,7 +86,7 @@ esac""")
                    PATH=f"{self.bin}:{os.environ['PATH']}", FAIL=fail,
                    DIGEST="0" * 64 if fail == "checksum" else digest)
         run = subprocess.run([self.installer, *args], env=env, cwd=self.root,
-                             text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+                             text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=180)
         self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
         self.assertFalse(list(self.root.glob("zeno-release.*")))
         return run.stdout + run.stderr

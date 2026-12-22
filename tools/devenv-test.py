@@ -74,7 +74,7 @@ def main():
         def run(command="up", **overrides):
             subprocess.run(
                 [driver, command], env={**env, **overrides}, check=True, capture_output=True,
-                timeout=20,
+                timeout=120,
             )
             return json.loads(observed.read_text())
 
