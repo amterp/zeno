@@ -74,8 +74,8 @@ cask "zeno" do
     is what stops them.
 
     The first launch may ask for permissions. They say Zeno, and the request came
-    from a program running in one of your panes. Answering once covers every pane
-    you open from then on, including after you quit and come back. Panes opened
-    before an update from Zeno 0.38 or earlier still say Zeno Daemon.
+    from a program running in one of your panes. Answering once covers the panes you
+    open from then on, including after you quit and come back. Panes opened under
+    Zeno 0.38 or earlier say Zeno Daemon. `zeno docs limits` says when else one may.
   EOS
 end

@@ -431,7 +431,7 @@ if installed:
     print("  test ! -e {shell_quote(app)} && test ! -L {shell_quote(app)} && /bin/mv {shell_quote(aside)} {shell_quote(app)}")
     print("Keep the app you move away, under a name ending in .app. Its daemon goes on serving, and macOS")
     print("judges every pane that daemon starts by that app, those opened after you went back too. It can go")
-    print("once `pgrep -x zeno-daemon-main` prints nothing and those panes are closed.")
+    print("once `pgrep -a -x zeno-daemon-main` prints nothing and those panes are closed.")
 if quit:
     print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
     reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:

@@ -158,7 +158,7 @@ end)
     ).unwrap();
 
     let mut app = Running::start(
-        &bundled_app(),
+        &copy_of_the_bundle(&scratch),
         &scratch,
         &[("PATH", LAUNCHD_PATH), ("SHELL", "/bin/zsh")],
         &[],
@@ -237,6 +237,17 @@ end)
     expect_no_daemon_left(&scratch);
 }
 
+/// The app in a copy of the assembled bundle, in `scratch`. The build directory can be on an external
+/// drive, and macOS then asks the person at this Mac before the bundle's daemon may read it.
+fn copy_of_the_bundle(scratch: &Scratch) -> PathBuf {
+    let bundled = bundled_app();
+    let bundle = bundled.ancestors().nth(3).expect("the app is in X.app/Contents/MacOS");
+    let copy = scratch.root.join("Zeno.app");
+    let copied = Command::new("ditto").arg(bundle).arg(&copy).status().expect("ditto runs");
+    assert!(copied.success(), "could not copy {}", bundle.display());
+    copy.join("Contents/MacOS/zeno")
+}
+
 /// By the app's own name, not the link beside it that keeps older panes' access; and to Zeno rather
 /// than the helper application the daemon was opened as, or Accessibility granted to Zeno would
 /// reach no pane.
@@ -289,19 +300,10 @@ fn a_bundle_macos_has_never_run_still_gets_its_daemon() {
     // of 16. So a fresh copy of the bundle, launched with nothing warmed, is the first launch.
     let scratch = Scratch::new("cold");
     scratch.write_config(SHELL_CONFIG);
-    let bundled = bundled_app();
-    let bundle = bundled.ancestors().nth(3).expect("the app is in X.app/Contents/MacOS");
-    let copy = scratch.root.join("Zeno.app");
-    let copied = Command::new("ditto").arg(bundle).arg(&copy).status().expect("ditto runs");
-    assert!(copied.success(), "could not copy {} for a cold launch", bundle.display());
+    let app = copy_of_the_bundle(&scratch);
 
     let started = Instant::now();
-    let mut app = Running::launch(
-        &copy.join("Contents/MacOS/zeno"),
-        &scratch,
-        &[("PATH", LAUNCHD_PATH)],
-        &[],
-    );
+    let mut app = Running::launch(&app, &scratch, &[("PATH", LAUNCHD_PATH)], &[]);
     app.until_settled();
     let records = app.stop();
 

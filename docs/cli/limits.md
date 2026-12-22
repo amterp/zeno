@@ -156,8 +156,9 @@ The installer saves the previous app as `Zeno-<version>.app` under `~/Library/Ap
 Support/Zeno/backups/` and prints a command to restore it. Quit Zeno and move the current app
 out of the way before running that command. The newer daemon keeps running until it restarts, and
 restarting it ends its agents. It goes on starting panes, and macOS judges every one of them by the
-app you moved away. So keep that app, under a name ending in `.app`, until `pgrep -x
-zeno-daemon-main` prints nothing and the panes that daemon started are closed. While it serves,
+app you moved away. So keep that app, under a name ending in `.app`, until `pgrep -a -x
+zeno-daemon-main` prints nothing and the panes that daemon started are closed. Without `-a`, pgrep
+leaves out the daemon of the pane it runs in. While it serves,
 `zeno daemons` in 0.38 and earlier says that its app is gone and that macOS may refuse its panes some
 folders. They look for that app only where it was.
 
@@ -174,8 +175,9 @@ on until those panes are closed. After that you can remove it from the lists. Wh
 daemon that starts a pane, so after going back to such a version you need Zeno Daemon again only once
 the older daemon serves.
 
-Zeno Daemon is also what a pane is judged as when the daemon Zeno started could not become Zeno's own.
-The daemon's log then has a `daemon.own_app.refused` record whose `app` is `ZenoDaemon.app`. And in an app built without a Developer ID, turning on
+A daemon that could not become Zeno's own logs `daemon.own_app.refused`, and the record says what its
+panes are judged as and what to check. Turn on Zeno Daemon only if its `app` is inside `ZenoDaemon.app`.
+It may instead be an older copy of Zeno, or macOS may not say. And in an app built without a Developer ID, turning on
 Zeno probably reaches no pane, because macOS ties the permission to one of the app's files and the
 daemon is another.
 

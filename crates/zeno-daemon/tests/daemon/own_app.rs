@@ -348,7 +348,7 @@ fn a_helper_with_no_second_daemon_serves_as_itself() {
 #[test]
 fn a_helper_whose_second_daemon_is_damaged_serves_as_itself_and_logs_it() {
     let install = Install::new("damaged");
-    write_local_script(&install.main(), "exit 3\n");
+    write_local_script(&install.main(), "echo a complaint >&2\nexit 3\n");
     let daemon = install.start();
 
     assert_eq!(charged(daemon.pid()), install.helper());
@@ -357,6 +357,33 @@ fn a_helper_whose_second_daemon_is_damaged_serves_as_itself_and_logs_it() {
         (!refused.is_empty()).then_some(refused)
     });
     assert!(refused.len() == 1 && refused[0].contains("exit status: 3"), "{refused:?}");
+    let stderr = std::fs::read_to_string(daemon.root().join("stderr.log")).unwrap();
+    assert!(!stderr.contains("a complaint"), "a launcher takes it for a daemon that gave up");
+}
+
+/// The answer is there once the second daemon has ended, whatever it left running.
+#[test]
+fn a_second_daemon_that_leaves_a_program_behind_is_not_waited_for() {
+    let install = Install::new("leaves");
+    let built = built_beside(&install.0);
+    let (go, waited) = (install.0.join("go"), install.0.join("waited"));
+    write_local_script(
+        &install.main(),
+        &format!(
+            "if [ \"$1\" = --version ]; then\n  \
+             ( n=0; while [ ! -e '{go}' ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n + 1)); done\n    \
+             [ -e '{go}' ] || touch '{waited}' ) &\nfi\nexec '{built}' \"$@\"\n",
+            go = go.display(),
+            waited = waited.display(),
+            built = built.display(),
+        ),
+    );
+
+    let output = std::process::Command::new(install.helper()).arg("--version").output().unwrap();
+    std::fs::write(&go, "").unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(!waited.exists(), "the helper waited for the program left behind");
 }
 
 /// The first update to a Zeno whose helper becomes a second daemon: neither of the new copy's files has

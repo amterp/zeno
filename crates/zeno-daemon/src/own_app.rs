@@ -9,16 +9,19 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_daemon_client::responsibility;
 
+use crate::clock;
 use crate::session::Shared;
 
 /// How long the second daemon may take to say its version. Whoever starts a daemon waits a minute,
@@ -124,11 +127,17 @@ pub(crate) fn check_main(said: &str) -> Result<(), String> {
 }
 
 fn version_of(program: &Path, patience: Duration) -> Result<String, String> {
-    let started = Instant::now();
+    let started = clock::machine_now();
+    let (ours, theirs) = UnixStream::pair().map_err(|error| error.to_string())?;
+    // So that a program it left running, still holding the other end, is not waited for either.
+    ours.set_nonblocking(true).map_err(|error| error.to_string())?;
     let mut child = Command::new(program)
         .arg("--version")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(OwnedFd::from(theirs))
+        // Whoever started this daemon takes words on its stderr, and no answer yet, for a daemon
+        // that gave up.
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|error| error.to_string())?;
     let status = loop {
@@ -150,13 +159,13 @@ fn version_of(program: &Path, patience: Duration) -> Result<String, String> {
     if !status.success() {
         return Err(format!("--version ended with {status}"));
     }
-    let mut said = String::new();
-    child
-        .stdout
-        .take()
-        .map_or(Ok(0), |mut stdout| stdout.read_to_string(&mut said))
-        .map_err(|error| format!("could not read its --version: {error}"))?;
-    Ok(said.trim().to_string())
+    let mut said = Vec::new();
+    match ours.take(4096).read_to_end(&mut said) {
+        Err(error) if error.kind() != ErrorKind::WouldBlock => {
+            Err(format!("could not read its --version: {error}"))
+        }
+        _ => Ok(String::from_utf8_lossy(&said).trim().to_string()),
+    }
 }
 
 /// Says how [`take`] went, once this daemon serves: in the log, and to the person when the app it
@@ -281,7 +290,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn a_second_daemon_that_never_answers_is_ended_and_not_waited_for() {
-        let started = Instant::now();
+        let started = clock::machine_now();
         let patience = Duration::from_millis(50);
         // `yes --version` prints without end, so it neither exits nor closes its output.
         let why = version_of(Path::new("/usr/bin/yes"), patience).unwrap_err();
