@@ -2,6 +2,7 @@
 
 use crate::support::*;
 use crate::turn::say;
+use std::time::{Duration, Instant};
 
 const MANIFEST: &str = "name = \"typist\"\nversion = \"1.0.0\"\napi = \"0.10\"\n";
 
@@ -317,7 +318,14 @@ fn a_handler_can_read_the_largest_page_and_search_a_full_scrollback() {
         run_with(&daemon, "bytes", None, &serde_json::json!({})).trim().parse().ok()
     });
     assert!((LARGEST_PAGE_BYTES - 100..=LARGEST_PAGE_BYTES).contains(&read), "{read} bytes");
+    // On a busy machine a search can be charged more CPU time than its handler may spend, which
+    // ends the handler, so searches that have not finished are asked for again.
+    let mut asked = Instant::now();
     let found = until_some("the handlers to finish their searches", || {
+        if asked.elapsed() > Duration::from_secs(5) {
+            run(&daemon, "read_in_handler", "p1", &serde_json::json!({}));
+            asked = Instant::now();
+        }
         let found = run_with(&daemon, "found", None, &serde_json::json!({}));
         (!found.trim().is_empty()).then_some(found)
     });

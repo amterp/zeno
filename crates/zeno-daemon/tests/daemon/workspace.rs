@@ -2574,7 +2574,10 @@ fn a_batch_writes_its_workspace_changes_in_one_commit() {
         assert_eq!(ended["outcome"], "refused", "{ended}");
         assert!(ended["message"].as_str().unwrap().starts_with("change 2 (window.set_frame)"));
         assert_eq!(after, before);
-        assert_eq!(eval(&mut control, "return zeno.tab.active().zoomed"), serde_json::json!([]));
+        assert_eq!(
+            eval(&mut control, "return zeno.tabs('window-1')[1].zoomed"),
+            serde_json::json!([])
+        );
         return;
     }
     assert_eq!(ended["outcome"], "done", "{ended}");
