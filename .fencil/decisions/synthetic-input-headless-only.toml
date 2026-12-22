@@ -1,0 +1,19 @@
+id = "synthetic-input-headless-only"
+question = "Which Zeno accepts clicks and keys sent by a program rather than made by a person?"
+tags = ["mac", "cli", "testing", "security"]
+paths = ["Sources/ZenoMac/Headless/SyntheticInput.swift", "crates/zeno-cli/src/input.rs", "crates/zeno-seam/src/asks.rs"]
+
+[[revisions]]
+id = "yyxvr5e5"
+date = 2026-12-22
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Only a headless Zeno does. `zeno input` clicks, drags, scrolls, presses keys and chooses menu items in one by handing its window AppKit events made inside the app's process. A Zeno with windows refuses every one of them, with no setting to allow it. The verbs are in the CLI alone, as a justified exception in `crates/zeno-cli/src/parity.rs`: Lua and the daemon API have none.
+'''
+why = '''
+Trying a change needs the same hit testing, menus, focus and drags a person's hand goes through. In a Zeno somebody is using, such events would fight over their pointer and keyboard, and would let any process that can reach the app answer an approval dialog meant for the person. Agents and plugins already act on panes there through named verbs (`shared-verbs`), which say what they did. Rejected: events posted through the window server, which need Accessibility permission and move the person's own pointer. Rejected: a setting that allows it in a Zeno with windows, because nothing needs it.
+'''
+review = "Limits a CLI verb to a headless Zeno and leaves it out of Lua and the daemon API, both chosen by an agent."

@@ -202,6 +202,11 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
              `zeno window screenshot`",
         ));
     }
+    if matches!(payload, request::Payload::InputAnswered(_)) {
+        return Some(Response::failure(
+            "what came of input is said by the window it went to. Send some with `zeno input`",
+        ));
+    }
     // Every pane can reach this socket, and a call that says it is a canvas's page would post
     // and act as that canvas. Only the window, for the web view that drew the page, may say so.
     if matches!(payload, request::Payload::CanvasBridgeCall(_)) {
@@ -267,6 +272,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         && let Some(refusal) = shell_only(&request)
     {
         return Response::failure(refusal);
+    }
+    if origin == Origin::Window && matches!(request.payload, Some(request::Payload::SendInput(_))) {
+        return Response::failure("input is sent from outside the window, with `zeno input`");
     }
     // The window's own requests arrive on its main thread, which is the one that would take the
     // picture this waits for.
@@ -457,6 +465,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::SearchPluginPrompt(_)
             | request::Payload::CanvasScreenshotTaken(_)
             | request::Payload::WindowScreenshotTaken(_)
+            | request::Payload::InputAnswered(_)
     )
 }
 
@@ -583,12 +592,17 @@ fn route(
         request::Payload::EmitCanvas(asked) => emit_canvas(window, asked, from_pane),
         request::Payload::ScreenshotCanvas(asked) => screenshot_canvas(window, &asked, from_pane),
         request::Payload::CanvasScreenshotTaken(answer) => {
-            crate::screenshots::canvas_taken(answer);
+            crate::asks::canvas_taken(answer);
             Response::ok()
         }
         request::Payload::ScreenshotWindow(proto::ScreenshotWindow {}) => screenshot_window(window),
         request::Payload::WindowScreenshotTaken(answer) => {
-            crate::screenshots::window_taken(answer);
+            crate::asks::window_taken(answer);
+            Response::ok()
+        }
+        request::Payload::SendInput(input) => send_input(window, input),
+        request::Payload::InputAnswered(answer) => {
+            crate::asks::input_answered(answer);
             Response::ok()
         }
         request::Payload::CanvasPage(page) => canvas_page(&page),
@@ -4883,7 +4897,7 @@ fn screenshot_canvas(window: WindowId, asked: &proto::ScreenshotCanvas, from: &s
     if let Err(refusal) = session::canvas_navigation::require_canvas(&target.daemon, pane) {
         return Response::failure(refusal);
     }
-    match crate::screenshots::take_canvas(&target.daemon, pane) {
+    match crate::asks::take_canvas(&target.daemon, pane) {
         Ok(screenshot) => {
             Response { payload: Some(response::Payload::CanvasScreenshot(screenshot)) }
         }
@@ -4904,9 +4918,17 @@ pub(crate) fn screenshot_window_for_program(
     }
 }
 
+/// Hands a window a click or a key, and waits to hear what took it.
+fn send_input(window: WindowId, input: proto::SendInput) -> Response {
+    match crate::asks::give_input(&session::window_name(window), input) {
+        Ok(given) => Response { payload: Some(response::Payload::InputGiven(given)) },
+        Err(refusal) => Response::failure(refusal),
+    }
+}
+
 /// Asks a window for a picture of itself, and waits for it.
 fn screenshot_window(window: WindowId) -> Response {
-    match crate::screenshots::take_window(&session::window_name(window)) {
+    match crate::asks::take_window(&session::window_name(window)) {
         Ok(screenshot) => {
             Response { payload: Some(response::Payload::WindowScreenshot(screenshot)) }
         }

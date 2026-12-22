@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Drives two headless Zenos at once, as somebody checking a change would, and says what failed.
+
+Each runs this checkout's debug build in a home and daemon of its own under /tmp, and is typed in,
+clicked, split from a menu, dragged and pictured. No window is shown, and what it starts it ends.
+Build first with `./dev -b`. It takes under a minute, and is not part of the gate.
+
+Usage: tools/headless-check [--keep DIR]    # --keep saves each one's picture and run log in DIR
+"""
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BUILD = REPO / ".build/debug"
+# What the app needs in one directory to run.
+PARTS = [
+    *(BUILD / name for name in ("zeno", "zeno-cli", "zeno-daemon", "zeno-bridge", "zeno-daemon-data", "extras")),
+    REPO / "target/debug/libzeno.dylib",
+]
+WAIT_SECONDS = 10
+WINDOW_WIDTH, WINDOW_HEIGHT = 960, 600
+
+
+class Failed(Exception):
+    pass
+
+
+class Zeno:
+    def __init__(self, home: Path, build: Path):
+        self.home = home
+        self.cli = build / "zeno-cli"
+        # What a Dock launch gets, so that nothing of the pane this runs in reaches it.
+        self.environment = {
+            name: os.environ[name] for name in ("HOME", "USER", "LOGNAME", "TMPDIR") if name in os.environ
+        } | {
+            "SHELL": "/bin/zsh", "LANG": "en_US.UTF-8", "TERM": "xterm-256color",
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "ZENO_HOME": str(home),
+            "ZENO_DISABLE_CONFIG_SCHEDULES": "1",
+        }
+        self.output = (home / "app.out").open("wb")
+        self.app = subprocess.Popen(
+            [build / "zeno", "--headless"], env=self.environment, stdin=subprocess.DEVNULL,
+            stdout=self.output, stderr=subprocess.STDOUT,
+        )
+
+    def zeno(self, *arguments: str) -> str:
+        socket = self.home / "state" / f"command-{self.app.pid}.sock"
+        run = subprocess.run(
+            [self.cli, "--socket", socket, *arguments], env=self.environment, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=WAIT_SECONDS,
+        )
+        if run.returncode != 0:
+            raise Failed(f"`zeno {' '.join(arguments)}` exited {run.returncode}: {run.stderr.strip()}")
+        return run.stdout
+
+    def window(self) -> dict:
+        return json.loads(self.zeno("--json", "window"))
+
+    def panes(self) -> list[dict]:
+        return [pane for pane in self.window()["panes"] if pane["rect"]]
+
+    def wait(self, what: str, is_so):
+        deadline = time.monotonic() + WAIT_SECONDS
+        problem = ""
+        while time.monotonic() < deadline:
+            if self.app.poll() is not None:
+                raise Failed(f"the app exited {self.app.returncode} while waiting for {what}")
+            try:
+                if found := is_so():
+                    return found
+            except Failed as failure:
+                problem = f" ({failure})"
+            time.sleep(0.2)
+        raise Failed(f"waited {WAIT_SECONDS}s for {what}{problem}")
+
+    def log(self) -> str:
+        return (self.home / "logs/latest.jsonl").read_text(errors="replace")
+
+    def stop(self):
+        self.app.terminate()
+        try:
+            self.app.wait(WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.app.kill()
+            self.app.wait()
+        self.output.close()
+        processes = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+        for line in processes.splitlines():
+            pid, command = line.split(None, 1)
+            if "zeno-daemon" in command and f"--socket {self.home}/" in command:
+                os.kill(int(pid), signal.SIGTERM)
+
+
+def check(home: Path, build: Path) -> list[str]:
+    zeno = Zeno(home, build)
+    passed = []
+
+    def step(what: str, is_so):
+        zeno.wait(what, is_so)
+        passed.append(what)
+
+    def click(pane: dict, *options: str, down: float = 0.5) -> str:
+        rect = pane["rect"]
+        x = (rect["x"] + rect["width"] / 2) * WINDOW_WIDTH
+        y = (rect["y"] + rect["height"] * down) * WINDOW_HEIGHT
+        return zeno.zeno("input", "click", f"{x:.0f}", f"{y:.0f}", *options)
+
+    def leftmost() -> dict:
+        return min(zeno.panes(), key=lambda pane: pane["rect"]["x"])
+
+    try:
+        step("a window with one pane", lambda: len(zeno.panes()) == 1)
+        first = zeno.panes()[0]["pane"]
+        # The shell's own output, so that what was typed is not mistaken for it.
+        prompt = lambda: zeno.zeno("pane", "read", "--pane", first).strip()
+        step("a shell prompt", prompt)
+        zeno.zeno("input", "type", "echo typed-$((40 + 2))")
+        zeno.zeno("input", "key", "enter")
+        step("typing and enter reach the shell", lambda: "typed-42" in prompt())
+
+        # Without the sidebar the panes take the window's whole width.
+        zeno.zeno("sidebar")
+        zeno.zeno("input", "key", "cmd+d")
+        step("cmd+d splits the pane", lambda: len(zeno.panes()) == 2)
+        step("the new pane has the keyboard", lambda: not leftmost()["keyboard"])
+        click(leftmost())
+        step("a click moves the keyboard", lambda: leftmost()["keyboard"])
+
+        # The menu offers a split on the side nearest the click.
+        items = click(leftmost(), "--button", "right", down=0.95)
+        if "Split Down" not in items:
+            raise Failed(f"a right click low in a pane opened a menu without Split Down: {items!r}")
+        zeno.zeno("input", "menu", "Split Down")
+        step("a menu item splits the pane", lambda: len(zeno.panes()) == 3)
+
+        before = sorted(pane["rect"]["width"] for pane in zeno.panes())
+        middle, height = f"{WINDOW_WIDTH / 2:.0f}", f"{WINDOW_HEIGHT / 2:.0f}"
+        zeno.zeno("input", "drag", middle, height, f"{WINDOW_WIDTH * 0.7:.0f}", height)
+        step("dragging a divider resizes panes",
+             lambda: sorted(pane["rect"]["width"] for pane in zeno.panes()) != before)
+
+        picture = home / "window.png"
+        zeno.zeno("window", "screenshot", "--out", str(picture))
+        width, height_pixels = struct.unpack(">II", picture.read_bytes()[16:24])
+        if (width, height_pixels) != (WINDOW_WIDTH * 2, WINDOW_HEIGHT * 2):
+            raise Failed(f"the window's picture is {width}x{height_pixels} pixels")
+        passed.append("a screenshot of the window")
+        if "headless.window_shown" in zeno.log():
+            raise Failed("a window reached the screen")
+        return passed
+    except (Failed, OSError, subprocess.TimeoutExpired) as failure:
+        after = f"after {passed[-1]!r}" if passed else "before anything passed"
+        raise Failed(f"{home.name}: {failure}, {after}") from failure
+    finally:
+        zeno.stop()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--keep", type=Path, metavar="DIR", help="save each picture and run log here")
+    keep = parser.parse_args().keep
+    for part in PARTS:
+        if not part.exists():
+            print(f"headless-check: no build at {part}. Run ./dev -b first.", file=sys.stderr)
+            return 1
+
+    # Short, because a socket's path may hold 103 bytes.
+    with tempfile.TemporaryDirectory(prefix="zhc-", dir="/tmp", ignore_cleanup_errors=True) as scratch:
+        # Run from a copy, because .build may be on an external disk, and macOS asks the person
+        # before an app opens a file on one.
+        build = Path(scratch) / "app"
+        build.mkdir()
+        for part in PARTS:
+            subprocess.run(["cp", "-R", part.resolve(), build / part.name], check=True)
+        homes = [Path(scratch) / name for name in ("a", "b")]
+        for home in homes:
+            home.mkdir()
+        with ThreadPoolExecutor() as pool:
+            runs = [pool.submit(check, home, build) for home in homes]
+        failures = [run.exception() for run in runs if run.exception()]
+        if keep:
+            for home in homes:
+                saved = keep / home.name
+                saved.mkdir(parents=True, exist_ok=True)
+                for path in (home / "window.png", home / "app.out", home / "logs/latest.jsonl"):
+                    if path.exists():
+                        shutil.copy(path, saved)
+    for failure in failures:
+        print(f"headless-check: {failure}", file=sys.stderr)
+    if not failures:
+        print("Passed in two headless Zenos at once:\n  " + "\n  ".join(runs[0].result()))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

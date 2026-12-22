@@ -131,6 +131,29 @@ fn thresholds_json(thresholds: &zeno_proto::PaneThresholds) -> Value {
     })
 }
 
+/// The menu a click opened, an item to a line, or nothing: a click that opened none is best
+/// judged from a screenshot.
+fn input_given(given: &zeno_proto::InputGiven, json: bool) -> String {
+    if json {
+        let menu = given.menu.iter().map(|item| {
+            json!({
+                "title": item.title,
+                "enabled": item.enabled,
+                "checked": item.checked,
+                "submenu": item.has_submenu,
+            })
+        });
+        return json!({ "took": given.took, "menu": menu.collect::<Vec<_>>() }).to_string();
+    }
+    let lines = given.menu.iter().map(|item| {
+        let checked = if item.checked { "✓ " } else { "" };
+        let submenu = if item.has_submenu { " >" } else { "" };
+        let dimmed = if item.enabled { "" } else { "  (dimmed)" };
+        format!("{checked}{}{submenu}{dimmed}", item.title)
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// What `pane compaction` says of a pane when it sets nothing: a line for each threshold, with
 /// what decided it, and one for each threshold in tokens that anything sets.
 fn pane_thresholds(thresholds: &zeno_proto::PaneThresholds, json: bool) -> String {
@@ -413,6 +436,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         } else {
             opened.window.clone()
         }),
+        Some(response::Payload::InputGiven(given)) => Ok(input_given(given, json)),
         Some(response::Payload::PaneThresholds(thresholds)) => {
             Ok(pane_thresholds(thresholds, json))
         }
@@ -615,6 +639,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasRead(_) => "a canvas document",
         response::Payload::CanvasScreenshot(_) => "a canvas screenshot",
         response::Payload::WindowScreenshot(_) => "a window screenshot",
+        response::Payload::InputGiven(_) => "what came of input",
         response::Payload::CanvasRendered(_) => "a rendered canvas",
         response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",
         response::Payload::CanvasForwarding(_) => "where a URL canvas loads its page from",

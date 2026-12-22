@@ -563,6 +563,30 @@ public enum Core {
     sendLater(request) { _ in }
   }
 
+  /// Answers the core's ask to give a window some input, off the main thread.
+  @MainActor
+  static func inputAnswered(asked: UInt64, _ given: Result<String, InputRefusal>) {
+    var answer = Zeno_InputAnswered()
+    answer.asked = asked
+    switch given {
+    case .success(let took):
+      answer.given.took = took
+      answer.given.menu = SyntheticInput.openMenuItems.map { item in
+        var described = Zeno_InputMenuItem()
+        described.title = item.title
+        described.enabled = item.isEnabled
+        described.checked = item.state != .off
+        described.hasSubmenu_p = item.hasSubmenu
+        return described
+      }
+    case .failure(let refusal):
+      answer.refusal = refusal.reason
+    }
+    var request = Zeno_Request()
+    request.inputAnswered = answer
+    sendLater(request) { _ in }
+  }
+
   private static let canvasScriptErrorReports = DispatchQueue(
     label: "dev.amterp.zeno.canvas-script-errors", qos: .utility)
 
@@ -3534,6 +3558,8 @@ public enum Core {
     case .canvasScreenshotTaken: return "canvas_screenshot_taken"
     case .screenshotWindow: return "screenshot_window"
     case .windowScreenshotTaken: return "window_screenshot_taken"
+    case .sendInput: return "send_input"
+    case .inputAnswered: return "input_answered"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
     case .reportCanvasScriptErrors: return "report_canvas_script_errors"
@@ -3962,6 +3988,18 @@ public enum Core {
           taken = .failure(WindowScreenshotRefusal(reason: "no window \(event.window) is open"))
         }
         windowScreenshotTaken(asked: asked.asked, taken)
+      }
+    case .giveInput(let asked):
+      let window = Windows.named(event.window)?.platformWindow
+      Task { @MainActor in
+        inputAnswered(
+          asked: asked.asked,
+          Result { () throws(InputRefusal) in
+            guard let window else {
+              throw InputRefusal(reason: "no window \(event.window) is open")
+            }
+            return try SyntheticInput.give(asked.input.input, to: window)
+          })
       }
     case .copyModeRequested(let asked):
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)

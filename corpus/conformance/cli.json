@@ -54,6 +54,56 @@
       }
     },
     {
+      "name": "input click takes a point, a button and the keys to hold",
+      "why": "Points are from the window's top left, as in its screenshot. Modifiers are named as a key event names them, whatever they were typed as.",
+      "given": {
+        "argv": ["input", "click", "120", "40.5", "--button", "right", "--count", "2", "--mods", "cmd+shift"]
+      },
+      "expect": {
+        "request": {"send_input": {"click": {"x": 120.0, "y": 40.5, "button": "INPUT_BUTTON_RIGHT", "count": 2, "modifiers": ["shift", "super"]}}}
+      }
+    },
+    {
+      "name": "input key reads a chord as config.toml spells one",
+      "why": "Somebody testing a keybinding has it in front of them in that spelling.",
+      "given": {
+        "argv": ["input", "key", "cmd+shift+p"]
+      },
+      "expect": {
+        "request": {"send_input": {"key": {"key": "KeyP", "modifiers": ["shift", "super"]}}}
+      }
+    },
+    {
+      "name": "input scroll down is a negative number of points",
+      "why": "A trackpad reports it that way, so the number is not a flag.",
+      "given": {
+        "argv": ["input", "scroll", "10", "20", "--dy", "-300"]
+      },
+      "expect": {
+        "request": {"send_input": {"scroll": {"x": 10.0, "y": 20.0, "dx": 0.0, "dy": -300.0}}}
+      }
+    },
+    {
+      "name": "input type sends text that looks like a flag",
+      "why": "What is typed is somebody's text, not this command's.",
+      "given": {
+        "argv": ["input", "type", "--help me"]
+      },
+      "expect": {
+        "request": {"send_input": {"text": "--help me"}}
+      }
+    },
+    {
+      "name": "input click refuses keys that are not modifiers",
+      "why": "Holding `p` during a click means nothing.",
+      "given": {
+        "argv": ["input", "click", "1", "2", "--mods", "p"]
+      },
+      "expect": {
+        "usage": "ValueValidation"
+      }
+    },
+    {
       "name": "canvas screenshot needs somewhere to write",
       "why": "A PNG printed to a terminal is noise, so `--out` is required rather than defaulting to stdout.",
       "given": {

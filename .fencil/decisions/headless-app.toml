@@ -1,0 +1,24 @@
+id = "headless-app"
+question = "How does Zeno run its whole app without putting anything on the screen of the Mac it runs on?"
+tags = ["mac", "shell", "testing", "window"]
+paths = ["Sources/ZenoMac/Headless/", "Sources/zeno/main.swift", "crates/zeno-seam/src/app_lock.rs", "crates/zeno-cli/src/environment.rs", "docs/cli/headless.md"]
+
+[[revisions]]
+id = "032smwsw"
+date = 2026-12-22
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`zeno --headless` runs the ordinary app, core and daemon in an ordinary process of the person's login session, and exchanges the AppKit methods that would reach the window server for ones that record what they were asked in `HeadlessScreen`. The exchange happens at run time, in a headless process only. Windows exist, lay out and draw, but are never ordered in.
+
+- It refuses to start without a home of its own: `ZENO_HOME` or `--home` has to be given, may not be, hold or be inside `~/.zeno`, and may not be one a Zeno with windows has used. Its home is marked, and a Zeno with windows refuses that home from then on.
+- It attaches only daemons whose sockets are in its home, so it leaves SSH machines out.
+- Whatever would have reached the person - an alert, a notification, a sound, a URL to open - goes to the run log.
+- It checks the window server's list of its own windows every second, and ends itself on finding one shown.
+'''
+why = '''
+Agents need to try changes in the real app while a person works on the same Mac, several at a time. Running the same code in the same session keeps what they try the same as what ships, and the picture and input paths need no permission. Rejected: a virtual machine, which takes gigabytes of memory and disk for each instance and a guest to keep signed in. Rejected: placing windows off screen or making them transparent, because they still take the keyboard, appear in Mission Control and the Dock, and move when displays change. Rejected: a branch at each place that shows a window, because one forgotten place shows a window to the person.
+'''
+review = "Adds an app flag, a file that marks a home, and run-time method exchange in the shell, all chosen by an agent."

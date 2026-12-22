@@ -328,6 +328,7 @@ fn described_canvas(payload: &request::Payload) -> Option<Value> {
         request::Payload::ScreenshotWindow(zeno_proto::ScreenshotWindow {}) => {
             json!({ "screenshot_window": {} })
         }
+        request::Payload::SendInput(sent) => json!({ "send_input": input(sent) }),
         request::Payload::CanvasNavigate(navigate) => json!({
             "canvas_navigate": fields([
                 ("pane_id", said(&navigate.pane_id)),
@@ -566,6 +567,35 @@ fn guards(guards: &zeno_proto::CompactionGuards) -> Value {
         ("operation", guards.operation.as_ref().map(|operation| json!(operation))),
         ("cancel", guards.cancel.then_some(json!(true))),
     ])
+}
+
+fn input(sent: &zeno_proto::SendInput) -> Value {
+    use zeno_proto::send_input::Input;
+
+    let held = |keys: &[String]| (!keys.is_empty()).then(|| json!(keys));
+    let point = |at: &Option<zeno_proto::InputPoint>| at.clone().expect("a point");
+    match sent.input.as_ref().expect("some input") {
+        Input::Click(click) => json!({ "click": fields([
+            ("x", Some(json!(point(&click.at).x))),
+            ("y", Some(json!(point(&click.at).y))),
+            ("button", Some(json!(click.button().as_str_name()))),
+            ("count", Some(json!(click.count))),
+            ("modifiers", held(&click.modifiers)),
+        ]) }),
+        Input::Scroll(scroll) => json!({ "scroll": fields([
+            ("x", Some(json!(point(&scroll.at).x))),
+            ("y", Some(json!(point(&scroll.at).y))),
+            ("dx", Some(json!(scroll.dx))),
+            ("dy", Some(json!(scroll.dy))),
+            ("modifiers", held(&scroll.modifiers)),
+        ]) }),
+        Input::Key(key) => json!({ "key": fields([
+            ("key", said(&key.key)),
+            ("modifiers", held(&key.modifiers)),
+        ]) }),
+        Input::Text(text) => json!({ "text": text }),
+        other => json!(format!("{other:?}, which no case describes yet")),
+    }
 }
 
 fn said(value: &str) -> Option<Value> {

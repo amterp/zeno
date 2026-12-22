@@ -164,6 +164,11 @@ message Request {
     ScreenshotWindow screenshot_window = 342;
     // The shell's answer to a TakeWindowScreenshot event.
     WindowScreenshotTaken window_screenshot_taken = 343;
+    // Asked by the CLI about the window the request names, and answered with InputGiven. Refused
+    // by a Zeno that is not headless, and from the window.
+    SendInput send_input = 344;
+    // The shell's answer to a GiveInput event.
+    InputAnswered input_answered = 345;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
@@ -2042,6 +2047,95 @@ message WindowScreenshotTaken {
   string refusal = 3;
 }
 
+// One thing done with a mouse or a keyboard, to a headless Zeno.
+message SendInput {
+  oneof input {
+    InputClick click = 1;
+    InputDrag drag = 2;
+    InputMove move = 3;
+    InputScroll scroll = 4;
+    InputKey key = 5;
+    // Typed into whatever has the keyboard.
+    string text = 6;
+    // A menu item's title, or the titles down to it joined by " > ".
+    string menu_item = 7;
+  }
+}
+
+// In points from the window's top left corner, as in its screenshot.
+message InputPoint {
+  double x = 1;
+  double y = 2;
+}
+
+enum InputButton {
+  INPUT_BUTTON_UNSPECIFIED = 0;
+  INPUT_BUTTON_LEFT = 1;
+  INPUT_BUTTON_RIGHT = 2;
+  INPUT_BUTTON_MIDDLE = 3;
+}
+
+// `modifiers` here and below are named as in KeyEvent.
+message InputClick {
+  InputPoint at = 1;
+  InputButton button = 2;
+  uint32 count = 3;
+  repeated string modifiers = 4;
+}
+
+message InputDrag {
+  InputPoint from = 1;
+  InputPoint to = 2;
+  uint32 steps = 3;
+  repeated string modifiers = 4;
+}
+
+message InputMove {
+  InputPoint at = 1;
+}
+
+// As a trackpad reports it: a positive `dy` moves back towards the top.
+message InputScroll {
+  InputPoint at = 1;
+  double dx = 2;
+  double dy = 3;
+  repeated string modifiers = 4;
+}
+
+message InputKey {
+  // Named as in KeyEvent.
+  string key = 1;
+  repeated string modifiers = 2;
+}
+
+message InputGiven {
+  // What took it: a view's class, or the menu item chosen.
+  string took = 1;
+  // The menu that is now open, when one is.
+  repeated InputMenuItem menu = 2;
+}
+
+message InputMenuItem {
+  string title = 1;
+  bool enabled = 2;
+  bool checked = 3;
+  bool has_submenu = 4;
+}
+
+// Asks the shell to give `input` to the window the event names. The shell answers each one once,
+// with InputAnswered carrying the same `asked`.
+message GiveInput {
+  uint64 asked = 1;
+  SendInput input = 2;
+}
+
+message InputAnswered {
+  uint64 asked = 1;
+  InputGiven given = 2;
+  // Why it was not given, written for whoever asked. Empty when `given` is set.
+  string refusal = 3;
+}
+
 // Reads the original document. An empty pane uses the opener lookup as WriteCanvas does.
 message ReadCanvas {
   string pane_id = 1;
@@ -3168,6 +3262,7 @@ message Response {
     OverlayLayout overlay_layout = 160;
     CanvasScreenshot canvas_screenshot = 340;
     WindowScreenshot window_screenshot = 342;
+    InputGiven input_given = 344;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -4378,6 +4473,7 @@ message Event {
     OverlaySubmissionChanged overlay_submission_changed = 251;
     TakeCanvasScreenshot take_canvas_screenshot = 340;
     TakeWindowScreenshot take_window_screenshot = 342;
+    GiveInput give_input = 344;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the

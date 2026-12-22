@@ -122,6 +122,34 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("harness install", "Installs a harness adapter through the harness's own CLI on the host."),
     ("harness list", "Diagnostic listing of loaded and ignored harness detection manifests."),
     ("harness refresh", "Refreshes installed harness adapter copies on the host."),
+    (
+        "input click",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input drag",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input key",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input menu",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input move",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input scroll",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
+    (
+        "input type",
+        "Drives a headless Zeno under test as a mouse and keyboard would; plugins act through zeno.pane and zeno.window, never through the person's input.",
+    ),
     ("lua", "CLI entrypoint that runs ad-hoc Lua code or ephemeral --watch plugins on a daemon."),
     (
         "msg ack",

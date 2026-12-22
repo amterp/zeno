@@ -297,31 +297,21 @@ struct MenuPicture {
     guard host == nil || WindowPicture.stack(over: window).contains(where: { $0 === host }) else {
       return
     }
-    let size = NSSize(width: width, height: height)
-    // Moved to fit inside the window, as macOS moves a menu to fit on the screen.
-    var origin = NSPoint(
-      x: corner.x - window.frame.minX, y: corner.y - window.frame.minY - size.height)
-    origin.x = max(0, min(origin.x, window.frame.width - size.width))
-    origin.y = max(0, min(origin.y, window.frame.height - size.height))
-    let frame = NSRect(origin: origin, size: size)
-
+    let frame = frame(in: window)
     let outline = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
     NSColor.windowBackgroundColor.setFill()
     outline.fill()
     NSColor.separatorColor.setStroke()
     outline.stroke()
 
-    var top = frame.maxY - Self.inset
-    for item in items {
+    for (item, row) in rows(in: frame) {
       if item.isSeparatorItem {
-        let line = NSRect(
-          x: frame.minX + 10, y: top - Self.separatorHeight / 2, width: frame.width - 20, height: 1)
+        let line = NSRect(x: frame.minX + 10, y: row.midY, width: frame.width - 20, height: 1)
         NSColor.separatorColor.setFill()
         line.fill()
-        top -= Self.separatorHeight
         continue
       }
-      let y = top - Self.rowHeight + 3
+      let y = row.minY + 3
       let title = text(item.title, enabled: item.isEnabled)
       title.draw(at: NSPoint(x: frame.minX + Self.textInset, y: y))
       if item.state != .off {
@@ -330,7 +320,30 @@ struct MenuPicture {
       }
       let trailing = text(self.trailing(item), enabled: false)
       trailing.draw(at: NSPoint(x: frame.maxX - 10 - trailing.size().width, y: y))
-      top -= Self.rowHeight
+    }
+  }
+
+  /// The item drawn at a point of the window, measured from its bottom left corner.
+  func item(at point: NSPoint, in window: NSWindow) -> NSMenuItem? {
+    rows(in: frame(in: window)).first { $0.row.contains(point) && !$0.item.isSeparatorItem }?.item
+  }
+
+  private func frame(in window: NSWindow) -> NSRect {
+    let size = NSSize(width: width, height: height)
+    // Moved to fit inside the window, as macOS moves a menu to fit on the screen.
+    var origin = NSPoint(
+      x: corner.x - window.frame.minX, y: corner.y - window.frame.minY - size.height)
+    origin.x = max(0, min(origin.x, window.frame.width - size.width))
+    origin.y = max(0, min(origin.y, window.frame.height - size.height))
+    return NSRect(origin: origin, size: size)
+  }
+
+  private func rows(in frame: NSRect) -> [(item: NSMenuItem, row: NSRect)] {
+    var top = frame.maxY - Self.inset
+    return items.map { item in
+      let height = item.isSeparatorItem ? Self.separatorHeight : Self.rowHeight
+      top -= height
+      return (item, NSRect(x: frame.minX, y: top, width: frame.width, height: height))
     }
   }
 

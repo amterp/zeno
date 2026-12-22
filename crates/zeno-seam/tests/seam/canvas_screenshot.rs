@@ -7,8 +7,9 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CanvasScreenshot, CanvasScreenshotTaken, Event, Request, Response, ScreenshotCanvas,
-    ScreenshotWindow, WindowScreenshot, WindowScreenshotTaken, event, request, response,
+    CanvasScreenshot, CanvasScreenshotTaken, Event, GiveInput, InputAnswered, InputClick,
+    InputGiven, Request, Response, ScreenshotCanvas, ScreenshotWindow, SendInput, WindowScreenshot,
+    WindowScreenshotTaken, event, request, response, send_input,
 };
 use zeno_harness::Daemon;
 
@@ -37,6 +38,7 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
         Some(event::Payload::TakeWindowScreenshot(asked)) => {
             return answer_window(asked.asked, event.window);
         }
+        Some(event::Payload::GiveInput(asked)) => return answer_input(asked),
         _ => return,
     };
     ASKED.lock().unwrap().push(asked.pane_id.clone());
@@ -58,6 +60,26 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
         let request = Request::new(request::Payload::CanvasScreenshotTaken(taken));
         let reply = Response::decode(zeno::dispatch(&request.encode_to_vec()).as_slice());
         assert!(matches!(reply.unwrap().payload, Some(response::Payload::Ok(_))));
+    });
+}
+
+/// Takes a click, and refuses anything else as a shown Zeno refuses it all.
+fn answer_input(asked: GiveInput) {
+    std::thread::spawn(move || {
+        let input = asked.input.and_then(|sent| sent.input);
+        let answer = match input {
+            Some(send_input::Input::Click(_)) => InputAnswered {
+                asked: asked.asked,
+                given: Some(InputGiven { took: "Sidebar".into(), menu: Vec::new() }),
+                refusal: String::new(),
+            },
+            _ => InputAnswered {
+                asked: asked.asked,
+                refusal: "not headless".into(),
+                ..InputAnswered::default()
+            },
+        };
+        zeno::dispatch(&Request::new(request::Payload::InputAnswered(answer)).encode_to_vec());
     });
 }
 
@@ -253,5 +275,27 @@ fn a_whole_window_is_pictured_for_the_cli_and_for_a_program() {
     let gone = ask("window-9");
     assert_eq!(gone.answer.refusal(), zeno_api::Refusal::NotFound, "{:?}", gone.answer);
     assert_eq!(*ASKED.lock().unwrap(), ["window-1"; 3]);
+    zeno::ffi::zeno_set_event_callback(None);
+}
+
+#[test]
+fn input_reaches_the_window_and_what_came_of_it_reaches_whoever_sent_it() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(shell));
+    let daemon = Daemon::start_built();
+    let pane = start(&daemon.zeno_config());
+    let send = |input| request::Payload::SendInput(SendInput { input: Some(input) });
+    let click = || send(send_input::Input::Click(InputClick::default()));
+
+    let response::Payload::InputGiven(given) = from_socket(click(), &pane) else {
+        panic!("expected to hear what took the click");
+    };
+    assert_eq!(given.took, "Sidebar");
+    let typed = send(send_input::Input::Text("hello".into()));
+    assert_eq!(refusal(from_socket(typed, &pane)), "not headless");
+
+    let forged = request::Payload::InputAnswered(InputAnswered { asked: 1, ..Default::default() });
+    assert!(refusal(from_socket(forged, &pane)).contains("said by the window it went to"));
+    assert!(refusal(answer(click(), "")).contains("from outside the window"));
     zeno::ffi::zeno_set_event_callback(None);
 }

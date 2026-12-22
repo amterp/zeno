@@ -22,6 +22,13 @@ enum HeadlessIntercepts {
     exchange(
       NSWindow.self, #selector(getter: NSWindow.canBecomeMain),
       #selector(getter: NSWindow.headlessCanBecomeMain))
+    // Nor this, which Zeno's windows extend: theirs run first and end in this one.
+    exchange(
+      NSWindow.self, #selector(NSWindow.sendEvent(_:)),
+      #selector(NSWindow.headlessSendEvent(_:)))
+    exchange(
+      NSView.self, #selector(NSView.beginDraggingSession(with:event:source:)),
+      #selector(NSView.headlessBeginDraggingSession(with:event:source:)))
     exchange(
       NSView.self, #selector(NSView.rightMouseDown(with:)),
       #selector(NSView.headlessRightMouseDown(with:)))
@@ -260,6 +267,11 @@ extension NSWindow {
   @objc fileprivate var headlessMouseLocationOutsideOfEventStream: NSPoint {
     convertPoint(fromScreen: screenStandIn.pointer)
   }
+
+  /// AppKit drops a mouse event for a window the window server is not showing.
+  @objc fileprivate func headlessSendEvent(_ event: NSEvent) {
+    if !HeadlessPointer.deliver(event, in: self) { headlessSendEvent(event) }
+  }
 }
 
 extension NSEvent {
@@ -283,6 +295,12 @@ extension NSView {
       return
     }
     HeadlessScreen.shared.open(menu, at: convert(event.locationInWindow, from: nil), in: self)
+  }
+
+  @objc fileprivate func headlessBeginDraggingSession(
+    with items: [NSDraggingItem], event: NSEvent, source: NSDraggingSource
+  ) -> NSDraggingSession {
+    HeadlessDrag.begin(items, source: source)
   }
 }
 

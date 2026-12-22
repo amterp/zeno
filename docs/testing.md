@@ -495,6 +495,29 @@ into a bitmap, so no Screen Recording permission is asked for. It is a Swift tes
 already stand up a window. `ZENO_UI_SHEET` names the PNG and enables it, and without it the gate lists it as
 skipped. A new variant is a new entry in `SheetVariant.all`.
 
+## The real app, headless
+
+`zeno --headless` runs the whole app with windows nobody sees, so a change can be tried end to end on a Mac somebody
+is using, several at a time. `zeno window screenshot` pictures a window, terminals included, and `zeno input` clicks,
+drags and types in it. `docs/cli/headless.md` is how to start one and what it cannot tell you.
+
+It works by exchanging the AppKit methods that reach the window server for ones that tell `HeadlessScreen`
+(`Sources/ZenoMac/Headless/`). Two things follow for new code in the shell:
+
+- An AppKit call that shows something and is not in `HeadlessIntercepts` puts a window on the person's screen. The app
+  asks the window server about its own windows once a second and ends itself on finding one, and the log line,
+  `headless.window_shown`, says what to look for.
+- What is not a method - a C function such as `NSBeep`, or a window another process owns, such as an open panel -
+  cannot be exchanged. Each is called from one file, which asks `Headless.isOn`, and `HeadlessTests` fails when a
+  second file calls one.
+
+A test that needs a window to believe it is shown runs in an exit test, because the exchange lasts as long as its
+process (`WindowPictureTests`, `SyntheticInputTests`).
+
+`tools/headless-check` drives two headless Zenos of this checkout's build at once: it types in each, clicks, splits a
+pane from a chord and from a menu, drags a divider and saves a picture. It takes under a minute after `./dev -b` and is
+not in the gate. Run it after changing the shell's windows, menus or input.
+
 ## The conformance corpus
 
 Three things go wrong with tests-as-data, and each is answered by something that fails the build rather than by

@@ -88,6 +88,19 @@ extension NSEvent {
 }
 
 extension NSEvent.ModifierFlags {
+  init(zenoNames: [String]) {
+    self = []
+    for name in zenoNames {
+      switch name {
+      case "shift": insert(.shift)
+      case "control": insert(.control)
+      case "alt": insert(.option)
+      case "super": insert(.command)
+      default: break
+      }
+    }
+  }
+
   /// The modifiers that are down, named as the core names them, in a stable order.
   var zenoNames: [String] {
     var names: [String] = []

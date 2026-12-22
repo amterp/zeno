@@ -16,6 +16,7 @@
 // Public because the exported symbols are this crate's whole surface, even though no Rust
 // caller reaches them - `unreachable_pub` cannot see through `extern "C"`.
 mod app_lock;
+mod asks;
 mod bridge_link;
 pub mod command;
 mod convert;
@@ -27,7 +28,6 @@ mod image_paste;
 mod launch_job;
 mod omni_bar;
 mod presence;
-mod screenshots;
 mod session;
 pub mod testing;
 #[cfg(test)]

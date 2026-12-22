@@ -1590,6 +1590,9 @@ pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
     if matches!(request.payload, Some(request::Payload::ScreenshotWindow(_))) {
         return Some("window screenshot needs a window: the window draws the picture itself");
     }
+    if matches!(request.payload, Some(request::Payload::SendInput(_))) {
+        return Some("input needs a window to click and type in");
+    }
     let Some(request::Payload::OpenCanvas(open)) = &request.payload else { return None };
     if is_url(open.document.as_ref()) {
         return Some(URL_CANVAS_NEEDS_WINDOW);

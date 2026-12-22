@@ -382,6 +382,12 @@ enum What {
         doing: WithCanvas,
     },
 
+    /// Click, drag, scroll and type in the window of a Zeno started with --headless
+    Input {
+        #[command(subcommand)]
+        doing: crate::input::Command,
+    },
+
     /// Open an http:// or https:// URL in the attached Mac's system browser
     Open {
         /// The http:// or https:// URL to open
@@ -2692,6 +2698,7 @@ pub fn parse(
         What::Daemons { command: Some(command) } => Asking::Links(command.clone()),
         What::Events => Asking::Events,
         What::Ui { command } => Asking::Ui(command.clone()),
+        What::Input { doing } => Asking::Send(Box::new(crate::input::request(doing))),
         What::Forward { command } => forwarding(command, environment),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
         What::Upgrade => send(request::Payload::UpgradeZeno(UpgradeZeno {

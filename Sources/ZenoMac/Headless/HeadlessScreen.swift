@@ -38,6 +38,19 @@ final class HeadlessScreen {
   /// A bit for each button that is down, the left one lowest.
   var pressedButtons = 0
 
+  /// Keeps what AppKit reads of the mouse and modifiers in step with the event being handled.
+  func noticed(_ event: NSEvent, in window: NSWindow) {
+    pointer = window.convertPoint(toScreen: event.locationInWindow)
+    heldModifiers = event.modifierFlags
+    switch event.type {
+    case .leftMouseDown: pressedButtons = 1
+    case .rightMouseDown: pressedButtons = 2
+    case .otherMouseDown: pressedButtons = 4
+    case .leftMouseUp, .rightMouseUp, .otherMouseUp: pressedButtons = 0
+    default: break
+    }
+  }
+
   func shows(_ window: NSWindow) -> Bool { windows.contains { $0 === window } }
 
   func front(_ window: NSWindow) {

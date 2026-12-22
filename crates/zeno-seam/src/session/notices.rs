@@ -224,7 +224,7 @@ fn take_canvas_screenshot(
         .name(format!("zeno-canvas-screenshot-{daemon}"))
         .spawn(move || {
             let pane = PaneId::new(&asked.ask.pane);
-            let taken = crate::screenshots::take_canvas(&taking, &pane)
+            let taken = crate::asks::take_canvas(&taking, &pane)
                 .map(|shot| (shot.png, shot.width_px, shot.height_px));
             asked.answer(taken);
         });

@@ -45,6 +45,34 @@ Send the app `SIGTERM`. Its daemon and panes outlive it, as they do when any Zen
 that, `zeno daemons` with the same `--socket` prints the command that ends the daemon; run it once
 its panes are done with.
 
+## Using its mouse and keyboard
+
+`zeno input` clicks, drags, scrolls and types in a headless Zeno's window. Points are measured from
+the window's top left corner, so a place in a screenshot is its pixel divided by two.
+
+```sh
+zeno input click 120 48                    # --button right|middle, --count 2, --mods cmd+shift
+zeno input drag 400 40 900 500             # --steps 10
+zeno input move 120 48                     # for what shows only under the pointer
+zeno input scroll 600 400 --dy -300        # negative for further down
+zeno input key cmd+shift+p                 # spelled as in config.toml
+zeno input type 'cargo test'               # and `zeno input key enter`
+zeno input menu 'Split Right'              # from the open menu, or from the menu bar
+```
+
+A click lands on whatever is in front there: a sheet, a card or a menu before the window under it.
+One that opens a menu prints its items, a line each, and `--json` adds the class of the view that
+took the click. With a menu open, choose from it by title with `zeno input menu`, by clicking the
+item where a screenshot shows it, or close it with `zeno input key escape`. A path such as
+`'Window > Conversations'` names an item in a submenu.
+
+Keys go to whatever has the keyboard in the window, which a click moves as it does in a shown Zeno.
+The pointer and modifiers are the instance's own: the person's mouse passing over its hidden window
+does nothing.
+
+A Zeno with windows refuses all of these, since a person has its mouse and keyboard. To type to an
+agent in one, use `zeno pane send`.
+
 ## What it does instead of reaching the person
 
 Everything a shown Zeno would have put in front of somebody is written to the run log, in `logs/`
@@ -85,4 +113,7 @@ These need the window server or the person, so check them in a Zeno that is show
 - macOS notifications and global shortcuts
 - how smooth an animation is
 - translucent backgrounds, which show what is behind the window
+- a click or a drag on something SwiftUI draws: a card, the find bar, a conversation or the setup
+  sheet. `zeno input` refuses it. Text typed into the find bar arrives, and its chords work. Tab and
+  Space do not reach a card's buttons; `zeno ui respond` answers a card in their place
 - menus as macOS draws them; a screenshot shows an open one as a plain list

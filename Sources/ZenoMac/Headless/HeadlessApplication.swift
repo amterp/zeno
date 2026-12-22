@@ -13,6 +13,19 @@ final class HeadlessApplication: NSApplication {
   override var currentEvent: NSEvent? { handling ?? super.currentEvent }
   override var orderedWindows: [NSWindow] { HeadlessScreen.shared.windows.reversed() }
 
+  /// A control that tracks the mouse itself reads the events after its press from here.
+  override func nextEvent(
+    matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,
+    dequeue: Bool
+  ) -> NSEvent? {
+    let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: dequeue)
+    if dequeue, handling != nil, let event, let window = event.window {
+      handling = event
+      HeadlessScreen.shared.noticed(event, in: window)
+    }
+    return event
+  }
+
   override func activate(ignoringOtherApps flag: Bool) {
     Headless.swallowed("activation", ["would": "bring Zeno in front of every other app"])
   }

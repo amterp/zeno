@@ -50,7 +50,7 @@ manifest replays against with no Zeno running, a harness written as a variant of
 whole with `zeno canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page
 posting a message to the agent that opened it and running a plugin's action through `window.zeno`, an HTML canvas's
 script errors shown above its page and printed by `zeno canvas read --json`, a canvas's page saved as a PNG by `zeno canvas screenshot`
-with no Screen Recording permission, a canvas that shows the web page at a URL, with a
+with no Screen Recording permission and a whole window, terminals included, by `zeno window screenshot`, a canvas that shows the web page at a URL, with a
 strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, and commands a daemon
 runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code
 and stderr and a banner when one fails.
@@ -301,6 +301,10 @@ that also uses the release. A checkout's build already gets its own daemon, but 
 would repoint `~/.zeno/bin/zeno` at the checkout's CLI for every release pane, so the script runs it under
 `~/.zeno-dev` (`ZENO_DEV_HOME` moves it) with `config.toml` linked from `~/.zeno`, and with the environment a
 Dock launch gets rather than the pane's. Build first with `./dev -b`.
+
+**`zeno --headless` runs the whole app with windows nobody sees**, in a home and daemon of its own, for trying a
+change on a Mac somebody is using. `zeno window screenshot` pictures its window and `zeno input` clicks and types in
+it, which only a headless Zeno allows (`docs/cli/headless.md`).
 
 **`tools/install-release` installs the latest private GitHub release.** It uses authenticated
 `gh`, checks the ZIP digest, signing identity, notarization and version, then hands the bundle
