@@ -965,6 +965,12 @@ impl Daemon {
         if let Some(pid) = self.successor.take() {
             // SAFETY: kill signals that one process. Whoever adopted it reaps it.
             unsafe { libc::kill(pid, libc::SIGKILL) };
+            // Until it is gone it holds the socket's lock, and a restart would find it serving.
+            let deadline = Instant::now() + STOP_GRACE;
+            while exists(pid) {
+                assert!(Instant::now() < deadline, "killed daemon {pid} is still running");
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         if let Some(mut process) = self.process.take() {
             let _ = process.kill();
