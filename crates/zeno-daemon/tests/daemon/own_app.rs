@@ -19,7 +19,17 @@ fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("zeno-own-app-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
+    asks_nobody(&root);
+    asks_nobody(Path::new(daemon_data()));
     canonical(&root)
+}
+
+/// macOS asks the person at this Mac when a program charged to an app it has not judged opens a file
+/// on an external drive, and holds that program until they answer. A build directory can be on one,
+/// so what these tests start and hand to a daemon is copied out of it first.
+fn asks_nobody(path: &Path) {
+    let real = canonical(path);
+    assert!(!real.starts_with("/Volumes"), "{} is on another volume", real.display());
 }
 
 /// Two daemon apps, in directories of their own so that one can be put out of reach alone.
@@ -62,6 +72,13 @@ fn started(apps: &Apps, environment: &[(&str, &str)]) -> Daemon {
     daemon
 }
 
+/// The daemon in no app, copied out of the build directory.
+fn built_beside(directory: &Path) -> PathBuf {
+    let built = directory.join("zeno-daemon");
+    std::fs::copy(BUILT, &built).unwrap();
+    built
+}
+
 fn charged(pid: u32) -> PathBuf {
     charged_to(pid).expect("macOS says which app a process is charged to")
 }
@@ -73,6 +90,7 @@ fn shell_charged(daemon: &Daemon, pane: &str) -> PathBuf {
 }
 
 fn replaced_by(daemon: &mut Daemon, program: &Path) {
+    asks_nobody(program);
     let answer = daemon.replace(Some(program));
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 }
@@ -217,7 +235,7 @@ fn a_successor_in_no_app_changes_nothing() {
     let mut daemon = started(&apps, &[]);
     apps.remove_old();
 
-    replaced_by(&mut daemon, Path::new(env!("CARGO_BIN_EXE_zeno-daemon")));
+    replaced_by(&mut daemon, &built_beside(&apps.0));
 
     assert_eq!(charged(daemon.pid()), apps.old());
     assert_eq!(panes_left(&daemon), Vec::<String>::new());
@@ -415,18 +433,18 @@ fn a_schedule_runs_through_the_helper() {
 /// go of a pane, or takes them all back.
 #[test]
 fn an_update_whose_second_daemon_does_not_work_leaves_the_old_daemon_serving() {
-    let version = format!("{BUILT} --version");
     for (name, body, said) in [
-        ("failing", "exit 3".to_string(), "answered --version with"),
-        ("another", "echo 'zeno-daemon 0.0.1 (other)'".to_string(), "answered --version with"),
-        ("dies", format!("[ \"$1\" = --version ] && exec {version}\nexit 3"), "hung up before"),
+        ("failing", "exit 3", "answered --version with"),
+        ("another", "echo 'zeno-daemon 0.0.1 (other)'", "answered --version with"),
+        ("dies", "[ \"$1\" = --version ] && exec \"$BUILT\" --version\nexit 3", "hung up before"),
     ] {
         let install = Install::older(&format!("bad-{name}"));
         let mut daemon = install.start();
         let instance = daemon.connect().welcome().instance;
         install.move_aside();
         install.put_new();
-        write_local_script(&install.main(), &format!("{body}\n"));
+        let built = built_beside(&install.0);
+        write_local_script(&install.main(), &format!("BUILT='{}'\n{body}\n", built.display()));
 
         let answer = daemon.replace(Some(&install.helper()));
 
