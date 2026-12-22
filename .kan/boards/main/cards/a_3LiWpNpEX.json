@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "no-test-presses-a",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797918741918,
+  "creator": "Alexander Terp",
+  "description": "A plugin card's buttons take Space and Return once Tab has put the keyboard on them (`pressable` in Sources/ZenoMac/Overlays/OverlayCard.swift). It works in a running Zeno and nothing tests it. A test in SurfaceGUITests never passed: SwiftUI does not move the focus between buttons in a window without the keyboard, also when the window's `isKeyWindow` is made to answer yes.\n\nA headless Zeno's window has the keyboard as far as AppKit can tell, and `zeno input` sends it keys, so a check there can open a card with `zeno ui overlay`, press Focus Overlay, Tab and Space, and read the answer.\n\nDone when a test fails if the buttons stop hearing either key.",
+  "id": "a_3LiWpNpEX",
+  "position": "b7h",
+  "provenance": "agent-approved",
+  "title": "No test presses a plugin card's buttons with Space and Return",
+  "type": "chore",
+  "updated_at_millis": 1797918741918,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797918741918}
+  ]
+}
