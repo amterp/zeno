@@ -181,15 +181,38 @@ private func rendererCloseSurface(_ userdata: UnsafeMutableRawPointer?, _ proces
 /// stops a display link, which is only safe there; a free that ever arrived elsewhere is moved
 /// there rather than trusted.
 ///
-/// `userdata` is the `SurfaceFrees` the free was entered in, retained for the trip.
+/// `userdata` is the `SurfaceBeingFreed`, retained for the trip.
 private func rendererSurfaceFreed(_ userdata: UnsafeMutableRawPointer?) {
   guard let userdata else { return }
-  let frees = Unmanaged<SurfaceFrees>.fromOpaque(userdata).takeRetainedValue()
+  let frees = Unmanaged<SurfaceBeingFreed>.fromOpaque(userdata).takeRetainedValue().frees
   guard Thread.isMainThread else {
     DispatchQueue.main.async { MainActor.assumeIsolated { frees.ended(onMainThread: false) } }
     return
   }
   MainActor.assumeIsolated { frees.ended(onMainThread: true) }
+}
+
+/// The command a surface runs, as the C string libghostty was given.
+///
+/// libghostty keeps the pointer rather than a copy, and reads it on the surface's own thread after
+/// `ghostty_surface_new` has returned, so it has to live as long as the surface does.
+final class SurfaceCommand: Sendable {
+  nonisolated(unsafe) let text: UnsafeMutablePointer<CChar>
+
+  init(_ command: String) { text = strdup(command) }
+
+  deinit { free(text) }
+}
+
+/// What must outlive a surface until its free has finished.
+private final class SurfaceBeingFreed: Sendable {
+  let frees: SurfaceFrees
+  private let command: SurfaceCommand?
+
+  init(frees: SurfaceFrees, command: SurfaceCommand?) {
+    self.frees = frees
+    self.command = command
+  }
 }
 
 /// Surfaces freed and still finishing, and what happens to the app once they have.
@@ -473,18 +496,13 @@ public final class Renderer {
     // and Zeno has no per-pane font size on purpose: a grid you read at a glance wants one.
     config.font_size = 0
 
-    let surface: ghostty_surface_t? =
-      if let command {
-        command.withCString { c in
-          config.command = c
-          return ghostty_surface_new(app, &config)
-        }
-      } else {
-        ghostty_surface_new(app, &config)
-      }
+    let held = command.map(SurfaceCommand.init)
+    config.command = held.map { UnsafePointer($0.text) }
 
-    guard let surface else { throw RendererError.surfaceCreationFailed }
-    return Surface(surface, token: token, padding: padding, frees: frees)
+    guard let surface = ghostty_surface_new(app, &config) else {
+      throw RendererError.surfaceCreationFailed
+    }
+    return Surface(surface, token: token, padding: padding, frees: frees, command: held)
   }
 }
 
@@ -496,6 +514,7 @@ public final class Surface {
 
   /// Where this surface's free is counted until it has finished.
   private let frees: SurfaceFrees
+  let command: SurfaceCommand?
 
   /// Called when the command this surface is running exits.
   ///
@@ -556,11 +575,15 @@ public final class Surface {
   /// The space between the text and the surface's top and left edges, in points.
   public let padding: Double
 
-  init(_ surface: ghostty_surface_t, token: UInt, padding: Double, frees: SurfaceFrees) {
+  init(
+    _ surface: ghostty_surface_t, token: UInt, padding: Double, frees: SurfaceFrees,
+    command: SurfaceCommand?
+  ) {
     self.surface = surface
     self.token = token
     self.padding = padding
     self.frees = frees
+    self.command = command
     Surface.living[token] = Held(surface: self)
   }
 
@@ -574,8 +597,9 @@ public final class Surface {
     copyModeScrollbarTokens.withLock { _ = $0.remove(token) }
     Surface.living.removeValue(forKey: token)
     frees.began()
+    let freeing = SurfaceBeingFreed(frees: frees, command: command)
     ghostty_surface_free_detached(
-      surface, rendererSurfaceFreed, Unmanaged.passRetained(frees).toOpaque())
+      surface, rendererSurfaceFreed, Unmanaged.passRetained(freeing).toOpaque())
   }
 
   /// A way back to a surface somebody else owns.

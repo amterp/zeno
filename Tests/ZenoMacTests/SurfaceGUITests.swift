@@ -1,10 +1,10 @@
 import AppKit
 import Testing
 import WebKit
-import ZenoRenderer
 import os
 
 @testable import ZenoMac
+@testable import ZenoRenderer
 
 // What a real libghostty surface does with what Zeno hands it.
 //
@@ -165,6 +165,26 @@ extension SurfaceGUITests {
     // The rest of the free destroys the renderer, which stops its display link: upstream allows
     // that only on the main thread, and off it the app can freeze when a display sleeps or wakes.
     #expect(renderer.freesEndedOnMainThread, "a surface finished freeing off the main thread")
+  }
+
+  /// libghostty holds the pointer to a surface's command and starts it on the surface's own thread,
+  /// after `makeSurface` has returned. Through `login(1)`, as nearly every Mac starts it, libghostty
+  /// makes a copy first and a string freed too early goes unnoticed. Without an account to log in
+  /// it reads the pointer itself, so this asks how long the string lives rather than what ran.
+  @MainActor
+  @Test("keeps its command's string until libghostty has finished with the surface")
+  func aSurfaceKeepsItsCommandUntilItIsFreed() async throws {
+    let renderer = try sharedRenderer()
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    var surface: Surface? = try renderer.makeSurface(in: view, command: "/bin/sleep 10")
+    weak let command = surface?.command
+    #expect(command.map { String(cString: $0.text) } == "/bin/sleep 10")
+
+    surface = nil
+    #expect(renderer.freesInFlight > 0)
+    #expect(command != nil, "the string went before the surface's threads had stopped")
+    try await answered("the freed surface to finish") { renderer.freesInFlight == 0 }
+    #expect(command == nil, "the string outlived its surface")
   }
 }
 
