@@ -592,12 +592,11 @@ def the_report_says_what_nothing_uses():
 
 
 def the_stamp_is_the_one_ci_keeps():
-    """CI's cache key is written by hand to change when the stamp does."""
+    """gate.yml's cache key is written by hand to change when the stamp does."""
     source = (REPO / "tools/prepare-checkout.py").read_text()
     recipe = re.search(r'"recipe ([\w-]+)"', source).group(1)
-    for workflow in ("gate", "release"):
-        keys = re.findall(r"key: (ghostty-.*)", (REPO / f".github/workflows/{workflow}.yml").read_text())
-        assert keys and all(recipe in key for key in keys), (workflow, recipe, keys)
+    keys = re.findall(r"key: (ghostty-.*)", (REPO / ".github/workflows/gate.yml").read_text())
+    assert keys and all(recipe in key for key in keys), (recipe, keys)
 
 
 CHECKS = [

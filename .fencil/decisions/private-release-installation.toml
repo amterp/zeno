@@ -1,7 +1,7 @@
 id = "private-release-installation"
 question = "How does Zeno ship and upgrade while its repository is private?"
 tags = ["release", "macos"]
-paths = ["release", ".github/workflows/release.yml", "tools/install-release", "Sources/ZenoMac/Upgrading.swift"]
+paths = ["release", "tools/install-release", "Sources/ZenoMac/Upgrading.swift"]
 
 [[revisions]]
 id = "jmb0w01t"

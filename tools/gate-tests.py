@@ -16,8 +16,11 @@ REPO = Path(__file__).resolve().parent.parent
 # Each test, with what it reads: a file, or a directory with a slash after it. The longest to run come
 # first, since the run takes as long as they do.
 TESTS = {
+    "tools/release-test.py": ("release", "packaging/homebrew/zeno.rb"),
+    "tools/release-resume-test.py": ("release", "packaging/homebrew/zeno.rb", "tools/release-test.py"),
+    "tools/release-killed-test.py": ("release", "packaging/homebrew/zeno.rb", "tools/release-test.py"),
     "tools/prepare-checkout-test.py": (
-        "tools/prepare-checkout.py", ".gitignore", ".github/workflows/gate.yml", ".github/workflows/release.yml"),
+        "tools/prepare-checkout.py", ".gitignore", ".github/workflows/gate.yml"),
     "tools/linux-run/test-on.py": (
         "tools/linux-run/on", "tools/linux-run/host.py", "tools/linux-run/ci", "tools/linux-run/run",
         "tools/linux-run/Dockerfile", "tools/failed_tests.py", "tools/gate-report.py"),
@@ -56,7 +59,6 @@ TESTS = {
     "tools/qa/findings-test.py": (
         "tools/qa/findings.py", "tools/qa/looks.py", "tools/qa/charters.py", "tools/qa/charters/", "tools/qa/box.py"),
     "tools/qa/keeper-test.py": ("tools/qa/keeper.py", "tools/qa/processes.py"),
-    "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/zeno.rb"),
 }
 
 

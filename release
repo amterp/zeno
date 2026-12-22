@@ -1,16 +1,24 @@
 #!/usr/bin/env rad
 ---
-Cut a Zeno release, from the version bump to the verified private GitHub release.
+Cut a Zeno release on this Mac, from the version bump to the verified private GitHub release.
 
 Write packaging/release-notes/<version>.md first: it is the one part a script cannot do,
-and this refuses to start without it. Then './release minor' bumps the version, takes the
-gate and the contract tier, commits, pushes main, waits for CI, tags, waits for the
-notarized build, checks the artifact, and updates the local cask checksum.
+and this refuses to start without it. Then './release minor' bumps the version, runs the
+gate, the Linux suites and the contract tier, commits, builds, signs and notarizes the app,
+checks it, pushes main and the tag, publishes the ZIP, downloads and checks what was
+published, and updates the local cask checksum.
+
+Everything runs here, and GitHub only hosts the tag and the release. It needs a logged-in GUI
+session, docker running, a Developer ID in the keychain and a notarytool profile (ZENO_SIGN_IDENTITY
+and ZENO_NOTARY_PROFILE name others than the ones it finds), and asks for them before the gate.
+codesign has to be allowed to use the Developer ID's private key without a keychain dialog, which a
+trial signature checks.
 
 The working tree has to be clean apart from those notes and board edits under .kan/, which
 the release leaves uncommitted as it found them.
 
-It pushes main and a tag without asking: running it is the decision to publish.
+It pushes main and a tag without asking: running it is the decision to publish. Neither is
+pushed until the notarized app has passed its checks.
 Run the same command again after an interruption and it picks up where it stopped.
 ---
 args:
@@ -43,6 +51,13 @@ API_BASELINE_FILES = [
     {"current": "proto/zeno_api.features.toml", "shipped": "proto/zeno_api.v0.baseline.features.toml"},
     {"current": "corpus/conformance/api-events.jsonl", "shipped": "corpus/api-baseline/api-events.jsonl"},
 ]
+
+// What the last release shipped, which this one brings forward in its commit.
+BASELINES = [schema["baseline"] for schema in SCHEMAS] + [file["shipped"] for file in API_BASELINE_FILES] + [schema["shipped"] for schema in SHIPPED] + [LUA_REFERENCE]
+RELEASE_FILES = ["Cargo.toml", "Cargo.lock", CASK] + BASELINES
+
+// Long enough for codesign on a busy Mac, and short enough to notice a keychain dialog.
+SIGNING_TRIAL_SECONDS = 30
 
 // The cask's line saying its checksum is still the last release's. Its presence is what
 // says a release is under way: the bump writes it, and pointing the cask at the published
@@ -110,11 +125,70 @@ fn matching(dir, pattern):
     names = names.filter(fn(n) n.starts_with(halves[0]) and n.ends_with(halves[1]))
     return sort(names).map(fn(n) join_paths(dir, n))
 
-fn cask_marker_line():
-    for line in read_file(CASK).content.split_lines():
+fn marker_in(cask):
+    for line in cask.split_lines():
         if line.starts_with("  # Still ") and "'s checksum, until the notarized " in line:
             return line
     return ""
+
+// The one checksum a cask names, or "" when it names none or several.
+fn checksum_in(cask):
+    found = cask.split_lines().filter(fn(l) l.starts_with("  sha256 "))
+    if len(found) != 1 or not matches(found[0], "  sha256 \"[0-9a-f]\{64\}\""):
+        return ""
+    return found[0].split("\"")[1]
+
+fn cask_marker_line():
+    return marker_in(read_file(CASK).content)
+
+fn cask_at(commit):
+    return quiet $`git show {commit}:{CASK}`.stdout
+
+// Whether `cask` is `before` with the published checksum filled in, rather than with the marker
+// taken out by hand to abandon the release.
+fn completes(cask, before):
+    return marker_in(before) != "" and marker_in(cask) == "" and checksum_in(cask) != "" and checksum_in(cask) != checksum_in(before)
+
+// Replaces a file in one step, so an interruption leaves the old text or the new and never part of it.
+fn replace_file(file, text):
+    write_file("{file}.new", text)
+    quiet $`mv -f {file}.new {file}`
+
+fn head_commit():
+    return quiet $`git rev-parse HEAD`.stdout.trim()
+
+// Whether two commits hold the same tree outside .kan/, which nothing built reads. A commit that
+// is not there differs from every other.
+fn same_code(a, b):
+    return quiet $`git diff --quiet {a} {b} -- . :!.kan 2>/dev/null`.ok
+
+fn require_clean_tree(target):
+    changed = quiet $`git status --porcelain -- . :!.kan`.stdout.trim_right()
+    if changed != "":
+        fail(["The working tree has changes outside .kan/, so what is built would not be what v{target} tags.",
+              changed,
+              "Impact: the release stops here. Nothing was published by this run.",
+              "Commit or remove them, then run this again."])
+
+// What this checkout has done towards a release, kept beside the build it describes, so that
+// './dev -c' takes both and the rerun does the work again.
+fn progress_file(target, name):
+    return ".build/release-{target}/{name}"
+
+fn read_progress(target, name):
+    file = progress_file(target, name)
+    return get_path(file).exists ? read_file(file).content.trim() : ""
+
+fn write_progress(target, name, text):
+    file = progress_file(target, name)
+    $`mkdir -p {dir_name(file)}`
+    replace_file(file, text + "\n")
+
+fn sha256_of(file):
+    return quiet $`shasum -a 256 {file}`.stdout.split(" ")[0]
+
+fn archive_name(target):
+    return "Zeno-{target}-arm64.zip"
 
 fn schema_version(schema):
     file = schema["version"]
@@ -137,67 +211,254 @@ fn baseline_version(schema):
           "Impact: nothing says which {name} version the last release shipped, so its",
           "compatible test's baseline cannot be moved forward. Restore the header from git history."])
 
-fn push_main():
-    $`git push origin HEAD:main` catch:
-        fail(["origin/main refused the push.",
-              "Impact: nothing is released until main carries this commit.",
-              "Usually somebody pushed in the meantime: fetch, rebase onto origin/main, check",
-              "the result still passes ./dev, and run this again."])
+fn is_ancestor(commit, of):
+    return quiet $`git merge-base --is-ancestor {commit} {of} 2>/dev/null`.ok
 
-// Commits from HEAD back to the newest commit touching anything outside .kan/.
-// Board-only pushes skip gate.yml (paths-ignore: .kan/**), so when a board commit
-// lands on main after the release commit, every commit in this range holds the same
-// code tree and the CI run lives on whichever one was pushed with non-board changes.
-fn ci_candidates():
-    head = quiet $`git rev-parse HEAD`.stdout.trim()
-    code_tip = quiet $`git rev-list -1 HEAD -- . :!.kan`.stdout.trim()
-    if code_tip == "" or code_tip == head:
-        return [head]
-    above = quiet $`git rev-list {code_tip}..HEAD`.stdout.trim()
-    shas = above == "" ? [] : above.split_lines()
-    return shas + [code_tip]
+// The commit origin's tag names, or "" when origin has no such tag.
+fn tag_on_origin(target):
+    // An annotated tag is listed twice, and its second line, ending in ^{}, names the commit.
+    refs = ["refs/tags/v{target}", "refs/tags/v{target}^\{\}"]
+    listed = quiet $`git ls-remote --tags origin {refs}`.stdout.trim()
+    if listed == "":
+        return ""
+    return listed.split_lines()[-1].split("\t")[0]
 
-// Every run GitHub started for the newest commit in `shas` that has runs, or only one
-// workflow's, waited on until each has finished. Returns the sha whose runs passed.
-// A commit no run has appeared for yet is waited on too, for a while: a push
-// reaches Actions some seconds before its runs are listed.
-fn wait_for_runs(shas, workflow, what):
-    waited = 0
-    while:
-        sha = shas[0]
-        runs = []
-        for candidate in shas:
-            if workflow == "":
-                listed = quiet $`gh run list -R {REPO} --commit {candidate} --json name,status,conclusion,url`.stdout
-            else:
-                listed = quiet $`gh run list -R {REPO} --commit {candidate} --workflow {workflow} --json name,status,conclusion,url`.stdout
-            found = parse_json(listed)
-            if len(found) > 0:
-                sha = candidate
-                runs = found
-                break
-        if len(runs) == 0:
-            if waited > 300:
-                fail(["No {what} run appeared for {sha[:8]} in five minutes.",
-                      "Impact: nothing has checked this commit, so it is not tagged or published.",
-                      "Check https://github.com/{REPO}/actions, then run this again."])
-        else:
-            pending = runs.filter(fn(r) r.status != "completed")
-            if len(pending) == 0:
-                failed = runs.filter(fn(r) r.conclusion != "success")
-                if len(failed) > 0:
-                    lines = ["{what} failed on {sha[:8]}."]
-                    for r in failed:
-                        lines += ["  {r.name}: {r.conclusion} - {r.url}"]
-                    lines += ["Impact: the release stops here, and nothing is published.",
-                              "A failure outside the code - Apple refusing a submission, an expired credential, a",
-                              "runner - is re-run in place once fixed: gh run rerun <id> --failed, then run this",
-                              "again. A failure in the code means fixing main; a tag already pushed is not moved."]
-                    fail(lines)
-                print("{what} passed on {sha[:8]}.")
-                return sha
-        sleep(30)
-        waited += 30
+fn require_tag(target, commit):
+    found = tag_on_origin(target)
+    if found != commit:
+        fail(["origin's v{target} names {found == "" ? "no commit" : found}, and the app here was built for {commit}.",
+              "Impact: publishing would give that tag an app built from other code, so nothing was changed on GitHub.",
+              "Somebody else tagged v{target}, or moved it. Find out who before going on; the tag is not this",
+              "script's to move. To leave {target} to them, git checkout or revert the bump here."])
+
+// The commit to tag: one that holds the built code and that main can take as it is. The built
+// commit itself, unless main was rebased since and left it behind.
+fn commit_to_publish(target, built, tagged):
+    head = head_commit()
+    commit = tagged ? quiet $`git rev-list -n 1 v{target}`.stdout.trim() : built
+    if not same_code(built, head) or not same_code(built, commit):
+        fail(["The checkout's code changed after the {target} app was built.",
+              "Impact: the app is not what main or its tag would hold, so nothing was pushed.",
+              "Run this again: it takes the gate and builds the new code."])
+    if not tagged and not is_ancestor("origin/main", commit) and not is_ancestor(commit, "origin/main"):
+        return head
+    return commit
+
+// Pushes both by the commit's id and together, so neither can name a commit made meanwhile and
+// there is no tag without its commit on main.
+fn push_release(target, commit):
+    refs = ["{commit}:refs/tags/v{target}"]
+    if not is_ancestor(commit, "origin/main"):
+        refs = ["{commit}:refs/heads/main"] + refs
+    $`git push -q --atomic origin {refs}` catch:
+        fail(["origin refused main and the tag v{target}, which are pushed together.",
+              "Impact: neither was pushed, and nothing is published.",
+              "Usually somebody pushed in the meantime: fetch, rebase onto origin/main and run this",
+              "again. It keeps the notarized build if only .kan/ changed, and otherwise takes the",
+              "gate and builds again."])
+    quiet $`git fetch -q --tags origin`
+
+// The Developer ID to sign with: the keychain's one for the team SIGNING_REQUIREMENT names, or
+// the one ZENO_SIGN_IDENTITY picks. Returned as its hash, since a renewed certificate has the
+// same name as the one it replaces and codesign refuses a name that fits two.
+fn signing_identity():
+    team = replace(SIGNING_REQUIREMENT, '.*subject\.OU\] = "([A-Z0-9]+)".*', "$1", regex=true)
+    asked = get_env("ZENO_SIGN_IDENTITY")
+    listed = quiet $`security find-identity -v -p codesigning`.stdout catch:
+        fail(["The keychain would not list its signing identities.",
+              "Impact: the release cannot be signed, so it stops before the gate.",
+              "Run: security find-identity -v -p codesigning"])
+    for line in listed.split_lines():
+        parts = line.split("\"")
+        if len(parts) < 3:
+            continue
+        name = parts[1]
+        hash = replace(parts[0], ".*\\) ([0-9A-F]+) *", "$1", regex=true)
+        if not name.starts_with("Developer ID Application: ") or not name.ends_with("({team})"):
+            continue
+        if asked == "" or asked == hash or asked == name:
+            print("Signing as {name}.")
+            return hash
+    if asked != "":
+        fail(["ZENO_SIGN_IDENTITY is '{asked}', which is not a valid Developer ID Application identity of team {team} here.",
+              "Impact: the app would fail Zeno's signature check, so the release stops before the gate.",
+              "Unset it to use the keychain's own, or set it to a name or hash that this lists:",
+              "  security find-identity -v -p codesigning"])
+    fail(["No valid Developer ID Application identity of team {team} is in the keychain.",
+          "Impact: the release cannot be signed, so it stops before the gate.",
+          "Import the certificate with its private key, unlock the keychain, and check that this lists it:",
+          "  security find-identity -v -p codesigning"])
+
+// Signs a copy of a small program, since listing an identity does not say whether codesign may use its
+// key: if it may not, macOS asks in a dialog and the build waits on it for as long as nobody answers.
+fn try_signing(identity):
+    copy = quiet $`mktemp`.stdout.trim()
+    quiet $`cp /usr/bin/true {copy}`
+    // The alarm outlives the exec, so it ends codesign itself.
+    stdout, stderr, code = quiet $`perl -e 'alarm shift; exec @ARGV' {SIGNING_TRIAL_SECONDS} codesign -f -s {identity} --options runtime --timestamp=none {copy}` catch:
+        fail(["codesign could not sign with the Developer ID within {SIGNING_TRIAL_SECONDS} seconds without help.",
+              "{stdout}{stderr}".trim(),
+              "Impact: the build would fail, or wait on a keychain dialog, after an hour of gate.",
+              "Unlock the login keychain, then let codesign use the key without asking, once:",
+              "  security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db",
+              "It asks for the keychain's password. Or sign anything by hand and choose Always Allow."])
+
+fn notary_profile():
+    asked = get_env("ZENO_NOTARY_PROFILE")
+    profile = asked == "" ? "zeno-notary" : asked
+    stdout, stderr, code = quiet $`xcrun notarytool history --keychain-profile {profile}` catch:
+        fail(["Apple's notary service did not answer for the notarytool profile {profile}.",
+              "{stdout}{stderr}".trim(),
+              "Impact: the release cannot be notarized, so it stops before the gate.",
+              "Check the network. If the profile is missing, store it with",
+              "  xcrun notarytool store-credentials {profile} --key <p8> --key-id <id> --issuer <uuid>",
+              "or name another one: ZENO_NOTARY_PROFILE=<name>"])
+    return profile
+
+fn require_docker():
+    if not quiet $`docker info >/dev/null 2>&1`.ok:
+        fail(["docker is not answering, and the release runs the Linux suites in it.",
+              "Impact: nothing else runs them, so the release stops before the gate.",
+              "Start Docker Desktop (open -a Docker), wait until 'docker info' answers, and run this again."])
+
+fn run_gate(target, left):
+    began = head_commit()
+    step("gate")
+    $`./dev` catch:
+        fail(["The gate is red on the {target} tree."] + left)
+    $`./dev --linux` catch:
+        fail(["The Linux suites are red on the {target} tree, or docker stopped answering."] + left)
+    $`./dev --contract` catch:
+        fail(["The contract tier is red on the {target} tree."] + left)
+    if not same_code(began, head_commit()):
+        fail(["Somebody committed to this checkout while the gate ran.",
+              "Impact: the gate judged a tree that is not the one to be released."] + left)
+
+// Whether the gate has passed on HEAD's code. Only this script's own record says so: a commit is no
+// proof, since anybody can make one with the same message.
+fn gate_passed(target):
+    passed = read_progress(target, "gated")
+    return passed != "" and same_code(passed, "HEAD")
+
+// The commit and checksum of a finished build of HEAD's code that this checkout still holds, or [].
+fn finished_build(target):
+    built = read_progress(target, "built").split(" ")
+    if len(built) != 2 or not same_code(built[0], "HEAD"):
+        return []
+    zip = progress_file(target, archive_name(target))
+    if not get_path(zip).exists or sha256_of(zip) != built[1]:
+        return []
+    return built
+
+// Leaves a notarized ZIP of HEAD's code that has passed its checks among the release's own files, where
+// no other build in this checkout writes, and returns the commit it was built from and its checksum.
+// The record of it is written last, so an interruption or a failed check builds again.
+fn build_app(target, identity, profile):
+    require_clean_tree(target)
+    built = finished_build(target)
+    delete_path(progress_file(target, "built"))
+    zip = progress_file(target, archive_name(target))
+    if len(built) > 0:
+        print("The notarized build of this code is already here.")
+    else:
+        commit = head_commit()
+        // ZENO_INSTALL is the name the release's app and daemon agree on for their socket: without
+        // it a build is named for its checkout, and two released versions could not find each
+        // other's daemon. An empty ZENO_NOTARY_KEY keeps ./dev on the profile preflight checked.
+        $`ZENO_INSTALL=release ZENO_SIGN_IDENTITY={identity} ZENO_NOTARY_KEY= ZENO_NOTARY_PROFILE={profile} ./dev --bundle --notarize` catch:
+            fail(["The {target} app was not built and notarized.",
+                  "Impact: the release stops here. Nothing was published by this run.",
+                  "What failed is above. Run this again to retry the build; the gate runs again only if",
+                  "the fix changes code."])
+        made = ".build/{archive_name(target)}"
+        if not get_path(made).exists:
+            fail(["./dev --bundle --notarize finished without leaving {made}.",
+                  "Impact: there is nothing to publish.",
+                  "Check that notarize_bundle in ./dev still writes the archive under that name."])
+        $`mkdir -p {dir_name(zip)}`
+        $`cp {made} {zip}`
+        built = [commit, sha256_of(zip)]
+        require_clean_tree(target)
+        if not same_code(commit, "HEAD"):
+            fail(["Somebody committed to this checkout while the app was building.",
+                  "Impact: the app may not match the code that would be tagged.",
+                  "Nothing was published by this run. Run this again."])
+    // What is in the ZIP is checked, since the ZIP is what gets published.
+    dir = quiet $`mktemp -d`.stdout.trim()
+    quiet $`ditto -x -k {zip} {dir}`
+    verify_app("{dir}/Zeno.app", target, "The {target} app built here",
+               ["Nothing was published by this run. Run this again to build it afresh."])
+    write_progress(target, "built", join(built, " "))
+    return built
+
+// The GitHub release of v{target} with its body, draft state and assets, or null when there is none.
+fn release_on_github(target):
+    stdout, stderr, code = quiet $`gh release view v{target} -R {REPO} --json assets,body,isDraft` catch:
+        pass
+    if code == 0:
+        return parse_json(stdout)
+    if "release not found" in stderr:
+        return null
+    fail(["Could not ask GitHub whether v{target} is released.",
+          stderr.trim(),
+          "Impact: there is no telling what is left to do.",
+          "Check the network and gh auth status, then run this again."])
+
+// Whether a release is out with a ZIP that has the checksum its text names.
+fn is_complete(release, target):
+    if release == null or release.isDraft:
+        return false
+    zips = release.assets.filter(fn(a) a.name == archive_name(target) and a.state == "uploaded")
+    if len(zips) == 0:
+        return false
+    sha = zips[0].digest.trim_prefix("sha256:")
+    return "sha256 `{sha}`" in release.body
+
+// The checksum stays in the body so that the downloaded ZIP and the cask can be checked against it.
+fn release_body(target, sha):
+    notes = read_file("packaging/release-notes/{target}.md").content.trim_right()
+    lines = [notes, "",
+             "Apple Silicon, macOS 26.4 or newer. Notarized and stapled.", "",
+             "From a current Zeno checkout with `gh` authenticated and `rad` on `PATH`:", "",
+             "```", "./tools/install-release", "```", "",
+             "sha256 `{sha}`"]
+    return join(lines, "\n")
+
+// Publishes the ZIP as a draft first, which only this repository's writers can see, and makes it public
+// to its readers once what GitHub holds has been downloaded and checked. A release an earlier run left
+// unfinished goes back to a draft and has its ZIP replaced.
+fn publish_release(target, commit, sha):
+    zip = progress_file(target, archive_name(target))
+    title = "Zeno {target}"
+    body_file = quiet $`mktemp`.stdout.trim()
+    unfinished = ["Impact: v{target} is tagged, but nobody can install {target} yet.",
+                  "Run this again: it finishes the release from the build already here."]
+    require_tag(target, commit)
+    release = release_on_github(target)
+    if release == null:
+        write_file(body_file, release_body(target, sha))
+        $`gh release create v{target} {zip} -R {REPO} --draft --verify-tag --title {title} --generate-notes --notes-file {body_file}` catch:
+            fail(["GitHub did not take the v{target} release."] + unfinished)
+    else:
+        print("v{target} is on GitHub unfinished: replacing its ZIP.")
+        // The body gh wrote is kept, changelog included, and only its checksum follows this build.
+        body = release_body(target, sha)
+        if matches(release.body, "sha256 `[0-9a-f]+`", partial=true):
+            body = replace(release.body, "sha256 `[0-9a-f]+`", "sha256 `{sha}`", regex=true)
+        write_file(body_file, body)
+        $`gh release edit v{target} -R {REPO} --draft --notes-file {body_file}` catch:
+            fail(["GitHub did not take the v{target} release's text."] + unfinished)
+        $`gh release upload v{target} {zip} -R {REPO} --clobber` catch:
+            fail(["GitHub did not take the v{target} ZIP."] + unfinished)
+    dir = quiet $`mktemp -d`.stdout.trim()
+    fate = ["The release is still a draft, so nobody can install it. Run this again to upload the ZIP afresh."]
+    uploaded = verify_artifact(target, dir, fate)
+    if uploaded != sha:
+        fail(["GitHub's {archive_name(target)} hashes to {uploaded}, and the one built here to {sha}.",
+              "Impact: it is not the app that was checked here."] + fate)
+    require_tag(target, commit)
+    $`gh release edit v{target} -R {REPO} --draft=false` catch:
+        fail(["GitHub did not publish the v{target} release."] + unfinished)
 
 fn require_private_repo():
     stdout, stderr = quiet $`gh repo view {REPO} --json isPrivate -q .isPrivate` catch:
@@ -211,56 +472,62 @@ fn require_private_repo():
               "Impact: private releases must not be published while the repository is public.",
               "Check repository visibility before running a release."])
 
-fn verify_artifact(target, dir):
-    zip = "Zeno-{target}-arm64.zip"
-    $`gh release download v{target} -R {REPO} --pattern {zip} --dir {dir} --clobber`
-    sha = quiet $`shasum -a 256 {dir}/{zip}`.stdout.split(" ")[0]
-    body = quiet $`gh release view v{target} -R {REPO} --json body -q .body`.stdout
-    if "sha256 `{sha}`" not in body:
-        fail(["The downloaded {zip} hashes to {sha}, which the release body does not name.",
-              "Impact: the local cask would pin a checksum that does not match what the release says.",
-              "Look at https://github.com/{REPO}/releases/tag/v{target} before going further."])
-    quiet $`ditto -x -k {dir}/{zip} {dir}`
-    app = "{dir}/Zeno.app"
+// What a person's Mac will conclude about the app, and its version. The signature is checked
+// first, because asking the version runs the app's CLI. `named` starts each sentence, and `fate`
+// says what a failure leaves behind.
+fn verify_app(app, target, named, fate):
     requirement = "-R={SIGNING_REQUIREMENT}"
     $`codesign --verify --deep --strict {requirement} {app}` catch:
-        fail(["The downloaded app does not carry Zeno's expected Developer ID signature.",
-              "Impact: refusing to execute or record an app that fails signature verification.",
-              "The release stays published; do not update the local cask."])
+        fail(["{named} does not carry Zeno's expected Developer ID signature.",
+              "Impact: refusing to run, publish or record an app that fails signature verification."] + fate)
     $`xcrun stapler validate {app}` catch:
-        fail(["The downloaded app failed notarization stapling validation.",
-              "Impact: refusing to execute or record an app without a valid stapled ticket.",
-              "The release stays published; do not update the local cask."])
+        fail(["{named} failed notarization stapling validation.",
+              "Impact: a Mac with no network would refuse to open it."] + fate)
     stdout, stderr, code = $`spctl -a -vv -t exec {app}` catch:
         pass
     if code != 0 or "source=Notarized Developer ID" not in "{stdout}{stderr}":
-        lines = ["Gatekeeper does not accept the published app as notarized.",
+        lines = ["{named} is not accepted by Gatekeeper as notarized.",
                  "Impact: a person installing it gets a warning, or a refusal, instead of the app."]
         detail = "{stdout}{stderr}".trim()
         if detail != "":
             lines += [detail]
-        lines += ["The release stays published; do not update the local cask."]
-        fail(lines)
+        fail(lines + fate)
     plist = quiet $`/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' {app}/Contents/Info.plist`.stdout.trim()
     cli = quiet $`{app}/Contents/MacOS/zeno-cli --version`.stdout.trim()
     if plist != target or cli != "zeno {target}":
-        fail(["The published app says it is {plist}, and its CLI '{cli}', not {target}.",
-              "Impact: Launch Services and the release metadata would disagree about which version is installed.",
-              "The tag and Cargo.toml must have disagreed; release.yml checks this, so look at its run."])
+        fail(["{named} says it is {plist}, and its CLI '{cli}', not {target}.",
+              "Impact: Launch Services and the release would disagree about which version is installed.",
+              "./dev stamps both from Cargo.toml, so look at how they came to differ."] + fate)
+
+fn verify_artifact(target, dir, fate):
+    zip = archive_name(target)
+    $`gh release download v{target} -R {REPO} --pattern {zip} --dir {dir} --clobber`
+    sha = sha256_of("{dir}/{zip}")
+    if "sha256 `{sha}`" not in release_on_github(target).body:
+        fail(["The downloaded {zip} hashes to {sha}, which the release body does not name.",
+              "Impact: the local cask would pin a checksum that does not match what the release says.",
+              "Look at https://github.com/{REPO}/releases before going further."] + fate)
+    quiet $`ditto -x -k {dir}/{zip} {dir}`
+    verify_app("{dir}/Zeno.app", target, "The downloaded app", fate)
     print("v{target}: {sha}, notarized and stapled.")
     return sha
 
 fn point_cask_at(target, sha):
-    text = read_file(CASK).content
-    lines = text.split_lines().filter(fn(l) not (l.starts_with("  # Still ") and "'s checksum" in l))
+    // From the committed cask, whatever an interruption left in the working tree.
+    lines = cask_at("HEAD").split_lines().filter(fn(l) not (l.starts_with("  # Still ") and "'s checksum" in l))
     lines = lines.map(fn(l) (l.starts_with("  sha256 \"") ? "  sha256 \"{sha}\"" : l))
-    write_file(CASK, join(lines, "\n") + "\n")
+    text = join(lines, "\n").trim_right() + "\n"
+    if checksum_in(text) != sha or text.count("\n  version \"{target}\"\n") != 1 or marker_in(text) != "":
+        fail(["{CASK} cannot be pointed at {target}: it wants one version line saying {target} and one sha256 line.",
+              "Impact: the release is out, but the repo's cask does not name its checksum.",
+              "Fix those lines in {CASK}, commit it, and run this again. The checksum is {sha}."])
+    replace_file(CASK, text)
     $`git add {CASK}`
     subject = "chore: the cask names the artifact v{target} ships"
     $`git commit -q -m {subject} -- {CASK}`
     code = $`git push origin HEAD:main`.code
     if code != 0:
-        // Most likely somebody's board commit landed during the wait. The cask commit
+        // Most likely somebody's board commit landed in the meantime. The cask commit
         // touches one file, so it replays onto theirs unless they edited the cask too.
         // --autostash because this checkout may hold uncommitted board edits, which a rebase
         // refuses to start over where rebase.autoStash is unset.
@@ -270,7 +537,10 @@ fn point_cask_at(target, sha):
             fail(["The cask commit conflicts with something pushed to main meanwhile.",
                   "Impact: the repo's cask still names the old checksum; the release itself is out.",
                   "Resolve it by hand: the cask wants sha256 {sha} and no 'Still' line."])
-        push_main()
+        $`git push origin HEAD:main` catch:
+            fail(["origin/main refused the cask commit twice.",
+                  "Impact: origin's cask still names the old checksum; the release itself is out.",
+                  "Run this again to push it."])
 
 // ---------------------------------------------------------------------------------------
 
@@ -285,12 +555,36 @@ if not quiet $`git merge-base --is-ancestor origin/main HEAD`.ok:
           "Rebase onto origin/main, check the result still passes ./dev, and run this again."])
 if not quiet $`gh auth status -h github.com >/dev/null 2>&1`.ok:
     fail(["gh is not logged in to github.com.",
-          "It is how this waits on CI and reads the release. Run: gh auth login"])
+          "It is how this publishes the release and reads it back. Run: gh auth login"])
 require_private_repo()
 
 current = workspace_version()
 latest = latest_tag()
-pending_marker = cask_marker_line()
+// Half a replacement, left by an interruption before it took the file's place.
+for file in ["Cargo.toml", CASK]:
+    delete_path("{file}.new")
+cask_here = read_file(CASK).content
+if checksum_in(cask_here) == "" or "\n  version \"" not in cask_here:
+    fail(["{CASK} names no version, or not exactly one checksum.",
+          "Impact: it says which release is under way, so there is no telling what to do next.",
+          "Restore it: git checkout -- {CASK}"])
+cask_committed = cask_at("HEAD")
+
+// Everything is out and the checksum is committed, but that commit was never pushed.
+if current == latest and completes(cask_committed, cask_at("origin/main")):
+    step("push the cask for v{current}")
+    $`git push origin HEAD:main` catch:
+        fail(["origin/main refused the cask commit.",
+              "Impact: origin's cask still names the old checksum; the release itself is out.",
+              "Fetch, rebase onto origin/main, and run this again."])
+    print(green("\nZeno {current} is out: https://github.com/{REPO}/releases/tag/v{current}"))
+    print("Run this again to start the next release.")
+    exit(0)
+
+// Stopped between writing the checksum and committing it, the marker is only in the commit.
+pending_marker = marker_in(cask_here)
+if current == latest and completes(cask_here, cask_committed):
+    pending_marker = marker_in(cask_committed)
 
 // The version Cargo.toml is bumped from. It is the last release, unless a release was bumped and
 // then abandoned before anything was published: that version may already be in somebody's hands
@@ -308,10 +602,9 @@ if pending_marker == "":
     target = bumped(base, bump)
     resuming = false
 else:
-    target = current
+    target = replace(pending_marker, ".*notarized ([0-9.]+) build.*", "$1", regex=true)
     resuming = true
-    tagged = quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok
-    if not tagged and not raises(latest, target, bump):
+    if latest != target and not raises(latest, target, bump):
         fail(["A {target} release is under way, which is not a {bump} bump of {latest}.",
               "Run this again with the bump that started it."])
     print("A {target} release is under way: picking up where it stopped.")
@@ -324,29 +617,65 @@ if not quiet $`test -f {notes}`.ok:
           "Write {notes}: what somebody updating from {latest} has to know, shaped like",
           "packaging/release-notes/{latest}.md. git log v{latest}..HEAD has the {commits} commits since."])
 
-if not resuming:
-    step("{latest} -> {target}")
-    // .kan/ is the board, which a factory run leaves edited and uncommitted on purpose. Nothing
-    // built or tagged reads it, and both commits this makes name their paths, so board edits
-    // stay out of them, staged or not.
-    if quiet $`git status --porcelain -- . :!{notes} :!.kan`.stdout.trim() != "":
-        fail(["The working tree has changes besides {notes} and the board in .kan/.",
-              "Impact: the release commit would carry them, or the gate would judge a tree that is not the one tagged.",
+// What is left to do decides what this Mac has to have, and both are settled before the gate.
+bumped_in_head = pending_marker != "" and pending_marker in cask_committed
+tagged = quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok
+if tagged and not same_code("v{target}", "HEAD"):
+    changed = quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
+    fail(["v{target} is tagged, and main's code has changed since.",
+          changed,
+          "Impact: this checkout can no longer build or finish what the tag names, and a pushed tag is not moved.",
+          "To finish {target}: revert those changes on main, run this again, then bring them back.",
+          "To give it up: delete the '# Still' line from {CASK}, commit that, and release the next version."])
+published = tagged and is_complete(release_on_github(target), target)
+gated = published or (bumped_in_head and gate_passed(target))
+identity = ""
+profile = ""
+if not gated:
+    require_docker()
+if not published and (not gated or len(finished_build(target)) == 0):
+    identity = signing_identity()
+    try_signing(identity)
+    profile = notary_profile()
+
+// .kan/ is the board, which a factory run leaves edited and uncommitted on purpose. Nothing
+// built or tagged reads it, and both commits this makes name their paths, so board edits
+// stay out of them, staged or not. A rerun also finds the bump it left.
+if not gated:
+    own = [notes] + (resuming ? RELEASE_FILES : [])
+    apart = [":!{path}" for path in own]
+    changed = quiet $`git status --porcelain -- . :!.kan {apart}`.stdout.trim_right()
+    if changed != "":
+        fail(["The working tree has changes besides {resuming ? "the bump" : notes} and the board in .kan/.",
+              changed,
+              "Impact: the release would be built without them, though the gate had judged a tree with them.",
               "Commit or stash them, then run this again."])
 
-    cargo = read_file("Cargo.toml").content
-    if cargo.count("\nversion = \"{base}\"\n") != 1:
-        fail(["Cargo.toml has no single 'version = \"{base}\"' line to bump.",
-              "Bump [workspace.package] version by hand and run this again."])
-    write_file("Cargo.toml", cargo.replace("\nversion = \"{base}\"\n", "\nversion = \"{target}\"\n"))
-    quiet $`cargo metadata -q --format-version 1 >/dev/null`
-
+if not resuming:
+    step("{latest} -> {target}")
     cask = read_file(CASK).content
     old_version = "  version \"{latest}\"\n"
     if cask.count(old_version) != 1:
         fail(["{CASK} does not name {latest}, so it cannot be moved to {target}.",
               "Impact: release resumption relies on {CASK} tracking the version. Fix the cask's version line by hand."])
-    write_file(CASK, cask.replace(old_version, "  version \"{target}\"\n{marker(latest, target)}\n"))
+    // First, because the marker is what tells a rerun which release to go on with.
+    pending_marker = marker(latest, target)
+    replace_file(CASK, cask.replace(old_version, "  version \"{target}\"\n{pending_marker}\n"))
+
+// A gate that went red leaves the bump in the working tree, and an interruption can leave part of
+// it, so it is made again until the gate has passed. Where it is already committed, because the code
+// changed after the gate or the record of the gate is gone, only what the new code changes is new.
+if not gated:
+    if resuming:
+        // The gate holds the tree to what the last release shipped, so a copy already brought
+        // forward would only be compared with itself.
+        quiet $`git checkout -q HEAD -- {BASELINES}`
+    cargo = read_file("Cargo.toml").content
+    if cargo.count("\nversion = \"{current}\"\n") != 1:
+        fail(["Cargo.toml has no single 'version = \"{current}\"' line to bump.",
+              "Bump [workspace.package] version to {target} by hand and run this again."])
+    replace_file("Cargo.toml", cargo.replace("\nversion = \"{current}\"\n", "\nversion = \"{target}\"\n"))
+    quiet $`cargo metadata -q --format-version 1 >/dev/null`
 
     // A schema's minor that ships becomes the baseline its compatible test holds it to, so a
     // later change to the schema is the next minor rather than this one again.
@@ -361,20 +690,8 @@ if not resuming:
             write_file(file, join(header, "\n") + "\n" + read_file(schema["schema"]).content)
             print("The {name} baseline moves from {baseline} to {version}.")
 
-// A gate that went red leaves the bump in the working tree, marker and all, so a rerun has
-// to tell a bump that was committed from one that never got that far.
-pending_marker = cask_marker_line()
-committed = pending_marker != "" and pending_marker in quiet $`git show HEAD:{CASK}`.stdout
-if not committed:
-    step("gate")
-    $`./dev` catch:
-        fail(["The gate is red on the {target} tree.",
-              "The bump is left in the working tree. Fix what failed and run this again, or",
-              "git checkout the bumped files to abandon the release."])
-    $`./dev --contract` catch:
-        fail(["The contract tier is red on the {target} tree.",
-              "The bump is left in the working tree. Fix what failed and run this again, or",
-              "git checkout the bumped files to abandon the release."])
+    run_gate(target, ["Nothing was published by this run. Commit a fix for what failed and run this again, or git",
+                      "checkout the bumped files, or revert the bump if it is committed, to abandon the release."])
 
     // What the conversations say as this release ships them, with the version they ship as. Only
     // once the gate has passed: the gate is what holds the corpus to the copy the last release
@@ -407,7 +724,7 @@ if not committed:
     else:
         write_file(LUA_REFERENCE, lua_docs[lua_start:].trim() + "\n")
 
-    message = "chore: {target}\n\nWhat somebody updating has to know is in\n{notes}, which the release\nworkflow puts above the install lines.\n"
+    message = bumped_in_head ? "chore: bring the shipped copies up to {target}\n" : "chore: {target}\n\nWhat somebody updating has to know is in\n{notes}, which the GitHub\nrelease puts above the install lines.\n"
     for schema in SCHEMAS:
         file = schema["baseline"]
         name = schema["name"]
@@ -418,34 +735,29 @@ if not committed:
         shipped = schema["shipped"]
         if quiet $`git status --porcelain -- {shipped}`.stdout.trim() != "":
             message += "\nThe {schema["name"]}'s recorded conversations are kept in {shipped}\nas {target} ships them, with its schema, and stand while that version\nis served.\n"
-    message += "\nThe cask names {target} and still carries {latest}'s checksum, marked\nas such, until the notarized build gives its own.\n"
+    if not bumped_in_head:
+        message += "\nThe cask names {target} and still carries {latest}'s checksum, marked\nas such, until the notarized build gives its own.\n"
     message_file = quiet $`mktemp`.stdout.trim()
     write_file(message_file, message)
-    baselines = [schema["baseline"] for schema in SCHEMAS] + [file["shipped"] for file in API_BASELINE_FILES]
-    shipped = [schema["shipped"] for schema in SHIPPED] + [LUA_REFERENCE]
-    $`git add Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
-    $`git commit -q -F {message_file} -- Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
+    $`git add {RELEASE_FILES} {notes}`
+    if not quiet $`git diff --cached --quiet HEAD -- {RELEASE_FILES} {notes}`.ok:
+        $`git commit -q -F {message_file} -- {RELEASE_FILES} {notes}`
+    write_progress(target, "gated", head_commit())
 
-step("publish v{target}")
-require_private_repo()
+if not published:
+    step("build and notarize {target}")
+    built, sha = build_app(target, identity, profile)
 
-tag_pushed = quiet $`git ls-remote --tags origin refs/tags/v{target}`.stdout.trim() != ""
-if not tag_pushed:
-    if quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok:
-        sha = quiet $`git rev-list -n 1 v{target}`.stdout.trim()
-    else:
-        if quiet $`git rev-list --count origin/main..HEAD`.stdout.trim() != "0":
-            push_main()
-        sha = wait_for_runs(ci_candidates(), "", "CI")
-        $`git tag v{target} {sha}`
-    $`git push -q origin v{target}`
-sha = quiet $`git rev-list -n 1 v{target}`.stdout.trim()
-wait_for_runs([sha], "release.yml", "The release build")
+    step("publish v{target}")
+    require_private_repo()
+    commit = commit_to_publish(target, built, tagged)
+    if tag_on_origin(target) == "":
+        push_release(target, commit)
+    publish_release(target, commit, sha)
 
 step("verify and update the local cask for v{target}")
 dir = quiet $`mktemp -d`.stdout.trim()
-artifact_sha = verify_artifact(target, dir)
-if cask_marker_line() != "":
-    point_cask_at(target, artifact_sha)
+artifact_sha = verify_artifact(target, dir, ["The release stays published; do not update the local cask."])
+point_cask_at(target, artifact_sha)
 
 print(green("\nZeno {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))

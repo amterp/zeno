@@ -1,0 +1,20 @@
+id = "checks-and-releases-run-locally"
+question = "Where do Zeno's checks and releases run?"
+tags = ["release", "gate"]
+paths = ["release", "dev", ".github/workflows/gate.yml"]
+
+[[revisions]]
+id = "tib15y6j"
+date = 2026-12-22
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "On a contributor's own Mac. `./release` gates, builds, signs, notarizes and publishes from there, and GitHub only hosts the tag and the release. No push or release waits for a GitHub Actions run."
+why = "Hosted CI for a private repository costs money the owner will not spend. The Mac that cuts a release already holds the signing certificate and the notary credentials, and runs the same `./dev`."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-21
+  quote = "I do not and never will intend to pay for GitHub CI. I'd prefer we just do it locally."
+  note = "On the release script waiting for GitHub Actions to pass main and to build, notarize and publish the app."
