@@ -14,7 +14,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -56,14 +56,12 @@ pub(crate) fn is_alone() -> bool {
 /// copied from the person's names theirs, and following one would hand it this config's SSH
 /// machines in place of its own.
 pub(crate) fn keep_own_daemons(daemons: &mut Vec<Daemon>, home: Option<&Path>) {
-    // Resolved, since `/tmp` is a link on a Mac. A directory not made yet stays as it is spelled.
-    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     daemons.retain(|daemon| {
         let own = match &daemon.endpoint {
             Endpoint::Local { socket_path: None } => true,
             Endpoint::Local { socket_path: Some(socket) } => {
-                let directory = Path::new(socket).parent().map(real);
-                let inside = home.zip(directory).map(|(home, at)| at.starts_with(real(home)));
+                let directory = Path::new(socket).parent().map(resolved);
+                let inside = home.zip(directory).map(|(home, at)| at.starts_with(resolved(home)));
                 inside.unwrap_or(false)
             }
             Endpoint::Ssh { .. } => false,
@@ -80,6 +78,25 @@ pub(crate) fn keep_own_daemons(daemons: &mut Vec<Daemon>, home: Option<&Path>) {
         }
         own
     });
+}
+
+/// A path with its links followed as far as it exists, since `/tmp` is one on a Mac. What is not
+/// made yet is added as spelled, with each `..` in it taken as the directory above.
+fn resolved(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    let (Some(above), Some(last)) = (path.parent(), path.components().next_back()) else {
+        return path.to_path_buf();
+    };
+    let mut at = resolved(above);
+    match last {
+        Component::ParentDir => {
+            at.pop();
+        }
+        last => at.push(last),
+    }
+    at
 }
 
 /// How long one exchange with the app holding the lock may take.
@@ -783,6 +800,9 @@ mod tests {
     fn a_headless_zeno_keeps_only_the_daemons_under_its_own_home() {
         let home = home();
         std::fs::create_dir_all(home.join("daemon")).expect("a daemon directory");
+        // Spelled another way, as `/tmp` is on a Mac.
+        let linked = home.with_extension("linked");
+        std::os::unix::fs::symlink(&home, &linked).expect("a link to the home");
         let local = |id: &str, socket: Option<PathBuf>| Daemon {
             id: id.into(),
             endpoint: Endpoint::Local {
@@ -792,7 +812,9 @@ mod tests {
         let mut daemons = vec![
             local("default", None),
             local("own", Some(home.join("daemon/second.sock"))),
+            local("not made yet", Some(linked.join("later/deeper/third.sock"))),
             local("around", Some(home.join("daemon/../../theirs.sock"))),
+            local("around one not made yet", Some(home.join("later/../../theirs.sock"))),
             local("theirs", Some(PathBuf::from("/tmp/zeno-theirs/daemon/release.sock"))),
             Daemon {
                 id: "devenv".into(),
@@ -807,6 +829,7 @@ mod tests {
         keep_own_daemons(&mut daemons, Some(&home));
 
         let kept: Vec<_> = daemons.iter().map(|daemon| daemon.id.as_str()).collect();
-        assert_eq!(kept, ["default", "own"]);
+        std::fs::remove_file(&linked).expect("the link goes");
+        assert_eq!(kept, ["default", "own", "not made yet"]);
     }
 }
