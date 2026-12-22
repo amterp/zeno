@@ -193,8 +193,24 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
     show(window, &ready);
     assert_ok(&press(window, &ready, replay, "replay"));
     wait_for_demo_state_after(&agent, program_status::State::Working, before_replay);
-    advance(window, "5/10  Watch agents at a glance", "continue");
-    advance(window, "6/10  Helpers and agent messaging", "continue");
+    let replayed = until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "5/10  Watch agents at a glance" && card.generation != replay.generation
+        })
+    });
+    press_shown(window, &replayed, "5/10  Watch agents at a glance", "continue");
+    // The tour draws this card again at each stage of the helper's work, and a press on a card
+    // that was just replaced reaches nobody, so the press waits for the last one.
+    let helped = until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "6/10  Helpers and agent messaging"
+                && card
+                    .content
+                    .as_ref()
+                    .is_some_and(|content| content.status.ends_with(", then closed."))
+        })
+    });
+    press_shown(window, &helped, "6/10  Helpers and agent messaging", "continue");
     let canvas = until_ready(window, "7/10  Interactive canvases");
     assert!(read_window(window).places.iter().any(|place| place.pane_id == extra.pane_id));
     (agent, canvas)
@@ -780,8 +796,12 @@ fn until_ready(window: &str, wanted: &str) -> OverlaysChanged {
 
 fn advance(window: &str, step: &str, button: &str) {
     let changed = until_cards(window, |cards| has(cards, step));
-    show(window, &changed);
-    assert_ok(&press(window, &changed, card(&changed, step), button));
+    press_shown(window, &changed, step, button);
+}
+
+fn press_shown(window: &str, changed: &OverlaysChanged, step: &str, button: &str) {
+    show(window, changed);
+    assert_ok(&press(window, changed, card(changed, step), button));
 }
 
 fn title(card: &OverlayCardView) -> &str {
