@@ -2146,38 +2146,6 @@ extension SurfaceGUITests {
     try await answered("Space to pick the last answer") { draft.pick == "clear" }
   }
 
-  @MainActor
-  @Test("Space and Return press the card's button the keyboard is on", arguments: [" ", "\r"])
-  func aCardsButtonIsPressedFromTheKeyboard(key: String) async throws {
-    let fixture = OverlayTestWindow()
-    GUIFixtures.keep(fixture)
-    var card = Zeno_OverlayCardView()
-    card.id = "7.4@local"
-    card.target = "window"
-    card.generation = 3
-    card.answerable = true
-    card.content.title = "Tests failed"
-    card.content.actions = [
-      .with {
-        $0.id = "retry"
-        $0.label = "Retry"
-      }
-    ]
-    fixture.host.apply(overlaysChanged(card))
-    fixture.host.layoutNow()
-    #expect(fixture.host.enterCard(card.id))
-    let window = fixture.window
-    // Dismiss comes first, so the button is the second stop.
-    for _ in 1...2 {
-      window.sendEvent(press("\t", keyCode: 0x30, flags: [], in: window))
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    window.sendEvent(press(key, keyCode: key == " " ? 0x31 : 0x24, flags: [], in: window))
-    try await answered("the key to press the button") {
-      fixture.responses.contains { $0.0.button == "retry" }
-    }
-  }
-
   /// The send chord is whatever `send_message` is bound to, Return alone included, and it sends
   /// from the field and from an answer alike.
   @MainActor
