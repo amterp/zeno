@@ -1414,7 +1414,9 @@ fn every_window_comes_back(check: &str, ending: fn(Running) -> Vec<Value>, expec
 /// Launches the app a second time in this check's home, as `open -n` would, and waits for it to
 /// exit: a launch that is not the app has nothing to stay for.
 fn launch_again(scratch: &Scratch, arguments: &[&str]) -> std::process::Output {
-    let mut command = Command::new(built_app());
+    let app = built_app();
+    expect_on_the_internal_disk(&app);
+    let mut command = Command::new(app);
     command.args(arguments).env_clear();
     for inherited in ["PATH", "USER", "LOGNAME", "SHELL", "TMPDIR"] {
         if let Some(value) = std::env::var_os(inherited) {
@@ -1471,7 +1473,7 @@ fn root() -> PathBuf {
     root
 }
 
-/// The app SwiftPM builds, which is what every check but one launches.
+/// The app SwiftPM builds, which is what every check without a bundle launches.
 fn built_app() -> PathBuf {
     handed("ZENO_CONTRACT_APP", "the app SwiftPM builds")
 }
@@ -1480,6 +1482,18 @@ fn built_app() -> PathBuf {
 /// the daemon moves into a helper bundle in Contents/Library.
 fn bundled_app() -> PathBuf {
     handed("ZENO_CONTRACT_BUNDLE", "the app inside the assembled bundle")
+}
+
+/// Fails unless `app` is under this run's own directory. An app launched from a build directory on
+/// an external drive makes macOS ask the person at this Mac, and hangs until they answer.
+fn expect_on_the_internal_disk(app: &Path) {
+    assert!(
+        app.starts_with(root()),
+        "{} is outside {}, so launching it could raise a permission prompt.\n  Fix: launch a copy, \
+         as `./dev --contract` and `copy_of_the_bundle` make.",
+        app.display(),
+        root().display()
+    );
 }
 
 fn handed(variable: &str, what: &str) -> PathBuf {
@@ -1648,6 +1662,7 @@ impl Running {
         environment: &[(&str, &str)],
         arguments: &[&str],
     ) -> Running {
+        expect_on_the_internal_disk(app);
         let log = scratch.log();
         let _ = std::fs::remove_file(&log);
         let stderr = std::fs::File::create(scratch.root.join("stderr.log"))

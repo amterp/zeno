@@ -422,7 +422,8 @@ Zeno's principles, adapted to that evidence:
   prints a reminder when it recognizes a changed path in those areas. Also run the contract tier
   when you change the bundle recipe in `dev`, where the path alone can't tell which step changed.
   This tier launches the app against a real daemon and runs `SurfaceGUITests` with real libghostty
-  surfaces.
+  surfaces. It launches copies under `/tmp`, because macOS asks the person at the Mac before an app
+  may read an external drive, where `zeno.cache` can put the build directory.
 
   **An unformatted commit is refused when it is made.** Two gates in the 0.31.0 build failed at their style step, and
   each cost a whole gate's wait. So `./dev` installs a pre-commit hook, `tools/pre-commit`, which formats what is
