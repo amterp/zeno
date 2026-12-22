@@ -348,7 +348,11 @@ fn closing_a_canvas_waits_for_its_admitted_write() {
     resume_write(&daemon);
     assert_eq!(revision(&answer(&mut writer, id)), 2);
     assert_eq!(answer(&mut close, closing).outcome(), Outcome::Done);
-    let updated = observer.next_event();
+    let mut updated = observer.next_event();
+    // The built-in plugins publish their actions once they have loaded, whenever that is.
+    while matches!(updated.event, Some(Event::PluginActionsChanged(_))) {
+        updated = observer.next_event();
+    }
     assert!(matches!(updated.event, Some(Event::PaneChanged(_))), "{updated:?}");
     assert!(snapshot(&mut daemon.connect()).panes.is_empty());
 }

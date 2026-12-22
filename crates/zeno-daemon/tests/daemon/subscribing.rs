@@ -117,7 +117,10 @@ fn settings_are_announced_when_they_change_and_not_otherwise() {
     let set_scrollback =
         |bytes| session(session_request::Request::SetScrollback(proto::SetScrollback { bytes }));
     let asked = expect(&mut control, set_scrollback(Some(1_000_000)), proto::Outcome::Done);
-    assert_eq!(names(&asked.events), ["settings_changed"]);
+    // The built-in plugins publish their actions once they have loaded, whenever that is.
+    let mut announced = names(&asked.events);
+    announced.retain(|name| name != "plugin_actions_changed");
+    assert_eq!(announced, ["settings_changed"]);
     expect(&mut control, set_scrollback(Some(1_000_000)), proto::Outcome::AlreadySo);
 
     let palette = proto::Palette {
