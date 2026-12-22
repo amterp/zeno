@@ -152,7 +152,7 @@ local function teardown(s, to)
   end
   if s.agent_live and (to < 5 or to > 10) then
     cue(to == FINISH and "stop" or "reset")
-    s.agent_live = nil
+    s.agent, s.agent_live = nil, nil
   end
 end
 

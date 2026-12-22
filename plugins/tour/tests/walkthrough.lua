@@ -164,6 +164,29 @@ t.case("Step 5 opens a tiled demo when the only practice pane is floating", func
   assert(not markdown():find("is running", 1, true), markdown())
 end)
 
+t.case("a tour paused beside its demo agent resumes on a pane that is still open", function()
+  local otter, _, tab = start_practice_window()
+  t.overlay_action("guide", "begin")
+  local maple = agent_started(through_act_one(otter))
+  t.eq(t.overlays()[1].spec.at.pane, maple.id)
+
+  -- Pausing stops the demo agent, whose pane closes with it.
+  t.overlay_action("guide", "pause")
+  t.close(maple)
+
+  t.eq(t.run_action("resume", {}, { interactive = true }).waits, true)
+  t.finish(t.expect_intent { intent = "window.focus", window = "window-2" }, "done")
+  t.eq(t.resumed().exit, 0)
+  t.eq(card().title, "5/10  Watch agents at a glance")
+  t.eq(t.overlays()[1].spec.at.pane, otter.id)
+
+  local made = t.expect_intent { intent = "new" }
+  t.eq(made.placement, { tab = tab })
+  local rowan = t.pane { callsign = "rowan" }
+  t.finish(made, "done", { pane = rowan.id, callsign = "rowan" })
+  t.eq(t.overlays()[1].spec.at.pane, rowan.id)
+end)
+
 t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", function()
   local otter = start_practice_window()
   t.overlay_action("guide", "begin")
