@@ -6,6 +6,14 @@
     "testing"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Lky9gH5K",
+      "body": "Failed the same way once more on 2026-12-22 in `./dev --changed` at a load of 17.6: three arrows, still three after 60 s, then passed twice alone.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797924558801
+    }
+  ],
   "created_at_millis": 1797917590258,
   "creator": "Alexander Terp",
   "description": "Failed once in a full gate at a load of 20 (2026-12-21) and passed on its second try. The pane showed three arrows for one notch, the count at a `scroll_multiplier` of 1, though the test sets 2. The test waits for the program to be ready and not for the setting to have reached whatever turns the notch into arrows, so a slow machine may send the notch first. Not confirmed.\n\nTest: crates/zeno-seam/tests/seam/surface_input.rs. Done when it is known whether a person could see it after changing the setting, and the test no longer depends on timing.",
@@ -14,7 +22,7 @@
   "provenance": "agent-approved",
   "title": "Flaky: a_wheel_over_a_full_screen_program_reaches_it_as_arrows gets three arrows, not six",
   "type": "bug",
-  "updated_at_millis": 1797917590258,
+  "updated_at_millis": 1797924558801,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797917590258}
   ]
