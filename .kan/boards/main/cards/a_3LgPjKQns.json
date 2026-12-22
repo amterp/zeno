@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "the-needs-you-strip-shows",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797913702687,
+  "creator": "Alexander Terp",
+  "description": "A message whose first line holds Markdown, such as `Which **side**?`, shows the asterisks in the Needs you strip and drawn text in the banner and the conversation. Done when the strip shows plain text. Seen in Zeno QA on 2026-12-21.",
+  "id": "a_3LgPjKQns",
+  "position": "b7W",
+  "provenance": "agent-approved",
+  "title": "The Needs you strip shows a message's Markdown marks",
+  "type": "bug",
+  "updated_at_millis": 1797913702687,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797913702687}
+  ]
+}
