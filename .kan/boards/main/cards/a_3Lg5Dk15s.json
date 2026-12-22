@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-click-on-a-card-as",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797912914143,
+  "creator": "Alexander Terp",
+  "description": "A plugin replaces a card when its status changes. A button pressed in the moment before the app has the new version is answered OK by the app and refused by the daemon, and the app drops the refusal. The person has to press again and is not told. Refusing is right, since the new card may ask something else. For a button that is the same on both, a person would expect the press to count.\n\nFound on 2026-12-21 behind a flaky tour test; crates/zeno-seam/src/session/daemon_overlays.rs:62-75.",
+  "id": "a_3Lg5Dk15s",
+  "position": "b7Q",
+  "provenance": "agent-approved",
+  "title": "A click on a card as it is replaced is lost, and nothing says so",
+  "type": "bug",
+  "updated_at_millis": 1797912914143,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797912914143}
+  ]
+}
