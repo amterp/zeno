@@ -1852,10 +1852,20 @@ public final class SidebarView: NSView {
     scroll.frame = CGRect(
       x: 0, y: height + below, width: bounds.width,
       height: max(0, bounds.height - height - below - windowHeaderHeightPoints))
+    revealKeyboard()
   }
 
   /// Where the list of agents is, beside the strip and the problems.
   var listFrame: CGRect { scroll.frame }
+
+  func isRowInSight(for pane: PaneKey) -> Bool {
+    guard let row = rows.firstIndex(where: { $0.isPane && $0.pane == pane }) else { return false }
+    return table.visibleRect.contains(table.rect(ofRow: row))
+  }
+
+  func scrollToEnd() {
+    table.scrollRowToVisible(rows.count - 1)
+  }
 
   /// How wide the scroll view lets the list's rows be.
   var rowSpace: CGFloat { scroll.contentSize.width }
@@ -1914,6 +1924,7 @@ public final class SidebarView: NSView {
   /// Instantly rather than animated: a note animates by default, and a row growing under
   /// somebody reading the list is the movement the two heights exist to avoid.
   public func apply(roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey? = nil) {
+    if keyboard != inputs?.keyboard { unrevealed = keyboard }
     inputs = (roster, agents, keyboard)
     redraw()
   }
@@ -1924,6 +1935,19 @@ public final class SidebarView: NSView {
     guard pageTitles[pane] != pageTitle else { return }
     pageTitles[pane] = pageTitle
     redraw()
+  }
+
+  /// The pane the keyboard has moved to, until the list has scrolled to its row. A new pane has
+  /// the keyboard before it has a row. Only a move scrolls the list, so that somebody who scrolled
+  /// it elsewhere is left there while states change.
+  private var unrevealed: PaneKey?
+
+  private func revealKeyboard() {
+    guard unrevealed != nil, unrevealed == inputs?.keyboard,
+      let row = rows.firstIndex(where: \.hasKeyboard)
+    else { return }
+    unrevealed = nil
+    table.scrollRowToVisible(row)
   }
 
   private var pageTitles: [PaneKey: String] = [:]

@@ -1902,6 +1902,35 @@ struct SidebarTests {
     #expect(row?.shownStateLine == nil)
   }
 
+  @Test("the list scrolls to the pane the keyboard moves to, and only then")
+  @MainActor func theListFollowsTheKeyboard() {
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 300))
+    let panes = (1...20).map { pane("local", "w1:p\($0)", place: $0) }
+    func apply(_ count: Int, keyboard: Int, state: String = "idle") {
+      let shown = Array(panes.prefix(count))
+      let agents = Dictionary(
+        uniqueKeysWithValues: shown.map { ($0.key, agent(state, since: 90, now: now)) })
+      sidebar.apply(roster: roster(shown), agents: agents, keyboard: panes[keyboard - 1].key)
+      sidebar.layoutSubtreeIfNeeded()
+    }
+    func isInSight(_ number: Int) -> Bool {
+      sidebar.isRowInSight(for: panes[number - 1].key)
+    }
+    apply(19, keyboard: 1)
+    #expect(isInSight(1))
+    #expect(!isInSight(19))
+
+    apply(19, keyboard: 20)
+    apply(20, keyboard: 20)
+    #expect(isInSight(20), "a new pane has the keyboard before the list has its row")
+
+    apply(20, keyboard: 1)
+    #expect(isInSight(1))
+    sidebar.scrollToEnd()
+    apply(20, keyboard: 1, state: "working")
+    #expect(!isInSight(1), "a state changing scrolled the list back")
+  }
+
   @Test("a canvas entry has no agent state, open or in a folded tab")
   @MainActor func aCanvasHasNoState() {
     let key = PaneKey(daemon: "local", pane: "p1")
