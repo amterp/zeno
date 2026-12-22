@@ -321,9 +321,9 @@ files directly beside it, which it can `require` by name, and the `tests/*.lua` 
 else in the directory is read, so `zeno plugin test ~/.zeno` reads none of the plugins or
 packages kept there.
 
-Zeno serves plugin API `0.4`, and still loads a plugin written for `0.3`, which 0.4 only adds
-to. A plugin that declares an older or newer version reports `needs_api`: 0.3 renamed a helper's
-`maker` to its `parent`, which a plugin written for 0.2 would read as absent. Lua reads the running version as the string `zeno.api_version`.
+The Lua API reference below opens with the plugin API version this Zeno serves and the oldest one it
+still loads. A plugin that declares a version outside that range reports `needs_api`. Lua reads the
+running version as the string `zeno.api_version`.
 
 ## `zeno plugin check`
 
