@@ -427,7 +427,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
     }
 
+    if Headless.isOn { configuration.mediaTypesRequiringUserActionForPlayback = .all }
     let webView = CanvasWebView(frame: view.bounds, configuration: configuration)
+    // Its sound would reach the person, whatever a click in the page started.
+    if Headless.isOn { webView.setAllMediaPlaybackSuspended(true) }
     webView.autoresizingMask = [.width, .height]
     webView.allowsLinkPreview = false
     webView.navigationDelegate = self

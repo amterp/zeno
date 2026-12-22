@@ -220,7 +220,7 @@ extension NSWindow {
   ) { screenStandIn.begin(sheet, on: self, ended: completionHandler) }
   @objc fileprivate func headlessBeginCriticalSheet(
     _ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)?
-  ) { screenStandIn.begin(sheet, on: self, ended: completionHandler) }
+  ) { screenStandIn.begin(sheet, on: self, isCritical: true, ended: completionHandler) }
   @objc fileprivate func headlessEndSheet(_ sheet: NSWindow) {
     screenStandIn.end(sheet, returning: .stop)
   }

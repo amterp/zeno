@@ -40,10 +40,6 @@ pub const APP_PATH: &str = "ZENO_APP";
 /// through Launch Services, which hands over launchd's.
 pub const FRESH: &str = "--fresh";
 
-/// What a home a headless Zeno uses holds, written by the shell (`Headless.marker`). The app this
-/// would start shows its windows.
-const HEADLESS_MARK: &str = "state/headless";
-
 /// A window that opened: its name, and the socket of the app it is in.
 ///
 /// The name is what says which window; the socket reaches the app, whichever of its windows is
@@ -346,8 +342,9 @@ fn launch(
     fresh: bool,
     name: Option<&str>,
 ) -> Result<String, Trouble> {
+    // The app this would start shows its windows.
     if let Some(home) = environment::zeno_home(environment)
-        && Path::new(&home).join(HEADLESS_MARK).exists()
+        && Path::new(&home).join(environment::HEADLESS_MARK).exists()
     {
         return Err(Trouble::Refused(format!(
             "{home} belongs to a headless Zeno, which is not running, so no window was opened. \

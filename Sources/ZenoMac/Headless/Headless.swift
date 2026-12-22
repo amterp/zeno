@@ -25,7 +25,9 @@ public enum Headless {
 
   /// Makes this process headless, or says why it may not be. Before `NSApplication.shared` is
   /// first asked for, because the application object is made once and for good.
-  @MainActor public static func begin(home: URL?) -> String? {
+  @MainActor public static func begin(home named: String?) -> String? {
+    // By the rule the rest of the launch goes by, so that what is checked here is what is used.
+    let home = zenoHome(environment: ["ZENO_HOME": named ?? ""])
     if let refusal = refusal(home: home, personal: personalHomes()) { return refusal }
     guard let home else { return nil }
     do {

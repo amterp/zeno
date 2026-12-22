@@ -42,6 +42,15 @@ struct HeadlessHomeTests {
     #expect(refusal(nil)?.contains("ZENO_HOME") == true)
   }
 
+  @Test("a home set to nothing is refused, rather than read as this directory")
+  @MainActor
+  func anEmptyHome() {
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    #expect(Headless.begin(home: "")?.contains("ZENO_HOME") == true)
+    #expect(Headless.begin(home: nil)?.contains("ZENO_HOME") == true)
+    #expect(!Headless.isOn)
+  }
+
   @Test("the everyday home is refused however it is spelled, and so is one inside or around it")
   func theEverydayHome() throws {
     defer { try? FileManager.default.removeItem(at: scratch) }
@@ -87,7 +96,11 @@ struct HeadlessScreenTests {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func becomeKey() { told.append("key") }
-    override func resignKey() { told.append("not key") }
+    var onResignKey: (() -> Void)?
+    override func resignKey() {
+      told.append("not key")
+      onResignKey?()
+    }
     override func becomeMain() { told.append("main") }
     override func resignMain() { told.append("not main") }
   }
@@ -137,6 +150,33 @@ struct HeadlessScreenTests {
     #expect(screen.key === host && screen.sheets.isEmpty && !screen.shows(sheet))
     screen.end(sheet, returning: .OK)
     #expect(answered == [.OK], "a sheet that had ended answered again")
+  }
+
+  // The omni bar closes as it loses the keyboard, and hands it back to the window it was over.
+  @Test("a window asked for keeps the keyboard when the one losing it gives it elsewhere")
+  func aPanelThatGivesTheKeyboardBack() {
+    let (host, panel, other) = (window(), window(), window())
+    for each in [host, panel, other] { screen.front(each) }
+    screen.makeKey(panel)
+    panel.onResignKey = { [screen] in screen.makeKey(host) }
+    screen.makeKey(other)
+    #expect(screen.key === other && screen.main === other)
+    #expect(host.told.last == "not main" || host.told.last == "not key")
+    #expect(other.told.contains("key") && other.told.last == "main")
+  }
+
+  @Test("a second sheet waits for the first to be answered")
+  func aSecondSheet() {
+    let (host, first, second) = (window(), window(), window())
+    screen.front(host)
+    var answered: [String] = []
+    screen.begin(first, on: host) { _ in answered.append("first") }
+    screen.begin(second, on: host) { _ in answered.append("second") }
+    #expect(screen.sheet(on: host) === first && !screen.shows(second))
+    screen.end(first, returning: .OK)
+    #expect(screen.sheet(on: host) === second && screen.key === second)
+    screen.end(second, returning: .OK)
+    #expect(answered == ["first", "second"] && screen.key === host)
   }
 
   @Test("a child window follows its parent to the front and off the screen")

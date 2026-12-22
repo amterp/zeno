@@ -26,6 +26,8 @@ final class HeadlessScreen {
   private(set) var key: NSWindow?
   private(set) var main: NSWindow?
   private(set) var sheets: [Sheet] = []
+  /// Sheets asked for over a window that already had one, which AppKit shows in turn.
+  private var waitingSheets: [Sheet] = []
   private var children: [(parent: NSWindow, child: NSWindow)] = []
   var menu: OpenMenu?
 
@@ -78,19 +80,28 @@ final class HeadlessScreen {
     if let sheet = sheet(on: window) { return makeKey(sheet) }
     guard window.canBecomeKey, shows(window) else { return }
     if key !== window {
-      let before = key
-      key = window
-      before?.resignKey()
-      // Losing the keyboard closes some panels, and closing one can move the keyboard again.
-      guard key === window else { return }
-      window.becomeKey()
+      loseKey()
+      // Some panels close as they lose the keyboard and hand it to the window they were over.
+      // The window asked for still gets it.
+      if key !== window {
+        loseKey()
+        guard shows(window) else { return }
+        key = window
+        window.becomeKey()
+      }
     }
-    if window.canBecomeMain, main !== window {
+    if key === window, window.canBecomeMain, main !== window {
       let before = main
       main = window
       before?.resignMain()
       if main === window { window.becomeMain() }
     }
+  }
+
+  private func loseKey() {
+    let before = key
+    key = nil
+    before?.resignKey()
   }
 
   // MARK: Children and sheets
@@ -122,9 +133,13 @@ final class HeadlessScreen {
   }
 
   func begin(
-    _ sheet: NSWindow, on host: NSWindow,
+    _ sheet: NSWindow, on host: NSWindow, isCritical: Bool = false,
     ended: ((NSApplication.ModalResponse) -> Void)?
   ) {
+    if !isCritical, self.sheet(on: host) != nil {
+      waitingSheets.append(Sheet(host: host, sheet: sheet, ended: ended))
+      return
+    }
     sheet.layoutIfNeeded()
     let area = host.convertToScreen(host.contentLayoutRect)
     sheet.setFrameOrigin(
@@ -135,10 +150,21 @@ final class HeadlessScreen {
   }
 
   func end(_ sheet: NSWindow, returning code: NSApplication.ModalResponse) {
+    if let at = waitingSheets.firstIndex(where: { $0.sheet === sheet }) {
+      waitingSheets.remove(at: at).ended?(code)
+      return
+    }
     guard let at = sheets.firstIndex(where: { $0.sheet === sheet }) else { return }
     let ending = sheets.remove(at: at)
     out(sheet)
     makeKey(ending.host)
+    // Before the answer is given, which can ask for another sheet: that one waits its turn.
+    if self.sheet(on: ending.host) == nil,
+      let next = waitingSheets.firstIndex(where: { $0.host === ending.host })
+    {
+      let waited = waitingSheets.remove(at: next)
+      begin(waited.sheet, on: waited.host, ended: waited.ended)
+    }
     ending.ended?(code)
   }
 

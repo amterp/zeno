@@ -308,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // The environment wins where this process already has one, which is somebody who set it up
 // deliberately: a test, or a Zeno launched by hand.
 let launched = Array(CommandLine.arguments.dropFirst())
-if ProcessInfo.processInfo.environment["ZENO_HOME"] == nil,
+if (ProcessInfo.processInfo.environment["ZENO_HOME"] ?? "").isEmpty,
   let home = launchHome(arguments: launched)
 {
   setenv("ZENO_HOME", home, 1)
@@ -321,10 +321,8 @@ var retiredAtLaunch = Retiring.Outcome()
 let headless = launched.contains(Headless.flag)
 let refusal =
   headless
-  ? Headless.begin(
-    home: ProcessInfo.processInfo.environment["ZENO_HOME"].map {
-      URL(fileURLWithPath: $0, isDirectory: true)
-    }) : Headless.refusalToShow(home: zenoHome())
+  ? Headless.begin(home: ProcessInfo.processInfo.environment["ZENO_HOME"])
+  : Headless.refusalToShow(home: zenoHome())
 if let refusal {
   FileHandle.standardError.write(Data("zeno: \(refusal)\n".utf8))
   exit(1)

@@ -5573,6 +5573,9 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                     return None;
                 }
             }
+            if crate::app_lock::is_alone() {
+                crate::app_lock::keep_own_daemons(&mut config.daemons, zeno_home.as_deref());
+            }
             for given_up in &config.given_up {
                 let taken_by = match given_up.taken_by {
                     config::TakenBy::Text => "[text]",

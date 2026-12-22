@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 use zeno_core::composition::holding::{from_toml, to_toml};
+use zeno_core::composition::{Daemon, Endpoint};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto::install::INSTALL;
@@ -42,6 +43,43 @@ impl Drop for Lock {
         // SAFETY: the descriptor is open until `self.0` is dropped, which is after this.
         unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
     }
+}
+
+/// Whether this process claimed its home `alone`, as a headless Zeno does.
+static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn is_alone() -> bool {
+    ALONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Leaves out every daemon but those under this Zeno's own home, for a headless Zeno. A config
+/// copied from the person's names theirs, and following one would hand it this config's SSH
+/// machines in place of its own.
+pub(crate) fn keep_own_daemons(daemons: &mut Vec<Daemon>, home: Option<&Path>) {
+    // Resolved, since `/tmp` is a link on a Mac. A directory not made yet stays as it is spelled.
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    daemons.retain(|daemon| {
+        let own = match &daemon.endpoint {
+            Endpoint::Local { socket_path: None } => true,
+            Endpoint::Local { socket_path: Some(socket) } => {
+                let directory = Path::new(socket).parent().map(real);
+                let inside = home.zip(directory).map(|(home, at)| at.starts_with(real(home)));
+                inside.unwrap_or(false)
+            }
+            Endpoint::Ssh { .. } => false,
+        };
+        if !own {
+            log::info(
+                "headless.swallowed",
+                fields! {
+                    "what" => "daemon",
+                    "daemon" => daemon.id.to_string(),
+                    "would" => "follow a daemon outside this headless Zeno's home",
+                },
+            );
+        }
+        own
+    });
 }
 
 /// How long one exchange with the app holding the lock may take.
@@ -76,7 +114,11 @@ pub(crate) fn claim(
         return Ok(Claim::Claimed { state: None });
     }
     let home = Path::new(home);
-    match lock(home, INSTALL, socket) {
+    let locked = lock(home, INSTALL, socket);
+    if alone && !matches!(locked, Ok(None)) {
+        ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    match locked {
         Ok(Some(lock)) => Ok(claimed(home, lock)),
         Ok(None) if alone => Err(format!(
             "another Zeno is running in {}, so this one did not start. Quit it, or give this one \
@@ -735,5 +777,36 @@ mod tests {
         let own = home.join("state/release/windows");
         assert_eq!(std::fs::read_to_string(own.join("window-1.toml")).ok().as_deref(), Some("one"));
         assert!(!old.join("window-1.held").exists(), "the stale claim was left behind");
+    }
+
+    #[test]
+    fn a_headless_zeno_keeps_only_the_daemons_under_its_own_home() {
+        let home = home();
+        std::fs::create_dir_all(home.join("daemon")).expect("a daemon directory");
+        let local = |id: &str, socket: Option<PathBuf>| Daemon {
+            id: id.into(),
+            endpoint: Endpoint::Local {
+                socket_path: socket.map(|path| path.to_string_lossy().into_owned()),
+            },
+        };
+        let mut daemons = vec![
+            local("default", None),
+            local("own", Some(home.join("daemon/second.sock"))),
+            local("around", Some(home.join("daemon/../../theirs.sock"))),
+            local("theirs", Some(PathBuf::from("/tmp/zeno-theirs/daemon/release.sock"))),
+            Daemon {
+                id: "devenv".into(),
+                endpoint: Endpoint::Ssh {
+                    host: "devenv".into(),
+                    options: Vec::new(),
+                    socket_path: None,
+                },
+            },
+        ];
+
+        keep_own_daemons(&mut daemons, Some(&home));
+
+        let kept: Vec<_> = daemons.iter().map(|daemon| daemon.id.as_str()).collect();
+        assert_eq!(kept, ["default", "own"]);
     }
 }

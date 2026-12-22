@@ -1744,7 +1744,8 @@ message ClaimApp {
 
   // Refuses the claim when another process is the app, rather than handing it what this launch
   // was asked. A headless launch sets it: the app running may show its windows, and being asked
-  // for one would bring it in front of the person.
+  // for one would bring it in front of the person. Also leaves out every configured daemon that is
+  // not under this home, which could be another Zeno's.
   bool alone = 4;
 }
 

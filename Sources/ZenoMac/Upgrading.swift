@@ -11,9 +11,15 @@ public enum Upgrading {
 
   static func plan(
     bundle: URL?,
+    isHeadless: Bool = false,
     isExecutable: (String) -> Bool,
     resolve: (URL) -> String = resolved
   ) -> Plan {
+    // The installer would quit and replace the Zeno the person is using, which runs from the
+    // same bundle.
+    if isHeadless {
+      return .refused("Zeno was not upgraded: this one is headless. Upgrade from one with windows.")
+    }
     guard let bundle else {
       return .refused(
         "Zeno was not upgraded: this one runs from an unknown place, which is not an app "
@@ -49,6 +55,7 @@ public enum Upgrading {
     let files = FileManager.default
     return plan(
       bundle: Bundle.main.bundleURL,
+      isHeadless: Headless.isOn,
       isExecutable: { path in
         var directory: ObjCBool = false
         return files.fileExists(atPath: path, isDirectory: &directory)

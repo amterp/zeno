@@ -30,7 +30,7 @@ enum WindowPicture {
   /// How long a terminal that has drawn nothing yet, or stopped drawing while its window was
   /// covered, has to draw a frame.
   private static let frameWait: Duration = .milliseconds(500)
-  /// How long a web page has to give its picture. A page that hangs never does.
+  /// How long a window's web pages have to give their pictures. A page that hangs never does.
   private static let pageWait: Duration = .seconds(3)
 
   static func take(of window: NSWindow) async throws -> WindowScreenshot {
@@ -213,8 +213,10 @@ enum WindowPicture {
 
   /// Each page's picture, or nil for one that gave none.
   private static func pictures(of pages: [WKWebView]) async -> [ObjectIdentifier: NSImage?] {
+    // Asked for together, so that several that hang cost one wait.
+    let asked = pages.map { page in (page, Task { await picture(of: page) }) }
     var taken: [ObjectIdentifier: NSImage?] = [:]
-    for page in pages { taken[ObjectIdentifier(page)] = await picture(of: page) }
+    for (page, picture) in asked { taken[ObjectIdentifier(page)] = await picture.value }
     return taken
   }
 

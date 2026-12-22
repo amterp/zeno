@@ -30,6 +30,14 @@ struct UpgradingTests {
         == .run("'/Applications/Zeno.app/Contents/Resources/install-release' --yes"))
   }
 
+  @Test("a headless Zeno never replaces the app it runs from")
+  func headlessIsRefused() {
+    let plan = Upgrading.plan(
+      bundle: URL(fileURLWithPath: "/Applications/Zeno.app"), isHeadless: true,
+      isExecutable: { _ in true }, resolve: \.path)
+    #expect(refusal(plan).contains("headless"))
+  }
+
   @Test("launching /Applications/Zeno.app through a symlink still upgrades it")
   func symlinkToCanonicalAppUpgrades() {
     var machine = Machine()

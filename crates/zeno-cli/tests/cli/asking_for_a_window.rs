@@ -84,6 +84,31 @@ fn no_app_is_started_in_a_headless_zeno_s_home() {
     assert!(errors.contains("--headless") && !errors.contains("no-such.app"), "{errors}");
 }
 
+/// A pane is told the socket of the app that made it and no home, and the person's own Zeno is
+/// what the default home holds.
+#[test]
+fn a_pane_a_headless_zeno_left_behind_asks_no_other_app() {
+    let headless = Scratch::new("ask-left-behind");
+    std::fs::write(headless.home().join("state/headless"), "").expect("/tmp is writable");
+    let person = Scratch::new("ask-person");
+    let theirs = person.home().join(".zeno");
+    std::fs::create_dir_all(theirs.join("state")).expect("/tmp is writable");
+    let app = App::answering(&theirs, 506, "window-1", "window-2");
+    let socket = headless.home().join("state/command-1.sock");
+    let environment = BTreeMap::from([
+        ("HOME".to_string(), person.home().to_string_lossy().into_owned()),
+        ("ZENO_SOCKET".to_string(), socket.to_string_lossy().into_owned()),
+        ("ZENO_APP".to_string(), "/tmp/zeno-cli/no-such.app".to_string()),
+    ]);
+
+    for argv in [["window", "new"], ["window", "reopen"]] {
+        let (code, _, errors) = run_in(&argv, environment.clone());
+        assert_ne!(code, 0, "{argv:?} opened a window");
+        assert!(errors.contains("--headless"), "{argv:?}: {errors}");
+    }
+    assert!(app.asked().is_empty(), "the person's Zeno was asked for a window");
+}
+
 /// A window asked for on one machine names it to the app, which is the app that follows it.
 #[test]
 fn a_window_on_a_machine_is_asked_of_the_app_following_it() {
@@ -303,6 +328,10 @@ fn run(
     mut environment: BTreeMap<String, String>,
 ) -> (i32, String, String) {
     environment.insert("ZENO_HOME".to_string(), home.to_string_lossy().into_owned());
+    run_in(argv, environment)
+}
+
+fn run_in(argv: &[&str], environment: BTreeMap<String, String>) -> (i32, String, String) {
     let argv: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
     let mut out = Vec::new();
     let mut errors = Vec::new();

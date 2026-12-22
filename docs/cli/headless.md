@@ -33,7 +33,8 @@ It exits 1 with the reason, and starts nothing, when:
 
 It ignores `ZENO_CONFIG`, `ZENO_STATE`, `ZENO_COMMANDS`, `ZENO_COMMAND_SOCKET`, `ZENO_TAB_HOLDERS`
 and `ZENO_LOG_FILE`, which could point it at another Zeno's files. Settings come from `config.toml`
-in its home.
+in its home, which may be a copy of somebody's own: each `[[daemon]]` that is an SSH machine or has
+a socket outside the home is left out, because it may be the daemon their Zeno is using.
 
 A home it has used stays headless. Zeno will not open a shown window there, and
 `zeno window new` will not start the app for one.
@@ -57,12 +58,14 @@ fields hold what would have been shown:
 | `open_url`, `open_application` | opened this address or app |
 | `activation`, `dock_attention` | come to the front, or bounced in the Dock |
 | `global_hotkey` | registered this shortcut across every app |
+| `daemon` | followed this daemon, which is outside its home |
 | `full_screen`, `minimize`, `window_drag`, `hide` | moved or hidden its window |
 | `open_panel` | asked for a file; answered as cancelled |
 | `alert`, `modal_window` | stopped everything for an answer; answered as cancelled |
 
 An alert attached to a window is not in that list. It opens over the window as a sheet, and a
-screenshot shows it. Copy and paste use a clipboard of the instance's own.
+screenshot shows it. Copy and paste use a clipboard of the instance's own. Web pages in canvases
+play no video or sound, and `zeno upgrade` is refused.
 
 Once a second it asks macOS whether any window of its own is on screen. If one ever is, it logs
 `headless.window_shown` and ends itself with exit code 70.
@@ -74,6 +77,7 @@ windows, run in a headless Zeno's pane, reaches the person's Mac as it would fro
 
 These need the window server or the person, so check them in a Zeno that is shown:
 
+- panes on an SSH machine
 - coming to the front, and the keyboard moving between Zeno and other apps
 - full screen, Spaces, and more than one display
 - files dragged from the Finder
