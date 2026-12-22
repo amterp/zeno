@@ -2054,8 +2054,9 @@ its own, as above. Never build a shell string from one. Have the function only r
 person asked for nothing.
 
 The function gets the `ctx` of a link action, with `ctx.caller == "hover"`. It can wait on
-`zeno.exec`, and `ui.pick` and `ui.input` raise. It returns a card with a `title`, `body`, `tone`,
-`status` or `shortcut`, or nil when it has nothing to add. A `$1` in that card is literal text.
+`zeno.exec`. `ui.pick`, `ui.input`, `zeno.window.screenshot` and `zeno.canvas.screenshot` raise. It
+returns a card with a `title`, `body`, `tone`, `status` or `shortcut`, or nil when it has nothing to
+add. A `$1` in that card is literal text.
 
 A table takes the same function as `load`, for a rule that also pins its card, places it, or
 chooses what shows first:

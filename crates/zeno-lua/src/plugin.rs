@@ -768,6 +768,17 @@ pub(crate) struct Suspending {
 }
 
 impl Suspending {
+    /// Refuses a verb that waits for the app without suspending the handler. Every plugin of the
+    /// daemon waits with it, which a hover nobody clicked is not worth.
+    fn refuse_in_a_hover(suspending: Option<&Suspending>, verb: &str) -> mlua::Result<()> {
+        match suspending {
+            Some(running) if running.caller == crate::runtime::Caller::Hover => {
+                Err(wrong(format!("{verb}: a link preview cannot take a screenshot")))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Why a verb cannot wait for its ending here, if it cannot.
     pub(crate) fn refuses_await(
         suspending: Option<&Suspending>,
@@ -3408,23 +3419,31 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "screenshot_canvas",
-        located(lua, move |lua, pane: String| match this.env.host().screenshot_canvas(&pane) {
-            // A picture this plugin's memory cannot hold would stop the plugin, where a reason
-            // lets it carry on.
-            Ok(shot) if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) => {
-                Ok((
-                    Value::Nil,
-                    Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
-                ))
+        located(lua, move |lua, pane: String| {
+            Suspending::refuse_in_a_hover(
+                this.state().suspending.as_ref(),
+                "zeno.canvas.screenshot",
+            )?;
+            match this.env.host().screenshot_canvas(&pane) {
+                // A picture this plugin's memory cannot hold would stop the plugin, where a reason
+                // lets it carry on.
+                Ok(shot)
+                    if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>
+                {
+                    Ok((
+                        Value::Nil,
+                        Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
+                    ))
+                }
+                Ok(shot) => {
+                    let table = lua.create_table()?;
+                    table.set("png", lua.create_string(&shot.png)?)?;
+                    table.set("width_px", shot.width_px)?;
+                    table.set("height_px", shot.height_px)?;
+                    Ok((Value::Table(table), Value::Nil))
+                }
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
             }
-            Ok(shot) => {
-                let table = lua.create_table()?;
-                table.set("png", lua.create_string(&shot.png)?)?;
-                table.set("width_px", shot.width_px)?;
-                table.set("height_px", shot.height_px)?;
-                Ok((Value::Table(table), Value::Nil))
-            }
-            Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
         })?,
     )?;
 
@@ -3432,6 +3451,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "screenshot_window",
         located(lua, move |lua, window: String| {
+            Suspending::refuse_in_a_hover(
+                this.state().suspending.as_ref(),
+                "zeno.window.screenshot",
+            )?;
             match this.env.host().screenshot_window(&window) {
                 Ok(shot)
                     if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>

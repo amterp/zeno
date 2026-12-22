@@ -157,6 +157,28 @@ fn a_preview_function_returns_a_card_nothing_or_a_failure() {
     assert_eq!(load("static", "STATIC", "").exit, 2);
 }
 
+/// Every plugin of the daemon would wait with it, for longer than a preview may take.
+#[test]
+fn a_preview_cannot_wait_for_a_screenshot() {
+    let mut bench = Bench::new();
+    bench.load(&[tracker(
+        "zeno.link_rule { id = 'shot', pattern = 'SHOT', url = 'https://tracker.example/',
+           preview = function()
+             local _, window = pcall(zeno.window.screenshot, 'window-1')
+             local _, canvas = pcall(zeno.canvas.screenshot, 'p1')
+             return { title = tostring(window), status = tostring(canvas) }
+           end }",
+    )]);
+    let ran = bench.runtime.start_link_preview("tracker", "shot", &hover("SHOT", ""));
+    let Ran::Done(outcome) = ran else { panic!("{ran:?}") };
+    let card = outcome.json.expect("a card");
+    for (shown, verb) in [("title", "zeno.window.screenshot"), ("status", "zeno.canvas.screenshot")]
+    {
+        let said = card[shown].as_str().unwrap();
+        assert!(said.contains(verb) && said.contains("link preview"), "{said}");
+    }
+}
+
 #[test]
 fn a_preview_waits_on_exec_and_giving_it_up_cancels_the_program() {
     let mut bench = Bench::new();
