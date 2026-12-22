@@ -8,7 +8,6 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -17,6 +16,7 @@ os.environ["ZENO_QA_HOME"] = HOME.name
 import charters  # noqa: E402
 import findings  # noqa: E402
 import looks  # noqa: E402
+import box as boxes  # noqa: E402
 from box import BoxError  # noqa: E402
 
 CARDS = {
@@ -28,7 +28,10 @@ CARDS = {
 
 def a_box(root):
     """The files of a box, without one running: its Zeno answers for its windows and has no screen."""
-    box = SimpleNamespace(name="made-up", dir=root, plan=lambda: {"run": "2026-01-02", "charter": "keyboard", "agents": 2})
+    boxes.BOXES = root.parent
+    box = boxes.Box(root.name)
+    box.plan = lambda: {"run": "2026-01-02", "charter": "keyboard", "agents": 2, "daemon_only": False,
+                        "config": 'theme = "dawn"\n'}
     for part in ("zeno-home/logs", "zeno-home/daemon", "build"):
         (root / part).mkdir(parents=True)
     (root / "zeno-home/config.toml").write_text('theme = "dusk"\n')
@@ -62,10 +65,26 @@ def test_a_finding_keeps_the_evidence_and_says_what_is_missing(box):
     made, missing = make(box, "The search is cleared")
     assert (made.dir / "run.jsonl").read_text() == "new", "the newest run's log"
     assert (made.dir / "config.toml").read_text() == 'theme = "dusk"\n'
-    assert (made.dir / "window.json").exists() and missing == ["screen.png"], missing
+    assert (made.dir / "started-with.toml").read_text() == 'theme = "dawn"\n', "what a reproduction starts with"
+    assert (made.dir / "window.json").exists() and missing == ["daemon.log", "screen.png"], missing
     assert findings.find(made.dir.name).id == made.id == f"2026-01-02/{made.dir.name}"
     second, _ = make(box, "Another")
     assert second.id != made.id
+
+
+def test_evidence_is_never_read_through_a_link_out_of_the_box(box):
+    outside = Path(HOME.name) / "outside"
+    outside.mkdir()
+    (outside / "secret.log").write_text("the person's")
+    (box.dir / "zeno-home/config.toml").unlink()
+    (box.dir / "zeno-home/config.toml").symlink_to(outside / "secret.log")
+    (box.dir / "zeno-home/daemon").rmdir()
+    (box.dir / "zeno-home/daemon").symlink_to(outside)
+    (box.dir / "programs.out").unlink()
+    os.mkfifo(box.dir / "programs.out")  # Reading it would wait for ever.
+    made, missing = make(box, "Links everywhere")
+    assert {"config.toml", "daemon.log", "programs.out"} <= set(missing), missing
+    assert not [path for path in made.dir.iterdir() if "the person's" in path.read_text()]
 
 
 def test_a_brief_holds_the_steps_and_gives_nothing_away(box):

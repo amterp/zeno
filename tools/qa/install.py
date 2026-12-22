@@ -2,6 +2,7 @@
 
 import filecmp
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,11 @@ PROJECT = {
 def parts_of(with_app):
     app = {"zeno": APP / "zeno", "libzeno.dylib": CARGO / "libzeno.dylib"}
     return HELPERS | (app if with_app else {})
+
+
+def programs(daemon_only):
+    """The programs of a box's Zeno, by their paths in the box."""
+    return ["build/zeno-daemon"] if daemon_only else ["build/zeno-daemon", "build/zeno"]
 
 
 def why_no_build(with_app):
@@ -122,8 +128,12 @@ def start_agent(box, number, daemon_only):
 
 
 def write_cli(box):
-    """`./zeno` in the box's directory: the box's own CLI, whoever's shell runs it."""
-    settings = " \\\n  ".join(f"'{name}={value}'" for name, value in box.environment().items())
-    script = box.dir / "zeno"
-    script.write_text(f"#!/bin/sh\n# Drives the Zeno in this box, whatever Zeno the caller runs in.\nexec env -i \\\n  {settings} \\\n  '{box.dir}/build/zeno-cli' \"$@\"\n")
+    """`./zeno` in the box's directory: the box's own command, in the box's own sandbox, whoever's shell
+    runs it. It is a link to a script outside the box, where nothing in the box can change it."""
+    # A daemon that the command started would be nobody's to end.
+    settings = [f"{name}={value}" for name, value in (box.environment() | {"ZENO_DAEMON_BINARY": "/usr/bin/false"}).items()]
+    command = shlex.join(["/usr/bin/env", "-i", *settings, *box.sandboxed([box.dir / "build/zeno-cli"])])
+    script = box.told / "zeno"
+    script.write_text(f"#!/bin/sh\n# Drives the Zeno in this box, whatever Zeno the caller runs in.\ncd '{box.dir}' && exec {command} \"$@\"\n")
     script.chmod(0o755)
+    (box.dir / "zeno").symlink_to(script)

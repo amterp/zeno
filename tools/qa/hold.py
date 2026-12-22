@@ -76,7 +76,7 @@ class Keeper:
         unproven = why_unproven(self.machine, self.witnesses)
         if unproven:
             self.log(f"started nothing: {unproven}")
-            self.report("unproven", unproven)
+            self.report("not started", unproven)
             return 1
         if not self.report("starting"):
             return 1

@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 
 PROC_UID_ONLY = 4
+PATH_BYTES = 4096
 CTL_KERN, KERN_PROC, KERN_PROC_PID = 1, 14, 1
 # `struct kinfo_proc` of <sys/sysctl.h>: its size, and the form and offset of each field used.
 KINFO_PROC_BYTES = 648
@@ -82,6 +83,12 @@ class Machine:
         if status == ZOMBIE or flags & EXITING:
             return None
         return Process(pid, started_s * 1_000_000 + started_us, uid, name.partition(b"\0")[0].decode(errors="replace"))
+
+    def program(self, pid):
+        """The path of the program that `pid` runs, or "" when macOS does not say. In a box it says so
+        only about the box's own processes."""
+        path = ctypes.create_string_buffer(PATH_BYTES)
+        return os.fsdecode(path.value) if self.libc.proc_pidpath(pid, path, PATH_BYTES) > 0 else ""
 
     def memory_bytes(self, pid):
         """The process's memory as Activity Monitor counts it, or 0 once it has gone."""

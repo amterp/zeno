@@ -96,7 +96,7 @@ that would ship a reproduced crash or loss of work is not ready: leave it unmade
 ## At the end
 
 Run `tools/qa/qa end --all`, then `tools/qa/qa list`. If a box is orphaned, report the processes it
-names. Do not end them by guessing.
+names. Do not end them by guessing. `qa end` keeps the files of a box that may still run something.
 
 Report to the person, most important first:
 

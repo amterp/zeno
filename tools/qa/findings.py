@@ -8,7 +8,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import time
 from collections import Counter
@@ -49,7 +48,7 @@ A Zeno in a sandbox of its own is running for you. Drive it with `{cli}` and not
 2. After each step, look: take a screenshot, or read the pane.
 3. Write to `{seen}` what you did, what you saw after each step, and anything that seemed wrong.
    Say so too if a step could not be done, or if nothing seemed wrong.
-4. Save a screenshot of the end as `{screen}`.
+4. Take a screenshot of the end, and copy it to `{screen}`.
 
 Nobody has told you what is supposed to be wrong, on purpose. Do not look for other notes about
 these steps.
@@ -128,39 +127,35 @@ def make(box, title, kind, area, by):
     missing = gather(box, directory)
     (directory / "finding.json").write_text(json.dumps({
         "title": title, "kind": kind, "area": area, "by": by, "outcome": "new",
-        "charter": plan.get("charter"), "agents": plan.get("agents", 0), "found_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "charter": plan.get("charter"), "agents": plan.get("agents", 0),
+        "daemon_only": plan["daemon_only"], "found_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }, indent=2) + "\n")
     return Finding(directory), missing
 
 
 def gather(box, directory):
     """Copy the evidence that a box holds. What there was none of."""
-    zeno_home, missing = box.dir / "zeno-home", []
-    for name, source in {
-        "config.toml": zeno_home / "config.toml", "build.json": box.dir / "build/build.json",
-        "programs.out": box.dir / "programs.out",
-    }.items():
-        shutil.copy2(source, directory / name) if source.exists() else missing.append(name)
-    logs = [path for path in zeno_home.glob("logs/*.jsonl") if not path.is_symlink()]
-    if logs:
-        shutil.copy2(max(logs, key=lambda path: path.stat().st_mtime), directory / "run.jsonl")
-    else:
-        missing.append("run.jsonl")
-    for log in (zeno_home / "daemon").glob("*.log"):
-        shutil.copy2(log, directory / "daemon.log")
-    for name, command in {
-        "window.json": ("window", "--json"),
-        "screen.png": ("window", "screenshot", "--out", directory / "screen.png"),
-    }.items():
+    (directory / "started-with.toml").write_text(box.plan()["config"])
+    missing, picture = [], f"tmp/screen-{time.time_ns()}.png"
+    for command in (["window", "--json"], ["window", "screenshot", "--out", picture]):
         try:
             ran = subprocess.run([box.dir / "zeno", *command], capture_output=True, timeout=30)
+            if ran.returncode == 0 and "--json" in command:
+                (directory / "window.json").write_bytes(ran.stdout)
         except subprocess.TimeoutExpired:
+            pass  # Its window or picture is then missing.
+    for name, path in {
+        "config.toml": "zeno-home/config.toml", "build.json": "build/build.json", "programs.out": "programs.out",
+        "run.jsonl": box.newest("zeno-home/logs", ".jsonl"), "daemon.log": box.newest("zeno-home/daemon", ".log"),
+        "screen.png": picture,
+    }.items():
+        contents = box.read(path) if path else None
+        if contents is None:
             missing.append(name)
-            continue
-        if ran.returncode != 0:
-            missing.append(name)
-        elif name == "window.json":
-            (directory / name).write_bytes(ran.stdout)
+        else:
+            (directory / name).write_bytes(contents)
+    if not (directory / "window.json").exists():
+        missing.append("window.json")
     return missing
 
 

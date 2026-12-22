@@ -16,8 +16,7 @@ import findings  # noqa: E402
 import install  # noqa: E402
 import looks  # noqa: E402
 import screen  # noqa: E402
-from box import RUNNING, Box, BoxError, wait_for  # noqa: E402
-from processes import Machine  # noqa: E402
+from box import OVER, RUNNING, Box, BoxError, wait_for  # noqa: E402
 
 UNITS_S = {"s": 1, "m": 60, "h": 3600}
 
@@ -43,18 +42,18 @@ def start(args):
 def open_box(args, config, agents, charter):
     box = Box.make(args.name or time.strftime("box-%H%M%S"))
     about = {"run": args.run_name, "charter": charter, "agents": agents, "daemon_only": args.daemon_only,
-             "clipboard_changes": screen.clipboard_changes()}
+             "clipboard_changes": screen.clipboard_changes(), "config": config}
     try:
         box.start(install.install(box, config, args.daemon_only), args.owner, args.time, about=about)
     except BoxError:
         with contextlib.suppress(BoxError):  # It may still run something.
             box.remove()
         raise
-    answers = wait_for(lambda: list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, 30)
-    escaped = unsandboxed(box)
+    answers = wait_for(lambda: all(map(box.runs, install.programs(args.daemon_only))) and list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, 30)
+    escaped = [process.name for process in box.escaped()]
     if not answers or escaped:
         state = box.end()
-        why = f"{escaped} ran outside the sandbox" if escaped else "its daemon did not start"
+        why = f"{', '.join(escaped)} ran outside the sandbox" if escaped else "its Zeno did not start"
         raise BoxError(f"{why}. The box is {state}, and {box.dir} has its logs")
     for number in range(agents):
         install.start_agent(box, number, args.daemon_only)
@@ -64,18 +63,14 @@ def open_box(args, config, agents, charter):
     return box
 
 
-def unsandboxed(box):
-    machine = Machine()
-    return [found.name for found in box.alive() if not machine.sandboxed(found.pid)]
-
-
 def check(args):
     """Whether anything in a box got out of its sandbox or onto the screen."""
     box = Box(args.name)
     if box.state() != "holding":
         raise BoxError(f"{args.name} is not running: {box.state()}")
     ours = {process.pid: process.name for process in box.alive()}
-    escaped = unsandboxed(box)
+    escaped = box.escaped()
+    missing = [program for program in install.programs(box.plan()["daemon_only"]) if not box.runs(program)]
     shown = sorted({ours[pid] for pid in screen.window_owners() if pid in ours})
     front = ours.get(screen.front_app())
     copied = screen.clipboard_changes() - box.plan()["clipboard_changes"]
@@ -85,6 +80,8 @@ def check(args):
     print(f"the clipboard changed {copied} times since the box started, counting whatever the person copied")
     if escaped or shown or front:
         raise BoxError(f"{args.name} reached the person's screen or left its sandbox. End it")
+    if missing:
+        raise BoxError(f"{args.name} is not whole: {' and '.join(missing)} is not among what its keeper watches")
 
 
 def show(args):
@@ -101,8 +98,8 @@ def show(args):
         elif report and report["why"]:
             line += f", because {report['why']}"
         print(line)
-        if state == "unknown":
-            print(f"  its keeper's status in {box.told} cannot be read, so it may still run something")
+        if state not in (*RUNNING, *OVER):
+            print(f"  it may still run something, and its keeper's log is {box.told}/keeper.log")
         if state not in RUNNING and alive:
             print("  STILL RUNNING, and nothing will end these by itself:")
             for process in alive:
@@ -120,12 +117,12 @@ def end(args):
         state = box.state()
         if box.alive() or state == "unknown":
             state = box.end()
-        if box.alive() or state == "unknown":
+        if box.alive() or (state not in OVER and not args.anyway):
             failed.append(box.name)
-            print(f"{box.name}: {state}, and may still run something. `qa list` names what is known.")
+            print(f"{box.name}: {state}, and may still run something, so its files are kept. `qa list` names what is known.")
             continue
         if not args.keep:
-            box.remove()
+            box.remove(anyway=args.anyway)
         print(f"{box.name}: {state}" + (f", with its files left in {box.dir}" if args.keep else ""))
     if failed:
         raise BoxError(f"could not end {', '.join(failed)}")
@@ -167,7 +164,8 @@ def reproduce(args):
     found = findings.find(args.finding)
     found.steps()  # Refuse before starting anything.
     args.run_name = found.id.split("/")[0]
-    config = (found.dir / "config.toml").read_text()
+    config = (found.dir / "started-with.toml").read_text()
+    args.daemon_only = args.daemon_only or found.about["daemon_only"]
     box = open_box(args, config, found.about["agents"], found.about["charter"])
     print(f"give a second agent this and nothing else: {findings.reproduction(found, box)}")
 
@@ -215,6 +213,8 @@ def main():
     verb.add_argument("names", nargs="*", metavar="NAME")
     verb.add_argument("--all", action="store_true")
     verb.add_argument("--keep", action="store_true", help="leave their files")
+    verb.add_argument("--anyway", action="store_true",
+                      help="delete the files of a box whose keeper went before it was done, once you have looked for what it left")
     verb.set_defaults(run=end)
 
     verb = verbs.add_parser("finding", help="keep a finding, with what the box can show of it")

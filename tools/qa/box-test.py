@@ -6,6 +6,7 @@ Every program started here ends by itself within minutes, whatever becomes of th
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -98,6 +99,7 @@ ways = {
     "list": lambda path: os.listdir(path),
     "read": lambda path: open(path).read(),
     "write": lambda path: open(path, "a").close(),
+    "replace": lambda path: (open(path + ".new", "w").close(), os.replace(path + ".new", path)),
     "run": lambda *command: runs(*command),
     "signal": lambda pid: os.kill(pid, 0),
     "internet": lambda address: connects(socket.AF_INET, (address, 80)),
@@ -171,11 +173,7 @@ def test_a_box_whose_status_cannot_be_read_is_not_removed():
     box = make("unread")
     (box.told / "status.json").write_text('{"state": "ended", "proc')
     assert box.state() == "unknown", box.state()
-    try:
-        box.remove()
-        raise AssertionError("removed a box that may still run something")
-    except BoxError as error:
-        assert "cannot be read" in str(error), error
+    refuses("it is unknown", box.remove)
     (box.told / "status.json").unlink()
     box.remove()
 
@@ -198,11 +196,8 @@ def test_what_a_killed_keeper_leaves_is_known_and_left_alone():
     keeper.kill()
     keeper.wait()
     assert {process.pid for process in box.alive()} == started, box.alive()
-    try:
-        box.remove()
-        raise AssertionError("removed a box that still runs something")
-    except BoxError:
-        pass
+    refuses("still runs", box.remove)
+    refuses("still runs", box.remove, True)
     clear_away(box, started)
 
 
@@ -237,6 +232,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
             server.listen()
             (outside / "secret").write_text("x")
             (box.told / "tried").write_text("x")
+            (box.dir / "zeno").symlink_to(box.told / "tried")
             refused = [
                 ["list the home directory", "list", str(home)],
                 ["read a file outside", "read", str(outside / "secret")],
@@ -244,6 +240,7 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
                 ["write to the tools", "write", str(HERE / "box.sb")],
                 ["read what its keeper is told", "read", str(box.told / "tried")],
                 ["write what its keeper is told", "write", str(box.told / "tried")],
+                ["replace the command that is run from outside", "replace", str(box.dir / "zeno")],
                 ["write to a terminal outside", "write", os.ttyname(theirs)],
                 ["connect to a socket outside", "socket", str(outside / "socket")],
                 ["signal its owner", "signal", os.getpid()],
@@ -289,6 +286,44 @@ def test_a_box_keeps_its_programs_from_the_person_and_their_mac():
         print(json.dumps(found, indent=2))
 
 
+def test_a_name_that_is_a_path_is_no_box():
+    for name in ("/private/tmp/elsewhere", "../elsewhere", "a/b", ".state", "..", "", "a" * 25):
+        refuses("is no name for a box", Box, name)
+    unmade = Box(f"t{os.getpid()}-unmade")
+    unmade.dir.mkdir()
+    refuses("is not a box", unmade.remove)
+    unmade.dir.rmdir()
+
+
+def test_a_program_of_the_box_that_runs_outside_its_sandbox_is_seen():
+    box = make("escaped")
+    copied = shutil.copy("/bin/sleep", box.dir / "bin/tool")
+    # macOS kills a copy of one of its own programs that still has Apple's signature.
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", copied], check=True, capture_output=True)
+    keeper = box.start([["/bin/sleep", "120"], [copied, "120"]], os.getpid(), 300)
+    assert wait_for(lambda: box.runs("bin/tool"), WITHIN_S), box.report()
+    assert not box.escaped()
+    outside = subprocess.Popen([copied, "120"])
+    try:
+        assert [process.pid for process in box.escaped()] == [outside.pid], box.escaped()
+        box.ask_to_end()
+        assert keeper.wait(WITHIN_S) == 0 and box.state() == "ended", box.report()
+        refuses("still runs", box.remove)
+    finally:
+        outside.kill()
+        outside.wait()
+    box.remove()
+
+
+def refuses(says, what, *args):
+    try:
+        what(*args)
+    except BoxError as refused:
+        assert says in str(refused), refused
+        return
+    raise AssertionError(f"did not refuse: {says}")
+
+
 def family(lives_s):
     return [[sys.executable, "-c", FAMILY, str(lives_s)]]
 
@@ -307,11 +342,14 @@ def settled(box):
 
 def clear_away(box, started):
     """End a box that has no keeper to do it: the family this test started, by pid and start time."""
+    machine = Machine()
     for process in box.alive():
         assert process.pid in started, process
-        os.kill(process.pid, signal.SIGKILL)
+        if machine.process(process.pid) == process:
+            os.kill(process.pid, signal.SIGKILL)
     assert wait_for(lambda: not box.alive(), WITHIN_S), box.alive()
-    box.remove()
+    refuses("may still run something", box.remove)  # Its keeper went before it said that it was done.
+    box.remove(anyway=True)
 
 
 def ends(box, keeper, why, ask=False):

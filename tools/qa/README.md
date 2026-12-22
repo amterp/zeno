@@ -30,11 +30,12 @@ started in the box inherits it.
 | **Refused by macOS** | Reading or writing your home directory, other volumes and temporary directories. Writing anywhere but the box. Logs in `/private/var/log`, `/Library/Logs` and Homebrew's `var`. The keychain's services. The sockets of any other Zeno. Terminals opened outside the box. The internet, and so `git push`. Signals to processes the box did not start, and reading their arguments, environment, open files and working directories. `open`, `osascript`, `say`, `ssh`, `launchctl`, `security` and `screencapture`, and launching an app through macOS's own API. |
 | **Ended after the fact** | More than 400 processes, 4 GiB of memory or 6 GiB of disk, or less than 5 GiB left free on the volume. The box is killed within a second or so of passing the first two. The disk limit is approximate: the files are added up over several seconds, and one deleted while a program has it open is missed. |
 | **Allowed** | Reading macOS's own files and what is installed in `/Applications`, `/Library` and `/opt`. Listing the names and start times of the processes on this Mac. Connecting to servers on this Mac's own ports, which Zeno's web canvases need. A development server that you have running can be reached from a box. |
-| **Only discouraged** | Everything a QA agent does in its own shell. It needs its model, so it runs outside the box, and `charters/rules.md` tells it to use the box's `./zeno` alone. A harness with a sandbox of its own, such as Codex, refuses more. |
+| **Only discouraged** | Everything a QA agent does in its own shell. It needs its model, so it runs outside the box, and `charters/rules.md` tells it to use the box's `./zeno` alone. |
 
 If macOS does not apply the sandbox, the box starts nothing. `qa start` cannot run inside another
-sandbox, because macOS refuses to start one there. Start the box first, and then the agent that uses
-it.
+sandbox, because macOS refuses to start one there. Neither can a box's `./zeno`, which runs in the
+box's sandbox even when an agent outside calls it. So a QA agent's own harness must have its sandbox
+off, as Codex has with `danger-full-access`.
 
 ## How a box ends
 
@@ -50,6 +51,9 @@ process but cannot tell that the process is the box's, it leaves it, and the box
 The keeper reads its plan and writes its status and log in `/private/tmp/zqa/.state/<box>/`, which
 nothing in the box can open. When the status cannot be read, the box's state is `unknown`, and its
 files are left where they are.
+
+A box's files are deleted only when its keeper said that it ended, or never started anything. For
+any other box, look for what it left, and then say `qa end --anyway NAME`.
 
 If the keeper itself is killed, `qa list` names the processes it left, and nothing ends them for
 you. A process started later cannot get into the same sandbox, so ending them takes somebody who has

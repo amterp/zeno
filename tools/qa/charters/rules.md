@@ -19,13 +19,16 @@ with their work in it.
 
 | To | Run |
 |---|---|
-| See the window | `$BOX/zeno window screenshot --out shot.png`, then look at the picture |
+| See the window | `$BOX/zeno window screenshot --out shot.png`, then look at `$BOX/shot.png` |
 | Click, drag, scroll | `$BOX/zeno input click X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y --dy N` |
 | Press keys, type | `$BOX/zeno input key cmd+shift+p`, `$BOX/zeno input type "text"` |
 | Pick from an open menu | `$BOX/zeno input menu "Split Right"` |
 | Ask what Zeno thinks is there | `$BOX/zeno window`, `$BOX/zeno pane read --pane otter` |
 | Change settings | edit `$BOX/zeno-home/config.toml` |
 | See what it would have shown or opened | the newest file in `$BOX/zeno-home/logs/` |
+
+That command runs inside the sandbox and starts in `$BOX`. It can read and write files there and
+nowhere else, so copy out what you want to keep, and give it long text on its input.
 
 X and Y are points from the top left of the window, as in its screenshot. `$BOX/zeno input --help`
 has the rest. Do what your charter is about with `input`, as a person would. Zeno's other commands

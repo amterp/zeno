@@ -11,6 +11,8 @@
 (allow file-read-metadata (path-ancestors (param "BOX")) (path-ancestors (param "TOOLS")) (path-ancestors (param "PYTHON")))
 (allow file-read* (subpath (param "TOOLS")) (subpath (param "PYTHON")))
 (allow file-read* file-write* (subpath (param "BOX")))
+; The one name in the box that is run from outside it.
+(deny file-write* (literal (string-append (param "BOX") "/zeno")))
 (allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")
   (subpath "/dev/fd") (literal "/dev/stdout") (literal "/dev/stderr"))
 
