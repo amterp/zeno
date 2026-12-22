@@ -128,6 +128,34 @@ struct NeedsYouTests {
     #expect(made.map(\.isTinted) == [true, true, false, false, false])
   }
 
+  @Test("a command that failed unseen is a card that says so, and nothing else ended is")
+  func aFailedCommandIsNotDone() {
+    let ended = { (id: String, state: String, exit: String) in
+      var agent = agent("done", since: 60)
+      agent.programStatus = [
+        PaneAgent.ProgramStatus(
+          id: id, state: state, kind: "", progressPercent: nil, app: "", title: "./dev",
+          message: exit, sinceMS: 0)
+      ]
+      agent.displayProgramStatusID = id
+      return agent
+    }
+    let made = cards(
+      [
+        entry("done", pane: "w1:p1", since: 60), entry("done", pane: "w1:p2", since: 60),
+        entry("done", pane: "w1:p3", since: 60),
+      ],
+      roster: roster([p1, p2, p3]),
+      agents: [
+        p1.key: ended("@command", "error", "exit 1"), p2.key: ended("@command", "done", ""),
+        // What an agent's own program said, perhaps before the turn that has now ended.
+        p3.key: ended("", "error", "deploy failed"),
+      ])
+
+    #expect(made.map(\.word) == ["Error 1m", "Done 1m", "Done 1m"])
+    #expect(made.map(\.state) == ["error", "done", "done"])
+  }
+
   @Test(
     "a blocked card carries its row's subtitle, and the others carry nothing but a message's start")
   func whatEachCardSaid() {

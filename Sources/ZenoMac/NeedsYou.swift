@@ -70,16 +70,20 @@ public enum NeedsYouModel {
       let key = PaneKey(daemon: entry.daemon, pane: entry.pane)
       let pane = roster.pane(key)
       let agent = agents[key] ?? "unknown"
+      // Raised as `done`, since it ended unseen: that it failed is in what the command reported. An
+      // agent's own report may be from before the turn that ended, so only a command's counts.
+      let command = agent.displayProgramStatus.flatMap { $0.isCommand ? $0 : nil }
+      let failed = entry.alert == "done" && command?.state == "error"
       let word =
         switch entry.alert {
         case "blocked": timed("Blocked")
         case "stuck": timed("Stuck")
-        case "done": timed("Done")
+        case "done": timed(failed ? "Error" : "Done")
         case "notified": timed("Notified")
         default: timed(entry.alert.prefix(1).uppercased() + entry.alert.dropFirst())
         }
       return Card(
-        subject: .pane(key), alert: entry.alert, state: agent.state,
+        subject: .pane(key), alert: entry.alert, state: failed ? "error" : agent.state,
         title: [entry.callsign, entry.label, entry.pane].first { !$0.isEmpty } ?? entry.pane,
         word: word,
         // What a blocked agent asked is a card of its own; until it lands, its row's subtitle.
