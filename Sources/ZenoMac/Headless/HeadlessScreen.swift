@@ -77,6 +77,7 @@ final class HeadlessScreen {
     guard shows(window) else { return }
     windows.removeAll { $0 === window }
     for (_, child) in children where parent(of: child) === window { out(child) }
+    for sheet in sheets where sheet.host === window { out(sheet.sheet) }
     if menu?.host === window { menu = nil }
     if main === window {
       main = nil
@@ -88,6 +89,14 @@ final class HeadlessScreen {
       if let next = windows.last(where: \.canBecomeKey) { makeKey(next) }
     }
     occlusionChanged(window)
+  }
+
+  /// Takes a window off for good, with its sheets, which nobody is left to answer.
+  func closed(_ window: NSWindow) {
+    waitingSheets.removeAll { $0.host === window }
+    out(window)
+    sheets.removeAll { $0.host === window }
+    children.removeAll { $0.parent === window || $0.child === window }
   }
 
   /// Gives a window the keyboard, or the sheet over it, which holds it for as long as it is up.

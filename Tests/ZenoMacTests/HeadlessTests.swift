@@ -179,6 +179,25 @@ struct HeadlessScreenTests {
     #expect(answered == ["first", "second"] && screen.key === host)
   }
 
+  @Test("a window off the screen takes its sheet along, and a closed one loses it")
+  func aSheetWithoutItsWindow() {
+    let (host, other, first, second) = (window(), window(), window(), window())
+    screen.front(other)
+    screen.front(host)
+    screen.begin(first, on: host, ended: nil)
+    screen.begin(second, on: host, ended: nil)
+    screen.out(host)
+    #expect(!screen.shows(first) && screen.key === other)
+    screen.front(host)
+    #expect(screen.shows(first) && screen.sheet(on: host) === first)
+
+    screen.closed(host)
+    #expect(screen.sheet(on: host) == nil && screen.sheets.isEmpty)
+    #expect(screen.windows == [other] && screen.key === other)
+    screen.front(host)
+    #expect(!screen.shows(first) && !screen.shows(second))
+  }
+
   @Test("a child window follows its parent to the front and off the screen")
   func aChild() {
     let (parent, child, other) = (window(), window(), window())

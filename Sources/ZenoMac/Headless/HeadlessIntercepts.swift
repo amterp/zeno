@@ -240,7 +240,7 @@ extension NSWindow {
   @objc fileprivate func headlessMakeMain() { screenStandIn.makeKey(self) }
   @objc fileprivate func headlessClose() {
     // Taken off first: closing can release the window.
-    screenStandIn.out(self)
+    screenStandIn.closed(self)
     headlessClose()
   }
 
