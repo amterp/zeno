@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "loopbackservertests-fails",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797906673550,
+  "creator": "Alexander Terp",
+  "description": "`LoopbackServerTests/answersWhileSpeculativeConnectionsAreIdle()` ended with a `CancellationError` after 24 s in two full runs on 2026-12-21, at loads of 38 and 53, and passes alone. The test wants the server to answer while idle connections are open, so check that a busy machine does not make it miss that promise.",
+  "id": "a_3LdSs4Wwh",
+  "position": "b7J",
+  "provenance": "agent-approved",
+  "title": "LoopbackServerTests fails on a loaded machine",
+  "type": "bug",
+  "updated_at_millis": 1797906673550,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797906673550}
+  ]
+}
