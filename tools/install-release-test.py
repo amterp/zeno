@@ -21,6 +21,12 @@ def executable(path, body):
     path.chmod(0o755)
 
 
+def damage(app):
+    """What a daemon says when the app's second one does not run: which it is, and that it failed."""
+    with (app / DAEMON).open("a") as daemon:
+        daemon.write("echo 'zeno-daemon-main is not the daemon this one is to become' >&2\nexit 1\n")
+
+
 def make_app(app, version):
     executable(app / CLI, f"""
 if [[ $1 == --version ]]; then
@@ -121,6 +127,22 @@ esac""")
         rollback = next(line.strip() for line in output.splitlines() if "/bin/mv " in line)
         self.app.rename(self.app.with_name("Replacement.app"))
         subprocess.run(["/bin/sh", "-c", rollback], check=True)
+        self.assertIn("1.9.9", (self.app / CLI).read_text())
+
+    def test_a_damaged_installed_app_is_replaced(self):
+        make_app(self.app, "1.9.9")
+        damage(self.app)
+        self.install("--yes")
+        self.assertIn("2.0.0", (self.app / CLI).read_text())
+
+    def test_a_damaged_new_app_replaces_nothing(self):
+        make_app(self.app, "1.9.9")
+        damage(self.root / "Zeno.app")
+        with zipfile.ZipFile(self.archive, "w") as asset:
+            for file in (self.root / "Zeno.app").rglob("*"):
+                if file.is_file():
+                    asset.write(file, file.relative_to(self.root))
+        self.install("--yes", ok=False)
         self.assertIn("1.9.9", (self.app / CLI).read_text())
 
     def test_an_existing_backup_gets_a_distinct_bundle(self):

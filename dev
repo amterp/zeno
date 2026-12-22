@@ -1172,7 +1172,7 @@ fn build_bundle():
     // that cannot load what it links is present, signed and dead at launch, and a window
     // shows that only as panes that never render. It links nothing of this checkout's, so
     // this is the bundle's own daemon starting, even on the machine that built it. The helper's
-    // answer covers DAEMON_MAIN too: it runs that one and fails unless both are the same build.
+    // answer covers DAEMON_MAIN too: it runs that one and fails unless both say the same version and install.
     said = quiet $`{daemon} --version`.stdout.trim() catch:
         print_err(red("The bundled zeno-daemon does not start."))
         print_err("Impact: every pane in this bundle's window stays blank.")

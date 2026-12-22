@@ -95,9 +95,10 @@ makes a process its own app, and macOS judges its panes as Zeno for both (`obser
 - Everything goes on naming the helper: the app, the CLI, the installers, `$ZENO_DAEMON`, the data directory, and what a
   replacement or a schedule runs. Every version of Zeno has a daemon at that path, so an update and a rollback both find
   one.
-- The helper's `--version` runs the second daemon's and fails unless they are the same build. Whoever starts a daemon asks
-  that first and allows it a minute, so macOS's slow check of a new file is over before a handoff, whose steps allow ten
-  seconds, and a damaged copy is refused while the old daemon still has every pane.
+- The helper's `--version` runs the second daemon's and fails unless both say the same version and install. Whoever starts
+  a daemon asks that first and allows it a minute, so macOS's slow check of a new file is over before a handoff, whose
+  steps allow ten seconds, and a damaged copy is refused while the old daemon still has every pane. The helper gives the
+  second daemon 40 seconds of that minute.
 - Where macOS lacks the call, or the second daemon is damaged, the helper serves as itself and logs
   `daemon.own_app.refused`. Accessibility then has to be granted to Zeno Daemon.
 

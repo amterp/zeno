@@ -140,12 +140,15 @@ fn daemon_binary(app, exact):
                 candidates += [candidate]
     return len(candidates) == 1 ? candidates[0] : current
 
-// "zeno-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install].
+// "zeno-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install]. A daemon
+// whose app is damaged says so by failing, after it has said which it is. That is enough for an
+// installed app, which is being replaced, and refuses one that is to be installed.
 fn daemon_identity(app, exact):
     binary = daemon_binary(app, exact)
-    said = quiet $`{binary} --version`.stdout.trim() catch:
-        return ["", ""]
-    words = said.split(" ")
+    stdout, stderr, code = quiet $`{binary} --version` catch:
+        if exact:
+            return ["", ""]
+    words = stdout.trim().split(" ")
     if len(words) != 3 or words[0] != "zeno-daemon":
         return ["", ""]
     return [words[1], words[2].trim_prefix("(").trim_suffix(")")]
@@ -426,8 +429,9 @@ if installed:
     print("The previous app is at {aside}.")
     print("To roll back, quit Zeno and move the current app out of {app}, then run")
     print("  test ! -e {shell_quote(app)} && test ! -L {shell_quote(app)} && /bin/mv {shell_quote(aside)} {shell_quote(app)}")
-    print("Keep the app you move away, under a name ending in .app, until the panes open now are closed.")
-    print("macOS judges what they may do by the app they were started from.")
+    print("Keep the app you move away, under a name ending in .app. Its daemon goes on serving, and macOS")
+    print("judges every pane that daemon starts by that app, those opened after you went back too. It can go")
+    print("once `pgrep -x zeno-daemon-main` prints nothing and those panes are closed.")
 if quit:
     print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
     reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:

@@ -189,12 +189,14 @@ fn main() -> ExitCode {
                 plugins::NO_SCRIPTS.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             "--version" => {
+                // Said even when the check fails, so that an installer can tell which install a
+                // damaged app is of, and mend it.
                 let said = own_app::version();
+                println!("{said}");
                 if let Err(why) = own_app::check_main(&said) {
                     eprintln!("zeno-daemon: {why}");
                     return ExitCode::FAILURE;
                 }
-                println!("{said}");
                 return ExitCode::SUCCESS;
             }
             "--help" | "-h" => {

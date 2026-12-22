@@ -9,15 +9,22 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_daemon_client::responsibility;
 
 use crate::session::Shared;
+
+/// How long the second daemon may take to say its version. Whoever starts a daemon waits a minute,
+/// and the helper needs some of that for macOS's check of its own file, and to serve or to say that
+/// this one did not answer.
+const MAIN_ANSWERS_WITHIN: Duration = Duration::from_secs(40);
 
 /// The app a daemon was charged to, as it was when that daemon started itself again. The new run is
 /// told by an argument, which also keeps it from starting itself twice.
@@ -95,8 +102,8 @@ pub(crate) fn version() -> String {
     format!("zeno-daemon {} ({})", env!("CARGO_PKG_VERSION"), zeno_daemon_proto::install::INSTALL)
 }
 
-/// Runs the executable a helper becomes with `--version` too, and says why it is not the same
-/// daemon as this one, whose own answer is `said`. `Ok` for a daemon that becomes no other.
+/// Runs the executable a helper becomes with `--version` too, and says why it does not give this
+/// daemon's own answer, `said`. `Ok` for a daemon that becomes no other.
 ///
 /// Whoever is about to start a daemon asks its version first and waits a minute for it, because
 /// macOS checks a file the first time it runs, which has taken 15 s. A handoff's own steps wait
@@ -104,19 +111,52 @@ pub(crate) fn version() -> String {
 pub(crate) fn check_main(said: &str) -> Result<(), String> {
     let main = std::env::current_exe().ok().and_then(|own| responsibility::main_of(&own));
     let Some(main) = main.filter(|main| main.is_file()) else { return Ok(()) };
-    let why = match Command::new(&main).arg("--version").stdin(Stdio::null()).output() {
-        Ok(output) if !output.status.success() => format!("--version ended with {}", output.status),
-        Ok(output) => match String::from_utf8_lossy(&output.stdout).trim() {
-            answer if answer == said => return Ok(()),
-            answer => format!("it is {answer:?}, and this daemon is {said:?}"),
-        },
-        Err(error) => error.to_string(),
+    let why = match version_of(&main, MAIN_ANSWERS_WITHIN) {
+        Ok(answer) if answer == said => return Ok(()),
+        Ok(answer) => format!("it is {answer:?}, and this daemon is {said:?}"),
+        Err(why) => why,
     };
     Err(format!(
         "{} is not the daemon this one is to become: {why}. The app was damaged or half replaced. \
          Install Zeno again.",
         main.display()
     ))
+}
+
+fn version_of(program: &Path, patience: Duration) -> Result<String, String> {
+    let started = Instant::now();
+    let mut child = Command::new(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < patience => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stalled => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(match stalled {
+                    Err(error) => format!("could not wait for its --version: {error}"),
+                    Ok(_) => format!("--version did not end within {patience:?}"),
+                });
+            }
+        }
+    };
+    if !status.success() {
+        return Err(format!("--version ended with {status}"));
+    }
+    let mut said = String::new();
+    child
+        .stdout
+        .take()
+        .map_or(Ok(0), |mut stdout| stdout.read_to_string(&mut said))
+        .map_err(|error| format!("could not read its --version: {error}"))?;
+    Ok(said.trim().to_string())
 }
 
 /// Says how [`take`] went, once this daemon serves: in the log, and to the person when the app it
@@ -126,19 +166,18 @@ pub(crate) fn check_main(said: &str) -> Result<(), String> {
 pub(crate) fn say(shared: &Arc<Shared>, own_app: &OwnApp) {
     match own_app {
         OwnApp::AsStarted => {}
-        OwnApp::Refused { app, why } => log::warn(
-            "daemon.own_app.refused",
-            fields! {
-                "app" => app.as_ref().map(|app| app.display().to_string()).unwrap_or_default(),
-                "error" => why,
-                "impact" => "macOS charges this daemon's panes to that app and not to Zeno. \
-                             Accessibility and Input Monitoring granted to Zeno do not reach \
-                             them, and if that app is an old copy other permissions may not either",
-                "check" => "whether Zeno Daemon is turned on for them in System Settings, which \
-                            works for the installed app's helper. For an old copy, that Zeno is \
-                            installed where that app was",
-            },
-        ),
+        OwnApp::Refused { app, why } => {
+            let (impact, check) = refused(app.as_deref());
+            log::warn(
+                "daemon.own_app.refused",
+                fields! {
+                    "app" => app.as_ref().map(|app| app.display().to_string()).unwrap_or_default(),
+                    "error" => why,
+                    "impact" => impact,
+                    "check" => check,
+                },
+            );
+        }
         OwnApp::Taken(before) => {
             let left = panes_of_gone_apps(shared);
             log::info("daemon.own_app.taken", fields! { "panes_left" => left.panes.len() });
@@ -159,6 +198,27 @@ pub(crate) fn say(shared: &Arc<Shared>, own_app: &OwnApp) {
                 );
             }
         }
+    }
+}
+
+/// What it means for this daemon's panes that macOS still charges them to `app`, and what to check.
+fn refused(app: Option<&Path>) -> (&'static str, &'static str) {
+    match app {
+        Some(app) if responsibility::main_of(app).is_some() => (
+            "macOS judges this daemon's panes as Zeno Daemon for Accessibility and Input \
+             Monitoring, so those granted to Zeno do not reach them",
+            "whether Zeno Daemon is turned on for them in System Settings",
+        ),
+        Some(_) => (
+            "macOS judges this daemon's panes by that app, which may be an older copy of Zeno. \
+             What was granted to Zeno reaches them while that copy is kept, and may not after",
+            "that the copy is still there, under a name ending in .app",
+        ),
+        None => (
+            "macOS did not say which app it judges this daemon's panes by, so what was granted to \
+             Zeno may not reach them",
+            "whether a program in a new pane is refused a permission Zeno has",
+        ),
     }
 }
 
@@ -215,6 +275,28 @@ mod tests {
         Left {
             panes: panes.iter().map(ToString::to_string).collect(),
             apps: BTreeSet::from([PathBuf::from("/Applications/Old.app")]),
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_second_daemon_that_never_answers_is_ended_and_not_waited_for() {
+        let started = Instant::now();
+        let patience = Duration::from_millis(50);
+        // `yes --version` prints without end, so it neither exits nor closes its output.
+        let why = version_of(Path::new("/usr/bin/yes"), patience).unwrap_err();
+        assert_eq!(why, "--version did not end within 50ms");
+        assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_refusal_names_zeno_daemon_only_when_the_panes_are_judged_as_it() {
+        let helper = "/A/Zeno.app/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon";
+        let main = "/Old/Zeno.app/Contents/MacOS/zeno-daemon-main";
+        assert!(refused(Some(Path::new(helper))).1.contains("Zeno Daemon"));
+        for app in [Some(Path::new(main)), None] {
+            let (impact, check) = refused(app);
+            assert!(!format!("{impact}{check}").contains("Zeno Daemon"), "{app:?}");
         }
     }
 
