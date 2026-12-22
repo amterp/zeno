@@ -340,3 +340,8 @@ entry = "forward.add"
 field = "zeno.api.Answer.forwards"
 minor = 15
 entry = "forward.list"
+
+[[fields]]
+field = "zeno.api.Answer.window_screenshot"
+minor = 16
+entry = "workspace.screenshot_window"
