@@ -366,21 +366,27 @@ fn a_helper_whose_second_daemon_is_damaged_serves_as_itself_and_logs_it() {
 fn a_second_daemon_that_leaves_a_program_behind_is_not_waited_for() {
     let install = Install::new("leaves");
     let built = built_beside(&install.0);
-    let (go, waited) = (install.0.join("go"), install.0.join("waited"));
+    let [go, released, waited] = ["go", "released", "waited"].map(|name| install.0.join(name));
+    // It asks for the version first, since macOS can take seconds to check a new file.
     write_local_script(
         &install.main(),
         &format!(
-            "if [ \"$1\" = --version ]; then\n  \
-             ( n=0; while [ ! -e '{go}' ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n + 1)); done\n    \
-             [ -e '{go}' ] || touch '{waited}' ) &\nfi\nexec '{built}' \"$@\"\n",
-            go = go.display(),
-            waited = waited.display(),
+            "said=$('{built}' --version)\n\
+             ( n=0; while [ ! -e '{go}' ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n + 1)); done\n  \
+             if [ -e '{go}' ]; then touch '{released}'; else touch '{waited}'; fi ) &\n\
+             echo \"$said\"\n",
             built = built.display(),
+            go = go.display(),
+            released = released.display(),
+            waited = waited.display(),
         ),
     );
 
     let output = std::process::Command::new(install.helper()).arg("--version").output().unwrap();
     std::fs::write(&go, "").unwrap();
+    until_some("the program left behind to end", || {
+        (released.exists() || waited.exists()).then_some(())
+    });
 
     assert!(output.status.success(), "{output:?}");
     assert!(!waited.exists(), "the helper waited for the program left behind");
