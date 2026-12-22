@@ -337,7 +337,9 @@ impl Builder {
                 if index > 0 {
                     self.push_run(Run { text: " | ".into(), ..Run::default() });
                 }
-                cell.into_iter().for_each(|run| self.push_run(run));
+                for run in cell {
+                    self.push_run(run);
+                }
             }
         }
         self.close_paragraph();
