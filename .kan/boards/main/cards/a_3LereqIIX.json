@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3LhFZhHnA",
+      "body": "Landed on main as 48b26c36d and 564a2ce3d, for 0.39.0.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797915695291
+    }
+  ],
   "created_at_millis": 1797910009512,
   "creator": "Alexander Terp",
   "description": "A message holding a Markdown table shows its header, separator and rows run together in one paragraph, in the banner and in the conversation: `| Name | Count | | --- | --- | | Alpha | 7 |`. Agents write tables often.\n\nDone when a table in a message can be read row by row in both places, also in a narrow conversation.\n\nFound by QA on 2026-12-21 (f002).",
   "id": "a_3LereqIIX",
-  "position": "a1",
+  "position": "YuR",
   "provenance": "agent-approved",
   "title": "A Markdown table in a message is drawn as one line of pipes",
   "type": "bug",
-  "updated_at_millis": 1797910009512,
+  "updated_at_millis": 1797915695292,
   "history": [
-    {"field":"column","value":"next","at":1797910009512}
+    {"field":"column","value":"next","at":1797910009512},
+    {"field":"column","value":"review","at":1797915694982}
   ]
 }
