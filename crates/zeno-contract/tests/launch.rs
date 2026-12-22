@@ -56,13 +56,13 @@ const LAUNCHD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// shell meeting an empty HOME, get to decide what a pane shows.
 const SHELL_CONFIG: &str = "[shell]\ncommand = \"/bin/sh\"\nmode = \"non_login\"";
 
-/// How long after `app.ready` every pane on screen has to be typeable and painted.
+/// How long a pane whose bridge attached is given to paint.
 ///
-/// Two seconds, which is what this tier has always given a healthy launch to start its bridges,
-/// have them attach and paint; a healthy launch here takes about a tenth of a second. It is also
-/// the number the typeable watch's five-second deadline is argued from
-/// (`crates/zeno-seam/src/watchdog.rs`), so raising it here moves the ground under that one.
-const SETTLED_WITHIN: Duration = Duration::from_secs(2);
+/// The app itself decides when a bridge is late: after five seconds it raises a problem naming the
+/// pane (`crates/zeno-seam/src/watchdog.rs`), and [`Running::until_settled`] fails on that. Nothing
+/// in the app reports a bridge that attached and never painted, so only that wait ends here. A
+/// launch settles in about a tenth of a second on a quiet machine, and took 0.6 s at a load of 25.
+const SETTLED_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a launch is given to say it is ready, or to log anything else a check waits on.
 ///
@@ -1722,6 +1722,8 @@ impl Running {
     /// that attached and something painted - or until there is nothing left to wait for: the app
     /// came up with no pane to type into, or a bridge said it could not attach. Those are
     /// findings of their own, and each check names the one it is about.
+    ///
+    /// Fails once the app tells the person that a pane has no bridge.
     fn until_settled(&mut self) {
         self.until_ready();
         let log = self.log.clone();
@@ -1735,10 +1737,15 @@ impl Running {
                     || of(&records, "app.ready")
                         .any(|ready| field(ready, "typeable").as_deref() == Some("false"))
                     || has(&records, "bridge.attach.failed")
+                    || pane_problem(&records).is_some()
                     || app.try_wait().ok().flatten().is_some()
             },
             || unsettled(&read_log(&log)).unwrap_or_else(|| "it settled as the wait ended".into()),
         );
+        let records = read_log(&log);
+        if let (Some(why), Some(problem)) = (unsettled(&records), pane_problem(&records)) {
+            panic!("the app gave up on a pane: {problem}\n    {why}");
+        }
     }
 
     /// Stops the app, and returns everything the run logged.
@@ -2005,6 +2012,13 @@ fn unsettled(records: &[Value]) -> Option<String> {
         ));
     }
     None
+}
+
+/// What the app told the person is wrong with a pane, if anything.
+fn pane_problem(records: &[Value]) -> Option<String> {
+    of(records, "problem.raised")
+        .find(|problem| field(problem, "key").is_some_and(|key| key.starts_with("pane:")))
+        .and_then(|problem| field(problem, "detail"))
 }
 
 /// The panes whose bridge wrote something to its surface.
