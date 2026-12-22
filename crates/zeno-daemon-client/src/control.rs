@@ -866,12 +866,11 @@ fn read_messages(
     // has been delivered: the events that carried their effects are in it, and not before.
     let mut held_back: Vec<(Waiter, Arrived)> = Vec::new();
     let why = loop {
-        let message = match connection::receive::<proto::ControlMessage>(&mut stream) {
+        let (message, read) = match connection::receive::<proto::ControlMessage>(&mut stream) {
             Ok(Some(message)) => (message.message, Instant::now()),
             Ok(None) => break "the daemon hung up".to_string(),
             Err(error) => break format!("reading from the daemon failed: {error}"),
         };
-        let (message, read) = message;
         match message {
             Some(control_message::Message::Event(event)) => {
                 if let Some(what) = order.receive(event) {

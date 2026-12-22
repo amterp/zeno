@@ -872,6 +872,16 @@ fn connect(
     Ok(())
 }
 
+fn canvas_event(canvas: proto::CanvasEvent) -> Option<Notice> {
+    let event = canvas.event?;
+    Some(Notice::CanvasEvent {
+        pane: PaneId::new(&event.pane),
+        revision: canvas.revision,
+        name: event.name,
+        data_json: event.data_json,
+    })
+}
+
 /// What the control connection's reader does with each thing the daemon says.
 fn delivery(
     following: &Following,
@@ -966,13 +976,8 @@ fn delivery(
         }
         Delivered::OverlayFeedback(_) => {}
         Delivered::CanvasEvent(canvas) => {
-            if let Some(event) = canvas.event {
-                notify(Notice::CanvasEvent {
-                    pane: PaneId::new(&event.pane),
-                    revision: canvas.revision,
-                    name: event.name,
-                    data_json: event.data_json,
-                });
+            if let Some(event) = canvas_event(canvas) {
+                notify(event);
             }
         }
         // The answer comes after the retained records offered by this follow request.

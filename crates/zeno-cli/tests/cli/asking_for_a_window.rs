@@ -102,7 +102,7 @@ fn a_pane_a_headless_zeno_left_behind_asks_no_other_app() {
     ]);
 
     for argv in [["window", "new"], ["window", "reopen"]] {
-        let (code, _, errors) = run_in(&argv, environment.clone());
+        let (code, _, errors) = run_in(&argv, &environment);
         assert_ne!(code, 0, "{argv:?} opened a window");
         assert!(errors.contains("--headless"), "{argv:?}: {errors}");
     }
@@ -328,15 +328,15 @@ fn run(
     mut environment: BTreeMap<String, String>,
 ) -> (i32, String, String) {
     environment.insert("ZENO_HOME".to_string(), home.to_string_lossy().into_owned());
-    run_in(argv, environment)
+    run_in(argv, &environment)
 }
 
-fn run_in(argv: &[&str], environment: BTreeMap<String, String>) -> (i32, String, String) {
+fn run_in(argv: &[&str], environment: &BTreeMap<String, String>) -> (i32, String, String) {
     let argv: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let code =
-        zeno_cli::run(&argv, &environment, None, &mut std::io::empty(), &mut out, &mut errors);
+        zeno_cli::run(&argv, environment, None, &mut std::io::empty(), &mut out, &mut errors);
     (
         code,
         String::from_utf8_lossy(&out).into_owned(),
