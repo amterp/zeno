@@ -2372,6 +2372,11 @@ impl Reader {
         let leftover = foreground != self.process
             && foreground.map(i32::cast_unsigned)
                 == Some(self.io.agent_group_last.load(Ordering::Acquire));
+        let agent_in_front = agent && foreground.map(i32::cast_unsigned) == self.io.agent_group();
+        // The shell may have said how its agent ended, in output not read yet, before it ran this.
+        let another = matches!(seen, Some(Foreground::Command(_)))
+            && !leftover
+            && !pty::has_output(self.io.master.as_fd());
         let typed_ms = self.io.last_input_at_ms();
         let now_ms = clock::now_ms();
         let mut screen = self.io.screen();
@@ -2385,10 +2390,13 @@ impl Reader {
             if agent {
                 command.hide();
             }
+            if agent_in_front {
+                command.runs_agent();
+            }
+            if another {
+                command.another_runs();
+            }
             if let Some(seen) = &seen {
-                if matches!(seen, Foreground::Command(_)) && !leftover {
-                    command.another_runs();
-                }
                 command.foreground(seen, now_ms);
             }
         });
@@ -2404,11 +2412,15 @@ impl Reader {
     }
 
     fn publish_settled_status(&self) {
-        let owed = self.io.screen().program_status.owed_status(clock::now_ms());
+        let now_ms = clock::now_ms();
+        let owed = self.io.screen().program_status.owed_status(now_ms);
         if let crate::command_status::Owed::Settled(exit) = owed
             && self.reports.send(self.io.serial, Reported::AgentEnded(exit))
         {
-            self.io.screen().program_status.command(Command::forget_owed_status);
+            self.io
+                .screen()
+                .program_status
+                .command(|command| command.forget_settled_status(now_ms));
         }
     }
 

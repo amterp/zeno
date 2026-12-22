@@ -90,6 +90,7 @@ pub(super) fn agent_changing(
         // However the last command in the pane ended, it was not this agent's ending.
         terminal.io.screen().program_status.command(|command| {
             command.take_exit();
+            command.forget_owed_status();
         });
         unsaved |= forget_crash(record, terminal);
     }
@@ -261,9 +262,11 @@ fn agent_left(
     let ended_by_restart = terminal.io.discards().take_ended_by_restart();
     let restarting = ended_by_restart || terminal.io.discards().is_restarting();
     let now_ms = clock::now_ms();
+    let run_is_one_command =
+        record.command.as_deref().is_none_or(crate::command_status::runs_one_command);
     let mut ending = Ending::Unsaid;
     terminal.io.screen().program_status.command(|command| {
-        ending = command.agent_left(now_ms);
+        ending = command.agent_left(now_ms, run_is_one_command);
         if restarting || replaced_by.is_some() {
             command.forget_owed_status();
             ending = Ending::Unsaid;
