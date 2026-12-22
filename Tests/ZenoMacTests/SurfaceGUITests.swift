@@ -1130,6 +1130,43 @@ extension SurfaceGUITests {
 }
 
 extension SurfaceGUITests {
+  /// AppKit reports a window's occlusion only when it changes, so a window that opened behind
+  /// others has never reported it and its terminals still take themselves for visible.
+  @MainActor
+  @Test(
+    "a picture of a window covered since it opened has its terminals draw a new frame",
+    arguments: ["yes covered | head -5; sleep 30", "sleep 30"])
+  func aPictureRedrawsATerminalNeverToldItIsCovered(command: String) async throws {
+    let renderer = try sharedRenderer()
+    let window = NSWindow(
+      contentRect: NSRect(x: -9000, y: -9000, width: 400, height: 300), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    window.contentView?.addSubview(view)
+    let surface = try renderer.makeSurface(in: view, command: "/bin/sh -c '\(command)'")
+    view.attach(surface, typeable: true)
+    // A focused terminal redraws whenever its cursor blinks.
+    surface.setFocus(false)
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    try #require(!window.occlusionState.contains(.visible))
+    var frame: AnyObject?
+    try await answered("a frame that stays") {
+      let drawn = view.layer?.contents as AnyObject?
+      defer { frame = drawn }
+      try? await Task.sleep(for: .milliseconds(400))
+      return drawn != nil && drawn === frame && drawn === view.layer?.contents as AnyObject?
+    }
+
+    _ = try await WindowPicture.take(of: window)
+
+    #expect(view.layer?.contents != nil)
+    #expect(view.layer?.contents as AnyObject? !== frame)
+  }
+}
+
+extension SurfaceGUITests {
   /// Whether a right-click opens the pane's menu is libghostty's answer, not the view's: the view
   /// asks AppKit for the menu only when the surface says it left the press alone. A surface told
   /// a right-click action that consumes every press opened no menu anywhere, and the tests that

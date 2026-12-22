@@ -194,7 +194,12 @@ enum WindowPicture {
   private static func freshen(_ terminals: [SurfaceView]) async {
     let covered = terminals.filter { $0.window?.occlusionState.contains(.visible) == false }
     let before = covered.map { $0.layer?.contents as AnyObject? }
-    for terminal in covered { terminal.apply(windowIsVisible: true) }
+    for terminal in covered {
+      // AppKit reports a window's occlusion only when it changes, so a terminal whose window was
+      // covered from the start still takes itself for visible, and telling it so would draw nothing.
+      terminal.apply(windowIsVisible: false)
+      terminal.apply(windowIsVisible: true)
+    }
     defer {
       for terminal in covered {
         terminal.apply(
