@@ -851,18 +851,26 @@ impl Session {
     /// all day would otherwise collect both, and neither shows up as anything but a process
     /// that grows.
     fn prune(&mut self, daemon: &DaemonId) {
-        let Some(backend) = self.backends.get(daemon) else { return };
-        let mirror = poison::lock(&backend.mirror, "mirror");
+        // Every machine's, since a tab spans them and the keyboard may go back to another's pane.
+        let mut mirrors: BTreeMap<&DaemonId, MutexGuard<'_, Mirror>> = self
+            .backends
+            .iter()
+            .map(|(id, backend)| (id, poison::lock(&backend.mirror, "mirror")))
+            .collect();
+        let Some(mirror) = mirrors.get(daemon) else { return };
 
         for window in self.windows.values_mut() {
+            conversation::give_the_keyboard_back(window, &self.boxes, &mirrors, daemon);
             let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
-            window.composition.reconcile(daemon, &mirror);
+            window.composition.reconcile(daemon, mirror);
             if window.composition.showing().is_none()
                 && held.iter().any(|tab| mirror.tab(tab).is_some_and(|tab| tab.hidden))
             {
                 window.hiding = true;
             }
         }
+        let Some(mirror) = mirrors.remove(daemon) else { return };
+        drop(mirrors);
         let attached = self.panes.entry(daemon.clone()).or_default();
         attached.retain(|pane, _| {
             let held = mirror.pane(pane);
@@ -1052,11 +1060,7 @@ impl Session {
 
     /// Where a window's keyboard is, as the pane it feeds.
     fn keyboard_key(&self, window: WindowId) -> Option<PaneKey> {
-        if let Some(float) = self.windows[window].float_with_keyboard() {
-            return Some(float.clone());
-        }
-        let region = self.windows[window].composition.focused_region()?;
-        Some(PaneKey::new(&region.daemon, region.pane.as_ref()?))
+        self.windows[window].keyboard()
     }
 
     fn channel_of(&self, daemon: &DaemonId) -> Option<Arc<dyn BackendChannel>> {

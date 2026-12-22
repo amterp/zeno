@@ -12,18 +12,19 @@ use crate::group_messages::{
 use crate::unreachable::until_heard;
 use prost::Message;
 use zeno::proto::{
-    CloseConversation, CloseWindow, ConversationChanged, ConversationMembersChanged, Event,
-    FocusPane, LoadEarlier, MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow, PauseGroup,
-    PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request, Response,
-    SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row,
-    event, post_outcome, request, response,
+    CloseConversation, ClosePane, CloseWindow, ConversationChanged, ConversationMembersChanged,
+    Event, FocusPane, HidePane, LoadEarlier, MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow,
+    PauseGroup, PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request,
+    Response, SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus,
+    ZoomPane, conversation_row, event, post_outcome, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
+use zeno_daemon_proto::Side;
 use zeno_daemon_proto::msg_answer::{Answer, entry::What};
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
 use zeno_daemon_proto::request::Service;
-use zeno_harness::requests::{create, expect, in_new_tab, make, snapshot, until_text};
+use zeno_harness::requests::{beside, create, expect, in_new_tab, make, snapshot, until_text};
 use zeno_harness::{Control, Daemon, Relay, until};
 
 #[test]
@@ -334,6 +335,114 @@ fn a_closed_conversation_cannot_reopen_beside_its_replacement() {
         panic!("the original pane could not reopen after the replacement closed");
     };
     assert_eq!(reopened.pane_id, original.pane_id);
+}
+
+/// Any other pane that closes hands the keyboard to its tab's first pane. After a conversation
+/// that sent the next words typed to an agent the person was not with.
+#[test]
+fn leaving_a_conversation_returns_to_the_pane_it_was_opened_from() {
+    let _open = opened_from_the_middle_of_three_panes();
+
+    assert_ok(&answer(leave()));
+
+    until_shown("window-1", "");
+    assert_eq!(view("window-1").keyboard_pane_id, "p2");
+}
+
+/// A conversation zoomed to read it takes its zoom with it, and the split it covered comes back.
+#[test]
+fn leaving_a_zoomed_conversation_returns_to_the_pane_it_was_opened_from() {
+    let mut open = opened_from_the_middle_of_three_panes();
+    let conversation = view("window-1").keyboard_pane_id;
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    until(
+        "the conversation to be zoomed",
+        || view("window-1").zoomed_pane_ids == [conversation.clone()],
+        || format!("the view is {:?}", view("window-1")),
+    );
+
+    assert_ok(&answer(leave()));
+
+    until_shown("window-1", "");
+    until(
+        "the tab to be zoomed on nothing",
+        || view("window-1").zoomed_pane_ids.is_empty(),
+        || format!("the view is {:?}", view("window-1")),
+    );
+    assert_eq!(view("window-1").keyboard_pane_id, "p2");
+    assert_eq!(snapshot(&mut open.control).panes.len(), 3);
+}
+
+/// A conversation hidden out of a tab of its own is still open, and the keyboard goes where it does
+/// after hiding any other pane, though its tab closes just as when it is left.
+#[test]
+fn hiding_a_conversation_is_not_leaving_it() {
+    let mut open = Open::built();
+    make(&mut open.control, create("p2", in_new_tab("t2")));
+    make(&mut open.control, create("p3", in_new_tab("t3")));
+    keyboard_on("p2");
+    keyboard_on("p1");
+    let shown = answer(request::Payload::ShowConversation(ShowConversation {
+        group: "g".into(),
+        placement: "tab".into(),
+        ..Default::default()
+    }));
+    let Some(response::Payload::Opened(opened)) = shown.payload else {
+        panic!("showing the conversation answered {shown:?}");
+    };
+    until_shown("window-1", "g");
+    assert_eq!(view("window-1").keyboard_pane_id, opened.pane_id);
+
+    assert_ok(&answer(request::Payload::HidePane(HidePane {
+        pane_id: opened.pane_id,
+        ..HidePane::default()
+    })));
+
+    until_shown("window-1", "");
+    assert_eq!(view("window-1").keyboard_pane_id, "p3");
+}
+
+/// The pane menu and a program close a conversation as they close any pane.
+#[test]
+fn a_conversation_closed_as_a_pane_returns_the_keyboard_too() {
+    let _open = opened_from_the_middle_of_three_panes();
+    let conversation = view("window-1").keyboard_pane_id;
+
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: conversation,
+        ..Default::default()
+    })));
+
+    until_shown("window-1", "");
+    assert_eq!(view("window-1").keyboard_pane_id, "p2");
+}
+
+/// `g`'s conversation, opened with the keyboard on the second of three panes side by side.
+fn opened_from_the_middle_of_three_panes() -> Open {
+    let mut open = Open::built();
+    make(&mut open.control, create("p2", beside("p1", Side::Right)));
+    make(&mut open.control, create("p3", beside("p2", Side::Right)));
+    for pane in ["p1", "p3", "p2"] {
+        keyboard_on(pane);
+    }
+    let conversation = open_group("window-1", "g");
+    until_shown("window-1", "g");
+    assert_eq!(view("window-1").keyboard_pane_id, conversation.pane_id);
+    open
+}
+
+fn keyboard_on(pane: &str) {
+    until(
+        &format!("the keyboard to go to {pane}"),
+        || {
+            answer(request::Payload::FocusPane(FocusPane {
+                pane_id: pane.into(),
+                ..Default::default()
+            }));
+            view("window-1").keyboard_pane_id == pane
+        },
+        || format!("the view is {:?}", view("window-1")),
+    );
 }
 
 /// A conversation's messages do not say which machine their links are about.

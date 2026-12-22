@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use zeno_core::attention::{ConversationTarget, GroupKey};
 use zeno_core::composition::saved::{self, SavedDraft};
-use zeno_core::composition::{DaemonId, PaneKey};
+use zeno_core::composition::{DaemonId, PaneKey, RegionId};
 use zeno_core::conversation::{self, Named};
 use zeno_core::conversation::{
     Delivery, Draft, Edit, Group, Member, ThreadView, Unread, UtcOffsets, What, draft, members,
@@ -34,7 +34,7 @@ use zeno_daemon_client::convert::messaging;
 use zeno_daemon_proto::msg_answer;
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
 
-use super::{Mirror, SESSION, Session, WindowId, answer_as_human, answered_as_human};
+use super::{Mirror, SESSION, Session, Window, WindowId, answer_as_human, answered_as_human};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
 
@@ -573,6 +573,54 @@ fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
             draft: None,
             sending: None,
         });
+}
+
+/// Gives a window's keyboard back once the conversation it was on has closed, to the pane it was
+/// last on in that tab, before the composition would hand it to the tab's first pane.
+///
+/// Here rather than in [`close`], so that it holds however a conversation closes, and so that
+/// nothing sees the keyboard leave a conversation that is still open. `mirrors` has to be the hold
+/// the composition is then reconciled under: a close heard between two holds would be missed.
+pub(super) fn give_the_keyboard_back(
+    window: &mut Window,
+    boxes: &Boxes,
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    daemon: &DaemonId,
+) {
+    if let Some((region, back)) = keyboard_after_conversation(window, boxes, mirrors, daemon) {
+        window.composition.focus_pane(region, back);
+        window.float_keyboard = None;
+    }
+}
+
+fn keyboard_after_conversation(
+    window: &Window,
+    boxes: &Boxes,
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    daemon: &DaemonId,
+) -> Option<(RegionId, PaneId)> {
+    let left = window.keyboard()?;
+    // By its message box, which outlives its place in the window: its tab says it lost the pane
+    // before the pane is said to have closed, and a publish may come between the two.
+    let was_conversation = boxes.panes.get(&left.pane).is_some_and(|it| it.pane == left);
+    if &left.daemon != daemon || !was_conversation {
+        return None;
+    }
+    let on_screen = window.composition.showing()?;
+    let mirror = mirrors.get(daemon)?;
+    // One moved to another tab or hidden is gone from this one and still open.
+    if mirror.pane(&left.pane).is_some() || !mirror.is_complete() {
+        return None;
+    }
+    window.focus_history.latest_first().find_map(|back| {
+        let mirror = mirrors.get(&back.daemon).filter(|mirror| mirror.is_complete())?;
+        mirror.pane(&back.pane).filter(|pane| &pane.tab == on_screen)?;
+        // A tile, because a float may be minimized or behind another one.
+        if mirror.tab(on_screen)?.float(&back.pane).is_some() {
+            return None;
+        }
+        Some((window.composition.region_of(&back.daemon, on_screen)?, back.pane.clone()))
+    })
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
@@ -1256,7 +1304,7 @@ fn edited_past_outcome(box_: &mut MessageBox, before: &Draft, after: &Draft) -> 
 /// very draft the answer carries: one carrying the box as `message_box` builds it would put the
 /// cursor at the end of the words while the human writes in their middle.
 fn shown_box(
-    window: &mut super::Window,
+    window: &mut Window,
     box_: &MessageBox,
     key: &GroupKey,
     group: &Group,

@@ -58,6 +58,11 @@ impl FocusHistory {
         self.walk(order, live)
     }
 
+    /// The panes the keyboard has been on, from where the history is now back to the oldest.
+    pub fn latest_first(&self) -> impl Iterator<Item = &PaneKey> {
+        self.entries.iter().take(self.at + 1).rev()
+    }
+
     /// A pane closed, so there is nothing to go back to. Its name may come back on a new pane,
     /// which is a different pane and starts with no history.
     pub fn forget(&mut self, pane: &PaneKey) {
@@ -194,6 +199,14 @@ mod tests {
         let mut history = walked(&["p1", "p2"]);
         assert_eq!(history.back(|entry| *entry != pane("p1")), None);
         assert_eq!(history.back(every), Some(pane("p1")));
+    }
+
+    #[test]
+    fn latest_first_starts_where_the_history_is() {
+        let mut history = walked(&["p1", "p2", "p3"]);
+        history.back(every);
+        assert!(history.latest_first().eq(&[pane("p2"), pane("p1")]), "p3 is ahead, not behind");
+        assert!(FocusHistory::new().latest_first().next().is_none());
     }
 
     #[test]

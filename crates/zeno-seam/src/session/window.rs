@@ -275,6 +275,15 @@ impl Window {
         self.floating.iter().find(|float| &float.pane == pane)
     }
 
+    /// The pane this window's keyboard feeds, floating or in its tab.
+    pub(super) fn keyboard(&self) -> Option<PaneKey> {
+        if let Some(float) = self.float_with_keyboard() {
+            return Some(float.clone());
+        }
+        let region = self.composition.focused_region()?;
+        Some(PaneKey::new(&region.daemon, region.pane.as_ref()?))
+    }
+
     /// The floating pane the keyboard is on, while it is one a person can see.
     pub(super) fn float_with_keyboard(&self) -> Option<&PaneKey> {
         let pane = self.float_keyboard.as_ref()?;
