@@ -1946,6 +1946,18 @@ struct SidebarTests {
     #expect(row?.shownIcon == nil)
     let lines = SidebarModel.rows(roster: roster([canvas]), agents: [:]).map(\.stateLine)
     #expect(lines.contains("Canvas · Report"))
+    #expect(row?.accessibilityLabel()?.contains("Canvas · Report") == true)
+
+    let site = PaneKey(daemon: "local", pane: "p2")
+    let floating = SidebarModel.rows(
+      roster: Roster(
+        tabs: [], machines: [], numbering: .panes,
+        windowFloating: [
+          Roster.Pane(
+            key: site, label: "lynx", onScreen: true, callsign: "lynx",
+            canvas: CanvasInfo(revision: 1, kind: .url, title: ""))
+        ]), agents: [:], pageTitles: [site: "Status page"])
+    #expect(floating.map(\.stateLine).contains("Canvas · Status page"))
 
     let folded = Roster(
       tabs: [

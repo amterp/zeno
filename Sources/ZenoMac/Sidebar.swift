@@ -886,7 +886,8 @@ public enum SidebarModel {
         paneRow(
           pane, in: "", agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
           onScreen: pane.onScreen, hasKeyboard: pane.key == keyboard,
-          machine: mark(pane.key.daemon), member: members.contains(pane.key)))
+          machine: mark(pane.key.daemon), member: members.contains(pane.key),
+          pageTitle: pageTitles[pane.key]))
       appendHelpers(of: pane)
     }
     for machine in roster.machines where machine.worthDrawing {
@@ -1274,7 +1275,10 @@ public enum SidebarModel {
     }
     if !row.directory.isEmpty { lines.append(abbreviated(row.directory, home: row.home)) }
     if let machine = row.machine { lines.append("on \(machine.daemon)") }
-    guard let agent = row.agent else { return lines.joined(separator: "\n") }
+    guard let agent = row.agent else {
+      if !row.stateLine.isEmpty { lines.append(row.stateLine) }
+      return lines.joined(separator: "\n")
+    }
     var state = agent.state
     if agent.state == "unreachable" {
       // What follows is what the agent said before, and has to read as that.
