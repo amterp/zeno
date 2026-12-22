@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "some-blocked-dialogs",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1797914114030,
+  "creator": "Alexander Terp",
+  "description": "Several rules in Claude's and Codex's manifests look for a phrase with `contains`, which does not match once the phrase wraps onto two lines. The pane then reads `idle` while the agent waits for an answer. Command approvals and Claude's plan approval are right at every width.\n\nFound by wrapping 23 recorded blocked screens to between 60 and 20 columns and running the shipped manifests over them, so the widths are approximate:\n\n- Claude, 32 to 24 columns: folder trust, the bypass-permissions warning, plan mode's exit with no plan. At 20: theme, security notes, login.\n- Codex, 28 and below: sign-in. 24 and below: hooks review, update, the `/new` directory question. At 20: folder trust, model migration, directory picker.\n- Claude's question form, a hand-written case: 44 to 40, and 32 to 24.\n\nThe dialogs before a session starts have no report from the harness's plugin to help them. Not checked: whether a plugin's `blocked` report outlasts an idle screen for the others.\n\nNewer rules use `\\s+` between words. Doing the same in these needs a narrow recording of each dialog from the real harness.\n\nFound by QA on 2026-12-21 (f046).",
+  "id": "a_3LgaR2802",
+  "position": "a5",
+  "provenance": "agent-approved",
+  "title": "Some blocked dialogs read idle in a narrow pane, because a phrase wraps",
+  "type": "bug",
+  "updated_at_millis": 1797914114030,
+  "history": [
+    {"field":"column","value":"next","at":1797914114030}
+  ]
+}
