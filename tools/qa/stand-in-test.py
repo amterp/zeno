@@ -89,9 +89,14 @@ def test_a_message_wakes_it_and_is_answered_once(zeno):
 
 
 def test_a_crash_and_a_failure_are_read_as_such(zeno):
-    crashed, failed = zeno.stand_in("quick crash"), zeno.stand_in("quick fail")
-    zeno.reaches(crashed, "crashed")
-    zeno.reaches(failed, "crashed")
+    # Each is known to be an agent first: Zeno looks at a pane's program only every few seconds, and
+    # reads one that has gone by then as a shell's command.
+    crashed, failed = zeno.stand_in(), zeno.stand_in()
+    for pane, how in ((crashed, "crash"), (failed, "fail")):
+        zeno.reaches(pane, "idle")
+        zeno.run("pane", "send", "--pane", pane, f"quick {how}", "--enter")
+    for pane in (crashed, failed):
+        zeno.reaches(pane, "crashed")
 
 
 def test_every_charters_config_is_valid(zeno):
