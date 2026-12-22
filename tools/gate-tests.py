@@ -50,6 +50,9 @@ TESTS = {
     "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
     "tools/qa/box-test.py": (
         "tools/qa/box.py", "tools/qa/box.sb", "tools/qa/hold.py", "tools/qa/keeper.py", "tools/qa/processes.py"),
+    "tools/qa/stand-in-test.py": (
+        "tools/qa/stand-in/", "tools/qa/install.py", "tools/qa/box.py", "tools/qa/box.sb", "tools/qa/hold.py",
+        "tools/qa/keeper.py", "tools/qa/processes.py"),
     "tools/qa/keeper-test.py": ("tools/qa/keeper.py", "tools/qa/processes.py"),
     "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/zeno.rb"),
 }

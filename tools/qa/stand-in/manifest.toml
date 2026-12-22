@@ -1,0 +1,53 @@
+# How Zeno reads the stand-in agent's screen, which `stand-in` beside this draws.
+id = "stand-in"
+version = "1"
+min_engine_version = 21
+
+# The rules above and below what is typed, the last two on the screen.
+[[rows]]
+id = "box_bottom"
+regex = '^─{10,}$'
+
+[[rows]]
+id = "box_top"
+regex = '^─{10,}$'
+end = { row = "box_bottom" }
+
+[regions.composer]
+start = { row = "box_top", offset = 1 }
+end = { row = "box_bottom" }
+
+[session]
+rename = "/rename {name}"
+compact = "/compact"
+clear = "/clear"
+resume = ["stand-in", "--resume", "{session}"]
+
+[[rules]]
+id = "dialog"
+state = "blocked"
+priority = 300
+region = "bottom_non_empty_lines(4)"
+visible_blocker = true
+contains = ["enter to choose · esc to cancel"]
+
+[[rules]]
+id = "spinner"
+state = "working"
+priority = 200
+region = "bottom_non_empty_lines(12)"
+visible_working = true
+line_regex = ['^[✶✸✹✺✷] .+… \(\d+s · esc to interrupt\)']
+prompt = '^❯\s?'
+prompt_region = "composer"
+prompt_margin = '^  '
+
+[[rules]]
+id = "prompt"
+state = "idle"
+priority = 100
+region = "composer"
+visible_idle = true
+line_regex = ['^❯']
+prompt = '^❯\s?'
+prompt_margin = '^  '

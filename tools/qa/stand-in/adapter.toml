@@ -1,0 +1,8 @@
+# The stand-in reports its session and context by itself, so there is nothing to install.
+contract = 1
+name = "Stand-in"
+reports = true
+
+[install]
+run = []
+then = ["The stand-in needs no installing. `qa start` puts it in every box."]

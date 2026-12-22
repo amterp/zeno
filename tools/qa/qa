@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Runs throwaway Zenos in sandboxes, for agents to try and to break. tools/qa/README.md has more."""
+
+import argparse
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import install  # noqa: E402
+from box import Box, BoxError, wait_for  # noqa: E402
+from processes import Machine  # noqa: E402
+
+UNITS_S = {"s": 1, "m": 60, "h": 3600}
+
+
+def duration_s(text):
+    read = re.fullmatch(r"(\d+)([smh])", text)
+    if not read:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a time such as 90s, 20m or 2h")
+    return int(read[1]) * UNITS_S[read[2]]
+
+
+def start(args):
+    box = Box.make(args.name or time.strftime("box-%H%M%S"))
+    config = args.config.read_text() if args.config else ""
+    try:
+        box.start(install.install(box, config, args.daemon_only), args.owner, args.time)
+    except BoxError:
+        if not box.alive():
+            box.remove()
+        raise
+    answers = wait_for(lambda: list((box.dir / "zeno-home/daemon").glob("*.sock")) or None, 30)
+    escaped = unsandboxed(box)
+    if not answers or escaped:
+        state = box.end()
+        why = f"{escaped} ran outside the sandbox" if escaped else "its daemon did not start"
+        raise BoxError(f"{why}. The box is {state}, and {box.dir} has its logs")
+    print(f"{box.name} is up until {time.strftime('%H:%M', time.localtime(box.plan()['ends_at_s']))}")
+    print(f"drive it with: {box.dir}/zeno")
+
+
+def unsandboxed(box):
+    machine = Machine()
+    return [found.name for found in box.alive() if not machine.sandboxed(found.pid)]
+
+
+def show(args):
+    boxes = Box.all()
+    if not boxes:
+        print("no boxes")
+    for box in boxes:
+        state, report, alive = box.state(), box.report(), box.alive()
+        line = f"{box.name}: {state}"
+        if state == "holding":
+            left_m = max(0, box.plan()["ends_at_s"] - time.time()) / 60
+            line += (f", {left_m:.0f} min left, {len(report['processes'])} processes, "
+                     f"{report['memory_bytes'] >> 20} MiB of memory")
+        elif report and report["why"]:
+            line += f", because {report['why']}"
+        print(line)
+        if state != "holding" and alive:
+            print("  STILL RUNNING, and nothing will end these by itself:")
+            for process in alive:
+                print(f"    {process.pid} {process.name}")
+
+
+def end(args):
+    if not args.all and not args.names:
+        raise BoxError("name a box, or say --all")
+    boxes = Box.all() if args.all else [Box(name) for name in args.names]
+    failed = []
+    for box in boxes:
+        if not box.dir.is_dir():
+            raise BoxError(f"there is no box named {box.name}")
+        state = box.end() if box.alive() else box.state()
+        if box.alive():
+            failed.append(box.name)
+            print(f"{box.name}: {state}, and still runs {len(box.alive())} processes. `qa list` names them.")
+            continue
+        if not args.keep:
+            box.remove()
+        print(f"{box.name}: ended" + (f", with its files left in {box.dir}" if args.keep else ""))
+    if failed:
+        raise BoxError(f"could not end {', '.join(failed)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="qa", description=__doc__)
+    verbs = parser.add_subparsers(required=True, metavar="VERB")
+
+    verb = verbs.add_parser("start", help="start a Zeno in a box of its own")
+    verb.add_argument("name", nargs="?", help="what to call the box (default: the time)")
+    verb.add_argument("--owner", type=int, required=True, metavar="PID", help="end the box when this process exits")
+    verb.add_argument("--for", dest="time", type=duration_s, default="2h", metavar="TIME",
+                      help="end the box after this long, such as 90s, 20m or 2h (default: 2h)")
+    verb.add_argument("--config", type=Path, metavar="FILE", help="a config.toml for it (default: an empty one)")
+    verb.add_argument("--daemon-only", action="store_true", help="start its daemon without the app")
+    verb.set_defaults(run=start)
+
+    verb = verbs.add_parser("list", help="list the boxes, and what any of them has left running")
+    verb.set_defaults(run=show)
+
+    verb = verbs.add_parser("end", help="end boxes, with everything that runs in them")
+    verb.add_argument("names", nargs="*", metavar="NAME")
+    verb.add_argument("--all", action="store_true")
+    verb.add_argument("--keep", action="store_true", help="leave their files")
+    verb.set_defaults(run=end)
+
+    args = parser.parse_args()
+    try:
+        args.run(args)
+    except BoxError as error:
+        sys.exit(f"qa: {error}")
+
+
+if __name__ == "__main__":
+    main()

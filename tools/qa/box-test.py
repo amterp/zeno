@@ -19,7 +19,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from box import LIMITS, Box, BoxError, wait_for  # noqa: E402
+from box import LIMITS, Box, BoxError, wait_for, why_not  # noqa: E402
 from processes import Machine  # noqa: E402
 
 # A child, a grandchild in a session of its own whose parent has gone, and a shell with a child, all
@@ -266,22 +266,9 @@ def make(name):
     return Box.make(f"t{os.getpid()}-{name}")
 
 
-def why_not():
-    """Why no box can be started here, or ""."""
-    if sys.platform != "darwin":
-        return "a QA box needs macOS"
-    try:
-        tried = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
-                               capture_output=True, text=True)
-    except FileNotFoundError:
-        return "this macOS has no sandbox-exec"
-    # Inside another sandbox, such as a coding agent's, macOS refuses to start one.
-    return "" if tried.returncode == 0 else f"sandbox-exec refuses here: {tried.stderr.strip()}"
-
-
 def main():
-    if why_not():
-        print(f"qa box: skipped, {why_not()}")
+    if why := why_not():
+        print(f"qa box: skipped, {why}")
         return
     tests = [test for name, test in globals().items() if name.startswith("test_")]
     began = time.monotonic()

@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""A coding agent with no model behind it, for trying Zeno with agents that cost nothing.
+
+It looks and behaves like one: a prompt box, a line that says what it is doing, a dialog that waits
+for an answer. The same prompt always does the same. Words in a prompt choose what:
+
+  ask      stops at a dialog until somebody answers it
+  long     works for a minute rather than five seconds
+  quick    works for a second
+  flood    prints 5000 lines
+  wide     prints a table, emoji, Chinese and a line too long for any window
+  canvas   writes a report and opens it beside the pane
+  helper   starts another stand-in as its helper and gives it work
+  fail     exits with status 1
+  crash    is killed, as by a bug
+
+Woken by a message, it reads it, works, and answers. /rename, /compact, /clear and /exit do what they say.
+"""
+
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+import unicodedata
+import uuid
+from pathlib import Path
+
+DIM, BOLD, RED, GREEN, CYAN, PLAIN = "\033[2m", "\033[1m", "\033[31m", "\033[32m", "\033[36m", "\033[0m"
+SPINNER = "✶✸✹✺✹✷"
+STEPS = [
+    ("Reading tides.sh", "Read(tides.sh)", "Read 3 lines"),
+    ("Searching for callers", 'Search(pattern: "tides.csv")', "Found 2 files"),
+    ("Editing tides.sh", "Update(tides.sh)", f"{GREEN}+ harbor=${{1:?name a harbor}}{PLAIN}"),
+    ("Running the script", "Bash(sh tides.sh porthaven)", "porthaven,06:12,4.1"),
+]
+CHOICES = ["Yes", "Yes, and do not ask again", "No, and say what to do instead"]
+ANSWERED = "Done, answering your message:"
+
+
+def columns_of(text):
+    text = re.sub(r"\033\[[0-9;]*m", "", text)
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def wrapped(text, columns):
+    rows, row = [], ""
+    for character in text:
+        if columns_of(row + character) > columns:
+            rows.append(row)
+            row = ""
+        row += character
+    return [*rows, row]
+
+
+class Screen:
+    """The lines printed so far, and below them the part that is drawn again on every change."""
+
+    def __init__(self):
+        self.above_cursor = 0
+
+    def columns(self):
+        return max(20, os.get_terminal_size(1).columns)
+
+    def draw(self, printed, live, cursor_row, cursor_column):
+        out = "\033[?2026h\r" + (f"\033[{self.above_cursor}A" if self.above_cursor else "") + "\033[J"
+        out += "".join(line + "\r\n" for line in printed)
+        out += "\r\n".join(live)
+        up = len(live) - 1 - cursor_row
+        out += (f"\033[{up}A" if up else "") + f"\r\033[{cursor_column}C" + "\033[?2026l"
+        self.above_cursor = cursor_row
+        write(out)
+
+
+def write(text):
+    data = text.encode()
+    while data:
+        data = data[os.write(1, data):]
+
+
+class Agent:
+    def __init__(self, session):
+        self.screen = Screen()
+        self.session, self.name = session or str(uuid.uuid4()), ""
+        self.draft, self.unread, self.pending = "", b"", []
+        self.context_percent = 12
+        self.doing, self.began = None, 0
+        self.dialog, self.chosen = False, 0
+        self.interrupted, self.leaving, self.resized = False, False, False
+
+    # What it shows.
+
+    def show(self, *lines):
+        columns = self.screen.columns()
+        rule = DIM + "─" * columns + PLAIN
+        if self.dialog:
+            live = [rule, f" {BOLD}Run this command?{PLAIN}", "", "   sh tides.sh longstrand", ""]
+            for number, choice in enumerate(CHOICES):
+                live.append(f" {CYAN}❯ {number + 1}. {choice}{PLAIN}" if number == self.chosen else f"   {number + 1}. {choice}")
+            live += ["", f" {DIM}Enter to choose · Esc to cancel{PLAIN}"]
+            self.screen.draw(lines, live, 5 + self.chosen, 1)
+            return
+        live = []
+        if self.doing:
+            seconds = int(time.monotonic() - self.began)
+            glyph = SPINNER[int(time.monotonic() * 6) % len(SPINNER)]
+            live += [f"{CYAN}{glyph} {self.doing}… {DIM}({seconds}s · esc to interrupt){PLAIN}", ""]
+        typed = wrapped(self.draft, columns - 3)
+        live += [rule, *(("❯ " if not row else "  ") + text for row, text in enumerate(typed)), rule]
+        live.append(f"  {DIM}stand-in{PLAIN} · {self.name or 'harbor'} · {self.context_percent}% of context used"[:columns + 8])
+        self.screen.draw(lines, live, len(live) - 3, 2 + columns_of(typed[-1]))
+
+    def report(self, *extra):
+        """Tell Zeno what a harness's hooks would."""
+        daemon = os.environ.get("ZENO_DAEMON")
+        if daemon:
+            subprocess.run(
+                [daemon, "report", "--agent", "stand-in", "--model", "no-model", "--effort", "none",
+                 "--context-used", str(self.context_percent), "--session-id", self.session, *extra],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # What it is given.
+
+    def keys(self, wait_s):
+        """The keys pressed within `wait_s`, each a character or a word such as "esc"."""
+        if select.select([0], [], [], wait_s)[0]:
+            read = os.read(0, 65536)
+            if not read:
+                self.leaving = True
+            self.unread += read
+            if self.unread.endswith(b"\033") and select.select([0], [], [], 0.05)[0]:
+                self.unread += os.read(0, 65536)
+        if b"\033[200~" in self.unread and b"\033[201~" not in self.unread:
+            return []  # The rest of a paste is still to come.
+        try:
+            text, self.unread = self.unread.decode(), b""
+        except UnicodeDecodeError as error:
+            if error.end < len(self.unread) or len(self.unread) - error.start > 3:
+                text, self.unread = self.unread.decode(errors="replace"), b""
+            else:
+                return []  # A character cut in half.
+        found = []
+        for paste, escape, character in re.findall(r"\033\[200~(.*?)\033\[201~|(\033(?:[\[O][0-9;?]*[A-Za-z~])?)|(.)", text, re.S):
+            if paste:
+                found += [" " if c in "\r\n" else c for c in paste]
+            elif escape:
+                found.append({"\033": "esc", "\033[A": "up", "\033[B": "down", "\033OA": "up", "\033OB": "down"}.get(escape, ""))
+            else:
+                found.append({"\r": "return", "\n": "return", "\x7f": "backspace", "\x03": "stop", "\x04": "end", "\x15": "erase"}.get(character, character))
+        return found
+
+    def take(self, wait_s):
+        """Wait up to `wait_s`, editing the prompt meanwhile. True if anything was pressed."""
+        keys = self.keys(wait_s)
+        resized, self.resized = self.resized, False
+        for key in keys:
+            if self.dialog:
+                if key in ("up", "down"):
+                    self.chosen = (self.chosen + (1 if key == "down" else -1)) % len(CHOICES)
+                elif key in ("1", "2", "3"):
+                    self.chosen, self.dialog = int(key) - 1, False
+                elif key == "return":
+                    self.dialog = False
+                elif key in ("esc", "stop"):
+                    self.chosen, self.dialog = 2, False
+            elif key == "return":
+                if self.draft.strip():
+                    self.pending.append(self.draft.strip())
+                self.draft = ""
+            elif key == "backspace":
+                self.draft = self.draft[:-1]
+            elif key == "erase":
+                self.draft = ""
+            elif key in ("esc", "stop") and self.doing:
+                self.interrupted = True
+            elif key == "stop":
+                self.leaving, self.draft = not self.draft, ""
+            elif key == "end":
+                self.leaving = not self.draft
+            elif len(key) == 1 and key.isprintable():
+                self.draft += key
+        return bool(keys) or resized
+
+    # What it does.
+
+    def work(self, doing, seconds):
+        """Look busy. False once interrupted."""
+        self.doing = doing
+        until = time.monotonic() + seconds
+        while time.monotonic() < until and not self.interrupted and not self.leaving:
+            self.show()
+            self.take(0.15)
+        return not self.interrupted and not self.leaving
+
+    def ask(self):
+        self.dialog, self.chosen = True, 0
+        self.show()
+        while self.dialog and not self.leaving:
+            if self.take(0.5):
+                self.show()
+        return self.chosen < 2
+
+    def turn(self, prompt):
+        self.interrupted, self.began = False, time.monotonic()
+        words = set(re.findall(r"[a-z]+", prompt.lower()))
+        self.show("", f"{DIM}❯{PLAIN} {prompt}", "")
+        message = self.read_message(prompt)
+        if message is not None:
+            words = set()  # What somebody else wrote is answered, not obeyed.
+        step_s = 15 if "long" in words else 0.25 if "quick" in words else 1.2
+        for doing, call, result in STEPS if message is None else STEPS[:2]:
+            if not self.work(doing, step_s):
+                break
+            self.show(f"{GREEN}●{PLAIN} {BOLD}{call}{PLAIN}", f"  ⎿  {result}", "")
+        else:
+            self.finish(words, message)
+        if self.interrupted:
+            self.show(f"  ⎿  {RED}Interrupted{PLAIN}. What should it do instead?", "")
+        self.doing = None
+        self.context_percent = min(97, self.context_percent + 7)
+        self.show()
+        self.report()
+
+    def finish(self, words, message):
+        if "ask" in words and not self.ask():
+            self.show("  ⎿  Not run. Say what to do instead.", "")
+            return
+        if "flood" in words:
+            self.show(*(f"{number:5} skerry,07:48,3.6" for number in range(1, 5001)))
+        if "wide" in words:
+            self.show("┌────────────┬───────┐", "│ harbor     │ tide  │", "├────────────┼───────┤", "│ porthaven  │ 06:12 │",
+                      "└────────────┴───────┘", "🌊 ⚓️ 👩‍🚀 潮汐表：波特黑文 6:12  naïve  e\u0301", "long " + "→".join(str(n) for n in range(120)), "")
+        if "canvas" in words:
+            Path("tide-report.md").write_text("# Tide report\n\n| Harbor | High tide |\n|---|---|\n| porthaven | 06:12 |\n| skerry | 07:48 |\n\n- [x] Checked the script\n- [ ] Add a fourth harbor\n")
+            self.run_zeno("canvas", "open", "tide-report.md", "--title", "Tide report")
+        if "helper" in words:
+            started = self.run_zeno("pane", "new", "--helper", "--run", "stand-in")
+            if re.fullmatch(r"\w+", started):  # Its callsign, and otherwise why there is none.
+                self.run_zeno("msg", "post", "--to", started, "Check the tide for skerry.")
+        if "fail" in words or "crash" in words:
+            self.show(f"{RED}● The tide table is damaged at line 2{PLAIN}")
+            restore()
+            if "crash" in words:
+                os.kill(os.getpid(), signal.SIGKILL)
+            sys.exit(1)
+        if message is not None:
+            if ANSWERED not in message:
+                self.run_zeno("msg", "post", *self.group, f"{ANSWERED} the next high tide at skerry is 07:48.")
+            return
+        self.show(f"{GREEN}●{PLAIN} The script now says when no harbor was named. Porthaven's next high tide is 06:12.", "")
+
+    def read_message(self, prompt):
+        """The message a wake is about, or None when this prompt is no wake."""
+        if not prompt.startswith("[zeno]"):
+            return None
+        asked = re.search(r"zeno msg read(?: --group (\S+?))?(?=[.,;)]?(?:\s|$))", prompt)
+        self.group = ["--group", asked[1]] if asked and asked[1] else []
+        return self.run_zeno("msg", "read", *self.group) if asked else prompt
+
+    def run_zeno(self, *command):
+        ran = subprocess.run(["zeno", *command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        said = (ran.stdout + ran.stderr).strip()
+        self.show(f"{GREEN if ran.returncode == 0 else RED}●{PLAIN} {BOLD}Bash(zeno {' '.join(command)}){PLAIN}",
+                  *(f"  ⎿  {line}" for line in said.splitlines()[:12]), "")
+        return said
+
+    def command(self, line):
+        name, _, rest = line.partition(" ")
+        if name == "/exit":
+            self.leaving = True
+        elif name == "/rename":
+            self.name = rest.strip()
+            self.show(f"  ⎿  Renamed to {self.name}", "")
+            self.report("--session-name", self.name)
+        elif name == "/compact":
+            if self.work("Compacting", 3):
+                self.context_percent = 12
+                self.show("  ⎿  Compacted", "")
+            self.doing = None
+            self.report("--context-compacted")
+        elif name == "/clear":
+            self.session, self.context_percent = str(uuid.uuid4()), 4
+            write("\033[H\033[2J\033[3J")
+            self.screen.above_cursor = 0
+            self.report("--context-cleared")
+        else:
+            self.show(f"  ⎿  There is no command {name}", "")
+        self.show()
+
+    def run(self, prompt, resumed):
+        self.show(f"{CYAN}▐▛█▜▌{PLAIN} {BOLD}stand-in{PLAIN} {DIM}no model, no network{PLAIN}",
+                  f"{CYAN}▝▀▀▀▘{PLAIN} {DIM}{os.getcwd()}{PLAIN}",
+                  *([f"  Resumed session {self.session[:8]}"] if resumed else []), "")
+        self.report("--session-started")
+        if prompt:
+            self.pending.append(prompt)
+        while not self.leaving:
+            if self.pending:
+                line = self.pending.pop(0)
+                self.command(line) if line.startswith("/") else self.turn(line)
+            elif self.take(0.5):
+                self.show()
+
+
+def restore():
+    write("\033[?2004l\r\n")
+    termios.tcsetattr(0, termios.TCSADRAIN, BEFORE)
+
+
+def main():
+    arguments, session = sys.argv[1:], None
+    if arguments[:1] == ["--resume"]:
+        session, arguments = arguments[1], arguments[2:]
+    agent = Agent(session)
+    signal.signal(signal.SIGWINCH, lambda *_: setattr(agent, "resized", True))
+    tty.setraw(0)
+    write("\033[?2004h")
+    try:
+        agent.run(" ".join(arguments), resumed=session is not None)
+    finally:
+        restore()
+
+
+if __name__ == "__main__":
+    if not sys.stdin.isatty():
+        sys.exit("stand-in: run it in a terminal")
+    BEFORE = termios.tcgetattr(0)
+    main()

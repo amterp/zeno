@@ -49,7 +49,7 @@ class Box:
             box.dir.mkdir(mode=0o700)
         except FileExistsError:
             raise BoxError(f"there is a box named {name} already, in {box.dir}") from None
-        for part in ("home", "tmp", "zeno", "bin", "run"):
+        for part in ("home", "tmp", "zeno-home", "bin"):
             (box.dir / part).mkdir()
         return box
 
@@ -58,7 +58,7 @@ class Box:
         return {
             "HOME": f"{self.dir}/home",
             "TMPDIR": f"{self.dir}/tmp",
-            "ZENO_HOME": f"{self.dir}/zeno",
+            "ZENO_HOME": f"{self.dir}/zeno-home",
             "PATH": f"{self.dir}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "SHELL": "/bin/zsh",
             "USER": "qa",
@@ -128,12 +128,57 @@ class Box:
         known = [Process(*fields) for fields in [report["keeper"], *report["processes"]]] if report else []
         return [process for process in known if machine.process(process.pid) == process]
 
+    @classmethod
+    def all(cls):
+        """Every box there is a directory of, ended or not."""
+        found = sorted(boxes_dir().iterdir())
+        return [cls(path.name) for path in found if path.is_dir() and not path.name.startswith(".")]
+
+    def plan(self):
+        """What the box was started with, or None when it never was."""
+        try:
+            return json.loads((self.dir / "box.json").read_text())
+        except FileNotFoundError:
+            return None
+
+    def state(self):
+        """In a word: what the keeper last said, unless the keeper has gone without ending the box."""
+        report = self.report()
+        if not report:
+            return "never started"
+        if report["state"] in ("holding", "ending"):
+            keeper = Process(*report["keeper"])
+            if Machine().process(keeper.pid) != keeper:
+                return "orphaned" if self.alive() else "lost its keeper"
+        return report["state"]
+
+    def end(self, within_s=30):
+        """Ask the keeper to end the box, and wait. The state it reached."""
+        (self.dir / "end").touch()
+        wait_for(lambda: self.state() not in ("holding", "ending"), within_s)
+        # The keeper says "ended" and then exits itself.
+        wait_for(lambda: not self.alive(), 2)
+        return self.state()
+
     def report(self):
         """What the keeper last said, or None before it has said anything."""
         try:
             return json.loads((self.dir / "keeper.json").read_text())
         except FileNotFoundError:
             return None
+
+
+def why_not():
+    """Why no box can be started here, or ""."""
+    if sys.platform != "darwin":
+        return "a QA box needs macOS"
+    try:
+        tried = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                               capture_output=True, text=True)
+    except FileNotFoundError:
+        return "this macOS has no sandbox-exec"
+    # Inside another sandbox, such as a coding agent's, macOS refuses to start one.
+    return "" if tried.returncode == 0 else f"sandbox-exec refuses here: {tried.stderr.strip()}"
 
 
 def wait_for(ready, within_s):
