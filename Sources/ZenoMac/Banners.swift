@@ -899,6 +899,8 @@ public final class BannerHost: MessageCards {
     board.present(banner)
   }
 
+  func leaveMessageCard() { onLeave?() }
+
   static func id(of banner: Zeno_Banner) -> String { "msg.\(banner.identity)" }
 
   /// Whether a reply field or answer of these cards holds the keyboard. While it is being typed

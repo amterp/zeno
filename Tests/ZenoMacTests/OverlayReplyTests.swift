@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ZenoMac
@@ -568,6 +569,22 @@ struct MessageCardTests {
     #expect(request.messageCards == ["msg.local/a#1", "msg.local/b#2"])
     let stacked = request.measured.map(\.heightPt).reduce(0, +) + 8
     #expect(stacked <= 480 - 2 * 16, "the stack is \(stacked) points tall")
+  }
+
+  @Test("Escape while typing a reply in a banner gives the keyboard back to the pane")
+  func escapeLeavesTheReply() throws {
+    let (fixture, banners, _) = messageWindow(aBanner("a", seq: 1))
+    var left = 0
+    banners.onLeave = { left += 1 }
+    func hosting(in view: NSView) -> OverlayHostingView<AnyView>? {
+      view as? OverlayHostingView<AnyView>
+        ?? view.subviews.lazy.compactMap(hosting).first
+    }
+    let card = try #require(hosting(in: fixture.host.view))
+
+    // What AppKit does with Escape once the field being typed in has no use for it.
+    card.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    #expect(left == 1)
   }
 
   @Test("the folded line's Show draws every banner in full")

@@ -267,10 +267,9 @@ final class OverlayHostingView<Content: View>: NSHostingView<Content> {
     super.keyDown(with: event)
   }
 
-  override func cancelOperation(_ sender: Any?) {
-    guard let onEscape else { return super.cancelOperation(sender) }
-    onEscape()
-  }
+  /// Never passed to `super`: AppKit declares this method and does not implement it, so the call
+  /// would raise.
+  override func cancelOperation(_ sender: Any?) { onEscape?() }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

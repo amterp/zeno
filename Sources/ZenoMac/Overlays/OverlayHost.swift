@@ -38,6 +38,8 @@ protocol MessageCards: AnyObject {
   /// Whether a card is now drawn where the person can see it, said once per change. A card
   /// folded into the stack's count was not presented.
   func messageCard(_ id: String, shown: Bool)
+  /// The person pressed Escape in a card: the keyboard goes back to the window's pane.
+  func leaveMessageCard()
 }
 
 /// What the host asks of the core, through the core unless a test says otherwise.
@@ -234,6 +236,7 @@ final class OverlayHost {
         continue
       }
       let hosting = OverlayHostingView(rootView: card.view)
+      hosting.onEscape = { [weak self] in self?.messages?.leaveMessageCard() }
       hosting.sizingOptions = [.intrinsicContentSize]
       hosting.layer?.backgroundColor = .clear
       let chrome = OverlayCardChrome(content: hosting)
