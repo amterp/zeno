@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "created_at_millis": 1797913674630,
   "creator": "Alexander Terp",
   "description": "The first `zeno window screenshot` after Zeno starts draws the first terminal empty when other windows cover Zeno's. The next one is right. Seen in 6 of 6 launches of a signed build on 2026-12-21; the terminal still held its text. From the code, `WindowPicture.freshen` takes the first new frame, which can still be empty.\n\nDone when a picture never shows a terminal emptier than it is.",
   "id": "a_3LgP0JbfD",
-  "position": "a4",
+  "position": "YuS",
   "provenance": "agent-approved",
   "title": "The first window screenshot after a launch shows a covered terminal blank",
   "type": "bug",
-  "updated_at_millis": 1797913674630,
+  "updated_at_millis": 1797915152766,
   "history": [
-    {"field":"column","value":"next","at":1797913674630}
+    {"field":"column","value":"next","at":1797913674630},
+    {"field":"column","value":"review","at":1797915152766}
   ]
 }
