@@ -1187,7 +1187,9 @@ extension ZenoWindow: NSMenuItemValidation {
     if item.action == #selector(quietPane(_:)) {
       item.state = keyboard?.quiet == true ? .on : .off
     }
-    if isUnderSheet, let action = item.action, !Self.sheetless.contains(action) { return false }
+    if isUnderSheet, let action = item.action, !Self.sheetless.contains(action) {
+      return action == #selector(selectAllInPane(_:)) && textBeingEdited != nil
+    }
     if item.action == #selector(runBoundPluginAction(_:)),
       let actionID = item.representedObject as? String,
       actionID == "tour.start"
@@ -2475,11 +2477,17 @@ extension ZenoWindow {
   /// sheet, the find bar - in which case that field's. The menu item targets this window
   /// directly, so without this a field never hears cmd+A.
   @objc public func selectAllInPane(_ sender: Any?) {
-    if let field = ZenoWindow.textBeingEdited(by: NSApp.keyWindow?.firstResponder) {
-      field.selectAll(sender)
-      return
+    if let textBeingEdited {
+      textBeingEdited.selectAll(sender)
+    } else if !isUnderSheet {
+      performInPane(.selectAll)
     }
-    performInPane(.selectAll)
+  }
+
+  /// The text the person is typing in: the sheet's while one covers this window, and otherwise
+  /// that of whichever window has the keyboard.
+  private var textBeingEdited: NSText? {
+    Self.textBeingEdited(by: (window.attachedSheet ?? NSApp.keyWindow)?.firstResponder)
   }
 
   /// The text a field holds while the person types in it, given what has the keyboard: the field

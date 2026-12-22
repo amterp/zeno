@@ -627,6 +627,46 @@ struct AppMenuTests {
     #expect(parent.attachedSheet == nil)
   }
 
+  /// The Edit menu's own items go to whatever holds the keyboard. Select All is the window's, so
+  /// a sheet that turns off the window's actions has to leave it on.
+  @MainActor
+  @Test(
+    "the keys that edit text work in a sheet's field",
+    arguments: ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"])
+  func editingInASheet(title: String) throws {
+    _ = NSApplication.shared
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-sheet-edit-test")
+    defer {
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    let bindings = [Core.Binding(action: "select_all", key: "KeyA", modifiers: ["super"])]
+    let items = AppMenu.build(target: zeno, bindings: bindings).items
+      .compactMap(\.submenu).flatMap(\.items)
+    let item = try #require(items.first { $0.title == title })
+
+    RenameSheet.ask(on: zeno.window, subject: "pane", current: "otter") { _ in }
+    let sheet = try #require(zeno.window.attachedSheet)
+    defer { zeno.window.endSheet(sheet) }
+    let editor = try #require(sheet.firstResponder as? NSText)
+
+    if title == "Select All" {
+      #expect(item.target === zeno)
+      #expect(zeno.validateMenuItem(item))
+      editor.selectedRange = NSRange(location: 0, length: 0)
+      zeno.selectAllInPane(item)
+      #expect(editor.selectedRange == NSRange(location: 0, length: 5))
+    } else {
+      #expect(item.target !== zeno, "a sheet turns off what the window validates")
+    }
+  }
+
   @MainActor
   @Test("a sheet turns off the actions on what is under it, and only those")
   func actionsUnderASheet() async throws {
@@ -665,6 +705,9 @@ struct AppMenuTests {
     #expect(isOn(#selector(ZenoWindow.reloadConfig(_:))))
 
     let sheet = try #require(zeno.window.attachedSheet)
+    let selectAll = #selector(ZenoWindow.selectAllInPane(_:))
+    sheet.makeFirstResponder(nil)
+    #expect(!isOn(selectAll), "with no field in use it would select in the pane behind")
     zeno.window.endSheet(sheet)
     await until("the sheet closes") { zeno.window.attachedSheet == nil }
     #expect(covered.allSatisfy(isOn))
