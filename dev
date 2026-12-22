@@ -2,8 +2,8 @@
 ---
 Zeno's one door: build, test, and lint.
 
-Run with no flags to take the full gate. CI runs the same checks across parallel jobs using the
-same functions here, so the command a contributor types and what gates a merge cannot drift apart.
+Run with no flags to take the full gate. './release' takes it through this same command, so what a
+contributor types and what a release has passed cannot drift apart.
 
 Flags are clustered short bools, so the common combinations stay one token:
 './dev -t' tests, './dev -tl' tests and lints, './dev -fbt' reformats then builds and
@@ -34,9 +34,9 @@ args:
     doctor bool    # Say what this repo's own tooling has left running on this machine.
     ui_sheet bool  # Draw the window's UI variants offscreen into one contact-sheet PNG to look at. Not in the gate.
     out str = ""   # With --ui-sheet, the PNG to write, rather than target/ui-sheet/contact-sheet.png.
-    host_only bool        # Skip Linux musl cross-builds and Linux clippy (CI runs them in --linux-check).
-    skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (CI shards them).
-    linux_check bool      # Run only deps, Linux musl daemon/CLI cross-builds and Linux clippy (for CI).
+    host_only bool        # Skip Linux musl cross-builds and Linux clippy (gate.yml runs them in --linux-check).
+    skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (gate.yml shards them).
+    linux_check bool      # Run only deps, Linux musl daemon/CLI cross-builds and Linux clippy (for gate.yml).
     changed bool   # Check only what the files changed since main can break. Quicker than the gate, and not the gate.
     since str = "" # With --changed, the commit to look for changes since, rather than main.
 
@@ -698,7 +698,7 @@ SKIPPED_SUITES = [
     { "language": "Rust", "suite": "fresh_session's doc example", "skipped": 1,
       "note": "an illustration in a doc comment rather than a test, so nothing runs it" },
     { "language": "Rust", "suite": "zeno-daemon's resume through a wrapper", "skipped": 1,
-      "note": "macOS hides a system binary's environment, so ZENO_RESUME cannot be read off the fake agent; ./dev --linux and CI's linux job run it" },
+      "note": "macOS hides a system binary's environment, so ZENO_RESUME cannot be read off the fake agent; ./dev --linux runs it" },
     { "language": "Rust", "suite": "zeno-daemon's echo latency", "skipped": 1,
       "note": "a measurement, not a property; cargo test --release -p zeno-daemon --test daemon -- flood::echo_latency --ignored --nocapture prints it" },
     { "language": "Rust", "suite": "zeno-daemon's first answer", "skipped": 1,
@@ -957,8 +957,8 @@ fn fail_perf(stdout, stderr, code):
 
 // The remote tier passes over this test on macOS because macOS hides
 // the environment of /bin/sh, which its fake agent runs under, so it cannot pass there; the tier
-// runs every ignored test to reach the remote ones, and reached this one too. ./dev --linux and
-// CI's linux job run it.
+// runs every ignored test to reach the remote ones, and reached this one too. ./dev --linux
+// runs it.
 MACOS_ONLY_IGNORED = "resume::an_agent_started_through_a_wrapper_comes_back_through_it"
 
 // The remote tier: a real ssh master to a real machine that starts out with nothing on it.
@@ -1049,8 +1049,8 @@ fn run_linux_tier(on):
     print(dim("{len(names)} test(s) on {native}"))
     $`cargo test -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --target {native} --no-fail-fast`
     for other in LINUX_DAEMONS.filter(fn(target) target != native):
-        print(dim("\nNot run on {other}, which docker here would emulate. CI runs it on every push,"))
-        print(dim("and ./dev --linux --on <ssh host> runs it on a machine that has that processor."))
+        print(dim("\nNot run on {other}, which docker here would emulate."))
+        print(dim("./dev --linux --on <ssh host> runs it on a machine that has that processor."))
 
 // The app finds its helpers beside its own executable - right for a shipped bundle, and
 // wrong for two build systems with two output directories and a downloaded daemon. Rather
@@ -1642,11 +1642,10 @@ fn check_release_signature():
 
 // Credentials, in whichever of the two shapes this machine has.
 //
-// A keychain profile locally, because that is what `xcrun notarytool store-credentials`
-// leaves behind and nobody should keep an App Store Connect private key lying on disk to
-// notarize their own build. CI has no keychain worth storing one in - the login keychain on
-// a runner is locked and nobody is there to unlock it - so the workflow hands over the key
-// file itself and this returns that instead.
+// A keychain profile, because that is what `xcrun notarytool store-credentials` leaves behind
+// and nobody should keep an App Store Connect private key lying on disk to notarize their own
+// build. ZENO_NOTARY_KEY names a key file instead, for a machine whose login keychain is locked
+// with nobody there to unlock it.
 //
 // Returns the profile name and three empty strings, or an empty profile and the three parts
 // of a key.
@@ -1681,8 +1680,8 @@ fn require_env(name, what):
     if value == "":
         print_err(red("{name} is not set, so this build cannot be notarized."))
         print_err("Impact: the bundle is signed but Gatekeeper will still refuse it elsewhere.")
-        print_err("Set it to {what}. In CI these come from repository secrets; see")
-        print_err(".github/workflows/release.yml for the whole set.")
+        print_err("Set it to {what}, or unset ZENO_NOTARY_KEY")
+        print_err("to use a notarytool keychain profile instead.")
         exit(1)
     return value
 
@@ -1769,7 +1768,7 @@ fn keycodes_are_current(pin):
 //
 // codesign reads it through AMFI, and AMFI only reads it when a real identity signs a
 // bundle - every local build is ad-hoc and passes no entitlements at all. So a malformed
-// one is invisible until the release workflow, which is where it cost the 0.3.0 build:
+// one is invisible until a release is signed, which is where it cost the 0.3.0 build:
 // `Failed to parse entitlements: AMFIUnserializeXML: syntax error near line 19`.
 //
 // `plutil -lint` is not this check and says OK to the file that broke that build. What

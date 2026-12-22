@@ -1,9 +1,13 @@
-# Zeno's gate, on every branch push (except board-only `.kan/**` pushes) and pull request.
+# Zeno's gate on GitHub's runners, started by hand.
 #
-# Locally a contributor runs `./dev` with no flags. CI splits that same gate across
-# parallel jobs using the same `./dev` functions and test runners. Branch pushes whose
-# changes lie solely under `.kan/**` skip the gate because nothing in `./dev` reads the
-# kan board; pull requests still run it.
+# Nothing starts this on a push, and nothing waits for it: the checks that count are `./dev` on a
+# contributor's Mac, and `./release`, which runs them again with the Linux suites before it publishes.
+# GitHub Actions is turned off for the repository, so running this means turning it on first, then:
+#
+#   gh workflow run gate.yml --ref <branch>
+#
+# It splits the gate a contributor runs as `./dev` across parallel jobs using the same `./dev`
+# functions and test runners, and adds the Linux suites on both architectures.
 #
 # - `build` (macOS): style, deps, macOS Rust and Swift builds, macOS clippy, static
 #   checks (corpus-lint, test-mods, licenses, runner tests), Rust discovery and
@@ -28,20 +32,11 @@
 name: gate
 
 on:
-  push:
-    branches:
-      - "**"
-    paths-ignore:
-      - ".kan/**"
-  pull_request:
+  workflow_dispatch:
 
-# Runs on main never cancel each other, so frequent pushes still leave a verdict
-# per commit. Giving main a per-run group avoids GitHub's single pending-slot
-# cap, which cancels queued runs even with cancel-in-progress: false. Pull
-# requests and feature branches keep cancelling superseded runs.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && format('gate-main-{0}', github.run_id) || format('gate-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

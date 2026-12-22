@@ -153,7 +153,7 @@ class Docker:
 
 
 def run_tests(directory, asked):
-    """Runs them as CI does. The status is theirs."""
+    """Runs them as gate.yml does. The status is theirs."""
     checkout = directory / "checkout"
     checkout.mkdir()
     subprocess.run(["tar", "-xzf", directory / "checkout.tar.gz", "-C", checkout], check=True)

@@ -3,7 +3,7 @@
 
     tools/linux-run/build-tests <target> <tarball>
 
-For CI, where the build runs on a macOS runner, which has the toolchain `./dev` sets up, and
+For .github/workflows/gate.yml, where the build runs on a macOS runner, which has the toolchain `./dev` sets up, and
 the tests on a Linux runner, which has none of it. The tarball holds, under this checkout's
 paths, the test executables, the daemon they start, and the daemon's data directory, which
 the tests find through paths compiled into them. `manifest` in it says where this checkout

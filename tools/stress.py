@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Rust suite several times on a starved machine, and list the tests that failed.
 
-A test that depends on timing fails where CPU is scarce: on CI's runner, with 3 cores and a load of
+A test that depends on timing fails where CPU is scarce: on a GitHub runner, with 3 cores and a load of
 12 to 25, or beside a release. This makes such a machine out of a fast one. The suite runs at
 background priority, which keeps it to a Mac's efficiency cores, beside busy loops, two to each of
 those cores.

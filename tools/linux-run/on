@@ -4,7 +4,7 @@
     tools/linux-run/on <ssh host>
 
 The machine needs Linux, docker and python3, and nothing is installed on it. The tests are built here
-for its processor and run there by tools/linux-run/ci, as CI runs them, from this checkout as it is now.
+for its processor and run there by tools/linux-run/ci, as gate.yml runs them, from this checkout as it is now.
 Interrupting this stops them there. tools/linux-run/host.py is the other end.
 """
 

@@ -172,7 +172,7 @@ case "${1:-}" in
         echo "devenv $CONTAINER up: ssh -i devenv/.ssh/id_ed25519 -p $PORT dev@localhost"
         ;;
     build)
-        # Its own command for one caller: CI, which wants to hand docker a cache the
+        # Its own command for a caller that wants to hand docker a cache the
         # container knows nothing about. Everything after `build` goes to `docker build`.
         need_docker
         shift

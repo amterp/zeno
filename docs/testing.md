@@ -229,8 +229,8 @@ Zeno's principles, adapted to that evidence:
   because the way a test gets written is by copying the nearest one - and they had drifted to deadlines of two, ten,
   fifteen, twenty and thirty seconds, with not one of the outliers saying why. The deadline is `PATIENCE`, a minute.
   One generous number works because a wait ends as soon as its condition holds, so the deadline only decides how long
-  a broken test takes to say so. It is a minute because that has to hold on CI's 3-core runner at a load of 25 as well
-  as on an idle Mac: it was 20 seconds until nearly every flake in the 0.31.0 build turned out to be a wait reaching
+  a broken test takes to say so. It is a minute because that has to hold on GitHub's 3-core runner at a load of 25 as
+  well as on an idle Mac: it was 20 seconds until nearly every flake in the 0.31.0 build turned out to be a wait reaching
   that. It does not change with the machine or its load. A wait that truly needs longer takes `until_within` and
   states its reason at the call site, which is the one place a reader can check it. Every wait also carries a slot
   for what was true instead, because a timeout saying only that a condition never came true sends whoever hit it back
@@ -263,7 +263,7 @@ Zeno's principles, adapted to that evidence:
   build's the way the app does, and is the checkout's own, named, ported and keyed after its path, so two
   worktrees run the tier at once without recreating each other's - `--linux`, which runs the daemon's,
   detection's and messaging's suites on Linux, needs docker, here or on the machine `--on` names, and runs them
-  only on that machine's own architecture, since CI runs both,
+  only on that machine's own architecture,
   and `--claude-code` needs the network and a model: it drives the Claude Code installed here for one turn, in a
   pane with Zeno's hooks and one without, and checks both read working and then idle. It runs with
   `ANTHROPIC_API_KEY` and `--bare` when that is set, and otherwise with `claude`'s own login and only project
@@ -312,17 +312,17 @@ Zeno's principles, adapted to that evidence:
   a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
   `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
-  The Linux suites go by the same rules in CI and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
+  The Linux suites go by the same rules in `gate.yml` and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
   (`tools/failed_tests.py`). `./dev --linux` on this machine does not run a failed test again, because it is cargo's
   own run. The Swift tests run again by the same rules too, through `tools/run-swift-tests.py`. It takes the names of
   failed tests from Swift Testing's event stream, because `swift test --filter` does not match the names a run prints.
 
   `tools/linux-run/ci` ends a binary once no test in it has finished for 180 seconds, which is as long as one test may
   take on a Mac with no earlier time to go by. It prints `HUNG` and the tests that were running, fails them, and goes
-  on to the next binary. It sets no limit on the whole binary, as the Mac's runner does, because CI keeps no times to
-  base one on. What else the binary prints does not count, since a daemon that a hung test started goes on printing.
+  on to the next binary. It sets no limit on the whole binary, as the Mac's runner does, because no times are kept there
+  to base one on. What else the binary prints does not count, since a daemon that a hung test started goes on printing.
 
-  The CI and `--on` archives omit debug sections, which leaves assertion locations intact and
+  The `gate.yml` and `--on` archives omit debug sections, which leaves assertion locations intact and
   reduces backtrace frames to function names.
 
   `tools/run-swift-tests.py` ends the Swift run by the same limit: once its event stream has said nothing for 180
@@ -383,19 +383,22 @@ Zeno's principles, adapted to that evidence:
   writes it meets that race sooner here than under `cargo test`, as the fake agent's pid file did.
   Each job has a deadline of three times its last successful duration, with a floor of 240 s for whole
   binaries and doc tests and 180 s for split tests. The runner keeps those times in the ignored
-  `target/gate/test-times.json`. Fresh checkouts and CI runs without the file use the floors. At the
+  `target/gate/test-times.json`. Fresh checkouts without the file use the floors. At the
   deadline the runner ends the job's process group, prints `HUNG`, and fails the gate. It names the
   exact split test or any unfinished tests libtest has named in a whole binary's output. The failure
   report includes its output and a rerun command that also covers tests that failed before the hang.
   A run in which no test ran at all fails too.
-  In CI (`.github/workflows/gate.yml`), the jobs together run what `./dev` runs locally plus the Linux suites:
+  No hosted CI runs. The gate runs on a contributor's Mac, and `./release` runs it again before it publishes, with
+  `./dev --linux` for the Linux suites, which run only on the architecture docker runs natively. `./dev --linux --on`
+  is how the other one gets tested.
+  `.github/workflows/gate.yml` can still be started by hand once GitHub Actions is turned on for the repository. Its
+  jobs together run what `./dev` runs locally plus the Linux suites:
   `build` runs style, macOS build, clippy, the gate's own tests, static checks, discovery, doc tests and Swift
   tests, then packs the Rust test binaries (`tools/pack-macos-tests.py`) for parallel `rust-tests` shards (`tools/run-tests.py
   --manifest --shard`), while `linux-build` cross-compiles and packs the Linux suites beside it for sharded
   `linux` runners (`tools/linux-run/ci --shard`). A final `gate` job (`tools/verify-ci-shards.py`) runs whatever
   happened to the others, and fails unless each passed, all shards reported and their test counts sum to the
-  discovered totals for macOS and both Linux architectures. Branch pushes that touch only `.kan/**` skip the gate because nothing in `./dev` reads the
-  board; pull requests still run it.
+  discovered totals for macOS and both Linux architectures.
 - **`./dev --changed` runs the suites a change can break.** Before it, the choice was the whole gate or a list of
   `cargo test -p` commands worked out by hand. While 0.31.0 was built such a list was written about 30 times, and twice
   it missed a crate. `tools/changed-suites.py` now writes it. A crate's suite runs when one of the crate's files
@@ -447,8 +450,8 @@ Zeno's principles, adapted to that evidence:
   one test and puts back what it found, and `seam(_:)` is the only door: it reports a test that swaps the global
   without holding it, rather than leaving the next flake to say so. What that gives up is interleaving rather than
   parallelism, which is the bug rather than the throughput.
-- **The suite proves itself.** A bug fix lands as a failing test first, then the fix - two commits, so CI shows red
-  then green (cmux's discipline). Guard against silently skipped tests. Performance is measured against cardinality
+- **The suite proves itself.** A bug fix lands as a failing test first, then the fix - two commits, so running the
+  test at each shows red then green (cmux's discipline). Guard against silently skipped tests. Performance is measured against cardinality
   budgets separately; a functional green is never a performance claim.
 
 The seams these tests inject at, and the oracles they read, are defined in `architecture.md` (seams and test hooks).
@@ -466,7 +469,7 @@ model. The gate does run the tests of the sandbox and of the process that ends e
 `./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that the
 Luminous Halo grows brighter between the dim and bright keyframes and that pixels around the split
 change from the start to the end of the push. Each comparison uses two captures from the same run.
-The sheet runs on request, outside the gate and CI.
+The sheet runs on request, outside the gate.
 
 Run it after changing anything drawn in the window - the sidebar, pane headers, borders, overlay cards, colors,
 pane animations - and open what it wrote. `./dev --changed` reminds you when a change touches `Sources/ZenoMac/`.

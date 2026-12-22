@@ -257,11 +257,10 @@ skill that points an agent at them and nothing more.
 ## Building
 
 `./dev` is the only supported way to build, test, and lint. With no flags it takes the full gate locally.
-`.github/workflows/gate.yml` runs those same checks on every branch push and pull request, split across
-parallel jobs (`build`, `linux-build`, sharded `rust-tests`, and sharded `linux`) that call the same `./dev`
-functions and test runners; its final `gate` job verifies that every shard reported and that their counts sum
-to every discovered test. Flags narrow `./dev` and cluster: `./dev -t` tests, `./dev -tl` tests and lints,
-`./dev -h` lists them all.
+No hosted CI runs it: a push is checked by whoever pushes, and `./release` takes the gate again before it
+publishes. `.github/workflows/gate.yml` can run the same checks on GitHub's runners, but only when started by
+hand, with GitHub Actions turned on for the repository first. Flags narrow `./dev` and cluster: `./dev -t`
+tests, `./dev -tl` tests and lints, `./dev -h` lists them all.
 
 **A narrowed flag still takes what it cannot run without**, so `./dev -t` on a checkout nothing has been built in
 fetches libghostty and generates the seam's types before running anything. Both are near-free once they are there -
@@ -273,7 +272,7 @@ and went green while the schema said something else.
 **`./dev --changed` is the quick check while you work**: style, the build, lint, and the suites that the files changed
 since `main` can break (`--since` names another commit). It says which suites it runs, which it skips and why, and it
 refuses a change holding a file it cannot place, which is a file to add to the tables in `tools/changed-suites.py`. It
-is not the gate: CI and a release run `./dev`.
+is not the gate: a release runs `./dev`.
 
 **`./dev` installs a pre-commit hook** that refuses a commit whose staged Rust or Swift is not formatted
 (`tools/pre-commit`). Every worktree of a clone shares it. `./dev -f` formats, and `git commit --no-verify` commits
@@ -328,16 +327,21 @@ signature that verifies locally and a notarized one look identical until Gatekee
 
 Credentials come from a `notarytool` keychain profile, so notarizing your own build needs no key file on disk:
 `xcrun notarytool store-credentials zeno-notary` once, and `ZENO_NOTARY_PROFILE` names a profile stored under
-another name. CI has no keychain worth storing one in, so `.github/workflows/release.yml` hands over the App Store
-Connect key itself from repository secrets, and its header comment names the whole set. It runs both flags on a `v*`
-tag, and refuses a tag that disagrees with `Cargo.toml`'s version.
+another name. On a machine whose keychain is locked, `ZENO_NOTARY_KEY`, `ZENO_NOTARY_KEY_ID` and
+`ZENO_NOTARY_ISSUER` hand `./dev` an App Store Connect key file instead.
 
 A release is Apple Silicon only. Both `--notarize` and `tools/install-release` check the architecture.
 
-**`./release minor` cuts a private release** (or `major`, or `patch`). Write `packaging/release-notes/<version>.md`
-first. The script bumps the version, updates protocol baselines, runs `./dev` and `./dev --contract`, commits,
-pushes main, tags once CI passes, waits for `release.yml` and verifies the published ZIP. The cask in this
-repository tracks the version and checksum so an interrupted release can resume. The public Homebrew tap
+**`./release minor` cuts a private release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
+the tag and the ZIP. Write `packaging/release-notes/<version>.md` first. Docker has to be running, and the
+keychain has to hold the Developer ID and the `notarytool` profile, with `codesign` allowed to use the
+Developer ID's private key without asking. The script checks all of that before the gate, with a trial
+signature for the last. It bumps the version, updates protocol baselines, runs `./dev`, `./dev --linux` and
+`./dev --contract`, commits, builds and notarizes the app, and checks the signature, notarization and version of
+what is in the ZIP. Only then does it push the commit it built to main and as the tag, upload the ZIP to a draft
+release, download and check that, and publish it. Run it again after an interruption and it picks up where it
+stopped: the cask in this repository says which release is under way, and `.build/release-<version>/` holds the
+ZIP and says which commit was gated and built. Without that record the gate runs again. The public Homebrew tap
 stays untouched. Running the script authorizes the pushes.
 
 `./dev --contract` is the exception that stays out of the gate. It launches the real app against a real
@@ -362,15 +366,12 @@ per target, rust-lld against the musl rustup ships with each target, and zig for
 and nothing new to install. It also runs clippy over the Linux code of the daemon, detection, messaging and the CLI,
 which no Mac build compiles otherwise. `./dev --linux` runs the daemon's, detection's and messaging's suites on
 Linux, which the gate cannot: cargo's runner for the musl targets puts each test binary in a Debian container with
-this checkout mounted at its own path. They run on the architecture docker runs natively; CI runs both. The container
-keeps Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
+this checkout mounted at its own path. They run on the architecture docker runs natively, and a release runs them
+there. The container keeps Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
 `./dev --linux --on <ssh host>` runs them on another machine instead, for its processor alone, and needs no docker
 here. That machine needs Linux, docker and python3. The tests are built here and copied there. It starts docker for
 the run if docker is not running, and afterwards leaves only the container's image and an empty lock file, interrupted
 or not.
-CI runs the same suites in parallel with the macOS build: `linux-build` cross-compiles and packs the test
-executables (`tools/linux-run/build-tests`), and sharded Linux runners of each architecture run them natively in
-that container (`tools/linux-run/ci --shard`), with no Rust, Zig or Rad installed.
 
 `./dev -d` also assembles `deps/zeno-daemon-data`: Ghostty's terminfo entry and its shell integration,
 copied unchanged from the pin, which the daemon gives every shell it starts. It is a directory that ships beside the
@@ -421,7 +422,7 @@ is work to do, so the tier passes whatever failed. It is worth running before a 
 
 `./dev --ui-sheet` draws nine window states offscreen into `target/ui-sheet/contact-sheet.png`.
 It compares the dim and bright Luminous Halo frames and the start and end of a split for a visible
-change in luminance. It runs on request, outside the gate and CI (`docs/testing.md`, the UI contact sheet).
+change in luminance. It runs on request, outside the gate (`docs/testing.md`, the UI contact sheet).
 
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
 socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's
@@ -453,7 +454,7 @@ VT additions live in a file of their own, `src/terminal/c/zeno.zig`, which upstr
 read of upstream's doc comments, not only its headers: 0002's last rebase would have compiled, passed every tier and
 broken a threading rule stated only in `DisplayLink.zig` (`docs/observations/libghostty-0fa3d577.md`, section 15).
 `deps/.built` records the build recipe, the pin, the Zig pin and a hash of every patch, so a recipe change, compiler
-change or patch edit rebuilds exactly as a re-pin does. CI's cache key includes the recipe and hashes the pin, the Zig
+change or patch edit rebuilds exactly as a re-pin does. `gate.yml`'s cache key includes the recipe and hashes the pin, the Zig
 pin and the patches. A patch that no longer
 applies stops the build and names itself. Resolve a rebase in `deps/ghostty` and write it back into the patch before
 running `./dev` again: every build resets that checkout to the pin, and a resolution left there is discarded.
@@ -462,7 +463,7 @@ running `./dev` again: every build resets that checkout to the pin, and a resolu
 `deps/ghostty/macos/build/ReleaseLocal/` or `deps/ghostty/zig-out/`, naming each bundle to move out with `tm`.
 
 `deps/rad.pin` names the Rad the gate is written against, and is the one pin `./dev` cannot act on - it is already
-running under Rad by the time it could look. CI installs exactly that build; your own `rad` is free to be any
+running under Rad by the time it could look. `gate.yml` installs exactly that build; your own `rad` is free to be any
 version, and one too old to parse `./dev` says which line it could not read.
 
 **The daemon is built here, not fetched.** `zeno-daemon` is a crate in this workspace, so every place that needs
@@ -514,7 +515,7 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
   which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
-  signing entitlements, the local cask and `release-notes/<version>.md`. The release workflow puts those
+  signing entitlements, the local cask and `release-notes/<version>.md`. `./release` puts those
   notes above the install instructions.
 - `licenses/` is what the bundle carries about software that is not ours. `THIRD-PARTY.md` is generated by
   `tools/licenses.py` from the dependency graph and the gate fails when it stops describing what the binaries

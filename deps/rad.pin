@@ -1,5 +1,5 @@
 {
-  "_comment": "The Rad that ./dev is written in. Unlike the other two pins, ./dev cannot fetch this one - it is already running under it by the time it could look - so this file is read by CI, which installs exactly this build before taking the gate, and by anyone reproducing that. A contributor's own rad is free to be any version: a rad too old to parse ./dev fails at the first line it cannot read, and says which. Checksums are upstream's, copied from the release's checksums.txt.",
+  "_comment": "The Rad that ./dev is written in. Unlike the other two pins, ./dev cannot fetch this one - it is already running under it by the time it could look - so this file is read by .github/workflows/gate.yml, which installs exactly this build before taking the gate, and by anyone reproducing that. A contributor's own rad is free to be any version: a rad too old to parse ./dev fails at the first line it cannot read, and says which. Checksums are upstream's, copied from the release's checksums.txt.",
   "version": "0.12.0",
   "checksums": {
     "rad_darwin_arm64.tar.gz": "f9439a9d192c562be0cd7c3dbaf120f6bcd7fc67c08590769713a8fa9a3ee098",
