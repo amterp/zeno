@@ -289,6 +289,16 @@ t.case("a helper that never replies is reported, not replied for", function()
   t.eq(t.overlays()[1].spec.card.status, "ember has not replied. Replay to try again, or Continue.")
 end)
 
+t.case("a helper's late reply takes back the notice that it has not replied", function()
+  local _, maple = at_act_two()
+  local ember = to_helper(maple)
+  t.advance("16s")
+  local name = "tour-helper-" .. ember.id
+  t.group { group = "maple+helper", members = { "maple", name } }
+  t.post { group = "maple+helper", author = name, to = { "maple" }, body = "All covered." }
+  t.eq(t.overlays()[1].spec.card.status, "ember replied and woke maple, then closed.")
+end)
+
 t.case("Restart closes the demo agent, so the practice tab holds the first pane alone", function()
   local _, maple = at_act_two()
   for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do

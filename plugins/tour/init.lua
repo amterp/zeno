@@ -667,7 +667,7 @@ end
 -- Step 6: a hidden, quiet helper of the demo agent --------------------------------------------
 
 local function helper_replied(s, body)
-  s.helper_replied = true
+  s.helper_replied, s.status = true, nil
   if helper_fallback then
     helper_fallback:cancel()
     helper_fallback = nil
