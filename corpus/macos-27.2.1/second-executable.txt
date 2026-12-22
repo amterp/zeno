@@ -1,0 +1,111 @@
+# which app macOS judges a pane as when its daemon is a second executable of the outer app
+#
+# recorded 2026-12-21T23:45:05Z on macOS 27.2.1 arm64
+# by tools/tcc-probe/second/run; read in docs/observations/macos-27.2.1.md
+#
+# exec-plain   the helper, opened, becomes the second executable by a plain exec
+# exec-own     the same as its own app, by POSIX_SPAWN_SETEXEC and the disclaim call;
+#              -clamped from a caller held to the utility class, -suffixed in Outer.app.0.35.0
+# spawned      the second executable started directly as its own app, with no helper
+# quits        exec-own, in an app that is quit, opened, killed and replaced meanwhile
+#
+# <root> is the scratch directory. Nothing here holds a grant.
+
+## each arrangement, while its daemon ran
+
+exec-own-clamped
+  priority 46
+  running with the app's id: none
+  the daemon's pid is: probe.exec-own-clamped.helper
+exec-own-suffixed
+  priority 46
+  running with the app's id: none
+  the daemon's pid is: probe.exec-own-suffixed.helper
+exec-own
+  priority 46
+  running with the app's id: none
+  the daemon's pid is: probe.exec-own.helper
+exec-plain
+  priority 46
+  running with the app's id: none
+  the daemon's pid is: probe.exec-plain.helper
+spawned-clamped
+  priority 20
+  running with the app's id: none
+  the daemon's pid is: not an app
+spawned
+  priority 31
+  running with the app's id: none
+  the daemon's pid is: not an app
+
+## quits
+
+the app and the daemon running
+  running with the app's id: the app
+  the daemon's pid is: probe.quits.helper
+  Homebrew's check: true
+the app quit
+  the daemon is alive
+  running with the app's id: none
+  the daemon's pid is: probe.quits.helper
+  Homebrew's check: Application can't be found. (-2700)
+  priority 46
+  20 ms sleeps late by p50=1.01 p95=1.03 ms
+opened again: the app started
+the app killed
+  the daemon is alive
+moved aside, replaced and opened: the new app started
+  the daemon is alive
+  running with the app's id: the app
+  the daemon's pid is: probe.quits.helper
+  Homebrew's check: true
+
+## how tccd judged each pane, by pid
+
+exec-own-app-gone          pid=56817 screen-recording=false recorded=<root>/exec-own/Outer.app/Contents/MacOS/Daemon
+exec-own-clamped-app-gone  pid=56865 screen-recording=false recorded=<root>/exec-own-clamped/Outer.app/Contents/MacOS/Daemon
+exec-own-clamped-with-app  pid=56627 screen-recording=false recorded=<root>/exec-own-clamped/Outer.app/Contents/MacOS/Daemon
+exec-own-suffixed-app-gone pid=56822 screen-recording=false recorded=<root>/exec-own-suffixed/Outer.app.0.35.0/Contents/MacOS/Daemon
+exec-own-suffixed-with-app pid=56443 screen-recording=false recorded=<root>/exec-own-suffixed/Outer.app.0.35.0/Contents/MacOS/Daemon
+exec-own-with-app          pid=56479 screen-recording=false recorded=<root>/exec-own/Outer.app/Contents/MacOS/Daemon
+exec-plain-app-gone        pid=56841 screen-recording=false recorded=<root>/exec-plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Starter
+exec-plain-with-app        pid=56388 screen-recording=false recorded=<root>/exec-plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Starter
+quits-app-gone             pid=57010 screen-recording=false recorded=<root>/quits/Outer.app/Contents/MacOS/Daemon
+quits-with-app             pid=56456 screen-recording=false recorded=<root>/quits/Outer.app/Contents/MacOS/Daemon
+spawned-app-gone           pid=56844 screen-recording=false recorded=<root>/spawned/Outer.app/Contents/MacOS/Daemon
+spawned-clamped-app-gone   pid=56880 screen-recording=false recorded=<root>/spawned-clamped/Outer.app/Contents/MacOS/Daemon
+spawned-clamped-with-app   pid=56594 screen-recording=false recorded=<root>/spawned-clamped/Outer.app/Contents/MacOS/Daemon
+spawned-with-app           pid=56531 screen-recording=false recorded=<root>/spawned/Outer.app/Contents/MacOS/Daemon
+
+pid=56388 subject=probe.exec-plain authValue=1, authReason=5
+          judged at <root>/exec-plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Starter
+pid=56456 subject=probe.quits authValue=1, authReason=5
+          judged at <root>/quits/Outer.app/Contents/MacOS/Daemon
+pid=56443 subject=probe.exec-own-suffixed authValue=1, authReason=5
+          judged at <root>/exec-own-suffixed/Outer.app.0.35.0/Contents/MacOS/Daemon
+pid=56479 subject=probe.exec-own authValue=1, authReason=5
+          judged at <root>/exec-own/Outer.app/Contents/MacOS/Daemon
+pid=56531 subject=probe.spawned authValue=1, authReason=5
+          judged at <root>/spawned/Outer.app/Contents/MacOS/Daemon
+pid=56594 subject=probe.spawned-clamped authValue=1, authReason=5
+          judged at <root>/spawned-clamped/Outer.app/Contents/MacOS/Daemon
+pid=56627 subject=probe.exec-own-clamped authValue=1, authReason=5
+          judged at <root>/exec-own-clamped/Outer.app/Contents/MacOS/Daemon
+pid=56817 subject=probe.exec-own authValue=1, authReason=5
+          judged at <root>/exec-own/Outer.app/Contents/MacOS/Daemon
+pid=56822 subject=probe.exec-own-suffixed authValue=1, authReason=5
+          judged at <root>/exec-own-suffixed/Outer.app.0.35.0/Contents/MacOS/Daemon
+pid=56841 subject=probe.exec-plain authValue=1, authReason=5
+          judged at <root>/exec-plain/Outer.app/Contents/Library/Helper.app/Contents/MacOS/Starter
+pid=56844 subject=probe.spawned authValue=1, authReason=5
+          judged at <root>/spawned/Outer.app/Contents/MacOS/Daemon
+pid=56865 subject=probe.exec-own-clamped authValue=1, authReason=5
+          judged at <root>/exec-own-clamped/Outer.app/Contents/MacOS/Daemon
+pid=56880 subject=probe.spawned-clamped authValue=1, authReason=5
+          judged at <root>/spawned-clamped/Outer.app/Contents/MacOS/Daemon
+pid=57010 subject=probe.quits authValue=1, authReason=5
+          judged at <root>/quits/Outer.app/Contents/MacOS/Daemon
+
+## what tccd stored meanwhile, for any program
+
+nothing

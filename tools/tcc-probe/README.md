@@ -9,6 +9,8 @@ can rest on a recording rather than on a reading of how TCC is said to work.
 ./handoff        # what happens to panes once the daemon's app is moved or deleted, ~25 seconds
 ./names          # which app panes are judged as, by what the daemon's app is called, ~15 seconds
 ./granted /Applications/Zeno.app [<older copy>...]   # whether Screen Recording reaches a pane, ~10 seconds
+./second/run     # which app panes are judged as when the daemon is the app's second executable, ~15 seconds
+./second/trial   # an app of that shape for a person to grant both permissions and change the switches
 ```
 
 Most of a full run is deliberate waiting, because the question is what changes when the app
@@ -62,6 +64,17 @@ and `granted.txt` in `corpus/macos-<version>/`.
 **Neither asks about Accessibility.** `AXIsProcessTrusted` raises no prompt, but tccd stores a switched-off
 Accessibility entry for each app that asks and has none, and only a person can remove it. Each script
 prints what tccd stored while it ran, which should be nothing.
+
+## `second`
+
+`run` builds throwaway apps whose helper becomes a second executable of the app around it, by each of the
+ways there are, and reads from tccd's log which app each pane was judged as. It also quits, kills and
+replaces one of the apps and asks macOS whether it is running. Like `names`, it does not ask about
+Accessibility. Its transcript is `second-executable.txt`.
+
+`trial` needs a person and a signing identity, because a grant to an ad hoc app is tied to one file. Its
+own help has the steps. With `--granted` it does ask about Accessibility, so give that only while the app
+is in the Accessibility list. `second-executable-granted.txt` was put together from its output.
 
 ## `--here`
 

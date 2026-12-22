@@ -369,7 +369,7 @@ if installed:
         fail(["Could not create the backup directory at {backups}.", "The installed app was left in place."])
     backup_version = installed_version.replace("/", "_") or "old"
     // Must end in .app: panes still open are judged by this copy, and under any other name macOS
-    // does not give them the Screen Recording granted to Zeno (docs/observations/macos-27.2.1.md).
+    // may not give them the Screen Recording granted to Zeno (docs/observations/macos-27.2.1.md).
     aside = "{backups}/Zeno-{backup_version}.app"
     n = 2
     while quiet $`test -e {aside} -o -L {aside}`.ok:
@@ -426,6 +426,8 @@ if installed:
     print("The previous app is at {aside}.")
     print("To roll back, quit Zeno and move the current app out of {app}, then run")
     print("  test ! -e {shell_quote(app)} && test ! -L {shell_quote(app)} && /bin/mv {shell_quote(aside)} {shell_quote(app)}")
+    print("Keep the app you move away, under a name ending in .app, until the panes open now are closed.")
+    print("macOS judges what they may do by the app they were started from.")
 if quit:
     print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
     reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:

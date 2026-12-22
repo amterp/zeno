@@ -154,17 +154,29 @@ installer refuses the swap. The new daemon could not take over those panes.
 
 The installer saves the previous app as `Zeno-<version>.app` under `~/Library/Application
 Support/Zeno/backups/` and prints a command to restore it. Quit Zeno and move the current app
-out of the way before running that command. The newer daemon keeps running until it restarts,
-and restarting it ends its agents.
+out of the way before running that command. Keep that copy, under a name ending in `.app`, until
+the panes open now are closed, since macOS goes on judging them by it. The newer daemon keeps
+running until it restarts, and restarting it ends its agents. Until then `zeno daemons` in 0.38 and
+earlier says that the app which started that daemon is gone and that macOS may refuse its panes some
+folders. It looks for a file only newer versions have. The panes keep their permissions while you
+keep that copy.
 
-## Accessibility is granted to Zeno Daemon, and Screen Recording to Zeno
+## Panes from Zeno 0.38 and earlier need Zeno Daemon turned on for Accessibility
 
 A program in a pane that takes a screenshot or controls another app, such as an agent's computer use,
-needs both permissions, and macOS asks for them under different names. In System Settings, under
-Privacy & Security, turn on **Zeno** for Screen Recording and **Zeno Daemon** for Accessibility.
-Turning on Zeno for Accessibility does nothing for a pane. Zeno Daemon appears in that list once a
-program in a pane has asked for Accessibility. The first screenshot may also raise a prompt of macOS's
-own about recording the screen directly, which names Zeno Daemon.
+needs both Screen Recording and Accessibility. In System Settings, under Privacy & Security, turn on
+**Zeno** for each. The first screenshot may also raise a prompt of macOS's own about recording the
+screen directly.
+
+macOS judged the panes of Zeno 0.38 and earlier as **Zeno Daemon** for Accessibility and Input
+Monitoring. A pane keeps that for as long as it runs, through every update, and so does one started
+after going back to such a version. Leave Zeno Daemon turned on until those panes are closed. After
+that you can remove it from the lists.
+
+Zeno Daemon is also what a pane is judged as when Zeno could not make its daemon Zeno's own, which
+the log records as `daemon.own_app.refused`. And in an app built without a Developer ID, turning on
+Zeno probably reaches no pane, because macOS ties the permission to one of the app's files and the
+daemon is another.
 
 ## A pane outlives the app that started it, and its permissions may not
 

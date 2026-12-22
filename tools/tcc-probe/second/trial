@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Does a grant to an app reach the panes of a daemon in its second executable, and does the daemon
+outlive the switch?
+
+Builds "Zeno Trial", an app with an identifier of its own, for a person to switch on and off in
+System Settings. Findings are read in docs/observations/macos-<version>.md.
+
+trial <dir> build               both versions of the app, unsigned
+trial <dir> sign <identity|->   sign and verify both ("-" is ad hoc, which a grant does not survive)
+trial <dir> start               the app, a cold-started daemon, and one that took over version 1's
+trial <dir> check [--granted]   that every process still runs, and how macOS judges a pane
+trial <dir> end                 end what start started
+
+<dir> is kept between them, and is not under /private/tmp: macOS lists no app from there in System
+Settings. Give --granted only while the app is in the Accessibility list, since asking about one
+that is not has tccd store an entry that only a person can remove.
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+SOURCES = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 2 else sys.exit(__doc__)
+RUN = f"{HERE}/run"
+APP = f"{HERE}/Zeno Trial.app"
+OLD = f"{HERE}/v1/Zeno Trial.app"
+NEW = f"{HERE}/v2/Zeno Trial.app"
+BACKUP = f"{HERE}/backups/Zeno Trial-1.app"
+ID = "dev.zeno.trial"
+ENTITLEMENTS = os.path.join(SOURCES, "../../../packaging/zeno-release.entitlements")
+HELPER = "Contents/Library/TrialDaemon.app"
+LABELS = ["cold", "handed"]
+
+
+def sh(*c, **k):
+    return subprocess.run(c, check=True, capture_output=True, text=True, **k).stdout
+
+
+def plist(path, exe, name, ident, version, extra=""):
+    open(path, "w").write(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleName</key><string>{name}</string><key>CFBundleDisplayName</key><string>{name}</string>\n<key>CFBundleExecutable</key><string>{exe}</string><key>CFBundleIdentifier</key><string>{ident}</string><key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundleVersion</key><string>{version}</string><key>LSUIElement</key><true/>{extra}</dict></plist>\n'
+    )
+
+
+def compile(source, out, *flags):
+    work = f"{HERE}/work/{os.path.basename(out)}"
+    os.makedirs(work, exist_ok=True)
+    shutil.copy(f"{SOURCES}/trial-{source}.swift", f"{work}/main.swift")
+    major = sh("sw_vers", "-productVersion").split(".")[0]
+    r = subprocess.run(
+        [
+            "swiftc",
+            "-O",
+            "-target",
+            f"arm64-apple-macosx{major}.0",
+            *flags,
+            f"{work}/main.swift",
+            "-o",
+            out,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode:
+        sys.exit(r.stderr)
+
+
+def build():
+    for path in (APP, BACKUP, RUN):
+        if os.path.exists(path):
+            sys.exit(f"{path} is there from an earlier run; end it and move it away first")
+    os.makedirs(f"{HERE}/bin", exist_ok=True)
+    compile("ask", f"{HERE}/bin/ask")
+    compile("app", f"{HERE}/bin/main")
+    compile("daemon", f"{HERE}/bin/d1")
+    compile("daemon", f"{HERE}/bin/d2", "-D", "NEW")
+    for app, n in ((OLD, "1"), (NEW, "2")):
+        os.makedirs(f"{app}/Contents/MacOS", exist_ok=True)
+        os.makedirs(f"{app}/{HELPER}/Contents/MacOS", exist_ok=True)
+        shutil.copy(f"{HERE}/bin/main", f"{app}/Contents/MacOS/trial")
+        shutil.copy(f"{HERE}/bin/d{n}", f"{app}/Contents/MacOS/trial-daemon-main")
+        shutil.copy(f"{HERE}/bin/d{n}", f"{app}/{HELPER}/Contents/MacOS/trial-daemon")
+        plist(f"{app}/Contents/Info.plist", "trial", "Zeno Trial", ID, n)
+        plist(
+            f"{app}/{HELPER}/Contents/Info.plist",
+            "trial-daemon",
+            "Zeno Trial Daemon",
+            f"{ID}.daemon",
+            n,
+            "<key>NSAppSleepDisabled</key><true/>",
+        )
+    print("built")
+
+
+def sign(identity):
+    for app in (OLD, NEW):
+        base = [
+            "codesign",
+            "-f",
+            "-s",
+            identity,
+            "--options",
+            "runtime",
+            "--timestamp=none",
+            "--entitlements",
+            ENTITLEMENTS,
+        ]
+        for extra in (
+            ["-i", ID, f"{app}/Contents/MacOS/trial-daemon-main"],
+            [f"{app}/{HELPER}"],
+            [app],
+        ):
+            sh(*base, *extra)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        for part in ("Contents/MacOS/trial-daemon-main", HELPER, ""):
+            r = subprocess.run(
+                ["codesign", "-dv", "-r-", f"{app}/{part}"], capture_output=True, text=True
+            )
+            text = r.stdout + r.stderr
+            print(
+                part or "app",
+                *re.findall("^(?:Identifier|TeamIdentifier|Signature)=.*|designated.*", text, re.M),
+                sep=" | ",
+            )
+
+
+def tell(label, *lines):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(10)
+    s.connect(f"{RUN}/{label}.sock")
+    s.sendall("\n".join(lines).encode())
+    return s.recv(200).decode()
+
+
+def until(what, test, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            got = test()
+            if got:
+                return got
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.1)
+    sys.exit(f"gave up waiting for {what}")
+
+
+def opened(app, *arguments):
+    sh(
+        "env",
+        "-i",
+        "/usr/bin/open",
+        "-g",
+        "-n",
+        "-a",
+        app,
+        *(["--args", *arguments] if arguments else []),
+    )
+
+
+def born(pid):
+    return subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.strip()
+
+
+def state():
+    now = {}
+    for label in LABELS:
+        daemon, shell, version = tell(label, "ping").split()
+        job = open(f"{RUN}/{label}.job").read().strip()
+        now[label] = {
+            "version": version,
+            **{k: [p, born(p)] for k, p in (("daemon", daemon), ("shell", shell), ("job", job))},
+        }
+    return now
+
+
+def start():
+    os.makedirs(RUN)
+    os.makedirs(f"{HERE}/backups", exist_ok=True)
+    sh("ditto", OLD, APP)
+    opened(f"{APP}/{HELPER}", "serve", RUN, "handed")
+    until("the first daemon", lambda: tell("handed", "ping"))
+    until("its job", lambda: open(f"{RUN}/handed.beat").read())
+    # As an update does.
+    os.rename(APP, BACKUP)
+    sh("ditto", NEW, APP)
+    print(tell("handed", "handoff", f"{APP}/{HELPER}/Contents/MacOS/trial-daemon"))
+    until("its successor", lambda: tell("handed", "ping").endswith(" 2"))
+    opened(f"{APP}/{HELPER}", "serve", RUN, "cold")
+    until("the cold daemon", lambda: tell("cold", "ping"))
+    until("its job", lambda: open(f"{RUN}/cold.beat").read())
+    opened(APP)
+    json.dump(state(), open(f"{RUN}/at-start.json", "w"), indent=1)
+    print(json.dumps(state(), indent=1))
+
+
+def check(granted):
+    began = time.strftime("%Y-%m-%d %H:%M:%S")
+    before = json.load(open(f"{RUN}/at-start.json"))
+    bad = []
+    if granted:
+        open(f"{RUN}/owner-added-it", "w").close()
+    try:
+        now = state()
+    except (OSError, ValueError) as error:
+        sys.exit(f"FAILED: a daemon does not answer: {error}")
+    for label in LABELS:
+        for part in ("daemon", "shell", "job"):
+            same = now[label][part] == before[label][part] and now[label][part][1]
+            print(f"{label:<7}{part:<7}{('the same process' if same else 'CHANGED OR GONE')}")
+            bad += [] if same else [f"{label} {part}"]
+        beat = open(f"{RUN}/{label}.beat").read()
+        until(
+            f"{label}'s job to go on",
+            lambda: open(f"{RUN}/{label}.beat").read() not in ("", beat),
+            5,
+        )
+        word = f"echoed-{time.time_ns()}"
+        tell(label, "type", f"echo {word} > '{RUN}/{label}.echo'")
+        until(
+            f"{label}'s shell to answer",
+            lambda: open(f"{RUN}/{label}.echo").read().strip() == word,
+            5,
+        )
+        print(f"{label:<7}job goes on, shell answers")
+    answers = f"{RUN}/answers"
+    open(answers, "w").close()
+    asks = ["screen"] + (["access"] if granted else [])
+    for label in LABELS:
+        for ask in asks:
+            tell(label, "run", f"{HERE}/bin/ask", ask, answers, f"{label}/new-program")
+            tell(label, "type", f"'{HERE}/bin/ask' {ask} '{answers}' {label}/first-shell")
+    want = len(LABELS) * len(asks) * 2
+    until("every answer", lambda: open(answers).read().count("\n") >= want)
+    time.sleep(2)
+    judged = tccd(began)
+    for line in sorted(open(answers).read().splitlines()):
+        who, ask, pid, said = line.split(" ", 3)
+        how = judged.get((pid, ask), {})
+        ok = how.get("subject") == ID
+        print(
+            f"{who:<21}{ask:<7}allowed={said:<6} judged as {how.get('subject')} ({how.get('result')}) at {how.get('at', '').replace(HERE, '<trial>')}"
+        )
+        bad += [] if ok and (not granted or said == "true") else [f"{who} {ask}"]
+    print("tccd stored:", *(stored(began) or ["nothing"]), sep="\n  ")
+    print("FAILED: " + ", ".join(bad) if bad else "PASSED")
+    sys.exit(bool(bad))
+
+
+def log(began):
+    return sh(
+        "/usr/bin/log",
+        "show",
+        "--start",
+        began,
+        "--style",
+        "compact",
+        "--info",
+        "--debug",
+        "--predicate",
+        'process == "tccd" AND subsystem == "com.apple.TCC"',
+    )
+
+
+def stored(began):
+    return [
+        l[l.index("Update Access Record") :][:200]
+        for l in log(began).splitlines()
+        if "Update Access Record" in l
+    ]
+
+
+def tccd(began):
+    asked, out = ({}, {})
+    for line in log(began).splitlines():
+        m = re.search("msgID=([\\d.]+)", line)
+        if not m:
+            continue
+        q = asked.setdefault(m[1], {})
+        if "AUTHREQ_CTX" in line:
+            q["service"] = (re.search("service=(\\w+)", line) or [0, ""])[1]
+        elif "AUTHREQ_ATTRIBUTION" in line:
+            r = re.search("responsible_path=([^,}]+)", line)
+            q["at"] = r[1] if r else "none"
+        elif "AUTHREQ_SUBJECT" in line:
+            q["subject"] = re.search("subject=([^,]+)", line)[1]
+        elif "AUTHREQ_RESULT" in line:
+            q["result"] = re.search("authValue=\\d+, authReason=\\d+", line)[0]
+    kinds = {"kTCCServiceScreenCapture": "screen", "kTCCServiceAccessibility": "access"}
+    for message, q in asked.items():
+        if q.get("service") in kinds and "subject" in q:
+            out[message.split(".")[0], kinds[q["service"]]] = q
+    return out
+
+
+def end():
+    for label in LABELS:
+        try:
+            tell(label, "end")
+        except OSError as error:
+            print(label, error)
+    # A shell or job whose daemon died is nobody's to end but this script's. Its start time says
+    # it is still that one.
+    for label, parts in json.load(open(f"{RUN}/at-start.json")).items():
+        for part in ("job", "shell", "daemon"):
+            pid, started = parts[part]
+            if started and born(pid) == started:
+                print("ending", label, part, pid)
+                os.kill(int(pid), 9)
+    for line in sh("ps", "-axo", "pid=,comm=").splitlines():
+        pid, comm = line.split(None, 1)
+        if comm.startswith((f"{HERE}/", os.path.realpath(HERE) + "/")):
+            print("ending", pid, comm.replace(HERE, "<trial>"))
+            os.kill(int(pid), 15)
+
+
+if __name__ == "__main__":
+    do = sys.argv[2:]
+    {
+        "build": build,
+        "sign": lambda: sign(do[1]),
+        "start": start,
+        "check": lambda: check("--granted" in do),
+        "end": end,
+    }.get(do[0], lambda: sys.exit(__doc__))()

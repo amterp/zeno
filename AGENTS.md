@@ -471,9 +471,10 @@ directory, and `./dev --bundle` puts both inside `zeno.app` as a helper applicat
 your PATH: a suite that passed did so against that daemon, and the app never meets another.
 `ZENO_DAEMON_BINARY=/path/to/zeno-daemon` overrides it - not `ZENO_DAEMON`, which every pane's environment
 already carries, naming the daemon that pane runs on. A bundle's daemon is started through Launch Services, as the
-helper application `Contents/Library/ZenoDaemon.app`, so that macOS charges a pane's permission prompts to it
-rather than to a Zeno that will quit (`docs/observations/macos-26.4.1.md`). Any other daemon, a SwiftPM build's
-included, is spawned.
+helper application `Contents/Library/ZenoDaemon.app`, so that a pane's permissions outlast a Zeno that quits
+(`docs/observations/macos-26.4.1.md`). It then replaces itself with the same daemon at
+`Contents/MacOS/zeno-daemon-main`, so that macOS judges the panes as Zeno (`docs/architecture.md`). Any other daemon,
+a SwiftPM build's included, is spawned.
 
 **A machine you attach over SSH gets this build's daemon.** The bundle carries a stripped release build for Linux on
 x86_64 and on aarch64 under `Contents/Resources/daemons/`, and a remote Mac gets the app's own daemon; every one

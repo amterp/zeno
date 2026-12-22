@@ -1,0 +1,43 @@
+# how tccd judged the programs in the panes of the Zeno installed on one machine, by permission
+#
+# recorded 2026-12-21 on macOS 27.2.1 arm64, from the log tccd had kept of ordinary use
+# read in docs/observations/macos-27.2.1.md
+#
+# times seen, service, the helper's daemon or the app's own executable, the app's name then, the
+# app it was judged as, and tccd's answer: authValue 2 is allowed, 0 refused, 1 not decided
+
+5  kTCCServiceAccessibility  helper  Zeno-0.35.0.app  dev.amterp.zeno.daemon  authValue=2, authReason=4
+2  kTCCServiceAccessibility  helper  Zeno-0.36.0.app  dev.amterp.zeno.daemon  authValue=0, authReason=4
+4  kTCCServiceAccessibility  helper  Zeno.app  dev.amterp.zeno.daemon  authValue=0, authReason=4
+90  kTCCServiceAccessibility  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=4
+10  kTCCServiceAddressBook  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=1, authReason=0
+1  kTCCServiceAddressBook  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=1, authReason=0
+46  kTCCServiceAudioCapture  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=1, authReason=0
+10  kTCCServiceCalendar  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=1, authReason=0
+1  kTCCServiceCalendar  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=1, authReason=0
+10  kTCCServiceCamera  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=1, authReason=0
+1311  kTCCServiceDeveloperTool  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=2, authReason=4
+1  kTCCServiceDeveloperTool  helper  Zeno-0.36.0.app  dev.amterp.zeno  authValue=2, authReason=4
+1  kTCCServiceDeveloperTool  helper  Zeno.app  dev.amterp.zeno  authValue=2, authReason=4
+898  kTCCServiceDeveloperTool  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=5
+207  kTCCServiceListenEvent  helper  Zeno-0.35.0.app  dev.amterp.zeno.daemon  authValue=2, authReason=4
+369  kTCCServiceListenEvent  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=4
+11  kTCCServiceListenEvent  main  Zeno.app  dev.amterp.zeno  authValue=2, authReason=4
+20  kTCCServiceMicrophone  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=0, authReason=5
+62  kTCCServiceMicrophone  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=1, authReason=0
+83  kTCCServiceMicrophone  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=1, authReason=0
+8  kTCCServiceMicrophone  main  Zeno.app  dev.amterp.zeno  authValue=0, authReason=5
+2  kTCCServiceMicrophone  main  Zeno.app  dev.amterp.zeno  authValue=1, authReason=0
+10  kTCCServiceReminders  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=1, authReason=0
+1  kTCCServiceReminders  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=1, authReason=0
+48  kTCCServiceScreenCapture  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=2, authReason=4
+3  kTCCServiceScreenCapture  helper  Zeno-0.36.0.app  dev.amterp.zeno  authValue=2, authReason=4
+4  kTCCServiceScreenCapture  helper  Zeno.app  dev.amterp.zeno  authValue=2, authReason=4
+92  kTCCServiceScreenCapture  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=4
+8  kTCCServiceScreenCapture  main  Zeno.app  dev.amterp.zeno  authValue=2, authReason=4
+10  kTCCServiceSystemPolicyAllFiles  helper  Zeno-0.35.0.app  dev.amterp.zeno  authValue=2, authReason=4
+25  kTCCServiceSystemPolicyAllFiles  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=5
+4  kTCCServiceSystemPolicyAppBundles  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=0, authReason=2
+2  kTCCServiceSystemPolicyDocumentsFolder  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=2, authReason=2
+8  kTCCServiceSystemPolicyDownloadsFolder  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=2, authReason=2
+17  kTCCServiceSystemPolicyRemovableVolumes  helper  Zeno.app.0.35.0  dev.amterp.zeno.daemon  authValue=2, authReason=2

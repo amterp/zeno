@@ -9,6 +9,7 @@ part to. Its transcript is `corpus/macos-27.2.1/handoff-app-gone.txt`. Section 3
 `app-deleted-volume.txt` beside it, the log of a Zeno this happened to. Section 5 was measured on
 2026-12-21, by `tools/tcc-probe/names` with throwaway apps and `tools/tcc-probe/granted` with the
 Zeno installed on one machine, which its owner had granted Screen Recording and Accessibility.
+Section 6 was measured the same day by `tools/tcc-probe/second`.
 
 `macos-26.4.1.md` explains the responsible process and why Launch Services starts the daemon. Both
 still hold. This file corrects its section 9, which found that panes keep their app through a handoff
@@ -89,7 +90,8 @@ to the old app, and so does everything started in it.
 
 ## 5. Which grant reaches a pane depends on the permission and on the app's name
 
-A pane is charged to the helper, `ZenoDaemon.app`. Whether macOS then looks for a grant to the app
+This section is about a daemon that serves from the helper, `ZenoDaemon.app`, as every daemon of
+Zeno 0.38 and earlier does. Its panes are charged to the helper. Whether macOS then looks for a grant to the app
 around it differs by permission:
 
 | the outer app's name | Screen Recording is judged as | Accessibility is judged as |
@@ -101,9 +103,9 @@ around it differs by permission:
 the app has now, so renaming it changes the answer for panes already open. The `mended` arm gained the
 outer app this way and the `trashed` arm lost it.
 
-**Accessibility never reaches the outer app.** A grant to Zeno does nothing for a pane. The grant has to
-be to Zeno Daemon. An executable beside the outer app's own, in its `Contents/MacOS`, was judged as the
-outer app for both permissions, which is what one grant for both would take.
+**Accessibility never reaches the outer app.** A grant to Zeno does nothing for such a pane. The grant has
+to be to Zeno Daemon. An executable beside the outer app's own, in its `Contents/MacOS`, was judged as
+the outer app for both permissions, which section 6 takes further.
 
 **This is how a real Zeno lost its grant.** An installer had moved the old app aside as
 `Zeno.app.0.35.0` and handed its panes to newer daemons, which inherited it. With Screen Recording
@@ -133,12 +135,74 @@ system audio, which named Zeno Daemon, and that they allowed it. This run has no
 entry, tccd stored one, switched off, which is how Zeno Daemon comes to be in the list to turn on. The
 scripts therefore do not ask. `accessibility.txt` keeps what drafts of them recorded.
 
-## 6. What is not measured
+**Other permissions**, as tccd judged the programs in one machine's panes in ordinary use
+(`real-panes.txt`), under an outer app whose name ended in `.app`:
 
+| judged as | permissions |
+|---|---|
+| the outer app | Screen Recording, Full Disk Access, Developer Tools, camera, microphone, contacts, calendars, reminders |
+| the helper | Accessibility, Input Monitoring |
+
+Only Screen Recording, Full Disk Access and Developer Tools were seen allowed as the outer app.
+
+## 6. A daemon in the outer app's second executable is judged as the outer app for both
+
+Here the helper is opened as before, and then replaces itself in place, as in section 4, with a second
+executable in the outer app's `Contents/MacOS`, signed with the outer app's identifier. The transcripts
+are `second-executable.txt` and `second-executable-granted.txt`.
+
+| how the daemon came to run | its panes are judged as | its priority |
+|---|---|---|
+| the helper becomes it, as its own app | the outer app | 46 |
+| the same, opened by a caller held to the utility class | the outer app | 46 |
+| the same, in `Outer.app.0.35.0` | the outer app | 46 |
+| the helper becomes it by a plain `exec` | **the helper** | 46 |
+| started directly as its own app, with no helper | the outer app | 31 |
+| the same, by a caller held to the utility class | the outer app | **20** |
+
+So the step through Launch Services is what frees the daemon from its caller's priority, and the call in
+section 4 is what makes it the outer app. The name of the outer app stops mattering to the first.
+
+**The outer app does not count as running once it has quit.** Launch Services goes on knowing the daemon's
+pid by the helper's identifier. With the app quit and the daemon alive, no app with the outer app's
+identifier was running, and the check Homebrew makes before it quits an app found none. The app opened
+again after it quit, after it was killed, and after it was moved aside and replaced. The daemon went on
+throughout, and its 20 ms sleeps were 1.0 ms late at the median.
+
+A helper given the outer app's identifier, and still opened, was judged as the outer app too. But with
+the app quit, macOS and Homebrew's check both said the app was running. That was recorded by a draft of
+the script and has no transcript in `corpus/`.
+
+**Both grants reach the panes, and the daemon outlives the switches.** `trial` builds an app of this shape,
+signed with a Developer ID, and a person changed its switches in System Settings. Each time, four programs
+said what they were allowed: a new one and one in the first shell, under a daemon started cold and under
+one that had taken over a running shell after the app was replaced.
+
+| the person | the four programs | daemons, shells and jobs |
+|---|---|---|
+| added the app to both lists | allowed both, as the app | the same processes |
+| turned Accessibility off and on | allowed both | the same processes |
+| turned Screen Recording off and on, with Quit & Reopen each time | allowed both | the same processes; the app itself restarted |
+| removed it from both lists | refused Screen Recording; Accessibility not asked | the same processes |
+
+**An ad hoc signature probably cannot carry a grant to the panes.** Without a Developer ID, the requirement
+macOS keeps with a grant is the hash of one file. The app and its second executable are two files with two
+hashes, so a grant to the app should not match the daemon. That follows from the signatures, which `trial`
+prints; no grant was tried.
+
+**macOS checks the second executable the first time it runs**, apart from the helper. A 35 MB daemon newly
+signed took 0.45 and 0.49 s the first time and 0.03 s after. Daemons built here have taken 12.6 and 15.8 s.
+
+## 7. What is not measured
+
+- **The arrangement in section 6 with zeno-daemon itself and a real grant.** The trial's daemon was a small
+  stand-in, and no program was asked while a switch was off.
 - **A granted folder or volume.** Sections 2 to 4 rest on the Developer Tool checks macOS makes by itself
   when a program starts. They name the app charged and raise no prompt. Only Screen Recording and
   Accessibility were tried with a real grant.
-- **Every other permission.** Which of them reach the outer app, as Screen Recording does, was not asked.
+- **Which app the other permissions are judged as in section 5.** Desktop, Documents, Downloads, removable
+  and network volumes, audio capture, Automation and local network were not seen under an outer app whose
+  name ended in `.app`.
 - **A Developer ID, in sections 2 to 4.** The throwaway apps are signed ad hoc.
 - **Other versions.** The functions in sections 1 and 4 are private and can change with any release.
-  Run `handoff`, `names` and `granted` in `tools/tcc-probe` again after a macOS upgrade.
+  Run `handoff`, `names`, `granted` and `second/run` in `tools/tcc-probe` again after a macOS upgrade.

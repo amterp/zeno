@@ -72,3 +72,15 @@ in the daemon taking over rather than the one handing over means a daemon alread
 version, is mended by the next update. The calls are private, so each is looked up at run time, and a
 macOS without them leaves the daemon as it was.'''
 change = "A daemon taking over now always takes its own app, and not only when the one it inherited is gone: that app may be there and still not carry the grants given to Zeno, and macOS does not say which file it judges."
+
+[[revisions]]
+id = "bme3yl71"
+base = "ilnl28px"
+date = 2026-12-21
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Zeno's. A bundle carries its daemon twice: in the helper application Launch Services opens, and as Contents/MacOS/zeno-daemon-main, signed with the app's identifier. The helper's daemon replaces itself in place with the second, as its own app, at every start: a cold one, and before it takes a pane from another daemon. If macOS will not do that, or the second is not the same build, it serves as it is and logs it. Everything that names the daemon goes on naming the helper. In an app with no second daemon, one taking over replaces itself as its own app. The person is told about panes left charged to an app only when that app is gone, once. A daemon of the app's own version is asked to hand over when its app is gone, once per run of the app."
+why = "A daemon taking over is a child of the old one and inherits its app, an old copy that an update has moved, which grants to Zeno may not reach (docs/observations/macos-27.2.1.md, sections 2 and 5). And macOS judges the helper's panes as Zeno for Screen Recording and as Zeno Daemon for Accessibility, so a person had to find and turn on two apps, one of them a part they had no reason to know of. As a second executable of the app, the daemon is judged as Zeno for both, and a trial with real grants kept its daemon, shells and jobs through every switch (section 6). Rejected: giving the helper the app's identifier, because macOS and Homebrew then say Zeno is running after it quits; spawning the second daemon without the helper, because it keeps its caller's low priority; a plain exec, because it stays charged to the helper; a small starter in the helper instead of a full daemon, because the helper has to serve where the private call is missing. The cost is 35 MB in the installed app and one exec per start. The helper's path stays the one everything uses because every version of Zeno has a daemon there, so an update and a rollback both find one. The calls are private, so each is looked up at run time."
+change = "A bundle's daemon now becomes Zeno's own second executable, at every start and not only when it takes over, so that Accessibility granted to Zeno reaches its panes as Screen Recording does."

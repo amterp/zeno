@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Asks which app macOS judges a pane as when the daemon is a second executable of the outer app, by
+# how the daemon came to run, and whether that app still counts as running once it has quit.
+#
+# Asks only the Screen Recording preflight, which has tccd store nothing, and ends by printing what
+# tccd stored. Every app is a throwaway signed ad hoc with an identifier of its own, and holds no
+# grant. Findings are read in docs/observations/macos-<version>.md.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+version=$(sw_vers -productVersion)
+out="$here/../../../corpus/macos-$version"
+root=$(mktemp -d /private/tmp/tcc-second.XXXXXX)
+base="dev.zeno.tccprobe.second$RANDOM"
+mkdir -p "$out" "$root/bin"
+# Launch Services refuses an app built for a newer macOS than this one.
+target="$(uname -m)-apple-macosx${version%%.*}.0"
+building=()
+for part in starter daemon app query; do
+  swiftc -O -target "$target" "$here/$part.swift" -o "$root/bin/$part" &
+  building+=($!)
+done
+swiftc -O -target "$target" "$here/../grants.swift" -o "$root/ask"
+for one in "${building[@]}"; do wait "$one"; done
+
+plist() { # plist <file> <executable> <identifier> [<more keys>]
+  cat > "$1" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Zeno tcc-probe</string>
+  <key>CFBundleExecutable</key><string>$2</string>
+  <key>CFBundleIdentifier</key><string>$3</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSUIElement</key><true/>
+  ${4:-}
+</dict></plist>
+PLIST
+}
+
+outer() { # outer <arm> <name>: an app with a second executable, and a helper that becomes it
+  local dir="$root/$1" app="$root/$1/$2" helper="$root/$1/$2/Contents/Library/Helper.app"
+  mkdir -p "$app/Contents/MacOS" "$helper/Contents/MacOS"
+  cp "$root/bin/app" "$app/Contents/MacOS/App"
+  cp "$root/bin/daemon" "$app/Contents/MacOS/Daemon"
+  cp "$root/bin/starter" "$helper/Contents/MacOS/Starter"
+  plist "$app/Contents/Info.plist" App "$base.$1" \
+    "<key>ProbeDir</key><string>$dir</string><key>ProbeLabel</key><string>$1</string>
+  <key>ProbeProgram</key><string>$root/ask</string>"
+  plist "$helper/Contents/Info.plist" Starter "$base.$1.helper" "<key>NSAppSleepDisabled</key><true/>"
+  codesign -f -s - --options runtime -i "$base.$1" "$app/Contents/MacOS/Daemon" 2>/dev/null
+  codesign -f -s - --options runtime "$helper" 2>/dev/null
+  codesign -f -s - --options runtime "$app" 2>/dev/null
+  codesign --verify --deep --strict "$app"
+}
+
+lines() { # lines <file> <count>: until the file has that many
+  for _ in $(seq 200); do
+    [ "$(cat "$1" 2>/dev/null | wc -l)" -ge "$2" ] && return
+    sleep 0.1
+  done
+  echo "second: $1 never had $2 lines" >&2
+  exit 1
+}
+
+priority() { echo "  priority $(ps -o pri= -p "$(cat "$root/$1/daemon-pid")" | tr -d ' ')"; }
+
+arm() { # arm <name> <how> <app name> [<clamp>]: one way to start the daemon, asked twice
+  local dir="$root/$1" app="$root/$1/$3" clamp=()
+  outer "$1" "$3"
+  [ -z "${4:-}" ] || clamp=(/usr/sbin/taskpolicy -c "$4")
+  local daemon=("$app/Contents/MacOS/Daemon" "$1" "$dir" "$root/ask")
+  if [ "$2" = spawned ]; then
+    ${clamp[@]+"${clamp[@]}"} "$root/bin/starter" spawned "${daemon[@]}"
+  else
+    env -i ${clamp[@]+"${clamp[@]}"} /usr/bin/open -n -a "$app/Contents/Library/Helper.app" \
+      --args "$2" "${daemon[@]}"
+  fi
+  lines "$dir/raw" 1
+  { echo "$1"; priority "$1"; "$root/bin/query" "$base.$1" "$(cat "$dir/daemon-pid")"; } > "$dir/said"
+  touch "$dir/app-quit"
+  lines "$dir/raw" 2
+  touch "$dir/end"
+}
+
+counted() { "$root/bin/query" "$base.quits" "$(cat "$root/quits/daemon-pid")"
+  # What Homebrew asks before it quits an app a cask names.
+  echo "  Homebrew's check: $(osascript -l JavaScript \
+    -e 'function run(a) { return String(Application(a[0]).running()) }' "$base.quits" 2>&1 \
+    | sed 's/^execution error: Error: Error: //')"; }
+
+alive() { kill -0 "$(cat "$root/quits/daemon-pid")" && echo "  the daemon is alive"; }
+
+quits() { # one app, quit, opened again, killed, and replaced, with its daemon running throughout
+  local dir="$root/quits" app="$root/quits/Outer.app"
+  outer quits Outer.app
+  env -i /usr/bin/open -g "$app"
+  lines "$dir/raw" 1
+  echo "the app and the daemon running"; counted
+  touch "$dir/quit-$(tail -1 "$dir/app-started")"; sleep 1.5; touch "$dir/app-quit"
+  lines "$dir/raw" 2
+  echo "the app quit"; alive; counted
+  lines "$dir/timing" 1
+  priority quits; echo "  $(cat "$dir/timing")"
+  env -i /usr/bin/open -g "$app"; lines "$dir/app-started" 2
+  echo "opened again: the app started"
+  kill -9 "$(tail -1 "$dir/app-started")"; sleep 1
+  echo "the app killed"; alive
+  mv "$app" "$dir/Outer-1.app"; cp -R "$dir/Outer-1.app" "$app"
+  env -i /usr/bin/open -g "$app"; lines "$dir/app-started" 3
+  echo "moved aside, replaced and opened: the new app started"; alive; counted
+  touch "$dir/quit-$(tail -1 "$dir/app-started")" "$dir/end"
+}
+
+began=$(date '+%Y-%m-%d %H:%M:%S')
+running=()
+arm exec-plain plain Outer.app & running+=($!)
+arm exec-own own Outer.app & running+=($!)
+arm exec-own-clamped own Outer.app utility & running+=($!)
+arm exec-own-suffixed own Outer.app.0.35.0 & running+=($!)
+arm spawned spawned Outer.app & running+=($!)
+arm spawned-clamped spawned Outer.app utility & running+=($!)
+quits > "$root/quits.said" & running+=($!)
+for one in "${running[@]}"; do wait "$one"; done
+sleep 2
+
+{
+  echo "# which app macOS judges a pane as when its daemon is a second executable of the outer app"
+  echo "#"
+  echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $version $(uname -m)"
+  echo "# by tools/tcc-probe/second/run; read in docs/observations/macos-$version.md"
+  echo "#"
+  echo "# exec-plain   the helper, opened, becomes the second executable by a plain exec"
+  echo "# exec-own     the same as its own app, by POSIX_SPAWN_SETEXEC and the disclaim call;"
+  echo "#              -clamped from a caller held to the utility class, -suffixed in Outer.app.0.35.0"
+  echo "# spawned      the second executable started directly as its own app, with no helper"
+  echo "# quits        exec-own, in an app that is quit, opened, killed and replaced meanwhile"
+  echo "#"
+  echo "# <root> is the scratch directory. Nothing here holds a grant."
+  echo
+  echo "## each arrangement, while its daemon ran"
+  echo
+  cat "$root"/*/said
+  echo
+  echo "## quits"
+  echo
+  cat "$root/quits.said"
+  echo
+  echo "## how tccd judged each pane, by pid"
+  echo
+  sort -s -k1,1 "$root"/*/raw
+  echo
+  /usr/bin/log show --start "$began" --style compact --info --debug \
+    --predicate 'process == "tccd" AND subsystem == "com.apple.TCC"' 2>/dev/null \
+    | "$here/../grants-tccd" "$root/ask"
+} | sed "s#$root#<root>#g; s#$base#probe#g" | tee "$out/second-executable.txt"
+echo "scratch: $root" >&2

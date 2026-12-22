@@ -73,9 +73,8 @@ cask "zeno" do
     costs you nothing and your agents keep working. `brew uninstall --zap zeno`
     is what stops them.
 
-    The first launch may ask for permissions. They say Zeno Daemon, which is
-    the daemon that owns your panes, and the request came from a program running
-    in one of them. Answering once covers every pane from then on, including
-    after you quit and come back.
+    The first launch may ask for permissions. They say Zeno, and the request came
+    from a program running in one of your panes. Answering once covers every pane
+    from then on, including after you quit and come back.
   EOS
 end
