@@ -834,6 +834,9 @@ pub struct Messaging<S: Store> {
     /// them over at its next tool call, and nothing told it: going idle unread, it is rung for
     /// them as new, not as still unread. Not kept, since all it changes is that word.
     told_nothing: BTreeMap<String, BTreeSet<String>>,
+    /// The panes a post reached with no agent in them, until an agent is found there. Not kept:
+    /// after a restart, an agent resumed in one is rung for the next post.
+    missed: BTreeSet<String>,
     next_ticket: u64,
     /// What the store last took, so a request that changed nothing costs no sync.
     kept: Saved,
@@ -947,6 +950,7 @@ impl<S: Store> Messaging<S> {
             fetching_ms: BTreeMap::new(),
             hooks_live_ms: HOOKS_LIVE_MS,
             told_nothing: BTreeMap::new(),
+            missed: BTreeSet::new(),
             next_ticket: 1,
             kept: Saved::default(),
             linked: BTreeSet::new(),
@@ -4628,7 +4632,12 @@ impl<S: Store> Messaging<S> {
         }
         let via = match via {
             Ok(via) => via,
-            Err(reach) => return reach,
+            Err(reach) => {
+                if reach == Reach::NoAgent {
+                    self.missed.extend(participant.pane.clone());
+                }
+                return reach;
+            }
         };
         let participant = self.participants.get_mut(name).expect("looked up above");
         participant.woken.insert(group.to_string());
@@ -5179,12 +5188,18 @@ impl<S: Store> Messaging<S> {
         Some(Wake { name: name.to_string(), via, notice })
     }
 
+    /// The panes whose agents are to be rung once found, for posts that found none there.
+    pub fn missed(&self) -> &BTreeSet<String> {
+        &self.missed
+    }
+
     /// An agent was found in `pane` where none could be rung before: started again after its
     /// own exited, or found after a dialog. Every participant there is woken for each group it
     /// still has unread, whatever it was woken for before, since no wake for it could have landed
     /// while no agent was there; and one taken as gone, because a wake for it went nowhere, is
     /// back. Saving is best effort, as for a wake.
     pub fn agent_found(&mut self, pane: &str, presence: &dyn Presence) -> Vec<Wake> {
+        self.missed.remove(pane);
         let mut wakes = Vec::new();
         let names: Vec<String> = self.in_pane(pane).into_iter().map(str::to_string).collect();
         for name in names {

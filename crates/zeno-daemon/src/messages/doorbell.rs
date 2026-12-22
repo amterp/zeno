@@ -1604,9 +1604,10 @@ fn ring_dropped(wake: &Wake, pane: &str, why: &str) {
     log::info("msg.ring.dropped", fields! { "name" => wake.name, "pane" => pane, "why" => why });
 }
 
-/// Wakes the participants of each pane whose agent could not be rung at the last look and can
-/// now, for what they still have unread: a wake for them while no agent was there was dropped,
-/// and nothing else would ring the agent started or found since (MIP-4, section 14; Fencil:
+/// Wakes the participants of each pane whose agent could not be rung at the last look, or when a
+/// post last looked for it, and can now, for what they still have unread: a wake for them while no
+/// agent was there was dropped or never made, and nothing else would ring the agent started or
+/// found since (MIP-4, section 14; Fencil:
 /// messaging-participant-identity-and-panes).
 fn agents_found(messages: &mut Messages, panes: &Panes) {
     let now: HashMap<String, Ringable> =
@@ -1615,7 +1616,8 @@ fn agents_found(messages: &mut Messages, panes: &Panes) {
         .iter()
         .filter(|(pane, ringable)| {
             **ringable == Ringable::Rings
-                && messages.ringable.get(*pane).is_some_and(|was| *was != Ringable::Rings)
+                && (messages.ringable.get(*pane).is_some_and(|was| *was != Ringable::Rings)
+                    || messages.service.missed().contains(*pane))
         })
         .map(|(pane, _)| pane.clone())
         .collect();
@@ -1773,12 +1775,17 @@ fn after_ringing(came: &[Came], next: &mut Option<Moment>) {
 /// is under way.
 fn standing(shared: &Shared) -> (bool, bool) {
     let messages = shared.messages();
+    let missed = messages.service.missed().clone();
     let quiet = messages.pending.is_empty()
         && messages.initial_rings.is_empty()
         && messages.rung.is_empty()
         && messages.service.watched().is_empty()
         && !messages.left.values().any(|left| left.wants_look(&messages));
-    (quiet, messages.handing_over)
+    let handing_over = messages.handing_over;
+    drop(messages);
+    // A post that found no agent leaves nothing waiting to be rung, and its pane may have one now.
+    let quiet = quiet && !missed.iter().any(|pane| shared.lock().runs_agent(pane));
+    (quiet, handing_over)
 }
 
 /// How long to sleep before looking again at `next`, or with nothing due, at an agent

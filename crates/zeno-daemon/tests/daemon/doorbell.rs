@@ -1333,6 +1333,54 @@ fn a_post_its_agent_left_unread_rings_the_next_agent_in_the_pane() {
     assert_eq!(agent.heard_to_here(), ["blocked", "quit", RING]);
 }
 
+/// A post that finds no agent leaves no ring waiting. The agent started next in the pane is
+/// rung for it all the same.
+#[test]
+fn a_post_to_an_agent_already_gone_rings_the_next_agent_in_the_pane() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.advance(AGENT_TO_COME);
+    agent.type_in("quit", true);
+    agent.until_agent_gone();
+    agent.until_shows("$");
+    let posted = agent.post("p1", "a brief");
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NoAgent, "{posted:?}");
+
+    agent.daemon.run_agent("p1");
+    let rung = agent.until_rung(1);
+    assert!(rung[0].starts_with(&format!("[zeno] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+}
+
+/// A post to a closed pane is rung for the agent that resumes in it once it is reopened.
+#[test]
+fn a_post_to_a_closed_pane_rings_the_agent_it_reopens_with() {
+    let mut agent = Agent::in_a_pane();
+    agent.reports_session("s-1");
+    until_saved(&agent.daemon, "s-1");
+    agent.post("p1", "hello");
+    agent.until_rung(1);
+    let group = agent.pair("p1");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: hello"]);
+    crate::reopen::set_reopen_closed(&mut agent.control, 10);
+    crate::reopen::close(&mut agent.control, "p1");
+    let service = Service::Msg(proto::MsgRequest {
+        caller: Some(msg_request::Caller {
+            as_name: Some("integrator".to_string()),
+            ..msg_request::Caller::default()
+        }),
+        request: Some(Asked::Post(msg_request::Post {
+            group: Some(group.clone()),
+            body: "a brief".to_string(),
+            ..Default::default()
+        })),
+    });
+    expect(&mut agent.control, service, proto::Outcome::Done);
+
+    crate::reopen::reopened(&mut agent.control, "p1", "t9");
+    agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].starts_with(&format!("[zeno] {group}: 1 new")), "{rung:?}");
+}
+
 /// An older daemon sends no doorbell state. Its successor recovers unread wakes from disk.
 #[test]
 fn a_daemon_that_took_over_rings_a_wake_still_unread() {
