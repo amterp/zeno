@@ -71,9 +71,10 @@ impl Onto {
 /// use and one it has to poll after.
 pub fn another_window(
     environment: &BTreeMap<String, String>,
+    socket: Option<&str>,
     onto: &Onto,
 ) -> Result<Opened, Trouble> {
-    open_a_window(environment, true, None, onto)
+    open_a_window(environment, socket, true, None, onto)
 }
 
 /// Brings back a closed window - `name`, or the one closed last - onto the tabs it kept.
@@ -82,17 +83,22 @@ pub fn another_window(
 /// asked for takes one nothing has ever held, and this takes the closed window's own.
 pub fn the_closed_window(
     environment: &BTreeMap<String, String>,
+    socket: Option<&str>,
     name: Option<&str>,
 ) -> Result<Opened, Trouble> {
-    open_a_window(environment, false, name, &Onto::default())
+    open_a_window(environment, socket, false, name, &Onto::default())
 }
 
 fn open_a_window(
     environment: &BTreeMap<String, String>,
+    socket: Option<&str>,
     fresh: bool,
     name: Option<&str>,
     onto: &Onto,
 ) -> Result<Opened, Trouble> {
+    if let Some(socket) = socket {
+        return ask_the_app_at(socket, environment, fresh, name, onto);
+    }
     if let Some(opened) = ask_a_running_app(environment, fresh, name, onto)? {
         return Ok(opened);
     }
@@ -135,14 +141,7 @@ fn ask_a_running_app(
         {
             return Ok(Some(Opened { window: name.to_string(), socket }));
         }
-        let asked = Request::new(request::Payload::AskForWindow(AskForWindow {
-            install: install::INSTALL.to_string(),
-            fresh,
-            name: name.unwrap_or_default().to_string(),
-            daemon: onto.daemon.clone().unwrap_or_default(),
-            tab: onto.tab.clone().unwrap_or_default(),
-            ..AskForWindow::default()
-        }));
+        let asked = asking_for(install::INSTALL, fresh, name, onto);
         match dial::ask(&asked, Some(&socket), environment) {
             Ok(Response { payload: Some(response::Payload::Ok(_)) }) => {}
             Ok(Response { payload: Some(response::Payload::Failure(failure)) }) if ours => {
@@ -153,15 +152,64 @@ fn ask_a_running_app(
             // started.
             _ => continue,
         }
-        return opened_in(&socket, environment, &before, name).map(Some).ok_or_else(|| {
-            Trouble::Unreachable(format!(
-                "the Zeno at {socket} was asked for a window and none opened within \
-                 {PATIENCE:?}. It may still be opening - `zeno window` lists the windows there \
-                 are - and if not, the app's run log says why."
-            ))
-        });
+        return awaited(&socket, environment, &before, name).map(Some);
     }
     Ok(None)
+}
+
+/// Asks the app at the socket the caller named, and no other: starting one, or asking the app
+/// this runs in, would open the window in a Zeno the caller did not mean. Which install it is
+/// does not matter, since naming it says which.
+fn ask_the_app_at(
+    socket: &str,
+    environment: &BTreeMap<String, String>,
+    fresh: bool,
+    name: Option<&str>,
+    onto: &Onto,
+) -> Result<Opened, Trouble> {
+    let (_, before, window) = windows_open(socket, environment)?;
+    if let Some(name) = name
+        && before.contains(name)
+    {
+        return Ok(Opened { window: name.to_string(), socket: socket.to_string() });
+    }
+    match dial::ask(&asking_for(&window.install, fresh, name, onto), Some(socket), environment)? {
+        Response { payload: Some(response::Payload::Ok(_)) } => {
+            awaited(socket, environment, &before, name)
+        }
+        Response { payload: Some(response::Payload::Failure(failure)) } => {
+            Err(Trouble::Refused(failure.reason))
+        }
+        _ => Err(Trouble::Refused(format!(
+            "the Zeno at {socket} did not say whether it would open a window"
+        ))),
+    }
+}
+
+fn asking_for(install: &str, fresh: bool, name: Option<&str>, onto: &Onto) -> Request {
+    Request::new(request::Payload::AskForWindow(AskForWindow {
+        install: install.to_string(),
+        fresh,
+        name: name.unwrap_or_default().to_string(),
+        daemon: onto.daemon.clone().unwrap_or_default(),
+        tab: onto.tab.clone().unwrap_or_default(),
+        ..AskForWindow::default()
+    }))
+}
+
+fn awaited(
+    socket: &str,
+    environment: &BTreeMap<String, String>,
+    before: &BTreeSet<String>,
+    name: Option<&str>,
+) -> Result<Opened, Trouble> {
+    opened_in(socket, environment, before, name).ok_or_else(|| {
+        Trouble::Unreachable(format!(
+            "the Zeno at {socket} was asked for a window and none opened within {PATIENCE:?}. It \
+             may still be opening - `zeno window` lists the windows there are - and if not, the \
+             app's run log says why."
+        ))
+    })
 }
 
 /// An app the caller can reach, if one of this install is already running.

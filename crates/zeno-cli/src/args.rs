@@ -3103,6 +3103,33 @@ fn workspace_verb_for_window(
     None
 }
 
+impl Asking {
+    /// The command and the variable that says which Zeno it acts on, for one that acts on a daemon
+    /// or a home without asking a window. `--socket` would otherwise be ignored, and the command
+    /// carried out on the Zeno this runs in.
+    pub(crate) fn chosen_without_a_window(&self) -> Option<(&'static str, &'static str)> {
+        let command = match self {
+            Asking::Package(_) => return Some(("`zeno pkg`", "ZENO_HOME")),
+            Asking::Ui(_) => "`zeno ui`",
+            Asking::Plugin(PluginTask::Check(_) | PluginTask::Test { .. })
+            | Asking::Telemetry(TelemetryTask::Sync) => return None,
+            Asking::Plugin(_) => "`zeno plugin`",
+            Asking::PluginCommand(_) => "a plugin's command",
+            Asking::Message(_) => "`zeno msg`",
+            Asking::Events => "`zeno events`",
+            Asking::Forward(_) => "`zeno forward`",
+            Asking::Links(_) => "`zeno daemons reconnect`",
+            Asking::Copy { .. } => "`zeno cp`",
+            Asking::ReorderTab(_) => "`zeno tab reorder`",
+            Asking::Lua(task) if task.here => "`zeno lua --here`",
+            Asking::ListHarnesses => "`zeno harness list`",
+            Asking::Telemetry(_) => "`zeno telemetry`",
+            _ => return None,
+        };
+        Some((command, "ZENO_DAEMON_SOCKET"))
+    }
+}
+
 /// The request, for one window by name.
 ///
 /// Refused for a command that is not about one window - listing them, opening one, a message for

@@ -1154,16 +1154,15 @@ fn action_daemon(
     if daemon.is_some() || no_window {
         return resolve_daemon(daemon, socket, no_window, environment);
     }
-    let Some((socket, catalog)) = window_actions(socket, environment)? else {
+    let Some((app, catalog)) = window_actions(socket, environment)? else {
         return Target::local(environment);
     };
     let matching: Vec<_> =
         catalog.iter().filter(|spec| spec.id == action && !spec.daemon_id.is_empty()).collect();
     if matching.is_empty() {
-        return Target::local(environment);
+        return resolve_daemon(None, socket, no_window, environment);
     }
-    let reply =
-        dial::ask_within(&crate::read_window(), Some(&socket), environment, WINDOW_PATIENCE)?;
+    let reply = dial::ask_within(&crate::read_window(), Some(&app), environment, WINDOW_PATIENCE)?;
     let Some(zeno_proto::response::Payload::Window(window)) = reply.payload else {
         return Err(Trouble::Unanswered("the window sent no daemon list".into()));
     };
@@ -1184,16 +1183,25 @@ fn action_daemon(
             "action {action} is ambiguous. It is registered on {owners}. Use `--daemon <name>` to choose one."
         )));
     };
-    target_named(owner, &window, &socket, environment)
+    target_named(owner, &window, &app, environment)
 }
 
-/// The daemon `--daemon` names, by the id `zeno window` gives it, or this machine's.
+/// The daemon `--daemon` names, by the id `zeno window` gives it, or this machine's. A window named
+/// with `--socket` is the one whose daemon is meant, and is refused rather than passed over.
 pub(crate) fn resolve_daemon(
     daemon: Option<&str>,
     socket: Option<&str>,
     no_window: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<Target, Trouble> {
+    if let Some(socket) = socket {
+        let answer =
+            dial::ask_within(&crate::read_window(), Some(socket), environment, WINDOW_PATIENCE)?;
+        let Some(zeno_proto::response::Payload::Window(window)) = answer.payload else {
+            return Err(Trouble::Refused(format!("the Zeno at {socket} did not list its daemons")));
+        };
+        return target_named(daemon.unwrap_or("local"), &window, socket, environment);
+    }
     if let Some(named) = daemon {
         if !no_window
             && let Ok((

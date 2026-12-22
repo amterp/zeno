@@ -23,7 +23,9 @@ zeno --socket "$ZENO_HOME/state/command-$app.sock" window
 ```
 
 `--socket` is needed from a pane, where `zeno` otherwise reaches the Zeno that made the pane. Inside
-the headless Zeno's own panes, `zeno` reaches it without being told.
+the headless Zeno's own panes, `zeno` reaches it without being told. Commands that ask a daemon
+rather than a window, such as `zeno msg`, `zeno ui` and `zeno plugin`, refuse `--socket`. Set
+`ZENO_DAEMON_SOCKET` for those, to the socket `zeno daemons` lists for the headless Zeno.
 
 It exits 1 with the reason, and starts nothing, when:
 

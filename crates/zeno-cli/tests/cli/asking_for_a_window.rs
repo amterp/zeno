@@ -109,6 +109,92 @@ fn a_pane_a_headless_zeno_left_behind_asks_no_other_app() {
     assert!(app.asked().is_empty(), "the person's Zeno was asked for a window");
 }
 
+/// The person's Zeno, which the pane this runs in belongs to, and another named with `--socket`.
+#[test]
+fn a_socket_the_caller_names_is_the_only_app_asked() {
+    let person = Scratch::new("ask-beside");
+    let theirs = App::answering(person.home(), 508, "window-1", "window-2");
+    let other = Scratch::new("ask-socket");
+    // A checkout's app is another install's than an installed CLI.
+    let named = App::of_another_install(other.home(), 509, "window-1", "window-7");
+    let environment = in_a_pane_of(&person, 508);
+    let socket = other.home().join("state/command-509.sock").to_string_lossy().into_owned();
+
+    let (code, out, errors) = run_in(&["--socket", &socket, "window", "new"], &environment);
+    assert_eq!((code, out.trim()), (0, "window-7"), "{errors}");
+    assert_eq!(named.asked()[0].install, "another-install");
+    let argv = ["--socket", &socket, "window", "reopen", "window-7"];
+    let (code, out, errors) = run_in(&argv, &environment);
+    assert_eq!((code, out.trim()), (0, "window-7"), "{errors}");
+    assert!(theirs.asked().is_empty(), "the Zeno this pane is in was asked for a window");
+}
+
+#[test]
+fn a_named_app_that_is_gone_or_refuses_opens_no_window_elsewhere() {
+    let person = Scratch::new("ask-beside-gone");
+    let theirs = App::answering(person.home(), 510, "window-1", "window-2");
+    let other = Scratch::new("ask-gone");
+    let refusing = App::refusing(other.home(), 511, "window-1");
+    let environment = in_a_pane_of(&person, 510);
+
+    for (pid, said) in [(511, "another install"), (512, "--socket said to look")] {
+        let socket = other.home().join(format!("state/command-{pid}.sock"));
+        let socket = socket.to_string_lossy();
+        for argv in [
+            &["--socket", &socket, "window", "new"][..],
+            &["--socket", &socket, "window", "new", "--daemon", "local"],
+            &["--socket", &socket, "window", "reopen"],
+        ] {
+            let (code, _, errors) = run_in(argv, &environment);
+            assert_ne!(code, 0, "{argv:?}");
+            assert!(errors.contains(said) && !errors.contains("no-such.app"), "{argv:?}: {errors}");
+        }
+    }
+    assert_eq!(refusing.asked().len(), 3);
+    assert!(theirs.asked().is_empty(), "the Zeno this pane is in was asked for a window");
+}
+
+/// Each of these would otherwise act on the daemon of the Zeno this runs in.
+#[test]
+fn a_command_no_window_carries_out_refuses_a_socket() {
+    let person = Scratch::new("ask-daemon-only");
+    let environment = in_a_pane_of(&person, 513);
+
+    for argv in [
+        &["msg", "read"][..],
+        &["plugin", "list"],
+        &["plugin", "disable", "links"],
+        &["pkg", "list"],
+        &["events"],
+        &["forward", "list"],
+        &["daemons", "reconnect", "devenv"],
+        &["harness", "list"],
+        &["telemetry", "summary"],
+        &["lua", "--here", "-e", "return 1"],
+    ] {
+        let argv = [&["--socket", "/tmp/zeno-cli/other.sock"], argv].concat();
+        let (code, _, errors) = run_in(&argv, &environment);
+        assert_eq!(code, 1, "{argv:?}: {errors}");
+        assert!(errors.contains("--socket cannot say which"), "{argv:?}: {errors}");
+    }
+    // These ask a window which daemon it is attached to.
+    for argv in [&["lua", "-e", "return 1"][..], &["schedule", "list"], &["action", "run", "a.b"]] {
+        let argv = [&["--socket", "/tmp/zeno-cli/other.sock"], argv].concat();
+        let (code, _, errors) = run_in(&argv, &environment);
+        assert_ne!(code, 0, "{argv:?}");
+        assert!(errors.contains("--socket said to look"), "{argv:?}: {errors}");
+    }
+}
+
+fn in_a_pane_of(scratch: &Scratch, pid: u32) -> BTreeMap<String, String> {
+    let home = scratch.home().to_string_lossy().into_owned();
+    BTreeMap::from([
+        ("ZENO_SOCKET".to_string(), format!("{home}/state/command-{pid}.sock")),
+        ("ZENO_HOME".to_string(), home),
+        ("ZENO_APP".to_string(), "/tmp/zeno-cli/no-such.app".to_string()),
+    ])
+}
+
 /// A window asked for on one machine names it to the app, which is the app that follows it.
 #[test]
 fn a_window_on_a_machine_is_asked_of_the_app_following_it() {

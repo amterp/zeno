@@ -194,6 +194,15 @@ fn run_command<W: Write>(
     // is still answerable below.
     let named = invocation.socket.clone();
     let no_window = invocation.no_window;
+    if named.is_some()
+        && let Some((command, chosen_by)) = invocation.asking.chosen_without_a_window()
+    {
+        let trouble = Trouble::Refused(format!(
+            "{command} is not carried out by a window, so --socket cannot say which Zeno it is \
+             about. {chosen_by} can."
+        ));
+        return report(&trouble, json, errors);
+    }
 
     let request = match invocation.asking {
         args::Asking::Ui(command) => {
@@ -758,7 +767,7 @@ fn about_a_window(
             return Ok(serde_json::json!({ "window": closed }));
         }
         args::Asking::ReopenWindow(name) => {
-            opening::the_closed_window(environment, name.as_deref())
+            opening::the_closed_window(environment, socket, name.as_deref())
         }
         args::Asking::MakeWindow(onto) => {
             if no_window || socket.is_none() {
@@ -785,7 +794,7 @@ fn about_a_window(
                     }));
                 }
             }
-            opening::another_window(environment, &onto)
+            opening::another_window(environment, socket, &onto)
         }
         _ => unreachable!("only the window verbs reach here"),
     }?;
