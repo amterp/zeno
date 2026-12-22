@@ -10,7 +10,7 @@ use zeno::proto::{
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::{AgentState, Side, input_event};
 use zeno_harness::requests::{beside, create, in_new_tab, make, until_text};
-use zeno_harness::{Daemon, Input, until};
+use zeno_harness::{Daemon, Input, until, until_some};
 
 /// A program asks from a tab nobody is showing. Going to the pane that asked shows that tab with
 /// the keyboard on the pane, and once somebody has looked there is nothing left to go to.
@@ -207,9 +207,8 @@ fn assert_rename_reaches_asking(hidden_pane: &str) {
 /// announces nothing about it, since it saw nothing change, and the pane is still the one asking:
 /// the sidebar shows it blocked, so going to the pane that asked has to reach it.
 ///
-/// Waits for the state the shell is told to paint, not for `ReadWindow`. That reads the daemon's
-/// picture as the window last heard it, which is ahead of the asking list for as long as the
-/// window takes to publish what it heard; the painted state is told after the list.
+/// Waits for the asking list itself: a window is told its panes' states as it opens, which can be
+/// before the list holds them.
 #[test]
 fn a_pane_blocked_before_the_window_opened_is_reached() {
     let _turn = zeno::testing::fresh_session();
@@ -230,23 +229,15 @@ fn a_pane_blocked_before_the_window_opened_is_reached() {
     ] {
         assert_ok(&answer(payload));
     }
-    until(
-        "the window to paint p2 blocked",
-        || painted("p2").as_deref() == Some("blocked"),
-        || {
-            format!(
-                "the window last painted p2 {:?}, and reads it as {:?}",
-                painted("p2"),
-                state_of("p2")
-            )
-        },
-    );
-
-    let Some(response::Payload::Window(window)) =
-        answer(request::Payload::ReadWindow(ReadWindow::default())).payload
-    else {
-        panic!("window")
-    };
+    let window = until_some("p2 to be painted blocked and to ask", || {
+        let Some(response::Payload::Window(window)) =
+            answer(request::Payload::ReadWindow(ReadWindow::default())).payload
+        else {
+            panic!("window")
+        };
+        let asks = window.asking.iter().any(|entry| entry.pane_id == "p2");
+        (asks && painted("p2").as_deref() == Some("blocked")).then_some(window)
+    });
     let entry =
         window.asking.iter().find(|entry| entry.pane_id == "p2").expect("blocked pane asks");
     let pane = window.panes.iter().find(|pane| pane.pane_id == "p2").expect("blocked pane");
