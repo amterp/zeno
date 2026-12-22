@@ -166,6 +166,8 @@ pub(crate) enum Reported {
     ImagePaste(bool),
     ShellForegroundChanged,
     RunEnded(i32),
+    /// The status a shell owed for the agent that left the pane, or that none is coming.
+    AgentEnded(Option<crate::command_status::Exit>),
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
     Cwd(PathBuf),

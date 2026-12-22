@@ -100,7 +100,37 @@ pub(crate) struct Command {
     /// is taken. Kept whether or not the command was shown: an agent's is hidden, and its status
     /// is what tells a crash from a quit.
     exit: Option<Exit>,
+    /// Whether the script running the pane's own command has said it starts it and not yet how it
+    /// ended.
+    run_running: bool,
+    owed: Owed,
     settings: CommandSettings,
+}
+
+/// Whether the shell still owes the status of an agent that has left the pane. On a busy machine
+/// the agent can be seen gone before its shell has run to say how it ended.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Owed {
+    #[default]
+    Nothing,
+    Until {
+        ms: u64,
+    },
+    /// Said, or none is coming.
+    Settled(Option<Exit>),
+}
+
+/// How long a shell may take to say how its agent ended. It says so as soon as it runs again, so
+/// one that takes longer has gone too, or runs behind a connection that has.
+pub(crate) const STATUS_OWED_FOR_MS: u64 = 5_000;
+
+/// What a pane's shell has said of how the agent that left it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ending {
+    Said(Exit),
+    /// Nothing yet, and it will.
+    Owed,
+    Unsaid,
 }
 
 /// The status a command ended with, and when the daemon heard it.
@@ -117,6 +147,8 @@ impl Default for Command {
             begun: false,
             phase: Phase::Idle,
             exit: None,
+            run_running: false,
+            owed: Owed::Nothing,
             settings: CommandSettings::default(),
         }
     }
@@ -190,17 +222,64 @@ impl Command {
     /// ([`zeno_detect::RUN_STARTED_OSC`]).
     pub(crate) fn run_started(&mut self) {
         self.begun = true;
+        self.run_running = true;
     }
 
     /// The pane's own command ended with `status`, as the script that ran it says
     /// ([`zeno_detect::RUN_ENDED_OSC`]).
     pub(crate) fn run_ended(&mut self, status: i32, now_ms: u64) {
+        self.run_running = false;
         self.exit = Some(Exit { status, at_ms: now_ms });
+        self.settle_owed();
     }
 
     /// How the last command ended, once: the caller is who acts on it.
     pub(crate) fn take_exit(&mut self) -> Option<Exit> {
         self.exit.take()
+    }
+
+    /// How the agent that has just left the pane ended, or whether its shell has yet to say, in
+    /// which case [`Command::owed_status`] has the answer later.
+    pub(crate) fn agent_left(&mut self, now_ms: u64) -> Ending {
+        self.owed = Owed::Nothing;
+        if let Some(exit) = self.take_exit() {
+            return Ending::Said(exit);
+        }
+        let running =
+            matches!(&self.phase, Phase::Running(run) if run.source == StateSource::Osc133);
+        if !self.run_running && !running {
+            return Ending::Unsaid;
+        }
+        self.owed = Owed::Until { ms: now_ms.saturating_add(STATUS_OWED_FOR_MS) };
+        Ending::Owed
+    }
+
+    /// What has come of the status the shell owed: settled with none when something else ran
+    /// first or the time ran out.
+    pub(crate) fn owed_status(&self, now_ms: u64) -> Owed {
+        match self.owed {
+            Owed::Until { ms } if now_ms >= ms => Owed::Settled(None),
+            owed => owed,
+        }
+    }
+
+    pub(crate) fn forget_owed_status(&mut self) {
+        self.owed = Owed::Nothing;
+    }
+
+    /// Another command than the agent runs in the pane, so a status said from now on is not the
+    /// agent's.
+    pub(crate) fn another_runs(&mut self) {
+        if matches!(self.owed, Owed::Until { .. }) {
+            self.owed = Owed::Settled(None);
+        }
+    }
+
+    /// The command ended, with the status now in `exit` if its shell said one.
+    fn settle_owed(&mut self) {
+        if matches!(self.owed, Owed::Until { .. }) {
+            self.owed = Owed::Settled(self.exit.take());
+        }
     }
 
     /// The record the pane shows, if any.
@@ -220,6 +299,7 @@ impl Command {
         self.begun = true;
         match step {
             Shell::CommandStart { command } => {
+                self.another_runs();
                 self.start(command, StateSource::Osc133, None, now_ms);
             }
             Shell::CommandEnd { exit_code } => {
@@ -231,18 +311,22 @@ impl Command {
                     self.exit = Some(Exit { status, at_ms: now_ms });
                 }
                 self.end(*exit_code, now_ms);
+                self.settle_owed();
             }
             // A prompt during a command integrated as this one is is another shell's: one the
             // command started, or one at the far end of an ssh. Its own commands are tracked in
             // turn, and how the outer command ends cannot be known. A prompt after a command the
             // foreground process was read for is the shell it ran in coming back.
-            Shell::Prompt => match &self.phase {
-                Phase::Running(running) if running.source == StateSource::Process => {
-                    self.end(None, now_ms);
+            Shell::Prompt => {
+                self.settle_owed();
+                match &self.phase {
+                    Phase::Running(running) if running.source == StateSource::Process => {
+                        self.end(None, now_ms);
+                    }
+                    Phase::Running(_) => self.phase = Phase::Idle,
+                    Phase::Idle | Phase::Finished(_) => {}
                 }
-                Phase::Running(_) => self.phase = Phase::Idle,
-                Phase::Idle | Phase::Finished(_) => {}
-            },
+            }
         }
     }
 
@@ -323,7 +407,11 @@ impl Command {
     }
 
     fn start(&mut self, command: &str, source: StateSource, process: Option<Process>, now_ms: u64) {
-        self.exit = None;
+        // One read from the foreground can be the shell's own startup files at work, after a pane's
+        // run script has said how its command ended.
+        if source == StateSource::Osc133 {
+            self.exit = None;
+        }
         self.phase = Phase::Running(Running {
             started_ms: now_ms,
             interrupted_at_ms: None,
@@ -635,6 +723,50 @@ mod tests {
         command.run_ended(139, 1_000);
         end(&mut command, None, 1_200);
         assert_eq!(command.take_exit(), Some(Exit { status: 139, at_ms: 1_000 }));
+    }
+
+    #[test]
+    fn a_shells_startup_files_leave_how_its_run_command_ended() {
+        let mut command = Command::default();
+        command.run_started();
+        command.run_ended(139, 1_000);
+        command.foreground(&process("path_helper"), 1_100);
+        assert_eq!(command.take_exit(), Some(Exit { status: 139, at_ms: 1_000 }));
+    }
+
+    #[test]
+    fn a_shell_owes_a_status_only_while_its_command_has_not_ended() {
+        let mut command = Command::default();
+        assert_eq!(command.agent_left(0), Ending::Unsaid, "nothing says how its commands end");
+        command.run_started();
+        assert_eq!(command.agent_left(0), Ending::Owed);
+        assert_eq!(
+            command.owed_status(STATUS_OWED_FOR_MS - 1),
+            Owed::Until { ms: STATUS_OWED_FOR_MS }
+        );
+        assert_eq!(command.owed_status(STATUS_OWED_FOR_MS), Owed::Settled(None), "it never said");
+        command.run_ended(137, 2_000);
+        let said = Exit { status: 137, at_ms: 2_000 };
+        assert_eq!(command.owed_status(2_000), Owed::Settled(Some(said)));
+
+        start(&mut command, 3_000);
+        end(&mut command, Some(1), 4_000);
+        assert_eq!(command.agent_left(4_100), Ending::Said(Exit { status: 1, at_ms: 4_000 }));
+        assert_eq!(command.owed_status(60_000), Owed::Nothing, "nothing was owed");
+        assert_eq!(command.agent_left(4_200), Ending::Unsaid, "its command ended with none");
+    }
+
+    #[test]
+    fn what_ends_or_starts_without_a_status_settles_an_owed_one_as_unsaid() {
+        let next = Shell::CommandStart { command: "make".to_string() };
+        for step in [Shell::CommandEnd { exit_code: None }, Shell::Prompt, next] {
+            let mut command = Command::default();
+            start(&mut command, 0);
+            assert_eq!(command.agent_left(10), Ending::Owed);
+            command.shell(&step, 20);
+            end(&mut command, Some(1), 30);
+            assert_eq!(command.owed_status(30), Owed::Settled(None), "{step:?}");
+        }
     }
 
     #[test]

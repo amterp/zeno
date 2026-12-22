@@ -334,6 +334,9 @@ impl Session {
                 handing.resumes_left.insert(pane.record.pane.clone(), left);
             }
             handed.record = live_record(pane);
+            // How its agent ended is not waited for past the handoff, and its finish is kept.
+            handed.record.finished_unseen |=
+                terminal.left_unsaid.as_ref().is_some_and(|left| left.finished);
             handed.block = pane.dialog();
             handed.work_before_turn = pane.episodes.work_before_turn;
             handed.delegations = self.delegations.export_pane(&pane.record.pane);

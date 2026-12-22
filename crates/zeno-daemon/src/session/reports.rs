@@ -1292,6 +1292,7 @@ impl Session {
             | Reported::ProgramStatus(_)
             | Reported::RunEnded(_)
             | Reported::Settled(_) => {}
+            Reported::AgentEnded(exit) => self.agent_ended(index, exit),
             Reported::CompactionHeard => {
                 terminal.compaction.heard();
                 self.pending_changed(index);
@@ -1415,6 +1416,12 @@ impl Session {
                 // An agent that crashed at work did not finish.
                 if record.crash.is_some() {
                     record.finished_unseen = false;
+                }
+                if agent.is_none()
+                    && let Some(left) = &mut terminal.left_unsaid
+                {
+                    left.finished |= record.finished_unseen && !before.finished_unseen;
+                    record.finished_unseen = before.finished_unseen;
                 }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());

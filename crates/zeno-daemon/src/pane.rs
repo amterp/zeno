@@ -272,6 +272,7 @@ pub(crate) struct PaneIo {
     agent_pid: AtomicU32,
     handed_prompt: OnceLock<PromptInput>,
     agent_pid_last: AtomicU32,
+    agent_group_last: AtomicU32,
     /// When the writer last wrote input to the program.
     typed: Mutex<Typed>,
     written_input: Mutex<unread::Writes>,
@@ -829,6 +830,9 @@ impl PaneIo {
     }
 
     pub(crate) fn set_agent_group(&self, group: Option<u32>) {
+        if let Some(group) = group {
+            self.agent_group_last.store(group, Ordering::Release);
+        }
         self.agent_group.store(group.unwrap_or(0), Ordering::Release);
     }
 
@@ -1440,6 +1444,8 @@ pub(crate) struct TerminalPane {
     /// so (`proto::Pane::crash`): what restarting the pane's agent runs. Saved, but never run by
     /// a daemon that restores the pane, which nobody asked to start a crashed agent again.
     pub(crate) crash_resume: Option<crate::persist::Resume>,
+    /// The agent that left this pane whose shell still owes how it ended.
+    pub(crate) left_unsaid: Option<LeftUnsaid>,
     /// The crash report still being looked for, while the record's crash says one is pending.
     pub(crate) crash_report: Option<crate::crash::ReportSearch>,
     /// The session a resume could not be built for, once that has been logged: later reports
@@ -1674,6 +1680,7 @@ impl Pane {
             agent_pid: AtomicU32::new(0),
             handed_prompt: OnceLock::new(),
             agent_pid_last: AtomicU32::new(0),
+            agent_group_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
             begun: Begun::new(process, record.rest.is_some()),
@@ -1795,6 +1802,7 @@ impl Pane {
                 resume: None,
                 resume_left: None,
                 crash_resume: None,
+                left_unsaid: None,
                 crash_report: None,
                 resume_missed: None,
                 block: None,
@@ -1825,6 +1833,16 @@ pub(crate) struct ResumeLeft {
     /// A restart ended the agent and typed this resume at its shell, so the pane's record still
     /// shows the session, and the agent that starts takes the resume back as its own.
     pub(crate) restarted: bool,
+}
+
+/// An agent that has left its pane before its shell said how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LeftUnsaid {
+    pub(crate) harness: String,
+    pub(crate) at_ms: u64,
+    /// It left its work, which is a finish nobody has seen unless it crashed. Held back until
+    /// that is known, so that a crash is not told as a finish first.
+    pub(crate) finished: bool,
 }
 
 impl TerminalPane {
@@ -2168,6 +2186,7 @@ impl Reader {
                 let progress = self.observe_reports(chunk);
                 let happened = self.io.output(chunk, self.process, progress.as_deref());
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
+                self.publish_settled_status();
                 let now = clock::machine_now();
                 if !self.heard.reports_directory && due.is_none() {
                     due = Some(now + CWD_CADENCE);
@@ -2231,6 +2250,7 @@ impl Reader {
             self.shell_foreground = Some(at_shell);
         }
         self.publish_program_status(foreground, drained);
+        self.publish_settled_status();
         if self.resume_token.is_some() {
             self.check_resume_owner();
         }
@@ -2347,6 +2367,11 @@ impl Reader {
             .flatten()
             .filter(|seen| matches!(seen, Foreground::Command(_)) || drained);
         let agent = self.io.agent_group().is_some();
+        // What is left of an agent that has gone, such as its own servers, until its shell takes
+        // the terminal back.
+        let leftover = foreground != self.process
+            && foreground.map(i32::cast_unsigned)
+                == Some(self.io.agent_group_last.load(Ordering::Acquire));
         let typed_ms = self.io.last_input_at_ms();
         let now_ms = clock::now_ms();
         let mut screen = self.io.screen();
@@ -2361,6 +2386,9 @@ impl Reader {
                 command.hide();
             }
             if let Some(seen) = &seen {
+                if matches!(seen, Foreground::Command(_)) && !leftover {
+                    command.another_runs();
+                }
                 command.foreground(seen, now_ms);
             }
         });
@@ -2372,6 +2400,15 @@ impl Reader {
         drop(screen);
         if self.reports.send(self.io.serial, Reported::ProgramStatus(records)) {
             self.program_status_published = generation;
+        }
+    }
+
+    fn publish_settled_status(&self) {
+        let owed = self.io.screen().program_status.owed_status(clock::now_ms());
+        if let crate::command_status::Owed::Settled(exit) = owed
+            && self.reports.send(self.io.serial, Reported::AgentEnded(exit))
+        {
+            self.io.screen().program_status.command(Command::forget_owed_status);
         }
     }
 
@@ -2745,6 +2782,7 @@ impl PaneIo {
             agent_pid: AtomicU32::new(0),
             handed_prompt: OnceLock::new(),
             agent_pid_last: AtomicU32::new(0),
+            agent_group_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::default(),
             begun: Begun::new(None, false),

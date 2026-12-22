@@ -3,7 +3,7 @@ use zeno_daemon_proto::{Pane, ProgramStatus};
 use zeno_vt::{ProgramStatusKind, ProgramStatusState, ShellStep};
 
 use crate::clock;
-use crate::command_status::{Command, CommandSettings};
+use crate::command_status::{Command, CommandSettings, Owed};
 
 const MAX_RECORDS: usize = 64;
 
@@ -164,6 +164,11 @@ impl Statuses {
         if self.command.record() != before {
             self.generation += 1;
         }
+    }
+
+    /// [`Command::owed_status`].
+    pub(crate) fn owed_status(&self, now_ms: u64) -> Owed {
+        self.command.owed_status(now_ms)
     }
 
     pub(crate) fn command_watches_screen(&self) -> bool {
