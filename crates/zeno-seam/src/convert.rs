@@ -15,7 +15,7 @@ use zeno_core::conversation::{
     Completion, Draft, Group, Header, Liveness, MemberRow, MessageRow, Row,
 };
 use zeno_core::input::{Key, KeyAction, KeyEvent, Modifiers};
-use zeno_core::markdown::Block;
+use zeno_core::markdown::{Block, Run};
 use zeno_core::mirror::backend::{AgentFacts, SplitAxis};
 use zeno_core::posting::Sent;
 use zeno_core::roster::{Numbering, Roster, RosterPane, RosterTab, machine_color};
@@ -611,15 +611,13 @@ pub(crate) fn markdown(blocks: &[Block]) -> Vec<proto::MarkdownBlock> {
         .iter()
         .map(|block| proto::MarkdownBlock {
             kind: Some(match block {
-                Block::Paragraph(runs) => Kind::Paragraph(proto::MarkdownParagraph {
-                    runs: runs
+                Block::Paragraph(runs) => Kind::Paragraph(paragraph(runs)),
+                Block::Table(table) => Kind::Table(proto::MarkdownTable {
+                    rows: table
+                        .rows
                         .iter()
-                        .map(|run| proto::MarkdownRun {
-                            text: run.text.clone(),
-                            emphasis: run.emphasis,
-                            strong: run.strong,
-                            code: run.code,
-                            link: run.link.clone().unwrap_or_default(),
+                        .map(|row| proto::MarkdownTableRow {
+                            cells: row.iter().map(|cell| paragraph(cell)).collect(),
                         })
                         .collect(),
                 }),
@@ -639,6 +637,21 @@ pub(crate) fn markdown(blocks: &[Block]) -> Vec<proto::MarkdownBlock> {
             }),
         })
         .collect()
+}
+
+fn paragraph(runs: &[Run]) -> proto::MarkdownParagraph {
+    proto::MarkdownParagraph {
+        runs: runs
+            .iter()
+            .map(|run| proto::MarkdownRun {
+                text: run.text.clone(),
+                emphasis: run.emphasis,
+                strong: run.strong,
+                code: run.code,
+                link: run.link.clone().unwrap_or_default(),
+            })
+            .collect(),
+    }
 }
 
 pub(crate) fn key(event: &proto::KeyEvent) -> Result<KeyEvent, String> {

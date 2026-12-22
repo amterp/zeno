@@ -4393,6 +4393,7 @@ message MarkdownBlock {
     MarkdownParagraph paragraph = 1;
     MarkdownList list = 2;
     MarkdownCode code = 3;
+    MarkdownTable table = 4;
   }
 }
 
@@ -4424,6 +4425,15 @@ message MarkdownItem {
 message MarkdownCode {
   string language = 1;
   string text = 2;
+}
+
+// A table's rows from the top, the first its header, each with as many cells as the header.
+message MarkdownTable {
+  repeated MarkdownTableRow rows = 1;
+}
+
+message MarkdownTableRow {
+  repeated MarkdownParagraph cells = 1;
 }
 
 // What the core tells the shell without being asked.

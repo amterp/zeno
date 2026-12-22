@@ -37,6 +37,12 @@ fn block_json(block: &Block) -> Value {
             json!({ "paragraph": runs.iter().map(run_json).collect::<Vec<_>>() })
         }
         Block::Code(code) => json!({ "code": { "language": code.language, "text": code.text } }),
+        Block::Table(table) => {
+            let cells = |row: &Vec<Vec<Run>>| -> Vec<Value> {
+                row.iter().map(|cell| cell.iter().map(run_json).collect()).collect()
+            };
+            json!({ "table": table.rows.iter().map(cells).collect::<Vec<_>>() })
+        }
         Block::List(list) => {
             let items: Vec<Value> = list.items.iter().map(|item| blocks_json(item)).collect();
             let mut fields = Map::new();

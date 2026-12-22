@@ -296,12 +296,7 @@ struct MarkdownBlocksView: View {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block.kind {
         case .paragraph(let paragraph):
-          Text(
-            BannerMarkdown.attributed(
-              paragraph.runs,
-              code: look.codeSpan(increasedContrast: contrast == .increased))
-          )
-          .fixedSize(horizontal: false, vertical: true)
+          text(paragraph)
         case .list(let list):
           VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
@@ -320,11 +315,33 @@ struct MarkdownBlocksView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(look.raised)
             .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .table(let table):
+          Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 3) {
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
+              GridRow {
+                ForEach(Array(row.cells.enumerated()), id: \.offset) { _, cell in
+                  text(cell)
+                }
+              }
+              if index == 0 {
+                Rectangle().fill(look.rule).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+              }
+            }
+          }
+          .accessibilityElement(children: .contain)
         case nil:
           EmptyView()
         }
       }
     }
+  }
+
+  private func text(_ paragraph: Zeno_MarkdownParagraph) -> some View {
+    Text(
+      BannerMarkdown.attributed(
+        paragraph.runs, code: look.codeSpan(increasedContrast: contrast == .increased))
+    )
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 

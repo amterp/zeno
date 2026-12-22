@@ -115,6 +115,10 @@ extension Zeno_MarkdownBlock {
     case .paragraph(let paragraph): paragraph.runs.map(\.text).joined()
     case .list(let list): list.items.flatMap(\.blocks).map(\.plainText).joined(separator: " ")
     case .code(let code): code.text
+    case .table(let table):
+      table.rows.map { row in
+        row.cells.map { $0.runs.map(\.text).joined() }.joined(separator: ", ")
+      }.joined(separator: "; ")
     case nil: ""
     }
   }

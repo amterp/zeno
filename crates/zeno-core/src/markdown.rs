@@ -8,12 +8,12 @@
 //! would have to guess them again. The tree names no platform type, and crosses the seam as
 //! protobuf.
 //!
-//! It holds only what a message needs - paragraphs, lists, code blocks, and runs of text that
-//! are emphasized, strong, code or a link - so everything else CommonMark can say is folded
+//! It holds only what a message needs - paragraphs, lists, code blocks, tables, and runs of text
+//! that are emphasized, strong, code or a link - so everything else CommonMark can say is folded
 //! into those: a heading is a strong paragraph, a quote is the blocks inside it, HTML is the
 //! text it was written as.
 
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 /// One block of a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +21,13 @@ pub enum Block {
     Paragraph(Vec<Run>),
     List(List),
     Code(Code),
+    Table(Table),
+}
+
+/// A table's rows from the top, the first its header, each with as many cells as the header.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Table {
+    pub rows: Vec<Vec<Vec<Run>>>,
 }
 
 /// A bulleted list, or a numbered one counting from `start`.
@@ -54,10 +61,10 @@ impl Run {
     }
 }
 
-/// Parses `source` as CommonMark.
+/// Parses `source` as CommonMark with tables.
 pub fn parse(source: &str) -> Vec<Block> {
     let mut builder = Builder { frames: vec![Frame::Blocks(Vec::new())], ..Builder::default() };
-    for event in Parser::new(source) {
+    for event in Parser::new_ext(source, Options::ENABLE_TABLES) {
         builder.take(event);
     }
     builder.finish()
@@ -66,7 +73,7 @@ pub fn parse(source: &str) -> Vec<Block> {
 /// The first `lines` lines of `blocks`, and whether anything was left out.
 ///
 /// A line is what the source would show on one: each line of a paragraph between hard breaks,
-/// each line of a code block, and at least one per list item. A long paragraph without breaks
+/// each line of a code block, each row of a table, and at least one per list item. A long paragraph without breaks
 /// is one line here and several on screen, which the shell's own wrapping decides.
 pub fn leading(blocks: &[Block], lines: usize) -> (Vec<Block>, bool) {
     let mut budget = lines;
@@ -91,6 +98,11 @@ fn take_blocks(blocks: &[Block], budget: &mut usize) -> Vec<Block> {
                     language: code.language.clone(),
                     text: all[..taken].join("\n"),
                 }));
+            }
+            Block::Table(table) => {
+                let taken = table.rows.len().min(*budget);
+                *budget -= taken;
+                kept.push(Block::Table(Table { rows: table.rows[..taken].to_vec() }));
             }
             Block::List(list) => {
                 let mut items = Vec::new();
@@ -153,6 +165,7 @@ struct Builder {
     /// paragraph around it, as a tight list item's text does.
     runs: Option<Vec<Run>>,
     code: Option<Code>,
+    table: Option<Table>,
     emphasis: usize,
     strong: usize,
     headings: usize,
@@ -218,6 +231,15 @@ impl Builder {
                 self.close_paragraph();
                 self.frames.push(Frame::Blocks(Vec::new()));
             }
+            Tag::Table(_) => {
+                self.close_paragraph();
+                self.table = Some(Table::default());
+            }
+            Tag::TableHead => {
+                self.headings += 1;
+                self.start_row();
+            }
+            Tag::TableRow => self.start_row(),
             Tag::Emphasis => self.emphasis += 1,
             Tag::Strong => self.strong += 1,
             Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
@@ -248,6 +270,18 @@ impl Builder {
                     self.push_block(Block::List(List { start, items }));
                 }
             }
+            TagEnd::TableHead => self.headings = self.headings.saturating_sub(1),
+            TagEnd::TableCell => {
+                let cell = self.runs.take().unwrap_or_default();
+                if let Some(row) = self.table.as_mut().and_then(|table| table.rows.last_mut()) {
+                    row.push(cell);
+                }
+            }
+            TagEnd::Table => {
+                if let Some(table) = self.table.take() {
+                    self.push_block(Block::Table(table));
+                }
+            }
             TagEnd::Emphasis => self.emphasis = self.emphasis.saturating_sub(1),
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
             TagEnd::Link | TagEnd::Image => {
@@ -272,6 +306,12 @@ impl Builder {
         match runs.last_mut() {
             Some(last) if last.same_style(&run) => last.text.push_str(&run.text),
             _ => runs.push(run),
+        }
+    }
+
+    fn start_row(&mut self) {
+        if let Some(table) = &mut self.table {
+            table.rows.push(Vec::new());
         }
     }
 

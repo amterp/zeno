@@ -107,7 +107,7 @@ struct ConversationLookTests {
     paragraph.runs = [run]
     var prose = Zeno_MarkdownBlock()
     prose.paragraph = paragraph
-    row.message.body = [prose]
+    row.message.body = [prose, wideTable()]
     changed.rows = [row]
     pane.host.thread.apply(changed)
     var members = Zeno_ConversationMembersChanged()
@@ -134,6 +134,24 @@ struct ConversationLookTests {
     }
   }
 
+  /// Wider than any pane here with each cell on one line.
+  private func wideTable() -> Zeno_MarkdownBlock {
+    func row(_ cells: [String]) -> Zeno_MarkdownTableRow {
+      .with { row in
+        row.cells = cells.map { text in .with { $0.runs = [.with { $0.text = text }] } }
+      }
+    }
+    let long = "a sentence long enough that no column could show it whole on a single line"
+    return .with {
+      $0.table = .with {
+        $0.rows = [
+          row(["Name", "Count", "Why", "Next"]), row(["Alpha", "7", long, long]),
+          row(["Beta", "12", long, ""]),
+        ]
+      }
+    }
+  }
+
   /// Between 36 and 54 points wide, SwiftUI laid a thread out again on every frame, until AppKit
   /// ended the app for it. A window in a test draws no frames, so this holds the width instead.
   @Test("a pane too narrow to read cuts its thread off", arguments: [24.0, 48])
@@ -153,6 +171,7 @@ struct ConversationLookTests {
     var row = Zeno_ConversationRow()
     row.message.seq = 1
     row.message.author = "otter"
+    row.message.body = [wideTable()]
     changed.rows = [row]
     pane.host.thread.apply(changed)
     container.layoutSubtreeIfNeeded()

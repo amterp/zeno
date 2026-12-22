@@ -11,6 +11,39 @@
       "expect": { "blocks": [{ "paragraph": [{ "text": "the lexer is yours" }] }] }
     },
     {
+      "name": "a table is rows of cells, its header strong",
+      "why": "Agents answer with tables. Without rows of its own a table reads as one paragraph of pipes and dashes, which nobody can follow.",
+      "given": { "markdown": "Counts:\n\n| Name | Count |\n| --- | ---: |\n| Alpha | 7 |\n| `beta` | |" },
+      "expect": {
+        "blocks": [
+          { "paragraph": [{ "text": "Counts:" }] },
+          {
+            "table": [
+              [[{ "text": "Name", "strong": true }], [{ "text": "Count", "strong": true }]],
+              [[{ "text": "Alpha" }], [{ "text": "7" }]],
+              [[{ "text": "beta", "code": true }], []]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "each row of a table is a line of a cut message",
+      "why": "A banner shows a message's first lines, and a long table would fill the window if it counted as one.",
+      "given": { "markdown": "| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |", "lines": 2 },
+      "expect": {
+        "blocks": [
+          {
+            "table": [
+              [[{ "text": "A", "strong": true }], [{ "text": "B", "strong": true }]],
+              [[{ "text": "1" }], [{ "text": "2" }]]
+            ]
+          }
+        ],
+        "cut": true
+      }
+    },
+    {
       "name": "emphasis, strong and inline code are runs of their own",
       "why": "The three inline styles a message uses most. Each is its own run so a shell draws it with nothing more than a style per run.",
       "given": { "markdown": "run *now*, **not** `later`" },
