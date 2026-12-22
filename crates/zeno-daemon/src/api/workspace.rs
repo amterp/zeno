@@ -48,11 +48,51 @@ pub(super) fn handle(
                 );
             }
         }
-        Some(api::workspace_request::Request::Change(_)) | None => shared.api.answer(
+        Some(api::workspace_request::Request::ScreenshotWindow(asked))
+            if caller.reach == Reach::Linked =>
+        {
+            screenshot(shared, caller, correlation, &asked.window);
+        }
+        Some(
+            api::workspace_request::Request::Change(_)
+            | api::workspace_request::Request::ScreenshotWindow(_),
+        )
+        | None => shared.api.answer(
             caller.connection,
             super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
         ),
     }
+}
+
+/// A picture of one of the workstation's windows. A read, so a window that never answered changed
+/// nothing, and the request is refused rather than left unknown.
+fn screenshot(shared: &Shared, caller: &Caller, correlation: String, window: &str) {
+    use zeno_verbs::Reason;
+
+    let answer = match crate::verbs::workspace::window::screenshot(shared, window) {
+        Ok(taken) => api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(api::answer::Detail::WindowScreenshot(api::WindowScreenshot {
+                png: taken.png,
+                width_px: taken.width_px,
+                height_px: taken.height_px,
+                width_points: taken.width_points,
+                height_points: taken.height_points,
+            })),
+            ..api::Answer::default()
+        },
+        Err((reason, why)) => {
+            let refusal = match reason {
+                Reason::NoWindow => api::Refusal::NotFound,
+                Reason::NeedsWindow => api::Refusal::NeedsWindow,
+                Reason::Unreachable | Reason::NoAnswer => api::Refusal::Unavailable,
+                _ => api::Refusal::Unspecified,
+            };
+            super::refused(correlation, refusal, why)
+        }
+    };
+    shared.api.answer(caller.connection, answer);
 }
 
 fn get(shared: &Shared, caller: &Caller, correlation: String) {

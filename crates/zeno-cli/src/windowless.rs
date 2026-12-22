@@ -1587,6 +1587,9 @@ pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
             "canvas screenshot needs a window: the window that draws the canvas takes the picture",
         );
     }
+    if matches!(request.payload, Some(request::Payload::ScreenshotWindow(_))) {
+        return Some("window screenshot needs a window: the window draws the picture itself");
+    }
     let Some(request::Payload::OpenCanvas(open)) = &request.payload else { return None };
     if is_url(open.document.as_ref()) {
         return Some(URL_CANVAS_NEEDS_WINDOW);

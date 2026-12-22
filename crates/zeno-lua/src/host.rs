@@ -86,6 +86,12 @@ pub trait Host: Send {
     fn screenshot_canvas(&self, _pane: &str) -> Result<CanvasScreenshot, Reason> {
         Err(Reason::NeedsWindow)
     }
+    /// A PNG of a whole window. `no_window` for one that does not exist or is closed,
+    /// `needs_window` with no Zeno app to take it, and `cannot` or `no_answer` when the app could
+    /// not.
+    fn screenshot_window(&self, _window: &str) -> Result<WindowScreenshot, Reason> {
+        Err(Reason::NeedsWindow)
+    }
     /// Moves the page of a URL canvas, once an attached window has been told to.
     fn navigate_canvas(&self, _pane: &str, _step: CanvasMove) -> Result<(), Reason> {
         Err(Reason::NeedsWindow)
@@ -1286,6 +1292,16 @@ pub struct CanvasScreenshot {
     pub png: Vec<u8>,
     pub width_px: u32,
     pub height_px: u32,
+}
+
+/// A picture of a whole window, chrome and terminals included.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowScreenshot {
+    pub png: Vec<u8>,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub width_points: f64,
+    pub height_points: f64,
 }
 
 /// What a read of a pane found: `Matches` when it asked for a search, and `Text` otherwise.

@@ -1938,6 +1938,16 @@ fn windowless_canvas_screenshot_is_refused_and_writes_nothing() {
 }
 
 #[test]
+fn windowless_window_screenshot_is_refused_and_writes_nothing() {
+    let here = Here::new(Daemon::start_built());
+    let out = here.daemon.root().join("window.png");
+    let out = out.to_str().unwrap();
+    let reason = refused_with(&here.zeno(&["window", "screenshot", "--out", out]), 1);
+    assert!(reason.contains("window screenshot needs a window"), "{reason}");
+    assert!(!std::path::Path::new(out).exists());
+}
+
+#[test]
 fn windowless_canvas_commands_gate_on_the_daemon_protocol() {
     let here = Here::new(Daemon::start_built());
     make(&mut here.daemon.connect(), create("p1", in_new_tab("t1")));

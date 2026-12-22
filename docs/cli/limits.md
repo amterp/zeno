@@ -6,9 +6,9 @@
 quit and the same Zeno is running again - relaunched - `zeno` asks the new app instead, on
 this machine and on an SSH machine alike, and the app answers from whichever window holds the
 pane. With no app running at all, the pane's own daemon answers what it can in the window's
-place: `zeno window`, the canvas commands except `screenshot`, and `pane new`, `rename`, `color`, `read`, `send`,
-`wait`, `compact`, `compaction`, `hide`, `show`, `adopt`, `quiet` and `close` work on that machine's
-own panes (`zeno docs overview`, "With no window").
+place: `zeno window` and the canvas commands, each without `screenshot`, and `pane new`, `rename`,
+`color`, `read`, `send`, `wait`, `compact`, `compaction`, `hide`, `show`, `adopt`, `quiet` and
+`close` work on that machine's own panes (`zeno docs overview`, "With no window").
 
 Plugin status, logs and management commands also work against the pane's own daemon. From an SSH
 pane, the attached window relays plugin commands and `zeno action run --daemon` to other daemons.

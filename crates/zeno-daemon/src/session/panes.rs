@@ -1363,6 +1363,44 @@ impl Session {
             })
     }
 
+    /// Hands the workstation's app an ask for a picture of its window `window`, or says why there
+    /// is nobody to ask, in words for the program that asked.
+    pub(crate) fn hand_window_screenshot(
+        &self,
+        window: &str,
+    ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        use zeno_verbs::Reason;
+
+        if let Some(why) = self.unavailable() {
+            return Err((Reason::Cannot, why.to_string()));
+        }
+        let Some(workspace) = self.workspace() else {
+            return Err((Reason::NeedsWindow, super::workspace::KEEPS_NONE.to_string()));
+        };
+        match workspace.windows.iter().find(|kept| kept.window_id == window) {
+            None => return Err((Reason::NoWindow, format!("there is no window {window}"))),
+            Some(kept) if !kept.open => {
+                return Err((
+                    Reason::NoWindow,
+                    format!("{window} is closed, so it has no picture to take"),
+                ));
+            }
+            Some(_) => {}
+        }
+        let runner = self.core_action_runner_on(true, proto::version::WINDOW_SCREENSHOTS);
+        let Some(runner) = runner else {
+            return Err((
+                Reason::NeedsWindow,
+                "a window is pictured by the Zeno app that draws it, and no app attached to this \
+                 daemon can; nothing was taken"
+                    .to_string(),
+            ));
+        };
+        let ask = proto::TakeWindowScreenshot { asked: 0, window: window.to_string() };
+        crate::core_actions::CoreActions::hand_window_screenshot(&self.core_actions, &runner, ask)
+            .ok_or_else(window_not_sent)
+    }
+
     /// Whether `pane` is a URL canvas, or `None` when this daemon does not run it.
     pub(crate) fn is_url_canvas(&self, pane: &str) -> Option<bool> {
         let record = &self.panes[self.pane_index(pane)?].record;

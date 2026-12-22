@@ -103,6 +103,7 @@ const REQUESTS: &[&str] = &[
     "ui.respond",
     "workspace.change",
     "workspace.get",
+    "workspace.screenshot_window",
 ];
 
 /// Every topic a subscription may name.

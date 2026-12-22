@@ -3430,6 +3430,33 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "screenshot_window",
+        located(lua, move |lua, window: String| {
+            match this.env.host().screenshot_window(&window) {
+                Ok(shot)
+                    if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>
+                {
+                    Ok((
+                        Value::Nil,
+                        Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
+                    ))
+                }
+                Ok(shot) => {
+                    let table = lua.create_table()?;
+                    table.set("png", lua.create_string(&shot.png)?)?;
+                    table.set("width_px", shot.width_px)?;
+                    table.set("height_px", shot.height_px)?;
+                    table.set("width_points", shot.width_points)?;
+                    table.set("height_points", shot.height_points)?;
+                    Ok((Value::Table(table), Value::Nil))
+                }
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "read_pane",
         located(lua, move |lua, (pane, opts): (String, Value)| {
             let read = this.env.host().read_pane(&pane_read(pane, &opts)?).and_then(|read| {

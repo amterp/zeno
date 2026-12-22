@@ -598,6 +598,16 @@ Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, desc
 Topics. A daemon that keeps no workspace refuses it as UNAVAILABLE. `WorkspaceRequest.Change`, also
 under Topics, changes the workspace.
 
+### workspace.screenshot_window
+
+Since 0.16. Returns a PNG of a whole window, chrome and terminals included, as `zeno window
+screenshot` saves it (`zeno docs window`), with its `width_px` and `height_px` and its size in
+points. `window` is the window's ID in the workspace, such as `window-2`. The workstation's daemon
+asks the app attached to it and waits up to 10 seconds. It refuses a window that does not exist or is
+closed as NOT_FOUND, no attached app speaking daemon protocol 1.29 as NEEDS_WINDOW, and an app that
+cannot be reached or does not answer in time as UNAVAILABLE. A daemon that keeps no workspace, as on
+an SSH machine, refuses it as NEEDS_WINDOW too. Welcome advertises `workspace.screenshot_window`.
+
 ## Topics
 
 ### Panes

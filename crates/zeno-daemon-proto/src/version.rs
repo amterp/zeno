@@ -17,6 +17,10 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 29 };
 /// The first minor whose daemon loads a link rule's preview card (`LoadLinkPreview`).
 pub const LINK_PREVIEW_LOADS: u32 = 29;
 
+/// An app subscribed as running `core.` actions takes pictures of its windows
+/// (`ControlMessage.TakeWindowScreenshot`). An older one would never answer, so it is not asked.
+pub const WINDOW_SCREENSHOTS: u32 = 29;
+
 /// The first minor whose daemon takes a verb's canvas document as a URL or an image.
 pub const CANVAS_VERB_KINDS: u32 = 28;
 

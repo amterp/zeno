@@ -384,6 +384,33 @@ fn a_canvas_screenshot_is_written_where_the_command_runs_from_the_app_holding_th
     assert!(asked(&elsewhere).is_empty());
 }
 
+/// The points beside the pixels are what a place in the picture is turned into a place in the
+/// window with.
+#[test]
+fn a_window_screenshot_is_written_where_the_command_runs_with_its_size_in_points() {
+    let scratch = Scratch::new("winshot");
+    let home = scratch.home();
+    let window = holding(&first_socket(home, 444), "p-here");
+    let out = home.join("window.png");
+    let out_arg = out.to_str().unwrap();
+
+    let (code, printed, errors) =
+        run(&["window", "screenshot", "--out", out_arg, "--json"], home, None);
+
+    assert_eq!(code, 0, "{errors}");
+    let png = picture_of("p-here");
+    assert_eq!(std::fs::read(&out).unwrap(), png);
+    let printed: serde_json::Value = serde_json::from_str(printed.trim()).unwrap();
+    assert_eq!(
+        printed,
+        serde_json::json!({
+            "out": out_arg, "width_px": 1600, "height_px": 1201, "width_points": 800.0,
+            "height_points": 600.5, "size_bytes": png.len(),
+        })
+    );
+    assert_eq!(asked(&window).len(), 1);
+}
+
 /// What the stand-in window sends for a screenshot of `pane`: PNG data, except for `p-not-png`.
 fn picture_of(pane: &str) -> Vec<u8> {
     let signature: &[u8] = if pane == "p-not-png" { b"GIF89a" } else { b"\x89PNG\r\n\x1a\n" };
@@ -518,6 +545,15 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                         png: picture_of(&pane),
                         width_px: 640,
                         height_px: 480,
+                    })
+                }
+                (Some(request::Payload::ScreenshotWindow(_)), _) => {
+                    response::Payload::WindowScreenshot(zeno_proto::WindowScreenshot {
+                        png: picture_of(&pane),
+                        width_px: 1600,
+                        height_px: 1201,
+                        width_points: 800.0,
+                        height_points: 600.5,
                     })
                 }
                 _ => response::Payload::Ok(Accepted::default()),

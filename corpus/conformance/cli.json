@@ -30,6 +30,30 @@
       }
     },
     {
+      "name": "window screenshot names its window beside the request and keeps the path here",
+      "why": "The window draws its own picture and sends the bytes back, so only the command knows where they go.",
+      "given": {
+        "argv": ["window", "screenshot", "--window", "window-2", "--out", "shots/window.png", "--json"],
+        "cwd": "/project"
+      },
+      "expect": {
+        "request": {"screenshot_window": {}},
+        "window": "window-2",
+        "writes_to": "/project/shots/window.png",
+        "json": true
+      }
+    },
+    {
+      "name": "window screenshot needs somewhere to write",
+      "why": "As for a canvas, a PNG printed to a terminal is noise.",
+      "given": {
+        "argv": ["window", "screenshot"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
       "name": "canvas screenshot needs somewhere to write",
       "why": "A PNG printed to a terminal is noise, so `--out` is required rather than defaulting to stdout.",
       "given": {

@@ -539,6 +539,30 @@ public enum Core {
     sendLater(request) { _ in }
   }
 
+  /// Answers the core's ask for a picture of a window, off the main thread.
+  @MainActor
+  static func windowScreenshotTaken(
+    asked: UInt64, _ taken: Result<WindowScreenshot, WindowScreenshotRefusal>
+  ) {
+    var answer = Zeno_WindowScreenshotTaken()
+    answer.asked = asked
+    switch taken {
+    case .success(let shot):
+      var screenshot = Zeno_WindowScreenshot()
+      screenshot.png = shot.png
+      screenshot.widthPx = shot.widthPx
+      screenshot.heightPx = shot.heightPx
+      screenshot.widthPoints = shot.widthPoints
+      screenshot.heightPoints = shot.heightPoints
+      answer.screenshot = screenshot
+    case .failure(let refusal):
+      answer.refusal = refusal.reason
+    }
+    var request = Zeno_Request()
+    request.windowScreenshotTaken = answer
+    sendLater(request) { _ in }
+  }
+
   private static let canvasScriptErrorReports = DispatchQueue(
     label: "dev.amterp.zeno.canvas-script-errors", qos: .utility)
 
@@ -3508,6 +3532,8 @@ public enum Core {
     case .emitCanvas: return "emit_canvas"
     case .screenshotCanvas: return "screenshot_canvas"
     case .canvasScreenshotTaken: return "canvas_screenshot_taken"
+    case .screenshotWindow: return "screenshot_window"
+    case .windowScreenshotTaken: return "window_screenshot_taken"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
     case .reportCanvasScriptErrors: return "report_canvas_script_errors"
@@ -3919,6 +3945,23 @@ public enum Core {
                 + "window has open. Show it with `zeno pane show` and ask again"))
         }
         canvasScreenshotTaken(asked: asked.asked, taken)
+      }
+    case .takeWindowScreenshot(let asked):
+      let window = Windows.named(event.window)?.platformWindow
+      Task { @MainActor in
+        let taken: Result<WindowScreenshot, WindowScreenshotRefusal>
+        if let window {
+          do {
+            taken = .success(try await WindowPicture.take(of: window))
+          } catch let refusal as WindowScreenshotRefusal {
+            taken = .failure(refusal)
+          } catch {
+            taken = .failure(WindowScreenshotRefusal(reason: error.localizedDescription))
+          }
+        } else {
+          taken = .failure(WindowScreenshotRefusal(reason: "no window \(event.window) is open"))
+        }
+        windowScreenshotTaken(asked: asked.asked, taken)
       }
     case .copyModeRequested(let asked):
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)

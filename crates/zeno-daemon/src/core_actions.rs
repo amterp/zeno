@@ -49,6 +49,7 @@ struct Pending {
 enum Wants {
     Action,
     Screenshot,
+    WindowScreenshot,
     /// A canvas's page moved, or a URL opened.
     Window,
 }
@@ -58,6 +59,7 @@ enum Wants {
 pub(crate) enum Heard {
     Ran(proto::CoreActionRan),
     Screenshot(proto::CanvasScreenshotTaken),
+    WindowScreenshot(proto::WindowScreenshotTaken),
     Window(proto::WindowAnswered),
     /// The app's connection closed before it said, so the action may have run.
     RunnerLeft,
@@ -108,6 +110,19 @@ impl CoreActions {
         Self::send(hub, runner, Wants::Screenshot, |asked| {
             ask.asked = asked;
             proto::control_message::Message::TakeCanvasScreenshot(ask)
+        })
+    }
+
+    /// Sends `ask` for a picture of a window to `runner`, as [`CoreActions::hand`] sends an
+    /// action.
+    pub(crate) fn hand_window_screenshot(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::TakeWindowScreenshot,
+    ) -> Option<Handed> {
+        Self::send(hub, runner, Wants::WindowScreenshot, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::TakeWindowScreenshot(ask)
         })
     }
 
@@ -195,6 +210,22 @@ impl CoreActions {
         })
     }
 
+    /// Takes the picture of a window `connection` sent for an ask, on the terms
+    /// [`CoreActions::ran`] takes an action's ending.
+    pub(crate) fn window_screenshot_taken(
+        &self,
+        connection: u64,
+        taken: proto::WindowScreenshotTaken,
+    ) -> Result<(), String> {
+        let asked = taken.asked;
+        self.end(connection, asked, Heard::WindowScreenshot(taken)).map_err(|()| {
+            format!(
+                "window screenshot {asked} was not asked of this connection, so this one cannot \
+                 answer it; nothing was taken"
+            )
+        })
+    }
+
     /// Takes what `connection` says came of a navigation or a URL, on the terms
     /// [`CoreActions::ran`] takes an action's ending.
     pub(crate) fn window_answered(
@@ -217,6 +248,7 @@ impl CoreActions {
         let answers = match &heard {
             Heard::Ran(_) => Some(Wants::Action),
             Heard::Screenshot(_) => Some(Wants::Screenshot),
+            Heard::WindowScreenshot(_) => Some(Wants::WindowScreenshot),
             Heard::Window(_) => Some(Wants::Window),
             Heard::RunnerLeft | Heard::TimedOut => None,
         };

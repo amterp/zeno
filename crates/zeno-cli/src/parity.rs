@@ -83,6 +83,7 @@ const CLI_TO_LUA: &[(&str, &[&str])] = &[
     ("window list", &["zeno.windows"]),
     ("window new", &["zeno.window.new"]),
     ("window reopen", &["zeno.window.focus"]),
+    ("window screenshot", &["zeno.window.screenshot"]),
     ("window set-frame", &["zeno.window.set_frame"]),
     ("zoom", &["zeno.tab.zoom", "zeno.tab.unzoom"]),
 ];
@@ -267,6 +268,7 @@ const API_TO_LUA: &[(&str, &[&str])] = &[
     ("workspace.change.window_new", &["zeno.window.new"]),
     ("workspace.change.window_set_frame", &["zeno.window.set_frame"]),
     ("workspace.get", &["zeno.windows"]),
+    ("workspace.screenshot_window", &["zeno.window.screenshot"]),
 ];
 
 /// `zeno.api.Request` arms that intentionally have no Lua counterpart, with a one-line reason.

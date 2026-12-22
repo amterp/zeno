@@ -289,6 +289,9 @@ message SessionRequest {
     // Since 1.28. What came of a `NavigateCanvas` or an `OpenUrl` this connection was sent.
     // Answered as `core_action_ran` is.
     WindowAnswered window_answered = 307;
+    // Since 1.29. What came of a `TakeWindowScreenshot` this connection was sent. Answered as
+    // `core_action_ran` is.
+    WindowScreenshotTaken window_screenshot_taken = 320;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2363,6 +2366,9 @@ message ControlMessage {
     // Since 1.28. Sent to one subscriber that `runs_core_actions`: a program asked for a page to
     // be opened in the browser of the machine the app runs on.
     OpenUrl open_url = 306;
+    // Since 1.29. Sent to one subscriber that `runs_core_actions`: a program asked for a picture
+    // of a window.
+    TakeWindowScreenshot take_window_screenshot = 320;
   }
 }
 
@@ -2437,6 +2443,27 @@ message CanvasScreenshotTaken {
   uint32 height_px = 4;
   // Why there is no picture, written for the program that asked. Empty when `png` is set.
   string refusal = 5;
+}
+
+// Asks the app for a PNG of one of its windows, chrome and terminals included. The app answers
+// with `WindowScreenshotTaken` carrying the same `asked`. Since 1.29.
+message TakeWindowScreenshot {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  // The window's ID, which is its name in the app (`window-2`).
+  string window = 2;
+}
+
+// What came of a `TakeWindowScreenshot`: the picture, or why there is none. Since 1.29.
+message WindowScreenshotTaken {
+  uint64 asked = 1;
+  bytes png = 2;
+  uint32 width_px = 3;
+  uint32 height_px = 4;
+  double width_points = 5;
+  double height_points = 6;
+  // Why there is no picture, written for the program that asked. Empty when `png` is set.
+  string refusal = 7;
 }
 
 // Send an event to an open HTML canvas. Since 1.26.

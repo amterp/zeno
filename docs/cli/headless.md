@@ -2,9 +2,10 @@
 
 `zeno --headless` runs the whole app with windows that are never shown. It puts no window, Dock
 icon, menu bar, prompt or notification on the Mac it runs on, and never takes the keyboard, the
-clipboard or the front app. Its windows still lay out and draw. Use it to try Zeno, or to check a
-change to it, on a Mac somebody is working on. Several run side by side, each with a home and daemon
-of its own.
+clipboard or the front app. Its windows still lay out and draw, so
+`zeno window screenshot --out window.png` pictures one. Use it to try Zeno, or to check a change to
+it, on a Mac somebody is working on. Several run side by side, each with a home and daemon of its
+own.
 
 The flag belongs to the app, not to this command: pass it to `Contents/MacOS/zeno` in `Zeno.app`, or
 to `.build/debug/zeno` in a checkout.
@@ -60,7 +61,8 @@ fields hold what would have been shown:
 | `open_panel` | asked for a file; answered as cancelled |
 | `alert`, `modal_window` | stopped everything for an answer; answered as cancelled |
 
-An alert attached to a window is not in that list. It opens over the window as a sheet. Copy and paste use a clipboard of the instance's own.
+An alert attached to a window is not in that list. It opens over the window as a sheet, and a
+screenshot shows it. Copy and paste use a clipboard of the instance's own.
 
 Once a second it asks macOS whether any window of its own is on screen. If one ever is, it logs
 `headless.window_shown` and ends itself with exit code 70.
@@ -79,4 +81,4 @@ These need the window server or the person, so check them in a Zeno that is show
 - macOS notifications and global shortcuts
 - how smooth an animation is
 - translucent backgrounds, which show what is behind the window
-- menus as macOS draws them
+- menus as macOS draws them; a screenshot shows an open one as a plain list

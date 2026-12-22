@@ -653,6 +653,35 @@ fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
 }
 
 #[test]
+fn a_window_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
+    let mut bench = Bench::running(
+        "zeno.action('shoot', { title = 'Shoot' }, function()
+           local shot = zeno.window.screenshot('window-1')
+           local none, why = zeno.window.screenshot('window-2')
+           local unnamed = pcall(zeno.window.screenshot)
+           return table.concat({ shot.png:sub(2, 4), shot.width_px, shot.height_px,
+             shot.width_points, shot.height_points, tostring(none), why, tostring(unnamed) }, '|')
+         end)",
+    );
+    bench.host.recorded().window_screenshots.insert(
+        "window-1".into(),
+        zeno_lua::host::WindowScreenshot {
+            png: b"\x89PNG\r\n\x1a\n".to_vec(),
+            width_px: 1600,
+            height_px: 1200,
+            width_points: 800.5,
+            height_points: 600.5,
+        },
+    );
+    let outcome = bench.runtime.run_action("subject.shoot", &Call::from(Caller::Cli));
+    assert_eq!(
+        outcome.stdout.trim(),
+        "PNG|1600|1200|800.5|600.5|nil|needs_window|false",
+        "{outcome:?}"
+    );
+}
+
+#[test]
 fn a_canvas_read_returns_the_stored_url_or_the_html_script_report() {
     use zeno_core::canvas::{ScriptError, ScriptErrorKind, ScriptErrors};
 

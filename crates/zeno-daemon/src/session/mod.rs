@@ -920,6 +920,9 @@ impl Session {
                 S::CanvasScreenshotTaken(taken) => {
                     Reply::ended(self.core_actions.screenshot_taken(asker.id, taken))
                 }
+                S::WindowScreenshotTaken(taken) => {
+                    Reply::ended(self.core_actions.window_screenshot_taken(asker.id, taken))
+                }
                 S::WindowAnswered(answered) => {
                     Reply::ended(self.core_actions.window_answered(asker.id, answered))
                 }
@@ -1317,7 +1320,7 @@ impl Session {
         self.core_action_runner_on(true, 0)
     }
 
-    fn core_action_runner_on(&self, local_only: bool, minor: u32) -> Option<Outbox> {
+    pub(crate) fn core_action_runner_on(&self, local_only: bool, minor: u32) -> Option<Outbox> {
         let runner = |id: &u64| {
             self.subscribers
                 .iter()

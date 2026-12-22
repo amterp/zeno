@@ -476,9 +476,17 @@ message WorkspaceRequest {
     Get get = 1;
     // Workspace verbs, since 0.11. Each is bound to an operation when asked.
     Change change = 2;
+    // "workspace.screenshot_window", since 0.16: answered with WindowScreenshot, or REFUSED
+    // NEEDS_WINDOW when no Zeno app is attached to draw the window.
+    ScreenshotWindow screenshot_window = 80;
   }
 
   message Get {}
+
+  message ScreenshotWindow {
+    // The window's ID, such as "window-2".
+    string window = 1;
+  }
 
   message Change {
     Guards guards = 1;
@@ -1147,6 +1155,15 @@ message CanvasScreenshot {
   uint32 height_px = 3;
 }
 
+// Since 0.16. A whole window, chrome and terminals included.
+message WindowScreenshot {
+  bytes png = 1;
+  uint32 width_px = 2;
+  uint32 height_px = 3;
+  double width_points = 4;
+  double height_points = 5;
+}
+
 // A canvas document. The daemon refuses an unspecified or unknown kind, a body over 12 MiB,
 // invalid UTF-8 in text, a URL canvas's body that is not an `http://` or `https://` URL of at
 // most 8192 bytes, and a title over 256 UTF-8 bytes or with a control character.
@@ -1594,6 +1611,8 @@ message Answer {
     PaneMatches pane_matches = 68;
     // Since 0.14. "pane.screenshot_canvas".
     CanvasScreenshot canvas_screenshot = 80;
+    // Since 0.16. "workspace.screenshot_window".
+    WindowScreenshot window_screenshot = 81;
     // Since 0.15. "pane.reopenable".
     ReopenablePanes reopenable = 74;
     // Since 0.15. "pane.adopt".

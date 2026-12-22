@@ -128,6 +128,8 @@ pub struct Recorded {
     /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
+    /// The pictures `zeno.window.screenshot` is given, by window ID, on the same terms.
+    pub window_screenshots: BTreeMap<String, crate::host::WindowScreenshot>,
     pub canvas_events: Vec<Json>,
     pub canvas_steps: Vec<Json>,
     pub opened_urls: Vec<String>,
@@ -170,6 +172,7 @@ impl Default for Recorded {
             group_logs: BTreeMap::new(),
             forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
+            window_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
             canvas_steps: Vec::new(),
@@ -622,6 +625,10 @@ impl Host for RecordingHost {
 
     fn screenshot_canvas(&self, pane: &str) -> Result<crate::host::CanvasScreenshot, Reason> {
         self.recorded().canvas_screenshots.get(pane).cloned().ok_or(Reason::NeedsWindow)
+    }
+
+    fn screenshot_window(&self, window: &str) -> Result<crate::host::WindowScreenshot, Reason> {
+        self.recorded().window_screenshots.get(window).cloned().ok_or(Reason::NeedsWindow)
     }
 
     fn emit_canvas(&self, pane: &str, name: String, data_json: String) -> Result<(), Reason> {

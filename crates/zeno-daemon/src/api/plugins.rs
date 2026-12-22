@@ -598,7 +598,10 @@ fn run_in_window(
             )),
         },
         // A picture answers only a picture's ask, so this is the window having left.
-        Heard::RunnerLeft | Heard::Screenshot(_) | Heard::Window(_) => unknown(format!(
+        Heard::RunnerLeft
+        | Heard::Screenshot(_)
+        | Heard::WindowScreenshot(_)
+        | Heard::Window(_) => unknown(format!(
             "the Zeno window running {action} closed its connection before saying what it did, \
              so it may have run"
         )),

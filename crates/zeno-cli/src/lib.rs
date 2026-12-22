@@ -501,6 +501,36 @@ fn run_command<W: Write>(
                 });
             return finish(taken, json, out, errors);
         }
+        args::Asking::ScreenshotWindow { request, out: path } => {
+            let taken = answered_anywhere(&request, named.as_deref(), environment, no_window)
+                .and_then(|(answer, silent)| {
+                    let Some(zeno_proto::response::Payload::WindowScreenshot(shot)) =
+                        &answer.payload
+                    else {
+                        render::answer(&answer, json)?;
+                        return Err(Trouble::Refused(
+                            "the request did not return a window screenshot".into(),
+                        ));
+                    };
+                    zeno_core::canvas::check_screenshot(&shot.png).map_err(Trouble::Refused)?;
+                    canvas::write_file(path.as_path(), &shot.png)?;
+                    let text = if json {
+                        serde_json::json!({
+                            "out": path.display().to_string(),
+                            "width_px": shot.width_px,
+                            "height_px": shot.height_px,
+                            "width_points": shot.width_points,
+                            "height_points": shot.height_points,
+                            "size_bytes": shot.png.len(),
+                        })
+                        .to_string()
+                    } else {
+                        String::new()
+                    };
+                    Ok(noted_answer(text, &silent, json, errors))
+                });
+            return finish(taken, json, out, errors);
+        }
         args::Asking::Detect { mut request, manifest, screen } => {
             let draft = match manifest.as_deref().map(detection::DraftFile::read).transpose() {
                 Ok(draft) => draft,
@@ -1367,6 +1397,7 @@ fn asks_around(
             payload,
             zeno_proto::request::Payload::ReadCanvas(_)
                 | zeno_proto::request::Payload::ScreenshotCanvas(_)
+                | zeno_proto::request::Payload::ScreenshotWindow(_)
         ) && zeno_proto::only_reads(payload)
     })
 }

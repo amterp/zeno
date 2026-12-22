@@ -570,6 +570,12 @@ zeno = setmetatable_({
       opts.shown = shown
       return call("window.set_sidebar", window, opts)
     end,
+    screenshot = function(window)
+      if type_(window) ~= "string" then error_("zeno.window.screenshot: expected a window ID", 2) end
+      local shot, reason = raw.screenshot_window(window)
+      if shot == nil then return nil, reason end
+      return readonly(shot, "a window screenshot")
+    end,
   },
   workspace = {
     batch = function(changes, opts)

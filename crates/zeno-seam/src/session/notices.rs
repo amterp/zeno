@@ -100,6 +100,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
         Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
         Notice::TakeCanvasScreenshot(asked) => return take_canvas_screenshot(daemon, asked),
+        Notice::TakeWindowScreenshot(asked) => return take_window_screenshot(daemon, asked),
         Notice::WindowAsked(asked) => return do_for_program(daemon, asked),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
@@ -223,7 +224,7 @@ fn take_canvas_screenshot(
         .name(format!("zeno-canvas-screenshot-{daemon}"))
         .spawn(move || {
             let pane = PaneId::new(&asked.ask.pane);
-            let taken = crate::canvas_screenshots::take(&taking, &pane)
+            let taken = crate::screenshots::take_canvas(&taking, &pane)
                 .map(|shot| (shot.png, shot.width_px, shot.height_px));
             asked.answer(taken);
         });
@@ -234,6 +235,37 @@ fn take_canvas_screenshot(
                 "daemon" => daemon.to_string(),
                 "error" => error.to_string(),
                 "impact" => "a program's canvas screenshot was not taken, and the program is \
+                             told so once the daemon's wait runs out",
+                "check" => "how many threads this process has; the system refused one",
+            },
+        );
+    }
+}
+
+/// Takes a picture of a window a program asked `daemon` for, off the daemon's reader thread.
+fn take_window_screenshot(
+    daemon: &DaemonId,
+    asked: zeno_daemon_client::control::WindowScreenshotAsked,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(format!("zeno-window-screenshot-{daemon}"))
+        .spawn(move || {
+            let taken = crate::handler::screenshot_window_for_program(&asked.ask.window);
+            asked.answer(taken.map(|shot| zeno_daemon_client::control::WindowPicture {
+                png: shot.png,
+                width_px: shot.width_px,
+                height_px: shot.height_px,
+                width_points: shot.width_points,
+                height_points: shot.height_points,
+            }));
+        });
+    if let Err(error) = spawned {
+        log::warn(
+            "window_screenshot.unstarted",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "error" => error.to_string(),
+                "impact" => "a program's window screenshot was not taken, and the program is \
                              told so once the daemon's wait runs out",
                 "check" => "how many threads this process has; the system refused one",
             },

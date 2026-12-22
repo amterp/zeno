@@ -52,6 +52,9 @@ pub enum Delivered {
     /// A program asked for a picture of a canvas, on a connection that subscribed as running
     /// `core.` actions.
     TakeCanvasScreenshot(CanvasScreenshotAsked),
+    /// A program asked for a picture of a window, on a connection that subscribed as running
+    /// `core.` actions.
+    TakeWindowScreenshot(WindowScreenshotAsked),
     /// A program asked for a URL canvas's page to move, or for a URL to be opened, on a
     /// connection that subscribed as running `core.` actions.
     WindowAsked(WindowAsked),
@@ -111,6 +114,44 @@ impl CanvasScreenshotAsked {
     }
 }
 
+/// A program's ask for a picture of a window, answered as a [`CanvasScreenshotAsked`] is.
+#[derive(Debug, Clone)]
+pub struct WindowScreenshotAsked {
+    pub ask: proto::TakeWindowScreenshot,
+    answer_on: Requests,
+}
+
+/// A whole window as PNG data, with its size in pixels and in points.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowPicture {
+    pub png: Vec<u8>,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub width_points: f64,
+    pub height_points: f64,
+}
+
+impl WindowScreenshotAsked {
+    /// Sends the picture, or why there is none.
+    pub fn answer(self, taken: Result<WindowPicture, String>) {
+        let asked = self.ask.asked;
+        let answer = match taken {
+            Ok(picture) => proto::WindowScreenshotTaken {
+                asked,
+                png: picture.png,
+                width_px: picture.width_px,
+                height_px: picture.height_px,
+                width_points: picture.width_points,
+                height_points: picture.height_points,
+                refusal: String::new(),
+            },
+            Err(refusal) => proto::WindowScreenshotTaken { asked, refusal, ..Default::default() },
+        };
+        let request = session(session_request::Request::WindowScreenshotTaken(answer));
+        drop(self.answer_on.send(request, false));
+    }
+}
+
 /// What a program asked of the window besides a `core.` action or a picture.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowAsk {
@@ -162,6 +203,14 @@ impl PartialEq for CanvasScreenshotAsked {
 }
 
 impl Eq for CanvasScreenshotAsked {}
+
+impl PartialEq for WindowScreenshotAsked {
+    fn eq(&self, other: &WindowScreenshotAsked) -> bool {
+        self.ask == other.ask
+    }
+}
+
+impl Eq for WindowScreenshotAsked {}
 
 impl PartialEq for CoreActionAsked {
     fn eq(&self, other: &CoreActionAsked) -> bool {
@@ -891,6 +940,10 @@ fn read_messages(
             Some(control_message::Message::TakeCanvasScreenshot(ask)) => {
                 let asked = CanvasScreenshotAsked { ask, answer_on: requests.clone() };
                 deliver(Delivered::TakeCanvasScreenshot(asked), requests);
+            }
+            Some(control_message::Message::TakeWindowScreenshot(ask)) => {
+                let asked = WindowScreenshotAsked { ask, answer_on: requests.clone() };
+                deliver(Delivered::TakeWindowScreenshot(asked), requests);
             }
             Some(control_message::Message::NavigateCanvas(ask)) => {
                 deliver(window_asked(WindowAsk::NavigateCanvas(ask), requests), requests);

@@ -296,6 +296,20 @@ impl Host for DaemonHost {
         })
     }
 
+    fn screenshot_window(
+        &self,
+        window: &str,
+    ) -> Result<zeno_lua::host::WindowScreenshot, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        crate::verbs::workspace::window::screenshot(&shared, window).map_err(|(reason, why)| {
+            log::info(
+                "plugin.window_screenshot_refused",
+                fields! { "window" => window, "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
+    }
+
     fn navigate_canvas(
         &self,
         pane: &str,

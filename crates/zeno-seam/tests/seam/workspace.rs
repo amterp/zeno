@@ -1318,7 +1318,7 @@ pub(crate) fn window<'a>(workspace: &'a WorkspaceSnapshot, name: &str) -> &'a wi
         .unwrap_or_else(|| panic!("the daemon holds no {name}: {workspace:?}"))
 }
 
-fn tabs_of(workspace: &WorkspaceSnapshot, name: &str) -> Vec<String> {
+pub(crate) fn tabs_of(workspace: &WorkspaceSnapshot, name: &str) -> Vec<String> {
     let held = workspace.windows.iter().find(|window| window.window_id == name);
     held.map(|window| window.tabs.iter().map(|tab| tab.id.clone()).collect()).unwrap_or_default()
 }

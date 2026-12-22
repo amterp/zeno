@@ -189,7 +189,7 @@ pub(crate) fn screenshot(
             })
         }
         Heard::Screenshot(taken) => Err((Reason::Cannot, taken.refusal)),
-        Heard::Ran(_) | Heard::Window(_) | Heard::RunnerLeft => Err((
+        Heard::Ran(_) | Heard::Window(_) | Heard::WindowScreenshot(_) | Heard::RunnerLeft => Err((
             Reason::NoAnswer,
             "the Zeno window taking the picture closed its connection before sending it; \
              nothing was taken"

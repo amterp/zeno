@@ -1,4 +1,4 @@
-//! A picture of a canvas's page, which only the shell can take: the core hands the shell a
+//! A picture of a canvas's page, or of a whole window, which only the shell can take: the core hands the shell a
 //! numbered ask and waits for the answer carrying its number, for the CLI over the command
 //! socket and for a program through the daemon's API alike. The shell here is a stand-in that
 //! answers as the real one would, with the bytes a staged answer says.
@@ -7,12 +7,13 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CanvasScreenshot, CanvasScreenshotTaken, Event, Request, Response, ScreenshotCanvas, event,
-    request, response,
+    CanvasScreenshot, CanvasScreenshotTaken, Event, Request, Response, ScreenshotCanvas,
+    ScreenshotWindow, WindowScreenshot, WindowScreenshotTaken, event, request, response,
 };
 use zeno_harness::Daemon;
 
 use crate::canvas::{answer, made, open, start};
+use crate::workspace::{keyboard_in, one_window, quiet_session, tabs_of, until_workspace};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR picture";
 
@@ -31,7 +32,13 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
     // include/zeno.h.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
-    let Some(event::Payload::TakeCanvasScreenshot(asked)) = event.payload else { return };
+    let asked = match event.payload {
+        Some(event::Payload::TakeCanvasScreenshot(asked)) => asked,
+        Some(event::Payload::TakeWindowScreenshot(asked)) => {
+            return answer_window(asked.asked, event.window);
+        }
+        _ => return,
+    };
     ASKED.lock().unwrap().push(asked.pane_id.clone());
     let staged = STAGED.lock().unwrap().clone().expect("the test staged an answer");
     // Answered from another thread, as the real shell answers once its web view has drawn.
@@ -49,6 +56,32 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
             },
         };
         let request = Request::new(request::Payload::CanvasScreenshotTaken(taken));
+        let reply = Response::decode(zeno::dispatch(&request.encode_to_vec()).as_slice());
+        assert!(matches!(reply.unwrap().payload, Some(response::Payload::Ok(_))));
+    });
+}
+
+fn answer_window(asked: u64, window: String) {
+    ASKED.lock().unwrap().push(window);
+    let staged = STAGED.lock().unwrap().clone().expect("the test staged an answer");
+    std::thread::spawn(move || {
+        let taken = match staged {
+            Staged::Picture(png) => WindowScreenshotTaken {
+                asked,
+                screenshot: Some(WindowScreenshot {
+                    png: png.to_vec(),
+                    width_px: 1600,
+                    height_px: 1200,
+                    width_points: 800.0,
+                    height_points: 600.0,
+                }),
+                refusal: String::new(),
+            },
+            Staged::Refusal(why) => {
+                WindowScreenshotTaken { asked, refusal: why.into(), ..Default::default() }
+            }
+        };
+        let request = Request::new(request::Payload::WindowScreenshotTaken(taken));
         let reply = Response::decode(zeno::dispatch(&request.encode_to_vec()).as_slice());
         assert!(matches!(reply.unwrap().payload, Some(response::Payload::Ok(_))));
     });
@@ -163,5 +196,62 @@ fn a_program_gets_the_picture_through_the_daemon_from_the_window_attached_to_it(
     let gone = ask("p9nothere");
     assert_eq!(gone.answer.refusal(), zeno_api::Refusal::NotFound, "{:?}", gone.answer);
     assert_eq!(*ASKED.lock().unwrap(), [canvas.clone(), canvas]);
+    zeno::ffi::zeno_set_event_callback(None);
+}
+
+/// Of the window the asking pane is in, or the one named, from the CLI and from a program through
+/// the workstation's daemon alike.
+#[test]
+fn a_whole_window_is_pictured_for_the_cli_and_for_a_program() {
+    let _turn = quiet_session();
+    ASKED.lock().unwrap().clear();
+    let daemon = Daemon::start_built();
+    let tab = one_window(&daemon, &daemon.zeno_config());
+    until_workspace(&mut daemon.connect(), "the daemon to hold the window", |workspace| {
+        tabs_of(workspace, "window-1") == [tab.clone()]
+    });
+    let opener = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    zeno::ffi::zeno_set_event_callback(Some(shell));
+    let whole = || request::Payload::ScreenshotWindow(ScreenshotWindow {});
+
+    stage(Staged::Picture(PNG));
+    let response::Payload::WindowScreenshot(shot) = from_socket(whole(), &opener) else {
+        panic!("expected the window's picture");
+    };
+    assert_eq!((shot.png.as_slice(), shot.width_px, shot.height_points), (PNG, 1600, 600.0));
+    assert_eq!(*ASKED.lock().unwrap(), ["window-1"]);
+
+    let elsewhere = Request::new(whole()).for_window("window-9");
+    let reply = zeno::dispatch_from_socket(&elsewhere.encode_to_vec());
+    let reply = Response::decode(reply.as_slice()).unwrap().payload.unwrap();
+    assert!(refusal(reply).contains("window-9"));
+
+    let forged = WindowScreenshotTaken { asked: 1, ..Default::default() };
+    let forged = refusal(from_socket(request::Payload::WindowScreenshotTaken(forged), &opener));
+    assert!(forged.contains("sent by the window itself"), "{forged}");
+    let from_window = refusal(answer(whole(), ""));
+    assert!(from_window.contains("from outside the window"), "{from_window}");
+
+    let ask = |window: &str| {
+        daemon.api().ask(zeno_api::request::Request::Workspace(zeno_api::WorkspaceRequest {
+            request: Some(zeno_api::workspace_request::Request::ScreenshotWindow(
+                zeno_api::workspace_request::ScreenshotWindow { window: window.into() },
+            )),
+        }))
+    };
+    let shot = ask("window-1");
+    assert_eq!(shot.outcome(), zeno_api::Outcome::Done, "{:?}", shot.answer);
+    let Some(zeno_api::answer::Detail::WindowScreenshot(taken)) = &shot.answer.detail else {
+        panic!("the answer carried no picture: {:?}", shot.answer);
+    };
+    assert_eq!((taken.png.as_slice(), taken.width_points), (PNG, 800.0));
+
+    stage(Staged::Refusal("the window is minimized"));
+    let refused = ask("window-1");
+    assert_eq!(refused.outcome(), zeno_api::Outcome::Refused);
+    assert_eq!(refused.answer.reason, "the window is minimized");
+    let gone = ask("window-9");
+    assert_eq!(gone.answer.refusal(), zeno_api::Refusal::NotFound, "{:?}", gone.answer);
+    assert_eq!(*ASKED.lock().unwrap(), ["window-1"; 3]);
     zeno::ffi::zeno_set_event_callback(None);
 }

@@ -216,6 +216,29 @@ display. The app fits the window onto a reachable display when needed and keeps 
 rectangle. macOS supports recording a frame headlessly. Platforms that cannot position windows
 refuse the request.
 
+## Saving a picture
+
+```sh
+zeno window screenshot --out window.png
+zeno window screenshot --window window-2 --out window.png --json
+```
+
+`zeno window screenshot` saves a PNG of a whole window: its title bar, sidebar and headers, its
+terminals and canvases, and the omni bar, cards and sheets over it. `--window` names the window, and
+without it the usual rules choose one ("Which window answers", above). `--out FILE` is required, and a
+successful screenshot replaces that file with a private one. Text output prints nothing. `--json`
+prints `out`, `width_px`, `height_px`, `width_points`, `height_points` and `size_bytes`. Divide a
+place in the picture by `width_px / width_points` to get its place in the window in points.
+
+The window draws the picture from its own views, so it needs no Screen Recording permission and
+works while other windows cover it. `zeno` writes the file on the machine where the command runs,
+which from an SSH pane is that machine.
+
+The picture leaves out tooltips, the pointer and the window's shadow, and it is no evidence of how an
+animation looks. A web page that gives no picture within 3 seconds is drawn as a gray box saying so.
+A closed or minimized window is refused, as is a picture over 15 MiB. With no window the command
+exits saying `window screenshot needs a window`.
+
 ## panes[]
 
 One entry per pane every followed daemon holds, on screen or not, whichever window holds it.

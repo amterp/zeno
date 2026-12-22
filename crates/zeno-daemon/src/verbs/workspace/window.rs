@@ -1,6 +1,7 @@
 use zeno_core::composition::{Frame, WindowName};
 use zeno_core::mirror::backend::TabId;
 use zeno_daemon_proto::{CoreActionEnding, RunCoreAction};
+use zeno_lua::host::WindowScreenshot;
 use zeno_lua::workspace::Change;
 use zeno_verbs::{Detail, Ending, Reason};
 
@@ -8,7 +9,7 @@ use super::{
     Owner, Refused, Shared, WorkspaceState, layout, now_ms, refused, state_refusal, uncertain,
     update,
 };
-use crate::core_actions::{CoreActions, Heard};
+use crate::core_actions::{CORE_ACTION_WAIT, CoreActions, Heard};
 
 pub(super) fn perform(
     shared: &Shared,
@@ -125,9 +126,46 @@ fn close_in_shell(shared: &Shared, window: &WindowName) -> Result<bool, Ending> 
             CoreActionEnding::Refused => Err(refused(Reason::Cannot, ran.reason)),
             _ => Err(uncertain(ran.reason)),
         },
-        Heard::TimedOut | Heard::RunnerLeft | Heard::Screenshot(_) | Heard::Window(_) => {
+        Heard::TimedOut
+        | Heard::RunnerLeft
+        | Heard::Screenshot(_)
+        | Heard::WindowScreenshot(_)
+        | Heard::Window(_) => {
             Err(uncertain(format!("the workstation app did not confirm whether {window} closed")))
         }
+    }
+}
+
+/// A picture of the open window `window`, chrome and terminals included, taken by the app that
+/// draws it.
+pub(crate) fn screenshot(
+    shared: &Shared,
+    window: &str,
+) -> Result<WindowScreenshot, (Reason, String)> {
+    let handed = shared.lock().hand_window_screenshot(window)?;
+    match handed.wait() {
+        Heard::WindowScreenshot(taken) if taken.refusal.is_empty() => {
+            zeno_core::canvas::check_screenshot(&taken.png).map_err(|why| (Reason::Cannot, why))?;
+            Ok(WindowScreenshot {
+                png: taken.png,
+                width_px: taken.width_px,
+                height_px: taken.height_px,
+                width_points: taken.width_points,
+                height_points: taken.height_points,
+            })
+        }
+        Heard::WindowScreenshot(taken) => Err((Reason::Cannot, taken.refusal)),
+        Heard::Ran(_) | Heard::Window(_) | Heard::Screenshot(_) | Heard::RunnerLeft => Err((
+            Reason::NoAnswer,
+            format!("the app closed its connection before sending a picture of {window}"),
+        )),
+        Heard::TimedOut => Err((
+            Reason::NoAnswer,
+            format!(
+                "the app did not send a picture of {window} within {} ms; it may be stuck",
+                CORE_ACTION_WAIT.as_millis()
+            ),
+        )),
     }
 }
 

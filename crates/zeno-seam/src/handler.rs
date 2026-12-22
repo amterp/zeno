@@ -196,6 +196,12 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
              `zeno canvas screenshot`",
         ));
     }
+    if matches!(payload, request::Payload::WindowScreenshotTaken(_)) {
+        return Some(Response::failure(
+            "a window's screenshot is sent by the window itself. Ask for one with \
+             `zeno window screenshot`",
+        ));
+    }
     // Every pane can reach this socket, and a call that says it is a canvas's page would post
     // and act as that canvas. Only the window, for the web view that drew the page, may say so.
     if matches!(payload, request::Payload::CanvasBridgeCall(_)) {
@@ -265,11 +271,14 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     // The window's own requests arrive on its main thread, which is the one that would take the
     // picture this waits for.
     if origin == Origin::Window
-        && matches!(request.payload, Some(request::Payload::ScreenshotCanvas(_)))
+        && matches!(
+            request.payload,
+            Some(request::Payload::ScreenshotCanvas(_) | request::Payload::ScreenshotWindow(_))
+        )
     {
         return Response::failure(
-            "a canvas screenshot is asked for from outside the window, with `zeno canvas \
-             screenshot`",
+            "a screenshot is asked for from outside the window, with `zeno canvas screenshot` or \
+             `zeno window screenshot`",
         );
     }
     // Every other request naming no window means the one in front. A frame is only ever one
@@ -447,6 +456,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::AnswerPluginPrompt(_)
             | request::Payload::SearchPluginPrompt(_)
             | request::Payload::CanvasScreenshotTaken(_)
+            | request::Payload::WindowScreenshotTaken(_)
     )
 }
 
@@ -573,7 +583,12 @@ fn route(
         request::Payload::EmitCanvas(asked) => emit_canvas(window, asked, from_pane),
         request::Payload::ScreenshotCanvas(asked) => screenshot_canvas(window, &asked, from_pane),
         request::Payload::CanvasScreenshotTaken(answer) => {
-            crate::canvas_screenshots::taken(answer);
+            crate::screenshots::canvas_taken(answer);
+            Response::ok()
+        }
+        request::Payload::ScreenshotWindow(proto::ScreenshotWindow {}) => screenshot_window(window),
+        request::Payload::WindowScreenshotTaken(answer) => {
+            crate::screenshots::window_taken(answer);
             Response::ok()
         }
         request::Payload::CanvasPage(page) => canvas_page(&page),
@@ -4868,9 +4883,32 @@ fn screenshot_canvas(window: WindowId, asked: &proto::ScreenshotCanvas, from: &s
     if let Err(refusal) = session::canvas_navigation::require_canvas(&target.daemon, pane) {
         return Response::failure(refusal);
     }
-    match crate::canvas_screenshots::take(&target.daemon, pane) {
+    match crate::screenshots::take_canvas(&target.daemon, pane) {
         Ok(screenshot) => {
             Response { payload: Some(response::Payload::CanvasScreenshot(screenshot)) }
+        }
+        Err(refusal) => Response::failure(refusal),
+    }
+}
+
+/// The picture of a window a program asked a daemon for, taken as the CLI's is.
+pub(crate) fn screenshot_window_for_program(
+    window: &str,
+) -> Result<proto::WindowScreenshot, String> {
+    let asked = Request::new(request::Payload::ScreenshotWindow(proto::ScreenshotWindow {}))
+        .for_window(window);
+    match handle(asked, Origin::Socket).payload {
+        Some(response::Payload::WindowScreenshot(screenshot)) => Ok(screenshot),
+        Some(response::Payload::Failure(failure)) => Err(failure.reason),
+        _ => Err("the window answered with no picture".into()),
+    }
+}
+
+/// Asks a window for a picture of itself, and waits for it.
+fn screenshot_window(window: WindowId) -> Response {
+    match crate::screenshots::take_window(&session::window_name(window)) {
+        Ok(screenshot) => {
+            Response { payload: Some(response::Payload::WindowScreenshot(screenshot)) }
         }
         Err(refusal) => Response::failure(refusal),
     }

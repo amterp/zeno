@@ -659,6 +659,12 @@ than the plugin's memory (`memory_mib`) holds, and `no_answer` when the window d
 time. An offline plugin test has no window, so the call returns
 `nil, "needs_window"` there.
 
+Since Lua API 0.11, `zeno.window.screenshot(window_id)` takes a PNG of a whole window on the same
+terms: its chrome, terminals and canvases, and the panels and sheets over it. It returns
+`{ png, width_px, height_px, width_points, height_points }`. A refusal returns `nil, reason`:
+`no_window` for a window that does not exist or is closed, and otherwise `needs_window`, `cannot` or
+`no_answer` as above. An offline plugin test returns `nil, "needs_window"`.
+
 ## URL and image canvases, and opening a page
 
 Since Lua API 0.10, `zeno.canvas.open` and `zeno.canvas.write` take two more kinds of document:

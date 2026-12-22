@@ -93,6 +93,10 @@ pub enum Asking {
         request: Box<Request>,
         out: PathBuf,
     },
+    ScreenshotWindow {
+        request: Box<Request>,
+        out: PathBuf,
+    },
     /// What detection makes of a screen: a live pane's, captured by `request`, or the one saved
     /// at `screen`, which asks nobody.
     Detect {
@@ -1188,6 +1192,14 @@ enum AboutWindows {
         /// The window, as `zeno window list` names it: window-2. Omit for the window this
         /// command is about
         name: Option<String>,
+    },
+
+    /// Save a picture of a whole window as a PNG file: its chrome, terminals and canvases, and
+    /// the panels and sheets over it. --window says which window
+    Screenshot {
+        /// The PNG file to write
+        #[arg(long, value_name = "PATH")]
+        out: String,
     },
 
     /// Bring a window forward, reopening it if closed, and print its name
@@ -2723,6 +2735,14 @@ pub fn parse(
         What::Window { doing: Some(AboutWindows::Close { name }), .. } => {
             Asking::CloseWindow(closing(name.as_deref(), cli.window.as_deref())?)
         }
+        What::Window { doing: Some(AboutWindows::Screenshot { out }), .. } => {
+            Asking::ScreenshotWindow {
+                request: Box::new(Request::new(request::Payload::ScreenshotWindow(
+                    zeno_proto::ScreenshotWindow {},
+                ))),
+                out: local_path(out, here, "--out")?,
+            }
+        }
         What::Window { doing: Some(AboutWindows::Focus { name }), .. } => Asking::ChangeWindow {
             name: "window.focus",
             request: zeno_api::workspace_request::change::Request::WindowFocus(
@@ -3122,6 +3142,12 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         }
         Asking::ScreenshotCanvas { request, out } => {
             return Ok(Asking::ScreenshotCanvas {
+                request: Box::new(request.for_window(window)),
+                out,
+            });
+        }
+        Asking::ScreenshotWindow { request, out } => {
+            return Ok(Asking::ScreenshotWindow {
                 request: Box::new(request.for_window(window)),
                 out,
             });

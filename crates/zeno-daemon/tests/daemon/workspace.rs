@@ -3471,3 +3471,59 @@ fn signal(pid: u32, name: &str) {
     let mut kill = std::process::Command::new("kill");
     assert!(kill.args([format!("-{name}"), pid.to_string()]).status().unwrap().success());
 }
+
+fn screenshot_window(name: &str) -> api::request::Request {
+    api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(api::workspace_request::Request::ScreenshotWindow(
+            api::workspace_request::ScreenshotWindow { window: name.into() },
+        )),
+    })
+}
+
+#[test]
+fn a_window_screenshot_is_asked_of_the_workstations_app_and_only_it_answers() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["t1"]);
+    let mut client = daemon.api();
+    let code = |asked: ApiAsked| {
+        assert_eq!(asked.outcome(), api::Outcome::Refused, "{:?}", asked.answer);
+        asked.answer.refusal()
+    };
+    assert_eq!(code(client.ask(screenshot_window("window-1"))), api::Refusal::NeedsWindow);
+    assert_eq!(code(client.ask(screenshot_window("window-9"))), api::Refusal::NotFound);
+
+    let mut app = daemon.connect();
+    let subscribe = proto::session_request::Subscribe {
+        runs_core_actions: true,
+        attends: true,
+        ..Default::default()
+    };
+    expect(&mut app, session(S::Subscribe(subscribe)), proto::Outcome::Done);
+    let asking = std::thread::spawn({
+        let mut client = daemon.api();
+        move || client.ask(screenshot_window("window-1"))
+    });
+    let asked = app.next_window_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
+    assert_eq!(asked.window, "window-1");
+    let taken = session(S::WindowScreenshotTaken(proto::WindowScreenshotTaken {
+        asked: asked.asked,
+        png: PNG.to_vec(),
+        width_px: 1600,
+        height_px: 1200,
+        width_points: 800.0,
+        height_points: 600.0,
+        refusal: String::new(),
+    }));
+    let forged = daemon.connect().ask(taken.clone());
+    assert_eq!(forged.answer.outcome(), proto::Outcome::Refused, "{:?}", forged.answer);
+    expect(&mut app, taken, proto::Outcome::Done);
+
+    let shot = asking.join().unwrap();
+    assert_eq!(shot.outcome(), api::Outcome::Done, "{:?}", shot.answer);
+    let Some(api::answer::Detail::WindowScreenshot(shot)) = shot.answer.detail else {
+        panic!("expected the picture: {:?}", shot.answer);
+    };
+    assert_eq!((shot.png.as_slice(), shot.width_px, shot.height_points), (PNG, 1600, 600.0));
+}

@@ -284,11 +284,11 @@ pub struct CanvasPage {
     pub policy: CanvasPolicy,
 }
 
-/// The largest PNG a canvas screenshot may be: what fits in one answer under the 16 MiB frame
+/// The largest PNG a screenshot may be: what fits in one answer under the 16 MiB frame
 /// ceiling with room to spare.
 pub const MAX_SCREENSHOT_BYTES: usize = 15 << 20;
 
-/// Why `png` cannot be handed back as a canvas screenshot, if it cannot.
+/// Why `png` cannot be handed back as a screenshot, if it cannot.
 pub fn check_screenshot(png: &[u8]) -> Result<(), String> {
     if png.is_empty() {
         return Err("the window sent an empty picture".into());
@@ -296,7 +296,7 @@ pub fn check_screenshot(png: &[u8]) -> Result<(), String> {
     if png.len() > MAX_SCREENSHOT_BYTES {
         return Err(format!(
             "the picture is {} bytes, past the {MAX_SCREENSHOT_BYTES}-byte limit for a \
-             screenshot; make the canvas pane smaller and ask again",
+             screenshot; make the pane or window pictured smaller and ask again",
             png.len()
         ));
     }

@@ -141,6 +141,8 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadCanvas(_)
             | request::Payload::ScreenshotCanvas(_)
             | request::Payload::CanvasScreenshotTaken(_)
+            | request::Payload::ScreenshotWindow(_)
+            | request::Payload::WindowScreenshotTaken(_)
             | request::Payload::CanvasPage(_)
             | request::Payload::ReadDaemons(_)
             | request::Payload::WatchPanes(_)
