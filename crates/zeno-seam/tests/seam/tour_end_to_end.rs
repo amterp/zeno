@@ -199,18 +199,7 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
         })
     });
     press_shown(window, &replayed, "5/10  Watch agents at a glance", "continue");
-    // The tour draws this card again at each stage of the helper's work, and a press on a card
-    // that was just replaced reaches nobody, so the press waits for the last one.
-    let helped = until_cards(window, |cards| {
-        cards.iter().any(|card| {
-            title(card) == "6/10  Helpers and agent messaging"
-                && card
-                    .content
-                    .as_ref()
-                    .is_some_and(|content| content.status.ends_with(", then closed."))
-        })
-    });
-    press_shown(window, &helped, "6/10  Helpers and agent messaging", "continue");
+    leave_helper_step(window);
     let canvas = until_ready(window, "7/10  Interactive canvases");
     assert!(read_window(window).places.iter().any(|place| place.pane_id == extra.pane_id));
     (agent, canvas)
@@ -487,14 +476,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         card(&ready, "5/10  Watch agents at a glance"),
         "continue",
     ));
-    let helper = until_cards(&practice, |cards| has(cards, "6/10  Helpers and agent messaging"));
-    show(&practice, &helper);
-    assert_ok(&press(
-        &practice,
-        &helper,
-        card(&helper, "6/10  Helpers and agent messaging"),
-        "continue",
-    ));
+    leave_helper_step(&practice);
     let canvas = until_cards(&practice, |cards| {
         cards.iter().any(|card| {
             title(card) == "7/10  Interactive canvases"
@@ -797,6 +779,21 @@ fn until_ready(window: &str, wanted: &str) -> OverlaysChanged {
 fn advance(window: &str, step: &str, button: &str) {
     let changed = until_cards(window, |cards| has(cards, step));
     press_shown(window, &changed, step, button);
+}
+
+fn leave_helper_step(window: &str) {
+    // The tour draws this card again at each stage of the helper's work, and a press on a card
+    // that was just replaced reaches nobody, so the press waits for the last one.
+    let helped = until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "6/10  Helpers and agent messaging"
+                && card
+                    .content
+                    .as_ref()
+                    .is_some_and(|content| content.status.ends_with(", then closed."))
+        })
+    });
+    press_shown(window, &helped, "6/10  Helpers and agent messaging", "continue");
 }
 
 fn press_shown(window: &str, changed: &OverlaysChanged, step: &str, button: &str) {
