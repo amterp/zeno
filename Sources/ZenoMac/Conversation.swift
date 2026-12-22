@@ -633,6 +633,11 @@ struct ConversationView: View {
   /// for a line of a message beside its author and time.
   static let narrowestThread: CGFloat = 320
 
+  /// The narrowest the thread is laid out; a narrower pane cuts the rest off at its edge.
+  /// Between 36 and 54 points wide, SwiftUI lays a scrolling lazy stack out again on every frame
+  /// with nothing changed, and a window that needs too many layout passes ends the app.
+  static let narrowestScroll: CGFloat = 160
+
   /// Whether the members column fits beside the thread. In a narrower pane it is left out
   /// rather than laid out past the pane's edge; the header still names the group.
   static func showsMembers(inWidth width: CGFloat) -> Bool {
@@ -647,6 +652,9 @@ struct ConversationView: View {
         HStack(spacing: 0) {
           VStack(spacing: 0) {
             ConversationThreadView(thread: thread, box: box, members: members, requests: requests)
+              .frame(minWidth: Self.narrowestScroll)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+              .clipped()
             PaneRule()
             MessageBoxView(box: box, thread: thread)
           }
