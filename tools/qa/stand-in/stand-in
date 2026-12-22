@@ -108,7 +108,9 @@ class Agent:
         if self.doing:
             seconds = int(time.monotonic() - self.began)
             glyph = SPINNER[int(time.monotonic() * 6) % len(SPINNER)]
-            live += [f"{CYAN}{glyph} {self.doing}… {DIM}({seconds}s · esc to interrupt){PLAIN}", ""]
+            # Cut to the width, as harnesses do: a line that wrapped would be left behind by the next one.
+            doing, note = f"{glyph} {self.doing}… ", f"({seconds}s · esc to interrupt)"
+            live += [f"{CYAN}{doing[:columns]}{DIM}{note[:max(0, columns - len(doing))]}{PLAIN}", ""]
         typed = wrapped(self.draft, columns - 3)
         live += [rule, *(("❯ " if not row else "  ") + text for row, text in enumerate(typed)), rule]
         live.append(f"  {DIM}stand-in{PLAIN} · {self.name or 'harbor'} · {self.context_percent}% of context used"[:columns + 8])
