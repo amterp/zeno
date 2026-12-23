@@ -1,0 +1,20 @@
+id = "release-tracks"
+question = "How does Zeno offer both frequent releases and a more dependable version?"
+tags = ["release"]
+paths = ["release", "tools/install-release", "tools/install-main", "Sources/ZenoMac/Upgrading.swift"]
+
+[[revisions]]
+id = "aryoasmg"
+date = 2026-12-23
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Every release is a nightly, published as a GitHub prerelease. Promoting an existing nightly makes it stable: the same ZIP becomes GitHub's Latest release. There is no separate version numbering or stable line of development. The candidate is the newest nightly at least 5 days old with no known blocker that the current stable lacks. A blocker is a crash or hang, lost panes, agents or saved state, lost input, or a failed upgrade. The owner confirms each promotion. Moving back to an older version is not supported for now."
+why = "Promoting the ZIP people already ran avoids testing a second build. Releases come almost daily, so none is used alone for a week, but a later nightly contains nearly all of an earlier one's code and its bugs count against both. Rejected: a stable branch with its own fixes, which needs backports and a second release line, and separate apps for each track, whose daemons would not share panes."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "Yeah, okay, this more or less sounds good. ... I'm not so interested in thinking hard about downgrading. Maybe let's not do that for now. Let's instead just focus on the nightly and stable tracks and automating, picking which nightly to promote to stable"
+  note = "On a proposal to publish every release as a prerelease, promote one to stable by the age and blocker rule with a weekly prompt, and later build a downgrade command."

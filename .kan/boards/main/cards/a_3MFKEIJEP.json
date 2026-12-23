@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "pick-the-nightly-to",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocked_by": [
+    "a_3MFKDMQ8z"
+  ],
+  "column": "next",
+  "created_at_millis": 1797996905921,
+  "creator": "Alexander Terp",
+  "description": "Choosing which nightly becomes stable should cost the owner one answer a week.\n\n## The rule (Fencil: `release-tracks`)\n\nThe candidate is the newest nightly that is at least 5 days old and has no known blocker that current stable lacks. A blocker is a crash or hang, lost panes, agents or saved state, lost input, or a failed upgrade.\n\nA blocker counts against every version from the one that introduced it up to the one that fixed it. So one found in 0.42 and fixed in 0.43 rules out 0.41 if 0.41 has it too, and rules out nothing if current stable has it.\n\n## Done when\n\n- A bug card can say that it is a blocker, which version introduced it, and which version fixed it. AGENTS.md tells agents to fill these in when they file or fix a bug.\n- A command prints the candidate, and for each newer nightly why it was passed over. It can also print JSON. It changes nothing.\n- A blocker with no introducing version counts as present in every nightly newer than stable, and the command names the card so that somebody finds out.\n- Once a week the owner gets one message in Zeno with the candidate, what is new since stable, and Promote and Hold as answers. Promote runs the promote command. No answer means Hold.\n- When there is no newer version to promote, no message is sent. When nothing has qualified for two weeks, the message says which blockers are in the way and recommends a release of fixes only.\n- The 5 days, the two weeks and the weekly time are settings in a file, not constants in code.\n\n## Watch for\n\n- `zeno schedule` can post the question, but a reply needs an agent to wake and act on it. A plain scheduled `zeno msg post` has none. One way is for the job to start a short-lived tier 4 agent that runs the command, asks, acts on the answer and closes.\n- Promoting publishes to GitHub and pushes the `stable` branch. The owner's Promote answer is the clearance for that version only.\n- Work the rule out in a function that takes releases, bugs and today's date, so that its tests need neither GitHub nor the board. Cover the ranges above.\n- Bugs already on the board have no introducing version. Fill in the open ones that are blockers, and leave the rest.",
+  "id": "a_3MFKEIJEP",
+  "position": "a2",
+  "provenance": "approved",
+  "title": "Pick the nightly to promote to stable each week",
+  "type": "feature",
+  "updated_at_millis": 1797997456660,
+  "history": [
+    {"field":"column","value":"next","at":1797996905921}
+  ]
+}

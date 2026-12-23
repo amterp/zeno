@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "test-upgrading-from",
+  "alias_explicit": false,
+  "area": [
+    "testing",
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3MFKDMQ8z"
+  ],
+  "column": "next",
+  "created_at_millis": 1797996906462,
+  "creator": "Alexander Terp",
+  "description": "People on stable skip the nightlies between two stable versions. Daily use only tests upgrades from one nightly to the next, so nothing tests the upgrade that stable users get.\n\n## Done when\n\nA command takes two released versions, current stable and the candidate by default, and uses the published ZIPs:\n\n1. Starts the older version in a home of its own, on this Mac, with several tabs and splits. Its panes run stand-in agents, plain shells and a canvas.\n2. Upgrades it to the newer version.\n3. Checks that every pane is still there, that each process kept its pid, and that the layout, names and scrollback match.\n4. Restarts the new daemon and checks that the layout, names, directories and scrollback come back from the saved state.\n\nIt says what differed when a check fails, and leaves the run logs. It ends its own daemons and deletes its home when it passes.\n\nThe promote command runs it first and refuses to promote if it fails.\n\n## Watch for\n\n- It must never touch the installed app, `~/.zeno` or the running daemon. Released apps are built for install `release`, so only a separate `ZENO_HOME` keeps their daemon apart from the owner's.\n- It opens no window and takes no focus. `zeno --headless` runs the whole app that way (`docs/cli/headless.md`), and `tools/qa` already has sandboxes and stand-in agents.\n- `zeno upgrade` refuses in a headless Zeno. Start the newer app on the same home instead, which has the new daemon take over the older one's panes the same way.\n- The SSH half of an upgrade is not covered. `./dev --ssh` has a container that a later card could use.",
+  "id": "a_3MFKFDfjE",
+  "position": "a3",
+  "provenance": "approved",
+  "title": "Test upgrading from stable straight to the promotion candidate",
+  "type": "feature",
+  "updated_at_millis": 1797997457088,
+  "history": [
+    {"field":"column","value":"next","at":1797996906462}
+  ]
+}
