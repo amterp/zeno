@@ -19,6 +19,12 @@
       "body": "Dropping files on the real Finder works: from an SSH pane into a folder and onto the Desktop, with an odd name, a name already taken (it arrives as \\`notes 2.txt\\`), a 1 GiB file with the same checksum, and a quit during a copy, which leaves nothing behind.\n\nFinder shows no progress and no way to cancel during a copy, because it draws progress only on a file that already exists and the spike stages the copy elsewhere. Zeno has to show copies itself.\n\nNot settled: canceling from Finder's own progress circle, and whether macOS asks for permission before a drop on the Desktop when Zeno is started normally.",
       "author": "Alexander Terp",
       "created_at_millis": 1798033556836
+    },
+    {
+      "id": "c_3MVhDCydw",
+      "body": "The spec is written and reviewed twice: `docs/pane-types.md` on the local branch `design/pane-types` (809e9c71f), with the spike reports and a runnable model of the interface beside it.\n\nThe two reviews made 32 findings, all accepted. The largest changes: only background work may wait, so a key never does; lists fit types other than a file browser; older versions of Zeno can read what this one writes; and a daemon upgrade does not wait for a stuck plugin.\n\nNothing is built. It waits for the owner's answers to the four questions in section 15. After that come the decision records and a card for each stage.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798035921667
     }
   ],
   "created_at_millis": 1797996362427,
@@ -29,7 +35,7 @@
   "provenance": "approved",
   "title": "Pane types users can build: spikes, then a spec",
   "type": "feature",
-  "updated_at_millis": 1798033556836,
+  "updated_at_millis": 1798035921667,
   "history": [
     {"field":"column","value":"in-progress","at":1797996362427}
   ]
