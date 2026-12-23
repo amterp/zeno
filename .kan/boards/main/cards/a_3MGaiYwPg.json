@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "link-notices-are",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MGb4Ao7q",
+      "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797999936225
+    }
+  ],
+  "created_at_millis": 1797999923144,
+  "creator": "Alexander Terp",
+  "description": "With a light theme on a Mac in dark mode, the address under a hovered link and the opened-link notice are drawn as dark text on a dark box, and the unreachable icon in a pane's header nearly vanishes. The reverse pairing does the same in white. Seen in views drawn offscreen, not yet in the running app.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `panes.opposite-appearance`.",
+  "id": "a_3MGaiYwPg",
+  "position": "b7s",
+  "provenance": "agent-approved",
+  "title": "Link notices are unreadable when Zeno's theme and macOS differ in light and dark",
+  "type": "bug",
+  "updated_at_millis": 1797999936225,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999923144}
+  ]
+}

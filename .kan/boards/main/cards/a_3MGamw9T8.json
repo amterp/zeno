@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "small-drawing-and",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797999925742,
+  "creator": "Alexander Terp",
+  "description": "Reported by the agents that drew the UI map and not checked one by one. Each name is a screen in `tools/ui-map/ui-map serve`.\n\n- `sidebar.machine-connections`, `sidebar.machine-lost`: a machine's row looks the same connected and unreachable.\n- `sidebar.needs-you-one`: a card leaves room for two lines and cuts the question after one.\n- `sidebar.conversation`: a conversation's row does not say it is one.\n- `sidebar.drag-onto-row`: no highlight on the row being dropped on. Check it in the running app.\n- `sidebar.command-error`: Error is gray where other urgent states have a color.\n- `sidebar.tooltip-working`: the tooltip names the model twice.\n- `panes.link`: a short address is cut although there is room.\n- `panes.opened-links`: the count is lost behind a long pane name.\n- `window.empty-connecting`: \"Connecting to devenv.\" is followed by \"Press ⌘T to open one.\"\n- `window.placeholder`: shows a raw pane id.\n- `palettes.plugin-pick`: a plugin's name is cut with room beside it.\n- `palettes.omni-bar-none`: no match shows only the empty field.\n- `palettes.omni-bar`: a canvas has no icon, so its text is out of line.\n- `dialogs.close-pane-with-helpers`: does not say the agent has helpers.\n- `dialogs.close-agent`: buttons sit on the left, though ConfirmSheet.swift says the right.\n- `canvas.stopped`, `canvas.unreadable`: the message touches the top edge and offers no next step.\n- Copy: \"zeno Shortcuts\" and \"zeno can't upgrade itself here\" are lowercase; `crates/zeno-core/src/config.rs` says \"colour\" twice.",
+  "id": "a_3MGamw9T8",
+  "position": "b7v",
+  "provenance": "ai-proposed",
+  "title": "Small drawing and wording faults the UI map shows",
+  "type": "bug",
+  "updated_at_millis": 1797999925742,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999925742}
+  ]
+}

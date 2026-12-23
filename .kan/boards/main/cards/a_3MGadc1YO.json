@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-long-pane-name",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MGb0t5nt",
+      "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797999934192
+    }
+  ],
+  "created_at_millis": 1797999920126,
+  "creator": "Alexander Terp",
+  "description": "Closing a pane whose name is wider than the sheet draws the title past the left and right edges, so neither the start nor the end of the name can be read.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `dialogs.close-named-long`.",
+  "id": "a_3MGadc1YO",
+  "position": "b7p",
+  "provenance": "agent-approved",
+  "title": "A long pane name runs off both edges of the question that closes it",
+  "type": "bug",
+  "updated_at_millis": 1797999934192,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999920126}
+  ]
+}

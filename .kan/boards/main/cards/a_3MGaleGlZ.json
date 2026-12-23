@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-pane-problem-s",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MGb6XAr2",
+      "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797999937694
+    }
+  ],
+  "created_at_millis": 1797999924965,
+  "creator": "Alexander Terp",
+  "description": "The notices for a pane that stopped painting and for a lost connection are longer than the room the sidebar gives them, and end in an ellipsis before they reach what to do.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `attention.problem-pane-not-painting` and `attention.problem-pane-connection-lost`.",
+  "id": "a_3MGaleGlZ",
+  "position": "b7u",
+  "provenance": "agent-approved",
+  "title": "A pane problem's text is cut off before the command that fixes it",
+  "type": "bug",
+  "updated_at_millis": 1797999937694,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999924965}
+  ]
+}

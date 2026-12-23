@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "an-unanswered",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MGbNVJ8j",
+      "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797999948212
+    }
+  ],
+  "created_at_millis": 1797999933468,
+  "creator": "Alexander Terp",
+  "description": "When a machine does not answer something Zeno asked as the human, the message always ends \"it may still have done it, in which case the group leaves the window's list of the human's groups\". That is true only of leaving or deleting a group. A person also reads it after a reply that may not have been sent, and after a failed fetch of a conversation's messages. `answer_as_human` in `crates/zeno-seam/src/session/attention.rs` writes the sentence for every such request.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `attention.banner-unknown`, `messaging.box-unknown` and `messaging.not-fetched`.",
+  "id": "a_3MGazQGZH",
+  "position": "b7w",
+  "provenance": "agent-approved",
+  "title": "An unanswered request says a group leaves the human's list, whatever was asked",
+  "type": "bug",
+  "updated_at_millis": 1797999948212,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999933468}
+  ]
+}

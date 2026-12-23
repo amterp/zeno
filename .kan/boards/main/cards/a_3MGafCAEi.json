@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "the-find-bar-runs",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MGb1y39p",
+      "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797999934864
+    }
+  ],
+  "created_at_millis": 1797999920989,
+  "creator": "Alexander Terp",
+  "description": "The find bar keeps its width in a pane narrower than itself. The count is cut, and the next, previous and close buttons lie outside the pane.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `panes.find-narrow`.",
+  "id": "a_3MGafCAEi",
+  "position": "b7q",
+  "provenance": "agent-approved",
+  "title": "The find bar runs off a narrow pane, with its arrows and close button out of reach",
+  "type": "bug",
+  "updated_at_millis": 1797999934864,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797999920989}
+  ]
+}
