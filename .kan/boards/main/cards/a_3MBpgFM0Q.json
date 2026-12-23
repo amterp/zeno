@@ -21,6 +21,12 @@
       "body": "2026-12-22: the mock the owner liked is `canvas-emphasis-study.html` (Antigravity session, 2026-12-17), option 1; a copy is in `~/inbox/zeno-mocks/` on the laptop. The owner tried six live looks and said none is as good as that one, and is keen on doing it. It differs from what shipped: the rim sits outside the target and brightens, the glow is only outside, and the target has empty room around it. The study's exact numbers are now a look in `./dev --mock halo` (branch mock-tool, c4fa14787), and a second one set in 4 pt. Next: the owner judges those two live.",
       "author": "Alexander Terp",
       "created_at_millis": 1797996505666
+    },
+    {
+      "id": "c_3MGAJO0Mn",
+      "body": "2026-12-22: the owner narrowed it to the study's Travelling Light Glint (option 2) as the default and its Luminous Halo as the Reduce Motion version. Asked for: lights opposite each other at a steady pace, colors taken from the theme, and a 1 to 6 counter in the mock. All are in `./dev --mock halo` (branch mock-tool, b21bb8faa). Open: which colors (looks 2, 3 or 4), how many lights, speed. Before shipping: the tip in light themes looks like a smudge, and the drawing cost is not measured properly (single readings were inconclusive).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797998907782
     }
   ],
   "created_at_millis": 1797988581713,
@@ -37,7 +43,7 @@
   ],
   "title": "Luminous Halo reads as a second border: mock alternatives for the owner to choose from",
   "type": "enhancement",
-  "updated_at_millis": 1797996505666,
+  "updated_at_millis": 1797998907782,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988581713}
   ]
