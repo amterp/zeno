@@ -5,28 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "ideas",
   "comments": [
     {
       "id": "c_3MBpq1nXw",
       "body": "2026-12-22 re-triage: ai-proposed, blocked - fails test 3: it adds a verb to the plugin API and the CLI. Recommendation: approve. Of the three plugin gaps filed on 2026-12-22, this one has no reliable workaround.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988587655
+    },
+    {
+      "id": "c_3MDnsDxXO",
+      "body": "2026-12-22: deferred. The owner agrees \"we want something like this\" but is not sure about this shape, so `zeno.pane.run` as described is one option and not the design. Before proposing it again, sketch other shapes, such as an exit result on the existing `zeno.pane.new{ run }` and `zeno.tab.new{ run }` intents, or an event when the command a pane was made for ends.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797993278696
     }
   ],
   "created_at_millis": 1797988587492,
   "creator": "Alexander Terp",
   "description": "A plugin that runs a deploy where the person can watch, and then reports whether it worked, has two halves that do not meet. `zeno.exec` and `zeno.spawn` return the exit code but show nothing. `zeno.tab.new{ run }` and `zeno.pane.send` show a terminal but tie no result to that run. Watching the pane's `@command` status instead skips commands under five seconds, clears when the pane is focused, and gives the exit status only as text.\n\nProposed: a verb such as `zeno.pane.run{ argv, directory, split or tab, await = true }` that opens a real terminal for the command and ends its intent with `exit_code`, `signal` and the pane. The caller says whether the pane stays afterward, or closes on success and stays on failure. An `intent.ended` event would cover long runs, and a matching CLI verb would let agents do the same.\n\nRaised from tooling feedback a_3MBAFXbNf (2026-12-22).",
   "id": "a_3MBppZUJB",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b7r",
-  "provenance": "ai-proposed",
+  "position": "a8",
+  "provenance": "human-raised",
   "title": "A plugin can run a command in a visible pane and wait for its exit code",
   "type": "feature",
-  "updated_at_millis": 1797988587655,
+  "updated_at_millis": 1797993278696,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797988587492}
+    {"field":"column","value":"backlog-lo","at":1797988587492},
+    {"field":"column","value":"ideas","at":1797993278521}
   ]
 }

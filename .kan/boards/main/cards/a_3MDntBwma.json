@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "ui-overlay-answers",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MDoBvLmj",
+      "body": "2026-12-22: agent-approved. It fixes a defect (test 1): the validator's sentence is dropped where `put_overlay` keeps only `error.code.name()`. The return value stays nil and a reason, so no interface is added.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797993290919
+    }
+  ],
+  "created_at_millis": 1797993279423,
+  "creator": "Alexander Terp",
+  "description": "A plugin that publishes a bad overlay gets back `nil, \"invalid\"` and nothing else. The validator has a full sentence for each case, such as \"at.role window.chrome needs window or tab to locate its window\" or \"at.role pane.header needs at.daemon and at.pane\", but the plugin never sees it and the run log does not have it either. Finding each of those two took reading `crates/zeno-core/src/overlay/validate.rs`.\n\nReturn the sentence with the reason, and write it to the plugin log.\n\nWhere: `put_overlay` in `crates/zeno-lua/src/plugin.rs`, and `Rejection` in `crates/zeno-core/src/overlay/validate.rs`. Found on 2026-12-22 while writing the sample for the halo mock.",
+  "id": "a_3MDntBwma",
+  "position": "b4K",
+  "provenance": "agent-approved",
+  "title": "ui.overlay answers only \"invalid\", without saying what is wrong",
+  "type": "bug",
+  "updated_at_millis": 1797993290919,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797993279423}
+  ]
+}
