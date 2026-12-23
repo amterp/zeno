@@ -13,6 +13,12 @@
       "body": "All three spikes have reported, and I checked their figures against the raw data. The branches are local and nothing lands on main.\n\n- **Panes drawn by a plugin work** through the existing bridge, core and Swift shell, in Lua and from a Go program, and come back after a reload, a reopen, a daemon restart and a handoff. With nothing else running, a key costs a Lua pane 0.5 to 1.1 ms more than a bare PTY at the median, against a target of 0.5 ms. A busy plugin holds up one key in twenty by more than 30 ms.\n- **Plugins can run in parallel** without a rewrite. With another plugin stuck, a key took 4.5 s at the median before and 0.12 ms after. Two daemon tests still fail: one assumes a single thread, and one shows that a plugin just turned off can still hear a queued answer.\n- **Files can be dragged out of a terminal pane**, on this Mac and over SSH. Copies need an SSH connection of their own and visible progress.\n\nStill open: a drop on the real Finder, and one follow-up on branch `spike/both`, which runs plugin-drawn panes on the parallel threads and times each step of a key. The spec comes after that.",
       "author": "Alexander Terp",
       "created_at_millis": 1798032733135
+    },
+    {
+      "id": "c_3MUhgxSIP",
+      "body": "Dropping files on the real Finder works: from an SSH pane into a folder and onto the Desktop, with an odd name, a name already taken (it arrives as \\`notes 2.txt\\`), a 1 GiB file with the same checksum, and a quit during a copy, which leaves nothing behind.\n\nFinder shows no progress and no way to cancel during a copy, because it draws progress only on a file that already exists and the spike stages the copy elsewhere. Zeno has to show copies itself.\n\nNot settled: canceling from Finder's own progress circle, and whether macOS asks for permission before a drop on the Desktop when Zeno is started normally.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798033556836
     }
   ],
   "created_at_millis": 1797996362427,
@@ -23,7 +29,7 @@
   "provenance": "approved",
   "title": "Pane types users can build: spikes, then a spec",
   "type": "feature",
-  "updated_at_millis": 1798032733136,
+  "updated_at_millis": 1798033556836,
   "history": [
     {"field":"column","value":"in-progress","at":1797996362427}
   ]
