@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "five-tests-and-the",
+  "alias_explicit": false,
+  "area": [
+    "testing",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MHtkKdIz",
+      "body": "2026-12-22: agent-approved as a defect fix: tests that fail without a fault in the code, and a build check that can refuse a healthy cache. It changes no interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798003037562
+    }
+  ],
+  "created_at_millis": 1798003032346,
+  "creator": "Alexander Terp",
+  "description": "A full gate on the Mac Mini failed while another agent's tests ran beside it: the one-minute load reached 260 on 10 cores. The same code passed the whole gate half an hour later with the machine quiet (2026-12-22).\n\n| Test | How it failed | Load when it failed |\n|---|---|---|\n| `zeno-seam` `older_daemon`: `a_daemon_of_this_version_whose_app_is_gone_is_handed_over_once` | waited 60 s for the daemon to hand over its panes | 260 |\n| `zeno-bridge` `bridge`: `link::a_bridge_cut_off_for_not_reading_attaches_again_once` | \"again-2\" was never drawn | 228 |\n| `zeno-daemon-client` `daemon_client`: `follow::a_changed_callsign_pool_reaches_the_daemon` | waited 60 s for the new callsign | 174 |\n| `zeno-cli` `cli`, whole binary | stopped as hung after 240 s | 95 |\n| `zeno-detect`: `detector::tests::ended_turn::only_an_ended_turn_ends_claudes_working_report` | stopped as hung after 240 s | 95 |\n\nThe first three passed twice when run alone straight after.\n\nThe gate's own tests failed in `tools/prepare-checkout-test.py`: `./dev` gives the build cache 3 seconds to answer, and under this load a temporary directory on the internal disk did not. A person's build would stop the same way, with advice about a locked screen and an external volume that does not apply. The limit came with a_3I4Ne7TXD.\n\n17 more waits passed but used over half their time, most of them \"waiting for zeno-daemon to load its detection manifests\" at 40 to 46 of 60 s.\n\nWorth finding out first: whether the machine was just overcommitted, in which case the fix is running fewer tests at once, or whether loading the manifests is slow enough to be worth fixing.",
+  "id": "a_3MHtbcscg",
+  "position": "b7x",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3I4Ne7TXD"
+  ],
+  "title": "Five tests and the build cache check time out when the machine is overloaded",
+  "type": "bug",
+  "updated_at_millis": 1798003038017,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798003032346}
+  ]
+}
