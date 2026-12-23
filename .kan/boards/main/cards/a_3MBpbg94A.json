@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "make-guide-cards-and",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MBpc9MFJ",
+      "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words. Applying it to guides only is an agent's choice that is easy to change.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988579050
+    }
+  ],
+  "created_at_millis": 1797988578889,
+  "creator": "Alexander Terp",
+  "description": "The tour's card is the main thing to read, but it is among the smallest things on screen: 300 pt wide, with a 12 pt title and body and a 10 pt footer. The owner: \"generally I think the guide and font should be larger\".\n\nWhere the window has room, make guide cards about 380 to 440 pt wide, with body text around 14 to 15 pt, a title clearly larger than the body, and padding and buttons to match. In a small window the card shrinks rather than covering its target.\n\nGive guides a size of their own: a_3Kyj9ECkq asks for tighter spacing on small temporary cards. Build this with a_3KHgoeRio, which a wider card partly solves.\n\nWhere: `Sources/ZenoMac/Overlays/OverlayCard.swift` and the card width in the overlay layout.\n\nRaised from tooling feedback a_3M5CTutSv (2026-12-22).",
+  "id": "a_3MBpbg94A",
+  "position": "Yzc",
+  "provenance": "approved",
+  "related": [
+    "a_3KHgoeRio",
+    "a_3Kyj9ECkq",
+    "a_3MBpcblrj"
+  ],
+  "title": "Make guide cards and their text larger",
+  "type": "enhancement",
+  "updated_at_millis": 1797988618877,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797988578889}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "ui-confirm-a-native",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MBpp6KBk",
+      "body": "2026-12-22 re-triage: ai-proposed, blocked - fails test 3: it adds to the plugin API, and Fencil lua-ui-and-cli-surfaces (owner-decided) lists which UI a plugin may use. Recommendation: approve ui.confirm, and leave button roles until a card needs them.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988587088
+    }
+  ],
+  "created_at_millis": 1797988586927,
+  "creator": "Alexander Terp",
+  "description": "A plugin that restarts services has no good way to show exactly what will run and then ask. `ui.pick` and `ui.input` show only a title. An overlay card has a body, but its buttons cannot be marked as default or destructive, and its handler cannot wait for the answer.\n\nProposed: `ui.confirm{ title, body = { markdown }, confirm = \"Restart 3\", tone = \"warning\", type_to_confirm = \"prod-1\" }`, which waits like `ui.pick` and returns true, or nil when dismissed.\n- Return confirms an ordinary one. With `tone = \"error\"` or `type_to_confirm`, Return alone does not.\n- With `type_to_confirm`, the button stays off until the text matches.\n- Only a person at a window can answer it.\n\nSeparately, a `role` of `primary` or `destructive` on an overlay card's buttons would show which one matters.\n\nWhere: `crates/zeno-lua/src/prompt.rs`, and `Button` in `crates/zeno-core/src/overlay/spec.rs`.\n\nRaised from tooling feedback a_3MBAFCtNG (2026-12-22).",
+  "id": "a_3MBpoeVOJ",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b7q",
+  "provenance": "ai-proposed",
+  "title": "ui.confirm: a native confirmation a plugin can wait on before a risky action",
+  "type": "feature",
+  "updated_at_millis": 1797988587088,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797988586927}
+  ]
+}

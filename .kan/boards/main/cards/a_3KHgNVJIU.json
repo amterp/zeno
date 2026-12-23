@@ -18,6 +18,12 @@
       "body": "Landed on main (36860dcb9). Luminous Halo now animates a painted glow layer and its shadow together over a 1.3s half-breath with solid rim and contrast backing above them; verified by sRGB pixel luminance-delta tests on dark and light themes and full ./dev gate. Check live breathing halo on a pane header.",
       "author": "Alexander Terp",
       "created_at_millis": 1797804662839
+    },
+    {
+      "id": "c_3MBqXAcfV",
+      "body": "2026-12-22 re-triage: with this fix in 0.39.0, the owner says the halo \"still doesn't look nice or work as the mocks were supposed to\". The look itself is now a_3MBpgFM0Q, which starts with mocks for him to choose from. Left in review for his sign-off.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988614404
     }
   ],
   "created_at_millis": 1797706997122,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Luminous Halo breathing animation cancels itself out and looks static",
   "type": "bug",
-  "updated_at_millis": 1797804663761,
+  "updated_at_millis": 1797988614404,
   "history": [
     {"field":"column","value":"next","at":1797706997122},
     {"field":"column","value":"in-progress","at":1797800893182},

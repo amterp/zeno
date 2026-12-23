@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-message-posted",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3MBpVgI2z",
+      "body": "2026-12-22 re-triage: agent-approved - fixes a defect that stops an agent (test 1). Overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988575049
+    }
+  ],
+  "created_at_millis": 1797988574888,
+  "creator": "Alexander Terp",
+  "description": "An Antigravity worker (`bamboo`, Mac Mini, 2026-12-20) posted \"plan ready\" and ended its turn at 416k context. The integrator's approval was posted at about 23:45. The pane then showed `\u003e /compact` and \"Conversation compacted ... 416.0k -\u003e ~43.5k\" at 23:49, then an empty prompt. It sat idle for over an hour: no turn handled the approval, and no wake was sent again. `zeno window` showed it idle, which looked like a worker waiting for its integrator. The status line still read \"76% (414k)\" after the compaction.\n\nExpected: once a compaction ends, a pane with messages its agent has not read is woken for them, and its context figure is refreshed.\n\nNot known: whether the wake was typed and lost in the compaction, or was held and never sent. The daemon log for group `bamboo+bobcat`, posts #49 to #51, should say.\n\nRaised from tooling feedback a_3L9Ix6TdM (2026-12-22).",
+  "id": "a_3MBpVEWZ6",
+  "position": "Zyl",
+  "provenance": "agent-approved",
+  "title": "A message posted around an Antigravity compaction is never handled, and no wake follows",
+  "type": "bug",
+  "updated_at_millis": 1797988615065,
+  "history": [
+    {"field":"column","value":"next","at":1797988574888}
+  ]
+}

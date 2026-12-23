@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "let-an-overlay-point",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3MBpnHGEj",
+      "body": "2026-12-22 re-triage: human-raised, filed as an idea - the owner raised it, and its design is open. It adds to the CLI and the plugin API.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988585954
+    }
+  ],
+  "created_at_millis": 1797988585791,
+  "creator": "Alexander Terp",
+  "description": "The owner's idea: an agent points at something on screen as it explains it, such as the failing line in a build pane, one option in a config file, or a sentence in another agent's reply. `zeno ui overlay` can attach to the window or to a pane's header, so a card can say which pane to look at but not where in it.\n\nTo settle:\n- How to name the text: a search string, as `zeno pane read --find` takes, plus which match when there are several, or a line and column range.\n- Whether the highlight follows the text as it scrolls or reflows, what shows when the text is off screen, and when the highlight ends if the text is overwritten.\n- Which panes it covers: full-screen TUIs that redraw their own rows, canvases, and panes on SSH machines. A daemon reached over SSH can target only its own panes today.\n\nBuilds on the overlay foundations in a_3IfZ58MxN.\n\nRaised from tooling feedback a_3M8cOiUor (2026-12-22).",
+  "id": "a_3MBpmpDMV",
+  "position": "b1D",
+  "provenance": "human-raised",
+  "title": "Let an overlay point at arbitrary text in any pane",
+  "type": "feature",
+  "updated_at_millis": 1797988585954,
+  "history": [
+    {"field":"column","value":"ideas","at":1797988585791}
+  ]
+}

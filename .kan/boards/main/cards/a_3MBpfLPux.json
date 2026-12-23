@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "tour-give-every-step",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3MBpfnoV6",
+      "body": "2026-12-22 re-triage: human-raised, filed as an idea - the owner wondered about it rather than asking for it. Recommendation: build it, before the other tour cards that change what a step sets up.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988581314
+    }
+  ],
+  "created_at_millis": 1797988581152,
+  "creator": "Alexander Terp",
+  "description": "Each tour step inherits whatever the last one left. Skip does not perform the action it skips, and nothing puts back panes the person moved, floated, zoomed or closed. After floating the wrong pane and pressing Skip, the owner said: \"i wonder if each step should have a specific `state` associated with it, and if you go between states, it just loads that exact state so you can't go awry?\"\n\nA step would declare which panes exist, how they are arranged, what is floating, zoomed and focused, and whether the demo agent, helper, canvas and question exist. One function would bring the practice tab to that state on Next, Skip, Back, Replay, Restart and resume. The one-off repairs in later steps, such as a_3KHgFJxSG, could then go.\n\nTo settle:\n- It must touch only panes the tour made, and never close one the person opened or is using.\n- A step completed properly should already match, so nothing visibly jumps.\n- What happens when the person closes a tour pane partway through a step.\n\nTest it by entering every step from every other step, and from layouts messed up on purpose.\n\nRaised from tooling feedback a_3M56K70QQ (2026-12-22).",
+  "id": "a_3MBpfLPux",
+  "position": "b1C",
+  "provenance": "human-raised",
+  "related": [
+    "a_3MBpXxjgc",
+    "a_3MBpYrKjo"
+  ],
+  "title": "Tour: give every step an exact starting state that Next, Skip and Back all load",
+  "type": "enhancement",
+  "updated_at_millis": 1797988612532,
+  "history": [
+    {"field":"column","value":"ideas","at":1797988581152}
+  ]
+}

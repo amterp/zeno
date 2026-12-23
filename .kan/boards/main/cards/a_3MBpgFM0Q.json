@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "luminous-halo-reads",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MBpghIEz",
+      "body": "2026-12-22 re-triage: human-raised, blocked - a new look replaces an answer the owner agreed to (overlay-ring-luminous-halo, owner-nodded), so he picks from mocks. Making the mocks needs no approval.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988581876
+    }
+  ],
+  "created_at_millis": 1797988581713,
+  "creator": "Alexander Terp",
+  "description": "In 0.39.0, with a_3KHgNVJIU's fix in, the owner says the halo \"still doesn't look nice or work as the mocks were supposed to\". This is his second report, so a stronger breath alone is not what he is missing. From a zoomed screenshot of tour step 1:\n- Nothing glows outward. `OverlayHaloLayer` clips a ring inside a pane to its target, so the outer half of the glow is cut off.\n- The inner half is a flat band about 3 pt wide with a hard edge, which looks like a second border.\n- Past the band, the shadow tints the short header almost evenly, so it looks like a selected header.\n- On the focused pane the rim merges with the keyboard-focus ring, which has the same accent.\n\nOn step 4 the halo around the whole title bar crosses the focus ring around a pane: \"the crossing lines between Unknown and Dodo just dont look nice, i'd wanna mock some nicer ways to display this\".\n\nFirst step: mock several alternatives beside the current look, covering a pane header and the title bar with a focused pane under it, and show them to the owner. Build only the one he picks. An agent's rough draft, which he has not reviewed, is at `~/inbox/zeno-halo-mocks/index.html` on the laptop and the devenv.\n\nLikely directions: let the glow fall off softly outside the target, replace the hard-edged glow stroke with a gradient, and keep the rim apart from the focus ring. The first reverses part of Fencil `overlay-ring-luminous-halo`, which keeps a ring's glow inside its row or pane.\n\nRaised from tooling feedback a_3M4xUWzVt (2026-12-22).",
+  "id": "a_3MBpgFM0Q",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Yzg",
+  "provenance": "human-raised",
+  "related": [
+    "a_3KHgNVJIU"
+  ],
+  "title": "Luminous Halo reads as a second border: mock alternatives for the owner to choose from",
+  "type": "enhancement",
+  "updated_at_millis": 1797988620102,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797988581713}
+  ]
+}

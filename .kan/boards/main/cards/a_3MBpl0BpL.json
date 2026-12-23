@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "find-what-typed-a",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MBplS9zY",
+      "body": "2026-12-22 re-triage: agent-approved - looks into and fixes a defect (test 1). Overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988584825
+    }
+  ],
+  "created_at_millis": 1797988584659,
+  "creator": "Alexander Terp",
+  "description": "During tour step 1 in Zeno 0.39.0, a pane at a plain zsh prompt held the stray text `;6u`. It looks like the end of a key sent as `ESC [ \u003ccode\u003e ; 6 u`, where 6 means Ctrl+Shift, which zsh does not understand and partly prints. Which key was pressed is unknown, and nobody has reproduced it.\n\nAt a zsh prompt that has not asked for the kitty keyboard protocol, press Ctrl+Shift chords, bound and unbound, and see which reach the shell in that form. Also try a prompt left behind by a program that turned the protocol on and died: a_2zD8ELrH8 fixed that case for `zeno pane send`, not for the keyboard.\n\nZeno should consume its own chords, and send that form only to a program that asked for it.\n\nRaised from tooling feedback a_3M4xVEd6B (2026-12-22).",
+  "id": "a_3MBpl0BpL",
+  "position": "b7n",
+  "provenance": "agent-approved",
+  "title": "Find what typed a stray `;6u` at a zsh prompt",
+  "type": "bug",
+  "updated_at_millis": 1797988584825,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797988584659}
+  ]
+}

@@ -22,7 +22,7 @@
   "provenance": "agent-approved",
   "title": "A message below the visible part of an open conversation counts as read",
   "type": "bug",
-  "updated_at_millis": 1797915806237,
+  "updated_at_millis": 1797988615725,
   "history": [
     {"field":"column","value":"next","at":1797915805973}
   ]

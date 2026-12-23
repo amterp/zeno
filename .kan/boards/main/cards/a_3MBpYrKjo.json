@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "tour-start-each-demo",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MBpZNBMU",
+      "body": "2026-12-22 re-triage: approved - the owner asked for this flow in his own words, and nothing left to settle needs him. builtin-tour-shape is at level none.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988577335
+    }
+  ],
+  "created_at_millis": 1797988577151,
+  "creator": "Alexander Terp",
+  "description": "Steps 5 to 8 of the tour start their demo as soon as the step opens, so the agent's state changes while the person is still reading. The owner: \"user should have time to read the guide, know what to be ready to look for, and then press the button to trigger the behavior\".\n\nGive each of those steps three moments:\n1. **Read:** the card says what is about to happen and where to look. The agent sits idle.\n2. **Run:** the person presses a primary button named for the action, such as \"Start the agent\". Nothing runs before that.\n3. **Recap:** the card says what they just saw, and the buttons become Continue and Replay.\n\nA card holds at most four buttons, so the primary button changes between moments rather than being added to the row. The agent's pane can still open on entry, so that the button responds at once. Skip works at every moment.\n\nWhere: `enter()` in `plugins/tour/init.lua` and the cards for steps 5 to 8. Fencil `builtin-tour-shape` describes the steps and needs a revision.\n\nRaised from tooling feedback a_3M58DdWne (2026-12-22).",
+  "id": "a_3MBpYrKjo",
+  "position": "YzZ",
+  "provenance": "approved",
+  "title": "Tour: start each demo from a button, after the person has read the card",
+  "type": "enhancement",
+  "updated_at_millis": 1797988617983,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797988577151}
+  ]
+}

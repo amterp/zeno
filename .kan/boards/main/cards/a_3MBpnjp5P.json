@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "ui-pick-choose",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MBpoC0U6",
+      "body": "2026-12-22 re-triage: ai-proposed, blocked - fails test 3: it adds to the plugin API. Recommendation: approve. It extends a prompt that exists, and any plugin that asks for a set of things can use it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988586520
+    }
+  ],
+  "created_at_millis": 1797988586354,
+  "creator": "Alexander Terp",
+  "description": "`ui.pick` takes a title and a list of plain strings, and returns one of them. A plugin that asks which of about 100 services to deploy has to open it once per service. It cannot start with the likely ones selected, say why an option is suggested, or group options.\n\nProposed, with today's form still working:\n- `multiple = true`: Space or Tab toggles, Return accepts, and the handler gets a list. The panel shows how many are selected and keeps them while the filter changes.\n- Options as tables, `{ id, label, detail, section, selected }`, returning the `id`. `detail` is dim text that the filter also matches, `section` groups options under a heading, and `selected` starts one checked.\n\nWhere: `crates/zeno-lua/src/prompt.rs` and `Sources/ZenoMac/PluginPrompts.swift`.\n\nRaised from tooling feedback a_3MBAEs1OZ (2026-12-22).",
+  "id": "a_3MBpnjp5P",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b7p",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3MBpoeVOJ"
+  ],
+  "title": "ui.pick: choose several options, start with some selected, and describe each one",
+  "type": "enhancement",
+  "updated_at_millis": 1797988614197,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797988586354}
+  ]
+}

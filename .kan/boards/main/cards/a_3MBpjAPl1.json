@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "dropping-a-dragged",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MBpjcDVu",
+      "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words, and nothing left to settle needs him. Dragging a whole tab out is an agent's suggestion and is not part of this card.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988583689
+    }
+  ],
+  "created_at_millis": 1797988583527,
+  "creator": "Alexander Terp",
+  "description": "Releasing a dragged pane over the desktop or another app does nothing today, as `docs/configuration.md` says. The owner: \"i should be able to drag a pane out into nothing i.e. onto a non-zeno window and it should create a zeno window with [that] pane\".\n\nThe new window opens at the pointer and holds that pane, with its process still running. A pane on an SSH machine stays on its machine.\n\n- The drag preview shows that letting go here makes a new window.\n- Escape still cancels. AppKit ends both a cancel and a drop on nothing with an empty operation, so tell the two apart.\n- A drop on a divider or empty space inside a Zeno window still does nothing.\n- A drag that starts from an agent list row works the same way.\n- Dragging out a window's only pane should not leave an empty window behind (a_3EAu0x4YE).\n\nWhere: `draggingSession(_:endedAt:operation:)` in `Sources/ZenoMac/PaneHeader.swift`. Follows a_3E1uj7pon, which built dragging between windows.\n\nRaised from tooling feedback a_3M5ctxOGe (2026-12-22).",
+  "id": "a_3MBpjAPl1",
+  "position": "Yzf",
+  "provenance": "approved",
+  "related": [
+    "a_3EAu0x4YE"
+  ],
+  "title": "Dropping a dragged pane outside every Zeno window opens it in a new window",
+  "type": "feature",
+  "updated_at_millis": 1797988625881,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797988583527}
+  ]
+}

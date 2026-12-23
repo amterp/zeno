@@ -10,11 +10,11 @@
   "creator": "Alexander Terp",
   "description": "Type a reply in a conversation pane and press Escape. The conversation closes without a word about the draft, and opening the same conversation again shows an empty message box.\n\nTo see it: `zeno msg post --as weather --to @human 'Waiting'`, press cmd+shift+a, type a sentence, press Escape, then `zeno msg open --group @human+weather`. Four of four in a headless Zeno on 2026-12-21.\n\nThe draft belongs to the pane rather than to the conversation. It still exists with the closed pane: `zeno pane reopen` brings back the most recently closed conversation with its draft, within `reopen_closed_minutes`. Nothing on screen says so, and once another conversation has been opened and closed, that one comes back first.\n\nDone when a conversation opened again shows the draft it was left with, however it was closed.",
   "id": "a_3LiJINS45",
-  "position": "b4C",
+  "position": "YzX",
   "provenance": "agent-approved",
   "title": "Escape from a conversation loses a reply that was not sent",
   "type": "bug",
-  "updated_at_millis": 1797918221731,
+  "updated_at_millis": 1797988617387,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797918221731}
   ]

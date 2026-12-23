@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "the-agent-list-s-progress",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MBphoY8R",
+      "body": "2026-12-22 re-triage: human-raised, blocked - fails test 2: it changes progress-bar-bottom-edge, which the owner agreed to. Question for the owner: may the bar leave the bottom edge? Recommendation: yes, drawn beside the row's text so that rows keep their height, with mocks first.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988582562
+    }
+  ],
+  "created_at_millis": 1797988582396,
+  "creator": "Alexander Terp",
+  "description": "On a selected row the progress bar lies on the row's bottom border in the same accent color, so the filled part looks like a thicker piece of border. The bar is 3 pt tall in 5 pt of bottom padding, which leaves about 2 pt under the text. The owner: \"this progress bar just doesnt look that great, there's no enough spacing and it's overlapping\".\n\nFencil `progress-bar-bottom-edge` puts the bar there: flush with the card's bottom edge, taking no height from the row. The owner chose it from drawings on 2026-12-17, before using it.\n\nGive the bar space of its own: inset from the sides and the border, with rounded ends and clear space above and below. That needs either a taller row while progress shows, which moves the rows below it, or a place on an existing line, such as beside the count. Draw both on a selected row, an unselected row and a colored tab.\n\nWhere: `layoutProgress(in:)`, `progressHeight` and `entryPadding` in `Sources/ZenoMac/SidebarRow.swift`.\n\nRaised from tooling feedback a_3M5b3W5zm (2026-12-22).",
+  "id": "a_3MBph9Rlx",
+  "labels": [
+    "blocked"
+  ],
+  "position": "Yzh",
+  "provenance": "human-raised",
+  "title": "The agent list's progress bar covers the row's border and crowds its text",
+  "type": "enhancement",
+  "updated_at_millis": 1797988620447,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797988582396}
+  ]
+}

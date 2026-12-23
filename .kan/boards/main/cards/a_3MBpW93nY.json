@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "cmd-hover-shows-no",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3MBpWaAUd",
+      "body": "2026-12-22 re-triage: agent-approved - fixes a defect (test 1); the code is still as described at 863af2b68. Overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988575609
+    }
+  ],
+  "created_at_millis": 1797988575448,
+  "creator": "Alexander Terp",
+  "description": "A plugin's `zeno.link_rule` with `preview.overlay` shows its card on Cmd-hover in a plain pane, but shows nothing in a pane whose program captures the mouse, as most agent TUIs do. Cmd-click still runs the rule's action.\n\n`SurfaceView.refreshCapturedLink(at:modifiers:)` handles a custom link by calling only `Core.linkPreview`, which returns nil for a rule that has just an overlay. The path for panes without capture (`surface.onCustomLinkHover`) calls `hoverCard(match)` first. The captured path also never calls `linkMatches.pointerLeft()` when the pointer leaves the match or Command is released.\n\nCheck a pinned card (`linkMatchClicked`) in a captured pane too.\n\nRaised from tooling feedback a_3Lxv0WNpp (2026-12-22).",
+  "id": "a_3MBpW93nY",
+  "position": "Zzl",
+  "provenance": "agent-approved",
+  "title": "Cmd-hover shows no link card in a pane whose program captures the mouse",
+  "type": "bug",
+  "updated_at_millis": 1797988616271,
+  "history": [
+    {"field":"column","value":"next","at":1797988575448}
+  ]
+}

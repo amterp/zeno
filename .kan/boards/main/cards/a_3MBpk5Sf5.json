@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "draw-inline-code-in",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MBpkXMMN",
+      "body": "2026-12-22 re-triage: approved - the owner asked for a different look in his own words, and the exact style is easy to change at review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797988584257
+    }
+  ],
+  "created_at_millis": 1797988584095,
+  "creator": "Alexander Terp",
+  "description": "Inline code in an overlay card is a plain rectangle of accent color with square corners and no side padding, so the first and last letters touch its edges. It is taller than the text and looks like selected text. The owner says it \"doesn't look super nice\" and should look a bit different. Message banners use the same styling.\n\nDraw a chip: corners of about 3 to 4 pt, 3 to 4 pt of side padding, a height that hugs the text, and perhaps a quieter fill or a hairline border. A background-color attribute cannot round or pad, so this probably needs custom drawing. Include a picture of two or three variants when the card goes to review.\n\nWhere: the code span runs in `Sources/ZenoMac/Banners.swift`, and `codeSpan` in `Sources/ZenoMac/PaneLook.swift`.\n\nRaised from tooling feedback a_3M4xUvjFm (2026-12-22).",
+  "id": "a_3MBpk5Sf5",
+  "position": "b7m",
+  "provenance": "approved",
+  "title": "Draw inline code in cards and banners as a rounded chip with padding",
+  "type": "enhancement",
+  "updated_at_millis": 1797988584257,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797988584095}
+  ]
+}
