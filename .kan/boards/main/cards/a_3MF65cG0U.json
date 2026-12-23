@@ -7,6 +7,14 @@
     "backend"
   ],
   "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3MUMGPb1f",
+      "body": "All three spikes have reported, and I checked their figures against the raw data. The branches are local and nothing lands on main.\n\n- **Panes drawn by a plugin work** through the existing bridge, core and Swift shell, in Lua and from a Go program, and come back after a reload, a reopen, a daemon restart and a handoff. With nothing else running, a key costs a Lua pane 0.5 to 1.1 ms more than a bare PTY at the median, against a target of 0.5 ms. A busy plugin holds up one key in twenty by more than 30 ms.\n- **Plugins can run in parallel** without a rewrite. With another plugin stuck, a key took 4.5 s at the median before and 0.12 ms after. Two daemon tests still fail: one assumes a single thread, and one shows that a plugin just turned off can still hear a queued answer.\n- **Files can be dragged out of a terminal pane**, on this Mac and over SSH. Copies need an SSH connection of their own and visible progress.\n\nStill open: a drop on the real Finder, and one follow-up on branch `spike/both`, which runs plugin-drawn panes on the parallel threads and times each step of a key. The spec comes after that.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798032733135
+    }
+  ],
   "created_at_millis": 1797996362427,
   "creator": "Alexander Terp",
   "description": "Zeno has three hard-coded kinds of pane: terminal, canvas and conversation. The owner wants the primitives beneath them, so that users can build pane types of their own and Zeno's own plugins use the same layer. A file browser is the first example.\n\n**Direction agreed with the owner, 2026-12-22**\n- A pane type declares its state, methods, events, keys, and what can be dragged out of or into it, so an agent in another pane can query and drive it.\n- A type is drawn in the terminal grid through libghostty, or in a canvas, which covers all HTML and JavaScript.\n- Lua by default. A separate headless program in any language can power a pane by trading the same messages. No third-party code is loaded into the app.\n- It works across machines by default: logic runs on the pane's machine, and a file passed between panes carries its machine.\n- Plugins stop sharing one thread.\n- A plugin defines a view, and where it shows is a separate choice. Panes come first. A window's edge, for horizontal tabs and perhaps the sidebar, comes later.\n\n**Spikes, to learn and not to land**\n1. `spike/pane-grid`: a file browser and viewer drawn by a plugin in the grid, in Lua and from a Go program.\n2. `spike/file-drag`: files dragged from the grid to Finder and other panes, including from an SSH machine.\n3. `spike/plugin-threads`: each plugin state with its own queue on a pool of threads.\n\n**Done when** the spikes have reported and a spec for views, pane types, threading and separate programs, built on what they found, is in front of the owner. Docking at a window's edge, with horizontal tabs as the test, follows the spec.\n\nThe spec would reverse part of `lua-ui-and-cli-surfaces` (no UI layout language for plugins) and replace `lua-state-per-plugin`.",
@@ -15,7 +23,7 @@
   "provenance": "approved",
   "title": "Pane types users can build: spikes, then a spec",
   "type": "feature",
-  "updated_at_millis": 1797996362427,
+  "updated_at_millis": 1798032733136,
   "history": [
     {"field":"column","value":"in-progress","at":1797996362427}
   ]
