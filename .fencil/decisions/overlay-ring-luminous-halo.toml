@@ -18,3 +18,27 @@ why = "The dashed ring it replaces read as thin and noisy over dense terminal te
   date = 2026-12-17
   quote = "I really like how that luminous halo looks... I do think it's nice that we offer these semantic intents at a slightly higher level, and then that also means that themes can kind of influence what that looks like in practice. So, yeah, I think what you said here makes sense."
   note = "Shown an emphasis style study of candidate ring styles for overlay cards, Luminous Halo among them, with the recommendation to keep emphasis a semantic intent the theme styles rather than adding style knobs to the plugin API."
+
+[[revisions]]
+id = "3xxhin41"
+base = "pv81een9"
+date = 2026-12-23
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "As a glint: one light that travels clockwise around the target at a steady speed, over a faint rim and a soft glow in the theme's accent. The light runs from the theme's magenta through its accent to its cyan, ending in a bright tip, so a theme changes its colors and there is no setting for them. With Reduce Motion there is no light: the rim and glow are drawn as a Luminous Halo held still. With Increase Contrast the rim is 2.5pt over a wider stroke in the background color. The rim and glow sit just outside the target, inside the window, and nothing is drawn over the target. Plugins keep asking for `emphasis = \"ring\"`, `\"spotlight\"` or `\"none\"`, and the window decides how each looks from the theme, with no new API or setting."
+why = "The breathing halo r1 chose read as a second border once built: a ring inside a pane was clipped to its target, which cut off the outer half of the glow. Drawing it outside leaves the target's own content clear. The owner compared looks drawn by the app itself, with one to six lights, and picked a single light. A steady speed was his correction to an earlier mock whose light sped up along the sides of a wide target. Keeping emphasis a semantic intent lets themes shape what it looks like without plugins changing."
+change = "One light traveling around the target replaces the breathing halo, which stays as the Reduce Motion version. The rim and glow move outside the target, where r1 kept them inside a row or pane."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "glint, more color with a single light ... I think is the best. ... This is now going to be the default way that you highlight things."
+  note = "Picking from six looks in a live window: the shipped halo, a traveling light in three color sets with one to six lights, and the Luminous Halo breathing or still."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "Potentially traveling light glint I could imagine maybe being the defaults and then maybe the reduced motion version is like luminous halo. ... ideally maybe this should be kind of decided by the theme"
+  note = "Asked for this direction after seeing the original emphasis study, before the live looks were built."
