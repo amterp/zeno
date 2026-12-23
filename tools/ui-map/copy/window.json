@@ -1,0 +1,170 @@
+[
+  {
+    "id": "window.empty.connecting",
+    "group": "Opening a window",
+    "kind": "title",
+    "text": "Connecting to {machines}.",
+    "when": "The window has no panes yet because Zeno is still connecting to one or more machines.",
+    "source": "Sources/ZenoMac/EmptyWindow.swift:38"
+  },
+  {
+    "id": "window.empty.no-panes",
+    "group": "Opening a window",
+    "kind": "title",
+    "text": "No panes open.",
+    "when": "Every pane in the window has closed, or none has been opened.",
+    "source": "Sources/ZenoMac/EmptyWindow.swift:52"
+  },
+  {
+    "id": "window.empty.press-chord",
+    "group": "Opening a window",
+    "kind": "hint",
+    "text": "Press {chord} to open one.",
+    "when": "The window has no panes and New Tab has a shortcut.",
+    "source": "Sources/ZenoMac/EmptyWindow.swift:49"
+  },
+  {
+    "id": "window.empty.menu-hint",
+    "group": "Opening a window",
+    "kind": "hint",
+    "text": "Open one from {menu_item}, in the {menu_name} menu.",
+    "when": "The window has no panes and New Tab has no shortcut in your config.",
+    "source": "Sources/ZenoMac/EmptyWindow.swift:47"
+  },
+  {
+    "id": "window.title.plain",
+    "group": "Window title",
+    "kind": "title",
+    "text": "zeno",
+    "when": "The window is showing a pane and nothing is wrong. The title appears in the Window menu and is read by VoiceOver.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:162"
+  },
+  {
+    "id": "window.title.no-panes",
+    "group": "Window title",
+    "kind": "title",
+    "text": "zeno - no panes",
+    "when": "The window has no pane with the keyboard.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:162"
+  },
+  {
+    "id": "window.title.problem",
+    "group": "Window title",
+    "kind": "title",
+    "text": "zeno - {problem}",
+    "when": "The window could not show what it was asked to show.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:161"
+  },
+  {
+    "id": "window.title.renderer-check",
+    "group": "Window title",
+    "kind": "title",
+    "text": "zeno (renderer check - keyboard not connected)",
+    "when": "Zeno was started as a renderer check, with no session behind it.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:160"
+  },
+  {
+    "id": "window.title.one-problem",
+    "group": "Window title",
+    "kind": "title",
+    "text": " · 1 problem",
+    "when": "The sidebar is closed and one problem is outstanding. Added to the end of the window title.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:170"
+  },
+  {
+    "id": "window.title.problems",
+    "group": "Window title",
+    "kind": "title",
+    "text": " · {count} problems",
+    "when": "The sidebar is closed and several problems are outstanding. Added to the end of the window title.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:171"
+  },
+  {
+    "id": "window.title.stale",
+    "group": "Window title",
+    "kind": "title",
+    "text": "stale {machine}",
+    "when": "A machine has stopped answering. Added to the end of the window title and shown in Window status.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:181"
+  },
+  {
+    "id": "window.title.stale-detail",
+    "group": "Window title",
+    "kind": "title",
+    "text": "stale {machine} ({detail})",
+    "when": "A machine has stopped answering and Zeno knows why. Added to the end of the window title and shown in Window status.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:181"
+  },
+  {
+    "id": "window.title.other-health",
+    "group": "Window title",
+    "kind": "title",
+    "text": "{health} {machine}",
+    "when": "A machine is still connecting, or was never reached. The state is the word connecting or disconnected.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:183"
+  },
+  {
+    "id": "window.status.icon",
+    "group": "Window status",
+    "kind": "tooltip",
+    "text": "Window status",
+    "when": "Names the warning triangle in the title bar for VoiceOver. Hovering the triangle shows the status text itself.",
+    "source": "Sources/ZenoMac/WindowLook.swift:55"
+  },
+  {
+    "id": "window.status.heading",
+    "group": "Window status",
+    "kind": "title",
+    "text": "Window status",
+    "when": "You click the warning triangle in the title bar.",
+    "source": "Sources/ZenoMac/WindowLook.swift:85"
+  },
+  {
+    "id": "window.status.renderer-check",
+    "group": "Window status",
+    "kind": "body",
+    "text": "Renderer check. Keyboard input is disconnected.",
+    "when": "The window was opened as a renderer check, which no pane's input reaches.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1151"
+  },
+  {
+    "id": "window.quick-terminal.title",
+    "group": "Quick terminal",
+    "kind": "title",
+    "text": "Quick Terminal",
+    "when": "The quick terminal panel is open. Its title is read by VoiceOver.",
+    "source": "Sources/ZenoMac/QuickTerminalPanel.swift:84"
+  },
+  {
+    "id": "window.quick-terminal.row",
+    "group": "Quick terminal",
+    "kind": "label",
+    "text": "Quick Terminal",
+    "when": "The quick terminal has a row in the agent list.",
+    "source": "crates/zeno-core/src/roster.rs:908"
+  },
+  {
+    "id": "window.quick-terminal.no-daemon",
+    "group": "Quick terminal",
+    "kind": "error",
+    "text": "The workstation daemon is not attached. The quick terminal needs a local daemon.",
+    "when": "You toggle the quick terminal and Zeno has no daemon on this Mac.",
+    "source": "crates/zeno-seam/src/session/quick_terminal.rs:71"
+  },
+  {
+    "id": "window.quick-terminal.not-attached",
+    "group": "Quick terminal",
+    "kind": "error",
+    "text": "The workstation daemon is not attached.",
+    "when": "You toggle the quick terminal while this Mac's daemon is disconnected.",
+    "source": "crates/zeno-seam/src/session/quick_terminal.rs:76"
+  },
+  {
+    "id": "window.quick-terminal.no-pane",
+    "group": "Quick terminal",
+    "kind": "error",
+    "text": "The daemon opened the quick terminal, but its pane did not arrive.",
+    "when": "The quick terminal was opened but its pane never reached the window.",
+    "source": "crates/zeno-seam/src/session/quick_terminal.rs:90"
+  }
+]

@@ -1,0 +1,1682 @@
+[
+  {
+    "id": "dialogs.shared.cancel",
+    "group": "Buttons shared by dialogs",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "Any question that asks you to confirm.",
+    "source": "Sources/ZenoMac/ConfirmSheet.swift:50"
+  },
+  {
+    "id": "dialogs.shared.ok",
+    "group": "Buttons shared by dialogs",
+    "kind": "button",
+    "text": "OK",
+    "when": "Any sheet that only tells you something.",
+    "source": "Sources/ZenoMac/ConfirmSheet.swift:57"
+  },
+  {
+    "id": "dialogs.shared.ok-paste",
+    "group": "Buttons shared by dialogs",
+    "kind": "button",
+    "text": "OK",
+    "when": "A sheet tells you a paste, a drop or a link failed.",
+    "source": "Sources/ZenoMac/ClipboardImage.swift:63"
+  },
+  {
+    "id": "dialogs.close-pane.title",
+    "group": "Closing a pane",
+    "kind": "title",
+    "text": "Close {pane}?",
+    "when": "You press cmd+w on a pane whose agent is working.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:26"
+  },
+  {
+    "id": "dialogs.close-pane.body",
+    "group": "Closing a pane",
+    "kind": "body",
+    "text": "Closing this pane ends the agent and interrupts its work. {recovery}",
+    "when": "You press cmd+w on a pane whose agent is working. One of the next two lines ends it.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:27"
+  },
+  {
+    "id": "dialogs.close-pane.resumes",
+    "group": "Closing a pane",
+    "kind": "body",
+    "text": "Reopen Closed Pane can resume the session.",
+    "when": "The agent's session can be resumed.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:24"
+  },
+  {
+    "id": "dialogs.close-pane.shell",
+    "group": "Closing a pane",
+    "kind": "body",
+    "text": "Reopen Closed Pane can bring back the pane as a shell.",
+    "when": "The agent's session cannot be resumed.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:23"
+  },
+  {
+    "id": "dialogs.close-pane.confirm",
+    "group": "Closing a pane",
+    "kind": "button",
+    "text": "Close Pane",
+    "when": "You press cmd+w on a pane whose agent is working.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:28"
+  },
+  {
+    "id": "dialogs.close-tab.title",
+    "group": "Closing a tab",
+    "kind": "title",
+    "text": "Close {tab}?",
+    "when": "You close a tab holding working agents.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:42"
+  },
+  {
+    "id": "dialogs.close-tab.body-one",
+    "group": "Closing a tab",
+    "kind": "body",
+    "text": "Closes its pane and ends the agent running in {within}, interrupting whatever it is doing.",
+    "when": "You close a tab with one pane, whose agent is working.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:43"
+  },
+  {
+    "id": "dialogs.close-tab.body-one-agent",
+    "group": "Closing a tab",
+    "kind": "body",
+    "text": "Closes its {pane_count} panes and ends the agent running in {within}, interrupting whatever it is doing.",
+    "when": "You close a tab with several panes, one of them a working agent.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:43"
+  },
+  {
+    "id": "dialogs.close-tab.body",
+    "group": "Closing a tab",
+    "kind": "body",
+    "text": "Closes its {pane_count} panes and ends the {agent_count} agents running in {within}, interrupting whatever they are doing.",
+    "when": "You close a tab with several working agents.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:43"
+  },
+  {
+    "id": "dialogs.close-tab.confirm",
+    "group": "Closing a tab",
+    "kind": "button",
+    "text": "Close Tab",
+    "when": "You close a tab holding working agents.",
+    "source": "Sources/ZenoMac/CloseQuestion.swift:45"
+  },
+  {
+    "id": "dialogs.restart.title",
+    "group": "Restarting an agent",
+    "kind": "title",
+    "text": "Restart the agent in {pane}?",
+    "when": "You choose Restart Agent. The command that resumes the session is shown below the text.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2411"
+  },
+  {
+    "id": "dialogs.restart.body",
+    "group": "Restarting an agent",
+    "kind": "body",
+    "text": "Ends the agent, interrupting whatever it is doing, and resumes its session in the same pane with the command below. Anything typed while the agent was not reading is discarded.",
+    "when": "You choose Restart Agent.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2412"
+  },
+  {
+    "id": "dialogs.restart.confirm",
+    "group": "Restarting an agent",
+    "kind": "button",
+    "text": "Restart Agent",
+    "when": "You choose Restart Agent.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2415"
+  },
+  {
+    "id": "dialogs.restart.no-session",
+    "group": "Restarting an agent",
+    "kind": "error",
+    "text": "Zeno knows no session to resume for that pane's agent: it has reported none, or its harness has no way to resume one (`zeno docs harnesses`).",
+    "when": "You choose Restart Agent and Zeno does not know which session to resume.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2392"
+  },
+  {
+    "id": "dialogs.rename.pane",
+    "group": "Renaming",
+    "kind": "title",
+    "text": "Name this pane",
+    "when": "You choose Rename Pane.",
+    "source": "Sources/ZenoMac/RenameSheet.swift:34"
+  },
+  {
+    "id": "dialogs.rename.tab",
+    "group": "Renaming",
+    "kind": "title",
+    "text": "Name this tab",
+    "when": "You choose Rename Tab.",
+    "source": "Sources/ZenoMac/RenameSheet.swift:34"
+  },
+  {
+    "id": "dialogs.rename.placeholder",
+    "group": "Renaming",
+    "kind": "placeholder",
+    "text": "Leave empty to remove the name",
+    "when": "The rename field is empty.",
+    "source": "Sources/ZenoMac/RenameSheet.swift:44"
+  },
+  {
+    "id": "dialogs.rename.cancel",
+    "group": "Renaming",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "You rename a pane or tab.",
+    "source": "Sources/ZenoMac/RenameSheet.swift:46"
+  },
+  {
+    "id": "dialogs.rename.confirm",
+    "group": "Renaming",
+    "kind": "button",
+    "text": "Name",
+    "when": "You rename a pane or tab.",
+    "source": "Sources/ZenoMac/RenameSheet.swift:51"
+  },
+  {
+    "id": "dialogs.color.pane",
+    "group": "Custom color",
+    "kind": "title",
+    "text": "Pane Color: {pane}",
+    "when": "You choose Custom Color for a pane. This is the color picker's title.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2245"
+  },
+  {
+    "id": "dialogs.color.tab",
+    "group": "Custom color",
+    "kind": "title",
+    "text": "Tab Color: {tab}",
+    "when": "You choose Custom Color for a tab. This is the color picker's title.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2274"
+  },
+  {
+    "id": "dialogs.color.cancel",
+    "group": "Custom color",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "The color picker is open.",
+    "source": "Sources/ZenoMac/CustomColorPanel.swift:46"
+  },
+  {
+    "id": "dialogs.color.apply",
+    "group": "Custom color",
+    "kind": "button",
+    "text": "Apply",
+    "when": "The color picker is open.",
+    "source": "Sources/ZenoMac/CustomColorPanel.swift:49"
+  },
+  {
+    "id": "dialogs.color.not-rgb",
+    "group": "Custom color",
+    "kind": "title",
+    "text": "Choose an RGB color",
+    "when": "You apply a color that is not made of red, green and blue.",
+    "source": "Sources/ZenoMac/CustomColorPanel.swift:66"
+  },
+  {
+    "id": "dialogs.color.not-rgb-body",
+    "group": "Custom color",
+    "kind": "body",
+    "text": "Zeno couldn’t convert this color to sRGB.",
+    "when": "You apply a color that is not made of red, green and blue.",
+    "source": "Sources/ZenoMac/CustomColorPanel.swift:67"
+  },
+  {
+    "id": "dialogs.paste.title",
+    "group": "Pasting text with line breaks",
+    "kind": "title",
+    "text": "Paste text that may run commands?",
+    "when": "You paste text with a line break into a program that may run each line.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:226"
+  },
+  {
+    "id": "dialogs.paste.body",
+    "group": "Pasting text with line breaks",
+    "kind": "body",
+    "text": "It has a line break, and the program in this pane did not ask for pasted text to be marked as a paste, so each line may run as a command as it arrives.",
+    "when": "You paste text with a line break into a program that may run each line. The text is shown below.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:227"
+  },
+  {
+    "id": "dialogs.paste.confirm",
+    "group": "Pasting text with line breaks",
+    "kind": "button",
+    "text": "Paste",
+    "when": "You paste text with a line break into a program that may run each line.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:229"
+  },
+  {
+    "id": "dialogs.paste.quick-title",
+    "group": "Pasting text with line breaks",
+    "kind": "title",
+    "text": "Paste text that may run commands?",
+    "when": "You do the same in the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:24"
+  },
+  {
+    "id": "dialogs.paste.quick-body",
+    "group": "Pasting text with line breaks",
+    "kind": "body",
+    "text": "It has a line break, and the program in this pane did not ask for pasted text to be marked as a paste, so each line may run as a command as it arrives.",
+    "when": "You do the same in the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:25"
+  },
+  {
+    "id": "dialogs.paste.quick-confirm",
+    "group": "Pasting text with line breaks",
+    "kind": "button",
+    "text": "Paste",
+    "when": "You do the same in the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:27"
+  },
+  {
+    "id": "dialogs.link.title",
+    "group": "Opening a link",
+    "kind": "title",
+    "text": "Open this link?",
+    "when": "You click a link whose real address is not shown, or that opens an app other than the browser. The address is shown below the text.",
+    "source": "Sources/ZenoMac/LinkPolicy.swift:275"
+  },
+  {
+    "id": "dialogs.link.from-pane",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "A program in this pane linked some text to this address, which the screen does not show.",
+    "when": "The link was printed by a program in a pane.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:986"
+  },
+  {
+    "id": "dialogs.link.from-message",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "A message in {group} linked some text to this address, which the message does not show.",
+    "when": "The link is in a message.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1014"
+  },
+  {
+    "id": "dialogs.link.from-card",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "A card linked some text to this address, which the card does not show.",
+    "when": "The link is on a card a plugin drew.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2851"
+  },
+  {
+    "id": "dialogs.link.from-quick",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "A program in this pane linked some text to this address, which the screen does not show.",
+    "when": "The link was printed in the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:174"
+  },
+  {
+    "id": "dialogs.link.opens-in",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "{where_it_came_from} It opens in {app}.",
+    "when": "Follows one of the lines above.",
+    "source": "Sources/ZenoMac/LinkPolicy.swift:276"
+  },
+  {
+    "id": "dialogs.link.unknown-app",
+    "group": "Opening a link",
+    "kind": "body",
+    "text": "whichever app handles it",
+    "when": "Stands for the app's name in the line above when macOS names none.",
+    "source": "Sources/ZenoMac/LinkPolicy.swift:273"
+  },
+  {
+    "id": "dialogs.link.confirm",
+    "group": "Opening a link",
+    "kind": "button",
+    "text": "Open Link",
+    "when": "You click a link that Zeno asks about.",
+    "source": "Sources/ZenoMac/LinkPolicy.swift:277"
+  },
+  {
+    "id": "dialogs.website-data.title",
+    "group": "Clearing website data",
+    "kind": "title",
+    "text": "Clear website data?",
+    "when": "You choose Clear Website Data on a web page canvas.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1376"
+  },
+  {
+    "id": "dialogs.website-data.body",
+    "group": "Clearing website data",
+    "kind": "body",
+    "text": "Removes the cookies, storage and caches of every URL canvas, in every window, which signs you out of the sites they show.",
+    "when": "You choose Clear Website Data on a web page canvas.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1377"
+  },
+  {
+    "id": "dialogs.website-data.confirm",
+    "group": "Clearing website data",
+    "kind": "button",
+    "text": "Clear Website Data",
+    "when": "You choose Clear Website Data on a web page canvas.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1379"
+  },
+  {
+    "id": "dialogs.delete-group.title",
+    "group": "Deleting a group",
+    "kind": "title",
+    "text": "Delete {group}?",
+    "when": "You choose Delete Group.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2370"
+  },
+  {
+    "id": "dialogs.delete-group.body",
+    "group": "Deleting a group",
+    "kind": "body",
+    "text": "Deletes the group and its log for every member, unread messages included, on the machine that keeps it, and lets each member go. To stop seeing it yourself, Leave Group instead.",
+    "when": "You choose Delete Group.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2371"
+  },
+  {
+    "id": "dialogs.delete-group.confirm",
+    "group": "Deleting a group",
+    "kind": "button",
+    "text": "Delete Group",
+    "when": "You choose Delete Group.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2374"
+  },
+  {
+    "id": "dialogs.quit.title-none",
+    "group": "Quitting and closing sessions",
+    "kind": "title",
+    "text": "Quit and close sessions?",
+    "when": "You choose Quit zeno and Close Sessions with no pane open.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:20"
+  },
+  {
+    "id": "dialogs.quit.title-one",
+    "group": "Quitting and closing sessions",
+    "kind": "title",
+    "text": "Quit and close 1 pane?",
+    "when": "You choose Quit zeno and Close Sessions with one pane open.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:21"
+  },
+  {
+    "id": "dialogs.quit.title",
+    "group": "Quitting and closing sessions",
+    "kind": "title",
+    "text": "Quit and close {count} panes?",
+    "when": "You choose Quit zeno and Close Sessions with several panes open.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:22"
+  },
+  {
+    "id": "dialogs.quit.machine",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "{daemon} on {host}: {panes}",
+    "when": "You choose Quit zeno and Close Sessions. There is one line for each machine.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:48"
+  },
+  {
+    "id": "dialogs.quit.this-machine",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "this machine",
+    "when": "Stands for the host in the line above, for this Mac.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:41"
+  },
+  {
+    "id": "dialogs.quit.no-panes",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "no panes",
+    "when": "Stands for the panes in the line above, when the machine holds none.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:44"
+  },
+  {
+    "id": "dialogs.quit.one-pane",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "1 pane",
+    "when": "Stands for the panes in the line above, when the machine holds one.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:45"
+  },
+  {
+    "id": "dialogs.quit.panes",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "{count} panes",
+    "when": "Stands for the panes in the line above, when the machine holds several.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:46"
+  },
+  {
+    "id": "dialogs.quit.directories",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": " in {directories}",
+    "when": "Added to the machine's line. Names the folders its panes are in.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:50"
+  },
+  {
+    "id": "dialogs.quit.already-running",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": ". This session was already running when the window opened, so it may hold work that started somewhere else.",
+    "when": "Added to the machine's line when Zeno did not start its daemon.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:55"
+  },
+  {
+    "id": "dialogs.quit.body",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "Every pane's process is asked to stop and given a moment to finish - it is a hangup rather than a kill, and a harness that handles one gets to act on it. Anything mid-task does not finish. Quitting normally leaves all of this running.",
+    "when": "You choose Quit zeno and Close Sessions. Follows the machines.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:34"
+  },
+  {
+    "id": "dialogs.quit.nothing",
+    "group": "Quitting and closing sessions",
+    "kind": "body",
+    "text": "This window is attached to no machines, so nothing would be ended. Quitting normally does the same thing.",
+    "when": "You choose Quit zeno and Close Sessions while no machine is attached.",
+    "source": "Sources/ZenoMac/QuitSummary.swift:29"
+  },
+  {
+    "id": "dialogs.quit.confirm",
+    "group": "Quitting and closing sessions",
+    "kind": "button",
+    "text": "Quit and Close Sessions",
+    "when": "You choose Quit zeno and Close Sessions.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2647"
+  },
+  {
+    "id": "dialogs.upgrade.tab",
+    "group": "Upgrading",
+    "kind": "label",
+    "text": "⬆️ Upgrade Zeno",
+    "when": "You choose Upgrade zeno. The upgrade runs in a new tab with this name.",
+    "source": "crates/zeno-seam/src/handler.rs:3142"
+  },
+  {
+    "id": "dialogs.upgrade.title",
+    "group": "Upgrading",
+    "kind": "title",
+    "text": "zeno can’t upgrade itself here",
+    "when": "You choose Upgrade zeno and this copy cannot be upgraded.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2663"
+  },
+  {
+    "id": "dialogs.upgrade.headless",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: this one is headless. Upgrade from one with windows.",
+    "when": "You upgrade a Zeno that runs with no windows.",
+    "source": "Sources/ZenoMac/Upgrading.swift:21"
+  },
+  {
+    "id": "dialogs.upgrade.unknown-place",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: this one runs from an unknown place, which is not an app bundle. A build from a checkout is upgraded by pulling and building it again.",
+    "when": "You choose Upgrade zeno and it cannot tell where it runs from.",
+    "source": "Sources/ZenoMac/Upgrading.swift:25"
+  },
+  {
+    "id": "dialogs.upgrade.not-bundle",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: this one runs from {running}, which is not an app bundle. A build from a checkout is upgraded by pulling and building it again.",
+    "when": "You choose Upgrade zeno in a copy built from a checkout.",
+    "source": "Sources/ZenoMac/Upgrading.swift:31"
+  },
+  {
+    "id": "dialogs.upgrade.other-place",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: this one runs from {running}, not {installed_app}, so the release installer would not upgrade it in place. Upgrade from {installed_app}, or rebuild a checkout.",
+    "when": "You choose Upgrade zeno in an app that is not the one in Applications.",
+    "source": "Sources/ZenoMac/Upgrading.swift:36"
+  },
+  {
+    "id": "dialogs.upgrade.no-installer",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: {expected} is missing or not executable in this bundle. Only a packaged release at {installed_app} carries the release installer; install a release with tools/install-release or rebuild from a checkout.",
+    "when": "You choose Upgrade zeno in an app that came without its installer.",
+    "source": "Sources/ZenoMac/Upgrading.swift:46"
+  },
+  {
+    "id": "dialogs.upgrade.no-way",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: the app that started this window named no way to upgrade itself. Only the packaged macOS release carries the release installer; any other build is upgraded the way it was installed.",
+    "when": "You choose Upgrade zeno and the app gave no way to do it.",
+    "source": "crates/zeno-seam/src/handler.rs:3159"
+  },
+  {
+    "id": "dialogs.upgrade.no-daemon",
+    "group": "Upgrading",
+    "kind": "error",
+    "text": "Zeno was not upgraded: this window is attached to no daemon on this machine, and the upgrade has to run in a pane there, because it quits the app and a pane on this machine's daemon is what keeps running while it does. Attach one with a [[daemon]] block that has no host.",
+    "when": "You choose Upgrade zeno while no daemon on this Mac is attached.",
+    "source": "crates/zeno-seam/src/handler.rs:3176"
+  },
+  {
+    "id": "dialogs.refused.rename",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not renamed",
+    "when": "A pane could not be renamed. The reason is below the heading.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:408"
+  },
+  {
+    "id": "dialogs.refused.color",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Couldn’t change the pane color",
+    "when": "A pane's color could not be changed.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:409"
+  },
+  {
+    "id": "dialogs.refused.hide",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not hidden",
+    "when": "A pane could not be hidden.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:410"
+  },
+  {
+    "id": "dialogs.refused.show",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not shown",
+    "when": "A hidden pane could not be shown.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:411"
+  },
+  {
+    "id": "dialogs.refused.quiet",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane’s notifications did not change",
+    "when": "A pane could not be made quiet, or not quiet again.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:412"
+  },
+  {
+    "id": "dialogs.refused.restart",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The agent was not restarted",
+    "when": "An agent could not be restarted.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:413"
+  },
+  {
+    "id": "dialogs.refused.show-helpers",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The helpers were not shown",
+    "when": "An agent's helpers could not be shown.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:414"
+  },
+  {
+    "id": "dialogs.refused.hide-helpers",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The helpers were not hidden",
+    "when": "An agent's helpers could not be hidden.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:415"
+  },
+  {
+    "id": "dialogs.refused.split",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not split",
+    "when": "A pane could not be split.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:416"
+  },
+  {
+    "id": "dialogs.refused.close",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not closed",
+    "when": "A pane could not be closed.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:417"
+  },
+  {
+    "id": "dialogs.refused.reopen",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "No pane was reopened",
+    "when": "A closed pane could not be reopened.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:418"
+  },
+  {
+    "id": "dialogs.refused.move",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not moved",
+    "when": "A pane could not be moved.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:419"
+  },
+  {
+    "id": "dialogs.refused.move-to-new-tab",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not moved to a new tab",
+    "when": "A pane could not be moved to a tab of its own.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:420"
+  },
+  {
+    "id": "dialogs.refused.compact",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The agent was not compacted",
+    "when": "An agent's context could not be compacted.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:421"
+  },
+  {
+    "id": "dialogs.refused.clear",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The agent's context was not cleared",
+    "when": "An agent's context could not be cleared.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:422"
+  },
+  {
+    "id": "dialogs.refused.mark-unread",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not marked unread",
+    "when": "A pane could not be marked unread.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:423"
+  },
+  {
+    "id": "dialogs.refused.remove-from-tab",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The pane was not removed from its tab",
+    "when": "A pane on an unreachable machine could not be taken out of its tab.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:424"
+  },
+  {
+    "id": "dialogs.refused.tab-rename",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The tab was not renamed",
+    "when": "A tab could not be renamed.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:429"
+  },
+  {
+    "id": "dialogs.refused.tab-color",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Couldn’t change the tab color",
+    "when": "A tab's color could not be changed.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:430"
+  },
+  {
+    "id": "dialogs.refused.tab-create",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "No tab was made",
+    "when": "A new tab could not be made.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:431"
+  },
+  {
+    "id": "dialogs.refused.tab-close",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The tab was not closed",
+    "when": "A tab could not be closed.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:432"
+  },
+  {
+    "id": "dialogs.refused.tab-move",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The tab was not moved",
+    "when": "A tab could not be moved.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:433"
+  },
+  {
+    "id": "dialogs.refused.tab-hide",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The tab was not hidden",
+    "when": "A tab could not be hidden.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:434"
+  },
+  {
+    "id": "dialogs.refused.float-open",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Could not open floating pane",
+    "when": "A new floating pane could not be made.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1701"
+  },
+  {
+    "id": "dialogs.refused.float-window",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Could not float pane in window",
+    "when": "A pane could not be floated over the window.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1716"
+  },
+  {
+    "id": "dialogs.refused.float-change",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Could not change floating pane",
+    "when": "A floating pane could not be changed from the menu or a shortcut.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1747"
+  },
+  {
+    "id": "dialogs.refused.float-move",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Could not move floating pane",
+    "when": "A floating pane could not be dragged or resized.",
+    "source": "Sources/ZenoMac/FloatingLayer.swift:107"
+  },
+  {
+    "id": "dialogs.refused.leave-group",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Couldn’t leave {group}",
+    "when": "You could not leave a group.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2233"
+  },
+  {
+    "id": "dialogs.refused.delete-group",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Couldn’t delete {group}",
+    "when": "A group could not be deleted.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2378"
+  },
+  {
+    "id": "dialogs.refused.reconnect",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "No SSH machine was reconnected",
+    "when": "Reconnect SSH could not do anything.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:2562"
+  },
+  {
+    "id": "dialogs.refused.plugin-action",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Zeno couldn’t run the plugin action",
+    "when": "A plugin's action failed.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:159"
+  },
+  {
+    "id": "dialogs.refused.link",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "The link could not be opened",
+    "when": "A link you clicked could not be opened.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:980"
+  },
+  {
+    "id": "dialogs.refused.drop-paste",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Dropped files were not pasted",
+    "when": "Files you dropped on a pane could not be typed as paths.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1042"
+  },
+  {
+    "id": "dialogs.refused.drop-copy",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Dropped files were not copied",
+    "when": "Files you dropped on a pane on an SSH machine could not be copied there.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1077"
+  },
+  {
+    "id": "dialogs.refused.image-paste",
+    "group": "When something could not be done: headings",
+    "kind": "title",
+    "text": "Image paste failed",
+    "when": "An image you pasted could not be sent to the pane.",
+    "source": "Sources/ZenoMac/ClipboardImage.swift:45"
+  },
+  {
+    "id": "dialogs.reason.no-keyboard",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "{action} was not carried out: this window's keyboard is on no pane, so there was nothing for it to act on.",
+    "when": "You press a shortcut while no pane has the keyboard.",
+    "source": "Sources/ZenoMac/WindowLane.swift:147"
+  },
+  {
+    "id": "dialogs.reason.no-tab",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "{action} was not carried out: this window's keyboard is on a pane floating over the window, in no tab, so there was no tab for it to act on.",
+    "when": "You press a tab shortcut while a pane floating over the window has the keyboard.",
+    "source": "Sources/ZenoMac/WindowLane.swift:154"
+  },
+  {
+    "id": "dialogs.reason.keyboard-moved",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "{action} was not carried out. The keyboard moved to another pane before the request ahead of it was answered, so which pane this one was for is no longer certain. Ask again with the keyboard on the pane you mean.",
+    "when": "The keyboard moved to another pane before a shortcut you pressed was carried out.",
+    "source": "Sources/ZenoMac/WindowLane.swift:123"
+  },
+  {
+    "id": "dialogs.reason.daemon-refused",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "the daemon did not make that change: {detail} Nothing about the session moved, and the window still shows what it showed before - which is the honest answer rather than a view that pretends.",
+    "when": "The daemon refused what you asked for.",
+    "source": "crates/zeno-seam/src/handler.rs:3252"
+  },
+  {
+    "id": "dialogs.reason.daemon-silent",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "the daemon was asked for that change and never said what came of it ({detail}), so it may well have happened. If it did, the window shows it once the daemon's own event arrives. Asking again may do it twice: `zeno window` says what the session holds now, and `zeno pane read` what a pane has on it.",
+    "when": "The daemon was asked and did not answer in time.",
+    "source": "crates/zeno-seam/src/handler.rs:3265"
+  },
+  {
+    "id": "dialogs.reason.pane-unconfirmed",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "the daemon was asked to make pane {pane} and never said what came of it ({detail}), so it may well exist and be running what it was asked to run. If it does, `zeno window` lists it under that name once the daemon's own event arrives, and `zeno pane close --pane {pane}` ends it. Asking again may make a second one.",
+    "when": "A new pane was asked for and the daemon did not answer in time.",
+    "source": "crates/zeno-core/src/making.rs:41"
+  },
+  {
+    "id": "dialogs.reason.pane-gone",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "no daemon this window is following holds a pane called {pane}, so nothing happened. Either it closed while this was in flight, or the name came from an older window - `zeno window` lists the panes this one has.",
+    "when": "The pane closed just before what you asked for reached it.",
+    "source": "crates/zeno-seam/src/handler.rs:2383"
+  },
+  {
+    "id": "dialogs.reason.tab-gone",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "no daemon this window is following holds a tab called {tab}, so nothing was {verb}. Either it closed while this was in flight, or the name came from an older window - `zeno window` lists the tabs this one has.",
+    "when": "The tab closed just before what you asked for reached it.",
+    "source": "crates/zeno-seam/src/handler.rs:3023"
+  },
+  {
+    "id": "dialogs.reason.still-attaching",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "the daemon {daemon} is still being attached, so nothing was done. It did not answer when this window opened, and Zeno keeps trying; ask again once it has, which `zeno window` shows by listing it. The window's problems say what the last attempt ran into.",
+    "when": "The machine is still connecting.",
+    "source": "crates/zeno-seam/src/handler.rs:2431"
+  },
+  {
+    "id": "dialogs.reason.no-daemon",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "this window is following no daemon called {daemon}, so nothing was done - {held}. A machine's name is the `id` of its `[[daemon]]` block and is what `zeno window` prints beside it. A block added since this window launched is not attached until it is relaunched.",
+    "when": "The machine is no longer attached to the window.",
+    "source": "crates/zeno-seam/src/handler.rs:2447"
+  },
+  {
+    "id": "dialogs.reason.daemon-too-old",
+    "group": "Reasons for any action",
+    "kind": "error",
+    "text": "{daemon} speaks protocol {protocol}, which cannot {what}, so nothing was {done}. Update Zeno; a new daemon takes over from an old one when the app starts.",
+    "when": "The machine runs a daemon too old for what you asked.",
+    "source": "crates/zeno-daemon-proto/src/version.rs:402"
+  },
+  {
+    "id": "dialogs.reason.split-again",
+    "group": "Reasons a pane or tab was not split, made or closed",
+    "kind": "error",
+    "text": "the last split of {from} has not been confirmed by {daemon}: the pane it asked for, {pane}, may still appear, so nothing was split again. The window shows that pane as soon as {daemon} says so, and splitting it works again then.",
+    "when": "You split a pane again before its last split was confirmed.",
+    "source": "crates/zeno-core/src/unconfirmed.rs:165"
+  },
+  {
+    "id": "dialogs.reason.new-tab-no-daemon",
+    "group": "Reasons a pane or tab was not split, made or closed",
+    "kind": "error",
+    "text": "this window has no daemon to make a tab on, so nothing was opened. A window with nothing attached looks like this, and so does the renderer check - the daemon.unavailable records above say which, if a daemon was meant to be there.",
+    "when": "You open a tab in a window with no machine attached.",
+    "source": "crates/zeno-seam/src/handler.rs:2524"
+  },
+  {
+    "id": "dialogs.reason.focus-no-daemon",
+    "group": "Reasons a pane or tab was not split, made or closed",
+    "kind": "error",
+    "text": "this window is not following a daemon called {daemon}, so there is nothing to show {pane} in and the keyboard stayed where it was.",
+    "when": "You go to a pane whose machine is no longer attached.",
+    "source": "crates/zeno-seam/src/session/navigation.rs:43"
+  },
+  {
+    "id": "dialogs.reason.focus-gone",
+    "group": "Reasons a pane or tab was not split, made or closed",
+    "kind": "error",
+    "text": "{daemon} holds no pane called {pane}, so the keyboard stayed where it was. Most likely it closed while this was in flight, which an entry in a list outlives by a moment.",
+    "when": "You go to a pane that has just closed.",
+    "source": "crates/zeno-seam/src/session/navigation.rs:50"
+  },
+  {
+    "id": "dialogs.reason.focus-hidden",
+    "group": "Reasons a pane or tab was not split, made or closed",
+    "kind": "error",
+    "text": "{pane} is hidden, so no window shows it and the keyboard stayed where it was. `zeno pane show --pane {pane} --focus` brings it back.",
+    "when": "You go to a pane that has just been hidden.",
+    "source": "crates/zeno-seam/src/session/navigation.rs:60"
+  },
+  {
+    "id": "dialogs.reason.move-no-daemon",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "this window is not following a daemon called {daemon}, so nothing was rearranged. Either it detached while this was in flight, or the request named a daemon this window does not have.",
+    "when": "You move a pane whose machine is no longer attached.",
+    "source": "crates/zeno-seam/src/session/intents.rs:746"
+  },
+  {
+    "id": "dialogs.reason.move-gone",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "no machine this window follows holds a pane called {pane}, so nothing was rearranged. Most likely it closed while this was in flight; `zeno window` says which daemon holds each pane.",
+    "when": "You move a pane that has just closed.",
+    "source": "crates/zeno-seam/src/session/intents.rs:754"
+  },
+  {
+    "id": "dialogs.reason.move-machines",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{why}, so {pane} was not put beside {onto}, which is on another machine. Every other move still works on each machine's own panes.",
+    "when": "You drop a pane beside one on another machine and their machines cannot share a tab.",
+    "source": "crates/zeno-seam/src/session/intents.rs:775"
+  },
+  {
+    "id": "dialogs.reason.carrier-away",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{carrier} is not answering, and putting one of its panes there needs it to act",
+    "when": "Begins the line above when the pane's machine is not answering.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:366"
+  },
+  {
+    "id": "dialogs.reason.carrier-old",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{machine} runs a zeno-daemon older than this Zeno, which cannot keep a tab holding another machine's panes; restarting that daemon on this version's build lets it",
+    "when": "Begins the line above when one machine runs an older daemon.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:371"
+  },
+  {
+    "id": "dialogs.reason.move-no-tab",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "this window holds no tab called {tab}, so {pane} was not moved. Either it closed while this was in flight, or the name came from another window - `zeno window` lists the tabs this one holds.",
+    "when": "You drop a pane on a tab that has just closed.",
+    "source": "crates/zeno-seam/src/session/intents.rs:1492"
+  },
+  {
+    "id": "dialogs.reason.beside-itself",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{pane} cannot go beside itself",
+    "when": "A pane was moved beside itself.",
+    "source": "crates/zeno-core/src/spanning.rs:1073"
+  },
+  {
+    "id": "dialogs.reason.only-pane",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{pane} is the tab's only pane, so its tab is closed instead",
+    "when": "You take a tab's only pane out of it.",
+    "source": "crates/zeno-core/src/spanning.rs:834"
+  },
+  {
+    "id": "dialogs.reason.beside-floating",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{pane} is floating; split beside a tiled pane",
+    "when": "You drop a pane beside one that floats.",
+    "source": "crates/zeno-core/src/spanning.rs:866"
+  },
+  {
+    "id": "dialogs.reason.swap-floating",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{pane} is floating; only tiled panes can swap split positions",
+    "when": "You trade places with a pane that floats.",
+    "source": "crates/zeno-core/src/spanning.rs:870"
+  },
+  {
+    "id": "dialogs.reason.machine-not-ready",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "{daemon} cannot take {pane} into the tab just now: it is unreachable, still restoring, stopping, or too old to hold a tree spanning machines",
+    "when": "You move a pane into a tab whose machine cannot take it now.",
+    "source": "crates/zeno-core/src/spanning.rs:684"
+  },
+  {
+    "id": "dialogs.reason.layout-not-taken",
+    "group": "Reasons a pane was not moved",
+    "kind": "error",
+    "text": "no machine holding a part of the tab can take its layout just now",
+    "when": "No machine in a shared tab can record the change now.",
+    "source": "crates/zeno-core/src/spanning.rs:700"
+  },
+  {
+    "id": "dialogs.reason.tab-move-gone",
+    "group": "Reasons a tab was not moved",
+    "kind": "error",
+    "text": "no daemon this window is following holds a tab called {tab}, so nothing was moved. `zeno window` lists the tabs there are.",
+    "when": "You move a tab that has just closed.",
+    "source": "crates/zeno-seam/src/session/intents.rs:1586"
+  },
+  {
+    "id": "dialogs.reason.tab-move-unknown",
+    "group": "Reasons a tab was not moved",
+    "kind": "error",
+    "text": "no window knows a tab called {tab}, so nothing was moved. `zeno window` lists the tabs there are.",
+    "when": "You move a tab to another window and no window holds it any more.",
+    "source": "crates/zeno-seam/src/session/intents.rs:1595"
+  },
+  {
+    "id": "dialogs.reason.tab-move-hidden",
+    "group": "Reasons a tab was not moved",
+    "kind": "error",
+    "text": "tab {tab} is hidden, so it has no place in a window's tab order.",
+    "when": "You place a hidden tab among a window's tabs.",
+    "source": "crates/zeno-seam/src/session/intents.rs:1605"
+  },
+  {
+    "id": "dialogs.reason.tab-move-anchor",
+    "group": "Reasons a tab was not moved",
+    "kind": "error",
+    "text": "window {to} does not hold tab {anchor}, so nothing was moved.",
+    "when": "You drop a tab beside one that has moved to another window.",
+    "source": "crates/zeno-seam/src/session/intents.rs:1624"
+  },
+  {
+    "id": "dialogs.reason.reopen-none",
+    "group": "Reasons a pane was not reopened, shown or removed",
+    "kind": "error",
+    "text": "no pane closed on a machine this window shows can be reopened, so nothing was: none closed recently enough, or each was reopened already. `reopen_closed_minutes` in the config says how long a closed pane can be reopened.",
+    "when": "You choose Reopen Closed Pane and nothing can come back.",
+    "source": "crates/zeno-seam/src/handler.rs:1436"
+  },
+  {
+    "id": "dialogs.reason.reopen-expired",
+    "group": "Reasons a pane was not reopened, shown or removed",
+    "kind": "error",
+    "text": "no machine this window shows remembers a closed pane called {pane}, so nothing was reopened: it was not closed, its time to be reopened is up, or it was reopened already. `zeno pane reopen --list` lists the ones that can be.",
+    "when": "You pick a pane in Recently Closed that can no longer come back.",
+    "source": "crates/zeno-seam/src/handler.rs:1442"
+  },
+  {
+    "id": "dialogs.reason.no-helpers",
+    "group": "Reasons a pane was not reopened, shown or removed",
+    "kind": "error",
+    "text": "no machine this window follows holds a helper of {parent}, so nothing was shown. `zeno window` lists each helper under the pane that made it.",
+    "when": "You choose Show Helpers and the helpers have just closed.",
+    "source": "crates/zeno-seam/src/handler.rs:1553"
+  },
+  {
+    "id": "dialogs.reason.remove-running",
+    "group": "Reasons a pane was not reopened, shown or removed",
+    "kind": "error",
+    "text": "{pane} is running on a machine that answers, so it is closed rather than removed from its tab: only a pane whose machine is unreachable is removed",
+    "when": "You choose Remove from Tab on a pane whose machine has just come back.",
+    "source": "crates/zeno-core/src/spanning.rs:654"
+  },
+  {
+    "id": "dialogs.reason.remove-gone",
+    "group": "Reasons a pane was not reopened, shown or removed",
+    "kind": "error",
+    "text": "no tab this window holds keeps a place for {pane} on another machine, so nothing was removed. Either a window has already removed it, or its machine answered and it is a pane to close rather than remove - `zeno window --layout` shows the tab.",
+    "when": "You choose Remove from Tab on a pane that is already out of the tab.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:773"
+  },
+  {
+    "id": "dialogs.reason.float-outside",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "a floating pane stays inside its window",
+    "when": "A floating pane would end up outside its window.",
+    "source": "crates/zeno-seam/src/session/window_floats.rs:108"
+  },
+  {
+    "id": "dialogs.reason.float-not",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "pane {pane} floats over no window here",
+    "when": "You change a floating pane that no longer floats.",
+    "source": "crates/zeno-seam/src/session/window_floats.rs:113"
+  },
+  {
+    "id": "dialogs.reason.float-no-daemon",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "no daemon on this machine keeps a place for a pane floating over a window",
+    "when": "You float a pane over the window and this Mac's daemon cannot keep its place.",
+    "source": "crates/zeno-seam/src/session/window_floats.rs:138"
+  },
+  {
+    "id": "dialogs.reason.float-old",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "the daemon on {machine} is unreachable or too old to float a pane over a window",
+    "when": "You float a pane whose machine is away or runs an older daemon.",
+    "source": "crates/zeno-seam/src/session/window_floats.rs:146"
+  },
+  {
+    "id": "dialogs.reason.float-quick",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "the quick terminal stays in its own panel",
+    "when": "You float the quick terminal.",
+    "source": "crates/zeno-seam/src/session/window_floats.rs:156"
+  },
+  {
+    "id": "dialogs.reason.float-unsupported",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "cannot confirm that {machine} supports floating panes; connect to a current daemon first",
+    "when": "You float a pane in a tab with a machine that may not support it.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:880"
+  },
+  {
+    "id": "dialogs.reason.float-already",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "the pane already floats over its window",
+    "when": "You float a pane that already floats over its window.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:896"
+  },
+  {
+    "id": "dialogs.reason.float-moved",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "the pane has moved to another tab",
+    "when": "You change a floating pane that has just moved to another tab.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:904"
+  },
+  {
+    "id": "dialogs.reason.float-hidden",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "show the hidden pane before changing its floating placement",
+    "when": "You change where a hidden pane floats.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:908"
+  },
+  {
+    "id": "dialogs.reason.float-raced",
+    "group": "Reasons a pane did not float",
+    "kind": "error",
+    "text": "the tab changed while its floating placement was being arranged",
+    "when": "The tab changed while you were floating a pane in it.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:921"
+  },
+  {
+    "id": "dialogs.reason.link-malformed",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the forwarded link was malformed",
+    "when": "The address Zeno made for a link on an SSH machine was not usable.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1084"
+  },
+  {
+    "id": "dialogs.reason.link-not-started",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "could not start forwarding the link: {error}",
+    "when": "You click a localhost link in a pane on an SSH machine and Zeno could not begin to forward it.",
+    "source": "crates/zeno-seam/src/handler.rs:1164"
+  },
+  {
+    "id": "dialogs.reason.link-not-forwarded",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "could not forward port {port}: {why}",
+    "when": "You click a localhost link in a pane on an SSH machine and its port could not be forwarded.",
+    "source": "crates/zeno-seam/src/handler.rs:1194"
+  },
+  {
+    "id": "dialogs.reason.link-no-ssh",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the machine's SSH link is no longer attached",
+    "when": "You click a localhost link and the machine's connection has gone.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:1129"
+  },
+  {
+    "id": "dialogs.reason.link-pane-closed",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the pane closed while its port was being forwarded",
+    "when": "The pane closed while its port was being forwarded.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:1177"
+  },
+  {
+    "id": "dialogs.reason.rule-no-daemon",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the terminal's daemon has detached",
+    "when": "You click a link that a rule matched and the pane's machine has gone.",
+    "source": "crates/zeno-seam/src/session/link_rules.rs:451"
+  },
+  {
+    "id": "dialogs.reason.rule-closed",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the clicked terminal has closed",
+    "when": "You click a link that a rule matched and its pane has closed.",
+    "source": "crates/zeno-seam/src/session/link_rules.rs:454"
+  },
+  {
+    "id": "dialogs.reason.rule-moved",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "the clicked terminal is no longer in this window",
+    "when": "You click a link that a rule matched and its pane has left the window.",
+    "source": "crates/zeno-seam/src/session/link_rules.rs:457"
+  },
+  {
+    "id": "dialogs.reason.rule-denied",
+    "group": "Reasons a link did not open",
+    "kind": "error",
+    "text": "open_urls is set to deny in config.toml",
+    "when": "You click a link that a rule matched and your config refuses to open web pages.",
+    "source": "crates/zeno-seam/src/session/link_rules.rs:464"
+  },
+  {
+    "id": "dialogs.reason.drop-empty-path",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "a dropped file has an empty path",
+    "when": "You drop a file whose path is empty.",
+    "source": "crates/zeno-core/src/input/dropped.rs:12"
+  },
+  {
+    "id": "dialogs.reason.drop-control",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "a dropped file's path holds a line break or control character",
+    "when": "You drop a file whose name holds a line break.",
+    "source": "crates/zeno-core/src/input/dropped.rs:15"
+  },
+  {
+    "id": "dialogs.reason.drop-nothing",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "nothing was dropped",
+    "when": "You drop something that holds no file.",
+    "source": "crates/zeno-core/src/input/dropped.rs:30"
+  },
+  {
+    "id": "dialogs.reason.drop-canceled",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "the copy was canceled",
+    "when": "The copy to an SSH machine was canceled.",
+    "source": "crates/zeno-seam/src/file_drop.rs:35"
+  },
+  {
+    "id": "dialogs.reason.drop-pane-gone",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "the pane the files were dropped on is gone",
+    "when": "You drop files on a pane that has just closed.",
+    "source": "crates/zeno-seam/src/file_drop.rs:41"
+  },
+  {
+    "id": "dialogs.reason.drop-not-sent",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "the dropped paths were not sent: {why}",
+    "when": "The paths of the files you dropped could not be typed.",
+    "source": "crates/zeno-seam/src/file_drop.rs:56"
+  },
+  {
+    "id": "dialogs.reason.drop-disconnected",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "the pane's daemon is disconnected; nothing was copied",
+    "when": "You drop files on a pane whose machine is disconnected.",
+    "source": "crates/zeno-seam/src/file_drop.rs:60"
+  },
+  {
+    "id": "dialogs.reason.drop-not-started",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "could not start copying the dropped files: {error}",
+    "when": "The copy to an SSH machine could not begin.",
+    "source": "crates/zeno-seam/src/file_drop.rs:122"
+  },
+  {
+    "id": "dialogs.reason.drop-control-path",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "{file} contains a control character",
+    "when": "You drop a file on an SSH pane and its path holds a control character.",
+    "source": "crates/zeno-seam/src/file_drop.rs:147"
+  },
+  {
+    "id": "dialogs.reason.drop-unreadable",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "{file} cannot be read: {error}",
+    "when": "You drop a file Zeno cannot read.",
+    "source": "crates/zeno-seam/src/file_drop.rs:150"
+  },
+  {
+    "id": "dialogs.reason.drop-not-file",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "{file} is not a regular file or folder",
+    "when": "You drop something that is neither a file nor a folder.",
+    "source": "crates/zeno-seam/src/file_drop.rs:163"
+  },
+  {
+    "id": "dialogs.reason.drop-too-big",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "at most {mib} MiB is copied to an SSH machine in one drop",
+    "when": "You drop more than Zeno copies to an SSH machine at once.",
+    "source": "crates/zeno-seam/src/file_drop.rs:209"
+  },
+  {
+    "id": "dialogs.reason.drop-no-name",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "{file} has no file name",
+    "when": "You drop something with no file name.",
+    "source": "crates/zeno-seam/src/file_drop.rs:221"
+  },
+  {
+    "id": "dialogs.reason.drop-bad-name",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "{file}'s name cannot be copied as it is",
+    "when": "You drop a file whose name cannot be used on the SSH machine.",
+    "source": "crates/zeno-seam/src/file_drop.rs:228"
+  },
+  {
+    "id": "dialogs.reason.drop-link-changed",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "the pane's SSH link changed before the copy began; nothing was copied",
+    "when": "The SSH connection was replaced before the copy began.",
+    "source": "crates/zeno-seam/src/file_drop.rs:254"
+  },
+  {
+    "id": "dialogs.reason.drop-no-place",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "could not make a place for the files on that machine: {why}",
+    "when": "A folder for the files could not be made on the SSH machine.",
+    "source": "crates/zeno-seam/src/file_drop.rs:275"
+  },
+  {
+    "id": "dialogs.reason.drop-not-writable",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "could not make the copied folders writable: {why}",
+    "when": "The copied folders could not be made writable.",
+    "source": "crates/zeno-seam/src/file_drop.rs:302"
+  },
+  {
+    "id": "dialogs.reason.drop-failed",
+    "group": "Reasons files were not pasted",
+    "kind": "error",
+    "text": "could not copy the files: {why}",
+    "when": "The files could not be copied to the SSH machine.",
+    "source": "crates/zeno-seam/src/file_drop.rs:312"
+  },
+  {
+    "id": "dialogs.reason.image-unreadable",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the clipboard image could not be read",
+    "when": "You paste an image Zeno cannot read.",
+    "source": "Sources/ZenoMac/ClipboardImage.swift:24"
+  },
+  {
+    "id": "dialogs.reason.image-not-png",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the clipboard image could not be converted to PNG",
+    "when": "You paste an image that cannot be turned into a PNG.",
+    "source": "Sources/ZenoMac/ClipboardImage.swift:29"
+  },
+  {
+    "id": "dialogs.reason.image-gone",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the clipboard image is no longer available",
+    "when": "The clipboard changed before the image was read.",
+    "source": "Sources/ZenoMac/SurfaceView.swift:906"
+  },
+  {
+    "id": "dialogs.reason.image-not-started",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the image paste could not be started",
+    "when": "The image paste could not begin.",
+    "source": "Sources/ZenoMac/Core.swift:663"
+  },
+  {
+    "id": "dialogs.reason.image-too-big",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the image is larger than 15 MiB; nothing was pasted",
+    "when": "You paste an image over the size limit.",
+    "source": "crates/zeno-core/src/input/image.rs:5"
+  },
+  {
+    "id": "dialogs.reason.image-bad-data",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the clipboard image is not PNG data; nothing was pasted",
+    "when": "The image did not turn into a proper PNG.",
+    "source": "crates/zeno-core/src/input/image.rs:8"
+  },
+  {
+    "id": "dialogs.reason.image-cache",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the image cache path contains a control character; nothing was pasted",
+    "when": "The folder pasted images are kept in has an unusable name.",
+    "source": "crates/zeno-core/src/input/image.rs:15"
+  },
+  {
+    "id": "dialogs.reason.image-busy",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "an image or file is already being pasted into this pane; try again when it finishes",
+    "when": "You paste into a pane that is still taking another image or file.",
+    "source": "crates/zeno-core/src/input/image_input.rs:154"
+  },
+  {
+    "id": "dialogs.reason.image-reopened",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the pane was closed and reopened while this paste began",
+    "when": "The pane closed and came back while the paste began.",
+    "source": "crates/zeno-core/src/input/image_input.rs:159"
+  },
+  {
+    "id": "dialogs.reason.image-path",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the path was not sent: {why}",
+    "when": "The image was saved but its path could not be typed.",
+    "source": "crates/zeno-core/src/input/image_input.rs:196"
+  },
+  {
+    "id": "dialogs.reason.image-typed",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "too much input arrived while the paste was uploading; it was canceled and typing was released",
+    "when": "You typed a great deal while the image was being sent.",
+    "source": "crates/zeno-core/src/input/image_input.rs:308"
+  },
+  {
+    "id": "dialogs.reason.input-disconnected",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the window is not connected to the pane's daemon right now",
+    "when": "The end of the line above when the machine is disconnected.",
+    "source": "crates/zeno-core/src/input/pane_channel.rs:121"
+  },
+  {
+    "id": "dialogs.reason.input-full",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the daemon has stopped reading input, and its queue is full",
+    "when": "The end of the line above when the daemon is not keeping up.",
+    "source": "crates/zeno-core/src/input/pane_channel.rs:124"
+  },
+  {
+    "id": "dialogs.reason.image-many",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "other image pastes are still running; try again when one finishes",
+    "when": "You paste an image while many others are being sent.",
+    "source": "crates/zeno-seam/src/image_paste.rs:42"
+  },
+  {
+    "id": "dialogs.reason.image-pane-gone",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the image's destination pane is gone; nothing was pasted",
+    "when": "The pane closed before the image was sent.",
+    "source": "crates/zeno-seam/src/image_paste.rs:117"
+  },
+  {
+    "id": "dialogs.reason.image-disconnected",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the image's daemon is disconnected; nothing was pasted",
+    "when": "The pane's machine is disconnected.",
+    "source": "crates/zeno-seam/src/image_paste.rs:122"
+  },
+  {
+    "id": "dialogs.reason.image-deadline",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "could not start the image conversion deadline: {error}",
+    "when": "Zeno could not begin preparing the image.",
+    "source": "crates/zeno-seam/src/image_paste.rs:167"
+  },
+  {
+    "id": "dialogs.reason.image-upload",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "could not start the image upload: {error}",
+    "when": "Zeno could not begin sending the image.",
+    "source": "crates/zeno-seam/src/image_paste.rs:225"
+  },
+  {
+    "id": "dialogs.reason.image-slow",
+    "group": "Reasons an image was not pasted",
+    "kind": "error",
+    "text": "the clipboard image did not finish converting within ten seconds",
+    "when": "The image took too long to prepare.",
+    "source": "crates/zeno-seam/src/image_paste.rs:237"
+  },
+  {
+    "id": "dialogs.reason.action-question",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "The action asked a question this version of Zeno cannot show.",
+    "when": "A plugin's action asked something this version cannot draw.",
+    "source": "Sources/ZenoMac/Core.swift:1206"
+  },
+  {
+    "id": "dialogs.reason.action-no-result",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "Zeno did not receive an action result.",
+    "when": "A plugin's action ended without a result.",
+    "source": "Sources/ZenoMac/Core.swift:1215"
+  },
+  {
+    "id": "dialogs.reason.action-lost",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "the connection to {machine} was lost while the action ran",
+    "when": "The machine running a plugin's action disconnected.",
+    "source": "Sources/ZenoMac/PluginPrompts.swift:100"
+  },
+  {
+    "id": "dialogs.reason.action-status",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "The action exited with status {status}.",
+    "when": "A plugin's action failed without saying why.",
+    "source": "crates/zeno-seam/src/handler.rs:3785"
+  },
+  {
+    "id": "dialogs.reason.action-no-daemon",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "no daemon holds the pane for this action",
+    "when": "You run a plugin's action and no machine can run it.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:565"
+  },
+  {
+    "id": "dialogs.reason.action-detached",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "{daemon} is no longer attached",
+    "when": "You run a plugin's action on a machine that has gone.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:568"
+  },
+  {
+    "id": "dialogs.reason.action-unavailable",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "action {action} is unavailable on {daemon}; `zeno action list` lists available actions",
+    "when": "You run a plugin's action that its machine no longer offers.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:579"
+  },
+  {
+    "id": "dialogs.reason.action-needs-pane",
+    "group": "Reasons a plugin's action failed",
+    "kind": "error",
+    "text": "action {action} needs a focused pane on {daemon}",
+    "when": "You run a plugin's action that needs a pane and none has the keyboard.",
+    "source": "crates/zeno-seam/src/session/pane_io.rs:592"
+  },
+  {
+    "id": "dialogs.reason.ssh-none",
+    "group": "Reasons SSH was not reconnected",
+    "kind": "error",
+    "text": "Zeno is attached to no SSH machine, so there is nothing to reconnect.",
+    "when": "You choose Reconnect SSH with no SSH machine attached.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:239"
+  },
+  {
+    "id": "dialogs.reason.ssh-several",
+    "group": "Reasons SSH was not reconnected",
+    "kind": "error",
+    "text": "Zeno is attached to several SSH machines: {machines}. Go to a pane on the one you mean, or run `zeno daemons reconnect MACHINE`.",
+    "when": "You choose Reconnect SSH on a pane on this Mac while several SSH machines are attached.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:242"
+  },
+  {
+    "id": "dialogs.reason.ssh-not-configured",
+    "group": "Reasons SSH was not reconnected",
+    "kind": "error",
+    "text": "{daemon} is not a configured SSH machine",
+    "when": "You reconnect a machine your config no longer has.",
+    "source": "crates/zeno-seam/src/session/machine_links.rs:391"
+  },
+  {
+    "id": "dialogs.reason.ssh-not-up",
+    "group": "Reasons SSH was not reconnected",
+    "kind": "error",
+    "text": "the SSH link to {daemon} is not up",
+    "when": "The new SSH connection did not come up.",
+    "source": "crates/zeno-seam/src/session/machine_links.rs:408"
+  }
+]

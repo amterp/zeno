@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""Draw, show and discuss the map of Zeno's UI.
+
+  ui-map render [--only PREFIX,...]   draw the screens with the Swift test suite
+  ui-map serve [--port N]             show the map at http://localhost:5757/
+  ui-map notes [--all] [--json]       print the notes left on it, with a picture of each
+  ui-map reply NOTE TEXT              answer a note
+  ui-map resolve NOTE [TEXT]          mark a note done, with a last word
+  ui-map changes                      list what changed in the UI since the map was last brought up to date
+  ui-map check                        say which strings and screens name source that is gone
+  ui-map stamp                        record that the map is up to date, after a full render
+
+UPDATING.md beside this script says how to bring the map up to date.
+
+Notes live in ~/.local/share/zeno-ui-map (or $ZENO_UI_MAP_NOTES), outside the checkout, so that a
+clean or a removed worktree leaves them alone.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+SCREENS = ROOT / "target" / "ui-map"
+# The commit the map was last brought up to date with, and the files each screen is drawn from.
+AS_OF = HERE / "as-of.json"
+# The files the last full render drew from, each with its content's hash, for `stamp` to hold itself to.
+DRAWN_FROM = ROOT / "target" / "ui-map-drawn-from.json"
+DRAWN_PATHS = ("Sources", "Tests", "crates", "plugins", "proto", "packaging", "deps", "corpus", "extras",
+               "Package.swift", "Cargo.toml", "Cargo.lock", "tools/ui-map/tour-cards.lua")
+SEAM_TYPES = ROOT / "Sources" / "ZenoMac" / "Generated"
+THUMB_WIDTH_PX = 800
+LARGEST_BODY_BYTES = 32 * 1024 * 1024
+STORE = Path(os.environ.get("ZENO_UI_MAP_NOTES") or Path.home() / ".local/share/zeno-ui-map")
+AREAS = [
+    ("window", "Windows"), ("sidebar", "Sidebar"), ("panes", "Panes"), ("canvas", "Canvases"),
+    ("attention", "Banners and cards"), ("messaging", "Conversations"),
+    ("palettes", "Omni bar and pickers"), ("dialogs", "Dialogs"), ("setup", "Setup and tour"),
+    ("menus", "Menus"), ("config", "Config file errors"), ("agents", "What agents are told"), ("cli", "The zeno command"),
+]
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
+OWN_HOSTS = {"localhost", "127.0.0.1"}
+TEST_FOLDERS = {"tests", "Tests", "benches", "examples", "fixtures"}
+SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,160}$")
+
+
+# What the map shows
+
+def copy_entries():
+    entries = []
+    for area, _ in AREAS:
+        path = HERE / "copy" / f"{area}.json"
+        if path.exists():
+            entries += [{**entry, "area": area} for entry in json.loads(path.read_text())]
+    return entries
+
+
+def screens():
+    found = [json.loads(path.read_text()) for path in SCREENS.glob("*.json")]
+    for screen in found:
+        picture = SCREENS / f"{screen['id']}.dark.png"
+        screen["drawnAt"] = int(picture.stat().st_mtime) if picture.exists() else 0
+    return sorted(found, key=lambda screen: screen["order"])
+
+
+def the_map():
+    return {"areas": [{"id": area, "title": title} for area, title in AREAS],
+            "screens": screens(), "copy": copy_entries(), "asOf": as_of_for_page()}
+
+
+# How old the map is
+
+def git(*arguments, **environment):
+    return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True,
+                          env={**os.environ, **environment}).stdout.strip()
+
+
+def is_ancestor(commit, of):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], cwd=ROOT,
+                          capture_output=True).returncode == 0
+
+
+def base_commit():
+    """The newest commit of main in this checkout. A branch's own commits get new names when it is rebased."""
+    found = []
+    for main in ("main", "origin/main"):
+        with contextlib.suppress(subprocess.CalledProcessError):
+            found.append(git("merge-base", "HEAD", main))
+    if not found:
+        sys.exit("ui-map: this checkout has no main branch to date the map by.")
+    # Either may be behind the other.
+    return found[-1] if is_ancestor(found[0], found[-1]) else found[0]
+
+
+def drawn_paths():
+    return [path for path in DRAWN_PATHS if (ROOT / path).exists()]
+
+
+def files_here():
+    """Every file the pictures can come from, as it is in the working tree, with its content's hash."""
+    with tempfile.TemporaryDirectory() as scratch:
+        index = Path(scratch) / "index"
+        shutil.copyfile(ROOT / git("rev-parse", "--git-path", "index"), index)
+        git("add", "--all", "--", *drawn_paths(), GIT_INDEX_FILE=str(index))
+        listed = git("ls-files", "--stage", "--", *drawn_paths(), GIT_INDEX_FILE=str(index))
+    return {path: about.split()[1] for about, path in (line.split("\t", 1) for line in listed.splitlines())}
+
+
+def files_of(commit):
+    listed = git("ls-tree", "-r", commit, "--", *drawn_paths())
+    return {path: about.split()[2] for about, path in (line.split("\t", 1) for line in listed.splitlines())}
+
+
+def differing(one, other):
+    return sorted(path for path in {*one, *other} if one.get(path) != other.get(path))
+
+
+def indented(paths):
+    return "".join(f"\n  {path}" for path in paths)
+
+
+def as_of_for_page():
+    if not AS_OF.exists():
+        return None
+    commit = json.loads(AS_OF.read_text())["commit"]
+    try:
+        date = git("show", "-s", "--format=%cs", commit)
+        if not is_ancestor(commit, "HEAD"):
+            return {"commit": commit[:9], "date": date}
+        return {"commit": commit[:9], "date": date, "filesChanged": len(changed_since(commit)[0])}
+    except subprocess.CalledProcessError:
+        return {"commit": commit[:9]}
+
+
+def users_of_files():
+    """The screens and strings that come from each file."""
+    users = {}
+    for screen, sources in json.loads(AS_OF.read_text())["screens"].items():
+        for source in sources:
+            users.setdefault(source, ([], []))[0].append(screen)
+    for entry in copy_entries():
+        users.setdefault(entry["source"].rpartition(":")[0], ([], []))[1].append(entry["id"])
+    return users
+
+
+def changed_since(commit):
+    """The changed files the map is made from, and the changed files beside those, which may show something new."""
+    users = users_of_files()
+    beside = {str(Path(path).parent) for path in users}
+    around = {str(above) for path in users for above in Path(path).parents} - {"."}
+
+    def may_show_something_new(path, status):
+        folders = [str(folder) for folder in Path(path).parents]
+        if folders[0] in beside:
+            return True
+        # A folder the map has never met holds a new view, plugin or crate only if it was just added.
+        return status == "A" and not TEST_FOLDERS & set(Path(path).parts) and bool(around & set(folders))
+
+    listed = git("diff", "--name-status", "--no-renames", f"{commit}..HEAD").splitlines()
+    changed = {path: status for status, path in (line.split("\t", 1) for line in listed)
+               if not path.startswith("tools/ui-map/")}
+    known = {path: status for path, status in changed.items() if path in users}
+    others = {path: status for path, status in changed.items()
+              if path not in users and may_show_something_new(path, status)}
+    return known, others
+
+
+def changes():
+    if not AS_OF.exists():
+        sys.exit("ui-map: the map has never been stamped, so there is nothing to compare with.")
+    commit = json.loads(AS_OF.read_text())["commit"]
+    if not is_ancestor(commit, "HEAD"):
+        sys.exit(f"ui-map: the map is as of {commit}, which this checkout's history does not hold. "
+                 "Fetch, and work from the newest main.")
+    known, others = changed_since(commit)
+    users = users_of_files()
+    print(f"The map is as of {git('show', '-s', '--format=%h, %cs, %s', commit)}\n")
+    print(f"{len(known)} changed files that screens or strings come from:")
+    for path, status in sorted(known.items()):
+        from_it, strings = users[path]
+        print(f"  {status} {path}: {len(strings)} strings, {len(from_it)} screens")
+        for screen in from_it:
+            print(f"      {screen}")
+    print(f"\n{len(others)} changed files beside those, which may show something new:")
+    for path, status in sorted(others.items()):
+        print(f"  {status} {path}")
+    if known or others:
+        print("\nThe commits behind them:")
+        print(git("log", "--no-merges", "--format=  %h %cs %s", f"{commit}..HEAD", "--", *known, *others))
+
+
+def stamp():
+    if not DRAWN_FROM.exists():
+        sys.exit("ui-map: nothing has been drawn in full here. Run `ui-map render` with no --only first.")
+    here = files_here()
+    if since := differing(json.loads(DRAWN_FROM.read_text()), here):
+        sys.exit("ui-map: these files changed after the last full render. "
+                 f"Run `ui-map render` with no --only again.{indented(since)}")
+    if wrong := [*stale_copy(), *lost_sources()]:
+        sys.exit(f"ui-map: the map names things the source does not hold.{indented(wrong)}")
+    base = base_commit()
+    AS_OF.write_text(json.dumps(
+        {"commit": base, "screens": {screen["id"]: screen["sources"] for screen in screens()}}, indent=1) + "\n")
+    print(f"The map is up to date with {git('show', '-s', '--format=%h, %cs, %s', base)}")
+    if ahead := [path for path in differing(files_of(base), here) if not path.startswith(("Tests/", "tools/"))]:
+        print(f"Its pictures also hold what this branch changes in:{indented(ahead)}")
+
+
+# Notes
+
+@contextlib.contextmanager
+def store():
+    """The notes, held against another writer and written back when the block ends."""
+    STORE.mkdir(parents=True, exist_ok=True)
+    with open(STORE / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_state()
+        yield state
+        state["revision"] += 1
+        fresh = STORE / "notes.json.new"
+        fresh.write_text(json.dumps(state, indent=1, ensure_ascii=False))
+        fresh.replace(STORE / "notes.json")
+
+
+def read_state():
+    path = STORE / "notes.json"
+    kept = json.loads(path.read_text()) if path.exists() else {}
+    return {"revision": 0, "notes": {}, "good": {}, "deleted": {}, **kept}
+
+
+def snapshot(note_id):
+    return STORE / "snapshots" / f"{note_id}.png"
+
+
+def hand_over():
+    """Marks the notes written since the last time as sent, and says so in the file a watch reads."""
+    with store() as state:
+        waiting = [note for note in state["notes"].values()
+                   if awaits_agent(note) and note["askedAtMs"] > note["sentAtMs"]]
+        for note in waiting:
+            note["sentAtMs"] = now_ms()
+    if waiting:
+        with open(STORE / "sent.log", "a") as log:
+            log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {len(waiting)} notes handed over: "
+                      + " ".join(note["id"] for note in waiting) + "\n")
+    return len(waiting)
+
+
+def awaits_agent(note):
+    return note["status"] == "open" and note["askedAtMs"] > note["answeredAtMs"]
+
+
+def says_the_same(note, value):
+    return all(note[part] == value[part] for part in ("target", "marks", "kind", "text"))
+
+
+def edited(before, value):
+    """The note as the person now has it. Only a change of what it says asks the agent again."""
+    if before and says_the_same(before, value):
+        return before
+    said = {part: value[part] for part in ("target", "marks", "kind", "text")}
+    kept = before or {"createdAtMs": now_ms(), "sentAtMs": 0, "answeredAtMs": 0, "replies": []}
+    return {**kept, **said, "id": value["id"], "theme": value["theme"], "status": "open", "askedAtMs": now_ms()}
+
+
+def set_status(note, status):
+    """Opening a note again asks the agent again, if the agent had answered it."""
+    if status == "open" and note["status"] != "open" and note["answeredAtMs"] >= note["askedAtMs"]:
+        note["askedAtMs"] = now_ms()
+    note["status"] = status
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def answer(note_id, text, resolve=False):
+    with store() as state:
+        note = state["notes"].get(note_id)
+        if note is None:
+            sys.exit(f"ui-map: no note {note_id}. `ui-map notes --all` lists them.")
+        if text:
+            note["replies"].append({"by": "agent", "text": text, "atMs": now_ms()})
+        note["answeredAtMs"] = now_ms()
+        if resolve:
+            note["status"] = "resolved"
+
+
+# The server
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def parse_request(self):
+        """Refuses a page elsewhere whose host name was made to point at this machine."""
+        if not super().parse_request():
+            return False
+        if urlparse(f"//{self.headers.get('Host', '')}").hostname in OWN_HOSTS:
+            return True
+        self.close_connection = True
+        self.refuse(HTTPStatus.FORBIDDEN, "open the map at localhost")
+        return False
+
+    def do_GET(self):
+        path = unquote(urlparse(self.path).path)
+        if path == "/api/map":
+            return self.json(the_map())
+        if path == "/api/state":
+            return self.json(read_state())
+        if path.startswith("/screens/"):
+            return self.file(SCREENS, path.removeprefix("/screens/"))
+        if path.startswith("/snapshots/"):
+            return self.file(STORE / "snapshots", path.removeprefix("/snapshots/"))
+        return self.file(HERE / "web", "index.html" if path == "/" else path.lstrip("/"))
+
+    def do_PUT(self):
+        self.change()
+
+    def do_POST(self):
+        self.change()
+
+    def do_DELETE(self):
+        self.change()
+
+    def change(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > LARGEST_BODY_BYTES:
+            self.close_connection = True
+            return self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "that is too large")
+        body = self.rfile.read(length)
+        # Any page open in the browser can send a request here; only this one may change notes.
+        if self.headers.get("X-UI-Map") != "1":
+            return self.refuse(HTTPStatus.FORBIDDEN, "only the map's own page may change notes")
+        parts = unquote(urlparse(self.path).path).strip("/").split("/")
+        if parts == ["api", "send"]:
+            return self.json({"sent": hand_over()})
+        if len(parts) < 3 or not SAFE_ID.match(parts[2]):
+            return self.refuse(HTTPStatus.NOT_FOUND, "no such thing")
+        kind, item = parts[1], parts[2]
+        if kind == "snapshots" and self.command == "PUT":
+            snapshot(item).parent.mkdir(parents=True, exist_ok=True)
+            snapshot(item).write_bytes(body)
+            return self.json({"ok": True})
+        value = json.loads(body) if body else None
+        with store() as state:
+            if kind == "good":
+                if value:
+                    state["good"][item] = now_ms()
+                else:
+                    state["good"].pop(item, None)
+            elif kind == "notes" and self.command == "DELETE":
+                if item in state["notes"]:
+                    state["deleted"][item] = state["notes"].pop(item)
+            elif kind == "notes" and parts[3:] == ["restore"]:
+                if item in state["deleted"]:
+                    state["notes"][item] = state["deleted"].pop(item)
+            elif kind == "notes" and len(parts) == 3:
+                before = state["notes"].get(item)
+                if before and before["askedAtMs"] != value.get("basedOnMs") and not says_the_same(before, value):
+                    return self.refuse(HTTPStatus.CONFLICT, "this note was changed somewhere else meanwhile")
+                state["notes"][item] = edited(before, {**value, "id": item})
+            elif kind == "notes":
+                note = state["notes"].get(item)
+                if note is None:
+                    return self.refuse(HTTPStatus.NOT_FOUND, "that note is gone")
+                if parts[3:] == ["status"]:
+                    set_status(note, value["status"])
+                elif parts[3:] == ["replies"]:
+                    now = now_ms()
+                    note["replies"].append({"by": "you", "text": value["text"], "atMs": now})
+                    note.update(status="open", askedAtMs=now)
+                else:
+                    return self.refuse(HTTPStatus.NOT_FOUND, "no such thing")
+            else:
+                return self.refuse(HTTPStatus.NOT_FOUND, "no such thing")
+        self.json(state)
+
+    def file(self, directory, name):
+        path = (directory / name).resolve()
+        if directory.resolve() not in path.parents or not path.is_file():
+            return self.refuse(HTTPStatus.NOT_FOUND, "no such file")
+        self.answer(path.read_bytes(), TYPES.get(path.suffix, "application/octet-stream"))
+
+    def json(self, value):
+        self.answer(json.dumps(value, ensure_ascii=False).encode(), "application/json")
+
+    def refuse(self, status, why):
+        self.answer(json.dumps({"error": why}).encode(), "application/json", status)
+
+    def answer(self, body, content_type, status=HTTPStatus.OK):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+# The commands
+
+def render(only):
+    # Another commit may need another libghostty or other seam types than the ones here.
+    if not only or not SEAM_TYPES.is_dir():
+        subprocess.run(["./dev", "--deps", "--proto"], cwd=ROOT, check=True, close_fds=False)
+    drawn_from = None if only else files_here()
+    # Python would otherwise close the jobserver that limits how many compilers cargo starts.
+    subprocess.run(["cargo", "build", "-p", "zeno-seam", "-p", "zeno-cli"], cwd=ROOT, check=True, close_fds=False)
+    began = time.time()
+    environment = {**os.environ, "ZENO_UI_MAP": str(SCREENS), "ZENO_UI_MAP_ONLY": only}
+    ran = subprocess.run(
+        [sys.executable, "tools/test_environment.py", "swift", "test", "--filter", "UIMapTests"],
+        cwd=ROOT, env=environment)
+    drawn = [path for path in SCREENS.glob("*.json") if path.stat().st_mtime >= began - 1]
+    if not only and ran.returncode == 0:
+        forget_all_but(drawn)
+        DRAWN_FROM.write_text(json.dumps(drawn_from, indent=1) + "\n")
+    for path in drawn:
+        for theme in ("dark", "light"):
+            thumb(SCREENS / f"{path.stem}.{theme}.png")
+    print(f"{len(drawn)} screens drawn in {SCREENS}")
+    sys.exit(ran.returncode)
+
+
+def forget_all_but(drawn):
+    kept = {path.stem for path in drawn}
+    for path in SCREENS.glob("*.json"):
+        if path.stem not in kept:
+            for stale in SCREENS.glob(f"{path.stem}.*"):
+                stale.unlink()
+
+
+def thumb(picture):
+    out = picture.with_suffix(".thumb.png")
+    subprocess.run(["sips", "--resampleWidth", str(THUMB_WIDTH_PX), str(picture), "--out", str(out)],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+def serve(port):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"The UI map is at http://localhost:{port}/ and its notes in {STORE}", flush=True)
+    with contextlib.suppress(KeyboardInterrupt):
+        server.serve_forever()
+
+
+def print_notes(everything, as_json):
+    notes = sorted(read_state()["notes"].values(), key=lambda note: note["createdAtMs"])
+    if not everything:
+        notes = [note for note in notes if awaits_agent(note)]
+    if as_json:
+        return print(json.dumps(notes, indent=1, ensure_ascii=False))
+    known = {entry["id"]: entry for entry in [*screens(), *copy_entries()]}
+    for note in notes:
+        entry = known.get(note["target"]["id"], {})
+        about = entry.get("title") or entry.get("text") or ""
+        print(f"{note['id']}  {note['kind']}  {note['target']['kind']} {note['target']['id']}  {about!r}")
+        for line in note["text"].splitlines() or ["(no words, only marks)"]:
+            print(f"  > {line}")
+        for reply in note["replies"]:
+            print(f"  {reply['by']}: {reply['text']}")
+        for source in entry.get("sources") or [entry.get("source")]:
+            if source:
+                print(f"  source {source}")
+        if snapshot(note["id"]).exists():
+            print(f"  picture {snapshot(note['id'])}")
+        print()
+    print(f"{len(notes)} notes" + ("" if everything else " waiting for an answer"))
+
+
+def stale_copy():
+    """Holds each copy entry to its source: its pairs of words are still in the file.
+
+    A third is enough, since the code builds many sentences from pieces.
+    """
+    seen, stale, files = set(), [], {}
+    for entry in copy_entries():
+        if entry["id"] in seen:
+            stale.append(f"{entry['id']}: two entries have this id")
+        seen.add(entry["id"])
+        name = entry["source"].rpartition(":")[0]
+        if name not in files:
+            files[name] = " ".join(words((ROOT / name).read_text(errors="replace"))) if (ROOT / name).is_file() else None
+        if files[name] is None:
+            stale.append(f"{entry['id']}: {name} is gone")
+            continue
+        runs = [" ".join(run) for piece in re.split(r"\{[^{}]*\}", entry["text"]) for run in runs_of(words(piece))]
+        if not entry.get("assembled") and runs and sum(run in files[name] for run in runs) < len(runs) / 3:
+            stale.append(f"{entry['id']}: {name} no longer says {entry['text']!r}")
+    return stale
+
+
+def lost_sources():
+    return [f"{screen['id']}: {source} is gone" for screen in screens() for source in screen["sources"]
+            if not (ROOT / source).is_file()]
+
+
+def check():
+    stale = [*stale_copy(), *lost_sources()]
+    print("\n".join([*stale, f"{len(copy_entries())} strings and {len(screens())} drawn screens, "
+                             f"{len(stale)} to look at"]))
+    sys.exit(1 if stale else 0)
+
+
+def words(text):
+    return re.findall(r"\w+", text.lower())
+
+
+def runs_of(found, length=2):
+    return [found[at:at + length] for at in range(max(1, len(found) - length + 1))] if found else []
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="ui-map", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("render").add_argument("--only", default="")
+    commands.add_parser("serve").add_argument("--port", type=int, default=5757)
+    notes = commands.add_parser("notes")
+    notes.add_argument("--all", action="store_true")
+    notes.add_argument("--json", action="store_true")
+    reply = commands.add_parser("reply")
+    reply.add_argument("note")
+    reply.add_argument("text")
+    resolve = commands.add_parser("resolve")
+    resolve.add_argument("note")
+    resolve.add_argument("text", nargs="?", default="")
+    commands.add_parser("changes")
+    commands.add_parser("check")
+    commands.add_parser("stamp")
+    asked = parser.parse_args()
+    match asked.command:
+        case "render": render(asked.only)
+        case "serve": serve(asked.port)
+        case "notes": print_notes(asked.all, asked.json)
+        case "reply": answer(asked.note, asked.text)
+        case "resolve": answer(asked.note, asked.text, resolve=True)
+        case "changes": changes()
+        case "check": check()
+        case "stamp": stamp()
+
+
+if __name__ == "__main__":
+    main()

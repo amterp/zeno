@@ -1,0 +1,714 @@
+[
+  {
+    "id": "messaging.header.keeper",
+    "group": "Conversation header",
+    "kind": "label",
+    "text": "kept on {machine}",
+    "when": "The group is kept on another machine.",
+    "source": "Sources/ZenoMac/Conversation.swift:695"
+  },
+  {
+    "id": "messaging.header.one-member",
+    "group": "Conversation header",
+    "kind": "label",
+    "text": "1 member",
+    "when": "The group has one member.",
+    "source": "Sources/ZenoMac/Conversation.swift:698"
+  },
+  {
+    "id": "messaging.header.members",
+    "group": "Conversation header",
+    "kind": "label",
+    "text": "{count} members",
+    "when": "The group has several members.",
+    "source": "Sources/ZenoMac/Conversation.swift:698"
+  },
+  {
+    "id": "messaging.header.pause",
+    "group": "Conversation header",
+    "kind": "button",
+    "text": "Pause",
+    "when": "You have a conversation open and posts wake its members.",
+    "source": "Sources/ZenoMac/Conversation.swift:703"
+  },
+  {
+    "id": "messaging.header.pause-help",
+    "group": "Conversation header",
+    "kind": "tooltip",
+    "text": "Have posts here wake nobody for now",
+    "when": "You hover Pause.",
+    "source": "Sources/ZenoMac/Conversation.swift:708"
+  },
+  {
+    "id": "messaging.header.resume",
+    "group": "Conversation header",
+    "kind": "button",
+    "text": "Resume",
+    "when": "You have a paused conversation open.",
+    "source": "Sources/ZenoMac/Conversation.swift:703"
+  },
+  {
+    "id": "messaging.header.resume-help",
+    "group": "Conversation header",
+    "kind": "tooltip",
+    "text": "Let posts here wake their members again",
+    "when": "You hover Resume.",
+    "source": "Sources/ZenoMac/Conversation.swift:708"
+  },
+  {
+    "id": "messaging.header.close",
+    "group": "Conversation header",
+    "kind": "button",
+    "text": "Close",
+    "when": "You have a conversation open.",
+    "source": "Sources/ZenoMac/Conversation.swift:710"
+  },
+  {
+    "id": "messaging.header.close-help",
+    "group": "Conversation header",
+    "kind": "tooltip",
+    "text": "Close this conversation pane ({chord})",
+    "when": "You hover Close.",
+    "source": "Sources/ZenoMac/Conversation.swift:711"
+  },
+  {
+    "id": "messaging.header.paused",
+    "group": "Conversation header",
+    "kind": "hint",
+    "text": "Paused: a post here wakes nobody until the group resumes.",
+    "when": "The conversation is paused.",
+    "source": "Sources/ZenoMac/Conversation.swift:722"
+  },
+  {
+    "id": "messaging.header.behind",
+    "group": "Conversation header",
+    "kind": "error",
+    "text": "{machines} cannot be reached, so this group may be missing what was posted there since, and a post here is refused until it answers.",
+    "when": "A machine with members of this group cannot be reached.",
+    "source": "Sources/ZenoMac/Conversation.swift:715"
+  },
+  {
+    "id": "messaging.header.fetch-failed",
+    "group": "Conversation header",
+    "kind": "error",
+    "text": "The group's messages could not be fetched: {why}. Zeno keeps asking.",
+    "when": "The conversation's messages could not be fetched.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:838"
+  },
+  {
+    "id": "messaging.header.gone",
+    "group": "Conversation header",
+    "kind": "error",
+    "text": "{group} was deleted or you left it, so nothing more arrives here.",
+    "when": "The group was deleted, or you left it, while its conversation was open.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:853"
+  },
+  {
+    "id": "messaging.header.unavailable",
+    "group": "Conversation header",
+    "kind": "error",
+    "text": "Conversation unavailable",
+    "when": "A conversation pane came back and its machine is not known.",
+    "source": "Sources/ZenoMac/Conversation.swift:582"
+  },
+  {
+    "id": "messaging.thread.load-earlier",
+    "group": "Reading the thread",
+    "kind": "button",
+    "text": "Load earlier",
+    "when": "The conversation has messages from before the ones shown.",
+    "source": "Sources/ZenoMac/Conversation.swift:766"
+  },
+  {
+    "id": "messaging.thread.folded",
+    "group": "Reading the thread",
+    "kind": "label",
+    "text": "{count} messages between agents, none to you",
+    "when": "Agents wrote to each other and none of it was to you.",
+    "source": "Sources/ZenoMac/Conversation.swift:889"
+  },
+  {
+    "id": "messaging.thread.folded-help",
+    "group": "Reading the thread",
+    "kind": "tooltip",
+    "text": "Show these messages",
+    "when": "You hover a folded run of messages.",
+    "source": "Sources/ZenoMac/Conversation.swift:905"
+  },
+  {
+    "id": "messaging.thread.folded-times",
+    "group": "Reading the thread",
+    "kind": "tooltip",
+    "text": "{from} to {to}",
+    "when": "You hover the times on a folded run of messages.",
+    "source": "Sources/ZenoMac/Conversation.swift:895"
+  },
+  {
+    "id": "messaging.thread.unread",
+    "group": "Reading the thread",
+    "kind": "label",
+    "text": "Unread",
+    "when": "A line in the thread marks where unread messages begin.",
+    "source": "Sources/ZenoMac/Conversation.swift:913"
+  },
+  {
+    "id": "messaging.thread.to",
+    "group": "Reading the thread",
+    "kind": "label",
+    "text": "to {recipients}",
+    "when": "A message is addressed to somebody. Follows the author's name.",
+    "source": "Sources/ZenoMac/Conversation.swift:992"
+  },
+  {
+    "id": "messaging.thread.to-you",
+    "group": "Reading the thread",
+    "kind": "label",
+    "text": "To you",
+    "when": "A message is addressed to you.",
+    "source": "Sources/ZenoMac/Conversation.swift:995"
+  },
+  {
+    "id": "messaging.thread.show-all",
+    "group": "Reading the thread",
+    "kind": "button",
+    "text": "Show all",
+    "when": "A message is too long to show whole.",
+    "source": "Sources/ZenoMac/Conversation.swift:1007"
+  },
+  {
+    "id": "messaging.thread.reply",
+    "group": "Reading the thread",
+    "kind": "button",
+    "text": "Reply",
+    "when": "A message's author can be written to.",
+    "source": "Sources/ZenoMac/Conversation.swift:1035"
+  },
+  {
+    "id": "messaging.thread.reply-help",
+    "group": "Reading the thread",
+    "kind": "tooltip",
+    "text": "Address the message box to {author}",
+    "when": "You hover Reply.",
+    "source": "Sources/ZenoMac/Conversation.swift:1037"
+  },
+  {
+    "id": "messaging.thread.go-to-pane",
+    "group": "Reading the thread",
+    "kind": "button",
+    "text": "Go to Pane",
+    "when": "A message's author has a pane.",
+    "source": "Sources/ZenoMac/Conversation.swift:965"
+  },
+  {
+    "id": "messaging.thread.go-to-pane-help",
+    "group": "Reading the thread",
+    "kind": "tooltip",
+    "text": "Return to the panes, on {author}'s",
+    "when": "You hover Go to Pane under a message.",
+    "source": "Sources/ZenoMac/Conversation.swift:1041"
+  },
+  {
+    "id": "messaging.name.you",
+    "group": "Names in a conversation",
+    "kind": "label",
+    "text": "you",
+    "when": "You wrote a message or are named in one.",
+    "source": "crates/zeno-core/src/posting.rs:74"
+  },
+  {
+    "id": "messaging.name.zeno",
+    "group": "Names in a conversation",
+    "kind": "label",
+    "text": "Zeno",
+    "when": "Zeno itself wrote a message.",
+    "source": "crates/zeno-core/src/posting.rs:76"
+  },
+  {
+    "id": "messaging.name.via",
+    "group": "Names in a conversation",
+    "kind": "label",
+    "text": "{shown} via {via}",
+    "when": "A program wrote a message on somebody's behalf.",
+    "source": "crates/zeno-core/src/posting.rs:88"
+  },
+  {
+    "id": "messaging.name.canvas",
+    "group": "Names in a conversation",
+    "kind": "label",
+    "text": "{shown} (canvas)",
+    "when": "A canvas's page wrote a message.",
+    "source": "crates/zeno-core/src/posting.rs:104"
+  },
+  {
+    "id": "messaging.change.created",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "made the group",
+    "when": "The group was made. Follows the names of who did it.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:265"
+  },
+  {
+    "id": "messaging.change.joined",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "joined",
+    "when": "Somebody joined the group. Follows their names.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:266"
+  },
+  {
+    "id": "messaging.change.left",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "left",
+    "when": "Somebody left the group. Follows their names.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:267"
+  },
+  {
+    "id": "messaging.change.policy",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "set the policy",
+    "when": "Somebody changed who posts wake. Follows their name.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:268"
+  },
+  {
+    "id": "messaging.change.paused",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "paused it",
+    "when": "Somebody paused the group. Follows their name.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:269"
+  },
+  {
+    "id": "messaging.change.resumed",
+    "group": "Changes to the group",
+    "kind": "label",
+    "text": "resumed it",
+    "when": "Somebody resumed the group. Follows their name.",
+    "source": "crates/zeno-core/src/conversation/thread.rs:270"
+  },
+  {
+    "id": "messaging.answer.in-words",
+    "group": "Questions and answers",
+    "kind": "label",
+    "text": "Answered by {name} in words",
+    "when": "A question was answered in words rather than with one of its answers.",
+    "source": "Sources/ZenoMac/Conversation.swift:1077"
+  },
+  {
+    "id": "messaging.answer.given",
+    "group": "Questions and answers",
+    "kind": "label",
+    "text": "Answered by {name}: {answer}",
+    "when": "A question was answered with one of its answers.",
+    "source": "Sources/ZenoMac/Conversation.swift:1078"
+  },
+  {
+    "id": "messaging.answer.tab-hint",
+    "group": "Questions and answers",
+    "kind": "hint",
+    "text": "Tab reaches {author}'s answers",
+    "when": "A question waits for you in the conversation.",
+    "source": "Sources/ZenoMac/Conversation.swift:1192"
+  },
+  {
+    "id": "messaging.answer.picked",
+    "group": "Questions and answers",
+    "kind": "label",
+    "text": "Answer: {answer}",
+    "when": "You picked an answer and have not sent it.",
+    "source": "Sources/ZenoMac/Conversation.swift:1212"
+  },
+  {
+    "id": "messaging.answer.take-back",
+    "group": "Questions and answers",
+    "kind": "tooltip",
+    "text": "Take the answer back",
+    "when": "You hover the cross beside the answer you picked.",
+    "source": "Sources/ZenoMac/Conversation.swift:1217"
+  },
+  {
+    "id": "messaging.answer.body",
+    "group": "Questions and answers",
+    "kind": "body",
+    "text": "Answer: {answer}",
+    "when": "You sent a picked answer with no note. This is the message the agent and the thread get.",
+    "source": "crates/zeno-core/src/posting.rs:176"
+  },
+  {
+    "id": "messaging.answer.body-note",
+    "group": "Questions and answers",
+    "kind": "body",
+    "text": "Answer: {answer}\n\n{note}",
+    "when": "You sent a picked answer with a note.",
+    "source": "crates/zeno-core/src/posting.rs:178"
+  },
+  {
+    "id": "messaging.answer.not-asked",
+    "group": "Questions and answers",
+    "kind": "error",
+    "text": "#{question} is not a question asked of you in this conversation, so nothing was picked",
+    "when": "You pick an answer to a message that asks you nothing.",
+    "source": "crates/zeno-core/src/conversation/draft.rs:202"
+  },
+  {
+    "id": "messaging.answer.already",
+    "group": "Questions and answers",
+    "kind": "error",
+    "text": "#{question} was answered already, by {who}{answer}; nothing was picked",
+    "when": "You pick an answer to a question somebody has answered.",
+    "source": "crates/zeno-core/src/conversation/draft.rs:209"
+  },
+  {
+    "id": "messaging.answer.none-such",
+    "group": "Questions and answers",
+    "kind": "error",
+    "text": "#{question} offers {count} answers, so answer {number} is none of them; nothing was picked",
+    "when": "An answer was picked that the question does not offer.",
+    "source": "crates/zeno-core/src/conversation/draft.rs:215"
+  },
+  {
+    "id": "messaging.box.to-nobody",
+    "group": "Writing a message",
+    "kind": "label",
+    "text": "To nobody in particular: the group's policy decides whom this wakes",
+    "when": "The message box has no recipient.",
+    "source": "Sources/ZenoMac/Conversation.swift:1255"
+  },
+  {
+    "id": "messaging.box.to",
+    "group": "Writing a message",
+    "kind": "label",
+    "text": "To",
+    "when": "The message box has at least one recipient. Their names follow.",
+    "source": "Sources/ZenoMac/Conversation.swift:1259"
+  },
+  {
+    "id": "messaging.box.remove-recipient",
+    "group": "Writing a message",
+    "kind": "tooltip",
+    "text": "Address the message to the group's policy instead of {name}",
+    "when": "You hover the cross on a recipient.",
+    "source": "Sources/ZenoMac/Conversation.swift:1269"
+  },
+  {
+    "id": "messaging.box.complete",
+    "group": "Writing a message",
+    "kind": "hint",
+    "text": "Tab to complete",
+    "when": "You type @ and names are offered.",
+    "source": "Sources/ZenoMac/Conversation.swift:1291"
+  },
+  {
+    "id": "messaging.box.urgent",
+    "group": "Writing a message",
+    "kind": "button",
+    "text": "Urgent",
+    "when": "A checkbox under the message box, in a group that waits for agents to be idle. Also a tag on such a message.",
+    "source": "crates/zeno-core/src/conversation/mod.rs:174"
+  },
+  {
+    "id": "messaging.box.urgent-help",
+    "group": "Writing a message",
+    "kind": "tooltip",
+    "text": "Reach agents at work, mid-turn; the group's policy may refuse it",
+    "when": "You hover the Urgent checkbox.",
+    "source": "crates/zeno-core/src/conversation/mod.rs:182"
+  },
+  {
+    "id": "messaging.box.when-idle",
+    "group": "Writing a message",
+    "kind": "button",
+    "text": "When idle",
+    "when": "A checkbox under the message box, in a group that reaches agents at work. Also a tag on such a message.",
+    "source": "crates/zeno-core/src/conversation/mod.rs:175"
+  },
+  {
+    "id": "messaging.box.when-idle-help",
+    "group": "Writing a message",
+    "kind": "tooltip",
+    "text": "Reach each agent once it is idle",
+    "when": "You hover the When idle checkbox.",
+    "source": "crates/zeno-core/src/conversation/mod.rs:183"
+  },
+  {
+    "id": "messaging.box.send",
+    "group": "Writing a message",
+    "kind": "button",
+    "text": "Send",
+    "when": "You have a conversation open.",
+    "source": "Sources/ZenoMac/Conversation.swift:1240"
+  },
+  {
+    "id": "messaging.box.send-help",
+    "group": "Writing a message",
+    "kind": "tooltip",
+    "text": "Send ({chord})",
+    "when": "You hover Send.",
+    "source": "Sources/ZenoMac/Conversation.swift:1246"
+  },
+  {
+    "id": "messaging.sent.sending",
+    "group": "After sending",
+    "kind": "state",
+    "text": "Sending…",
+    "when": "You sent a message and the daemon has not answered.",
+    "source": "Sources/ZenoMac/Conversation.swift:1299"
+  },
+  {
+    "id": "messaging.sent.posted",
+    "group": "After sending",
+    "kind": "state",
+    "text": "Sent - {result}",
+    "when": "Your message was posted. Says whom it woke.",
+    "source": "Sources/ZenoMac/Conversation.swift:1301"
+  },
+  {
+    "id": "messaging.sent.refused",
+    "group": "After sending",
+    "kind": "error",
+    "text": "Not sent: {reason}",
+    "when": "Your message was not posted.",
+    "source": "Sources/ZenoMac/Conversation.swift:1305"
+  },
+  {
+    "id": "messaging.sent.unknown",
+    "group": "After sending",
+    "kind": "error",
+    "text": "Perhaps sent: {reason}",
+    "when": "Zeno cannot tell whether your message was posted.",
+    "source": "Sources/ZenoMac/Conversation.swift:1309"
+  },
+  {
+    "id": "messaging.sent.woke",
+    "group": "After sending",
+    "kind": "state",
+    "text": "woke {names}",
+    "when": "Your message woke somebody, whose names follow.",
+    "source": "crates/zeno-core/src/posting.rs:155"
+  },
+  {
+    "id": "messaging.sent.next-tool-call",
+    "group": "After sending",
+    "kind": "state",
+    "text": "at next tool call for {names}",
+    "when": "Your message will be read when a working agent next runs a tool.",
+    "source": "crates/zeno-core/src/posting.rs:156"
+  },
+  {
+    "id": "messaging.sent.will-ring",
+    "group": "After sending",
+    "kind": "state",
+    "text": "will ring {names}",
+    "when": "Your message will wake somebody once they are idle.",
+    "source": "crates/zeno-core/src/posting.rs:157"
+  },
+  {
+    "id": "messaging.sent.paused",
+    "group": "After sending",
+    "kind": "state",
+    "text": "held while paused for {names}",
+    "when": "The group is paused, so your message wakes nobody yet.",
+    "source": "crates/zeno-core/src/posting.rs:158"
+  },
+  {
+    "id": "messaging.sent.unreachable",
+    "group": "After sending",
+    "kind": "state",
+    "text": "machine unreachable for {names}",
+    "when": "A recipient's machine cannot be reached.",
+    "source": "crates/zeno-core/src/posting.rs:159"
+  },
+  {
+    "id": "messaging.sent.nobody",
+    "group": "After sending",
+    "kind": "state",
+    "text": "nobody live heard it",
+    "when": "No running agent will read your message.",
+    "source": "crates/zeno-core/src/posting.rs:143"
+  },
+  {
+    "id": "messaging.sent.for-human",
+    "group": "After sending",
+    "kind": "state",
+    "text": "kept for the human",
+    "when": "Only you will read the message.",
+    "source": "crates/zeno-core/src/posting.rs:166"
+  },
+  {
+    "id": "messaging.sent.kept-unanswered",
+    "group": "After sending",
+    "kind": "state",
+    "text": "kept, though the daemon never answered; whom it woke is not known",
+    "when": "Your message is in the log though the daemon never answered.",
+    "source": "crates/zeno-core/src/posting.rs:61"
+  },
+  {
+    "id": "messaging.sent.kept",
+    "group": "After sending",
+    "kind": "state",
+    "text": "kept; the daemon did not say whom it woke",
+    "when": "Your message was kept and the daemon said nothing more.",
+    "source": "crates/zeno-seam/src/session/posting.rs:67"
+  },
+  {
+    "id": "messaging.sent.maybe",
+    "group": "After sending",
+    "kind": "error",
+    "text": "{detail}. It may have been posted; it was not sent again, since a second send could post it twice. Open the conversation to see whether it landed.",
+    "when": "The reason after Perhaps sent, when the daemon never answered.",
+    "source": "crates/zeno-seam/src/session/posting.rs:78"
+  },
+  {
+    "id": "messaging.sent.no-answer",
+    "group": "After sending",
+    "kind": "error",
+    "text": "{machine} did not answer ({why}); it may still have done it, in which case the group leaves the window's list of the human's groups",
+    "when": "The machine that keeps the group did not answer in time.",
+    "source": "crates/zeno-seam/src/session/attention.rs:501"
+  },
+  {
+    "id": "messaging.sent.no-daemon",
+    "group": "After sending",
+    "kind": "error",
+    "text": "this window is attached to no daemon called {daemon}, so nothing was asked of its messages. The group came from a list that daemon sent; it may have detached since.",
+    "when": "The group's machine is no longer attached to the window.",
+    "source": "crates/zeno-seam/src/session/attention.rs:518"
+  },
+  {
+    "id": "messaging.sent.disconnected",
+    "group": "After sending",
+    "kind": "error",
+    "text": "{daemon} is not connected, so nothing was sent; it is reconnecting on its own",
+    "when": "The group's machine is disconnected.",
+    "source": "crates/zeno-seam/src/session/attention.rs:527"
+  },
+  {
+    "id": "messaging.sent.empty",
+    "group": "After sending",
+    "kind": "error",
+    "text": "the message box is empty and no answer is picked, so nothing was posted",
+    "when": "You send with nothing written and no answer picked.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:1389"
+  },
+  {
+    "id": "messaging.sent.twice",
+    "group": "After sending",
+    "kind": "error",
+    "text": "a post from this message box is still on its way; it was not sent again",
+    "when": "You send again before the first message has gone.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:1394"
+  },
+  {
+    "id": "messaging.sent.closed",
+    "group": "After sending",
+    "kind": "error",
+    "text": "that conversation pane is no longer in this view",
+    "when": "You send from a conversation that has just closed.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:1383"
+  },
+  {
+    "id": "messaging.open.no-daemon",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "this window is attached to no daemon called {daemon}, so {group}'s conversation was not shown",
+    "when": "You open a conversation kept on a machine that is no longer attached.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:322"
+  },
+  {
+    "id": "messaging.open.link-behind",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "{daemon} cannot identify the daemon that keeps {group}'s conversation. Wait for the link to catch up, or update the linked daemon if its protocol is older than 1.20.",
+    "when": "You open a conversation and the machine cannot say which daemon keeps it.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:342"
+  },
+  {
+    "id": "messaging.open.no-group",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "you are in no group called {group} on {daemon}, so no conversation was {verb}; {your_groups}",
+    "when": "You open a conversation of a group you are no longer in.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:392"
+  },
+  {
+    "id": "messaging.open.no-groups",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "you are in no group there",
+    "when": "The end of the line above when you are in no group.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:387"
+  },
+  {
+    "id": "messaging.open.your-groups",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "the groups you are in there are {groups}",
+    "when": "The end of the line above when you are in other groups.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:389"
+  },
+  {
+    "id": "messaging.open.already",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "conversation {group} is already open in pane {pane}",
+    "when": "You bring back a conversation pane whose conversation is open in another pane.",
+    "source": "crates/zeno-seam/src/handler.rs:1456"
+  },
+  {
+    "id": "messaging.open.gone",
+    "group": "When a conversation could not be opened or paused",
+    "kind": "error",
+    "text": "{group} was deleted or you left it",
+    "when": "You pause or resume a group that was deleted or that you left.",
+    "source": "crates/zeno-seam/src/session/conversation.rs:1192"
+  },
+  {
+    "id": "messaging.members.heading",
+    "group": "Members list",
+    "kind": "title",
+    "text": "Members",
+    "when": "The conversation pane is wide enough to list its members.",
+    "source": "Sources/ZenoMac/Conversation.swift:1124"
+  },
+  {
+    "id": "messaging.members.gone",
+    "group": "Members list",
+    "kind": "state",
+    "text": "no longer running",
+    "when": "A member's agent has ended.",
+    "source": "Sources/ZenoMac/Conversation.swift:197"
+  },
+  {
+    "id": "messaging.members.unreachable",
+    "group": "Members list",
+    "kind": "state",
+    "text": "on a machine that cannot be reached now",
+    "when": "A member's machine cannot be reached.",
+    "source": "Sources/ZenoMac/Conversation.swift:198"
+  },
+  {
+    "id": "messaging.members.no-pane",
+    "group": "Members list",
+    "kind": "state",
+    "text": "in no pane this window shows",
+    "when": "A member is running where this window cannot show it.",
+    "source": "Sources/ZenoMac/Conversation.swift:201"
+  },
+  {
+    "id": "messaging.members.unread",
+    "group": "Members list",
+    "kind": "state",
+    "text": "has not read what waits from {authors}: {why}",
+    "when": "A member has not read a message.",
+    "source": "Sources/ZenoMac/Conversation.swift:211"
+  },
+  {
+    "id": "messaging.members.go-to-pane",
+    "group": "Members list",
+    "kind": "button",
+    "text": "Go to Pane",
+    "when": "A member has a pane.",
+    "source": "Sources/ZenoMac/Conversation.swift:1163"
+  }
+]

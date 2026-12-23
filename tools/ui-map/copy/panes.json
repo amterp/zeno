@@ -1,0 +1,226 @@
+[
+  {
+    "id": "panes.header.menu",
+    "group": "Pane header",
+    "kind": "tooltip",
+    "text": "Pane menu",
+    "when": "You hover the three dots at the top of a pane, which also drag it.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:131"
+  },
+  {
+    "id": "panes.header.unzoom",
+    "group": "Pane header",
+    "kind": "tooltip",
+    "text": "Unzoom pane",
+    "when": "You hover the arrows on a zoomed pane.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:133"
+  },
+  {
+    "id": "panes.header.canvas",
+    "group": "Pane header",
+    "kind": "label",
+    "text": "Canvas",
+    "when": "VoiceOver reads the header of a canvas.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:147"
+  },
+  {
+    "id": "panes.header.conversation",
+    "group": "Pane header",
+    "kind": "label",
+    "text": "Conversation",
+    "when": "VoiceOver reads the header of a conversation pane.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:252"
+  },
+  {
+    "id": "panes.header.named-canvas",
+    "group": "Pane header",
+    "kind": "label",
+    "text": "{name} · {title}",
+    "when": "A canvas has both a name you gave it and a title.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:335"
+  },
+  {
+    "id": "panes.header.kind-title",
+    "group": "Pane header",
+    "kind": "tooltip",
+    "text": "{kind}, {title}",
+    "when": "You hover the header of a canvas or conversation, or VoiceOver reads it.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:338"
+  },
+  {
+    "id": "panes.header.callsign-label",
+    "group": "Pane header",
+    "kind": "tooltip",
+    "text": "{callsign}, {label}",
+    "when": "You hover the header of a canvas or conversation that has a callsign.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:340"
+  },
+  {
+    "id": "panes.header.zoomed",
+    "group": "Pane header",
+    "kind": "tooltip",
+    "text": "{details}, zoomed",
+    "when": "You hover the header of a zoomed pane. Follows the pane's details, which match the agent list's.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:476"
+  },
+  {
+    "id": "panes.progress.label",
+    "group": "Pane header",
+    "kind": "label",
+    "text": "Progress",
+    "when": "VoiceOver reads the progress bar in a pane's header.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:428"
+  },
+  {
+    "id": "panes.progress.failed-label",
+    "group": "Pane header",
+    "kind": "label",
+    "text": "Progress, failed",
+    "when": "VoiceOver reads the progress bar after the program reported a failure.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:428"
+  },
+  {
+    "id": "panes.progress.failed",
+    "group": "Pane header",
+    "kind": "state",
+    "text": "Failed",
+    "when": "VoiceOver reads the value of a failed progress bar.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:431"
+  },
+  {
+    "id": "panes.progress.percent",
+    "group": "Pane header",
+    "kind": "state",
+    "text": "{percent} percent",
+    "when": "VoiceOver reads the value of a progress bar.",
+    "source": "Sources/ZenoMac/PaneHeader.swift:431"
+  },
+  {
+    "id": "panes.paste.image",
+    "group": "Pasting and dropping",
+    "kind": "label",
+    "text": "Pasting image…",
+    "when": "You pasted an image and it is being sent to the pane.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:296"
+  },
+  {
+    "id": "panes.paste.files",
+    "group": "Pasting and dropping",
+    "kind": "label",
+    "text": "Copying files…",
+    "when": "You dropped files on a pane on an SSH machine and they are being copied there.",
+    "source": "Sources/ZenoMac/PaneChrome.swift:429"
+  },
+  {
+    "id": "panes.placeholder.unreachable",
+    "group": "Unreachable pane",
+    "kind": "body",
+    "text": "{pane}\n{machine} is unreachable",
+    "when": "A pane in a tab lives on a machine that is not answering.",
+    "source": "Sources/ZenoMac/PlaceholderView.swift:37"
+  },
+  {
+    "id": "panes.find.placeholder",
+    "group": "Finding text",
+    "kind": "placeholder",
+    "text": "Find",
+    "when": "You open the find bar with cmd+f.",
+    "source": "Sources/ZenoMac/FindBar.swift:61"
+  },
+  {
+    "id": "panes.find.position",
+    "group": "Finding text",
+    "kind": "label",
+    "text": "{position}/{total}",
+    "when": "A match is selected. The total is a question mark until counting finishes.",
+    "source": "Sources/ZenoMac/FindBar.swift:37"
+  },
+  {
+    "id": "panes.find.total",
+    "group": "Finding text",
+    "kind": "label",
+    "text": "-/{total}",
+    "when": "Matches were counted and none is selected yet.",
+    "source": "Sources/ZenoMac/FindBar.swift:38"
+  },
+  {
+    "id": "panes.find.none",
+    "group": "Finding text",
+    "kind": "label",
+    "text": "No matches",
+    "when": "You search a canvas and it holds no match.",
+    "source": "Sources/ZenoMac/FindBar.swift:39"
+  },
+  {
+    "id": "panes.copy-mode.copy",
+    "group": "Copy mode",
+    "kind": "state",
+    "text": "COPY",
+    "when": "Copy mode is on and nothing is selected.",
+    "source": "crates/zeno-core/src/copy_mode.rs:101"
+  },
+  {
+    "id": "panes.copy-mode.visual",
+    "group": "Copy mode",
+    "kind": "state",
+    "text": "VISUAL",
+    "when": "Copy mode is selecting by character.",
+    "source": "crates/zeno-core/src/copy_mode.rs:102"
+  },
+  {
+    "id": "panes.copy-mode.line",
+    "group": "Copy mode",
+    "kind": "state",
+    "text": "LINE",
+    "when": "Copy mode is selecting whole lines.",
+    "source": "crates/zeno-core/src/copy_mode.rs:103"
+  },
+  {
+    "id": "panes.copy-mode.block",
+    "group": "Copy mode",
+    "kind": "state",
+    "text": "BLOCK",
+    "when": "Copy mode is selecting a rectangle.",
+    "source": "crates/zeno-core/src/copy_mode.rs:104"
+  },
+  {
+    "id": "panes.copy-mode.pill",
+    "group": "Copy mode",
+    "kind": "label",
+    "text": "{mode}  {line}/{total}",
+    "when": "Copy mode is on. Shows the mode and the cursor's line in the scrollback.",
+    "source": "Sources/ZenoMac/CopyModeOverlay.swift:125"
+  },
+  {
+    "id": "panes.link.opened",
+    "group": "Opening a link",
+    "kind": "label",
+    "text": "Opened {origin}",
+    "when": "A program opened a web page with zeno open. A pill at the bottom right names the site.",
+    "source": "Sources/ZenoMac/OpenUrlNotice.swift:73"
+  },
+  {
+    "id": "panes.link.opened-from",
+    "group": "Opening a link",
+    "kind": "label",
+    "text": "from {pane}",
+    "when": "The same pill, naming the pane that opened the page.",
+    "source": "Sources/ZenoMac/OpenUrlNotice.swift:67"
+  },
+  {
+    "id": "panes.link.opened-more",
+    "group": "Opening a link",
+    "kind": "label",
+    "text": "(+{count})",
+    "when": "The same pill, after more pages opened while it was up.",
+    "source": "Sources/ZenoMac/OpenUrlNotice.swift:70"
+  },
+  {
+    "id": "panes.link.opened-icon",
+    "group": "Opening a link",
+    "kind": "tooltip",
+    "text": "Opened link",
+    "when": "Names the arrow icon on the pill for VoiceOver.",
+    "source": "Sources/ZenoMac/OpenUrlNotice.swift:110"
+  }
+]

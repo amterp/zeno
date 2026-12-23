@@ -58,6 +58,7 @@ TESTS = {
         "tools/install-main", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/qa/findings-test.py": (
         "tools/qa/findings.py", "tools/qa/looks.py", "tools/qa/charters.py", "tools/qa/charters/", "tools/qa/box.py"),
+    "tools/ui-map/ui-map-test.py": ("tools/ui-map/",),
     "tools/qa/keeper-test.py": ("tools/qa/keeper.py", "tools/qa/processes.py"),
 }
 

@@ -1,0 +1,2426 @@
+[
+  {
+    "id": "setup.step.welcome",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Welcome",
+    "when": "The first tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:98"
+  },
+  {
+    "id": "setup.step.permissions",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Permissions",
+    "when": "A tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:99"
+  },
+  {
+    "id": "setup.step.appearance",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Appearance",
+    "when": "A tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:100"
+  },
+  {
+    "id": "setup.step.agents",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Agents",
+    "when": "A tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:101"
+  },
+  {
+    "id": "setup.step.import",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Import",
+    "when": "A tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:102"
+  },
+  {
+    "id": "setup.step.shortcuts",
+    "group": "Moving through setup",
+    "kind": "title",
+    "text": "Shortcuts",
+    "when": "A tab of the setup sheet.",
+    "source": "Sources/ZenoMac/SetupState.swift:103"
+  },
+  {
+    "id": "setup.nav.get-started",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Get Started",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:122"
+  },
+  {
+    "id": "setup.nav.continue",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Continue",
+    "when": "You are on any step between Welcome and Shortcuts.",
+    "source": "Sources/ZenoMac/SetupView.swift:124"
+  },
+  {
+    "id": "setup.nav.done",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Done",
+    "when": "You are on Shortcuts, the last step.",
+    "source": "Sources/ZenoMac/SetupView.swift:123"
+  },
+  {
+    "id": "setup.nav.back",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Back",
+    "when": "You are past Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:103"
+  },
+  {
+    "id": "setup.nav.skip",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Skip Setup",
+    "when": "You are on any step.",
+    "source": "Sources/ZenoMac/SetupView.swift:86"
+  },
+  {
+    "id": "setup.nav.tour",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Start Zeno Tour",
+    "when": "You are on Shortcuts and the tour can run.",
+    "source": "Sources/ZenoMac/SetupView.swift:106"
+  },
+  {
+    "id": "setup.nav.details",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Details",
+    "when": "The footer reports a problem or a result with more to say.",
+    "source": "Sources/ZenoMac/SetupView.swift:96"
+  },
+  {
+    "id": "setup.nav.copy-details",
+    "group": "Moving through setup",
+    "kind": "button",
+    "text": "Copy Details",
+    "when": "You open Details.",
+    "source": "Sources/ZenoMac/SetupView.swift:541"
+  },
+  {
+    "id": "setup.welcome.title",
+    "group": "Welcome",
+    "kind": "title",
+    "text": "Welcome to Zeno",
+    "when": "You open Zeno for the first time, or choose Set Up Zeno.",
+    "source": "Sources/ZenoMac/SetupView.swift:136"
+  },
+  {
+    "id": "setup.welcome.body",
+    "group": "Welcome",
+    "kind": "body",
+    "text": "Run commands and AI coding agents side by side on your Mac or a remote computer.",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:137"
+  },
+  {
+    "id": "setup.welcome.agents-title",
+    "group": "Welcome",
+    "kind": "title",
+    "text": "Track your agents",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:143"
+  },
+  {
+    "id": "setup.welcome.agents-body",
+    "group": "Welcome",
+    "kind": "body",
+    "text": "See which agents are working, finished, or waiting for you.",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:143"
+  },
+  {
+    "id": "setup.welcome.keep-title",
+    "group": "Welcome",
+    "kind": "title",
+    "text": "Keep work running",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:146"
+  },
+  {
+    "id": "setup.welcome.keep-body",
+    "group": "Welcome",
+    "kind": "body",
+    "text": "Your agents and commands keep running when you quit Zeno.",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:146"
+  },
+  {
+    "id": "setup.welcome.return",
+    "group": "Welcome",
+    "kind": "hint",
+    "text": "To return, choose Help ▸ Set Up Zeno.",
+    "when": "You are on Welcome.",
+    "source": "Sources/ZenoMac/SetupView.swift:149"
+  },
+  {
+    "id": "setup.permissions.title",
+    "group": "Permissions",
+    "kind": "title",
+    "text": "Set up permissions",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupView.swift:179"
+  },
+  {
+    "id": "setup.permissions.body",
+    "group": "Permissions",
+    "kind": "body",
+    "text": "Choose what Zeno can access on this Mac.",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupView.swift:179"
+  },
+  {
+    "id": "setup.permissions.drag",
+    "group": "Permissions",
+    "kind": "hint",
+    "text": "Drag Zeno into the privacy list to add it. If macOS asks you to Quit & Reopen, Zeno returns to this step.",
+    "when": "You are on Permissions in a packaged Zeno.",
+    "source": "Sources/ZenoMac/SetupView.swift:186"
+  },
+  {
+    "id": "setup.permissions.drag-label",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "Drag to Settings",
+    "when": "Under the Zeno icon you can drag.",
+    "source": "Sources/ZenoMac/SetupView.swift:645"
+  },
+  {
+    "id": "setup.permissions.drag-spoken",
+    "group": "Permissions",
+    "kind": "tooltip",
+    "text": "Drag {app} to System Settings",
+    "when": "Names the draggable Zeno icon for VoiceOver.",
+    "source": "Sources/ZenoMac/SetupView.swift:184"
+  },
+  {
+    "id": "setup.permissions.disk",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "Full Disk Access",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupState.swift:109"
+  },
+  {
+    "id": "setup.permissions.disk-why",
+    "group": "Permissions",
+    "kind": "body",
+    "text": "Lets commands and agents access protected files, such as Documents.",
+    "when": "You are on Permissions, under Full Disk Access.",
+    "source": "Sources/ZenoMac/SetupState.swift:122"
+  },
+  {
+    "id": "setup.permissions.notifications",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "Notifications",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupState.swift:110"
+  },
+  {
+    "id": "setup.permissions.notifications-why",
+    "group": "Permissions",
+    "kind": "body",
+    "text": "Get alerts when agents need a reply or long commands finish.",
+    "when": "You are on Permissions, under Notifications.",
+    "source": "Sources/ZenoMac/SetupState.swift:123"
+  },
+  {
+    "id": "setup.permissions.screen",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "Screen Recording",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupState.swift:111"
+  },
+  {
+    "id": "setup.permissions.screen-why",
+    "group": "Permissions",
+    "kind": "body",
+    "text": "Lets tools in Zeno capture your Mac’s screen.",
+    "when": "You are on Permissions, under Screen Recording.",
+    "source": "Sources/ZenoMac/SetupState.swift:124"
+  },
+  {
+    "id": "setup.permissions.developer",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "Developer Tools",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupState.swift:112"
+  },
+  {
+    "id": "setup.permissions.developer-why",
+    "group": "Permissions",
+    "kind": "body",
+    "text": "Reduces macOS security delays when you run code you built locally.",
+    "when": "You are on Permissions, under Developer Tools.",
+    "source": "Sources/ZenoMac/SetupState.swift:125"
+  },
+  {
+    "id": "setup.permissions.optional",
+    "group": "Permissions",
+    "kind": "label",
+    "text": "{permission} (optional)",
+    "when": "How a permission that Zeno can do without is named.",
+    "source": "Sources/ZenoMac/SetupState.swift:116"
+  },
+  {
+    "id": "setup.permissions.on",
+    "group": "Permissions",
+    "kind": "state",
+    "text": "On",
+    "when": "macOS has granted the permission.",
+    "source": "Sources/ZenoMac/SetupState.swift:153"
+  },
+  {
+    "id": "setup.permissions.off",
+    "group": "Permissions",
+    "kind": "state",
+    "text": "Off",
+    "when": "macOS has not granted the permission.",
+    "source": "Sources/ZenoMac/SetupState.swift:154"
+  },
+  {
+    "id": "setup.permissions.check",
+    "group": "Permissions",
+    "kind": "state",
+    "text": "Check in Settings",
+    "when": "Zeno cannot tell whether the permission is granted.",
+    "source": "Sources/ZenoMac/SetupState.swift:155"
+  },
+  {
+    "id": "setup.permissions.restart",
+    "group": "Permissions",
+    "kind": "state",
+    "text": "Restart if changed",
+    "when": "You opened the permission's settings from here.",
+    "source": "Sources/ZenoMac/SetupState.swift:156"
+  },
+  {
+    "id": "setup.permissions.allow",
+    "group": "Permissions",
+    "kind": "button",
+    "text": "Allow…",
+    "when": "macOS has not asked you about notifications yet.",
+    "source": "Sources/ZenoMac/SetupView.swift:210"
+  },
+  {
+    "id": "setup.permissions.open",
+    "group": "Permissions",
+    "kind": "button",
+    "text": "Open Settings",
+    "when": "A permission is changed in System Settings.",
+    "source": "Sources/ZenoMac/SetupView.swift:210"
+  },
+  {
+    "id": "setup.permissions.refresh",
+    "group": "Permissions",
+    "kind": "button",
+    "text": "Refresh permissions",
+    "when": "You are on Permissions.",
+    "source": "Sources/ZenoMac/SetupView.swift:223"
+  },
+  {
+    "id": "setup.permissions.reopen",
+    "group": "Permissions",
+    "kind": "hint",
+    "text": "If you changed an optional permission, quit and reopen Zeno to apply it.",
+    "when": "You opened a permission's settings from here.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:251"
+  },
+  {
+    "id": "setup.permissions.notify-failed",
+    "group": "Permissions",
+    "kind": "error",
+    "text": "macOS couldn’t enable notifications.",
+    "when": "macOS refused to ask you about notifications.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:262"
+  },
+  {
+    "id": "setup.permissions.open-yourself",
+    "group": "Permissions",
+    "kind": "error",
+    "text": "Open System Settings to change this permission.",
+    "when": "Zeno could not open System Settings.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:270"
+  },
+  {
+    "id": "setup.appearance.title",
+    "group": "Appearance",
+    "kind": "title",
+    "text": "Choose a theme",
+    "when": "You are on Appearance.",
+    "source": "Sources/ZenoMac/SetupView.swift:237"
+  },
+  {
+    "id": "setup.appearance.body",
+    "group": "Appearance",
+    "kind": "body",
+    "text": "Click a theme to preview it. Change it later in {config_path}.",
+    "when": "You are on Appearance.",
+    "source": "Sources/ZenoMac/SetupView.swift:238"
+  },
+  {
+    "id": "setup.appearance.loading",
+    "group": "Appearance",
+    "kind": "state",
+    "text": "Loading themes…",
+    "when": "The themes are being read.",
+    "source": "Sources/ZenoMac/SetupView.swift:249"
+  },
+  {
+    "id": "setup.appearance.retry",
+    "group": "Appearance",
+    "kind": "button",
+    "text": "Try Again",
+    "when": "The themes could not be read.",
+    "source": "Sources/ZenoMac/SetupView.swift:252"
+  },
+  {
+    "id": "setup.appearance.read-failed",
+    "group": "Appearance",
+    "kind": "error",
+    "text": "Couldn’t read themes.",
+    "when": "The themes could not be read.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:211"
+  },
+  {
+    "id": "setup.appearance.save-failed",
+    "group": "Appearance",
+    "kind": "error",
+    "text": "Couldn’t save the theme.",
+    "when": "The theme you clicked could not be written to your config.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:297"
+  },
+  {
+    "id": "setup.appearance.sample-prompt",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "❯ app claude",
+    "when": "A line in each theme's picture.",
+    "source": "Sources/ZenoMac/SetupView.swift:573"
+  },
+  {
+    "id": "setup.appearance.sample-tests",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "14 tests passed",
+    "when": "A line in each theme's picture.",
+    "source": "Sources/ZenoMac/SetupView.swift:574"
+  },
+  {
+    "id": "setup.appearance.sample-context",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "▸ 42% context used",
+    "when": "A line in each theme's picture.",
+    "source": "Sources/ZenoMac/SetupView.swift:575"
+  },
+  {
+    "id": "setup.appearance.default",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Dark · Default",
+    "when": "Under the default theme.",
+    "source": "Sources/ZenoMac/SetupView.swift:598"
+  },
+  {
+    "id": "setup.appearance.dark",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Dark",
+    "when": "Under a dark theme.",
+    "source": "Sources/ZenoMac/SetupView.swift:598"
+  },
+  {
+    "id": "setup.appearance.light",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Light",
+    "when": "Under a light theme.",
+    "source": "Sources/ZenoMac/SetupView.swift:598"
+  },
+  {
+    "id": "setup.appearance.tokyo-night",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Tokyo Night",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:189"
+  },
+  {
+    "id": "setup.appearance.onedark",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "OneDark Pro",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:190"
+  },
+  {
+    "id": "setup.appearance.mocha",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Catppuccin Mocha",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:191"
+  },
+  {
+    "id": "setup.appearance.gruvbox",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Gruvbox Dark",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:192"
+  },
+  {
+    "id": "setup.appearance.rose-pine",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Rosé Pine",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:193"
+  },
+  {
+    "id": "setup.appearance.latte",
+    "group": "Appearance",
+    "kind": "label",
+    "text": "Catppuccin Latte",
+    "when": "A theme's name.",
+    "source": "Sources/ZenoMac/SetupState.swift:194"
+  },
+  {
+    "id": "setup.appearance.selected",
+    "group": "Appearance",
+    "kind": "state",
+    "text": "Selected",
+    "when": "Under the theme in use.",
+    "source": "Sources/ZenoMac/SetupView.swift:600"
+  },
+  {
+    "id": "setup.agents.title",
+    "group": "Agents",
+    "kind": "title",
+    "text": "Connect coding agents",
+    "when": "You are on Agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:261"
+  },
+  {
+    "id": "setup.agents.body",
+    "group": "Agents",
+    "kind": "body",
+    "text": "An adapter lets Zeno show an agent’s status and reopen its sessions.",
+    "when": "You are on Agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:262"
+  },
+  {
+    "id": "setup.agents.checking",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Checking coding agents…",
+    "when": "Zeno is looking for coding agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:292"
+  },
+  {
+    "id": "setup.agents.found",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Found",
+    "when": "The agent is installed on this Mac.",
+    "source": "Sources/ZenoMac/SetupView.swift:304"
+  },
+  {
+    "id": "setup.agents.unavailable",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Not found on this Mac",
+    "when": "The agent is not on this Mac.",
+    "source": "Sources/ZenoMac/SetupState.swift:245"
+  },
+  {
+    "id": "setup.agents.installed",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Adapter installed",
+    "when": "The agent's adapter is in place.",
+    "source": "Sources/ZenoMac/SetupState.swift:246"
+  },
+  {
+    "id": "setup.agents.outdated",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Adapter needs update",
+    "when": "The agent's adapter is from an older Zeno.",
+    "source": "Sources/ZenoMac/SetupState.swift:247"
+  },
+  {
+    "id": "setup.agents.manual",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Manual setup",
+    "when": "The agent's adapter has to be set up by hand.",
+    "source": "Sources/ZenoMac/SetupState.swift:248"
+  },
+  {
+    "id": "setup.agents.missing",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Adapter not installed",
+    "when": "The agent's adapter is not in place.",
+    "source": "Sources/ZenoMac/SetupState.swift:249"
+  },
+  {
+    "id": "setup.agents.unknown",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Adapter status unavailable",
+    "when": "Zeno could not tell whether the adapter is in place.",
+    "source": "Sources/ZenoMac/SetupState.swift:250"
+  },
+  {
+    "id": "setup.agents.command",
+    "group": "Agents",
+    "kind": "label",
+    "text": "zeno harness install {agent}",
+    "when": "Under each agent. The command does what the button does.",
+    "source": "Sources/ZenoMac/SetupView.swift:307"
+  },
+  {
+    "id": "setup.agents.install",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Install Adapter",
+    "when": "The agent's adapter can be installed.",
+    "source": "Sources/ZenoMac/SetupView.swift:315"
+  },
+  {
+    "id": "setup.agents.update",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Update Adapter",
+    "when": "The agent's adapter is from an older Zeno.",
+    "source": "Sources/ZenoMac/SetupView.swift:315"
+  },
+  {
+    "id": "setup.agents.install-all",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Install All Adapters",
+    "when": "More than one adapter can be installed.",
+    "source": "Sources/ZenoMac/SetupView.swift:266"
+  },
+  {
+    "id": "setup.agents.installing",
+    "group": "Agents",
+    "kind": "tooltip",
+    "text": "Installing {agent} adapter",
+    "when": "Names the spinner for VoiceOver while an adapter is installed.",
+    "source": "Sources/ZenoMac/SetupView.swift:313"
+  },
+  {
+    "id": "setup.agents.instructions",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Instructions",
+    "when": "The agent's adapter has to be set up by hand.",
+    "source": "Sources/ZenoMac/SetupView.swift:321"
+  },
+  {
+    "id": "setup.agents.instructions-title",
+    "group": "Agents",
+    "kind": "title",
+    "text": "{agent} adapter setup",
+    "when": "You click Instructions.",
+    "source": "Sources/ZenoMac/SetupView.swift:322"
+  },
+  {
+    "id": "setup.agents.none",
+    "group": "Agents",
+    "kind": "label",
+    "text": "No adapters are available on this Mac.",
+    "when": "No adapter can be installed.",
+    "source": "Sources/ZenoMac/SetupView.swift:272"
+  },
+  {
+    "id": "setup.agents.check-again",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Check Again",
+    "when": "You are on Agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:279"
+  },
+  {
+    "id": "setup.agents.previous",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Previous",
+    "when": "There are more than four agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:283"
+  },
+  {
+    "id": "setup.agents.page",
+    "group": "Agents",
+    "kind": "label",
+    "text": "{page} of {pages}",
+    "when": "There are more than four agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:284"
+  },
+  {
+    "id": "setup.agents.next",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Next",
+    "when": "There are more than four agents.",
+    "source": "Sources/ZenoMac/SetupView.swift:286"
+  },
+  {
+    "id": "setup.agents.retry",
+    "group": "Agents",
+    "kind": "button",
+    "text": "Try Again",
+    "when": "The agents could not be checked.",
+    "source": "Sources/ZenoMac/SetupView.swift:294"
+  },
+  {
+    "id": "setup.agents.finished",
+    "group": "Agents",
+    "kind": "state",
+    "text": "Adapter installation finished.",
+    "when": "Every adapter you asked for was installed.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:365"
+  },
+  {
+    "id": "setup.agents.some-failed",
+    "group": "Agents",
+    "kind": "error",
+    "text": "Some adapters couldn’t be installed.",
+    "when": "An adapter you asked for was not installed.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:365"
+  },
+  {
+    "id": "setup.agents.check-failed",
+    "group": "Agents",
+    "kind": "error",
+    "text": "Couldn’t check coding agents.",
+    "when": "Zeno could not look for coding agents.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:340"
+  },
+  {
+    "id": "setup.import.title",
+    "group": "Import",
+    "kind": "title",
+    "text": "Import terminal settings",
+    "when": "You are on Import.",
+    "source": "Sources/ZenoMac/SetupView.swift:335"
+  },
+  {
+    "id": "setup.import.body-ghostty",
+    "group": "Import",
+    "kind": "body",
+    "text": "If you don’t use another terminal, click Continue.",
+    "when": "You are on Import with From Ghostty chosen.",
+    "source": "Sources/ZenoMac/SetupView.swift:338"
+  },
+  {
+    "id": "setup.import.body-agent",
+    "group": "Import",
+    "kind": "body",
+    "text": "Choose a tool, copy the prompt, then paste it into your coding agent.",
+    "when": "You are on Import with Ask an Agent chosen.",
+    "source": "Sources/ZenoMac/SetupView.swift:337"
+  },
+  {
+    "id": "setup.import.from-ghostty",
+    "group": "Import",
+    "kind": "button",
+    "text": "From Ghostty",
+    "when": "You are on Import.",
+    "source": "Sources/ZenoMac/SetupView.swift:340"
+  },
+  {
+    "id": "setup.import.ask-agent",
+    "group": "Import",
+    "kind": "button",
+    "text": "Ask an Agent",
+    "when": "You are on Import.",
+    "source": "Sources/ZenoMac/SetupView.swift:341"
+  },
+  {
+    "id": "setup.import.looking",
+    "group": "Import",
+    "kind": "state",
+    "text": "Looking for Ghostty settings…",
+    "when": "Zeno is looking for Ghostty's config.",
+    "source": "Sources/ZenoMac/SetupView.swift:428"
+  },
+  {
+    "id": "setup.import.no-ghostty",
+    "group": "Import",
+    "kind": "state",
+    "text": "No Ghostty config found.",
+    "when": "Ghostty has no config on this Mac.",
+    "source": "Sources/ZenoMac/SetupView.swift:387"
+  },
+  {
+    "id": "setup.import.source",
+    "group": "Import",
+    "kind": "label",
+    "text": "From {path}",
+    "when": "Ghostty has one config file.",
+    "source": "Sources/ZenoMac/SetupView.swift:528"
+  },
+  {
+    "id": "setup.import.sources",
+    "group": "Import",
+    "kind": "label",
+    "text": "From {count} Ghostty config files",
+    "when": "Ghostty has several config files.",
+    "source": "Sources/ZenoMac/SetupView.swift:525"
+  },
+  {
+    "id": "setup.import.review",
+    "group": "Import",
+    "kind": "label",
+    "text": "Review the settings below.",
+    "when": "Ghostty's config has settings Zeno can use.",
+    "source": "Sources/ZenoMac/SetupView.swift:398"
+  },
+  {
+    "id": "setup.import.nothing",
+    "group": "Import",
+    "kind": "label",
+    "text": "No compatible settings found.",
+    "when": "Ghostty's config has no settings Zeno can use.",
+    "source": "Sources/ZenoMac/SetupView.swift:398"
+  },
+  {
+    "id": "setup.import.imported",
+    "group": "Import",
+    "kind": "state",
+    "text": "Settings imported.",
+    "when": "You clicked Import Settings.",
+    "source": "Sources/ZenoMac/SetupView.swift:397"
+  },
+  {
+    "id": "setup.import.button",
+    "group": "Import",
+    "kind": "button",
+    "text": "Import Settings",
+    "when": "Ghostty's config has settings Zeno can use.",
+    "source": "Sources/ZenoMac/SetupView.swift:404"
+  },
+  {
+    "id": "setup.import.button-done",
+    "group": "Import",
+    "kind": "button",
+    "text": "Imported",
+    "when": "You clicked Import Settings.",
+    "source": "Sources/ZenoMac/SetupView.swift:404"
+  },
+  {
+    "id": "setup.import.font",
+    "group": "Import",
+    "kind": "label",
+    "text": "Font",
+    "when": "Ghostty's config sets a font.",
+    "source": "Sources/ZenoMac/SetupState.swift:325"
+  },
+  {
+    "id": "setup.import.font-size",
+    "group": "Import",
+    "kind": "label",
+    "text": "Font size",
+    "when": "Ghostty's config sets a font size.",
+    "source": "Sources/ZenoMac/SetupState.swift:327"
+  },
+  {
+    "id": "setup.import.points",
+    "group": "Import",
+    "kind": "label",
+    "text": "{size} pt",
+    "when": "The font size beside it.",
+    "source": "Sources/ZenoMac/SetupState.swift:327"
+  },
+  {
+    "id": "setup.import.option",
+    "group": "Import",
+    "kind": "label",
+    "text": "Option as Alt",
+    "when": "Ghostty's config says what Option does.",
+    "source": "Sources/ZenoMac/SetupState.swift:337"
+  },
+  {
+    "id": "setup.import.option-left",
+    "group": "Import",
+    "kind": "label",
+    "text": "Left Option key",
+    "when": "The value beside Option as Alt.",
+    "source": "Sources/ZenoMac/SetupState.swift:332"
+  },
+  {
+    "id": "setup.import.option-right",
+    "group": "Import",
+    "kind": "label",
+    "text": "Right Option key",
+    "when": "The value beside Option as Alt.",
+    "source": "Sources/ZenoMac/SetupState.swift:333"
+  },
+  {
+    "id": "setup.import.option-both",
+    "group": "Import",
+    "kind": "label",
+    "text": "Both Option keys",
+    "when": "The value beside Option as Alt.",
+    "source": "Sources/ZenoMac/SetupState.swift:334"
+  },
+  {
+    "id": "setup.import.option-off",
+    "group": "Import",
+    "kind": "label",
+    "text": "Off",
+    "when": "The value beside Option as Alt.",
+    "source": "Sources/ZenoMac/SetupState.swift:335"
+  },
+  {
+    "id": "setup.import.history",
+    "group": "Import",
+    "kind": "label",
+    "text": "Output history",
+    "when": "Ghostty's config limits scrollback.",
+    "source": "Sources/ZenoMac/SetupState.swift:340"
+  },
+  {
+    "id": "setup.import.history-bytes",
+    "group": "Import",
+    "kind": "label",
+    "text": "{size} bytes",
+    "when": "The limit beside it.",
+    "source": "Sources/ZenoMac/SetupState.swift:340"
+  },
+  {
+    "id": "setup.import.theme",
+    "group": "Import",
+    "kind": "label",
+    "text": "Theme",
+    "when": "Ghostty's config sets a theme Zeno has too.",
+    "source": "Sources/ZenoMac/SetupState.swift:342"
+  },
+  {
+    "id": "setup.import.skipped",
+    "group": "Import",
+    "kind": "label",
+    "text": "Skipped {settings}.",
+    "when": "Some of Ghostty's settings have no match in Zeno.",
+    "source": "Sources/ZenoMac/SetupView.swift:417"
+  },
+  {
+    "id": "setup.import.skipped-hint",
+    "group": "Import",
+    "kind": "hint",
+    "text": "For skipped settings or another terminal, choose Ask an Agent.",
+    "when": "Ghostty's config was read.",
+    "source": "Sources/ZenoMac/SetupView.swift:421"
+  },
+  {
+    "id": "setup.import.retry",
+    "group": "Import",
+    "kind": "button",
+    "text": "Try Again",
+    "when": "Ghostty's config could not be read.",
+    "source": "Sources/ZenoMac/SetupView.swift:430"
+  },
+  {
+    "id": "setup.import.read-failed",
+    "group": "Import",
+    "kind": "error",
+    "text": "Couldn’t read Ghostty settings.",
+    "when": "Ghostty's config could not be read.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:221"
+  },
+  {
+    "id": "setup.import.failed",
+    "group": "Import",
+    "kind": "error",
+    "text": "Couldn’t import settings.",
+    "when": "The settings could not be written to your config.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:320"
+  },
+  {
+    "id": "setup.import.tool-ghostty",
+    "group": "Import",
+    "kind": "button",
+    "text": "Ghostty",
+    "when": "You chose Ask an Agent. Picks the terminal to import from.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:387"
+  },
+  {
+    "id": "setup.import.tool-iterm",
+    "group": "Import",
+    "kind": "button",
+    "text": "iTerm2",
+    "when": "You chose Ask an Agent. Picks the terminal to import from.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:388"
+  },
+  {
+    "id": "setup.import.tool-tmux",
+    "group": "Import",
+    "kind": "button",
+    "text": "tmux",
+    "when": "You chose Ask an Agent. Picks the terminal to import from.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:389"
+  },
+  {
+    "id": "setup.import.tool-wezterm",
+    "group": "Import",
+    "kind": "button",
+    "text": "WezTerm",
+    "when": "You chose Ask an Agent. Picks the terminal to import from.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:390"
+  },
+  {
+    "id": "setup.import.prompt",
+    "group": "Import",
+    "kind": "body",
+    "text": "Run `zeno docs configuration`. {where_to_look} Copy supported font, theme, scrollback, and keyboard shortcut settings to {target}. Show me the diff before editing. Leave {tool} unchanged.",
+    "when": "You chose Ask an Agent. This is the prompt to copy.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:412"
+  },
+  {
+    "id": "setup.import.prompt-ghostty",
+    "group": "Import",
+    "kind": "body",
+    "text": "Look for `config.ghostty` or `config` in `$XDG_CONFIG_HOME/ghostty` (or `~/.config/ghostty`) and `~/Library/Application Support/com.mitchellh.ghostty`.",
+    "when": "The part of the prompt that says where Ghostty keeps its settings.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:402"
+  },
+  {
+    "id": "setup.import.prompt-iterm",
+    "group": "Import",
+    "kind": "body",
+    "text": "Read `~/Library/Preferences/com.googlecode.iterm2.plist`.",
+    "when": "The part of the prompt that says where iTerm2 keeps its settings.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:404"
+  },
+  {
+    "id": "setup.import.prompt-tmux",
+    "group": "Import",
+    "kind": "body",
+    "text": "Read `~/.tmux.conf`.",
+    "when": "The part of the prompt that says where tmux keeps its settings.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:405"
+  },
+  {
+    "id": "setup.import.prompt-wezterm",
+    "group": "Import",
+    "kind": "body",
+    "text": "Read `~/.config/wezterm/wezterm.lua`.",
+    "when": "The part of the prompt that says where WezTerm keeps its settings.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:406"
+  },
+  {
+    "id": "setup.import.prompt-target",
+    "group": "Import",
+    "kind": "body",
+    "text": "Zeno’s active config file",
+    "when": "Stands for the target in the prompt when Zeno has no config path to give.",
+    "source": "Sources/ZenoMac/SetupSheet.swift:411"
+  },
+  {
+    "id": "setup.import.copy",
+    "group": "Import",
+    "kind": "button",
+    "text": "Copy Prompt",
+    "when": "You chose Ask an Agent.",
+    "source": "Sources/ZenoMac/SetupView.swift:375"
+  },
+  {
+    "id": "setup.import.copied",
+    "group": "Import",
+    "kind": "button",
+    "text": "Copied",
+    "when": "You clicked Copy Prompt.",
+    "source": "Sources/ZenoMac/SetupView.swift:375"
+  },
+  {
+    "id": "setup.import.copy-failed",
+    "group": "Import",
+    "kind": "error",
+    "text": "Couldn’t copy. Select the prompt above and copy it.",
+    "when": "The prompt could not be put on the clipboard.",
+    "source": "Sources/ZenoMac/SetupView.swift:377"
+  },
+  {
+    "id": "setup.shortcuts.title",
+    "group": "Shortcuts",
+    "kind": "title",
+    "text": "Keyboard shortcuts",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupView.swift:437"
+  },
+  {
+    "id": "setup.shortcuts.body",
+    "group": "Shortcuts",
+    "kind": "body",
+    "text": "A pane is one terminal in a tab. The sidebar shows its shortcut.",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupView.swift:437"
+  },
+  {
+    "id": "setup.shortcuts.omni",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Find a pane or run an action",
+    "when": "You are on Shortcuts. The key is beside it.",
+    "source": "Sources/ZenoMac/SetupState.swift:365"
+  },
+  {
+    "id": "setup.shortcuts.split",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Open a pane to the right / below",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:367"
+  },
+  {
+    "id": "setup.shortcuts.numbers",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Hold ⌘ and press the numbers beside the pane in order",
+    "when": "You are on Shortcuts and the numbered shortcuts are cmd+1 to cmd+9.",
+    "source": "Sources/ZenoMac/SetupState.swift:371"
+  },
+  {
+    "id": "setup.shortcuts.numbers-other",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Jump to a numbered pane",
+    "when": "You are on Shortcuts and your config moved the numbered shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:371"
+  },
+  {
+    "id": "setup.shortcuts.asking",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Go to the next pane that needs your attention",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:373"
+  },
+  {
+    "id": "setup.shortcuts.zoom",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Enlarge the current pane or restore its size",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:374"
+  },
+  {
+    "id": "setup.shortcuts.sidebar",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Show or hide the sidebar",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:375"
+  },
+  {
+    "id": "setup.shortcuts.all",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "Open Keyboard Shortcuts",
+    "when": "You are on Shortcuts.",
+    "source": "Sources/ZenoMac/SetupState.swift:376"
+  },
+  {
+    "id": "setup.shortcuts.unbound",
+    "group": "Shortcuts",
+    "kind": "label",
+    "text": "(unbound)",
+    "when": "You are on Shortcuts and one of the actions has no shortcut.",
+    "source": "Sources/ZenoMac/SetupState.swift:356"
+  },
+  {
+    "id": "setup.tour.start-action",
+    "group": "Tour",
+    "kind": "menu",
+    "text": "Start Zeno Tour",
+    "when": "You search the omni bar or a window for the tour's actions.",
+    "source": "plugins/tour/init.lua:994"
+  },
+  {
+    "id": "setup.tour.welcome",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Welcome to Zeno",
+    "when": "You start the tour.",
+    "source": "plugins/tour/init.lua:512"
+  },
+  {
+    "id": "setup.tour.welcome-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Zeno is a terminal workspace built for running coding agents side by side. This 2-minute tour uses a safe practice window - your own tabs stay untouched.",
+    "when": "You start the tour.",
+    "source": "plugins/tour/init.lua:514"
+  },
+  {
+    "id": "setup.tour.welcome-start",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Start tour",
+    "when": "You start the tour.",
+    "source": "plugins/tour/init.lua:517"
+  },
+  {
+    "id": "setup.tour.back",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Back",
+    "when": "A step of the tour is on screen.",
+    "source": "plugins/tour/init.lua:13"
+  },
+  {
+    "id": "setup.tour.pause",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Pause",
+    "when": "A step of the tour is on screen.",
+    "source": "plugins/tour/init.lua:14"
+  },
+  {
+    "id": "setup.tour.skip",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Skip",
+    "when": "A step asks you to do something.",
+    "source": "plugins/tour/init.lua:15"
+  },
+  {
+    "id": "setup.tour.continue",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Continue",
+    "when": "A step only shows you something.",
+    "source": "plugins/tour/init.lua:16"
+  },
+  {
+    "id": "setup.tour.replay",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Replay",
+    "when": "A step plays a demo.",
+    "source": "plugins/tour/init.lua:17"
+  },
+  {
+    "id": "setup.tour.step",
+    "group": "Tour",
+    "kind": "title",
+    "text": "{step}/{steps}  {title}",
+    "when": "Every step's title is numbered.",
+    "source": "plugins/tour/init.lua:541"
+  },
+  {
+    "id": "setup.tour.split",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Split your workspace",
+    "when": "Step 1 of the tour.",
+    "source": "plugins/tour/init.lua:271"
+  },
+  {
+    "id": "setup.tour.split-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Open a second terminal beside {pane}. Each pane keeps running in the background even if you close the app.",
+    "when": "Step 1 of the tour.",
+    "source": "plugins/tour/init.lua:277"
+  },
+  {
+    "id": "setup.tour.sidebar",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Find panes in the sidebar",
+    "when": "Step 2 of the tour.",
+    "source": "plugins/tour/init.lua:282"
+  },
+  {
+    "id": "setup.tour.sidebar-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Every pane gets a short name ({first_pane}, {second_pane}) and a live status dot. Click {first_pane} in the sidebar - or press its shortcut - to jump back.",
+    "when": "Step 2 of the tour.",
+    "source": "plugins/tour/init.lua:288"
+  },
+  {
+    "id": "setup.tour.zoom",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Zoom one pane",
+    "when": "Step 3 of the tour.",
+    "source": "plugins/tour/init.lua:294"
+  },
+  {
+    "id": "setup.tour.zoom-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Give {first_pane} full width while {second_pane} stays open underneath. Press the shortcut again - or click the zoom icon in the header - to bring the split back.",
+    "when": "Step 3 of the tour.",
+    "source": "plugins/tour/init.lua:300"
+  },
+  {
+    "id": "setup.tour.omni",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Omni bar and floating panes",
+    "when": "Step 4 of the tour.",
+    "source": "plugins/tour/init.lua:306"
+  },
+  {
+    "id": "setup.tour.omni-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Open the omni bar to find any pane or command. Pick Float Pane on {pane} to float it over this tab. Float Pane in Window keeps it on screen when you switch tabs.",
+    "when": "Step 4 of the tour.",
+    "source": "plugins/tour/init.lua:312"
+  },
+  {
+    "id": "setup.tour.agents",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Watch agents at a glance",
+    "when": "Step 5 of the tour.",
+    "source": "plugins/tour/init.lua:317"
+  },
+  {
+    "id": "setup.tour.agents-body-none",
+    "group": "Tour",
+    "kind": "body",
+    "text": "The header and sidebar show each agent's status.",
+    "when": "Step 5 of the tour, before its demo agent is running.",
+    "source": "plugins/tour/init.lua:322"
+  },
+  {
+    "id": "setup.tour.agents-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "An offline demo agent is running in {agent}. Watch its status move from idle to working to done in the header and sidebar.",
+    "when": "Step 5 of the tour.",
+    "source": "plugins/tour/init.lua:324"
+  },
+  {
+    "id": "setup.tour.agents-starting",
+    "group": "Tour",
+    "kind": "state",
+    "text": "Starting an offline demo agent...",
+    "when": "Step 5 is starting its demo agent.",
+    "source": "plugins/tour/init.lua:647"
+  },
+  {
+    "id": "setup.tour.helpers",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Helpers and agent messaging",
+    "when": "Step 6 of the tour.",
+    "source": "plugins/tour/init.lua:329"
+  },
+  {
+    "id": "setup.tour.helpers-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Agents can spin up quiet helper agents that stay tucked under them in the sidebar, send each other messages, and wake up automatically when a reply lands - no polling and no tab clutter.",
+    "when": "Step 6 of the tour.",
+    "source": "plugins/tour/init.lua:333"
+  },
+  {
+    "id": "setup.tour.helpers-starting",
+    "group": "Tour",
+    "kind": "state",
+    "text": "Starting a hidden helper...",
+    "when": "Step 6 is starting its helper.",
+    "source": "plugins/tour/init.lua:728"
+  },
+  {
+    "id": "setup.tour.helpers-checking",
+    "group": "Tour",
+    "kind": "state",
+    "text": "{helper} is checking the tests, hidden and quiet under {agent}.",
+    "when": "The helper of step 6 is running.",
+    "source": "plugins/tour/init.lua:346"
+  },
+  {
+    "id": "setup.tour.helpers-replied",
+    "group": "Tour",
+    "kind": "state",
+    "text": "{helper} replied and woke {agent}, then closed.",
+    "when": "The helper of step 6 has answered.",
+    "source": "plugins/tour/init.lua:340"
+  },
+  {
+    "id": "setup.tour.helpers-overdue",
+    "group": "Tour",
+    "kind": "state",
+    "text": "{helper} has not replied. Replay to try again, or Continue.",
+    "when": "The helper of step 6 has taken too long.",
+    "source": "plugins/tour/init.lua:344"
+  },
+  {
+    "id": "setup.tour.canvas",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Interactive canvases",
+    "when": "Step 7 of the tour.",
+    "source": "plugins/tour/init.lua:351"
+  },
+  {
+    "id": "setup.tour.canvas-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Agents can create and open live web pages right beside their terminal. Try the interactive slider inside {canvas}, then send your choice back to {agent}.",
+    "when": "Step 7 of the tour.",
+    "source": "plugins/tour/init.lua:359"
+  },
+  {
+    "id": "setup.tour.canvas-opening",
+    "group": "Tour",
+    "kind": "state",
+    "text": "Opening a canvas beside {agent}...",
+    "when": "Step 7 is opening its canvas.",
+    "source": "plugins/tour/init.lua:817"
+  },
+  {
+    "id": "setup.tour.answer",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Answer from anywhere",
+    "when": "Step 8 of the tour.",
+    "source": "plugins/tour/init.lua:365"
+  },
+  {
+    "id": "setup.tour.answer-body-none",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Agents can ask for a decision in a message banner.",
+    "when": "Step 8 of the tour, before its question is asked.",
+    "source": "plugins/tour/init.lua:370"
+  },
+  {
+    "id": "setup.tour.answer-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "{agent} is asking about the TTL. Pick an answer in the message banner to reply from any pane.",
+    "when": "Step 8 of the tour.",
+    "source": "plugins/tour/init.lua:372"
+  },
+  {
+    "id": "setup.tour.programmable",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Built to be programmable",
+    "when": "Step 9 of the tour.",
+    "source": "plugins/tour/init.lua:377"
+  },
+  {
+    "id": "setup.tour.programmable-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "This tour itself is a Lua plugin. Zeno is designed as a programmable foundation - its CLI and Lua API let you customize your workspace, automate routines, and orchestrate agents the way you work. Try toggling Spotlight below to see it update live.\n\n```lua\nui.overlay(\"guide\", {\n  at = { role = \"pane.header\", pane = p },\n  emphasis = spot and \"spotlight\" or \"ring\",\n})\n```",
+    "when": "Step 9 of the tour.",
+    "source": "plugins/tour/init.lua:382"
+  },
+  {
+    "id": "setup.tour.spotlight",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Toggle Spotlight",
+    "when": "Step 9 of the tour.",
+    "source": "plugins/tour/init.lua:379"
+  },
+  {
+    "id": "setup.tour.next",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Next",
+    "when": "Step 9 of the tour.",
+    "source": "plugins/tour/init.lua:380"
+  },
+  {
+    "id": "setup.tour.tweak",
+    "group": "Tour",
+    "kind": "title",
+    "text": "Try a live tweak (optional)",
+    "when": "Step 10 of the tour.",
+    "source": "plugins/tour/init.lua:395"
+  },
+  {
+    "id": "setup.tour.tweak-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Want to see Lua change this window live with no restart? Click Run snippet to add a custom badge to {pane} - or click Skip to finish.\n\n```lua\nzeno.pane(\"{pane}\"):decorate(\"tour\", {\n  kind = \"badge\",\n  text = \"Live Lua\",\n})\n```",
+    "when": "Step 10 of the tour.",
+    "source": "plugins/tour/init.lua:405"
+  },
+  {
+    "id": "setup.tour.run",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Run snippet",
+    "when": "Step 10 of the tour.",
+    "source": "plugins/tour/init.lua:401"
+  },
+  {
+    "id": "setup.tour.skip-finish",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Skip to finish",
+    "when": "Step 10 of the tour.",
+    "source": "plugins/tour/init.lua:402"
+  },
+  {
+    "id": "setup.tour.tweaked",
+    "group": "Tour",
+    "kind": "state",
+    "text": "Added a Live Lua badge to {pane}.",
+    "when": "You clicked Run snippet.",
+    "source": "plugins/tour/init.lua:415"
+  },
+  {
+    "id": "setup.tour.badge",
+    "group": "Tour",
+    "kind": "label",
+    "text": "Live Lua",
+    "when": "You clicked Run snippet. The badge appears on the pane.",
+    "source": "plugins/tour/init.lua:1281"
+  },
+  {
+    "id": "setup.tour.finish",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Finish",
+    "when": "You clicked Run snippet.",
+    "source": "plugins/tour/init.lua:399"
+  },
+  {
+    "id": "setup.tour.done",
+    "group": "Tour",
+    "kind": "title",
+    "text": "You are ready to go",
+    "when": "You finished the tour.",
+    "source": "plugins/tour/init.lua:523"
+  },
+  {
+    "id": "setup.tour.done-body",
+    "group": "Tour",
+    "kind": "body",
+    "text": "Run `zeno docs` in any terminal to explore commands, SSH machines side by side, and configuration. Better yet, start your AI coding agent in a pane and ask it to walk you through Zeno or set things up for you - once its adapter is installed, it already knows `zeno`.",
+    "when": "You finished the tour.",
+    "source": "plugins/tour/init.lua:525"
+  },
+  {
+    "id": "setup.tour.keep",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Keep practice panes",
+    "when": "You finished the tour.",
+    "source": "plugins/tour/init.lua:531"
+  },
+  {
+    "id": "setup.tour.restart",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Restart",
+    "when": "You finished the tour.",
+    "source": "plugins/tour/init.lua:532"
+  },
+  {
+    "id": "setup.tour.close-window",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Close practice window",
+    "when": "The practice window holds only the tour's tabs.",
+    "source": "plugins/tour/init.lua:18"
+  },
+  {
+    "id": "setup.tour.close-tabs",
+    "group": "Tour",
+    "kind": "button",
+    "text": "Close practice tabs",
+    "when": "You opened tabs of your own in the practice window.",
+    "source": "plugins/tour/init.lua:19"
+  },
+  {
+    "id": "setup.tour.window-stays",
+    "group": "Tour",
+    "kind": "body",
+    "text": "\n\nThe window stays open. If its last tab closes, Zeno opens a new terminal.",
+    "when": "Added to the card that offers Close practice tabs.",
+    "source": "plugins/tour/init.lua:455"
+  },
+  {
+    "id": "setup.tour.question-stays",
+    "group": "Tour",
+    "kind": "body",
+    "text": "\n\nThe practice question stays in Needs You. Open its conversation there to answer it.",
+    "when": "Added to the last card when you did not answer the tour's question.",
+    "source": "plugins/tour/init.lua:460"
+  },
+  {
+    "id": "setup.tour.closing",
+    "group": "Tour",
+    "kind": "state",
+    "text": "Closing the practice window...",
+    "when": "You clicked Close practice window.",
+    "source": "plugins/tour/init.lua:448"
+  },
+  {
+    "id": "setup.tour.close-refused",
+    "group": "Tour",
+    "kind": "error",
+    "text": "Could not close the practice window.",
+    "when": "The practice window could not be closed.",
+    "source": "plugins/tour/init.lua:457"
+  },
+  {
+    "id": "setup.question.body",
+    "group": "Tour: the demo question",
+    "kind": "body",
+    "text": "{agent} asks: {question}",
+    "when": "Step 8 asks you a question in a message banner.",
+    "source": "plugins/tour/init.lua:866"
+  },
+  {
+    "id": "setup.question.rotate",
+    "group": "Tour: the demo question",
+    "kind": "body",
+    "text": "Rotate token TTL from 24h to {hours}h?",
+    "when": "The question of step 8, when you chose a new time on the canvas.",
+    "source": "plugins/tour/init.lua:26"
+  },
+  {
+    "id": "setup.question.keep",
+    "group": "Tour: the demo question",
+    "kind": "body",
+    "text": "Keep token TTL at 24h?",
+    "when": "The question of step 8, when you left the time as it was.",
+    "source": "plugins/tour/init.lua:25"
+  },
+  {
+    "id": "setup.question.approve",
+    "group": "Tour: the demo question",
+    "kind": "button",
+    "text": "Approve",
+    "when": "An answer to the question of step 8.",
+    "source": "plugins/tour/init.lua:28"
+  },
+  {
+    "id": "setup.question.keep-24",
+    "group": "Tour: the demo question",
+    "kind": "button",
+    "text": "Keep 24h",
+    "when": "An answer to the question of step 8.",
+    "source": "plugins/tour/init.lua:28"
+  },
+  {
+    "id": "setup.question.later",
+    "group": "Tour: the demo question",
+    "kind": "button",
+    "text": "Ask later",
+    "when": "An answer to the question of step 8.",
+    "source": "plugins/tour/init.lua:28"
+  },
+  {
+    "id": "setup.canvas.title",
+    "group": "Tour: the demo canvas",
+    "kind": "title",
+    "text": "Auth Refresh Audit",
+    "when": "Step 7 opens this canvas.",
+    "source": "plugins/tour/lib/canvas.lua:8"
+  },
+  {
+    "id": "setup.canvas.callers",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "Callers",
+    "when": "A count on step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:57"
+  },
+  {
+    "id": "setup.canvas.regressions",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "Regressions",
+    "when": "A count on step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:58"
+  },
+  {
+    "id": "setup.canvas.subtitle",
+    "group": "Tour: the demo canvas",
+    "kind": "body",
+    "text": "Findings from {agent}'s offline demo review",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:55"
+  },
+  {
+    "id": "setup.canvas.ttl",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "Token TTL {hours}h",
+    "when": "Beside the slider on step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:61"
+  },
+  {
+    "id": "setup.canvas.low",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "Low risk",
+    "when": "The slider is at 12 hours or less.",
+    "source": "plugins/tour/lib/canvas.lua:82"
+  },
+  {
+    "id": "setup.canvas.low-detail",
+    "group": "Tour: the demo canvas",
+    "kind": "body",
+    "text": "A stolen refresh token stops working within half a day.",
+    "when": "The slider is at 12 hours or less.",
+    "source": "plugins/tour/lib/canvas.lua:82"
+  },
+  {
+    "id": "setup.canvas.medium",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "Medium risk",
+    "when": "The slider is between 12 and 24 hours.",
+    "source": "plugins/tour/lib/canvas.lua:83"
+  },
+  {
+    "id": "setup.canvas.medium-detail",
+    "group": "Tour: the demo canvas",
+    "kind": "body",
+    "text": "A stolen refresh token keeps working for up to a day.",
+    "when": "The slider is between 12 and 24 hours.",
+    "source": "plugins/tour/lib/canvas.lua:83"
+  },
+  {
+    "id": "setup.canvas.high",
+    "group": "Tour: the demo canvas",
+    "kind": "label",
+    "text": "High risk",
+    "when": "The slider is above 24 hours.",
+    "source": "plugins/tour/lib/canvas.lua:84"
+  },
+  {
+    "id": "setup.canvas.high-detail",
+    "group": "Tour: the demo canvas",
+    "kind": "body",
+    "text": "A stolen refresh token keeps working for up to two days.",
+    "when": "The slider is above 24 hours.",
+    "source": "plugins/tour/lib/canvas.lua:84"
+  },
+  {
+    "id": "setup.canvas.reply",
+    "group": "Tour: the demo canvas",
+    "kind": "button",
+    "text": "Reply {hours}h TTL to {agent}",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:63"
+  },
+  {
+    "id": "setup.canvas.sending",
+    "group": "Tour: the demo canvas",
+    "kind": "state",
+    "text": "Sending...",
+    "when": "You clicked the reply button.",
+    "source": "plugins/tour/lib/canvas.lua:104"
+  },
+  {
+    "id": "setup.canvas.sent",
+    "group": "Tour: the demo canvas",
+    "kind": "state",
+    "text": "Sent {hours}h TTL to {agent}",
+    "when": "Your reply reached the demo agent.",
+    "source": "plugins/tour/lib/canvas.lua:107"
+  },
+  {
+    "id": "setup.canvas.widen-title",
+    "group": "Tour: the demo canvas",
+    "kind": "title",
+    "text": "Resize the panes beside this one",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:67"
+  },
+  {
+    "id": "setup.canvas.widen",
+    "group": "Tour: the demo canvas",
+    "kind": "body",
+    "text": "A page can drive the workspace too. This canvas keeps its width.",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:68"
+  },
+  {
+    "id": "setup.canvas.widen-first",
+    "group": "Tour: the demo canvas",
+    "kind": "button",
+    "text": "Widen {first_pane}",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:70"
+  },
+  {
+    "id": "setup.canvas.widen-agent",
+    "group": "Tour: the demo canvas",
+    "kind": "button",
+    "text": "Widen {agent}",
+    "when": "Step 7's canvas.",
+    "source": "plugins/tour/lib/canvas.lua:71"
+  },
+  {
+    "id": "setup.canvas.no-scripts",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "Scripts are off for canvases here, so this page cannot change.\nUse Skip on the tour card to go on.",
+    "when": "Your config keeps canvases from running scripts.",
+    "source": "plugins/tour/lib/canvas.lua:74"
+  },
+  {
+    "id": "setup.canvas.no-bridge",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "This canvas cannot reach Zeno under the current canvas_policy, so the reply cannot be sent. The slider still works. Use Skip on the tour card.",
+    "when": "Your config keeps canvases from reaching Zeno.",
+    "source": "plugins/tour/lib/canvas.lua:134"
+  },
+  {
+    "id": "setup.canvas.not-waiting",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "The tour is not waiting on its canvas.",
+    "when": "You click the canvas's button when step 7 is not on screen.",
+    "source": "plugins/tour/init.lua:1100"
+  },
+  {
+    "id": "setup.canvas.answer-first",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "Answer the open practice question in Needs You before sending a different TTL.",
+    "when": "You send a second time while the tour's question is open.",
+    "source": "plugins/tour/init.lua:1107"
+  },
+  {
+    "id": "setup.canvas.not-together",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "The two panes are no longer in one tab.",
+    "when": "You click Widen after moving one of the two panes away.",
+    "source": "plugins/tour/init.lua:1148"
+  },
+  {
+    "id": "setup.canvas.not-beside",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "Put the two panes side by side again to widen one from here.",
+    "when": "You click Widen after stacking the two panes.",
+    "source": "plugins/tour/init.lua:1151"
+  },
+  {
+    "id": "setup.canvas.shares-column",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "The canvas shares a column with a terminal. Widening either terminal would also resize the canvas.",
+    "when": "You click Widen and the canvas would change width too.",
+    "source": "plugins/tour/init.lua:1160"
+  },
+  {
+    "id": "setup.canvas.cannot-keep",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "The panes cannot be resized here while keeping the canvas width.",
+    "when": "You click Widen and the canvas cannot keep its width.",
+    "source": "plugins/tour/init.lua:1164"
+  },
+  {
+    "id": "setup.canvas.widest",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "That pane is as wide as it goes here.",
+    "when": "You click Widen and the pane cannot get wider.",
+    "source": "plugins/tour/init.lua:1174"
+  },
+  {
+    "id": "setup.canvas.not-resized",
+    "group": "Tour: the demo canvas",
+    "kind": "error",
+    "text": "Could not resize ({reason}).",
+    "when": "You click Widen and the panes could not be resized.",
+    "source": "plugins/tour/init.lua:1204"
+  },
+  {
+    "id": "setup.recover.select",
+    "group": "Tour: getting back on track",
+    "kind": "title",
+    "text": "Select a tile in this practice window",
+    "when": "You go on with the tour from somewhere it cannot run.",
+    "source": "plugins/tour/init.lua:473"
+  },
+  {
+    "id": "setup.recover.select-body",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "Select a tiled pane in this practice window, then try again.",
+    "when": "You go on with the tour from somewhere it cannot run.",
+    "source": "plugins/tour/init.lua:476"
+  },
+  {
+    "id": "setup.recover.wrong-window",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "Focus the practice window and select a tiled pane inside it, then try again.",
+    "when": "You go on with the tour from another window.",
+    "source": "plugins/tour/init.lua:1217"
+  },
+  {
+    "id": "setup.recover.wrong-tab",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "That tab was not opened for the tour. Select a pane in the practice tab, then try again.",
+    "when": "You go on with the tour from a tab of your own.",
+    "source": "plugins/tour/init.lua:1224"
+  },
+  {
+    "id": "setup.recover.floating",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "That pane is floating. Select a tiled pane in this practice window, then try again.",
+    "when": "You go on with an early step from a floating pane.",
+    "source": "plugins/tour/init.lua:1228"
+  },
+  {
+    "id": "setup.recover.continue",
+    "group": "Tour: getting back on track",
+    "kind": "button",
+    "text": "Continue here",
+    "when": "You are partway through the tour.",
+    "source": "plugins/tour/init.lua:471"
+  },
+  {
+    "id": "setup.recover.leave",
+    "group": "Tour: getting back on track",
+    "kind": "button",
+    "text": "Leave tour",
+    "when": "The tour cannot run where you are.",
+    "source": "plugins/tour/init.lua:480"
+  },
+  {
+    "id": "setup.recover.moved",
+    "group": "Tour: getting back on track",
+    "kind": "title",
+    "text": "Practice tab moved",
+    "when": "You moved the practice tab to another window.",
+    "source": "plugins/tour/init.lua:487"
+  },
+  {
+    "id": "setup.recover.moved-body",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "The practice tab moved to another window. Bring it back here, or select a tile in this practice window to continue.",
+    "when": "You moved the practice tab to another window.",
+    "source": "plugins/tour/init.lua:489"
+  },
+  {
+    "id": "setup.recover.bring-back",
+    "group": "Tour: getting back on track",
+    "kind": "button",
+    "text": "Bring tab back",
+    "when": "You moved the practice tab to another window.",
+    "source": "plugins/tour/init.lua:493"
+  },
+  {
+    "id": "setup.recover.closed",
+    "group": "Tour: getting back on track",
+    "kind": "title",
+    "text": "Practice pane closed",
+    "when": "You closed the pane the tour was using.",
+    "source": "plugins/tour/init.lua:501"
+  },
+  {
+    "id": "setup.recover.closed-body",
+    "group": "Tour: getting back on track",
+    "kind": "body",
+    "text": "The original practice pane is gone. Continue in another pane in this window, or end the tour.",
+    "when": "You closed the pane the tour was using.",
+    "source": "plugins/tour/init.lua:503"
+  },
+  {
+    "id": "setup.recover.gone",
+    "group": "Tour: getting back on track",
+    "kind": "title",
+    "text": "The earlier practice window is gone. Start a new tour?",
+    "when": "You start the tour after closing its earlier window.",
+    "source": "plugins/tour/init.lua:1010"
+  },
+  {
+    "id": "setup.recover.unavailable",
+    "group": "Tour: getting back on track",
+    "kind": "title",
+    "text": "The practice window is unavailable. Start a new tour?",
+    "when": "You resume the tour and its window has gone.",
+    "source": "plugins/tour/init.lua:977"
+  },
+  {
+    "id": "setup.recover.start-over",
+    "group": "Tour: getting back on track",
+    "kind": "button",
+    "text": "Start over",
+    "when": "The tour's earlier window has gone.",
+    "source": "plugins/tour/init.lua:978"
+  },
+  {
+    "id": "setup.recover.cancel",
+    "group": "Tour: getting back on track",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "You start the tour after closing its earlier window.",
+    "source": "plugins/tour/init.lua:1011"
+  },
+  {
+    "id": "setup.fail.starting",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "A tour is already starting.",
+    "when": "You start the tour twice.",
+    "source": "plugins/tour/init.lua:950"
+  },
+  {
+    "id": "setup.fail.closing",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "The practice window is closing.",
+    "when": "You start the tour while its window is closing.",
+    "source": "plugins/tour/init.lua:999"
+  },
+  {
+    "id": "setup.fail.in-progress",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "A tour is already in progress. Use Resume Zeno Tour to return to it.",
+    "when": "You start the tour while one is running.",
+    "source": "plugins/tour/init.lua:1006"
+  },
+  {
+    "id": "setup.fail.none",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "No tour is in progress. Run Start Zeno Tour to begin.",
+    "when": "You resume the tour and none is running.",
+    "source": "plugins/tour/init.lua:1030"
+  },
+  {
+    "id": "setup.fail.spotlight",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Resume the tour first.",
+    "when": "You toggle the tour's spotlight while the tour is paused.",
+    "source": "plugins/tour/init.lua:1087"
+  },
+  {
+    "id": "setup.fail.unavailable",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "The practice window is unavailable.",
+    "when": "The tour's window has gone and you did not start over.",
+    "source": "plugins/tour/init.lua:990"
+  },
+  {
+    "id": "setup.fail.window",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not open the practice window.",
+    "when": "The practice window could not be opened.",
+    "source": "plugins/tour/init.lua:960"
+  },
+  {
+    "id": "setup.fail.save",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not save tour progress.",
+    "when": "The tour's place could not be saved.",
+    "source": "plugins/tour/init.lua:559"
+  },
+  {
+    "id": "setup.fail.card",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not show the tour card.",
+    "when": "The tour's card could not be drawn.",
+    "source": "plugins/tour/init.lua:564"
+  },
+  {
+    "id": "setup.fail.go-on",
+    "group": "Tour: when something fails",
+    "kind": "hint",
+    "text": "{problem} Choose {button} to go on.",
+    "when": "Follows a failure to start the demo agent.",
+    "source": "plugins/tour/init.lua:588"
+  },
+  {
+    "id": "setup.fail.agent",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not start the demo agent.",
+    "when": "The demo agent did not start.",
+    "source": "plugins/tour/init.lua:597"
+  },
+  {
+    "id": "setup.fail.agent-reason",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not start the demo agent ({reason}).",
+    "when": "The demo agent did not start and the reason is known.",
+    "source": "plugins/tour/init.lua:666"
+  },
+  {
+    "id": "setup.fail.agent-write",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not write the demo agent ({reason}).",
+    "when": "The demo agent's files could not be written.",
+    "source": "plugins/tour/init.lua:636"
+  },
+  {
+    "id": "setup.fail.helper",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not start the helper. Continue to go on.",
+    "when": "The demo helper did not start.",
+    "source": "plugins/tour/init.lua:694"
+  },
+  {
+    "id": "setup.fail.helper-reason",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not start the helper ({reason}). Continue to go on.",
+    "when": "The demo helper did not start and the reason is known.",
+    "source": "plugins/tour/init.lua:740"
+  },
+  {
+    "id": "setup.fail.canvas",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not open the canvas. Skip to go on.",
+    "when": "The canvas did not open.",
+    "source": "plugins/tour/init.lua:791"
+  },
+  {
+    "id": "setup.fail.canvas-reason",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not open the canvas ({reason}). Skip to go on.",
+    "when": "The canvas did not open and the reason is known.",
+    "source": "plugins/tour/init.lua:830"
+  },
+  {
+    "id": "setup.fail.canvas-build",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not build the canvas. Skip to go on.",
+    "when": "The canvas could not be written.",
+    "source": "plugins/tour/init.lua:810"
+  },
+  {
+    "id": "setup.fail.question",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not post the question. Skip to go on.",
+    "when": "The question could not be asked.",
+    "source": "plugins/tour/init.lua:842"
+  },
+  {
+    "id": "setup.fail.question-reason",
+    "group": "Tour: when something fails",
+    "kind": "error",
+    "text": "Could not post the question ({reason}). Skip to go on.",
+    "when": "The question could not be asked and the reason is known.",
+    "source": "plugins/tour/init.lua:872"
+  },
+  {
+    "id": "setup.demo.audit-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "demo-agent (offline, no network, no API key)",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:58"
+  },
+  {
+    "id": "setup.demo.audit-line-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ Audit the auth token refresh path and flag any risks",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:62"
+  },
+  {
+    "id": "setup.demo.audit-status-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Reading src/auth/refresh.rs",
+    "when": "The demo agent of step 5 reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:63"
+  },
+  {
+    "id": "setup.demo.audit-line-3",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ Read(src/auth/refresh.rs) - 142 lines",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:65"
+  },
+  {
+    "id": "setup.demo.audit-status-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Searching callers of rotate_token",
+    "when": "The demo agent of step 5 reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:66"
+  },
+  {
+    "id": "setup.demo.audit-line-4",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ Grep(\"rotate_token\", src/) - 14 matches across 4 files",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:68"
+  },
+  {
+    "id": "setup.demo.audit-status-3",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Drafting findings",
+    "when": "The demo agent of step 5 reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:69"
+  },
+  {
+    "id": "setup.demo.audit-line-5",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "I found 1 risk: refresh tokens stay valid for 24h after rotation.",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:72"
+  },
+  {
+    "id": "setup.demo.audit-line-6",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "No regressions across the 14 callers, and 3 integration tests cover TTL.",
+    "when": "The demo agent of step 5 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:73"
+  },
+  {
+    "id": "setup.demo.audit-status-4",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "1 risk found",
+    "when": "The demo agent of step 5 reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:74"
+  },
+  {
+    "id": "setup.demo.helper-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ zeno pane new --helper   (started hidden helper {helper})",
+    "when": "The demo agent, once it starts its helper in step 6, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:78"
+  },
+  {
+    "id": "setup.demo.helper-line-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ zeno msg post --to {helper} \"Double-check the 3 TTL tests\"",
+    "when": "The demo agent, once it starts its helper in step 6, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:79"
+  },
+  {
+    "id": "setup.demo.helper-line-3",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "  Waiting quietly. Its reply will wake me - no polling.",
+    "when": "The demo agent, once it starts its helper in step 6, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:80"
+  },
+  {
+    "id": "setup.demo.helper-status-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Waiting on {helper}",
+    "when": "The demo agent, once it starts its helper in step 6, reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:81"
+  },
+  {
+    "id": "setup.demo.woken-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ [woken by {helper}] {reply}",
+    "when": "The demo agent, once its helper answers, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:84"
+  },
+  {
+    "id": "setup.demo.woken-line-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "✓ Confirmed.",
+    "when": "The demo agent, once its helper answers, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:85"
+  },
+  {
+    "id": "setup.demo.woken-status-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "{helper} replied",
+    "when": "The demo agent, once its helper answers, reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:86"
+  },
+  {
+    "id": "setup.demo.canvas-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ Opened HTML canvas {canvas} (Auth Refresh Audit)",
+    "when": "The demo agent, once it opens the canvas, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:90"
+  },
+  {
+    "id": "setup.demo.canvas-status-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Waiting on your choice in {canvas}",
+    "when": "The demo agent, once it opens the canvas, reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:91"
+  },
+  {
+    "id": "setup.demo.ask-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ [from {canvas}] Keep 24h TTL",
+    "when": "The demo agent, once it asks you about the TTL, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:96"
+  },
+  {
+    "id": "setup.demo.ask-line-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ [from {canvas}] Apply {hours}h TTL",
+    "when": "The demo agent, once it asks you about the TTL, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:98"
+  },
+  {
+    "id": "setup.demo.ask-line-3",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "Got it. Checking with you before I proceed.",
+    "when": "The demo agent, once it asks you about the TTL, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:100"
+  },
+  {
+    "id": "setup.demo.ask-line-4",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏸ Asked @human: \"{question}\"",
+    "when": "The demo agent, once it asks you about the TTL, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:103"
+  },
+  {
+    "id": "setup.demo.ask-line-5",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "  Waiting on your reply...",
+    "when": "The demo agent, once it asks you about the TTL, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:104"
+  },
+  {
+    "id": "setup.demo.answered-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ [@human] {answer}",
+    "when": "The demo agent, once you answer, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:108"
+  },
+  {
+    "id": "setup.demo.answered-line-2",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "Understood. The TTL stays at 24h.",
+    "when": "The demo agent, once you answer, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:110"
+  },
+  {
+    "id": "setup.demo.answered-line-3",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ Edit(src/auth/refresh.rs) - TTL set to {hours}h, 3 tests passing.",
+    "when": "The demo agent, once you answer, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:112"
+  },
+  {
+    "id": "setup.demo.answered-line-4",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "Understood - leaving the TTL as it is for now.",
+    "when": "The demo agent, once you answer, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:114"
+  },
+  {
+    "id": "setup.demo.answered-status-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "state",
+    "text": "Answered: {answer}",
+    "when": "The demo agent, once you answer, reports this beside its state.",
+    "source": "plugins/tour/lib/demo.lua:116"
+  },
+  {
+    "id": "setup.demo.reset-line-1",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "demo-agent stopped.",
+    "when": "The demo agent, when the tour stops it, prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:126"
+  },
+  {
+    "id": "setup.demo.reviewer-150",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "demo helper of {agent} (offline)",
+    "when": "The hidden helper of step 6 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:150"
+  },
+  {
+    "id": "setup.demo.reviewer-151",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "❯ Double-check the 3 TTL tests",
+    "when": "The hidden helper of step 6 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:151"
+  },
+  {
+    "id": "setup.demo.reviewer-153",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "⏺ Read(tests/auth/ttl.rs) - 3 tests",
+    "when": "The hidden helper of step 6 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:153"
+  },
+  {
+    "id": "setup.demo.reviewer-155",
+    "group": "Tour: what the demo agent prints",
+    "kind": "body",
+    "text": "All 3 integration tests cover the 12h TTL cleanly.",
+    "when": "The hidden helper of step 6 prints this in its pane.",
+    "source": "plugins/tour/lib/demo.lua:155"
+  }
+]

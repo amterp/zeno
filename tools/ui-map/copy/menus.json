@@ -1,0 +1,1170 @@
+[
+  {
+    "id": "menus.app.upgrade",
+    "group": "Zeno menu",
+    "kind": "menu",
+    "text": "Upgrade zeno",
+    "when": "You open the Zeno menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:288"
+  },
+  {
+    "id": "menus.app.quit",
+    "group": "Zeno menu",
+    "kind": "menu",
+    "text": "Quit zeno, Leaving Sessions Running",
+    "when": "You open the Zeno menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:109"
+  },
+  {
+    "id": "menus.app.quit-close",
+    "group": "Zeno menu",
+    "kind": "menu",
+    "text": "Quit zeno and Close Sessions…",
+    "when": "You open the Zeno menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:293"
+  },
+  {
+    "id": "menus.edit.title",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Edit",
+    "when": "The menu bar.",
+    "source": "Sources/ZenoMac/AppMenu.swift:118"
+  },
+  {
+    "id": "menus.edit.undo",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Undo",
+    "when": "You open the Edit menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:123"
+  },
+  {
+    "id": "menus.edit.redo",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Redo",
+    "when": "You open the Edit menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:127"
+  },
+  {
+    "id": "menus.edit.cut",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Cut",
+    "when": "You open the Edit menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:130"
+  },
+  {
+    "id": "menus.edit.copy",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Copy",
+    "when": "You open the Edit menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:131"
+  },
+  {
+    "id": "menus.edit.paste",
+    "group": "Edit menu",
+    "kind": "menu",
+    "text": "Paste",
+    "when": "You open the Edit menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:132"
+  },
+  {
+    "id": "menus.window.title",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Window",
+    "when": "The menu bar. Also a heading in the shortcuts panel.",
+    "source": "Sources/ZenoMac/MenuActions.swift:29"
+  },
+  {
+    "id": "menus.window.new-window",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "New Window",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:77"
+  },
+  {
+    "id": "menus.window.reopen-window",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Reopen Closed Window",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:82"
+  },
+  {
+    "id": "menus.window.reopen",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Reopen",
+    "when": "You open the Window menu. Its submenu lists closed windows.",
+    "source": "Sources/ZenoMac/AppMenu.swift:688"
+  },
+  {
+    "id": "menus.window.reopen-none",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "No Closed Windows",
+    "when": "You open the Reopen submenu and no window is closed.",
+    "source": "Sources/ZenoMac/AppMenu.swift:705"
+  },
+  {
+    "id": "menus.window.reopen-entry",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "{name} (closed, {tabs})",
+    "when": "The Reopen submenu lists a closed window.",
+    "source": "Sources/ZenoMac/Core.swift:249"
+  },
+  {
+    "id": "menus.window.one-tab",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "1 tab",
+    "when": "How many tabs a listed window holds, when it is one.",
+    "source": "Sources/ZenoMac/Core.swift:248"
+  },
+  {
+    "id": "menus.window.tabs",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "{count} tabs",
+    "when": "How many tabs a listed window holds.",
+    "source": "Sources/ZenoMac/Core.swift:248"
+  },
+  {
+    "id": "menus.window.close-window",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Close Window",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:85"
+  },
+  {
+    "id": "menus.window.omni-bar",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Omni Bar…",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:274"
+  },
+  {
+    "id": "menus.window.omni-bar-actions",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Omni Bar Actions…",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:276"
+  },
+  {
+    "id": "menus.window.reconnect-ssh",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Reconnect SSH",
+    "when": "You open the Window menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:279"
+  },
+  {
+    "id": "menus.window.conversations",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Conversations",
+    "when": "You open the Window menu, or right-click an agent you have a conversation with.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:68"
+  },
+  {
+    "id": "menus.window.conversations-none",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "No Conversations",
+    "when": "You open the Conversations submenu and are in no group.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:137"
+  },
+  {
+    "id": "menus.window.conversations-machine",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": " on {machine}",
+    "when": "Two machines hold a group of the same name. Added to the group in the submenu.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:41"
+  },
+  {
+    "id": "menus.window.conversations-unread",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": " ({count} unread)",
+    "when": "A listed conversation has unread messages. Added to its name.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:43"
+  },
+  {
+    "id": "menus.window.conversation-open",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Open Conversation",
+    "when": "You point at one conversation in the submenu.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:50"
+  },
+  {
+    "id": "menus.window.conversation-leave",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Leave Group",
+    "when": "You point at one conversation in the submenu.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:51"
+  },
+  {
+    "id": "menus.window.conversation-delete",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Delete Group…",
+    "when": "You point at one conversation in the submenu.",
+    "source": "Sources/ZenoMac/ConversationsMenu.swift:52"
+  },
+  {
+    "id": "menus.window.hidden-panes",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "Hidden Panes",
+    "when": "You open the Window menu. Its submenu lists hidden panes.",
+    "source": "Sources/ZenoMac/AppMenu.swift:568"
+  },
+  {
+    "id": "menus.window.hidden-panes-none",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "No Hidden Panes",
+    "when": "You open the Hidden Panes submenu and no pane is hidden.",
+    "source": "Sources/ZenoMac/AppMenu.swift:600"
+  },
+  {
+    "id": "menus.window.hidden-panes-entry",
+    "group": "Window menu",
+    "kind": "menu",
+    "text": "{pane} · {state}",
+    "when": "The Hidden Panes submenu lists a pane with an agent.",
+    "source": "Sources/ZenoMac/AppMenu.swift:582"
+  },
+  {
+    "id": "menus.tab.title",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Tab",
+    "when": "The menu bar. Also a heading in the shortcuts panel.",
+    "source": "Sources/ZenoMac/MenuActions.swift:30"
+  },
+  {
+    "id": "menus.tab.numbered",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Tab or Pane {number}",
+    "when": "You open the Tab menu. There are nine, one for each of cmd+1 to cmd+9.",
+    "source": "Sources/ZenoMac/MenuActions.swift:66"
+  },
+  {
+    "id": "menus.tab.new-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "New Tab",
+    "when": "You open the Tab menu, or right-click a tab.",
+    "source": "Sources/ZenoMac/MenuActions.swift:87"
+  },
+  {
+    "id": "menus.tab.next-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Next Tab",
+    "when": "You open the Tab menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:89"
+  },
+  {
+    "id": "menus.tab.previous-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Previous Tab",
+    "when": "You open the Tab menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:91"
+  },
+  {
+    "id": "menus.tab.rename-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Rename Tab…",
+    "when": "You open the Tab menu, or right-click a tab.",
+    "source": "Sources/ZenoMac/MenuActions.swift:95"
+  },
+  {
+    "id": "menus.tab.close-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Close Tab",
+    "when": "You open the Tab menu, or right-click a tab.",
+    "source": "Sources/ZenoMac/MenuActions.swift:99"
+  },
+  {
+    "id": "menus.tab.hide-tab",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Hide Tab",
+    "when": "You open the Tab menu, or right-click a tab.",
+    "source": "Sources/ZenoMac/MenuActions.swift:101"
+  },
+  {
+    "id": "menus.tab.move-to-window",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "Move Tab to Window",
+    "when": "You open the Tab menu, or right-click a tab. Its submenu lists the other windows.",
+    "source": "Sources/ZenoMac/AppMenu.swift:509"
+  },
+  {
+    "id": "menus.tab.move-to-window-none",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "No Other Windows",
+    "when": "You open the Move Tab to Window submenu and there is one window.",
+    "source": "Sources/ZenoMac/AppMenu.swift:525"
+  },
+  {
+    "id": "menus.tab.move-to-window-entry",
+    "group": "Tab menu",
+    "kind": "menu",
+    "text": "{name} ({tabs})",
+    "when": "The Move Tab to Window submenu lists an open window.",
+    "source": "Sources/ZenoMac/Core.swift:249"
+  },
+  {
+    "id": "menus.pane.title",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Pane",
+    "when": "The menu bar. Also a heading in the shortcuts panel.",
+    "source": "Sources/ZenoMac/MenuActions.swift:31"
+  },
+  {
+    "id": "menus.pane.split-right",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Split Right",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:103"
+  },
+  {
+    "id": "menus.pane.split-down",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Split Down",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:105"
+  },
+  {
+    "id": "menus.pane.split-left",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Split Left",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:107"
+  },
+  {
+    "id": "menus.pane.split-up",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Split Up",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:109"
+  },
+  {
+    "id": "menus.pane.new-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "New Floating Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:111"
+  },
+  {
+    "id": "menus.pane.toggle-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Toggle Floating Pane",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:114"
+  },
+  {
+    "id": "menus.pane.float-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Float Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:117"
+  },
+  {
+    "id": "menus.pane.float-pane-in-window",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Float Pane in Window",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:119"
+  },
+  {
+    "id": "menus.pane.tile-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Return to Splits",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:122"
+  },
+  {
+    "id": "menus.pane.minimize-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Minimize Floating Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:124"
+  },
+  {
+    "id": "menus.pane.restore-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Restore Floating Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:127"
+  },
+  {
+    "id": "menus.pane.raise-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Bring to Front",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:130"
+  },
+  {
+    "id": "menus.pane.lower-floating-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Send to Back",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:133"
+  },
+  {
+    "id": "menus.pane.rename-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Rename Pane…",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:135"
+  },
+  {
+    "id": "menus.pane.compact-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Compact Agent",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:138"
+  },
+  {
+    "id": "menus.pane.clear-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Clear Context",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:142"
+  },
+  {
+    "id": "menus.pane.restart-agent",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Restart Agent…",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:146"
+  },
+  {
+    "id": "menus.pane.mark-unread",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Mark as Unread",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:148"
+  },
+  {
+    "id": "menus.pane.move-pane-to-new-tab",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Move Pane to New Tab",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:153"
+  },
+  {
+    "id": "menus.pane.hide-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Hide Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:156"
+  },
+  {
+    "id": "menus.pane.quiet-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Quiet Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:159"
+  },
+  {
+    "id": "menus.pane.close-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Close Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:161"
+  },
+  {
+    "id": "menus.pane.reopen-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Reopen Closed Pane",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:163"
+  },
+  {
+    "id": "menus.pane.recently-closed",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Recently Closed",
+    "when": "You open the Pane menu. Its submenu lists panes that can come back.",
+    "source": "Sources/ZenoMac/AppMenu.swift:636"
+  },
+  {
+    "id": "menus.pane.recently-closed-none",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "No Closed Panes",
+    "when": "You open the Recently Closed submenu and nothing can come back.",
+    "source": "Sources/ZenoMac/AppMenu.swift:649"
+  },
+  {
+    "id": "menus.pane.recently-closed-entry",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "{pane} - {program} in {directory}",
+    "when": "The Recently Closed submenu lists a pane.",
+    "source": "Sources/ZenoMac/Core.swift:1305"
+  },
+  {
+    "id": "menus.pane.recently-closed-name",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "{label} ({callsign})",
+    "when": "How the submenu names a pane that has a label as well as a callsign.",
+    "source": "Sources/ZenoMac/Core.swift:1303"
+  },
+  {
+    "id": "menus.pane.recently-closed-helper",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "{pane}, closed with {parent}",
+    "when": "The submenu lists a helper that closed along with the agent that made it.",
+    "source": "Sources/ZenoMac/Core.swift:1307"
+  },
+  {
+    "id": "menus.pane.recently-closed-parent",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "its parent",
+    "when": "Stands for the agent's name in the line above when it is not known.",
+    "source": "Sources/ZenoMac/Core.swift:1307"
+  },
+  {
+    "id": "menus.pane.next-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Next Pane",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:165"
+  },
+  {
+    "id": "menus.pane.previous-pane",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Previous Pane",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:167"
+  },
+  {
+    "id": "menus.pane.next-in-roster",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Next in Agent List",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:169"
+  },
+  {
+    "id": "menus.pane.previous-in-roster",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Previous in Agent List",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:172"
+  },
+  {
+    "id": "menus.pane.focus-left",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select Pane Left",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:175"
+  },
+  {
+    "id": "menus.pane.focus-right",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select Pane Right",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:177"
+  },
+  {
+    "id": "menus.pane.focus-up",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select Pane Above",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:180"
+  },
+  {
+    "id": "menus.pane.focus-down",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select Pane Below",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:182"
+  },
+  {
+    "id": "menus.pane.focus-asking",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select Pane Asking",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:184"
+  },
+  {
+    "id": "menus.pane.focus-back",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Go Back",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:188"
+  },
+  {
+    "id": "menus.pane.focus-forward",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Go Forward",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:190"
+  },
+  {
+    "id": "menus.pane.resize-left",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Resize Pane Left",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:192"
+  },
+  {
+    "id": "menus.pane.resize-right",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Resize Pane Right",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:194"
+  },
+  {
+    "id": "menus.pane.resize-up",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Resize Pane Up",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:197"
+  },
+  {
+    "id": "menus.pane.resize-down",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Resize Pane Down",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:199"
+  },
+  {
+    "id": "menus.pane.zoom",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Zoom Pane",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:201"
+  },
+  {
+    "id": "menus.pane.add-pane-to-zoom",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Add to Zoom",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:203"
+  },
+  {
+    "id": "menus.pane.remove-pane-from-zoom",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Remove from Zoom",
+    "when": "You open the Pane menu, or right-click a pane.",
+    "source": "Sources/ZenoMac/MenuActions.swift:205"
+  },
+  {
+    "id": "menus.pane.unzoom-tab",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Unzoom Tab",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:208"
+  },
+  {
+    "id": "menus.pane.equalize-panes",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Equalize Panes",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:210"
+  },
+  {
+    "id": "menus.pane.find",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Find…",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:214"
+  },
+  {
+    "id": "menus.pane.find-next",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Find Next",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:216"
+  },
+  {
+    "id": "menus.pane.find-previous",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Find Previous",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:218"
+  },
+  {
+    "id": "menus.pane.copy-mode",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Copy Mode",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:220"
+  },
+  {
+    "id": "menus.pane.send-message",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Send Message",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:224"
+  },
+  {
+    "id": "menus.pane.select-all",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Select All",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:245"
+  },
+  {
+    "id": "menus.pane.clear-screen",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Clear Screen",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:247"
+  },
+  {
+    "id": "menus.pane.reset-terminal",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Reset Terminal",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:249"
+  },
+  {
+    "id": "menus.pane.canvas-focus-url",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Focus Canvas URL",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:257"
+  },
+  {
+    "id": "menus.pane.canvas-reload",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Reload Canvas Page",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:260"
+  },
+  {
+    "id": "menus.pane.canvas-back",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Canvas Back",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:263"
+  },
+  {
+    "id": "menus.pane.canvas-forward",
+    "group": "Pane menu",
+    "kind": "menu",
+    "text": "Canvas Forward",
+    "when": "You open the Pane menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:265"
+  },
+  {
+    "id": "menus.view.title",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "View",
+    "when": "The menu bar. Also a heading in the shortcuts panel.",
+    "source": "Sources/ZenoMac/MenuActions.swift:32"
+  },
+  {
+    "id": "menus.view.toggle-quick-terminal",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Toggle Quick Terminal",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:74"
+  },
+  {
+    "id": "menus.view.focus-overlay",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Focus Overlay",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:222"
+  },
+  {
+    "id": "menus.view.close-conversation",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Close Conversation",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:226"
+  },
+  {
+    "id": "menus.view.scroll-to-top",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Scroll to Top",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:229"
+  },
+  {
+    "id": "menus.view.scroll-to-bottom",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Scroll to Bottom",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:231"
+  },
+  {
+    "id": "menus.view.scroll-page-up",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Scroll Page Up",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:234"
+  },
+  {
+    "id": "menus.view.scroll-page-down",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Scroll Page Down",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:236"
+  },
+  {
+    "id": "menus.view.jump-to-previous-prompt",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Jump to Previous Prompt",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:239"
+  },
+  {
+    "id": "menus.view.jump-to-next-prompt",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Jump to Next Prompt",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:242"
+  },
+  {
+    "id": "menus.view.increase-font-size",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Bigger Text",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:251"
+  },
+  {
+    "id": "menus.view.decrease-font-size",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Smaller Text",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:253"
+  },
+  {
+    "id": "menus.view.reset-font-size",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Actual Size",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:255"
+  },
+  {
+    "id": "menus.view.toggle-sidebar",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Show Agents",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:267"
+  },
+  {
+    "id": "menus.view.reload-config",
+    "group": "View menu",
+    "kind": "menu",
+    "text": "Reload Configuration",
+    "when": "You open the View menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:270"
+  },
+  {
+    "id": "menus.help.title",
+    "group": "Help menu",
+    "kind": "menu",
+    "text": "Help",
+    "when": "The menu bar. Also a heading in the shortcuts panel.",
+    "source": "Sources/ZenoMac/MenuActions.swift:34"
+  },
+  {
+    "id": "menus.help.set-up-zeno",
+    "group": "Help menu",
+    "kind": "menu",
+    "text": "Set Up Zeno…",
+    "when": "You open the Help menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:281"
+  },
+  {
+    "id": "menus.help.show-shortcuts",
+    "group": "Help menu",
+    "kind": "menu",
+    "text": "zeno Shortcuts",
+    "when": "You open the Help menu.",
+    "source": "Sources/ZenoMac/MenuActions.swift:283"
+  },
+  {
+    "id": "menus.help.tour",
+    "group": "Help menu",
+    "kind": "menu",
+    "text": "Start Zeno Tour",
+    "when": "You open the Help menu.",
+    "source": "Sources/ZenoMac/AppMenu.swift:154"
+  },
+  {
+    "id": "menus.plugins.title",
+    "group": "Plugins in the shortcuts panel",
+    "kind": "title",
+    "text": "Plugins",
+    "when": "The shortcuts panel lists shortcuts you gave to plugins' actions under this heading.",
+    "source": "Sources/ZenoMac/MenuActions.swift:33"
+  },
+  {
+    "id": "menus.pane-menu.copy",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Copy",
+    "when": "You right-click a pane.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:373"
+  },
+  {
+    "id": "menus.pane-menu.paste",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Paste",
+    "when": "You right-click a pane.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:374"
+  },
+  {
+    "id": "menus.pane-menu.split",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Split {side}",
+    "when": "You right-click a pane while several machines are attached. The submenu lists them.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:109"
+  },
+  {
+    "id": "menus.pane-menu.copy-id",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Copy Pane ID",
+    "when": "You right-click a pane or its row.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:375"
+  },
+  {
+    "id": "menus.pane-menu.clear-website-data",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Clear Website Data…",
+    "when": "You right-click a web page canvas or its row.",
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1367"
+  },
+  {
+    "id": "menus.pane-menu.remove-from-tab",
+    "group": "Right-clicking a pane",
+    "kind": "menu",
+    "text": "Remove from Tab",
+    "when": "You right-click a pane whose machine cannot be reached.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:383"
+  },
+  {
+    "id": "menus.row-menu.show",
+    "group": "Right-clicking a row in the agent list",
+    "kind": "menu",
+    "text": "Show Pane",
+    "when": "You right-click a hidden pane's row.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:380"
+  },
+  {
+    "id": "menus.row-menu.show-helpers",
+    "group": "Right-clicking a row in the agent list",
+    "kind": "menu",
+    "text": "Show Helpers",
+    "when": "You right-click an agent that has helpers.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:381"
+  },
+  {
+    "id": "menus.row-menu.hide-helpers",
+    "group": "Right-clicking a row in the agent list",
+    "kind": "menu",
+    "text": "Hide Helpers",
+    "when": "You right-click an agent whose helpers are showing.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:382"
+  },
+  {
+    "id": "menus.row-menu.leave-group",
+    "group": "Right-clicking a row in the agent list",
+    "kind": "menu",
+    "text": "Leave Group",
+    "when": "You right-click the envelope on an agent's row.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:378"
+  },
+  {
+    "id": "menus.row-menu.delete-group",
+    "group": "Right-clicking a row in the agent list",
+    "kind": "menu",
+    "text": "Delete Group…",
+    "when": "You right-click the envelope on an agent's row.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:379"
+  },
+  {
+    "id": "menus.color.title",
+    "group": "Color submenu",
+    "kind": "menu",
+    "text": "Color",
+    "when": "You right-click a row or a tab.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:246"
+  },
+  {
+    "id": "menus.color.none",
+    "group": "Color submenu",
+    "kind": "menu",
+    "text": "None",
+    "when": "You open the Color submenu.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:384"
+  },
+  {
+    "id": "menus.color.name",
+    "group": "Color submenu",
+    "kind": "menu",
+    "text": "{color_name}",
+    "when": "You open the Color submenu. There is one item for each named color.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:384"
+  },
+  {
+    "id": "menus.color.custom",
+    "group": "Color submenu",
+    "kind": "menu",
+    "text": "Custom Color…",
+    "when": "You open the Color submenu.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:385"
+  },
+  {
+    "id": "menus.tab-menu.new-on-machine",
+    "group": "Right-clicking a tab",
+    "kind": "menu",
+    "text": "New Tab on Machine",
+    "when": "You right-click a tab while several machines are attached. The submenu lists them.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:159"
+  },
+  {
+    "id": "menus.tab-menu.copy-id",
+    "group": "Right-clicking a tab",
+    "kind": "menu",
+    "text": "Copy Tab ID",
+    "when": "You right-click a tab.",
+    "source": "Sources/ZenoMac/ContextMenus.swift:376"
+  },
+  {
+    "id": "menus.quick.copy",
+    "group": "Quick terminal menu",
+    "kind": "menu",
+    "text": "Copy",
+    "when": "You right-click the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:156"
+  },
+  {
+    "id": "menus.quick.paste",
+    "group": "Quick terminal menu",
+    "kind": "menu",
+    "text": "Paste",
+    "when": "You right-click the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:158"
+  },
+  {
+    "id": "menus.quick.hide",
+    "group": "Quick terminal menu",
+    "kind": "menu",
+    "text": "Hide Quick Terminal",
+    "when": "You right-click the quick terminal.",
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:162"
+  },
+  {
+    "id": "menus.action.tour-resume",
+    "group": "Actions from the tour",
+    "kind": "menu",
+    "text": "Resume Zeno Tour",
+    "when": "You search the omni bar for the tour's actions.",
+    "source": "plugins/tour/init.lua:1023"
+  },
+  {
+    "id": "menus.action.tour-spotlight",
+    "group": "Actions from the tour",
+    "kind": "menu",
+    "text": "Toggle Tour Spotlight",
+    "when": "You search the omni bar for the tour's actions.",
+    "source": "plugins/tour/init.lua:1082"
+  }
+]

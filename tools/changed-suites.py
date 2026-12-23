@@ -39,6 +39,8 @@ EVERYTHING = (
 )
 SWIFT = ("Sources/", "Tests/", "Package.swift", "Package.resolved", "include/", "proto/zeno.proto")
 GATE = ("dev", "tools/")
+# Package.swift leaves this out of every build but the UI map's own.
+NOT_COMPILED = ("Tests/ZenoMacTests/UIMap/",)
 # The gate skips the checks that launch the app or render through a real libghostty surface.
 CONTRACT = (
     "crates/zeno-contract/", "Tests/ZenoMacTests/SurfaceGUITests.swift",
@@ -162,6 +164,8 @@ class Workspace:
         sibling = re.compile(rf"\.\./((?:{crates})(?:/[\w.\-]+)*)")
         found = set()
         for path in tracked:
+            if under(path, NOT_COMPILED):
+                continue
             package = self.package_of(path)
             in_swift = path.endswith(".swift")
             if not in_swift and (package is None or not path.endswith(".rs")):
@@ -257,7 +261,8 @@ class Selection:
     def gate_tests_reading(path):
         reading = [test for test, reads in GATE_TESTS.items() if path == test or under(path, reads)]
         # A tool no test names may be one that some test uses anyway, so all of them run.
-        named = any(path == test or path in GATE_TESTS[test] for test in reading)
+        named = any(under(path, (test, *(read for read in GATE_TESTS[test] if read != "tools/")))
+                    for test in reading)
         return list(GATE_TESTS) if under(path, GATE) and not named else reading
 
     def spread(self, workspace, changed):

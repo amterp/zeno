@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Zeno UI map</title>
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="nav" aria-label="Areas">
+  <header>
+    <div class="view-switch" role="tablist">
+      <button role="tab" data-view="map">Map</button>
+      <button role="tab" data-view="copy">Copy</button>
+      <button role="tab" data-view="notes">Notes <b id="note-total"></b></button>
+    </div>
+    <input id="search" type="search" placeholder="Search screens and words  /" autocomplete="off" spellcheck="false">
+  </header>
+  <div id="nav-list"></div>
+  <footer>
+    <div id="as-of"></div>
+    <div id="progress"><span></span><i></i></div>
+    <button id="send" disabled>Hand over notes</button>
+  </footer>
+</nav>
+
+<main id="stage">
+  <div id="viewport" tabindex="-1">
+    <div id="world"></div>
+  </div>
+  <div id="pages" hidden></div>
+  <div id="toolbar" role="toolbar" aria-label="Tools"></div>
+  <aside id="panel" hidden aria-label="Selected item"></aside>
+  <form id="composer" hidden>
+    <div class="kinds" role="radiogroup" aria-label="Kind of note"></div>
+    <textarea rows="4" placeholder="What should change?"></textarea>
+    <p class="hint"></p>
+    <div class="row">
+      <button type="button" class="quiet" data-do="discard">Discard</button>
+      <button type="submit">Save <kbd>⌘↩</kbd></button>
+    </div>
+  </form>
+  <div id="toast" role="status" hidden></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
