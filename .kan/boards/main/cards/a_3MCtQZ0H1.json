@@ -19,6 +19,12 @@
       "body": "2026-12-22: approved. The owner: \"yes, you're correct ... I would go ahead and approve that. And yeah, I'd want to see mocks for those things\", asking for more thought on sharing code with the product. The description now answers that.",
       "author": "Alexander Terp",
       "created_at_millis": 1797991768858
+    },
+    {
+      "id": "c_3MEiTf4ik",
+      "body": "Built on branch mock-tool (be376f695, not landed): `./dev --mock halo` and `./dev --mock progress` open the live window; `tools/mock \u003cname\u003e --pictures DIR` and `--record DIR` write files for agents. Reviewed by a fresh Claude opus: one P1 and three P2 in the launcher, one P3 in its help, all fixed. Left: try the live window, then the owner picks a halo and a progress bar.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797995454555
     }
   ],
   "created_at_millis": 1797991109049,
@@ -33,7 +39,7 @@
   ],
   "title": "Mock UI changes in the code Zeno ships, so the approved mock is the build",
   "type": "chore",
-  "updated_at_millis": 1797991844416,
+  "updated_at_millis": 1797995454555,
   "history": [
     {"field":"column","value":"ideas","at":1797991109049},
     {"field":"column","value":"next","at":1797991768559},
