@@ -229,7 +229,7 @@ final class MockTerminalView: NSView {
         ("(esc to interrupt · 38s · ↓ 2.1k tokens)", p.dim, false),
       ],
       [
-        ("drwxr-xr-x  ", p.dim, false), ("amterp  staff  ", p.yellow, false),
+        ("drwxr-xr-x  ", p.dim, false), ("me  staff  ", p.yellow, false),
         ("app/", p.blue, true), ("   core/", p.blue, true), ("   server/", p.blue, true),
         ("   notes/", p.blue, true),
       ],

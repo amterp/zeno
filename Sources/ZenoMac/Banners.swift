@@ -896,7 +896,7 @@ public final class BannerHost: MessageCards {
   private(set) var isShown = false
   /// Whether the person pressed Show on the folded line, which draws every banner in full until
   /// the stack empties.
-  private(set) var expanded = false
+  var expanded = false
   private var watching: AnyCancellable?
   private var changeQueued = false
 

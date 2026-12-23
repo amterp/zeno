@@ -14,6 +14,10 @@ import PackageDescription
 // Neither is zeno-bridge, nor libzeno: both come from the Rust workspace, and `./dev`
 // stages them where the app and the linker look.
 
+/// Whether the UI map's screens are compiled. `tools/ui-map/ui-map render` sets this. They are left out
+/// otherwise, so that a change to a view never has to bring the map up to date with it.
+let drawsTheUIMap = Context.environment["ZENO_UI_MAP"] != nil
+
 /// Where libzeno is found, for one cargo profile.
 func linkingTheCore(from profile: String) -> [String] {
   [
@@ -83,7 +87,8 @@ let package = Package(
     // by handing its output to the real libghostty and reading back what it made of it, which
     // needs the C API in the test's own scope. No surface, no GPU - just a config handle.
     .testTarget(
-      name: "ZenoMacTests", dependencies: ["ClaimsMainEventLoop", "ZenoMac", "GhosttyKit"]),
+      name: "ZenoMacTests", dependencies: ["ClaimsMainEventLoop", "ZenoMac", "GhosttyKit"],
+      exclude: drawsTheUIMap ? [] : ["UIMap"]),
     .target(
       name: "ClaimsMainEventLoop", path: "Tests/ClaimsMainEventLoop",
       linkerSettings: [.linkedFramework("Carbon")]),
