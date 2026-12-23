@@ -13,6 +13,12 @@
       "body": "2026-12-22 re-triage: ai-proposed, blocked - fails test 3: it adds to the plugin API. Recommendation: approve. It extends a prompt that exists, and any plugin that asks for a set of things can use it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988586520
+    },
+    {
+      "id": "c_3MCtQ2GuM",
+      "body": "2026-12-22: mocked for the owner. Use Tab to toggle a row, not Space: the filter field has the keyboard, so Space has to type a space.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991108587
     }
   ],
   "created_at_millis": 1797988586354,
@@ -29,7 +35,7 @@
   ],
   "title": "ui.pick: choose several options, start with some selected, and describe each one",
   "type": "enhancement",
-  "updated_at_millis": 1797988614197,
+  "updated_at_millis": 1797991108587,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797988586354}
   ]

@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "mock-ui-changes-with",
+  "alias_explicit": false,
+  "area": [
+    "testing",
+    "shell"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3MCtRbPwt",
+      "body": "The trial's Swift file and its page are in ~/inbox/zeno-mocks on the Mac Mini. Filed as an idea, since the owner was wondering; the recommendation is to build it before the halo and progress bar.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991109552
+    }
+  ],
+  "created_at_millis": 1797991109049,
+  "creator": "Alexander Terp",
+  "description": "The halo and the progress bar both looked different in the app than in the mocks the owner chose from. He wondered about \"some sort of mock tool utility as a developer tool in this project, which makes it easy to write or do mocks rapidly that are much more aligned with what the final product will look like, perhaps in Rust?\"\n\nRecommended shape: grow `./dev --ui-sheet` rather than start a new tool, and in Swift rather than Rust, because the app draws its window in Swift. The sheet already stages a real window offscreen with fake terminals.\n\n- `./dev --mock \u003cname\u003e` draws one mock file's variants, each beside today's look, in the owner's own theme, and opens them in a canvas.\n- Animated changes come out as a short clip, since a still cannot show how the halo breathes.\n- The variant he picks is kept. The change that builds it draws the same scene, and review shows the two side by side.\n\nTried on 2026-12-22 for four plugin API proposals: one throwaway Swift test file drew seven scenes, and drawing them took about 4 seconds once built. macOS draws context menus itself, so those were imitated.\n\nFirst uses: a_3MBpgFM0Q (halo) and a_3MBph9Rlx (progress bar).",
+  "id": "a_3MCtQZ0H1",
+  "position": "b1E",
+  "provenance": "human-raised",
+  "related": [
+    "a_3MBpgFM0Q",
+    "a_3MBph9Rlx"
+  ],
+  "title": "Mock UI changes with Zeno's own views, and check the build against the approved mock",
+  "type": "chore",
+  "updated_at_millis": 1797991109552,
+  "history": [
+    {"field":"column","value":"ideas","at":1797991109049}
+  ]
+}
